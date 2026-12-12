@@ -13,6 +13,7 @@ import path from "node:path";
 
 import portablePath from "../packages/portable-path/package.json" with { type: "json" };
 import { repoRelativePath } from "../packages/portable-path/src/index";
+import { GIT_LIST_FILES } from "../packages/scripts/src/git-tracked-paths.ts";
 import textNormalize from "../packages/text-normalize/package.json" with { type: "json" };
 import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
@@ -194,7 +195,7 @@ describe("Dependabot Bun autofix boundary", () => {
       `git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH"`,
     );
     expect(workflow).toContain(
-      `git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH"`,
+      `git ${GIT_LIST_FILES} --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH"`,
     );
     expect(restrictionStep).toBeGreaterThanOrEqual(0);
     expect(trustedSourcesStep).toBeGreaterThanOrEqual(0);
@@ -325,7 +326,7 @@ describe("Dependabot Bun autofix boundary", () => {
       `":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${tauri_excludes[@]}" "\${patch_excludes[@]}")"`,
     );
     expect(restriction).toContain(
-      `git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${patch_excludes[@]}")"`,
+      `git ${GIT_LIST_FILES} --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${patch_excludes[@]}")"`,
     );
 
     for (const url of PATCH_SCRIPTS.map(
@@ -869,7 +870,7 @@ describe("changed-file autofix boundary", () => {
     );
     expect(job).toContain(`git diff --name-only -- . "\${excludes[@]}"`);
     expect(job).toContain(
-      `git ls-files --others --exclude-standard -- . "\${excludes[@]}"`,
+      `git ${GIT_LIST_FILES} --others --exclude-standard -- . "\${excludes[@]}"`,
     );
     expect(job).not.toContain("inputs='^");
     expect(job).not.toContain("generated=(");

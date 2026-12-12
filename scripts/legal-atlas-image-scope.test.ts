@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { legalAtlasImageSelected } from "./ci-plan-scope";
 import {
   commandEntries,
@@ -68,9 +69,8 @@ const withFixture = (
 };
 
 test("image selection includes every consumed source and workspace manifest and rejects any omission", () => {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT });
-  expect(tracked.exitCode).toBe(0);
-  const trackedFiles = tracked.stdout.toString().split("\0").filter(Boolean);
+  const trackedFiles = trackedPaths(ROOT);
+  expect(trackedFiles).toContain("apps/legal-atlas-runner/package.json");
   const tree = new Map(trackedFiles.map((file) => [`/app/${file}`, file]));
   // This integration guard follows the real build script and Docker inputs.
   // Resolver completeness is independently pinned by the alias fixture below.

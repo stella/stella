@@ -301,6 +301,7 @@ jobs:
             scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
           sparse-checkout-cone-mode: false
 
@@ -435,6 +436,7 @@ jobs:
             scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
             scripts/retry.sh
           sparse-checkout-cone-mode: false

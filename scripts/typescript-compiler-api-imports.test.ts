@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { mapWithConcurrency } from "../packages/concurrency/src/index";
 import { repoRelativePath } from "../packages/portable-path/src/index";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -19,13 +20,9 @@ const SCANNED = /\.(?:[cm]?[jt]sx?|sh)$/u;
 const SELF = repoRelativePath(REPO_ROOT, import.meta.path);
 
 const trackedFiles = (): readonly string[] => {
-  const result = Bun.spawnSync(["git", "ls-files"], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.exitCode).toBe(0);
-  return result.stdout.toString().split("\n").filter(Boolean);
+  const files = trackedPaths(REPO_ROOT);
+  expect(files).toContain("package.json");
+  return files;
 };
 
 test("the pattern recognizes every import form", () => {

@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 
-const trackedTsdownConfigs = () => {
-  const result = Bun.spawnSync(["git", "ls-files", "**/tsdown.config.ts"]);
-  expect(result.exitCode).toBe(0);
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 
-  return result.stdout.toString().trim().split("\n").filter(Boolean);
+const trackedTsdownConfigs = () => {
+  const configs = trackedPaths(process.cwd(), {
+    pathspecs: ["**/tsdown.config.ts"],
+  });
+  expect(configs.length).toBeGreaterThan(0);
+  return configs;
 };
 
 test("every declaration tool is resolved from and declared by its workspace", async () => {

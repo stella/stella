@@ -12,6 +12,7 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import * as v from "valibot";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ParsedSource,
   parseSource,
@@ -1117,16 +1118,8 @@ export const updateInstallToolingCopies = (root: string, write: boolean) => {
   if (generator === undefined || block === undefined) {
     panic("Missing API install tooling generator block");
   }
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  if (tracked.exitCode !== 0) {
-    panic("Cannot enumerate install tooling sources");
-  }
   const files = new Map(
-    tracked.stdout
-      .toString()
-      .split("\0")
-      .filter(Boolean)
-      .map((file) => [`/app/${file}`, file]),
+    trackedPaths(root).map((file) => [`/app/${file}`, file]),
   );
   const copies = installToolingCopies({
     root,
@@ -2603,11 +2596,7 @@ const startTurboPrunes = (
 export const checkRepositoryDockerSources = async (
   root: string,
 ): Promise<string[]> => {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  if (tracked.exitCode !== 0) {
-    panic("Cannot enumerate Docker sources");
-  }
-  const files = tracked.stdout.toString().split("\0").filter(Boolean);
+  const files = trackedPaths(root);
   const dockerfiles = files.filter((file) =>
     /(?:^|\/)(?:Dockerfile|[^/]+\.Dockerfile)$/u.test(file),
   );

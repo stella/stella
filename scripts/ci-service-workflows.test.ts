@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import images from "./ci-service-images.json" with { type: "json" };
 import { expressionValueSources } from "./github-expression";
 
@@ -627,10 +628,9 @@ test("multiline step outputs are written in one append after they are computed",
   // An opening delimiter appended before a command that can fail is left
   // unterminated, and the runner then reports a delimiter error instead. The
   // only accepted form is one printf whose format also holds the closer.
-  const files = Bun.spawnSync(["git", "ls-files", ".github"], { cwd: root })
-    .stdout.toString()
-    .split("\n")
-    .filter((file) => /\.ya?ml$/u.test(file));
+  const files = trackedPaths(root, { pathspecs: [".github"] }).filter((file) =>
+    /\.ya?ml$/u.test(file),
+  );
   expect(files.length).toBeGreaterThan(0);
   const opener = /\b[\w-]+<<([\w-]+)/u;
   const violations = files.flatMap((file) =>

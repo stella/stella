@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { stagedEntries } from "../packages/scripts/src/git-tracked-paths";
+
 /**
  * A BuildKit mount of any type, whatever its spelling. Railway parses every
  * Dockerfile it builds and accepts only cache mounts whose id names the
@@ -118,8 +120,8 @@ export const railwayWebBuildVariableViolations = ({
 };
 
 /**
- * The submodule commit `git ls-files --stage` records for the template-pack
- * content, or undefined when the path is not a submodule.
+ * The indexed submodule commit for the template-pack content, or undefined
+ * when the path is not a submodule.
  */
 export const gitlinkCommit = (stageLine: string) => {
   const match = /^160000 ([0-9a-f]{40}) 0\t(.+)$/u.exec(stageLine.trim());
@@ -165,18 +167,12 @@ export const templatePacksPinViolations = ({
 
 /** The pin check against this checkout's index. */
 export const checkoutTemplatePacksPinViolations = (root: string) => {
-  const staged = Bun.spawnSync(
-    ["git", "ls-files", "--stage", "--", TEMPLATE_PACKS_CONTENT_PATH],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  if (staged.exitCode !== 0) {
-    return [
-      `git ls-files failed for ${TEMPLATE_PACKS_CONTENT_PATH}: ${staged.stderr.toString().trim()}`,
-    ];
-  }
+  const staged = stagedEntries(root, {
+    pathspecs: [TEMPLATE_PACKS_CONTENT_PATH],
+  });
   const pinPath = path.join(root, TEMPLATE_PACKS_PIN_PATH);
   return templatePacksPinViolations({
-    stageLine: staged.stdout.toString(),
+    stageLine: staged.map(({ record }) => record).join("\n"),
     pin: existsSync(pinPath) ? readFileSync(pinPath, "utf-8") : undefined,
   });
 };

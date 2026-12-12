@@ -2031,6 +2031,7 @@ jobs:
             scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
             scripts/retry.sh
           sparse-checkout-cone-mode: false
@@ -4083,6 +4084,7 @@ jobs:
             scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
           sparse-checkout-cone-mode: false
 
@@ -4664,6 +4666,7 @@ jobs:
             scripts/docker-login-action.ts
             scripts/registry-retry.ts
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
           sparse-checkout-cone-mode: false
 
@@ -4993,6 +4996,7 @@ jobs:
             scripts/registry-retry.ts
             scripts/ci-service-images.json
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
             scripts/retry.sh
           sparse-checkout-cone-mode: false
@@ -6049,6 +6053,7 @@ jobs:
             scripts/ci-service-images.json
             scripts/ci/pull-api-smoke-images.sh
             packages/scripts/src/child-exit-status.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/portable-path/src/index.ts
             scripts/retry.sh
             scripts/ci-install.ts

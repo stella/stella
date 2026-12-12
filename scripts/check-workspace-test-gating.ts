@@ -26,12 +26,12 @@
 //   bun scripts/check-workspace-test-gating.ts                exact list
 //   bun scripts/check-workspace-test-gating.ts --base <ref>   CI: also only shrinks
 
-import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import { planTestRuns } from "../apps/web/scripts/test-run-plan";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   parseReasonedLedger,
   relocateLedgerEntries,
@@ -376,17 +376,6 @@ export const ledgerFindings = (
   ];
 };
 
-const trackedFiles = (): readonly string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z", "apps", "packages"], {
-    cwd: REPO_ROOT,
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    return panic(`git ls-files failed: ${result.stderr.toString()}`);
-  }
-  return result.stdout.toString().split("\0").filter(Boolean);
-};
-
 const readWorkspacePackages = (
   files: readonly string[],
 ): readonly WorkspacePackage[] =>
@@ -400,7 +389,7 @@ const readWorkspacePackages = (
     });
 
 export const checkWorkspaceTestGating = (): readonly string[] => {
-  const files = trackedFiles();
+  const files = trackedPaths(REPO_ROOT, { pathspecs: ["apps", "packages"] });
   const uncollected = uncollectedTestFiles({
     files,
     packages: readWorkspacePackages(files),

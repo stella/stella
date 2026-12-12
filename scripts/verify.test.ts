@@ -614,28 +614,31 @@ test("runVerifyStepsConcurrent stops scheduling on admission refusal", async () 
   expect(executed).toEqual(["a"]);
 });
 
+const copyVerifySources = (fixture: string) => {
+  for (const file of [
+    "scripts/verify.ts",
+    "scripts/verify-admission.ts",
+    "scripts/verify-workflow.ts",
+    "scripts/verify-error.ts",
+    "scripts/verify-fast.ts",
+    "scripts/workflow-steps.ts",
+    "scripts/ci-check-pool-registry.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
+  ]) {
+    const destination = path.join(fixture, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    copyFileSync(path.join(root, file), destination);
+  }
+};
+
 for (const conflict of [false, true]) {
   test(`remote fixes apply only to the matching local tree (conflict=${conflict})`, () => {
     const fixture = realpathSync(
       mkdtempSync(path.join(tmpdir(), "verify-remote-")),
     );
     try {
-      mkdirSync(path.join(fixture, "scripts"));
+      copyVerifySources(fixture);
       mkdirSync(path.join(fixture, ".github/workflows"), { recursive: true });
-      for (const file of [
-        "verify.ts",
-        "verify-admission.ts",
-        "verify-workflow.ts",
-        "verify-error.ts",
-        "verify-fast.ts",
-        "workflow-steps.ts",
-        "ci-check-pool-registry.ts",
-      ]) {
-        copyFileSync(
-          path.join(root, "scripts", file),
-          path.join(fixture, "scripts", file),
-        );
-      }
       writeFileSync(
         path.join(fixture, ".github/workflows/ci.yml"),
         "jobs:\n  fixture:\n    steps:\n      - name: Check\n        env: { STELLA_VERIFY: check }\n        run: echo check\n",
@@ -897,7 +900,7 @@ for (const ci of [undefined, "true"]) {
           mkdtempSync(path.join(tmpdir(), "verify-local-entry-")),
         );
         try {
-          mkdirSync(path.join(fixture, "scripts"));
+          copyVerifySources(fixture);
           mkdirSync(path.join(fixture, ".github/workflows"), {
             recursive: true,
           });
@@ -961,13 +964,6 @@ exit 0
           );
           chmodSync(path.join(bin, "bun"), 0o755);
           for (const file of [
-            "verify.ts",
-            "verify-admission.ts",
-            "verify-workflow.ts",
-            "verify-error.ts",
-            "verify-fast.ts",
-            "workflow-steps.ts",
-            "ci-check-pool-registry.ts",
             "verify.sh",
             "autofix-local.sh",
             "prepare-typecheck-base.sh",
@@ -1010,9 +1006,6 @@ exit 0
               `jobs:\n  fixture:\n    steps:\n      - name: Execute\n        env: { ${mode === "verify" ? "STELLA_VERIFY: check" : 'STELLA_LOCAL_AUTOFIX: "true"'} }\n        run: |\n${mode === "verify" || entry === "autofix" ? "          bash scripts/prepare-typecheck-base.sh\n" : ""}          printf '${mode} executed' > ${mode}-receipt\n`,
             );
           }
-          mkdirSync(path.join(fixture, "packages/scripts/src"), {
-            recursive: true,
-          });
           for (const file of [
             "scripts/autofix-plan.ts",
             "scripts/autofix-select-paths.ts",

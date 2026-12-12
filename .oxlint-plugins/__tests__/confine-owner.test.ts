@@ -1,6 +1,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
+import config from "../../oxlint.config.ts";
 import { OWNERSHIP } from "../../scripts/ownership.ts";
+import {
+  isRecord,
+  lintedRepoFiles,
+  readScopes,
+  ruleIsOff,
+  ruleOptions as configRuleOptions,
+  scopeMatches,
+} from "../../scripts/oxlint-config-scopes.ts";
 import { lintRuleAcrossFiles, lintSingleRule } from "./lint-single-rule.ts";
 
 setDefaultTimeout(30_000);
@@ -1117,4 +1126,72 @@ describe("matter proof minting ownership", () => {
       ),
     ).toEqual([]);
   });
+});
+
+test("path inventories across the workspace use the Git path owner for argv and shell calls", async () => {
+  const entry = OWNERSHIP.find(({ id }) => id === "git-tracked-paths");
+  expect(entry?.owner).toEqual(["packages/scripts/src/git-tracked-paths.ts"]);
+  const source = [
+    'Bun.spawnSync(["git", "ls-files", "-z"]);',
+    'execFileSync("git", ["ls\\x2dfiles"]);',
+    "await $`git ls-files --others`;",
+    `await $\`git -C \${root} ls-files -z\`;`,
+    'execSync("/usr/bin/git ls-files --cached");',
+    'Bun.spawnSync(["git", "status"]);',
+    'const message = "ls-files lists paths";',
+  ].join("\n");
+  expect(
+    await lintRuleAcrossFiles(
+      "confine-owner",
+      {
+        "scripts/inventory.ts": source,
+        "packages/scripts/src/inventory.test.ts": source,
+        "packages/docx-utils/scripts/inventory.ts": source,
+        "apps/api/src/inventory.test.ts": source,
+        "packages/scripts/src/git-tracked-paths.ts": source,
+      },
+      { ruleOptions: { entries: [entry] } },
+    ),
+  ).toEqual({
+    "scripts/inventory.ts": [1, 2, 3, 4, 5],
+    "packages/scripts/src/inventory.test.ts": [1, 2, 3, 4, 5],
+    "packages/docx-utils/scripts/inventory.ts": [1, 2, 3, 4, 5],
+    "apps/api/src/inventory.test.ts": [1, 2, 3, 4, 5],
+    "packages/scripts/src/git-tracked-paths.ts": [],
+  });
+});
+
+test("the production config holds every workspace file to the Git path owner", () => {
+  const ruleId = "confine-owner/confine-owner";
+  const scopes = readScopes(config).filter(({ rules }) =>
+    Object.hasOwn(rules, ruleId),
+  );
+  // The last scope that sets the rule decides its entries for a file.
+  const holdsPathOwner = (file: string): boolean => {
+    const setting = scopes.findLast((scope) => scopeMatches(scope, file))
+      ?.rules[ruleId];
+    if (setting === undefined || ruleIsOff(setting)) {
+      return false;
+    }
+    const [options] = configRuleOptions(setting);
+    const entries =
+      isRecord(options) && Array.isArray(options.entries)
+        ? options.entries
+        : [];
+    return entries.some(
+      (candidate) =>
+        isRecord(candidate) && candidate.id === "git-tracked-paths",
+    );
+  };
+  const workspaceFiles = lintedRepoFiles().filter((file) =>
+    /^(?:apps|packages|scripts)\//u.test(file),
+  );
+  // Real files the guard once had to catch stay in its reach.
+  expect(workspaceFiles).toContain(
+    "packages/docx-utils/scripts/check-office-fixture-metadata.ts",
+  );
+  expect(workspaceFiles).toContain(
+    "packages/property-testing/src/folio-collab-snapshot-owner.test.ts",
+  );
+  expect(workspaceFiles.filter((file) => !holdsPathOwner(file))).toEqual([]);
 });

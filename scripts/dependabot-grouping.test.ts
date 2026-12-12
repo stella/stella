@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const dependencyFields = [
   "dependencies",
@@ -519,11 +521,8 @@ describe("Dependabot dependency groups", () => {
       "docker directories",
     );
 
-    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-      cwd: repositoryRoot,
-    });
-    expect(tracked.exitCode).toBe(0);
-    const files = tracked.stdout.toString().split("\0").filter(Boolean);
+    const files = trackedPaths(repositoryRoot);
+    expect(files).toContain("package.json");
     const dockerfileDirectories = [
       ...new Set(
         files
@@ -600,14 +599,11 @@ describe("Dependabot dependency groups", () => {
       watched.some((glob) => glob.match(directory));
     expect(covered("/")).toBe(false);
 
-    const tracked = Bun.spawnSync(
-      ["git", "ls-files", "-z", "--", ".github/actions"],
-      { cwd: repositoryRoot },
-    );
-    expect(tracked.exitCode).toBe(0);
-    const pinning = tracked.stdout
-      .toString()
-      .split("\0")
+    const tracked = trackedPaths(repositoryRoot, {
+      pathspecs: [".github/actions"],
+    });
+    expect(tracked.length).toBeGreaterThan(0);
+    const pinning = tracked
       .filter((file) => /(^|\/)action\.ya?ml$/u.test(file))
       .filter((file) => {
         const action: unknown = Bun.YAML.parse(

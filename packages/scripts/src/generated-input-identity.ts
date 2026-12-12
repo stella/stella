@@ -3,6 +3,7 @@ import path from "node:path";
 
 import type { Sha256Hasher } from "../../sha256/src/types";
 import { ciGeneratedFiles } from "./generated-file-inventory";
+import { stagedEntries } from "./git-tracked-paths";
 
 type GeneratedInputGitOptions = {
   root: string;
@@ -45,33 +46,22 @@ export const generatedInputTreeHash = ({
   hash.update(JSON.stringify(toolchain));
   // A full tracked closure covers newly added generator inputs automatically.
   // Generated outputs are derived from these inputs and the resolved toolchain.
-  for (const entry of generatedInputGit({
-    root,
-    args: ["ls-files", "--stage", "-z"],
+  for (const { path: file, mode, sha, stage } of stagedEntries(root, {
     onFailure,
-  }).split("\0")) {
-    if (entry === "") {
-      continue;
-    }
-    const separator = entry.indexOf("\t");
-    if (separator === -1) {
-      return onFailure("Generated source input inventory has no path");
-    }
-    const file = entry.slice(separator + 1);
+  })) {
+    const metadata = `${mode} ${sha} ${stage}`;
     if (excluded.has(file)) {
       if (generatedOutputs === "tracked") {
         // Hydration replaces working bytes. The index still identifies the
         // committed output that source consistency checks must validate.
-        hash.update(
-          JSON.stringify(["generated", file, entry.slice(0, separator)]),
-        );
+        hash.update(JSON.stringify(["generated", file, metadata]));
       }
       continue;
     }
     const absolute = path.join(root, file);
     const bytes = (() => {
-      if (entry.startsWith("160000 ")) {
-        return entry.slice(0, separator);
+      if (mode === "160000") {
+        return metadata;
       }
       const stats = lstatSync(absolute, { throwIfNoEntry: false });
       if (stats === undefined) {
@@ -85,9 +75,7 @@ export const generatedInputTreeHash = ({
     })();
     hash.update(
       JSON.stringify(
-        bytes === null
-          ? ["deleted", file]
-          : [entry.slice(0, 6), file, hashFile(bytes)],
+        bytes === null ? ["deleted", file] : [mode, file, hashFile(bytes)],
       ),
     );
   }

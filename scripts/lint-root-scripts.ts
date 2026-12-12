@@ -3,18 +3,13 @@
 import { panic } from "better-result";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   rootScriptLintPaths,
   rootTypeAwareLintCommand,
 } from "./root-script-lint";
 
-const tracked = Bun.spawnSync(["git", "ls-files", "-z"]);
-if (tracked.exitCode !== 0) {
-  panic(`git ls-files failed: ${tracked.stderr.toString().trim()}`);
-}
-const files = rootScriptLintPaths(
-  tracked.stdout.toString().split("\0").filter(Boolean),
-);
+const files = rootScriptLintPaths(trackedPaths(process.cwd()));
 if (files.length === 0) {
   panic("lint-root-scripts: no script files found; refusing to pass vacuously");
 }

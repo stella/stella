@@ -10,6 +10,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+
 const verifier = fileURLToPath(
   new URL("verify-release-candidate-tree.mjs", import.meta.url),
 );
@@ -768,9 +770,9 @@ test("every caller passes the full contract and a workflow token", async () => {
   const invocation =
     /\bbun(?:\s+--[\w-]+(?:=\S+)?)*\s+("[^"]*(?:tree_verifier|verify-release-candidate-tree)[^"]*")((?:\s+"[^"]*")*)(\s+--release-pr-head\s+"[^"]*")?/iu;
   const squashCallers: string[] = [];
-  const files = git(root, "ls-files", ".github", "scripts")
-    .split("\n")
-    .filter((file) => /\.(?:ya?ml|sh)$/u.test(file));
+  const files = trackedPaths(root, {
+    pathspecs: [".github", "scripts"],
+  }).filter((file) => /\.(?:ya?ml|sh)$/u.test(file));
   const callers: string[] = [];
   for (const file of files) {
     const source = await Bun.file(path.join(root, file)).text();

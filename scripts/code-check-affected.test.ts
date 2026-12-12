@@ -18,6 +18,7 @@ import {
   CODE_CHECK_LEGS,
   ownsCodeCheckPath,
 } from "../packages/scripts/src/code-quality-partition";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   ALL_WORKSPACE_CACHE_INPUTS,
   cgroupMemoryLimitFiles,
@@ -1368,11 +1369,7 @@ const taskInputs = (tasks: Record<string, TurboTask>, name: string) =>
 
 const isRootInput = (input: string) => input.startsWith("$TURBO_ROOT$/");
 
-const trackedFiles = (): string[] =>
-  Bun.spawnSync(["git", "ls-files", "-z"])
-    .stdout.toString()
-    .split("\0")
-    .filter(Boolean);
+const trackedFiles = () => trackedPaths(process.cwd());
 
 type WorkspaceManifest = {
   workspace: string;
@@ -2257,7 +2254,11 @@ test("the CLI stops after failure, reports it, and propagates its exit code", ()
       path.join(fixtureScripts, helper),
     );
   }
-  for (const helper of ["child-exit-status.ts", "code-quality-partition.ts"]) {
+  for (const helper of [
+    "child-exit-status.ts",
+    "code-quality-partition.ts",
+    "git-tracked-paths.ts",
+  ]) {
     symlinkSync(
       path.resolve(import.meta.dir, `../packages/scripts/src/${helper}`),
       path.join(fixturePackagesScripts, helper),

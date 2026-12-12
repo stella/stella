@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 // Dependency vulnerability guard.
 //
 // `bun audit` checks the lockfile against the npm advisory database and exits
@@ -36,8 +37,6 @@
 // acceptance lapse when its owning file changes after expiry, or once a
 // patched release is published; routine date expiry warns. See
 // scripts/dependency-audit-acceptance.ts.
-
-import { panic, Result } from "better-result";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -45,6 +44,7 @@ import path from "node:path";
 import { compareCodeUnit } from "@stll/collation";
 import { repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 import { readLockedPackages } from "./check-standalone-lockfiles";
 import { extendTemporaryExclude } from "./check-stll-quarantine-excludes";
@@ -598,7 +598,7 @@ const applyRemediationProposal = async (
     // Bun reads only the bunfig.toml of the directory it installs in, so a
     // standalone lockfile that resolves an excluded package needs the same
     // exclusion (scripts/check-standalone-lockfiles.ts enforces the match).
-    for (const lockfile of await trackedStandaloneBunLockfiles()) {
+    for (const lockfile of trackedStandaloneBunLockfiles()) {
       const standaloneBunfigPath = path.resolve(
         REPO_ROOT,
         path.dirname(lockfile),
@@ -671,31 +671,16 @@ export const withQuarantineExclusions = ({
 };
 
 /** Tracked Bun lockfiles outside the root, as repository-relative paths. */
-const trackedStandaloneBunLockfiles = async (): Promise<string[]> => {
-  const proc = Bun.spawn(["git", "ls-files", "-z", "--", "*bun.lock"], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  if (exitCode !== 0) {
-    throw new AuditCommandError(
-      `Unable to list tracked lockfiles: ${stderr.trim()}`,
-    );
-  }
-  return stdout
-    .split("\0")
-    .filter(
-      (file) =>
-        file !== "" &&
-        file !== "bun.lock" &&
-        path.basename(file) === "bun.lock",
-    );
-};
+const trackedStandaloneBunLockfiles = () =>
+  trackedPaths(REPO_ROOT, {
+    pathspecs: ["*bun.lock"],
+    onFailure: (message) => {
+      throw new AuditCommandError(message);
+    },
+  }).filter(
+    (file) =>
+      file !== "" && file !== "bun.lock" && path.basename(file) === "bun.lock",
+  );
 
 const EXCLUDES_KEY = "minimumReleaseAgeExcludes";
 

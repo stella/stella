@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { GIT_LIST_FILES } from "../packages/scripts/src/git-tracked-paths.ts";
 import { PROBE_PHASE_BUDGET_MS } from "./dated-waiver-probes";
 import { evaluate } from "./github-expression";
 import { workflowCiInstallFlags } from "./workflow-steps";
@@ -341,7 +342,7 @@ test("required CI expiry checks cannot be skipped by paths, reuse, or queue dept
     "--ignore-scripts",
   ]);
   expect(trackedFiles?.run).toBe(
-    'git ls-files -z > "$RUNNER_TEMP/dated-waiver-tracked-files"',
+    `git ${GIT_LIST_FILES} -z > "$RUNNER_TEMP/dated-waiver-tracked-files"`,
   );
   // Offline, over the tracked tree, always scoped to the run's change: an
   // unset list fails the check instead of widening it to every waiver.

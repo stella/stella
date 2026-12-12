@@ -47,6 +47,7 @@ import {
   RAW_HASH_ADAPTER_FILES,
   RAW_HASH_ADAPTER_ROOTS,
 } from "../.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type Node,
   type ObjectLiteralProperty as Property,
@@ -356,16 +357,6 @@ export const scanExternalIdentity = (
     )
     .toSorted((left, right) => compareCodeUnit(left.key, right.key));
 
-const gitFiles = (pathspecs: readonly string[]): string[] => {
-  const listed = Bun.spawnSync(["git", "ls-files", "--", ...pathspecs], {
-    cwd: ROOT,
-  });
-  if (listed.exitCode !== 0) {
-    panic(`Cannot enumerate ${pathspecs.join(", ")}`);
-  }
-  return listed.stdout.toString().trim().split("\n").filter(Boolean);
-};
-
 const isProductionSource = (file: string): boolean =>
   file.endsWith(".ts") &&
   !file.endsWith(".test.ts") &&
@@ -375,7 +366,7 @@ const isProductionSource = (file: string): boolean =>
 
 const writerCensus = (): WriterMember[] =>
   scanExternalIdentity(
-    gitFiles([`${API_SOURCE_DIR}/*.ts`])
+    trackedPaths(ROOT, { pathspecs: [`${API_SOURCE_DIR}/*.ts`] })
       .filter(isProductionSource)
       .map((file) => ({
         path: file,
@@ -392,9 +383,9 @@ const fileCensus = (): string[] => {
   // The lint rule's own file scope, so the census and the rule agree.
   const included = RAW_HASH_ADAPTER_FILES.map((glob) => new Bun.Glob(glob));
   const excluded = RAW_HASH_ADAPTER_EXCLUDES.map((glob) => new Bun.Glob(glob));
-  const files = gitFiles(
-    RAW_HASH_ADAPTER_ROOTS.map((root) => `${root}/`),
-  ).filter(
+  const files = trackedPaths(ROOT, {
+    pathspecs: RAW_HASH_ADAPTER_ROOTS.map((root) => `${root}/`),
+  }).filter(
     (file) =>
       included.some((glob) => glob.match(file)) &&
       !excluded.some((glob) => glob.match(file)),

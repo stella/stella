@@ -836,6 +836,7 @@ describe("install-free invocation classification", () => {
       classify(
         [
           "bun scripts/check.ts --flag",
+          'bun build scripts/check.ts --target=bun --outfile "$RUNNER_TEMP/check.ts"',
           "bun test --timeout 5000 scripts/check.test.ts --preload=./scripts/pre.ts",
           "bun -p 'require(\"./package.json\").name'",
           "bun run check",
@@ -850,6 +851,15 @@ describe("install-free invocation classification", () => {
           type: "files",
         },
         command: "bun scripts/check.ts --flag",
+      },
+      {
+        classification: {
+          cwd: "",
+          entries: ["scripts/check.ts"],
+          type: "files",
+        },
+        command:
+          "bun build scripts/check.ts --target=bun --outfile $RUNNER_TEMP/check.ts",
       },
       {
         classification: {
@@ -914,7 +924,15 @@ describe("install-free invocation classification", () => {
           "bun run lint",
           "bun run absent",
           "bun --filter @fixture/none gen",
-          "bun build scripts/check.ts",
+          "bun build scripts/check.ts --minify --outfile out.ts",
+          "bun build scripts/check.ts --outdir out",
+          "bun build scripts/check.ts scripts/other.ts --target=bun --outfile out.ts",
+          "bun build scripts/check.ts --outfile out.ts",
+          "bun build scripts/check.ts --target=bun --target=bun --outfile out.ts",
+          "bun build scripts/check.ts --target=bun --outfile",
+          "bun build scripts/check.ts --target=bun --outfile=",
+          "bun build scripts/check.ts --target=bun --outfile --minify",
+          "bun --preload ./scripts/pre.ts build scripts/check.ts --target=bun --outfile out.ts",
           "bun - < scripts/check.ts",
           "bash run-in-image.sh bun scripts/check.ts",
           'cd "$TARGET" && bun scripts/check.ts',
@@ -936,7 +954,15 @@ describe("install-free invocation classification", () => {
       "runs oxlint, which the dependency install may provide",
       ".#absent is not a package.json script",
       "--filter @fixture/none names no single workspace package",
-      "bun build is not classified",
+      "bun build flag --minify is not classified",
+      "bun build flag --outdir is not classified",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build bundles one entry file into one --outfile with --target=bun",
+      "bun build takes no --preload",
       "reads code from a non-heredoc stdin",
       "bash runs Bun with arguments this check cannot follow",
       "scripts/check.ts is computed at run time",

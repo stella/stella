@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   CANONICAL_JSON_PATHS,
   canonicalJsonOrderError,
@@ -14,13 +15,9 @@ const SHARED_LEDGER_NAME =
   /(?:-ledger|\.allowlist|-exceptions|suppression-waivers)\.json$/u;
 
 const trackedFiles = (): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files"], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.exitCode).toBe(0);
-  return result.stdout.toString().split("\n").filter(Boolean);
+  const files = trackedPaths(REPO_ROOT);
+  expect(files).toContain("package.json");
+  return files;
 };
 
 test("every shared JSON ledger is classified", () => {

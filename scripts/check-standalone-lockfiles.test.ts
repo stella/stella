@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { repoRelativePath } from "../packages/portable-path/src/index";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   AUTO_INSTALL_DISABLED,
   checkStandaloneLockfiles,
@@ -444,16 +445,13 @@ describe("Bun under the repository's bunfig.toml files", () => {
   const repoRoot = path.resolve(import.meta.dir, "..");
 
   const trackedBunfigs = (): string[] => {
-    const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: repoRoot });
-    expect(listed.exitCode).toBe(0);
-    return listed.stdout
-      .toString()
-      .split("\0")
-      .filter(
-        (file) =>
-          path.posix.basename(file) === "bunfig.toml" &&
-          !file.split("/").includes("node_modules"),
-      );
+    const listed = trackedPaths(repoRoot);
+    expect(listed).toContain("bunfig.toml");
+    return listed.filter(
+      (file) =>
+        path.posix.basename(file) === "bunfig.toml" &&
+        !file.split("/").includes("node_modules"),
+    );
   };
 
   type ProbeRun = {

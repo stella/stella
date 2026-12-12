@@ -31,6 +31,8 @@ import { API } from "tsrs/async";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
+
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const TSC_NATIVE = "packages/scripts/src/tsc-native.ts";
 const WORKSPACE_PARENTS = ["apps", "packages"] as const;
@@ -762,38 +764,16 @@ const coveredFiles = (
 
 const repositoryTypeScriptFiles = (): Set<string> =>
   new Set(
-    lines(
-      run([
-        "git",
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        "*.ts",
-        "*.tsx",
-      ]),
-    )
+    workingTreePaths(REPO_ROOT, { pathspecs: ["*.ts", "*.tsx"] })
       .filter((file) => existsSync(path.join(REPO_ROOT, file)))
       .filter(isTypeScriptFile),
   );
 
 const repositoryOxcFiles = (): Set<string> =>
   new Set(
-    lines(
-      run([
-        "git",
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        "*.ts",
-        "*.tsx",
-        "*.js",
-        "*.jsx",
-      ]),
-    )
+    workingTreePaths(REPO_ROOT, {
+      pathspecs: ["*.ts", "*.tsx", "*.js", "*.jsx"],
+    })
       .filter((file) => existsSync(path.join(REPO_ROOT, file)))
       .filter(isOxcSourceFile),
   );

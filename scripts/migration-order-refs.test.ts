@@ -328,6 +328,12 @@ describe("the migration order CLI in CI", () => {
   beforeAll(() => {
     const repositoryRoot = path.resolve(import.meta.dir, "..");
     mkdirSync(path.join(cwd, "scripts"), { recursive: true });
+    const inventory = "packages/scripts/src/git-tracked-paths.ts";
+    mkdirSync(path.dirname(path.join(cwd, inventory)), { recursive: true });
+    copyFileSync(
+      path.join(repositoryRoot, inventory),
+      path.join(cwd, inventory),
+    );
     mkdirSync(path.join(cwd, "apps/api/src/lib/db"), { recursive: true });
     mkdirSync(path.join(cwd, "apps/api/src/db/online-migration-entries"), {
       recursive: true,

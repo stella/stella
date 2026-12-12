@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { modifiedAndUntrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { parseChangesetEntry } from "./changeset-entry";
 import {
   checkChangesetPackages,
@@ -305,15 +306,8 @@ fi
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  const changed = Bun.spawn(
-    ["git", "ls-files", "--modified", "--others", "--exclude-standard"],
-    { cwd: directory, stdout: "pipe", stderr: "pipe" },
-  );
-  const changedFiles = (await new Response(changed.stdout).text())
-    .trim()
-    .split("\n")
-    .filter((file) => file !== "");
-  expect(await changed.exited).toBe(0);
+  const changedFiles = modifiedAndUntrackedPaths(directory);
+  expect(changedFiles).toBeArray();
   return {
     changedFiles,
     exitCode,

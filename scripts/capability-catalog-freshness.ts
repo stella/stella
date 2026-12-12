@@ -26,10 +26,8 @@ import { createSha256 } from "@stll/sha256/bun";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
-import {
-  generatedInputGit,
-  generatedInputTreeHash,
-} from "../packages/scripts/src/generated-input-identity";
+import { generatedInputTreeHash } from "../packages/scripts/src/generated-input-identity";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { generatedFileHash } from "../packages/scripts/src/prepared-generated-sources";
 import {
   effectiveGeneratorInputs,
@@ -58,14 +56,12 @@ export const catalogInputHash = ({
   derivedOutputs,
 }: CatalogInputHashOptions): string => {
   const unread = new Set(
-    generatedInputGit({ root, args: ["ls-files", "-z"], onFailure: panic })
-      .split("\0")
-      .filter(
-        (file) =>
-          file !== "" &&
-          (!inputs.some((glob) => matchesGeneratedGlob(glob, file)) ||
-            derivedOutputs.some((glob) => matchesGeneratedGlob(glob, file))),
-      ),
+    trackedPaths(root, { onFailure: panic }).filter(
+      (file) =>
+        file !== "" &&
+        (!inputs.some((glob) => matchesGeneratedGlob(glob, file)) ||
+          derivedOutputs.some((glob) => matchesGeneratedGlob(glob, file))),
+    ),
   );
   return generatedInputTreeHash({
     root,

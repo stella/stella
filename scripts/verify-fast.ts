@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -342,15 +343,7 @@ export const collectFastPreflightDiff = (
   const nameStatus = parseNameStatusZ(
     runGit(repo, ["diff", "--name-status", "-z", base]),
   );
-  const untracked = runGit(repo, [
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ])
-    .split("\0")
-    .map(normalizePath)
-    .filter(Boolean);
+  const untracked = untrackedPaths(repo).map(normalizePath).filter(Boolean);
 
   const untrackedHasApiTest = untracked.some((file) =>
     API_TEST_FILE_RE.test(file),

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 // Linux jobs name a pinned runner image. `ubuntu-latest` moves to a new image
@@ -9,16 +11,9 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const FLOATING_LABEL = /\bubuntu-latest\b/u;
 
 const workflowFiles = (): readonly string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", ".github"], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.exitCode).toBe(0);
-  return result.stdout
-    .toString()
-    .split("\n")
-    .filter((file) => /\.ya?ml$/u.test(file));
+  const files = trackedPaths(REPO_ROOT, { pathspecs: [".github"] });
+  expect(files).toContain(".github/workflows/ci.yml");
+  return files.filter((file) => /\.ya?ml$/u.test(file));
 };
 
 test("no workflow, action or check pool names the floating Linux label", async () => {

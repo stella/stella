@@ -60,6 +60,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             package.json
+            packages/scripts/src/git-tracked-paths.ts
             scripts/pr-regeneration.ts
             scripts/gh-retry.sh
           sparse-checkout-cone-mode: false
@@ -74,7 +75,8 @@ jobs:
         id: controls
         run: |
           set -euo pipefail
-          cp .regeneration-controls/scripts/pr-regeneration.ts "$RUNNER_TEMP/pr-regeneration.ts"
+          # Hash the complete control program before checking out the requested head.
+          bun build .regeneration-controls/scripts/pr-regeneration.ts --target=bun --outfile "$RUNNER_TEMP/pr-regeneration.ts"
           cp .regeneration-controls/scripts/gh-retry.sh "$RUNNER_TEMP/gh-retry.sh"
           {
             echo "hash=$(sha256sum "$RUNNER_TEMP/pr-regeneration.ts" | cut -d ' ' -f 1)"
@@ -230,6 +232,7 @@ jobs:
           scripts/registry-retry.ts
           packages/portable-path/src/index.ts
           packages/scripts/src/child-exit-status.ts
+          packages/scripts/src/git-tracked-paths.ts
 
       # Each entry whose pin no reachable reference uses any more takes the
       # new pin of its repository; anything else fails for a reviewed edit.
@@ -588,6 +591,7 @@ jobs:
             packages/portable-path/src/
             packages/scripts/src/generated-artifact-format.ts
             packages/scripts/src/generated-files.ts
+            packages/scripts/src/git-tracked-paths.ts
             packages/scripts/src/glossary-gen.ts
             packages/scripts/src/i18n-catalog-paths.ts
             packages/scripts/src/i18n-check.ts
