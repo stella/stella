@@ -3,6 +3,13 @@ import { StrictMode } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  CHAT_CONSULT_ACTIVITY_TYPE,
+  CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_STATUS,
+  CHAT_CONSULT_WORKER_STATUS,
+  type ChatConsultActivityContent,
+} from "@stll/api-contract/chat-consult";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -17,7 +24,7 @@ globalThis.fetch = Object.assign(
   async () => await Promise.resolve(Response.json(null)),
   { preconnect: originalFetch.preconnect },
 );
-const { cleanup, render } = await import("@testing-library/react");
+const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -53,15 +60,17 @@ const activityMessage = (activityType: string) =>
   }) satisfies ChatUIMessage;
 
 type ActivityViewOptions = {
-  message: ChatUIMessage;
+  transcript: ChatUIMessage[];
   analytics: Analytics;
   activitySession: ChatActivitySession;
+  stickyUserMessages?: boolean;
 };
 
 const activityView = ({
-  message,
+  transcript,
   analytics,
   activitySession,
+  stickyUserMessages = false,
 }: ActivityViewOptions) => (
   <StrictMode>
     <ChatThreadTestRouter>
@@ -76,10 +85,11 @@ const activityView = ({
                   <ChatEditorProvider>
                     <ChatThreadMessages
                       activitySession={activitySession}
-                      messages={[message]}
+                      messages={transcript}
                       onAskUserSubmit={() => {}}
                       onCreateDocumentResolve={() => {}}
                       onOpenCreatedDocument={() => {}}
+                      stickyUserMessages={stickyUserMessages}
                       streamdownComponents={{
                         a: ({ children, ...props }) => (
                           <a {...props}>{children}</a>
@@ -105,10 +115,12 @@ test("unknown chat activities report once per type across remounts without rende
   };
   const activitySession = { reportedUnknownActivityTypes: new Set<string>() };
   const message = activityMessage("private-activity-type");
-  const view = render(activityView({ message, analytics, activitySession }));
+  const view = render(
+    activityView({ transcript: [message], analytics, activitySession }),
+  );
   view.rerender(
     activityView({
-      message: structuredClone(message),
+      transcript: [structuredClone(message)],
       analytics,
       activitySession,
     }),
@@ -132,7 +144,7 @@ test("unknown chat activities report once per type across remounts without rende
   view.unmount();
   const remounted = render(
     activityView({
-      message: structuredClone(message),
+      transcript: [structuredClone(message)],
       analytics,
       activitySession,
     }),
@@ -141,7 +153,7 @@ test("unknown chat activities report once per type across remounts without rende
 
   remounted.rerender(
     activityView({
-      message: activityMessage("another-private-type"),
+      transcript: [activityMessage("another-private-type")],
       analytics,
       activitySession,
     }),
@@ -151,7 +163,7 @@ test("unknown chat activities report once per type across remounts without rende
 
   remounted.rerender(
     activityView({
-      message: structuredClone(message),
+      transcript: [structuredClone(message)],
       analytics,
       activitySession,
     }),
@@ -173,21 +185,25 @@ test("a new chat session reports an unknown activity again with the same analyti
   };
   const message = activityMessage("session-scoped-private-type");
   const firstSession = render(
-    activityView({ message, analytics, activitySession: firstActivitySession }),
+    activityView({
+      transcript: [message],
+      analytics,
+      activitySession: firstActivitySession,
+    }),
   );
   expect(errors).toHaveLength(1);
   firstSession.unmount();
 
   const secondSession = render(
     activityView({
-      message,
+      transcript: [message],
       analytics,
       activitySession: secondActivitySession,
     }),
   );
   secondSession.rerender(
     activityView({
-      message: structuredClone(message),
+      transcript: [structuredClone(message)],
       analytics,
       activitySession: secondActivitySession,
     }),
@@ -203,7 +219,7 @@ test("review activities use the dedicated translated chat label without telemetr
   };
   const view = render(
     activityView({
-      message: activityMessage("review"),
+      transcript: [activityMessage("review")],
       analytics,
       activitySession: { reportedUnknownActivityTypes: new Set<string>() },
     }),
@@ -233,7 +249,7 @@ test("a part only a newer release can read shows a neutral row in its place, nev
   } satisfies ChatUIMessage;
   const view = render(
     activityView({
-      message,
+      transcript: [message],
       analytics,
       activitySession: { reportedUnknownActivityTypes: new Set<string>() },
     }),
@@ -244,3 +260,82 @@ test("a part only a newer release can read shows a neutral row in its place, nev
   expect(view.container.textContent).not.toContain("citation");
   expect(errors).toEqual([]);
 });
+
+const CONSULT_CONTENT = {
+  version: 1,
+  status: CHAT_CONSULT_STATUS.completed,
+  synthesizer: {
+    kind: "cloud",
+    provider: "google",
+    requestedModelId: "synthesizer-model",
+  },
+  workers: [
+    {
+      id: "worker-1",
+      target: { kind: "cloud", provider: "google", modelId: "first-model" },
+      status: CHAT_CONSULT_WORKER_STATUS.done,
+      actualModelId: "first-model",
+      answer: "First worker answer.",
+    },
+    {
+      id: "worker-2",
+      target: { kind: "cloud", provider: "google", modelId: "second-model" },
+      status: CHAT_CONSULT_WORKER_STATUS.error,
+      errorCode: CHAT_CONSULT_ERROR_CODE.emptyResponse,
+      message: "Second worker failed.",
+    },
+  ],
+} satisfies ChatConsultActivityContent;
+
+test.each([{ stickyUserMessages: false }, { stickyUserMessages: true }])(
+  "opened consult rows stay open when the stored answer replaces the streamed card: %o",
+  ({ stickyUserMessages }) => {
+    const consultPart = {
+      type: "activity",
+      activityType: CHAT_CONSULT_ACTIVITY_TYPE,
+      content: CONSULT_CONTENT,
+    } as const;
+    const question = {
+      id: "question",
+      role: "user",
+      parts: [{ type: "text", content: "Compare the two drafts." }],
+    } satisfies ChatUIMessage;
+    const text = { type: "text", content: "Combined answer." } as const;
+    const viewOf = (transcript: ChatUIMessage[]) =>
+      activityView({
+        transcript,
+        analytics: noopAnalytics,
+        activitySession: { reportedUnknownActivityTypes: new Set<string>() },
+        stickyUserMessages,
+      });
+
+    const view = render(
+      viewOf([
+        question,
+        { id: "consult-run", role: "activity", parts: [consultPart] },
+        { id: "answer", role: "assistant", parts: [text] },
+      ]),
+    );
+    expect(view.queryByText("First worker answer.")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: /first-model/u }));
+    fireEvent.click(view.getByRole("button", { name: /second-model/u }));
+    expect(view.getByText("First worker answer.")).toBeDefined();
+
+    view.rerender(
+      viewOf([
+        question,
+        { id: "answer", role: "assistant", parts: [consultPart, text] },
+      ]),
+    );
+    expect(view.getByText("First worker answer.")).toBeDefined();
+    expect(view.getByText("Second worker failed.")).toBeDefined();
+
+    fireEvent.click(view.getByRole("button", { name: /first-model/u }));
+    expect(
+      view
+        .getByRole("button", { name: /first-model/u })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(view.getByText("Second worker failed.")).toBeDefined();
+  },
+);
