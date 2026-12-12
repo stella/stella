@@ -14,10 +14,7 @@ import {
   groupFileContentsByEntityId,
   uniquePath,
 } from "@/api/handlers/entities/zip-archive";
-import type {
-  ArchiveFileContent,
-  ArchiveNode,
-} from "@/api/handlers/entities/zip-archive";
+import type { ArchiveNode } from "@/api/handlers/entities/zip-archive";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -129,13 +126,12 @@ const fetchArchiveFile = async ({
  * Collect every descendant of `parentId` with the fields needed to
  * rebuild the folder tree, in one recursive CTE.
  */
-const collectDescendants = async (
-  safeDb: SafeDb,
+const collectDescendantsInTx = async (
+  tx: Parameters<Parameters<SafeDb>[0]>[0],
   parentId: SafeId<"entity">,
   workspaceId: SafeId<"workspace">,
 ) =>
-  await safeDb((tx) =>
-    tx.execute<ArchiveNode>(sql`
+  await tx.execute<ArchiveNode>(sql`
     WITH RECURSIVE descendants AS (
       SELECT ${entities.id}, ${entities.parentId}, ${entities.kind}, ${entities.name}
       FROM ${entities}
@@ -148,8 +144,7 @@ const collectDescendants = async (
       WHERE e.workspace_id = ${workspaceId}
     )
     SELECT id, parent_id AS "parentId", kind, name FROM descendants
-  `),
-  );
+  `);
 
 const ZIP_FETCH_KEY = "zip.archiveEntries";
 
@@ -201,62 +196,61 @@ const downloadZipHandler = async function* ({
     );
   }
 
-  const descendants = yield* Result.await(
-    collectDescendants(safeDb, entityId, workspaceId),
-  );
-
-  // Uploaded-file content for the document descendants, in one query.
-  let fileContentsByEntityId = new Map<string, ArchiveFileContent[]>();
-  if (descendants.length > 0) {
-    const descendantIds = descendants.map((node) =>
-      brandPersistedEntityId(node.id),
-    );
-    const fieldRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            entityId: entityVersions.entityId,
-            fileId: sql<string | null>`${fields.content}->>'id'`,
-            fileName: sql<string | null>`${fields.content}->>'fileName'`,
-            mimeType: sql<string | null>`${fields.content}->>'mimeType'`,
-          })
-          .from(fields)
-          .innerJoin(
-            entityVersions,
-            eq(fields.entityVersionId, entityVersions.id),
-          )
-          .innerJoin(
-            entities,
-            and(
-              eq(entityVersions.entityId, entities.id),
-              eq(entityVersions.id, entities.currentVersionId),
-              eq(entities.workspaceId, workspaceId),
-            ),
-          )
-          .where(
-            and(
-              inArray(entityVersions.entityId, descendantIds),
-              sql`${fields.content}->>'type' = 'file'`,
-            ),
+  const { descendants, uploadedFiles } = yield* Result.await(
+    safeDb(async (tx) => {
+      const nodes = await collectDescendantsInTx(tx, entityId, workspaceId);
+      if (nodes.length === 0) {
+        return { descendants: nodes, uploadedFiles: [] };
+      }
+      const descendantIds = nodes.map((node) =>
+        brandPersistedEntityId(node.id),
+      );
+      const fieldRows = await tx
+        .select({
+          entityId: entityVersions.entityId,
+          fileId: sql<string | null>`${fields.content}->>'id'`,
+          fileName: sql<string | null>`${fields.content}->>'fileName'`,
+          mimeType: sql<string | null>`${fields.content}->>'mimeType'`,
+        })
+        .from(fields)
+        .innerJoin(
+          entityVersions,
+          eq(fields.entityVersionId, entityVersions.id),
+        )
+        .innerJoin(
+          entities,
+          and(
+            eq(entityVersions.entityId, entities.id),
+            eq(entityVersions.id, entities.currentVersionId),
+            eq(entities.workspaceId, workspaceId),
           ),
-      ),
-    );
-    const uploadedFiles = fieldRows.flatMap((row) =>
-      row.fileId !== null && row.fileName !== null && row.mimeType !== null
-        ? [
-            {
-              entityId: String(row.entityId),
-              content: {
-                fileId: row.fileId,
-                fileName: row.fileName,
-                mimeType: row.mimeType,
-              },
-            },
-          ]
-        : [],
-    );
-    fileContentsByEntityId = groupFileContentsByEntityId(uploadedFiles);
-  }
+        )
+        .where(
+          and(
+            inArray(entityVersions.entityId, descendantIds),
+            sql`${fields.content}->>'type' = 'file'`,
+          ),
+        );
+      return {
+        descendants: nodes,
+        uploadedFiles: fieldRows.flatMap((row) =>
+          row.fileId !== null && row.fileName !== null && row.mimeType !== null
+            ? [
+                {
+                  entityId: String(row.entityId),
+                  content: {
+                    fileId: row.fileId,
+                    fileName: row.fileName,
+                    mimeType: row.mimeType,
+                  },
+                },
+              ]
+            : [],
+        ),
+      };
+    }),
+  );
+  const fileContentsByEntityId = groupFileContentsByEntityId(uploadedFiles);
 
   // Rebuild the tree → archive paths, rooted at the folder's own name.
   const rootId = String(entityId);

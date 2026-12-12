@@ -169,7 +169,13 @@ const packageContents = (
  */
 const decodeChapter = (bytes: Uint8Array): Result<string, EbookError> => {
   const declared = /^<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]{1,40})["']/u
-    .exec(Buffer.from(bytes.subarray(0, 512)).toString("latin1"))?.[1]
+    .exec(
+      Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset,
+        Math.min(512, bytes.byteLength),
+      ).toString("latin1"),
+    )?.[1]
     ?.toLowerCase();
   let encoding: "utf-8" | "utf-16le" | "utf-16be" = "utf-8";
   if (bytes[0] === 0xff && bytes[1] === 0xfe) {

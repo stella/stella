@@ -53,7 +53,7 @@ const desktopCredentialWriter = (
     if (body.userId !== fence.userId) {
       return panic("A desktop credential is issued only to the fenced account");
     }
-    const key = `${DESKTOP_REGISTRY_KEY_PREFIX}${Buffer.from(crypto.getRandomValues(new Uint8Array(64))).toString("hex")}`;
+    const key = `${DESKTOP_REGISTRY_KEY_PREFIX}${crypto.getRandomValues(new Uint8Array(64)).toHex()}`;
     const id = Bun.randomUUIDv7();
     // audit: skip - the issuer records the credential's receipt in this fenced transaction
     await fence.tx.insert(apikey).values({
