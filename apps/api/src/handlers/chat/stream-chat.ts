@@ -4708,9 +4708,14 @@ const processTurnForPersistence = ({
   ...stream
 }: ProcessTurnForPersistenceProps): AsyncIterable<PublicStreamChunk> => {
   const initialMessageIds = new Set(initialMessages.map(({ id }) => id));
+  const processorRef: { current: ChatStreamProcessor | null } = {
+    current: null,
+  };
   const { processor, message } = createStreamMessageCapture({
     initialMessages,
-    capture: (streamed, allMessages) => {
+    capture: (streamed) => {
+      const allMessages =
+        processorRef.current === null ? [] : processorRef.current.getMessages();
       const turnActivityParts = allMessages
         .filter(
           (entry) =>
@@ -4741,6 +4746,7 @@ const processTurnForPersistence = ({
           });
     },
   });
+  processorRef.current = processor;
   return processServerChatStream({
     ...stream,
     getResponseMessage: message,
