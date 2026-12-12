@@ -4900,6 +4900,7 @@
   "knowledge.playbooks.saveFailed": "Failed to save playbook",
   "knowledge.playbooks.severity.blocker": "Blocker",
   "knowledge.playbooks.severityLabel": "Severity",
+  "knowledge.playbooks.sourceCount": "{count, plural, one {# source document} other {# source documents}}",
   "knowledge.playbooks.staleCopy.loaded": "A newer version of this playbook has loaded. Reload before editing.",
   "knowledge.playbooks.staleCopy.unavailable": "The latest version of this playbook could not be loaded. This is the last loaded copy and may be out of date.",
   "knowledge.playbooks.starters.addedToast": "Playbook added",

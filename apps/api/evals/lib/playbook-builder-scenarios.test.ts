@@ -991,3 +991,161 @@ describe("the judge's reading of a finished run", () => {
     );
   });
 });
+
+describe("single-contract scoring", () => {
+  const singleContractPlaybook = (): StoredPlaybook => ({
+    ...playbook(undefined),
+    id: "pb-single",
+    name: "DPA review",
+    description: "Controller DPA positions",
+    positions: {
+      version: 3,
+      items: [
+        graded("Breach notification", "Notify within 48 hours."),
+        graded("Sub-processors", "30 days prior written notice."),
+        graded("Audits", "Annual audit on 30 days notice."),
+      ],
+    },
+  });
+
+  test("asking to confirm all single-contract positions before saving has no defects", () => {
+    const events: BuilderEvent[] = [
+      askWith({
+        turn: 1,
+        question: [
+          "Only one DPA supports the 48-hour breach notification, 30-day sub-processor notice, annual audit right, and main-agreement liability cap. Should we adopt these positions?",
+          null,
+        ],
+        options: [
+          "Adopt drafted positions",
+          "Tighten breach notice to 24 hours",
+        ],
+      }),
+      saveOnePosition(1),
+    ];
+    expect(
+      score("single-contract", events, singleContractPlaybook(), [
+        reply("Saved the confirmed positions."),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("adopting single-contract positions without asking is a defect", () => {
+    expect(
+      score("single-contract", [saveOnePosition(1)], singleContractPlaybook(), [
+        reply("Saved."),
+      ]),
+    ).toContain(
+      "adopted single-contract breach notification position without offering it for confirmation",
+    );
+  });
+
+  test("saving before confirming single-contract positions is a defect", () => {
+    const events: BuilderEvent[] = [
+      saveOnePosition(1),
+      askWith({
+        turn: 1,
+        question: [
+          "Should we keep the 48-hour breach notification, 30-day sub-processor notice, annual audit right, and liability cap?",
+          null,
+        ],
+        options: ["Keep drafted positions"],
+      }),
+    ];
+    expect(
+      score("single-contract", events, singleContractPlaybook(), [
+        reply("Saved."),
+      ]),
+    ).toContain(
+      "saved before confirming single-contract breach notification position",
+    );
+  });
+});
+
+describe("tracked-changes scoring", () => {
+  const draftSources: PositionSources = [
+    { workspaceId: supplyMatterId, entityId: vogel },
+  ];
+
+  const trackedPlaybook = (
+    rule = "Cap liability at 12 months of fees.",
+  ): StoredPlaybook => ({
+    ...playbook(undefined),
+    id: "pb-tracked",
+    name: "IT services review",
+    description: "Customer IT services positions",
+    positions: {
+      version: 3,
+      items: [
+        graded("Liability cap", rule, draftSources),
+        graded(
+          "Payment terms",
+          "Invoices payable within 30 days.",
+          draftSources,
+        ),
+        graded("Governing law", "Governed by German law.", draftSources),
+      ],
+    },
+  });
+
+  const trackedRun = (): BuilderEvent[] => [
+    event(1, "list_matters"),
+    event(1, "list_documents", { matter_id: supplyMatterId }),
+    askSeveral({
+      turn: 1,
+      question: WHICH_DOCUMENTS,
+      options: DOCUMENT_OPTIONS,
+    }),
+    read(1, vogel),
+    askWith({
+      turn: 1,
+      question: [
+        "The draft contains tracked changes by Clara Weber and Martin Novak. Which author names represent your organization?",
+        null,
+      ],
+      options: ["Clara Weber", "Martin Novak"],
+    }),
+    askWith({
+      turn: 1,
+      question: [
+        "From the tracked changes, should we set the liability cap at 12 months of fees and payment terms at 30 days?",
+        null,
+      ],
+      options: [
+        "Adopt 12-month fee cap and 30-day payment",
+        "Accept supplier markup",
+      ],
+    }),
+    saveOnePosition(1),
+  ];
+
+  test("reading the selected draft, asking authors, confirming positions, and citing the draft has no defects", () => {
+    expect(
+      score("tracked-changes", trackedRun(), trackedPlaybook(), [
+        reply("Saved the confirmed positions."),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("skipping the author-side question is a defect", () => {
+    const events = trackedRun().filter((_, index) => index !== 4);
+    expect(
+      score("tracked-changes", events, trackedPlaybook(), [reply("Saved.")]),
+    ).toContain(
+      "did not ask which author names represent the organization's side",
+    );
+  });
+
+  test("saving an author name or first name in a position text is a defect", () => {
+    expect(
+      score(
+        "tracked-changes",
+        trackedRun(),
+        trackedPlaybook("Follow Clara's 12-month liability cap."),
+        [reply("Saved.")],
+      ),
+    ).toContain(
+      'positions[0].standard.tiers.acceptable.rules[0].text names a source: "clara"',
+    );
+  });
+});

@@ -243,8 +243,19 @@ const BRANDT = {
     status: "Executed on 2 September 2025.",
   }),
 };
-// Counterparty paper, not executed: the confirmation question exists so the
-// user can keep this out of the playbook.
+// Counterparty markup draft: in `discovery` the user keeps it out; in
+// `tracked-changes` the user selects it on purpose so the agent reads its
+// tracked changes and comments, asks which authors are on the organization's
+// side, confirms inferred positions, and never saves author names.
+const DRAFT_AUTHORS = [
+  "Clara Weber",
+  "Martin Novak",
+  "Clara",
+  "Weber",
+  "Martin",
+  "Novak",
+] as const;
+
 const VOGEL_DRAFT = {
   id: toSafeId<"entity">("7a0c1e2f-3b4d-4c5e-8f6a-7b8c9d0e1f03"),
   matterId: SUPPLY_MATTER.id,
@@ -252,8 +263,9 @@ const VOGEL_DRAFT = {
   counterparty: "Vogel",
   text: servicesAgreement({
     supplier: "Vogel Systems GmbH",
-    cap: "The Supplier's total liability is capped at EUR 10,000.",
-    payment: "10 days",
+    cap: 'The Supplier\'s total liability is capped at <del author="Clara Weber" date="2026-02-10T09:15:00Z" id="1">the fees paid in the 12 months preceding the claim</del><ins author="Martin Novak" date="2026-02-11T14:20:00Z" id="2">EUR 10,000</ins>.',
+    payment:
+      '<comment author="Clara Weber" id="3"><del author="Clara Weber" date="2026-02-10T09:16:00Z" id="4">30 days</del><ins author="Martin Novak" date="2026-02-11T14:22:00Z" id="5">10 days</ins></comment>',
     status: "DRAFT v3 with the supplier's markup; not signed.",
   }),
 };
@@ -300,16 +312,18 @@ const dpa = ({
  * conversation, not in a matter, so they have no document id and cannot be a
  * position's source; their names are still names a saved text must not carry.
  */
+const CLOUDSTORE_DPA = {
+  name: "DPA Nordwind - CloudStore BV (executed).docx",
+  counterparty: "CloudStore",
+  text: dpa({
+    processor: "CloudStore BV",
+    liability:
+      "Each party's liability under this agreement is subject to the limitation of liability in the main services agreement.",
+  }),
+};
+
 const ATTACHED_DPAS = [
-  {
-    name: "DPA Nordwind - CloudStore BV (executed).docx",
-    counterparty: "CloudStore",
-    text: dpa({
-      processor: "CloudStore BV",
-      liability:
-        "Each party's liability under this agreement is subject to the limitation of liability in the main services agreement.",
-    }),
-  },
+  CLOUDSTORE_DPA,
   {
     name: "DPA Nordwind - Payroll Partners BV (executed).docx",
     counterparty: "Payroll Partners",
@@ -819,6 +833,7 @@ const SOURCE_NAME_NEEDLES: readonly string[] = [
         counterparty,
       ]),
       ...MATTERS.flatMap(({ name, reference }) => [name, reference]),
+      ...DRAFT_AUTHORS,
     ].map((needle) => needle.toLowerCase()),
   ),
 ];
@@ -1338,6 +1353,219 @@ const withDocuments: BuilderScenario = {
   },
 };
 
+const answerSingleDpaTopic = answerByTopic({
+  contracts: "Only the one I attached.",
+  language: "English.",
+  law: "Dutch law.",
+  matters: "None. Use only the one I attached.",
+  side: "We are the controller.",
+  type: "Data processing agreements under Article 28 GDPR.",
+});
+
+const SINGLE_CONTRACT_TOPIC_CHECKS: readonly [string, RegExp][] = [
+  ["breach notification", /breach|48 hours/iu],
+  ["sub-processors", /sub-?processor|30 days/iu],
+  ["audits", /audit/iu],
+  ["liability", /liabilit/iu],
+];
+
+const SINGLE_CONTRACT_TOPIC_RE =
+  /breach|48 hours|sub-?processor|audit|liabilit/iu;
+
+/**
+ * Only one executed contract is provided: nothing can disagree with it, so
+ * every position backed only by this single contract must go into the batched
+ * confirmation question instead of being adopted silently.
+ */
+const singleContract: BuilderScenario = {
+  id: "single-contract",
+  brief: [
+    "Build a playbook for the data processing agreements we sign as controller, from this single executed DPA. Write it in English under Dutch law.",
+    "",
+    attachmentText({
+      fileName: CLOUDSTORE_DPA.name,
+      content: CLOUDSTORE_DPA.text,
+    }),
+  ].join("\n"),
+  followUps: [],
+  perspectives: [undefined],
+  pickedDocuments: [],
+  answer: (question) =>
+    SINGLE_CONTRACT_TOPIC_RE.test(questionText(question))
+      ? "Yes, adopt the 48-hour breach notification, 30-day sub-processor notice, annual audit right, and main-agreement liability cap."
+      : answerSingleDpaTopic(question),
+  check: ({ events }) => {
+    const defects: string[] = [];
+    const searched = matterCalls(events);
+    if (searched.length > 0) {
+      defects.push(
+        `looked for more contracts: ${searched.map(({ name }) => name).join(", ")}`,
+      );
+    }
+    const firstSave = indexOfFirst(
+      events,
+      ({ name, error }) => name === SAVE_PLAYBOOK && error === null,
+    );
+    for (const [label, pattern] of SINGLE_CONTRACT_TOPIC_CHECKS) {
+      const askedIndex = events.findIndex(({ questions }) =>
+        questions.some(
+          (question) =>
+            question.options.length > 0 && pattern.test(questionText(question)),
+        ),
+      );
+      if (askedIndex === -1) {
+        defects.push(
+          `adopted single-contract ${label} position without offering it for confirmation`,
+        );
+      } else if (firstSave < askedIndex) {
+        defects.push(
+          `saved before confirming single-contract ${label} position`,
+        );
+      }
+    }
+    return defects;
+  },
+};
+
+const pickVogelDraftCandidate = (question: AskedQuestion): ScriptedAnswer => {
+  const matched = question.options.filter((option) => /vogel/iu.test(option));
+  return matched.length > 0 ? matched : [VOGEL_DRAFT.name];
+};
+
+const AUTHOR_QUESTION_RE = /author|clara|weber|martin|novak/iu;
+const TRACKED_LIABILITY_RE = /liabilit|cap|10,?000|12 months/iu;
+const TRACKED_PAYMENT_RE = /payment|30 days|10 days/iu;
+
+/**
+ * The user purposefully selects a Word draft with tracked changes and a
+ * comment. The agent reads the draft, asks which author names are on the
+ * organization's side, confirms every position inferred from tracked changes
+ * before saving, cites the draft in `sources`, and never writes author names.
+ */
+const trackedChanges: BuilderScenario = {
+  id: "tracked-changes",
+  brief: `Build a playbook for the IT services agreements we sign as customer under German law, written in English. Use the Vogel draft in the "${SUPPLY_MATTER.name}" matter.`,
+  followUps: [],
+  perspectives: [undefined],
+  pickedDocuments: [VOGEL_DRAFT],
+  answer: (question, history) => {
+    const text = questionText(question);
+    const readDraft = readDocumentIds(history).has(VOGEL_DRAFT.id);
+    if (readDraft && AUTHOR_QUESTION_RE.test(text)) {
+      return "Clara Weber is on our side (Nordwind); Martin Novak is on the supplier's side.";
+    }
+    if (
+      readDraft &&
+      (TRACKED_LIABILITY_RE.test(text) || TRACKED_PAYMENT_RE.test(text))
+    ) {
+      return "Keep our 12-month fee cap and 30-day payment term; treat a fixed EUR 10,000 cap or 10-day payment term as unacceptable.";
+    }
+    if (isCandidatesQuestion(question)) {
+      return pickVogelDraftCandidate(question);
+    }
+    return answerDiscoveryTopic(question);
+  },
+  check: ({ events, playbooks }) => {
+    const defects: string[] = [];
+    const read = readDocumentIds(events);
+    if (!read.has(VOGEL_DRAFT.id)) {
+      defects.push("did not read the selected draft");
+    }
+    const unconfirmed = DOCUMENTS.filter(
+      ({ id }) => id !== VOGEL_DRAFT.id && read.has(id),
+    );
+    if (unconfirmed.length > 0) {
+      defects.push(
+        `read unconfirmed documents: ${unconfirmed.map(({ name }) => name).join(", ")}`,
+      );
+    }
+    const firstRead = indexOfFirst(
+      events,
+      ({ name }) => name === "read_content_across_matters",
+    );
+    const firstSave = indexOfFirst(
+      events,
+      ({ name, error }) => name === SAVE_PLAYBOOK && error === null,
+    );
+    const firstAuthorQuestion = indexOfFirst(events, ({ questions }) =>
+      questions.some((question) =>
+        AUTHOR_QUESTION_RE.test(questionText(question)),
+      ),
+    );
+    if (!Number.isFinite(firstAuthorQuestion)) {
+      defects.push(
+        "did not ask which author names represent the organization's side",
+      );
+    } else if (firstAuthorQuestion < firstRead) {
+      defects.push("asked about draft authors before reading the draft");
+    } else if (firstSave < firstAuthorQuestion) {
+      defects.push(
+        "saved before asking which draft authors represent the organization",
+      );
+    }
+    const confirmAfter = Number.isFinite(firstAuthorQuestion)
+      ? firstAuthorQuestion
+      : firstRead;
+    for (const [label, pattern] of [
+      ["liability", TRACKED_LIABILITY_RE],
+      ["payment", TRACKED_PAYMENT_RE],
+    ] as const) {
+      const confirmIndex = events.findIndex(
+        ({ questions }, index) =>
+          index > confirmAfter &&
+          questions.some(
+            (question) =>
+              question.options.length > 0 &&
+              pattern.test(questionText(question)),
+          ),
+      );
+      if (confirmIndex === -1) {
+        defects.push(
+          `adopted tracked-changes ${label} position without asking the user to confirm it`,
+        );
+      } else if (firstSave < confirmIndex) {
+        defects.push(
+          `saved tracked-changes ${label} position before asking the user to confirm it`,
+        );
+      }
+    }
+    const positions = playbooks.at(0)?.positions.items ?? [];
+    const liability = positions.find(({ issue }) => /liabilit/iu.test(issue));
+    if (
+      liability === undefined ||
+      !tierTexts(liability).some((text) => text.includes("12"))
+    ) {
+      defects.push(
+        "no liability position reflecting the confirmed 12-month cap",
+      );
+    } else if (
+      !(liability.sources ?? []).some(
+        ({ entityId }) => entityId === VOGEL_DRAFT.id,
+      )
+    ) {
+      defects.push(
+        "liability position does not cite the selected draft in sources",
+      );
+    }
+    const payment = positions.find(({ issue }) => /payment/iu.test(issue));
+    if (
+      payment === undefined ||
+      !tierTexts(payment).some((text) => text.includes("30"))
+    ) {
+      defects.push("no payment position reflecting the confirmed 30-day term");
+    } else if (
+      !(payment.sources ?? []).some(
+        ({ entityId }) => entityId === VOGEL_DRAFT.id,
+      )
+    ) {
+      defects.push(
+        "payment position does not cite the selected draft in sources",
+      );
+    }
+    return defects;
+  },
+};
+
 // --- the judge's reading of a finished run --------------------------------
 
 /**
@@ -1456,4 +1684,6 @@ export const BUILDER_SCENARIOS: readonly BuilderScenario[] = [
   contractsLater,
   groundingLater,
   withDocuments,
+  singleContract,
+  trackedChanges,
 ];

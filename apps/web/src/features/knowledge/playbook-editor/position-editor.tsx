@@ -83,7 +83,10 @@ import {
 } from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { Switch } from "@/components/switch";
-import type { ResolvedPositionSource } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
+import {
+  countPositionSources,
+  type ResolvedPositionSource,
+} from "@/features/knowledge/playbook-editor/playbook-editor.logic";
 import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
@@ -251,6 +254,7 @@ export const PositionEditor = ({
   const [cardRef, setCardRef] = useState<HTMLElement | null>(null);
   const [gripRef, setGripRef] = useState<HTMLButtonElement | null>(null);
   const { sourceId } = position;
+  const sourceCount = countPositionSources(position);
   const announcementName =
     position.issue.trim() || t("knowledge.playbooks.untitledPosition");
   const bodyId = useId();
@@ -358,6 +362,13 @@ export const PositionEditor = ({
             )}
             {!open && position.mode === "graded" && (
               <CollapsedTierDots position={position} />
+            )}
+            {!open && sourceCount > 0 && (
+              <span
+                className={cn(POSITION_HEADER_META_CLASS, "hidden @xl:inline")}
+              >
+                {t("knowledge.playbooks.sourceCount", { count: sourceCount })}
+              </span>
             )}
             {!position.enabled && (
               <span
@@ -474,6 +485,7 @@ export const PositionEditor = ({
               onChange(withoutPositionSource(position, source))
             }
             sources={sources}
+            totalCount={sourceCount}
           />
         </div>
       )}
@@ -490,77 +502,81 @@ export const PositionEditor = ({
 
 // ── Sources: the documents a position was taken from ──
 // Document names are shown here and never written into the position's text.
-// Only sources this reader can open are listed; when there are none, the row
-// renders nothing (no placeholder, no count). A listed source can be removed.
-// Sources are added only by the playbook builder.
+// The total number of supporting source documents is shown for every reader;
+// only sources this reader can open are listed by name and can be opened or
+// removed. Sources are added only by the playbook builder.
 
 const PositionSourcesRow = ({
   sources,
+  totalCount,
   onRemove,
 }: {
   sources: readonly ResolvedPositionSource[];
+  totalCount: number;
   onRemove: (source: ResolvedPositionSource) => void;
 }) => {
   const t = useTranslations();
   const router = useRouter();
-  if (sources.length === 0) {
+  if (totalCount === 0) {
     return null;
   }
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className={REVIEW_SECTION_LABEL_CLASS}>
-        {t("chat.webSearch.sources")}
+        {t("knowledge.playbooks.sourceCount", { count: totalCount })}
       </span>
-      <ul className="flex min-w-0 flex-wrap items-center gap-1">
-        {sources.map((source) => (
-          <li
-            className="bg-muted/50 flex max-w-full min-w-0 items-center rounded-md ps-2 text-xs"
-            key={`${source.workspaceId}:${source.entityId}`}
-          >
-            <Button
-              className="group/plain flex min-w-0 self-stretch"
-              onClick={() =>
-                detached(
-                  openEntityInInspector({
-                    documentOnScreen: getCurrentWorkspaceDocument(
-                      router.state.matches,
-                    ),
-                    entityId: source.entityId,
-                    label: source.name,
-                    workspaceId: source.workspaceId,
-                  }),
-                  "position-editor.open-source",
-                )
-              }
-              variant="plain"
+      {sources.length > 0 && (
+        <ul className="flex min-w-0 flex-wrap items-center gap-1">
+          {sources.map((source) => (
+            <li
+              className="bg-muted/50 flex max-w-full min-w-0 items-center rounded-md ps-2 text-xs"
+              key={`${source.workspaceId}:${source.entityId}`}
             >
-              <span className="group-hover/plain:text-foreground flex min-w-0 items-baseline gap-1.5 py-1">
-                <TruncatedText className="font-medium" render={<UserText />}>
-                  {source.name}
-                </TruncatedText>
-                <TruncatedText
-                  className="text-muted-foreground"
-                  render={<UserText />}
-                >
-                  {source.workspaceName}
-                </TruncatedText>
-              </span>
-            </Button>
-            <Button
-              aria-label={t("knowledge.playbooks.removeSource", {
-                documentName: source.name,
-              })}
-              className="shrink-0"
-              onClick={() => onRemove(source)}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <XIcon />
-            </Button>
-          </li>
-        ))}
-      </ul>
+              <Button
+                className="group/plain flex min-w-0 self-stretch"
+                onClick={() =>
+                  detached(
+                    openEntityInInspector({
+                      documentOnScreen: getCurrentWorkspaceDocument(
+                        router.state.matches,
+                      ),
+                      entityId: source.entityId,
+                      label: source.name,
+                      workspaceId: source.workspaceId,
+                    }),
+                    "position-editor.open-source",
+                  )
+                }
+                variant="plain"
+              >
+                <span className="group-hover/plain:text-foreground flex min-w-0 items-baseline gap-1.5 py-1">
+                  <TruncatedText className="font-medium" render={<UserText />}>
+                    {source.name}
+                  </TruncatedText>
+                  <TruncatedText
+                    className="text-muted-foreground"
+                    render={<UserText />}
+                  >
+                    {source.workspaceName}
+                  </TruncatedText>
+                </span>
+              </Button>
+              <Button
+                aria-label={t("knowledge.playbooks.removeSource", {
+                  documentName: source.name,
+                })}
+                className="shrink-0"
+                onClick={() => onRemove(source)}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <XIcon />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 };
