@@ -254,26 +254,10 @@ export const chatCloudRunTarget = (
  * `local_runner_*` kind (`ai-errors.ts`), which every client reads from the
  * stored thread.
  */
-export const CHAT_LOCAL_RUN_REFUSAL = {
-  /** Running chat turns on a computer is not enabled for this member. */
-  unavailable: "local_run_unavailable",
-  /** The organization does not let a run go that far without asking. */
-  approvalsAboveLimit: "local_run_approvals_above_limit",
-  /**
-   * The organization keeps AI off members' computers (`desktopAIActions` is
-   * `off`). A run already going when it was turned off finishes.
-   */
-  organizationOff: "local_run_organization_off",
-  /** A turn cannot both run in the agent sandbox and on a computer. */
-  conflictingRunMode: "local_run_conflicting_run_mode",
-  /**
-   * The folder a member asked to allow is not one their computer lists. Only
-   * the folder approval endpoint answers it.
-   */
-  folderUnavailable: "local_run_folder_unavailable",
-} as const;
-export type ChatLocalRunRefusal =
-  (typeof CHAT_LOCAL_RUN_REFUSAL)[keyof typeof CHAT_LOCAL_RUN_REFUSAL];
+export {
+  CHAT_LOCAL_RUN_REFUSAL,
+  type ChatLocalRunRefusal,
+} from "./refusal-constants";
 
 /** One harness on one computer, as its runner last reported it. */
 export type ChatLocalHarnessReadiness = DesktopRunnerHarnessReport & {

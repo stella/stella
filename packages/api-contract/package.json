@@ -248,6 +248,7 @@
     "./hosted-checkout": "./src/hosted-checkout.ts",
     "./professional-use": "./src/professional-use.ts",
     "./sso": "./src/sso.ts",
+    "./sso-entry": "./src/sso-entry.ts",
     "./two-factor-policy": "./src/two-factor-policy.ts",
     "./auto-connect": "./src/auto-connect.ts",
     "./ai-client-access": "./src/ai-client-access.ts",
@@ -334,7 +335,8 @@
     "./document-name": "./src/document-name.ts",
     "./matter-reference": "./src/matter-reference.ts",
     "./matter-reference-edit": "./src/matter-reference-edit.ts",
-    "./refusal-codes": "./src/refusal-codes.ts"
+    "./refusal-codes": "./src/refusal-codes.ts",
+    "./refusal-constants": "./src/refusal-constants.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
