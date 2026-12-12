@@ -55,6 +55,7 @@ import {
   caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawSources,
+  chatRunLogs,
   chatThreads,
   contacts,
   documentReviewRuns,
@@ -6109,3 +6110,34 @@ export const lockWorkspaceViewsForReorder = async (
       .orderBy(workspaceViews.id)
       .limit(limit),
   });
+/**
+ * Locks a chat run log header row for an exclusive batch append, returning all
+ * fields needed for budget checking and reference-summary advancement in one
+ * statement.
+ */
+export const lockChatRunLogForAppend = async (
+  tx: Transaction,
+  {
+    organizationId,
+    runId,
+  }: { organizationId: SafeId<"organization">; runId: string },
+) => {
+  const [log] = await tx
+    .select({
+      bytesUsed: chatRunLogs.bytesUsed,
+      closedAt: chatRunLogs.closedAt,
+      nextSeq: chatRunLogs.nextSeq,
+      referenceSummary: chatRunLogs.referenceSummary,
+      turnId: chatRunLogs.turnId,
+    })
+    .from(chatRunLogs)
+    .where(
+      and(
+        eq(chatRunLogs.organizationId, organizationId),
+        eq(chatRunLogs.runId, runId),
+      ),
+    )
+    .for("update")
+    .limit(1);
+  return log;
+};
