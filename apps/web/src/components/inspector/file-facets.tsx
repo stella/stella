@@ -53,6 +53,7 @@ export const FullViewPreviewGuard = ({
  * tab — no conditional hooks inside the parent's pdfTabs.map.
  */
 type TabFacetBarProps = {
+  isActive: boolean;
   facet: Facet;
   onChange: (next: Facet) => void;
   pulseSeq?: number | undefined;
@@ -70,6 +71,7 @@ type TabFacetBarProps = {
 };
 
 export const TabFacetBar = ({
+  isActive,
   facet,
   onChange,
   pulseSeq,
@@ -81,7 +83,10 @@ export const TabFacetBar = ({
   baseFacets,
 }: TabFacetBarProps) => {
   const t = useTranslations();
-  const dataQuery = useQuery(entityVersionsOptions({ workspaceId, entityId }));
+  const dataQuery = useQuery({
+    ...entityVersionsOptions({ workspaceId, entityId }),
+    enabled: isActive,
+  });
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "TabFacetBar:query");
   const data = dataView.type === "items" ? dataView.items : undefined;

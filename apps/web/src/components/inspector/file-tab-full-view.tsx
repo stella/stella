@@ -62,6 +62,7 @@ export const FileTabFullView = ({
       )}
       {header}
       <TabFacetBar
+        isActive={isActive}
         // Preview is intentionally absent in fullscreen — the
         // main view IS the preview. If the user enters Full
         // view with Preview active in sidepeek, the

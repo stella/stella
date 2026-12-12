@@ -778,7 +778,10 @@ const CreateContactDialog = ({
   const submitOnce = useSingleFlight();
   const extraction = useProcuracaoExtraction();
   const schema = createContactSchema(t("common.required"));
-  const mcpCatalogQuery = useQuery(mcpConnectorsOptions(activeOrganizationId));
+  const mcpCatalogQuery = useQuery({
+    ...mcpConnectorsOptions(activeOrganizationId),
+    enabled: open,
+  });
   const mcpCatalogView = queryView(mcpCatalogQuery);
   useQueryViewError(mcpCatalogView, "CreateContactDialog:query");
   const mcpCatalog =

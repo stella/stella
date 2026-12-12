@@ -624,6 +624,7 @@ const FileTabSidepeek = ({
   // when the user returns to Preview.
   const facetBar = (
     <TabFacetBar
+      isActive={isActive}
       baseFacets={FACETS}
       entityId={tab.entityId}
       facet={facet}

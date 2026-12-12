@@ -763,6 +763,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("require-entity-actions-row.fixture.tsx", [
     "require-entity-actions-row/require-entity-actions-row",
   ]),
+  fixtureRuleOverride("require-panel-query-activation.fixture.tsx", [
+    "require-panel-query-activation/require-panel-query-activation",
+  ]),
   fixtureRuleOverride("require-timestamp-tooltip.fixture.tsx", [
     "require-timestamp-tooltip/require-timestamp-tooltip",
   ]),
@@ -2264,6 +2267,7 @@ const config = defineConfig({
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
     "./.oxlint-plugins/require-entity-actions-row.ts",
+    "./.oxlint-plugins/require-panel-query-activation.ts",
     "./.oxlint-plugins/require-timestamp-tooltip.ts",
     "./.oxlint-plugins/no-raw-date-parsing.ts",
     "./.oxlint-plugins/prefer-temporal.ts",
@@ -9013,6 +9017,8 @@ const config = defineConfig({
       rules: {
         "disabled-switch-needs-reason/disabled-switch-needs-reason": "error",
         "require-entity-actions-row/require-entity-actions-row": "error",
+        "require-panel-query-activation/require-panel-query-activation":
+          "error",
         "require-timestamp-tooltip/require-timestamp-tooltip": "error",
       },
     },

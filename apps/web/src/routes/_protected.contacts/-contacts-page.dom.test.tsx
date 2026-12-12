@@ -77,6 +77,7 @@ const DVORAK = contact(
 const BOTH = [KROUPA, DVORAK];
 
 const listRequests: URL[] = [];
+const connectorRequests: URL[] = [];
 const unexpected: string[] = [];
 const clients: InstanceType<typeof QueryClient>[] = [];
 
@@ -98,6 +99,7 @@ const serve = (contacts: readonly ContactItem[]) => {
       // The new-contact dialog reads the connector catalog for its registry
       // lookup.
       if (url.pathname.endsWith("/mcp/connectors")) {
+        connectorRequests.push(url);
         return Response.json({
           canManageCustomConnectors: false,
           connectors: [],
@@ -135,6 +137,7 @@ afterEach(() => {
   clients.length = 0;
   globalThis.fetch = previousFetch;
   listRequests.length = 0;
+  connectorRequests.length = 0;
   unexpected.length = 0;
 });
 
@@ -252,6 +255,21 @@ const hasText = (ui: Ui, text: string) => ui.queryByText(text) !== null;
 const sentQueries = () => listRequests.map((url) => url.searchParams.get("q"));
 
 describe("contacts page empty states", () => {
+  test("loads connector availability only while the create dialog is open", async () => {
+    serve(BOTH);
+    const ui = await openContacts();
+    await testing.waitFor(() => expect(contactNames(ui).length).toBe(2));
+    expect(connectorRequests.length).toBe(0);
+
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.contacts.newContact }),
+      );
+    });
+    await testing.waitFor(() => expect(connectorRequests.length).toBe(1));
+    expect(unexpected).toEqual([]);
+  });
+
   test("a search that matches nothing names the query, not the first-use screen", async () => {
     serve(BOTH);
     const ui = await openContacts();
