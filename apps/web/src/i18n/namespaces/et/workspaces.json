@@ -366,6 +366,8 @@
         "inSync": "Sünkroonis",
         "nobody": "Ei kontrollita",
         "paused": "Peatatud, kuni ühendate oma Microsofti konto uuesti.",
+        "pushBlocked": "Uuemat versiooni ei salvestatud SharePointi, sest fail oli lukus või SharePoint oli hõivatud. See tuleb sinna uuesti salvestada.",
+        "pushRefused": "Fail muutus SharePointis ja siinne uuem versioon ei pruugi olla sinna salvestatud. Muudatuste kontrollimine lisab SharePointi faili uusima versioonina.",
         "remoteAhead": "Uuem versioon ootab lisamist.",
         "remoteUnavailable": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei leia faili. See võib olla teisaldatud, kustutatud või pole enam jagatud."
       },
