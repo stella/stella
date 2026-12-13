@@ -357,7 +357,7 @@ export const sendSignedAwsRequest = async ({
     headers: signedHeaders,
     body,
     maxBytes,
-    timeout: { type: "headers", ms: timeoutMs },
+    timeoutMs,
     signal,
     redirect: "error",
   });

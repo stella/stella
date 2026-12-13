@@ -110,7 +110,7 @@ export const createFakeSqsQueue = (): FakeSqsQueue => {
         deletedMessageIds.push(deleted.id);
       }
     }
-    return jsonResponse(200, {});
+    return jsonResponse(200, undefined);
   };
 
   const release = (body: string) => {

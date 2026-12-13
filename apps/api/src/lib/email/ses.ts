@@ -287,7 +287,7 @@ export const createSESTransport = (
         credentials,
       });
       if (response.isErr()) {
-        throw response.error;
+        return await Promise.reject(response.error);
       }
 
       const decoded = Result.try((): unknown =>

@@ -95,7 +95,10 @@ export const sqsClientFor = ({ region }: SqsQueue): SqsClient => {
         signal,
       });
       if (response.isErr()) {
-        throw response.error;
+        return await Promise.reject(response.error);
+      }
+      if (target === "AmazonSQS.DeleteMessage") {
+        return undefined;
       }
       const parsed: unknown = JSON.parse(
         new TextDecoder("utf-8", { fatal: true }).decode(response.value.body),
