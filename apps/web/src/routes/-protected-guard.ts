@@ -6,6 +6,11 @@ import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 
 import { isInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
+import {
+  captureSessionQueryOwner,
+  isCurrentSessionQueryOwner,
+  markAuthBootstrapQueryOwner,
+} from "@/lib/account/auth-query-owner";
 import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
@@ -72,14 +77,17 @@ export const loadProtectedContext = async ({
   const userId = authContext.session.userId;
 
   // The two-factor requirement endpoint resolves member authorization once and
-  // piggybacks the caller's professional-use state when membership is present,
-  // avoiding a second `/v1/me/professional-use` round trip on cold loads.
+  // piggybacks the caller's professional-use state and role when membership is
+  // present, avoiding separate `/v1/me/professional-use` and
+  // `/api/auth/organization/get-active-member-role` round trips on cold loads.
+  const authQueryOwner = captureSessionQueryOwner(context.queryClient);
+  const twoFactorQueryOptions = twoFactorRequirementOptions({
+    userId,
+    organizationId: activeOrganizationId,
+  });
   const twoFactorRequirement = await ensureRouteQueryData(
     context.queryClient,
-    twoFactorRequirementOptions({
-      userId,
-      organizationId: activeOrganizationId,
-    }),
+    twoFactorQueryOptions,
   );
   await requireProfessionalUseForSignedInRoute({
     authContext,
@@ -99,6 +107,36 @@ export const loadProtectedContext = async ({
       throw: true,
     });
     return panic("TanStack Router did not throw the two-factor redirect.");
+  }
+
+  if (
+    !heldForTwoFactorSetup &&
+    twoFactorRequirement.role !== undefined &&
+    isCurrentSessionQueryOwner(context.queryClient, authQueryOwner)
+  ) {
+    const sourceUpdatedAt =
+      context.queryClient.getQueryState(twoFactorQueryOptions.queryKey)
+        ?.dataUpdatedAt ?? 0;
+    const existingRoleState = context.queryClient.getQueryState(
+      roleOptions.queryKey,
+    );
+    const existingRole = existingRoleState?.data;
+    const shouldSeedRole =
+      existingRole === undefined ||
+      (sourceUpdatedAt > 0 &&
+        (existingRoleState?.dataUpdatedAt ?? 0) < sourceUpdatedAt);
+    if (shouldSeedRole) {
+      context.queryClient.setQueryData(
+        roleOptions.queryKey,
+        twoFactorRequirement.role,
+        sourceUpdatedAt > 0 ? { updatedAt: sourceUpdatedAt } : undefined,
+      );
+      markAuthBootstrapQueryOwner({
+        queryClient: context.queryClient,
+        queryKey: roleOptions.queryKey,
+        owner: authQueryOwner,
+      });
+    }
   }
 
   // Start optional shell data immediately. The loader settles the role before

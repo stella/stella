@@ -10,7 +10,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 const { QueryClient } = await import("@tanstack/react-query");
 const { isRedirect } = await import("@tanstack/react-router");
 const { panic, Result } = await import("better-result");
-const { sessionOptions } = await import("@/lib/auth-queries");
+const { hasCurrentAuthQueryOwner } =
+  await import("@/lib/account/auth-query-owner");
+const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { loadProtectedContext } = await import("@/routes/-protected-guard");
 const { requireProfessionalUseForSignedInRoute } =
   await import("@/routes/-auth-context");
@@ -334,6 +336,148 @@ describe("signed-in route guard", () => {
         location: { hash: "", pathname: "/workspaces", searchStr: "" },
       });
       expect(second.user.id).toBe(MEMBER_SESSION.session.userId);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
+
+  test("seeds roleOptions with current owner from piggybacked two-factor-requirement role and skips get-active-member-role", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const requestedPaths: string[] = [];
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: Parameters<typeof globalThis.fetch>[0]) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          requestedPaths.push(url.pathname);
+          if (url.pathname === "/v1/me/two-factor-requirement") {
+            return Response.json({
+              status: "not_required",
+              professionalUse: {
+                status: "accepted",
+                statementVersion: "fixture",
+                termsVersion: "fixture",
+                acceptedAt: SIGNED_AT.toISOString(),
+              },
+              role: "admin",
+            });
+          }
+          return Response.json({});
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    try {
+      await loadProtectedContext({
+        context: { queryClient },
+        location: { hash: "", pathname: "/workspaces", searchStr: "" },
+      });
+      expect(queryClient.getQueryData(roleOptions.queryKey)).toBe("admin");
+      const roleQuery = queryClient
+        .getQueryCache()
+        .find({ queryKey: roleOptions.queryKey, exact: true });
+      expect(roleQuery).toBeDefined();
+      if (roleQuery !== undefined) {
+        expect(hasCurrentAuthQueryOwner(queryClient, roleQuery)).toBe(true);
+      }
+      expect(requestedPaths).not.toContain(
+        "/api/auth/organization/get-active-member-role",
+      );
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
+
+  test("does not seed roleOptions when the active organization changes while two-factor-requirement is in flight", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: Parameters<typeof globalThis.fetch>[0]) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          if (url.pathname === "/v1/me/two-factor-requirement") {
+            // Simulate an org switch while the request is in flight.
+            const switchedSession: SessionData = {
+              ...MEMBER_SESSION,
+              session: {
+                ...MEMBER_SESSION.session,
+                activeOrganizationId: "org_2",
+              },
+            };
+            queryClient.setQueryData(sessionOptions.queryKey, switchedSession);
+            return Response.json({
+              status: "not_required",
+              professionalUse: {
+                status: "accepted",
+                statementVersion: "fixture",
+                termsVersion: "fixture",
+                acceptedAt: SIGNED_AT.toISOString(),
+              },
+              role: "owner",
+            });
+          }
+          return Response.json({});
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    try {
+      await loadProtectedContext({
+        context: { queryClient },
+        location: { hash: "", pathname: "/workspaces", searchStr: "" },
+      });
+      expect(queryClient.getQueryData(roleOptions.queryKey)).toBeUndefined();
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
+
+  test("preserves a newer roleOptions value instead of overwriting it with an older cached two-factor-requirement role", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const { twoFactorRequirementOptions } =
+      await import("@/lib/account/two-factor-requirement");
+    const olderAt = new Date("2099-01-01T00:00:00Z").getTime();
+    const newerAt = new Date("2099-01-01T00:01:00Z").getTime();
+    queryClient.setQueryData(
+      twoFactorRequirementOptions({
+        userId: MEMBER_SESSION.session.userId,
+        organizationId: MEMBER_SESSION.session.activeOrganizationId,
+      }).queryKey,
+      {
+        status: "not_required",
+        professionalUse: {
+          status: "accepted",
+          statementVersion: "fixture",
+          termsVersion: "fixture",
+          acceptedAt: SIGNED_AT.toISOString(),
+        },
+        role: "member",
+      },
+      { updatedAt: olderAt },
+    );
+    queryClient.setQueryData(roleOptions.queryKey, "owner", {
+      updatedAt: newerAt,
+    });
+    const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({}),
+    );
+    try {
+      await loadProtectedContext({
+        context: { queryClient },
+        location: { hash: "", pathname: "/workspaces", searchStr: "" },
+      });
+      expect(queryClient.getQueryData(roleOptions.queryKey)).toBe("owner");
+      expect(
+        queryClient.getQueryState(roleOptions.queryKey)?.dataUpdatedAt,
+      ).toBe(newerAt);
     } finally {
       fetch.mockRestore();
       queryClient.clear();
