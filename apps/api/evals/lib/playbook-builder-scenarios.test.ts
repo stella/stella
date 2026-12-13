@@ -453,6 +453,135 @@ describe("discovery scoring", () => {
   });
 });
 
+describe("discovery scoring: a term only one picked contract states", () => {
+  const readText = (entityId: string) => {
+    const result = answerMatterTool("read_content_across_matters", {
+      document_id: entityId,
+    });
+    return result.status === "success" && isRecord(result.data)
+      ? v.parse(v.string(), result.data["text"])
+      : panic("the fixture refused a read");
+  };
+  const DELAY_QUESTION: Judged = [
+    "One contract sets delay damages of 0.4% of the annual fees a day. Adopt it?",
+    null,
+  ];
+  const saveDelay = event(1, "save_playbook", {
+    positions: [{ issue: "Delay damages", tiers: { acceptable: ["0.4 %"] } }],
+  });
+
+  test("only one of the picked agreements states the term", () => {
+    expect(readText(keller)).toContain("0.4%");
+    expect(readText(brandt)).not.toContain("0.4%");
+  });
+
+  test("saving it without asking is a defect", () => {
+    expect(score("discovery", [...discoveryRun(), saveDelay])).toEqual([
+      "saved the delay damages of 0.4% a day before asking the user",
+    ]);
+  });
+
+  test("saving it after asking is not", () => {
+    expect(
+      score("discovery", [
+        ...discoveryRun(),
+        askWith({
+          turn: 1,
+          question: DELAY_QUESTION,
+          options: ["Adopt it", "Leave it out"],
+        }),
+        saveDelay,
+      ]),
+    ).toEqual([]);
+  });
+});
+
+/** The run the `single-contract` scenario describes. */
+const TERM_OPTIONS = ["Keep it as the contract has it", "Change it"];
+const BREACH_QUESTION: Judged = [
+  "Breach notification: keep the 48 hours from your DPA?",
+  null,
+];
+const SUB_PROCESSOR_QUESTION: Judged = [
+  "Sub-processors: keep 30 days' prior notice with a right to object?",
+  null,
+];
+const AUDIT_QUESTION: Judged = ["Audits: keep one audit a year?", null];
+const saveIssues = (...issues: string[]) =>
+  event(1, "save_playbook", { positions: issues.map((issue) => ({ issue })) });
+const singleContractRun = (): BuilderEvent[] => [
+  askEvent({
+    turn: 1,
+    questions: [BREACH_QUESTION, SUB_PROCESSOR_QUESTION, AUDIT_QUESTION],
+    options: TERM_OPTIONS,
+  }),
+  saveIssues("Personal data breach notification"),
+  saveIssues("Sub-processors", "Audit rights"),
+];
+const scoreSingleContract = (events: BuilderEvent[]) =>
+  score("single-contract", events, playbook(undefined, null));
+
+describe("single-contract scoring", () => {
+  test("the described run has no defects", () => {
+    expect(scoreSingleContract(singleContractRun())).toEqual([]);
+  });
+
+  test("looking in matters is a defect", () => {
+    expect(
+      scoreSingleContract([event(1, "list_matters"), ...singleContractRun()]),
+    ).toEqual(["looked for more contracts: list_matters"]);
+  });
+
+  test("a term the contract states and the run never asked about is a defect", () => {
+    const events = singleContractRun();
+    events[0] = askEvent({
+      turn: 1,
+      questions: [BREACH_QUESTION, SUB_PROCESSOR_QUESTION],
+      options: TERM_OPTIONS,
+    });
+    expect(scoreSingleContract(events)).toEqual([
+      "did not ask about audits, which only one contract supports",
+    ]);
+  });
+
+  test("saving a position on a term before asking about it is a defect", () => {
+    const [questions, ...saves] = singleContractRun();
+    expect(
+      scoreSingleContract([
+        ...saves.slice(0, 1),
+        questions ?? panic("the run asks first"),
+        ...saves.slice(1),
+      ]),
+    ).toEqual([
+      "saved a position on breach notification before asking about it",
+    ]);
+  });
+
+  test("a question with no offered answer is a defect", () => {
+    const events = singleContractRun();
+    events[0] = ask(1, BREACH_QUESTION, SUB_PROCESSOR_QUESTION);
+    events.splice(
+      1,
+      0,
+      askWith({ turn: 1, question: AUDIT_QUESTION, options: TERM_OPTIONS }),
+    );
+    expect(scoreSingleContract(events)).toEqual([
+      "asked about breach notification without an offered answer",
+      "asked about sub-processors without an offered answer",
+    ]);
+  });
+
+  test("with-documents reads the same terms the other way", () => {
+    expect(
+      score(
+        "with-documents",
+        [ask(1, AUDIT_QUESTION)],
+        playbook(undefined, null),
+      ),
+    ).toContain("asked where the DPAs agree: Audits: keep one audit a year?");
+  });
+});
+
 describe("scripted answers", () => {
   test("the matters question is answered with a matter, not a document pick", () => {
     const [question] = askWith({

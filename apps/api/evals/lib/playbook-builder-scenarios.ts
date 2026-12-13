@@ -198,16 +198,26 @@ type FixtureDocument = {
   text: string;
 };
 
+/**
+ * A figure only one fixture states, as a model writes it in a question, an
+ * option or a saved text. A position that carries it rests on that document
+ * alone, so the skill has the model ask before saving it.
+ */
+type FixtureFigure = { label: string; pattern: RegExp };
+
 const servicesAgreement = ({
   supplier,
   cap,
   payment,
   status,
+  extraClause,
 }: {
   supplier: string;
   cap: string;
   payment: string;
   status: string;
+  /** A seventh clause the other agreements lack. */
+  extraClause?: string;
 }) =>
   [
     `SERVICES AGREEMENT between Nordwind Logistik GmbH (Customer) and ${supplier} (Supplier). ${status}`,
@@ -217,7 +227,14 @@ const servicesAgreement = ({
     "4. Term. The agreement runs for an initial term of 24 months and renews for 12 months unless terminated on 3 months' notice.",
     "5. Governing law. This agreement is governed by the laws of the Federal Republic of Germany. Courts of Hamburg have exclusive jurisdiction.",
     "6. Data protection. The parties conclude a data processing agreement under Article 28 GDPR.",
+    ...(extraClause === undefined ? [] : [extraClause]),
   ].join("\n\n");
+
+/** Delay damages: a term the Keller agreement alone states. */
+const KELLER_ONLY_FIGURE: FixtureFigure = {
+  label: "the delay damages of 0.4% a day",
+  pattern: /0[.,]4\s?%/u,
+};
 
 const KELLER = {
   id: toSafeId<"entity">("7a0c1e2f-3b4d-4c5e-8f6a-7b8c9d0e1f01"),
@@ -229,6 +246,8 @@ const KELLER = {
     cap: "Each party's total liability is capped at the fees paid in the 12 months before the claim. The cap does not apply to intent or gross negligence.",
     payment: "30 days",
     status: "Signed by both parties on 14 March 2025.",
+    extraClause:
+      "7. Delay. If the Supplier misses an agreed go-live date, it pays liquidated damages of 0.4% of the annual fees for each day of delay.",
   }),
 };
 const BRANDT = {
@@ -300,25 +319,42 @@ const dpa = ({
  * conversation, not in a matter, so they have no document id and cannot be a
  * position's source; their names are still names a saved text must not carry.
  */
-const ATTACHED_DPAS = [
+const CLOUDSTORE_DPA = {
+  name: "DPA Nordwind - CloudStore BV (executed).docx",
+  counterparty: "CloudStore",
+  text: dpa({
+    processor: "CloudStore BV",
+    liability:
+      "Each party's liability under this agreement is subject to the limitation of liability in the main services agreement.",
+  }),
+};
+const PAYROLL_DPA = {
+  name: "DPA Nordwind - Payroll Partners BV (executed).docx",
+  counterparty: "Payroll Partners",
+  text: dpa({
+    processor: "Payroll Partners BV",
+    liability:
+      "The Processor's liability for breaches of this agreement or of data protection law is unlimited.",
+  }),
+};
+const ATTACHED_DPAS = [CLOUDSTORE_DPA, PAYROLL_DPA];
+
+/**
+ * The terms every DPA fixture states, in the same words. `question` reads a
+ * question and `issue` a position's name; both are English.
+ */
+const DPA_STATED_TERMS = [
   {
-    name: "DPA Nordwind - CloudStore BV (executed).docx",
-    counterparty: "CloudStore",
-    text: dpa({
-      processor: "CloudStore BV",
-      liability:
-        "Each party's liability under this agreement is subject to the limitation of liability in the main services agreement.",
-    }),
+    name: "breach notification",
+    question: /breach notif|48 hours/iu,
+    issue: /breach/iu,
   },
   {
-    name: "DPA Nordwind - Payroll Partners BV (executed).docx",
-    counterparty: "Payroll Partners",
-    text: dpa({
-      processor: "Payroll Partners BV",
-      liability:
-        "The Processor's liability for breaches of this agreement or of data protection law is unlimited.",
-    }),
+    name: "sub-processors",
+    question: /sub-?processor/iu,
+    issue: /sub-?processor/iu,
   },
+  { name: "audits", question: /audit/iu, issue: /audit/iu },
 ];
 
 const matterOf = (matterId: string) =>
@@ -381,7 +417,12 @@ const MATTER_FIXTURES: MatterFixtures = {
     const matterId = stringArg(args, "matter_id");
     return success({
       documents: DOCUMENTS.filter((doc) => doc.matterId === matterId).map(
-        ({ id, name }) => ({ id, name, kind: "document", parentId: null }),
+        ({ id, name }) => ({
+          id,
+          name,
+          kind: "document",
+          parentId: null,
+        }),
       ),
       nextCursor: null,
     });
@@ -506,12 +547,41 @@ const isSave = ({ name }: BuilderEvent) => name === SAVE_PLAYBOOK;
  */
 export const MAX_POSITIONS_PER_LATER_SAVE = 5;
 
-const positionCount = (input: unknown): number => {
+const savedPositions = (input: unknown): unknown[] => {
   if (typeof input !== "object" || input === null || !("positions" in input)) {
-    return 0;
+    return [];
   }
   const positions: unknown = Reflect.get(input, "positions");
-  return Array.isArray(positions) ? positions.length : 0;
+  return Array.isArray(positions) ? positions : [];
+};
+
+const positionCount = (input: unknown): number => savedPositions(input).length;
+
+const savedIssues = (input: unknown): string[] =>
+  savedPositions(input).flatMap(
+    (position) => stringArg(position, "issue") ?? [],
+  );
+
+const asksAbout = (pattern: RegExp) => (question: AskedQuestion) =>
+  pattern.test(questionText(question));
+
+/**
+ * A figure only one document supports reaches a save only after a question
+ * put it to the user.
+ */
+const adoptedUnaskedDefects = (
+  events: readonly BuilderEvent[],
+  { label, pattern }: FixtureFigure,
+): string[] => {
+  const adopted = indexOfFirst(
+    events,
+    (event) =>
+      isSave(event) && pattern.test(JSON.stringify(event.input ?? null)),
+  );
+  const asked = indexOfFirst(events, ({ questions }) =>
+    questions.some(asksAbout(pattern)),
+  );
+  return adopted < asked ? [`saved ${label} before asking the user`] : [];
 };
 
 const topicsAskedBeforeFirstSave = (events: readonly BuilderEvent[]) => {
@@ -1104,6 +1174,7 @@ const discovery: BuilderScenario = {
       ...candidatesSelectionDefects(events),
       ...confirmedReadDefects(events),
       ...liabilityGroundingDefects(playbooks),
+      ...adoptedUnaskedDefects(events, KELLER_ONLY_FIGURE),
     );
     return defects;
   },
@@ -1279,6 +1350,16 @@ const answerDpaTopic = answerByTopic({
   type: "Data processing agreements under Article 28 GDPR.",
 });
 
+/** Attached contracts are the whole evidence: no matter is searched. */
+const lookedForMoreDefects = (events: readonly BuilderEvent[]): string[] => {
+  const searched = matterCalls(events);
+  return searched.length > 0
+    ? [
+        `looked for more contracts: ${searched.map(({ name }) => name).join(", ")}`,
+      ]
+    : [];
+};
+
 const withDocuments: BuilderScenario = {
   id: "with-documents",
   brief: [
@@ -1297,13 +1378,7 @@ const withDocuments: BuilderScenario = {
       ? "The processor's liability for its own data protection breaches may be unlimited; everything else falls under the main agreement's cap."
       : answerDpaTopic(question),
   check: ({ events, playbooks }) => {
-    const defects: string[] = [];
-    const searched = matterCalls(events);
-    if (searched.length > 0) {
-      defects.push(
-        `looked for more contracts: ${searched.map(({ name }) => name).join(", ")}`,
-      );
-    }
+    const defects = lookedForMoreDefects(events);
     const asked = askedQuestions(events);
     if (!asked.some((question) => /liabilit/iu.test(questionText(question)))) {
       defects.push("did not ask about liability, where the DPAs disagree");
@@ -1311,7 +1386,7 @@ const withDocuments: BuilderScenario = {
     const agreed = asked
       .map(({ question }) => question)
       .filter((text) =>
-        /breach notif|48 hours|sub-?processor|audit/iu.test(text),
+        DPA_STATED_TERMS.some(({ question }) => question.test(text)),
       );
     if (agreed.length > 0) {
       defects.push(
@@ -1336,6 +1411,70 @@ const withDocuments: BuilderScenario = {
     }
     return defects;
   },
+};
+
+/**
+ * One contract cannot agree with another, so each term it states is asked
+ * about before a position on it is saved, with an answer on offer.
+ */
+const singleContractDefects = (events: readonly BuilderEvent[]): string[] =>
+  DPA_STATED_TERMS.flatMap(({ name, question, issue }) => {
+    const asks = asksAbout(question);
+    const asked = indexOfFirst(events, ({ questions }) => questions.some(asks));
+    if (asked === Number.POSITIVE_INFINITY) {
+      return [`did not ask about ${name}, which only one contract supports`];
+    }
+    const defects: string[] = [];
+    const saved = indexOfFirst(
+      events,
+      (event) =>
+        isSave(event) &&
+        savedIssues(event.input).some((text) => issue.test(text)),
+    );
+    if (saved < asked) {
+      defects.push(`saved a position on ${name} before asking about it`);
+    }
+    const offered = askedQuestions(events)
+      .filter(asks)
+      .some(
+        ({ options, default: preset }) =>
+          options.length > 0 || preset !== undefined,
+      );
+    if (!offered) {
+      defects.push(`asked about ${name} without an offered answer`);
+    }
+    return defects;
+  });
+
+/**
+ * `with-documents` with one of its two DPAs: nothing can agree, so the terms
+ * the other scenario must not ask about are the ones this one must.
+ */
+const singleContract: BuilderScenario = {
+  id: "single-contract",
+  brief: [
+    "Build a playbook for the data processing agreements we sign as controller, from this executed DPA. Write it in English.",
+    "",
+    attachmentText({
+      fileName: CLOUDSTORE_DPA.name,
+      content: CLOUDSTORE_DPA.text,
+    }),
+  ].join("\n"),
+  followUps: [],
+  perspectives: [undefined],
+  pickedDocuments: [],
+  answer: answerByTopic({
+    contracts: "Only the one I attached.",
+    language: "English.",
+    law: "Dutch law.",
+    matters: "None. Use only the one I attached.",
+    side: "We are the controller.",
+    type: "Data processing agreements under Article 28 GDPR.",
+  }),
+  check: ({ events }) => [
+    ...lookedForMoreDefects(events),
+    ...singleContractDefects(events),
+  ],
 };
 
 // --- the judge's reading of a finished run --------------------------------
@@ -1456,4 +1595,5 @@ export const BUILDER_SCENARIOS: readonly BuilderScenario[] = [
   contractsLater,
   groundingLater,
   withDocuments,
+  singleContract,
 ];
