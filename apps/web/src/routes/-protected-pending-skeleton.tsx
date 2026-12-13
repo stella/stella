@@ -20,7 +20,7 @@ import {
 import { inspectorPaneWidthCss } from "@stll/ui/pane-width";
 import { Skeleton } from "@stll/ui/skeleton";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
-import { TruncatedText } from "@stll/ui/truncated-text";
+import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
 import { cn } from "@stll/ui/utils";
 
@@ -179,9 +179,9 @@ function NavItemText({
   }
   if (sidebarOpen) {
     return (
-      <TruncatedText className="text-sm" hint={false}>
+      <TruncatedTextFace>
         <NavItemLabel labelKey={labelKey} />
-      </TruncatedText>
+      </TruncatedTextFace>
     );
   }
   return (
@@ -276,7 +276,7 @@ function ProtectedPendingSkeletonContent({
         <div className="flex flex-col gap-1 p-2">
           {navItems.map((item) => (
             <div
-              className="flex h-8 items-center gap-2 px-2"
+              className="flex h-8 items-center gap-2 px-2 text-sm"
               data-nav-item={item.id}
               key={item.id}
             >

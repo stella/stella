@@ -1,7 +1,7 @@
 import { isTaggedError, panic, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
+import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,

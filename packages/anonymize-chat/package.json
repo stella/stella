@@ -27,7 +27,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./normalization": "./src/normalization.ts"
+    "./normalization": "./src/normalization.ts",
+    "./transport-error": "./src/transport-error.ts"
   },
   "publishConfig": {
     "access": "public"
