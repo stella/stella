@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import type { SharepointSyncAvailability } from "@stll/api-contract/sharepoint";
+import type { SharepointAccessPolicy } from "@stll/api-contract/sharepoint-access";
 
 import type { SharepointConnection } from "./sharepoint-queries";
 
@@ -30,6 +31,8 @@ export type SharepointAccess =
       enabledCapabilities: readonly Microsoft365Capability[];
       /** Whether this deployment keeps linked files up to date. */
       sync: SharepointSyncAvailability;
+      /** Whether bringing a file in asks who will be able to read it. */
+      accessPolicy: SharepointAccessPolicy;
     };
 
 const FEATURE_ABSENT_STATUS = 404;

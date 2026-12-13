@@ -491,6 +491,7 @@
       "gcis": "Taivano įmonių paieška pagal 統一編號 (tongbian, mokesčių identifikatorius) arba pavadinimą Ekonomikos reikalų ministerijos (MoEA) portalo Commerce Industrial Services atvirųjų duomenų API.",
       "infosoud": "Čekijos teismo bylų paieška ir posėdžių kalendorius iš infosoud.gov.cz. Ieškokite pagal bylos numerį, teismą arba šalį ir sužinokite posėdžių datas bei bylos būseną.",
       "krs": "Lenkijos įmonių paieška pagal KRS numerį Teisingumo ministerijos Krajowy Rejestr Sądowy (KRS) atviroje API. Apima Rejestr Przedsiębiorców (komercinės bendrovės) ir Rejestr Stowarzyszeń (asociacijos ir fondai).",
+      "normattiva": "Italijos konsoliduoti teisės aktai iš oficialios Normattiva atvirųjų duomenų API: paieška, pasirinktą dieną galiojusi straipsnio redakcija ir teisės aktų rūšys.",
       "orsr": "Slovakijos įmonių paieška pagal IČO arba pavadinimą Teisingumo ministerijos tvarkomo Obchodný register Slovenskej republiky JSON API.",
       "prh": "Suomijos įmonių paieška pagal Y-tunnus arba pavadinimą Patentti- ja rekisterihallitus (PRH) atviroje API AvoinData v3.",
       "rechercheEntreprises": "Prancūzijos įmonių paieška pagal SIREN, SIRET arba pavadinimą atviroje API recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",

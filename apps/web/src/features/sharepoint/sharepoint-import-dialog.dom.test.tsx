@@ -8,6 +8,11 @@ import {
   SHAREPOINT_SYNC_AVAILABILITY,
   type SharepointSyncAvailability,
 } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_ACCESS_POLICY,
+  SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
+  type SharepointAccessPolicy,
+} from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -72,14 +77,27 @@ const ROOT_ITEMS = [
 type Connection =
   { status: "connected" | "reconnect_required" } | null | "unreadable";
 
+const READER = {
+  userId: "colleague",
+  name: "Ada Colleague",
+  email: "ada@example.test",
+  image: null,
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
 const mount = ({
   connection,
   importRounds = "single",
   sync = SHAREPOINT_SYNC_AVAILABILITY.unavailable,
+  accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
 }: {
   connection: Connection;
   importRounds?: "single" | "defer-then-fail";
   sync?: SharepointSyncAvailability;
+  /** Under warn, an import without the confirmation is refused. */
+  accessPolicy?: SharepointAccessPolicy;
 }) => {
   const imports: unknown[] = [];
   const childrenRequests: string[] = [];
@@ -110,6 +128,14 @@ const mount = ({
                   createdAt: "2026-10-01T09:00:00Z",
                 },
           sync,
+          accessPolicy,
+        });
+      }
+      if (pathname.endsWith("/sharepoint/readers/matter-fixture")) {
+        return Response.json({
+          policy: accessPolicy,
+          visibility: "all_members",
+          readers: [READER],
         });
       }
       if (pathname.endsWith("/sharepoint/sites")) {
@@ -133,7 +159,20 @@ const mount = ({
         request.method === "POST" &&
         pathname.includes("/sharepoint/imports/")
       ) {
-        imports.push(await request.json());
+        const body = await request.json();
+        imports.push(body);
+        if (
+          accessPolicy === SHAREPOINT_ACCESS_POLICY.warn &&
+          !(isRecord(body) && body["confirmAccessWarning"] === true)
+        ) {
+          return Response.json(
+            {
+              code: SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
+              message: "Confirm who will be able to read these files",
+            },
+            { status: 409 },
+          );
+        }
         if (importRounds === "defer-then-fail") {
           // The first round stores one file and defers the other; the
           // second round, which re-sends the deferred file, fails.
@@ -423,4 +462,67 @@ test("a connection status that cannot be read says so and offers a retry", async
 
   fireEvent.click(retry);
   await waitFor(() => expect(server.connectionReads()).toBe(2));
+});
+
+test("asks who will read the files when the organization does, and imports once confirmed", async () => {
+  const server = mount({
+    connection: { status: "connected" },
+    accessPolicy: SHAREPOINT_ACCESS_POLICY.warn,
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: picker.myOneDrive }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: DRIVE.name }));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Statement of claim.pdf" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: messages.common.import }));
+
+  const warning = await screen.findByRole("region", {
+    name: messages.sharepoint.accessWarning.title,
+  });
+  expect(
+    await within(warning).findByText(
+      messages.sharepoint.accessWarning.audience.allMembers,
+    ),
+  ).toBeDefined();
+  expect(within(warning).getByText(READER.name)).toBeDefined();
+  expect(server.imports).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: messages.common.import }));
+
+  await waitFor(() => expect(server.imports).toHaveLength(2));
+  expect(server.imports.at(1)).toMatchObject({
+    items: [{ driveId: DRIVE.id, itemId: "01CLAIM" }],
+    confirmAccessWarning: true,
+  });
+});
+
+test("going back from the question imports nothing", async () => {
+  const server = mount({
+    connection: { status: "connected" },
+    accessPolicy: SHAREPOINT_ACCESS_POLICY.warn,
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: picker.myOneDrive }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: DRIVE.name }));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Statement of claim.pdf" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: messages.common.import }));
+
+  await screen.findByRole("region", {
+    name: messages.sharepoint.accessWarning.title,
+  });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.back }));
+
+  // Back at the picker, the pick kept.
+  const claim = await screen.findByRole("checkbox", {
+    name: "Statement of claim.pdf",
+  });
+  expect(claim.getAttribute("aria-checked")).toBe("true");
+  expect(server.imports).toHaveLength(1);
 });

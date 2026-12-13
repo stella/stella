@@ -33,7 +33,6 @@ use crate::{
     ClipboardImageValidationError, ClipboardStore,
   },
   clipboard_welcome::{ClipboardWelcome, ClipboardWelcomeStatus},
-  config::APP_DATA_DIR_NAME,
   desktop_telemetry::{
     DesktopErrorReport, DesktopTelemetry, DesktopTelemetryErrorCode,
     DesktopTelemetryOperation, DesktopTelemetryReason, DesktopTelemetrySpan,
@@ -79,6 +78,11 @@ const MIN_ITEM_IMAGE_STORED_EDGE: u32 = 512;
 const CLIPBOARD_IMAGE_FILE_EXTENSIONS: [&str; 8] =
   ["bmp", "gif", "jpeg", "jpg", "png", "tif", "tiff", "webp"];
 const MAX_HISTORY_IMAGE_BYTES: usize = 256 * 1024 * 1024;
+/// Separate quota for user-organised images (grouped, kept, or manually named)
+/// so organised clips never starve plain image capture and never grow unbounded.
+const MAX_ORGANISED_IMAGE_BYTES: usize = 512 * 1024 * 1024;
+const ORGANISED_IMAGE_QUOTA_ERROR: &str =
+  "organised clipboard images exceed the storage limit";
 const MAX_ITEM_NAME_CHARACTERS: usize = 80;
 const MAX_HISTORY_BYTES: usize = 16 * 1024 * 1024;
 const RETENTION_SWEEP_INTERVAL: std::time::Duration =
@@ -344,6 +348,14 @@ pub enum ClipboardItem {
     retention_class: ClipboardItemRetentionClass,
     #[serde(default, rename = "sourceApp", alias = "source_app")]
     source_app: Option<ClipboardSourceApp>,
+    /// Display-only filename stem captured when an image file is copied.
+    /// Kept separate from user-authored `name` so file copies stay plain history.
+    #[serde(
+      default,
+      rename = "sourceFileName",
+      skip_serializing_if = "Option::is_none"
+    )]
+    source_file_name: Option<String>,
     width: u32,
   },
 }
@@ -364,6 +376,7 @@ impl ClipboardItem {
     };
     content_bytes
       + self.name().map_or(0, str::len)
+      + self.source_file_name().map_or(0, str::len)
       + self.source_app().map_or(0, |source_app| {
         source_app.name.len() + source_app.identifier.as_ref().map_or(0, String::len)
       })
@@ -399,6 +412,15 @@ impl ClipboardItem {
       Self::Text { name, .. }
       | Self::FormattedText { name, .. }
       | Self::Image { name, .. } => name.as_deref(),
+    }
+  }
+
+  fn source_file_name(&self) -> Option<&str> {
+    match self {
+      Self::Image {
+        source_file_name, ..
+      } => source_file_name.as_deref(),
+      Self::Text { .. } | Self::FormattedText { .. } => None,
     }
   }
 
@@ -471,6 +493,7 @@ impl ClipboardItem {
         id,
         name,
         source_app,
+        source_file_name,
         width,
         ..
       } => Self::Image {
@@ -483,10 +506,11 @@ impl ClipboardItem {
         height: *height,
         id: id.clone(),
         image: None,
-        name: name.clone(),
+        name: name.clone().or_else(|| source_file_name.clone()),
         preview: None,
         retention_class: ClipboardItemRetentionClass::History,
         source_app: source_app.clone(),
+        source_file_name: None,
         width: *width,
       },
     }
@@ -598,9 +622,17 @@ impl ClipboardItem {
 
   fn set_name(&mut self, new_name: Option<String>) {
     match self {
-      Self::Text { name, .. }
-      | Self::FormattedText { name, .. }
-      | Self::Image { name, .. } => {
+      Self::Text { name, .. } | Self::FormattedText { name, .. } => {
+        *name = new_name;
+      }
+      Self::Image {
+        name,
+        source_file_name,
+        ..
+      } => {
+        if new_name.is_none() {
+          *source_file_name = None;
+        }
         *name = new_name;
       }
     }
@@ -743,6 +775,7 @@ impl ClipboardItem {
         preview,
         retention_class,
         source_app,
+        source_file_name,
         width,
         ..
       } => Self::Image {
@@ -759,6 +792,7 @@ impl ClipboardItem {
         preview: preview.clone(),
         retention_class: *retention_class,
         source_app: source_app.clone(),
+        source_file_name: source_file_name.clone(),
         width: *width,
       },
     }
@@ -964,6 +998,15 @@ pub struct PersistedClipboardState {
   pub capture_status: ClipboardCaptureStatus,
   #[serde(default)]
   pub groups: Vec<ClipboardGroup>,
+  /// One-time migration marker: demotes legacy ungrouped `History` image
+  /// `name` fields to display-only `source_file_name` so old file-copied
+  /// images return to normal retention and byte-cap pruning.
+  #[serde(
+    default,
+    rename = "imageSourceNameMigrated",
+    skip_serializing_if = "std::ops::Not::not"
+  )]
+  pub image_source_name_migrated: bool,
   pub items: Vec<ClipboardItem>,
   /// Blobs no longer referenced by items. Persisting this journal before
   /// deletion makes cleanup replayable after I/O failures or a crash.
@@ -986,6 +1029,7 @@ pub struct ClipboardManager {
   image_exports: crate::clipboard_image_export::ClipboardImageExports,
   groups: Vec<ClipboardGroup>,
   image_discovery_status: ClipboardImageCleanupStatus,
+  image_source_name_migrated: bool,
   items: Vec<ClipboardItem>,
   pending_image_blob_ids: BTreeSet<String>,
   persistence: ClipboardPersistence,
@@ -1103,6 +1147,7 @@ struct ClipboardManagerCheckpoint {
   capture_status: ClipboardCaptureStatus,
   groups: Vec<ClipboardGroup>,
   image_discovery_status: ClipboardImageCleanupStatus,
+  image_source_name_migrated: bool,
   items: Vec<ClipboardItem>,
   pending_image_blob_ids: BTreeSet<String>,
   retention: ClipboardRetention,
@@ -1141,15 +1186,14 @@ pub fn load_persisted() -> (ClipboardLoad, ClipboardInitTimings) {
     return (ClipboardLoad::MemoryOnly, timings);
   }
 
-  let Some(data_dir) = dirs::data_dir() else {
+  let Some(store_path) =
+    crate::app_data::path(crate::app_data::AppDataRoot::ClipboardHistory)
+  else {
     tracing::warn!(
       "clipboard history is memory-only because no data directory is available"
     );
     return (ClipboardLoad::MemoryOnly, timings);
   };
-  let store_path = data_dir
-    .join(APP_DATA_DIR_NAME)
-    .join("clipboard-history.json.enc");
   let keychain_started = Instant::now();
   let key = crate::local_store::resolve_key(
     keychain::LocalDataKey::ClipboardHistory,
@@ -1175,9 +1219,10 @@ pub fn load_persisted() -> (ClipboardLoad, ClipboardInitTimings) {
       state
         .pending_image_blob_ids
         .retain(|blob_id| uuid::Uuid::parse_str(blob_id).is_ok());
+      let migrated = migrate_legacy_image_source_names(&mut state);
+      let invalid_images_changed = retain_valid_images(&mut state.items, &store);
       let changed = prune_items(&mut state.items, state.retention, Utc::now());
       let images_changed = prune_image_history(&mut state.items);
-      let invalid_images_changed = retain_valid_images(&mut state.items, &store);
       let exclusions_changed =
         normalize_exclusions(&mut state.source_app_exclusions, MAX_CAPTURE_EXCLUSIONS);
       let live_blob_ids = image_blob_ids(&state.items);
@@ -1203,7 +1248,8 @@ pub fn load_persisted() -> (ClipboardLoad, ClipboardInitTimings) {
       };
       let pending_changed =
         state.pending_image_blob_ids != previous_pending_image_blob_ids;
-      if (changed
+      if (migrated
+        || changed
         || images_changed
         || invalid_images_changed
         || exclusions_changed
@@ -1270,6 +1316,7 @@ pub fn load_persisted() -> (ClipboardLoad, ClipboardInitTimings) {
       let mut state = PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
         groups: Vec::new(),
+        image_source_name_migrated: true,
         items: Vec::new(),
         pending_image_blob_ids,
         retention: ClipboardRetention::default(),
@@ -1346,11 +1393,11 @@ struct ClipboardImageCapture {
   copied_at: DateTime<Utc>,
   height: u32,
   image: Vec<u8>,
-  /// Set when the copy names the image, as a copied file does.
-  name: Option<String>,
   preview: Vec<u8>,
   source_app: Option<ClipboardSourceApp>,
   source_app_visual: Option<ClipboardSourceAppVisual>,
+  /// Set when the copy names the image, as a copied file does.
+  source_file_name: Option<String>,
   width: u32,
 }
 
@@ -1473,6 +1520,7 @@ impl ClipboardManager {
       image_exports: crate::clipboard_image_export::ClipboardImageExports::new(),
       groups: Vec::new(),
       image_discovery_status: ClipboardImageCleanupStatus::Idle,
+      image_source_name_migrated: true,
       items: Vec::new(),
       pending_image_blob_ids: BTreeSet::new(),
       persistence: ClipboardPersistence::Initializing,
@@ -1508,6 +1556,7 @@ impl ClipboardManager {
         if let Some(state) = state {
           self.capture_status = state.capture_status;
           self.groups = state.groups;
+          self.image_source_name_migrated = state.image_source_name_migrated;
           self.retention = state.retention;
           self.source_app_exclusions = state.source_app_exclusions;
           // Retention pruning during load can leave the persisted visuals
@@ -1816,6 +1865,10 @@ impl ClipboardManager {
     if let Some(item_index) = item_index {
       self.items[item_index].set_group_id(Some(id.clone()), Utc::now());
     }
+    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
     self.persist_or_restore(checkpoint)?;
     Ok(id)
   }
@@ -1900,6 +1953,10 @@ impl ClipboardManager {
         }
       }
     }
+    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -1959,8 +2016,13 @@ impl ClipboardManager {
     }
     let checkpoint = self.checkpoint();
     self.items[item_index].set_group_id(group_id, Utc::now());
+    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
     // Ungrouping puts the clip back under the history rules.
     prune_items(&mut self.items, self.retention, Utc::now());
+    prune_image_history_preserving(&mut self.items, Some(id));
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -1971,8 +2033,16 @@ impl ClipboardManager {
     let Some(item) = self.items.iter_mut().find(|item| item.id() == id) else {
       return Ok(false);
     };
+    if item.name().is_none() && item.source_file_name() == name.as_deref() {
+      return Ok(true);
+    }
     item.set_name(name);
+    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
     prune_items_preserving(&mut self.items, self.retention, Utc::now(), Some(id));
+    prune_image_history_preserving(&mut self.items, Some(id));
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2031,7 +2101,7 @@ impl ClipboardManager {
       }
     }
     if let Some(name) = name
-      && item.name() != name.as_deref()
+      && item.name().or_else(|| item.source_file_name()) != name.as_deref()
     {
       item.set_name(name);
       edited = true;
@@ -2039,10 +2109,15 @@ impl ClipboardManager {
     if item.group_id() != group_id.as_deref() {
       item.set_group_id(group_id, now);
     }
+    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
     if edited {
       self.move_to_front(index, now);
     }
     prune_items_preserving(&mut self.items, self.retention, now, Some(id));
+    prune_image_history_preserving(&mut self.items, Some(id));
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2404,10 +2479,10 @@ impl ClipboardManager {
       copied_at,
       height,
       image,
-      name: captured_name,
       preview,
       source_app,
       source_app_visual,
+      source_file_name: captured_source_file_name,
       width,
     } = capture;
     if matches!(
@@ -2435,6 +2510,7 @@ impl ClipboardManager {
           id,
           name,
           retention_class,
+          source_file_name,
           ..
         } => (
           id.clone(),
@@ -2444,6 +2520,7 @@ impl ClipboardManager {
           *grouped_at,
           name.clone(),
           *retention_class,
+          source_file_name.clone(),
         ),
         ClipboardItem::Text { .. } | ClipboardItem::FormattedText { .. } => {
           unreachable!("only image items have image checksums")
@@ -2453,19 +2530,28 @@ impl ClipboardManager {
       .items
       .retain(|item| item.image_checksum() != Some(checksum.as_str()));
     // As with text, the same image keeps its clip's id when it returns.
-    let (id, blob_id, byte_size, group_id, grouped_at, name, retention_class) =
-      match existing {
-        Some(existing) => existing,
-        None => (
-          uuid::Uuid::new_v4().to_string(),
-          uuid::Uuid::new_v4().to_string(),
-          image.len(),
-          None,
-          None,
-          None,
-          ClipboardItemRetentionClass::History,
-        ),
-      };
+    let (
+      id,
+      blob_id,
+      byte_size,
+      group_id,
+      grouped_at,
+      name,
+      retention_class,
+      source_file_name,
+    ) = match existing {
+      Some(existing) => existing,
+      None => (
+        uuid::Uuid::new_v4().to_string(),
+        uuid::Uuid::new_v4().to_string(),
+        image.len(),
+        None,
+        None,
+        None,
+        ClipboardItemRetentionClass::History,
+        None,
+      ),
+    };
     self.items.insert(
       0,
       ClipboardItem::Image {
@@ -2478,10 +2564,11 @@ impl ClipboardManager {
         height,
         id: id.clone(),
         image: Some(image.into()),
-        name: name.or(captured_name),
+        name,
         preview: Some(preview.into()),
         retention_class,
         source_app,
+        source_file_name: source_file_name.or(captured_source_file_name),
         width,
       },
     );
@@ -2498,6 +2585,8 @@ impl ClipboardManager {
   pub fn prune_expired(&mut self, now: DateTime<Utc>) -> Result<bool, String> {
     let checkpoint = self.checkpoint();
     let items_changed = prune_items(&mut self.items, self.retention, now);
+    let images_changed = prune_image_history(&mut self.items);
+    let items_changed = items_changed || images_changed;
     let cleanup_was_pending = !self.pending_image_blob_ids.is_empty()
       || self.image_discovery_status == ClipboardImageCleanupStatus::PendingRetry;
     if !items_changed && !cleanup_was_pending {
@@ -2514,6 +2603,7 @@ impl ClipboardManager {
       capture_status: self.capture_status,
       groups: self.groups.clone(),
       image_discovery_status: self.image_discovery_status,
+      image_source_name_migrated: self.image_source_name_migrated,
       items: self.items.clone(),
       pending_image_blob_ids: self.pending_image_blob_ids.clone(),
       retention: self.retention,
@@ -2527,6 +2617,7 @@ impl ClipboardManager {
     self.capture_status = checkpoint.capture_status;
     self.groups = checkpoint.groups;
     self.image_discovery_status = checkpoint.image_discovery_status;
+    self.image_source_name_migrated = checkpoint.image_source_name_migrated;
     self.items = checkpoint.items;
     self.pending_image_blob_ids = checkpoint.pending_image_blob_ids;
     self.retention = checkpoint.retention;
@@ -2668,6 +2759,7 @@ impl ClipboardManager {
     let state = PersistedClipboardState {
       capture_status: self.capture_status,
       groups: self.groups.clone(),
+      image_source_name_migrated: self.image_source_name_migrated,
       items: self.items.clone(),
       pending_image_blob_ids: self.pending_image_blob_ids.clone(),
       retention: self.retention,
@@ -2846,13 +2938,61 @@ fn retain_valid_images(items: &mut Vec<ClipboardItem>, store: &ClipboardStore) -
   items.len() != original_len
 }
 
+/// One-time migration for persisted stores written before `source_file_name`
+/// existed: moves `name` to `source_file_name` on ungrouped `History` image
+/// clips so old copied image files return to normal retention and byte-cap
+/// pruning while keeping their visible label. Grouped and `Kept` images stay
+/// untouched, and any future manual rename sets `name` after the flag is saved.
+fn migrate_legacy_image_source_names(state: &mut PersistedClipboardState) -> bool {
+  if state.image_source_name_migrated {
+    return false;
+  }
+  for item in &mut state.items {
+    if let ClipboardItem::Image {
+      group_id: None,
+      name,
+      retention_class: ClipboardItemRetentionClass::History,
+      source_file_name,
+      ..
+    } = item
+      && let Some(legacy_name) = name.take()
+      && source_file_name.is_none()
+    {
+      *source_file_name = Some(legacy_name);
+    }
+  }
+  state.image_source_name_migrated = true;
+  true
+}
+
+fn check_organised_image_quota(
+  before: &[ClipboardItem],
+  after: &[ClipboardItem],
+) -> Result<(), String> {
+  let after_bytes = organised_image_history_bytes(after);
+  if after_bytes > MAX_ORGANISED_IMAGE_BYTES
+    && after_bytes > organised_image_history_bytes(before)
+  {
+    return Err(ORGANISED_IMAGE_QUOTA_ERROR.to_string());
+  }
+  Ok(())
+}
+
 fn prune_image_history(items: &mut Vec<ClipboardItem>) -> bool {
+  prune_image_history_preserving(items, None)
+}
+
+fn prune_image_history_preserving(
+  items: &mut Vec<ClipboardItem>,
+  preserved_id: Option<&str>,
+) -> bool {
   let original_len = items.len();
-  while image_history_bytes(items) > MAX_HISTORY_IMAGE_BYTES {
-    let Some(index) = items
-      .iter()
-      .rposition(|item| item.image_byte_size() > 0 && !item.is_organised())
-    else {
+  while plain_image_history_bytes(items) > MAX_HISTORY_IMAGE_BYTES {
+    let Some(index) = items.iter().rposition(|item| {
+      Some(item.id()) != preserved_id
+        && item.image_byte_size() > 0
+        && !item.is_organised()
+    }) else {
       break;
     };
     items.remove(index);
@@ -2860,10 +3000,27 @@ fn prune_image_history(items: &mut Vec<ClipboardItem>) -> bool {
   items.len() != original_len
 }
 
+fn plain_image_history_bytes(items: &[ClipboardItem]) -> usize {
+  image_history_bytes_matching(items, |item| !item.is_organised())
+}
+
+fn organised_image_history_bytes(items: &[ClipboardItem]) -> usize {
+  image_history_bytes_matching(items, ClipboardItem::is_organised)
+}
+
+#[cfg(test)]
 fn image_history_bytes(items: &[ClipboardItem]) -> usize {
+  image_history_bytes_matching(items, |_| true)
+}
+
+fn image_history_bytes_matching(
+  items: &[ClipboardItem],
+  predicate: impl Fn(&ClipboardItem) -> bool,
+) -> usize {
   let mut seen = HashSet::new();
   items
     .iter()
+    .filter(|item| predicate(item))
     .filter_map(|item| {
       let blob_id = item.image_blob_id()?;
       // Preview size is deliberately not persisted as metadata. Charging its
@@ -3595,7 +3752,7 @@ impl HistoryClipboardHandler {
     match capture {
       Ok(capture) => {
         self.capture(ClipboardCapture::Image(ClipboardImageCapture {
-          name: path
+          source_file_name: path
             .file_stem()
             .and_then(|stem| bounded_item_name(&stem.to_string_lossy())),
           ..capture
@@ -3950,10 +4107,10 @@ fn normalized_image_capture(
     copied_at: Utc::now(),
     height,
     image: image_bytes,
-    name: None,
     preview,
     source_app,
     source_app_visual,
+    source_file_name: None,
     width,
   })
 }
@@ -4697,6 +4854,7 @@ mod tests {
       preview: Some(vec![0x89, 0x50, 0x4e, 0x47].into()),
       retention_class: ClipboardItemRetentionClass::History,
       source_app: None,
+      source_file_name: None,
       width: 3,
     }
   }
@@ -5524,15 +5682,18 @@ mod tests {
         copied_at: Utc::now(),
         height: 2,
         image: vec![0x89, 0x50, 0x4e, 0x47],
-        name: bounded_item_name("Exhibit A"),
         preview: vec![0x89, 0x50, 0x4e, 0x47],
         source_app: None,
         source_app_visual: None,
+        source_file_name: bounded_item_name("Exhibit A"),
         width: 3,
       }))
       .unwrap();
 
-    assert_eq!(manager.items[0].name(), Some("Exhibit A"));
+    assert_eq!(manager.items[0].name(), None);
+    assert_eq!(manager.items[0].source_file_name(), Some("Exhibit A"));
+    assert_eq!(manager.items[0].for_webview().name(), Some("Exhibit A"));
+    assert!(!manager.items[0].is_organised());
   }
 
   #[test]
@@ -6593,6 +6754,7 @@ mod tests {
     let state = PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
       groups: Vec::new(),
+      image_source_name_migrated: false,
       items: vec![
         text_item(now - Duration::days(31), "expired"),
         text_item(now, "current"),
@@ -6711,6 +6873,7 @@ mod tests {
       state: Some(PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
         groups: Vec::new(),
+        image_source_name_migrated: true,
         items: Vec::new(),
         pending_image_blob_ids: BTreeSet::new(),
         retention: ClipboardRetention::Month,
@@ -6913,7 +7076,7 @@ mod tests {
   }
 
   #[test]
-  fn image_capture_cannot_grow_history_past_organised_image_capacity() {
+  fn organised_images_do_not_starve_plain_image_capture_and_enforce_their_own_quota() {
     let mut manager = ready_manager();
     let mut organised = image_item(
       "organised",
@@ -6930,17 +7093,172 @@ mod tests {
         copied_at: Utc::now(),
         height: 1,
         image: vec![1],
-        name: None,
         preview: vec![1],
         source_app: None,
         source_app_visual: None,
+        source_file_name: None,
         width: 1,
       }))
       .unwrap();
 
-    assert_eq!(outcome, ClipboardCaptureOutcome::Rejected);
-    assert_eq!(manager.items, vec![organised]);
-    assert_eq!(image_history_bytes(&manager.items), MAX_HISTORY_IMAGE_BYTES);
+    assert_eq!(outcome, ClipboardCaptureOutcome::Captured);
+    assert_eq!(manager.items.len(), 2);
+    assert!(plain_image_history_bytes(&manager.items) <= MAX_HISTORY_IMAGE_BYTES);
+
+    // Organising images past MAX_ORGANISED_IMAGE_BYTES is refused instead of
+    // silently deleting existing kept clips.
+    let mut quota_manager = ready_manager();
+    let mut full = image_item(
+      "full",
+      "full-blob",
+      "full-checksum",
+      MAX_ORGANISED_IMAGE_BYTES - MAX_ITEM_IMAGE_PREVIEW_BYTES,
+    );
+    full.set_group_id(Some("screenshots".to_string()), Utc::now());
+    let plain = image_item("plain", "plain-blob", "plain-checksum", 1);
+    quota_manager.items = vec![plain, full];
+    let error = quota_manager
+      .set_item_name("plain", "Too much")
+      .unwrap_err();
+    assert_eq!(error, ORGANISED_IMAGE_QUOTA_ERROR);
+    assert_eq!(quota_manager.items[0].name(), None);
+    assert!(!quota_manager.items[0].is_organised());
+  }
+
+  #[test]
+  fn copied_image_files_stay_plain_history_and_bounded_on_disk() {
+    let store_path = unique_store_path();
+    let store = ClipboardStore::new([7; 32], store_path.clone());
+    let mut manager = ready_manager();
+    manager.persistence = ClipboardPersistence::Encrypted(store);
+    let now = Utc::now();
+
+    // Capture a plain image, then re-copy it with a filename: it must remain plain.
+    manager
+      .capture(ClipboardCapture::Image(ClipboardImageCapture {
+        checksum: "recopy-checksum".to_string(),
+        copied_at: now,
+        height: 1,
+        image: vec![1, 2, 3],
+        preview: vec![4, 5],
+        source_app: None,
+        source_app_visual: None,
+        source_file_name: None,
+        width: 1,
+      }))
+      .unwrap();
+    manager
+      .capture(ClipboardCapture::Image(ClipboardImageCapture {
+        checksum: "recopy-checksum".to_string(),
+        copied_at: now + Duration::seconds(1),
+        height: 1,
+        image: vec![1, 2, 3],
+        preview: vec![4, 5],
+        source_app: None,
+        source_app_visual: None,
+        source_file_name: bounded_item_name("Screenshot 2026-12-13"),
+        width: 1,
+      }))
+      .unwrap();
+    assert_eq!(manager.items.len(), 1);
+    assert!(!manager.items[0].is_organised());
+    assert_eq!(
+      manager.items[0].source_file_name(),
+      Some("Screenshot 2026-12-13")
+    );
+    assert_eq!(
+      manager.items[0].for_webview().name(),
+      Some("Screenshot 2026-12-13")
+    );
+
+    // Clearing the filename label in the editor removes `source_file_name`.
+    let recopied_id = manager.items[0].id().to_string();
+    assert!(
+      manager
+        .save_editor_item(
+          &recopied_id,
+          ClipboardEditorNameUpdate::Set {
+            value: String::new(),
+          },
+          None,
+          None,
+        )
+        .unwrap()
+    );
+    assert_eq!(manager.items[0].source_file_name(), None);
+    assert_eq!(manager.items[0].for_webview().name(), None);
+    assert!(!manager.items[0].is_organised());
+
+    // Capturing > MAX_HISTORY_ITEMS file-copied images must stay bounded at
+    // MAX_HISTORY_ITEMS and leave no orphaned blobs on disk.
+    for index in 0..(MAX_HISTORY_ITEMS + 15) {
+      let bytes = index.to_le_bytes().to_vec();
+      let checksum = hex::encode(Sha256::digest(&bytes));
+      manager
+        .capture(ClipboardCapture::Image(ClipboardImageCapture {
+          checksum,
+          copied_at: now + Duration::seconds(index as i64 + 2),
+          height: 1,
+          image: bytes,
+          preview: vec![1],
+          source_app: None,
+          source_app_visual: None,
+          source_file_name: bounded_item_name(&format!("Screenshot-{index}")),
+          width: 1,
+        }))
+        .unwrap();
+    }
+    assert_eq!(manager.items.len(), MAX_HISTORY_ITEMS);
+    assert!(manager.items.iter().all(|item| !item.is_organised()));
+    assert!(plain_image_history_bytes(&manager.items) <= MAX_HISTORY_IMAGE_BYTES);
+    let image_files = std::fs::read_dir(store_path.with_extension("images"))
+      .unwrap()
+      .count();
+    assert_eq!(image_files, MAX_HISTORY_ITEMS * 2);
+    ClipboardStore::remove(&store_path).unwrap();
+  }
+
+  #[test]
+  fn legacy_image_source_name_migration_demotes_only_ungrouped_history_images_once() {
+    let mut ungrouped = image_item("ungrouped", "b1", "c1", 10);
+    ungrouped.set_name(Some("CleanShot 2026-12-13".to_string()));
+    let mut grouped = image_item("grouped", "b2", "c2", 10);
+    grouped.set_name(Some("Exhibit B".to_string()));
+    grouped.set_group_id(Some("group-1".to_string()), Utc::now());
+    let mut kept = image_item("kept", "b3", "c3", 10);
+    kept.set_name(Some("Retained scan".to_string()));
+    kept.set_retention_class(ClipboardItemRetentionClass::Kept);
+
+    let mut state = PersistedClipboardState {
+      capture_status: ClipboardCaptureStatus::Active,
+      groups: Vec::new(),
+      image_source_name_migrated: false,
+      items: vec![ungrouped, grouped, kept],
+      pending_image_blob_ids: BTreeSet::new(),
+      retention: ClipboardRetention::Month,
+      source_app_exclusions: Vec::new(),
+      source_app_visuals: Vec::new(),
+    };
+
+    assert!(migrate_legacy_image_source_names(&mut state));
+    assert!(state.image_source_name_migrated);
+    assert_eq!(state.items[0].name(), None);
+    assert_eq!(
+      state.items[0].source_file_name(),
+      Some("CleanShot 2026-12-13")
+    );
+    assert!(!state.items[0].is_organised());
+    assert_eq!(state.items[1].name(), Some("Exhibit B"));
+    assert!(state.items[1].is_organised());
+    assert_eq!(state.items[2].name(), Some("Retained scan"));
+    assert!(state.items[2].is_organised());
+
+    // After migration, an explicit user rename on an ungrouped image stays protected
+    // across future restarts.
+    state.items[0].set_name(Some("User label".to_string()));
+    assert!(!migrate_legacy_image_source_names(&mut state));
+    assert_eq!(state.items[0].name(), Some("User label"));
+    assert!(state.items[0].is_organised());
   }
 
   #[test]
@@ -6953,10 +7271,10 @@ mod tests {
         copied_at,
         height: 2,
         image: vec![0x89, 0x50, 0x4e, 0x47],
-        name: None,
         preview: vec![0x89, 0x50, 0x4e, 0x47],
         source_app: None,
         source_app_visual: None,
+        source_file_name: None,
         width: 3,
       })
     };
@@ -7549,6 +7867,7 @@ mod tests {
     let persisted = PersistedClipboardState {
       capture_status: manager.capture_status,
       groups: manager.groups.clone(),
+      image_source_name_migrated: manager.image_source_name_migrated,
       items: manager.items.clone(),
       pending_image_blob_ids: manager.pending_image_blob_ids.clone(),
       retention: manager.retention,

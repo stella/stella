@@ -65,6 +65,7 @@ import { CASE_LAW_COVERAGE_FRESHNESS } from "@/api/lib/case-law/coverage-freshne
 import {
   CASE_LAW_COMPLETENESS_REASON,
   CASE_LAW_COUNTRY_HEALTHS,
+  createCaseLawSourceHealthSchema,
 } from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   DECISION_READ_ABSENCE_STATUSES,
@@ -1554,36 +1555,12 @@ const publisherCensusProjection = v.union(
   ).options.map((option) => projectionBranch(option)),
 );
 
-/**
- * A source's state with what dates it. The handler is typed against this
- * projection, so a state the coverage read adds fails to compile there.
- */
-const caseLawSourceHealthProjection = v.variant("state", [
-  projectionBranch(
-    v.strictObject({
-      state: v.picklist(["current", "delayed", "stalled"]),
-      lastSyncAt: v.string(),
-    }),
+const caseLawSourceHealthProjection = v.variant(
+  "state",
+  createCaseLawSourceHealthSchema(v.string()).options.map(({ entries }) =>
+    projectionBranch(v.strictObject(entries)),
   ),
-  projectionBranch(
-    v.strictObject({
-      state: v.literal("failing"),
-      since: v.string(),
-      failedAttempts: v.number(),
-      lastSyncAt: v.nullable(v.string()),
-    }),
-  ),
-  projectionBranch(
-    v.strictObject({
-      state: v.literal("not-run"),
-      lastAttemptAt: v.nullable(v.string()),
-      lastSyncAt: v.nullable(v.string()),
-    }),
-  ),
-  projectionBranch(
-    v.strictObject({ state: v.picklist(["disabled", "snapshot", "unknown"]) }),
-  ),
-]);
+);
 
 const caseLawPublishedCountUnreadableProjection = v.strictObject({
   type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),

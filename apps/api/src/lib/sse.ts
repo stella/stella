@@ -131,6 +131,59 @@ const userConnections = new Map<SafeId<"user">, Set<UserSSEConnection>>();
 const userDeliveryTails = new Map<SafeId<"user">, Promise<void>>();
 let authorizeUserConnection: UserConnectionAuthorizer | null = null;
 
+type OrgIndexedConnection =
+  | {
+      kind: "workspace";
+      workspaceId: SafeId<"workspace">;
+      connection: SSEConnection;
+    }
+  | {
+      kind: "user";
+      userId: SafeId<"user">;
+      connection: UserSSEConnection;
+    };
+
+/** Organization ID → all workspace and user SSE connections on THIS instance. */
+const organizationConnections = new Map<
+  SafeId<"organization">,
+  Set<OrgIndexedConnection>
+>();
+const orgEntryByConnection = new WeakMap<
+  StreamConnection,
+  OrgIndexedConnection
+>();
+
+const addToOrganizationIndex = (entry: OrgIndexedConnection): void => {
+  const { organizationId } = entry.connection;
+  let orgSet = organizationConnections.get(organizationId);
+  if (!orgSet) {
+    orgSet = new Set();
+    organizationConnections.set(organizationId, orgSet);
+  }
+  orgSet.add(entry);
+  orgEntryByConnection.set(entry.connection, entry);
+};
+
+const removeFromOrganizationIndex = (connection: StreamConnection): void => {
+  const entry = orgEntryByConnection.get(connection);
+  if (!entry) {
+    return;
+  }
+  orgEntryByConnection.delete(connection);
+  const { organizationId } = entry.connection;
+  const orgSet = organizationConnections.get(organizationId);
+  if (!orgSet) {
+    return;
+  }
+  orgSet.delete(entry);
+  if (
+    orgSet.size === 0 &&
+    organizationConnections.get(organizationId) === orgSet
+  ) {
+    organizationConnections.delete(organizationId);
+  }
+};
+
 const encoder = new TextEncoder();
 
 const formatSSE = (
@@ -523,6 +576,7 @@ const enqueueOrDrop = <TConnection extends StreamConnection>({
   });
   if (Result.isError(enqueued)) {
     set.delete(connection);
+    removeFromOrganizationIndex(connection);
   }
 };
 
@@ -605,6 +659,7 @@ export const subscribe = ({
       }
       addStreamWithinLimit({
         close: (stale) => {
+          removeFromOrganizationIndex(stale);
           closeControllerQuietly(stale.controller);
         },
         connection: conn,
@@ -612,9 +667,15 @@ export const subscribe = ({
         sameHolder: (registered) => registered.sessionId === sessionId,
         set,
       });
+      addToOrganizationIndex({
+        kind: "workspace",
+        workspaceId,
+        connection: conn,
+      });
 
       const cleanup = () => {
         set.delete(conn);
+        removeFromOrganizationIndex(conn);
         if (set.size === 0 && connections.get(workspaceId) === set) {
           connections.delete(workspaceId);
         }
@@ -670,6 +731,7 @@ export const subscribeUser = ({
       }
       addStreamWithinLimit({
         close: (stale) => {
+          removeFromOrganizationIndex(stale);
           closeControllerQuietly(stale.controller);
         },
         connection: conn,
@@ -679,9 +741,15 @@ export const subscribeUser = ({
           registered.holder.id === holder.id,
         set,
       });
+      addToOrganizationIndex({
+        kind: "user",
+        userId,
+        connection: conn,
+      });
 
       const cleanup = () => {
         set.delete(conn);
+        removeFromOrganizationIndex(conn);
         if (set.size === 0 && userConnections.get(userId) === set) {
           userConnections.delete(userId);
         }
@@ -709,6 +777,7 @@ const closeLocalUserConnections = (
       continue;
     }
     set.delete(conn);
+    removeFromOrganizationIndex(conn);
     closeControllerQuietly(conn.controller);
   }
 
@@ -731,6 +800,7 @@ const closeLocalWorkspaceUserConnections = (
       continue;
     }
     set.delete(conn);
+    removeFromOrganizationIndex(conn);
     closeControllerQuietly(conn.controller);
   }
 
@@ -746,6 +816,7 @@ const closeConnection = (
   conn: SSEConnection,
 ): void => {
   set.delete(conn);
+  removeFromOrganizationIndex(conn);
   closeControllerQuietly(conn.controller);
 };
 
@@ -839,6 +910,7 @@ const broadcastLocalToUser = async (
   const closeTargets = () => {
     for (const conn of targets) {
       set.delete(conn);
+      removeFromOrganizationIndex(conn);
       closeControllerQuietly(conn.controller);
     }
     if (set.size === 0 && userConnections.get(userId) === set) {
@@ -879,6 +951,7 @@ const broadcastLocalToUser = async (
     }
     if (!holdsUserStream(reauthorized.value, conn.holder)) {
       set.delete(conn);
+      removeFromOrganizationIndex(conn);
       closeControllerQuietly(conn.controller);
       continue;
     }
@@ -977,29 +1050,34 @@ const broadcastLocalToOrganization = (
   organizationId: SafeId<"organization">,
   event: OrganizationRealtimeEvent,
 ): void => {
-  const chunk = formatSSE(event);
-
-  for (const [workspaceId, set] of connections) {
-    for (const conn of set) {
-      if (conn.organizationId !== organizationId) {
-        continue;
-      }
-      enqueueOrDrop({ chunk, connection: conn, set });
-    }
-    if (set.size === 0 && connections.get(workspaceId) === set) {
-      connections.delete(workspaceId);
-    }
+  const orgSet = organizationConnections.get(organizationId);
+  if (!orgSet) {
+    return;
   }
 
-  for (const [userId, set] of userConnections) {
-    for (const conn of set) {
-      if (conn.organizationId !== organizationId) {
+  const chunk = formatSSE(event);
+
+  for (const entry of orgSet) {
+    if (entry.kind === "workspace") {
+      const set = connections.get(entry.workspaceId);
+      if (!set) {
+        removeFromOrganizationIndex(entry.connection);
         continue;
       }
-      enqueueOrDrop({ chunk, connection: conn, set });
-    }
-    if (set.size === 0 && userConnections.get(userId) === set) {
-      userConnections.delete(userId);
+      enqueueOrDrop({ chunk, connection: entry.connection, set });
+      if (set.size === 0 && connections.get(entry.workspaceId) === set) {
+        connections.delete(entry.workspaceId);
+      }
+    } else {
+      const set = userConnections.get(entry.userId);
+      if (!set) {
+        removeFromOrganizationIndex(entry.connection);
+        continue;
+      }
+      enqueueOrDrop({ chunk, connection: entry.connection, set });
+      if (set.size === 0 && userConnections.get(entry.userId) === set) {
+        userConnections.delete(entry.userId);
+      }
     }
   }
 };
@@ -1518,6 +1596,7 @@ const closeLocalConnections = (): void => {
     }
   }
   userConnections.clear();
+  organizationConnections.clear();
 };
 
 // ── Lifecycle ────────────────────────────────────────────

@@ -61,6 +61,7 @@ export const TOGGLEABLE_NATIVE_TOOL_BACKEND_SLUGS = [
   "gcis",
   "infosoud",
   "krs",
+  "normattiva",
   "orsr",
   "prh",
   "recherche-entreprises",

@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Os proprietários, os administradores e as pessoas atribuídas a este caso podem abri-lo.",
+        "allMembers": "Todos os membros da equipe, exceto usuários externos, podem abrir este caso, assim como quem entrar na equipe depois: todos poderão ler estes arquivos.",
+        "assignedOnly": "Somente as pessoas atribuídas a este caso podem abri-lo."
+      },
+      "description": "Todas as pessoas que podem abrir este caso poderão ler os arquivos aqui, mesmo as que não têm permissão para abri-los no SharePoint.",
+      "more": "e {count, plural, one {mais # pessoa} many {mais # pessoas} other {mais # pessoas}}",
+      "readers": "Além de você:",
+      "title": "Quem poderá ler estes arquivos?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Os membros importam arquivos com a própria conta da Microsoft, mas todos que podem abrir o caso conseguem lê-los nele. Escolha se os membros devem confirmar isso antes de importar um arquivo ou mantê-lo atualizado.",
+        "off": "Não perguntar",
+        "title": "Confirmar quem pode ler os arquivos importados",
+        "updated": "Configuração de importação do SharePoint salva.",
+        "warn": "Perguntar quando outras pessoas puderem abrir o caso"
+      },
       "description": "Os membros conectam a própria conta da Microsoft e importam arquivos para os casos. A stella lê apenas o que cada membro pode abrir no Microsoft 365.",
       "disableConfirm": "Desativar",
       "disableDescription": "A conexão da Microsoft de todos os membros é removida e o login armazenado deles é excluído. Os documentos já importados permanecem em seus casos. Os membros precisarão se conectar novamente se você reativar a função.",

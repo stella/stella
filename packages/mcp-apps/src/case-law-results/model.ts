@@ -221,22 +221,29 @@ export const appendCourtCatalogPage = (
   if (catalog === null) {
     return page;
   }
-  const incoming = page.courts.flatMap(({ courts }) => courts);
+  const incomingAliasesByKey = new Map<string, string[]>();
+  for (const tier of page.courts) {
+    for (const { key, value, aliases } of tier.courts) {
+      let bucket = incomingAliasesByKey.get(key);
+      if (bucket === undefined) {
+        bucket = [];
+        incomingAliasesByKey.set(key, bucket);
+      }
+      bucket.push(value, ...aliases);
+    }
+  }
   const held = new Set(
     catalog.courts.flatMap(({ courts }) => courts.map(({ key }) => key)),
   );
   const courtsOf = (tierLabel: CourtTierLabel) => [
     ...(
       catalog.courts.find((tier) => tier.tierLabel === tierLabel)?.courts ?? []
-    ).map((court) => ({
-      ...court,
-      aliases: [
-        ...court.aliases,
-        ...incoming
-          .filter(({ key }) => key === court.key)
-          .flatMap(({ value, aliases }) => [value, ...aliases]),
-      ],
-    })),
+    ).map((court) => {
+      const extraAliases = incomingAliasesByKey.get(court.key);
+      return extraAliases === undefined
+        ? court
+        : { ...court, aliases: [...court.aliases, ...extraAliases] };
+    }),
     ...(
       page.courts.find((tier) => tier.tierLabel === tierLabel)?.courts ?? []
     ).filter(({ key }) => !held.has(key)),

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/atto/dettaglio-atto-urn",
+    "body": {
+      "urn": "urn:nir:stato:regio.decreto:1942-03-16;262:2~art1751"
+    }
+  },
+  "status": 200,
+  "body": {
+    "code": null,
+    "message": null,
+    "data": {
+      "atto": {
+        "titolo": "REGIO DECRETO 16 marzo 1942, n. 262",
+        "sottoTitolo": "Approvazione del testo del Codice civile. (042U0262) \r\n",
+        "articoloHtml": "<div class=\"bodyTesto\">\n        <h2 class=\"preamble-title-akn\"></h2>\n        <h2 class=\"preamble-end-akn\"></h2>\n        <span class=\"attachment-just-text\"><div style=\"text-align:center;\"> Art. 1751. \n            <br>\n             \n            <br>\n             (Indennit&agrave; in caso di cessazione del rapporto). \n            <br>\n             \n            <br>\n             \n            <div class=\"ins-akn\" eId=\"ins_1\">((All'atto della cessazione del rapporto, il preponente &egrave; tenuto a corrispondere all'agente un'indennit&agrave; se ricorrono le seguenti condizioni:))</div>\n             \n            <br>\n             l'agente abbia procurato nuovi clienti al preponente o abbia sensibilmente sviluppato gli affari con i clienti esistenti e il preponente riceva ancora sostanziali vantaggi derivanti dagli affari con tali clienti; \n            <br>\n             il pagamento di tale indennit&agrave; sia equo, tenuto conto di tutte le circostanze del caso, in particolare delle provvigioni che l'agente perde e che risultano dagli affari con tali clienti. \n            <br>\n             L'indennit&agrave; non &egrave; dovuta: \n            <br>\n             quando il preponente risolve<!-- truncated for the fixture -->",
+        "tipoProvvedimentoDescrizione": "REGIO DECRETO",
+        "tipoProvvedimentoCodice": "PRD",
+        "annoProvvedimento": 1942,
+        "meseProvvedimento": 3,
+        "giornoProvvedimento": 16,
+        "numeroProvvedimento": 262,
+        "tipoSupplementoCode": "NO",
+        "numeroSupplemento": 0,
+        "annoGU": 1942,
+        "meseGU": 4,
+        "giornoGU": 4,
+        "numeroGU": 79,
+        "dataPubblicazioneInGazzetta": null,
+        "articoloDataInizioVigenza": "19990403",
+        "articoloDataFineVigenza": "99999999",
+        "testoInVigore": null
+      },
+      "lista": null,
+      "message": "ricerca effettuata con successo"
+    },
+    "success": true
+  }
+}

@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# paso} other {# pasos} many {# pasos}}",
     "stop": "Detener",
     "submitAnswers": "Enviar respuestas",
+    "takePhoto": "Hacer una foto",
     "threadLoadFailed": "No se pudo cargar esta conversación.",
     "threadTitle": "Conversación",
     "tool": {
@@ -460,6 +461,9 @@
       "list_templates": "Listando plantillas",
       "load-skill": "Leyendo instrucciones",
       "lookup_court_proceeding": "Consulta de procedimientos judiciales",
+      "normattiva_get_act": "Consulta de norma Normattiva",
+      "normattiva_list_act_types": "Tipos de norma de Normattiva",
+      "normattiva_search_legislation": "Búsqueda en Normattiva",
       "read-contact": "Leyendo contacto",
       "read-content-across-matters": "Leyendo contenido entre asuntos",
       "read-skill-resource": "Leyendo instrucciones",
@@ -530,6 +534,17 @@
   },
   "common": {
     "previewTruncated": "El texto completo no está disponible en esta vista previa."
+  },
+  "devicePrivacy": {
+    "appLock": "Bloquear con biometría o código",
+    "appLockHint": "Solicita autenticación al volver a stella después de salir de la app.",
+    "lockedHint": "Autentíquese para continuar.",
+    "lockedTitle": "stella está bloqueada",
+    "privacyBlur": "Difuminar en el selector de apps",
+    "privacyBlurHint": "Oculta sus expedientes y chats en las vistas previas multitarea.",
+    "sectionTitle": "Privacidad del dispositivo",
+    "unlock": "Desbloquear",
+    "unlockReason": "Desbloquee stella para continuar."
   },
   "document": {
     "appearance": {
@@ -647,6 +662,11 @@
     "loadFailed": "No se pudo cargar este elemento.",
     "reference": "Referencia",
     "type": "Tipo"
+  },
+  "errors": {
+    "reload": "Recargar",
+    "unexpectedHint": "stella encontró un problema inesperado. Recargue la pantalla para continuar.",
+    "unexpectedTitle": "No se pudo mostrar esta pantalla"
   },
   "fileParts": {
     "archiveUnreadable": "No se pudo leer el archivo comprimido.",
@@ -994,6 +1014,8 @@
     "dictationCitationsHint": "Las citas dictadas en checo o eslovaco se escriben como en las normas: «paragraf dva odstavec jedna písmeno a» pasa a ser «§ 2 odst. 1 písm. a)».",
     "dictationCleanup": "Corregir con IA",
     "dictationCleanupHint": "Corrige errores de reconocimiento y el formato dictado, como «nueva línea». Solo el texto, no el audio, pasa por stella al proveedor de IA de tu organización; stella no lo guarda.",
+    "dictationEnabled": "Dictado en este dispositivo",
+    "dictationEnabledHint": "Muestra el botón del micrófono en el cuadro de mensaje en este dispositivo.",
     "dictationLearnedDelete": "Borrar lo que aprendió stella",
     "dictationLearnedEmpty": "Aún no se ha aprendido ninguna corrección.",
     "dictationLearnedFix": "{from} → {to}",

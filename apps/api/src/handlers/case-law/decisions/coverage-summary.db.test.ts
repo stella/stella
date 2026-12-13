@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
+import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import {
@@ -234,6 +235,88 @@ test("coverage serves the last permitted answer as refresh pending until a refre
       ...CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
       freshness: { status: "refresh_pending", ageSeconds: 86_400 },
     });
+
+    const expires =
+      Date.parse(CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE.totals.stored.asOf) +
+      COVERAGE_COUNT_FRESH_WITHIN_MS;
+    expect(
+      await readCaseLawCoverageHandler(readDb, new Date(expires)),
+    ).toMatchObject({
+      totals: { stored: { decisions: 300 } },
+    });
+    const aged = await readCaseLawCoverageHandler(
+      readDb,
+      new Date(expires + 1),
+    );
+    expect(aged).toMatchObject({ totals: { stored: { decisions: 300 } } });
+    if (!("message" in aged)) {
+      for (const country of aged.countries) {
+        if (country.stored.asOf === null) {
+          expect(country.stored.decisions).toBe(0);
+          expect(country.sources.at(0)?.storedDecisions).toBeNull();
+          continue;
+        }
+        expect(country.stored.decisions).toBe(150);
+        expect(country.sources.at(0)?.health).toMatchObject({
+          storedCount: "stale",
+        });
+      }
+    }
+
+    const storedAsOf = new Date(
+      GENERATED_AT.getTime() - COVERAGE_COUNT_FRESH_WITHIN_MS,
+    ).toISOString();
+    const snapshot = CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE;
+    await db
+      .update(caseLawCoverageSummaries)
+      .set({
+        answer: {
+          ...snapshot,
+          countsFreshness: { status: "current", fold: 2, foldedAt: null },
+          countries: snapshot.countries.map((country) =>
+            country.stored.asOf === null
+              ? country
+              : {
+                  ...country,
+                  sources: country.sources.map((source) => ({
+                    ...source,
+                    storedAsOf,
+                    completeness: {
+                      state: "complete",
+                      stored: 150,
+                      storedAsOf,
+                      reported: 150,
+                      reportedAsOf: snapshot.generatedAt,
+                      reportedBy: "publisher",
+                      publisherStatement: { type: "stated-total" },
+                    },
+                  })),
+                },
+          ),
+        },
+      })
+      .where(eq(caseLawCoverageSummaries.key, "current"));
+    const expired = await readCaseLawCoverageHandler(readDb, SERVED_AT);
+    expect(expired).toMatchObject({
+      countsFreshness: { status: "stale", fold: 2, foldedAt: null },
+      freshness: { status: "refresh_pending" },
+      totals: { stored: { decisions: 300 }, searchable: 100 },
+    });
+    if (!("message" in expired)) {
+      expect(expired.countries.at(0)?.sources.at(0)).toMatchObject({
+        storedDecisions: 150,
+        storedAsOf,
+        health: { storedCount: "stale" },
+        completeness: {
+          state: "unverified",
+          reasons: [{ type: "held-count-stale", asOf: storedAsOf }],
+        },
+      });
+    }
+    await db
+      .update(caseLawCoverageSummaries)
+      .set({ answer: snapshot })
+      .where(eq(caseLawCoverageSummaries.key, "current"));
 
     // Withheld from the start and added after the answer: nothing of it was
     // counted, so the answer stands, pending the refresh under the new policy.

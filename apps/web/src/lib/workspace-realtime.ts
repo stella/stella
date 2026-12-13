@@ -345,6 +345,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateDesktopAIActions: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  // An administrator chooses whether members confirm who will read files
+  // they bring in from SharePoint; the SharePoint settings read shows it.
+  setSharepointAccessPolicy: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   // An administrator turns the decision model on or off for verification
   // verdicts; the organization's AI configuration read shows the switch.
   saveOrganizationSsoPolicy: {

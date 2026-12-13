@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import type * as v from "valibot";
 
 import {
   ADAPTER_SCHEDULE,
@@ -19,6 +20,7 @@ import {
   CASE_LAW_COMPLETENESS_REASON,
   CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryHealth,
+  type caseLawSourceHealthSchema,
 } from "@/api/lib/case-law/coverage-verdict-contract";
 
 /**
@@ -37,40 +39,9 @@ import {
  * One source's health with what it speaks for: the sync a timed state is
  * measured from, and when a failing source began to fail.
  */
-export type CaseLawSourceHealth =
-  | {
-      state:
-        | typeof CASE_LAW_COVERAGE_HEALTH.CURRENT
-        | typeof CASE_LAW_COVERAGE_HEALTH.DELAYED
-        | typeof CASE_LAW_COVERAGE_HEALTH.STALLED;
-      /** ISO 8601. */
-      lastSyncAt: string;
-    }
-  | {
-      state: typeof CASE_LAW_COVERAGE_HEALTH.FAILING;
-      /** The first failed attempt of the run. ISO 8601. */
-      since: string;
-      /**
-       * Attempts in a row that failed or timed out, counted up to 1000; a
-       * paused attempt is not one.
-       */
-      failedAttempts: number;
-      /** The last successful sync, ISO 8601; null when there was none. */
-      lastSyncAt: string | null;
-    }
-  | {
-      state: typeof CASE_LAW_COVERAGE_HEALTH.NOT_RUN;
-      /** The source's last attempt, ISO 8601; null when it was never asked. */
-      lastAttemptAt: string | null;
-      /** The last successful sync, ISO 8601; null when there was none. */
-      lastSyncAt: string | null;
-    }
-  | {
-      state:
-        | typeof CASE_LAW_COVERAGE_HEALTH.DISABLED
-        | typeof CASE_LAW_COVERAGE_HEALTH.SNAPSHOT
-        | typeof CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
-    };
+export type CaseLawSourceHealth = v.InferOutput<
+  typeof caseLawSourceHealthSchema
+>;
 
 /**
  * How recently a source must have synced to read as current.
@@ -643,9 +614,42 @@ type SourceCompletenessRead = {
 /**
  * Whether the count predates its freshness window or has yet to be observed.
  */
-const countIsStale = (asOf: Date, now: Date) => {
+export const countIsStale = (asOf: Date, now: Date) => {
   const ageMs = now.getTime() - asOf.getTime();
-  return ageMs > COVERAGE_COUNT_FRESH_WITHIN_MS || ageMs < 0;
+  return !(ageMs >= 0 && ageMs <= COVERAGE_COUNT_FRESH_WITHIN_MS);
+};
+
+/** A cached verdict can outlive the count that supported it. */
+export const expireStoredComparison = (
+  comparison: CaseLawSourceCompleteness,
+): CaseLawSourceCompleteness => {
+  if (!("storedAsOf" in comparison)) {
+    return comparison;
+  }
+  const reasons = comparison.state === "unverified" ? comparison.reasons : [];
+  if (
+    reasons.some(
+      ({ type }) => type === CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+    )
+  ) {
+    return comparison;
+  }
+  return {
+    state: "unverified",
+    stored: comparison.stored,
+    storedAsOf: comparison.storedAsOf,
+    reported: comparison.reported,
+    reportedAsOf: comparison.reportedAsOf,
+    reportedBy: comparison.reportedBy,
+    publisherStatement: comparison.publisherStatement,
+    reasons: [
+      {
+        type: CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+        asOf: comparison.storedAsOf,
+      },
+      ...reasons,
+    ],
+  };
 };
 
 /**

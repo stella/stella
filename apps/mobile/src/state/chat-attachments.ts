@@ -1,3 +1,5 @@
+import { Result } from "better-result";
+
 import {
   CHAT_FILE_TYPE_CONFIG,
   chatFileMimeType,
@@ -141,6 +143,9 @@ export const readAttachment = (
   if (size > CHAT_FILE_MAX_BYTES) {
     return "too-large";
   }
+  if (!hasValidImageHeader(attachment.mimeType, payload)) {
+    return "unsupported";
+  }
   return {
     ...attachment,
     size,
@@ -149,6 +154,93 @@ export const readAttachment = (
       dataUrl: `data:${attachment.mimeType};base64,${payload}`,
     },
   };
+};
+
+/**
+ * Checks the leading magic bytes for supported raster image MIME types so
+ * non-image files claiming an image type or empty payloads are rejected before
+ * attaching.
+ */
+const hasValidImageHeader = (
+  mimeType: string,
+  base64Payload: string,
+): boolean => {
+  if (!mimeType.startsWith("image/")) {
+    return true;
+  }
+  const head = decodeBase64Prefix(base64Payload, 12);
+  if (head === null) {
+    return false;
+  }
+  switch (mimeType) {
+    case "image/png":
+      return (
+        head.length >= 8 &&
+        head[0] === 0x89 &&
+        head[1] === 0x50 &&
+        head[2] === 0x4e &&
+        head[3] === 0x47 &&
+        head[4] === 0x0d &&
+        head[5] === 0x0a &&
+        head[6] === 0x1a &&
+        head[7] === 0x0a
+      );
+    case "image/jpeg":
+      return (
+        head.length >= 3 &&
+        head[0] === 0xff &&
+        head[1] === 0xd8 &&
+        head[2] === 0xff
+      );
+    case "image/gif":
+      return (
+        head.length >= 6 &&
+        head[0] === 0x47 &&
+        head[1] === 0x49 &&
+        head[2] === 0x46 &&
+        head[3] === 0x38 &&
+        (head[4] === 0x37 || head[4] === 0x39) &&
+        head[5] === 0x61
+      );
+    case "image/webp":
+      return (
+        head.length >= 12 &&
+        head[0] === 0x52 &&
+        head[1] === 0x49 &&
+        head[2] === 0x46 &&
+        head[3] === 0x46 &&
+        head[8] === 0x57 &&
+        head[9] === 0x45 &&
+        head[10] === 0x42 &&
+        head[11] === 0x50
+      );
+    default:
+      return head.length > 0;
+  }
+};
+
+const decodeBase64Prefix = (
+  base64: string,
+  maxBytes: number,
+): Uint8Array | null => {
+  const clean = base64
+    .slice(0, Math.ceil(maxBytes / 3) * 4 + 4)
+    .replace(/\s+/gu, "");
+  const usableLength = Math.floor(clean.length / 4) * 4;
+  if (usableLength < 4) {
+    return null;
+  }
+  const chunk = clean.slice(0, usableLength);
+  const decoded = Result.try(() => atob(chunk));
+  if (Result.isError(decoded)) {
+    return null;
+  }
+  const count = Math.min(decoded.value.length, maxBytes);
+  const bytes = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) {
+    bytes[i] = decoded.value.codePointAt(i) ?? 0;
+  }
+  return bytes;
 };
 
 /** Whether the composer may send: no file is still reading or failed. */

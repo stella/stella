@@ -3259,7 +3259,7 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "imports-create"],
-    "description": "Copy SharePoint or OneDrive files (driveId and itemId from sharepoint.drives.items.list) into a matter as documents, read with the caller's own Microsoft account. Each file is a one-way copy: importing it again adds a version only when its content changed in SharePoint, otherwise it is a no-op. With mode synced, new SharePoint versions also arrive on their own. Returns one result per file; a failed file does not stop the others, and files the request had no time left for come back deferred: send those again.",
+    "description": "Copy SharePoint or OneDrive files (driveId and itemId from sharepoint.drives.items.list) into a matter as documents, read with the caller's own Microsoft account. Each file is a one-way copy: importing it again adds a version only when its content changed in SharePoint, otherwise it is a no-op. With mode synced, new SharePoint versions also arrive on their own. Returns one result per file; a failed file does not stop the others, and files the request had no time left for come back deferred: send those again. When the organization asks members to confirm who can read imported files and anyone else can open the matter, imports nothing and returns sharepoint_access_warning_unconfirmed unless confirmAccessWarning is set.",
     "name": "capability:sharepoint.imports.create",
     "title": "sharepoint.imports.create"
   },
@@ -3301,9 +3301,16 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "links-update"],
-    "description": "Choose whether a document imported from SharePoint is kept up to date. synced checks the file in the background with the Microsoft account of the member who keeps it and adds each new SharePoint version as a document version; snapshot stops that. Returns the link as sharepoint.links.get does.",
+    "description": "Choose whether a document imported from SharePoint is kept up to date. synced checks the file in the background with the Microsoft account of the member who keeps it and adds each new SharePoint version as a document version; snapshot stops that. Returns the link as sharepoint.links.get does. When the organization asks members to confirm who can read files from SharePoint and anyone else can open the matter, turning synced on changes nothing and returns sharepoint_access_warning_unconfirmed unless confirmAccessWarning is set.",
     "name": "capability:sharepoint.links.update",
     "title": "sharepoint.links.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "sharepoint", "readers-list"],
+    "description": "List who besides the caller can open a matter, and so read every file imported into it from SharePoint, whatever SharePoint allows them: each person's user id, name, email and image, ordered by name, with the matter's visibility and the organization's access policy (warn: sharepoint.imports.create, and sharepoint.links.update to synced, need confirmAccessWarning while this list is not empty).",
+    "name": "capability:sharepoint.readers.list",
+    "title": "sharepoint.readers.list"
   },
   {
     "access": "read",

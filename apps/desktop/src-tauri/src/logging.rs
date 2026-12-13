@@ -23,7 +23,6 @@ use tracing_subscriber::{EnvFilter, fmt};
 
 use crate::config::APP_DATA_DIR_NAME;
 
-const LOG_DIR_NAME: &str = "logs";
 const LOG_FILE_NAME: &str = "desktop.log";
 #[cfg(test)]
 const ROTATED_LOG_FILE_NAME: &str = "desktop.log.1";
@@ -102,7 +101,7 @@ fn trail_dir() -> io::Result<PathBuf> {
     .or_else(dirs::data_local_dir)
     .ok_or_else(missing)?
     .join(APP_DATA_DIR_NAME)
-    .join(LOG_DIR_NAME);
+    .join(crate::app_data::AppDataRoot::Logs.relative_name());
   Ok(dir)
 }
 
@@ -197,9 +196,8 @@ where
 }
 
 fn log_dir() -> io::Result<PathBuf> {
-  let data_dir = dirs::data_dir()
-    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data directory"))?;
-  Ok(data_dir.join(APP_DATA_DIR_NAME).join(LOG_DIR_NAME))
+  crate::app_data::path(crate::app_data::AppDataRoot::Logs)
+    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data directory"))
 }
 
 struct RollingLog {

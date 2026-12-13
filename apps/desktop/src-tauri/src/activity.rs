@@ -37,7 +37,6 @@ use crate::{
   activity_schedule::{SampleSchedule, SampleTrigger},
   activity_scoped_exclusions::{self, ScopedExclusion},
   activity_store::ActivityStore,
-  config::APP_DATA_DIR_NAME,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
   foreground_app::{self, AppExclusion, FrontWindow},
   keychain::{self, LocalDataKey, LocalDataKeyLookup},
@@ -961,7 +960,7 @@ pub(crate) fn capture_changed(app: &AppHandle) {
 }
 
 fn store_root() -> Option<PathBuf> {
-  dirs::data_dir().map(|dir| dir.join(APP_DATA_DIR_NAME).join(STORE_DIR_NAME))
+  crate::app_data::root_dir().map(|dir| dir.join(STORE_DIR_NAME))
 }
 
 /// The store of `namespace` under its existing key, for what Activity keeps

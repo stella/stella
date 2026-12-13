@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# etapa} other {# etapas} many {# etapas}}",
     "stop": "Parar",
     "submitAnswers": "Enviar respostas",
+    "takePhoto": "Tirar uma foto",
     "threadLoadFailed": "Não foi possível carregar esta conversa.",
     "threadTitle": "Conversa",
     "tool": {
@@ -460,6 +461,9 @@
       "list_templates": "Listando modelos",
       "load-skill": "Lendo orientações",
       "lookup_court_proceeding": "Consulta de processo judicial",
+      "normattiva_get_act": "Consulta de norma Normattiva",
+      "normattiva_list_act_types": "Tipos de ato do Normattiva",
+      "normattiva_search_legislation": "Busca no Normattiva",
       "read-contact": "Lendo contato",
       "read-content-across-matters": "Lendo conteúdo em casos",
       "read-skill-resource": "Lendo orientações",
@@ -530,6 +534,17 @@
   },
   "common": {
     "previewTruncated": "O texto completo não está disponível nesta prévia."
+  },
+  "devicePrivacy": {
+    "appLock": "Bloquear com biometria ou senha",
+    "appLockHint": "Exige autenticação ao voltar para stella depois de sair do app.",
+    "lockedHint": "Autentique-se para continuar.",
+    "lockedTitle": "stella está bloqueado",
+    "privacyBlur": "Desfocar no seletor de apps",
+    "privacyBlurHint": "Oculta seus casos e conversas nas prévias multitarefa.",
+    "sectionTitle": "Privacidade do dispositivo",
+    "unlock": "Desbloquear",
+    "unlockReason": "Desbloqueie stella para continuar."
   },
   "document": {
     "appearance": {
@@ -647,6 +662,11 @@
     "loadFailed": "Não foi possível carregar este item.",
     "reference": "Referência",
     "type": "Tipo"
+  },
+  "errors": {
+    "reload": "Recarregar",
+    "unexpectedHint": "stella encontrou um problema inesperado. Recarregue a tela para continuar.",
+    "unexpectedTitle": "Não foi possível exibir esta tela"
   },
   "fileParts": {
     "archiveUnreadable": "Não foi possível ler o arquivo compactado.",
@@ -994,6 +1014,8 @@
     "dictationCitationsHint": "Citações ditadas em tcheco ou eslovaco são escritas como na legislação: “paragraf dva odstavec jedna písmeno a” vira “§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Revisar com IA",
     "dictationCleanupHint": "Corrige erros de reconhecimento e a formatação ditada, como “nova linha”. Só o texto, não o áudio, passa pela stella até o provedor de IA da sua organização; a stella não o armazena.",
+    "dictationEnabled": "Ditado neste dispositivo",
+    "dictationEnabledHint": "Mostra o botão de microfone na caixa de mensagem neste dispositivo.",
     "dictationLearnedDelete": "Apagar o que a stella aprendeu",
     "dictationLearnedEmpty": "Nenhuma correção aprendida ainda.",
     "dictationLearnedFix": "{from} → {to}",

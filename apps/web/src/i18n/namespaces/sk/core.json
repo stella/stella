@@ -616,6 +616,7 @@
       "sellerLogoUnsupportedType": "Logo musí byť obrázok SVG, PNG alebo JPEG. Nahrajte súbor v jednom z týchto formátov.",
       "sellerLogoUploadUnavailable": "Nahrávanie loga vypršalo alebo súbor nedorazil celý. Nahrajte logo znova.",
       "sharepointAccessDenied": "Microsoft odmietol prístup k tejto lokalite, knižnici alebo súboru.",
+      "sharepointAccessWarningUnconfirmed": "Potvrďte, kto bude môcť čítať tieto súbory, a skúste to znova.",
       "sharepointAlreadyLinked": "Tento dokument je už prepojený so súborom v SharePointe alebo OneDrive.",
       "sharepointConflictAwaitingPull": "Verzia zo SharePointu v tomto dokumente ešte nie je. Keď bude súbor zatvorený, uložte do SharePointu znova, alebo počkajte na ďalšiu aktualizáciu.",
       "sharepointConflictNotComparable": "Porovnať možno iba dokumenty Wordu (DOCX). Ponechajte obe verzie, alebo verziu zo SharePointu.",

@@ -696,9 +696,7 @@ fn learned(stored: &mut Stored, edits: &DictationEdits) -> bool {
 /// namespace is no longer known.
 pub fn erase_all() {
   let _files = FILES.lock().unwrap_or_else(|error| error.into_inner());
-  let Some(directory) =
-    dirs::data_dir().map(|data| data.join(crate::config::APP_DATA_DIR_NAME))
-  else {
+  let Some(directory) = crate::app_data::root_dir() else {
     return;
   };
   let entries = match std::fs::read_dir(&directory) {

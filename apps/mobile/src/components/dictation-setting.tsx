@@ -99,6 +99,9 @@ export const DictationSetting = ({
           onCleanup={(cleanup) => {
             save((current) => ({ ...current, cleanup }));
           }}
+          onEnabled={(enabled) => {
+            save((current) => ({ ...current, enabled }));
+          }}
           onMicrophone={(microphone) => {
             save((current) => ({ ...current, microphone }));
           }}
@@ -196,6 +199,7 @@ const DictationChoices = ({
   models,
   onCitations,
   onCleanup,
+  onEnabled,
   onMicrophone,
   onModel,
   onStyle,
@@ -206,6 +210,7 @@ const DictationChoices = ({
   models: Promise<Result<DesktopDictationModels, ApiError>>;
   onCitations: (citations: DictationCitationForm) => void;
   onCleanup: (cleanup: boolean) => void;
+  onEnabled: (enabled: boolean) => void;
   onMicrophone: (microphone: DictationMicrophone) => void;
   onModel: (modelId: string | null, modelClass: ModelClass | null) => void;
   onStyle: (style: DesktopDictationCleanupStyle) => void;
@@ -282,122 +287,144 @@ const DictationChoices = ({
 
   return (
     <>
-      <View className="border-border bg-card rounded-xl border px-3">
-        {rows.map((row, index) => (
-          <Button
-            accessibilityRole="radio"
-            accessibilityState={{ selected: row.id === selected, disabled }}
-            disabled={disabled}
-            key={row.id ?? "default"}
-            onPress={() => {
-              onModel(row.id, row.modelClass);
-            }}
-            size="row"
-            variant="ghost"
-          >
-            <View
-              className={`flex-1 flex-row items-center gap-3 ${
-                index === rows.length - 1 ? "" : "border-border border-b"
-              }`}
-            >
-              <View className="flex-1 gap-0.5">
-                <Text numberOfLines={1} variant="rowTitle">
-                  {row.title}
-                </Text>
-                {row.notes.length === 0 ? null : (
-                  <Text variant="caption">{row.notes.join(" · ")}</Text>
-                )}
-              </View>
-              {row.id === selected ? (
-                <CheckIcon color={ui.foreground} size={18} />
-              ) : null}
-            </View>
-          </Button>
-        ))}
-      </View>
-      <View className="px-1">
-        <Text variant="caption">{modelNote}</Text>
-      </View>
       <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
-        <Text className="flex-1">{t("dictationCleanup")}</Text>
+        <View className="flex-1 gap-0.5">
+          <Text>{t("dictationEnabled")}</Text>
+          <Text variant="caption">{t("dictationEnabledHint")}</Text>
+        </View>
         <Switch
-          accessibilityLabel={t("dictationCleanup")}
-          checked={preferences.cleanup}
+          accessibilityLabel={t("dictationEnabled")}
+          checked={preferences.enabled}
           disabled={disabled}
-          onCheckedChange={onCleanup}
+          onCheckedChange={onEnabled}
         />
       </View>
-      <View className="px-1">
-        <Text variant="caption">{t("dictationCleanupHint")}</Text>
-      </View>
-      {preferences.cleanup ? (
+      {preferences.enabled ? (
         <>
-          <View className="px-1 pt-2">
-            <Text variant="rowTitle">{t("dictationStyle")}</Text>
+          <View className="border-border bg-card rounded-xl border px-3">
+            {rows.map((row, index) => (
+              <Button
+                accessibilityRole="radio"
+                accessibilityState={{ selected: row.id === selected, disabled }}
+                disabled={disabled}
+                key={row.id ?? "default"}
+                onPress={() => {
+                  onModel(row.id, row.modelClass);
+                }}
+                size="row"
+                variant="ghost"
+              >
+                <View
+                  className={`flex-1 flex-row items-center gap-3 ${
+                    index === rows.length - 1 ? "" : "border-border border-b"
+                  }`}
+                >
+                  <View className="flex-1 gap-0.5">
+                    <Text numberOfLines={1} variant="rowTitle">
+                      {row.title}
+                    </Text>
+                    {row.notes.length === 0 ? null : (
+                      <Text variant="caption">{row.notes.join(" · ")}</Text>
+                    )}
+                  </View>
+                  {row.id === selected ? (
+                    <CheckIcon color={ui.foreground} size={18} />
+                  ) : null}
+                </View>
+              </Button>
+            ))}
           </View>
-          <ChoiceRows
-            disabled={disabled}
-            onPick={onStyle}
-            rows={DESKTOP_DICTATION_CLEANUP_STYLES.map((style) => ({
-              id: style,
-              title: t(STYLE_KEYS[style].title),
-              notes: [t(STYLE_KEYS[style].hint)],
-            }))}
-            selected={preferences.style}
-          />
-          <View className="px-1 pt-2">
-            <Text variant="rowTitle">{t("dictationTranslate")}</Text>
-          </View>
-          <ChoiceRows
-            disabled={disabled}
-            onPick={onTranslateTo}
-            rows={[
-              { id: null, title: t("dictationTranslateOff"), notes: [] },
-              // Each language by its own name, as language pickers show
-              // them, so the speaker finds theirs whatever the app's language.
-              ...DESKTOP_DICTATION_TRANSLATION_LANGUAGES.map((language) => ({
-                id: language,
-                title: displayLanguageName(language),
-                notes: [],
-              })),
-            ]}
-            selected={preferences.translateTo}
-          />
           <View className="px-1">
-            <Text variant="caption">{t("dictationTranslateHint")}</Text>
+            <Text variant="caption">{modelNote}</Text>
           </View>
-        </>
-      ) : null}
-      <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
-        <Text className="flex-1">{t("dictationCitations")}</Text>
-        <Switch
-          accessibilityLabel={t("dictationCitations")}
-          checked={preferences.citations === "written"}
-          disabled={disabled}
-          onCheckedChange={(checked) => {
-            onCitations(checked ? "written" : "as-dictated");
-          }}
-        />
-      </View>
-      <View className="px-1">
-        <Text variant="caption">{t("dictationCitationsHint")}</Text>
-      </View>
-      {DICTATION_ROUTE_AVAILABLE ? (
-        <>
           <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
-            <Text className="flex-1">{t("dictationBuiltInMicrophone")}</Text>
+            <Text className="flex-1">{t("dictationCleanup")}</Text>
             <Switch
-              accessibilityLabel={t("dictationBuiltInMicrophone")}
-              checked={preferences.microphone === "built-in"}
+              accessibilityLabel={t("dictationCleanup")}
+              checked={preferences.cleanup}
+              disabled={disabled}
+              onCheckedChange={onCleanup}
+            />
+          </View>
+          <View className="px-1">
+            <Text variant="caption">{t("dictationCleanupHint")}</Text>
+          </View>
+          {preferences.cleanup ? (
+            <>
+              <View className="px-1 pt-2">
+                <Text variant="rowTitle">{t("dictationStyle")}</Text>
+              </View>
+              <ChoiceRows
+                disabled={disabled}
+                onPick={onStyle}
+                rows={DESKTOP_DICTATION_CLEANUP_STYLES.map((style) => ({
+                  id: style,
+                  title: t(STYLE_KEYS[style].title),
+                  notes: [t(STYLE_KEYS[style].hint)],
+                }))}
+                selected={preferences.style}
+              />
+              <View className="px-1 pt-2">
+                <Text variant="rowTitle">{t("dictationTranslate")}</Text>
+              </View>
+              <ChoiceRows
+                disabled={disabled}
+                onPick={onTranslateTo}
+                rows={[
+                  { id: null, title: t("dictationTranslateOff"), notes: [] },
+                  // Each language by its own name, as language pickers show
+                  // them, so the speaker finds theirs whatever the app's language.
+                  ...DESKTOP_DICTATION_TRANSLATION_LANGUAGES.map(
+                    (language) => ({
+                      id: language,
+                      title: displayLanguageName(language),
+                      notes: [],
+                    }),
+                  ),
+                ]}
+                selected={preferences.translateTo}
+              />
+              <View className="px-1">
+                <Text variant="caption">{t("dictationTranslateHint")}</Text>
+              </View>
+            </>
+          ) : null}
+          <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
+            <Text className="flex-1">{t("dictationCitations")}</Text>
+            <Switch
+              accessibilityLabel={t("dictationCitations")}
+              checked={preferences.citations === "written"}
               disabled={disabled}
               onCheckedChange={(checked) => {
-                onMicrophone(checked ? "built-in" : "system");
+                onCitations(checked ? "written" : "as-dictated");
               }}
             />
           </View>
           <View className="px-1">
-            <Text variant="caption">{t("dictationBuiltInMicrophoneHint")}</Text>
+            <Text variant="caption">{t("dictationCitationsHint")}</Text>
           </View>
+          {DICTATION_ROUTE_AVAILABLE ? (
+            <>
+              <View className="border-border bg-card flex-row items-center gap-3 rounded-xl border p-4">
+                <Text className="flex-1">
+                  {t("dictationBuiltInMicrophone")}
+                </Text>
+                <Switch
+                  accessibilityLabel={t("dictationBuiltInMicrophone")}
+                  checked={preferences.microphone === "built-in"}
+                  disabled={disabled}
+                  onCheckedChange={(checked) => {
+                    onMicrophone(checked ? "built-in" : "system");
+                  }}
+                />
+              </View>
+              <View className="px-1">
+                <Text variant="caption">
+                  {t("dictationBuiltInMicrophoneHint")}
+                </Text>
+              </View>
+            </>
+          ) : null}
         </>
       ) : null}
     </>

@@ -36,7 +36,6 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use crate::{
   activity::{ActivityAppState, ActivityRecordingStatus},
-  config::APP_DATA_DIR_NAME,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
 };
 
@@ -432,8 +431,8 @@ pub struct CaptureRecords {
 
 impl CaptureRecords {
   pub fn in_app_data() -> Option<Self> {
-    dirs::data_dir().map(|dir| Self {
-      dir: dir.join(APP_DATA_DIR_NAME).join(RECORDS_DIR_NAME),
+    crate::app_data::root_dir().map(|dir| Self {
+      dir: dir.join(RECORDS_DIR_NAME),
       outage_stores: OutageStores::Accounts,
     })
   }

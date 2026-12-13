@@ -32,6 +32,7 @@ import { keyPart } from "@/state/recent-searches";
  * server and person, like recent searches, and forgotten at sign-out.
  */
 export type DictationPreferences = {
+  readonly enabled: boolean;
   readonly modelId: string | null;
   readonly modelClass: ModelClass | null;
   readonly cleanup: boolean;
@@ -51,6 +52,7 @@ const DICTATION_MICROPHONES = ["built-in", "system"] as const;
 export type DictationMicrophone = (typeof DICTATION_MICROPHONES)[number];
 
 export const DEFAULT_DICTATION_PREFERENCES: DictationPreferences = {
+  enabled: true,
   modelId: null,
   modelClass: null,
   cleanup: false,
@@ -63,6 +65,8 @@ export const DEFAULT_DICTATION_PREFERENCES: DictationPreferences = {
 // The style and language came later: a choice kept before them, or one a
 // newer build kept, reads with the default in their place.
 const preferencesSchema = v.object({
+  // Kept before per-device dictation could be turned off: enabled by default.
+  enabled: v.optional(v.boolean(), DEFAULT_DICTATION_PREFERENCES.enabled),
   modelId: v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   // Picked before the class was kept: unknown, so a withdrawn model falls
   // back to none.

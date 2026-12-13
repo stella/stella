@@ -123,6 +123,10 @@ export const CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE = {
     {
       ...base,
       stored: { decisions: 0, asOf: null },
+      sources: base.sources.map((source) => ({
+        ...source,
+        storedDecisions: null,
+      })),
       country: "EU",
       availability: "searchable",
       censusVerdict: "unmeasured",

@@ -724,7 +724,7 @@ const fn observe_open_handles(_path: &Path) -> EditorState {
 
 impl SessionManager {
   pub fn new() -> Result<Self, String> {
-    Self::with_data_dir(dirs::data_dir())
+    Self::with_data_dir(crate::app_data::system_data_dir())
   }
 
   fn with_data_dir(data_dir: Option<PathBuf>) -> Result<Self, String> {

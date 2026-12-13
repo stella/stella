@@ -52,6 +52,7 @@ describe("dictation preferences", () => {
   test("a choice reads back for its account only", async () => {
     const { store } = memoryStore();
     const picked = {
+      enabled: false,
       modelId: "elevenlabs/scribe-v3",
       modelClass: null,
       cleanup: true,

@@ -4263,6 +4263,7 @@ export const readActiveOrganizationTwoFactorAccess = async ({
   Result<
     TwoFactorAccess & {
       professionalUse?: UserProfessionalUseState | undefined;
+      role?: MemberRole | undefined;
     },
     unknown
   >
@@ -4282,6 +4283,7 @@ export const readActiveOrganizationTwoFactorAccess = async ({
   return Result.ok({
     ...authorization.twoFactorAccess,
     professionalUse: authorization.professionalUse,
+    role: authorization.role,
   });
 };
 

@@ -1,0 +1,210 @@
+import { useRef, useState, useTransition } from "react";
+
+import { Result } from "better-result";
+import { AppState, StyleSheet, View } from "react-native";
+import { useTranslations } from "use-intl";
+
+import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
+import { Text } from "@stll/ui/text";
+
+import { epochMilliseconds } from "@/connection/clock";
+import { useSession } from "@/connection/session-provider";
+import { deviceAccountStore } from "@/native/account-store";
+import {
+  authenticateDevice,
+  canAuthenticateDevice,
+  DEVICE_PRIVACY_AVAILABLE,
+  setPrivacyBlurEnabled,
+} from "@/native/device-privacy";
+import {
+  DEFAULT_DEVICE_PRIVACY_PREFERENCES,
+  effectivePrivacyBlur,
+  readDevicePrivacyPreferences,
+  shouldLockOnResume,
+} from "@/state/device-privacy";
+import type { DevicePrivacyPreferences } from "@/state/device-privacy";
+
+type GateState = {
+  readonly signInId: string;
+  readonly status: "checking" | "locked" | "unlocked";
+};
+
+/**
+ * Syncs the native App Switcher blur shield with the signed-in account's
+ * device privacy settings and locks signed-in screens behind biometrics /
+ * passcode both when restoring a persisted session on launch and when
+ * returning from background. Fails closed when preference reads fail.
+ */
+export const DeviceLockGate = () => {
+  const t = useTranslations("devicePrivacy");
+  const settingsT = useTranslations("settings");
+  const { signOut, state } = useSession();
+  const session =
+    state.status === "signed-in" ? (state.source.session() ?? null) : null;
+  const [gate, setGate] = useState<GateState | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const [signingOut, startSignOut] = useTransition();
+  const prefsRef = useRef<DevicePrivacyPreferences>(
+    DEFAULT_DEVICE_PRIVACY_PREFERENCES,
+  );
+  const backgroundedAtRef = useRef<number | null>(null);
+
+  // Until preferences finish loading for a newly restored session, keep the
+  // screen covered so force-quitting and reopening never flashes matters.
+  let status: GateState["status"] = "checking";
+  if (!DEVICE_PRIVACY_AVAILABLE || session === null) {
+    status = "unlocked";
+  } else if (gate?.signInId === session.signInId) {
+    status = gate.status;
+  }
+
+  const attemptUnlock = useLatestCallback(async (signInId: string) => {
+    if (unlocking) {
+      return;
+    }
+    setUnlocking(true);
+    const ok = await authenticateDevice(t("unlockReason"));
+    setUnlocking(false);
+    if (ok) {
+      setGate({ signInId, status: "unlocked" });
+    }
+  });
+
+  useExternalSyncEffect(() => {
+    if (!DEVICE_PRIVACY_AVAILABLE || session === null) {
+      prefsRef.current = DEFAULT_DEVICE_PRIVACY_PREFERENCES;
+      setPrivacyBlurEnabled(false);
+      backgroundedAtRef.current = null;
+      return undefined;
+    }
+    const guard = { cancelled: false };
+
+    const syncInitial = async () => {
+      const outcome = await readDevicePrivacyPreferences(
+        deviceAccountStore,
+        session,
+      );
+      if (guard.cancelled) {
+        return;
+      }
+      if (Result.isError(outcome)) {
+        // Fail closed: keep protection on and require unlock if available.
+        setPrivacyBlurEnabled(true);
+        if (canAuthenticateDevice()) {
+          setGate({ signInId: session.signInId, status: "locked" });
+          void attemptUnlock(session.signInId);
+        } else {
+          setGate({ signInId: session.signInId, status: "unlocked" });
+        }
+        return;
+      }
+      prefsRef.current = outcome.value;
+      setPrivacyBlurEnabled(effectivePrivacyBlur(outcome.value));
+      if (outcome.value.appLock && canAuthenticateDevice()) {
+        setGate({ signInId: session.signInId, status: "locked" });
+        void attemptUnlock(session.signInId);
+      } else {
+        setGate({ signInId: session.signInId, status: "unlocked" });
+      }
+    };
+    void syncInitial();
+
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "background") {
+        backgroundedAtRef.current = epochMilliseconds();
+        return;
+      }
+      if (next === "active") {
+        void (async () => {
+          const outcome = await readDevicePrivacyPreferences(
+            deviceAccountStore,
+            session,
+          );
+          if (guard.cancelled) {
+            return;
+          }
+          if (Result.isOk(outcome)) {
+            prefsRef.current = outcome.value;
+            setPrivacyBlurEnabled(effectivePrivacyBlur(outcome.value));
+          }
+          // On a failed read, preserve last known prefsRef.current and native
+          // shield, and fail closed by locking if biometrics are available.
+          const readFailed = Result.isError(outcome);
+          const shouldLock =
+            canAuthenticateDevice() &&
+            (readFailed ||
+              shouldLockOnResume({
+                appLock: prefsRef.current.appLock,
+                backgroundedAtMs: backgroundedAtRef.current,
+                nowMs: epochMilliseconds(),
+              }));
+          backgroundedAtRef.current = null;
+          if (shouldLock) {
+            setGate({ signInId: session.signInId, status: "locked" });
+            void attemptUnlock(session.signInId);
+          }
+        })();
+      }
+    });
+
+    return () => {
+      guard.cancelled = true;
+      subscription.remove();
+    };
+  }, [session, attemptUnlock]);
+
+  if (session === null || status === "unlocked") {
+    return null;
+  }
+
+  return (
+    <View
+      accessibilityViewIsModal
+      className="bg-background items-center justify-center gap-6 px-8"
+      style={StyleSheet.absoluteFill}
+    >
+      <StellaWordmarkLatin height={28} />
+      {status === "locked" ? (
+        <>
+          <View className="items-center gap-2">
+            <Text accessibilityRole="header" variant="title">
+              {t("lockedTitle")}
+            </Text>
+            <Text className="text-center" variant="caption">
+              {t("lockedHint")}
+            </Text>
+          </View>
+          <View className="w-full max-w-xs gap-3">
+            <Button
+              disabled={unlocking || signingOut}
+              loading={unlocking}
+              onPress={() => {
+                void attemptUnlock(session.signInId);
+              }}
+              size="lg"
+            >
+              {t("unlock")}
+            </Button>
+            <Button
+              disabled={unlocking || signingOut}
+              loading={signingOut}
+              onPress={() => {
+                startSignOut(async () => {
+                  const outcome = await signOut();
+                  if (outcome.isOk()) {
+                    setGate(null);
+                  }
+                });
+              }}
+              variant="ghost"
+            >
+              {settingsT("signOut")}
+            </Button>
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+};

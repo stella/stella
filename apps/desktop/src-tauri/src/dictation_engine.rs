@@ -60,6 +60,9 @@ use crate::{
 
 /// A warm model answers at once but holds about a gigabyte of memory.
 const WORKER_IDLE: Duration = Duration::from_secs(300);
+/// Pre-warm a cold or idle worker on dictation start so evicted weights reload
+/// while the speaker talks instead of after key release.
+const PREWARM_IDLE: Duration = Duration::from_secs(60);
 /// How often captured audio is checked for a pause while the key is down.
 const LISTEN: Duration = Duration::from_millis(100);
 const MAX_RECORDING_SECONDS: usize = 600;
@@ -1262,8 +1265,16 @@ impl Transcribe for Engines {
       dictation_worker::Run {
         language: self.language,
         vocabulary: &self.vocabulary,
+        prewarm: false,
       },
     )
+  }
+
+  fn prewarm(&mut self) {
+    let Some(model) = self.model.as_deref() else {
+      return;
+    };
+    prewarm_worker(&mut self.worker, model, Instant::now());
   }
 
   fn preview(&mut self, text: &str) {
@@ -1337,6 +1348,32 @@ fn transcribe(
   }
 }
 
+/// Whether a worker is absent or has been idle long enough that its weights
+/// should be paged back in when a dictation begins.
+fn needs_prewarm(idle: Option<Duration>) -> bool {
+  idle.is_none_or(|elapsed| elapsed >= PREWARM_IDLE)
+}
+
+/// Pre-warms a cold or idle worker while recording runs. Errors are non-fatal
+/// because the first real transcription request will retry or fall back.
+fn prewarm_worker(worker: &mut Option<Worker>, model: &Path, now: Instant) {
+  let idle = worker
+    .as_ref()
+    .map(|current| now.saturating_duration_since(current.last_used));
+  if !needs_prewarm(idle) {
+    return;
+  }
+  let _ = transcribe(
+    worker,
+    model,
+    &[],
+    dictation_worker::Run {
+      prewarm: true,
+      ..dictation_worker::Run::default()
+    },
+  );
+}
+
 /// Whether a worker answered a request yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Answered {
@@ -1351,6 +1388,7 @@ struct Worker {
   backend: GpuBackend,
   answered: Answered,
   backend_logged: bool,
+  last_used: Instant,
 }
 
 impl Worker {
@@ -1379,6 +1417,7 @@ impl Worker {
       backend,
       answered: Answered::Nothing,
       backend_logged: false,
+      last_used: Instant::now(),
     })
   }
 
@@ -1391,6 +1430,7 @@ impl Worker {
     dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
     let reply = dictation_worker::read_response(&mut self.stdout)?;
     self.answered = Answered::Once;
+    self.last_used = Instant::now();
     // Once per worker: which compute backend the model resolved to.
     if !self.backend_logged
       && let Some(backend) = reply.backend.as_deref()
@@ -2940,5 +2980,13 @@ mod tests {
     let hfp = vec![0.5_f32; 160];
     let adapted = adapt_reopened_samples(&hfp, 1, 16_000, 2, 48_000);
     assert_eq!(adapted.len(), 160 * 3 * 2);
+  }
+
+  #[test]
+  fn prewarm_runs_when_worker_is_cold_or_idle_past_threshold() {
+    assert!(needs_prewarm(None));
+    assert!(!needs_prewarm(Some(Duration::ZERO)));
+    assert!(!needs_prewarm(Some(PREWARM_IDLE - Duration::from_secs(1))));
+    assert!(needs_prewarm(Some(PREWARM_IDLE)));
   }
 }

@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/atto/dettaglio-atto-urn",
+    "body": {
+      "urn": "urn:nir:stato:decreto.legislativo:2002-10-09;231~art5!vig=2010-01-01"
+    }
+  },
+  "status": 200,
+  "body": {
+    "code": null,
+    "message": null,
+    "data": {
+      "atto": {
+        "titolo": "DECRETO LEGISLATIVO 9 ottobre 2002, n. 231",
+        "sottoTitolo": "Attuazione  della  direttiva  2000/35/CE relativa alla lotta contro i\nritardi di pagamento nelle transazioni commerciali.\n",
+        "articoloHtml": "<div class=\"bodyTesto\">\n        <h2 class=\"preamble-title-akn\"></h2>\n        <h2 class=\"preamble-end-akn\"></h2>\n        <h2 class=\"article-num-akn\" id=\"art_5\">Art. 5</h2>\n        <div class=\"article-heading-akn\"> Saggio degli interessi</div>\n        <div class=\"art-commi-div-akn\">\n            <div class=\"art-comma-div-akn\">\n                <span class=\"comma-num-akn\">1. </span><span class=\"art_text_in_comma\">Salvo diverso accordo tra le parti, il saggio degli interessi, ai fini del presente decreto, &egrave; determinato in misura pari al saggio d'interesse del principale strumento di rifinanzi",
+        "tipoProvvedimentoDescrizione": "DECRETO LEGISLATIVO",
+        "tipoProvvedimentoCodice": "PLL",
+        "annoProvvedimento": 2002,
+        "meseProvvedimento": 10,
+        "giornoProvvedimento": 9,
+        "numeroProvvedimento": 231,
+        "tipoSupplementoCode": "NO",
+        "numeroSupplemento": 0,
+        "annoGU": 2002,
+        "meseGU": 10,
+        "giornoGU": 23,
+        "numeroGU": 249,
+        "dataPubblicazioneInGazzetta": null,
+        "articoloDataInizioVigenza": "20021107",
+        "articoloDataFineVigenza": "20121229",
+        "testoInVigore": null
+      },
+      "lista": null,
+      "message": "ricerca effettuata con successo"
+    },
+    "success": true
+  }
+}

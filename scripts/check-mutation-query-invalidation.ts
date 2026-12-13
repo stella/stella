@@ -23,6 +23,7 @@ const API_CONTRACT_MODULE = "packages/api-contract/src/resource-ref.ts";
 const HELPER_MODULE = "@/lib/workspace-realtime";
 const READER_HELPER_MODULE = "@/lib/workspaces/resource-query-options";
 const API_CONTRACT_IMPORT = "@stll/api-contract";
+const RESOURCE_REF_IMPORT = "@stll/api-contract/resource-ref";
 const MUTATION_HELPER = "resourceMutation";
 const MUTATION_HOOK_HELPER = "useResourceMutation";
 const READER_HELPER = "resourceQueryOptions";
@@ -520,12 +521,18 @@ const isValidResourceList = (
     }
     return (
       names.has(value.name.text) &&
-      importedFrom(
+      (importedFrom(
         module,
         value.expression,
         "RESOURCE_TYPE",
         API_CONTRACT_IMPORT,
-      )
+      ) ||
+        importedFrom(
+          module,
+          value.expression,
+          "RESOURCE_TYPE",
+          RESOURCE_REF_IMPORT,
+        ))
     );
   });
 };
@@ -730,11 +737,19 @@ const parseMutationContract = (
       !ts.isPropertyAccessExpression(item) ||
       !ts.isIdentifier(item.expression) ||
       !names.has(item.name.text) ||
-      !importedFrom(
-        module,
-        item.expression,
-        "RESOURCE_TYPE",
-        API_CONTRACT_IMPORT,
+      !(
+        importedFrom(
+          module,
+          item.expression,
+          "RESOURCE_TYPE",
+          API_CONTRACT_IMPORT,
+        ) ||
+        importedFrom(
+          module,
+          item.expression,
+          "RESOURCE_TYPE",
+          RESOURCE_REF_IMPORT,
+        )
       )
     ) {
       return undefined;

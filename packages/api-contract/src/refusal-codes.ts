@@ -115,6 +115,7 @@ import type {
 import type { RecordingTranscriptionRunErrorCode } from "./recording-transcription";
 import type { SellerLogoRefusalCode } from "./seller-logo";
 import type { SharepointRefusalCode } from "./sharepoint";
+import type { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "./sharepoint-access";
 import type { SSO_SIGN_IN_REQUIRED_CODE, SsoCallbackErrorCode } from "./sso";
 import type { STATUTE_LIST_SORT_NEEDS_YEAR_CODE } from "./statute-list-sort";
 import type {
@@ -235,6 +236,7 @@ export type DomainApiRefusalCode =
   | typeof PUBLIC_COUNTRY_UNAVAILABLE_CODE
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
   | typeof SAVED_SEARCH_NOT_FOUND_ERROR_CODE
+  | typeof SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE

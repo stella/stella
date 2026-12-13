@@ -3,6 +3,21 @@ import * as v from "valibot";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
 import {
+  ACTION_ADMISSION_REFUSALS,
+  isActionAdmissionCode,
+} from "@stll/api-contract/action-admission";
+import {
+  SKILL_FROM_CHAT_REFUSAL_CODE,
+  SKILL_SOURCE_UNREACHABLE_CODE,
+} from "@stll/api-contract/agent-skills";
+import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadShareRefusalCode,
+} from "@stll/api-contract/chat-thread-shares";
+import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
+import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
+import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   API_VALIDATION_ERROR_CODE,
   API_VERSION_CONFLICT_ERROR_CODE,
@@ -21,20 +36,7 @@ import {
   parseApiValidationIssues,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
-  SKILL_FROM_CHAT_REFUSAL_CODE,
-  SKILL_SOURCE_UNREACHABLE_CODE,
-} from "@stll/api-contract";
-import {
-  ACTION_ADMISSION_REFUSALS,
-  isActionAdmissionCode,
-} from "@stll/api-contract/action-admission";
-import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
-import {
-  CHAT_THREAD_SHARE_REFUSAL_CODE,
-  type ChatThreadShareRefusalCode,
-} from "@stll/api-contract/chat-thread-shares";
-import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
-import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
+} from "@stll/api-contract/error";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import {
@@ -68,6 +70,7 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
+import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
@@ -523,6 +526,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.matterContactCapacityExceeded",
   [MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE]:
     "errors.apiCodes.matterVisibilityWideningUnconfirmed",
+  [SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE]:
+    "errors.apiCodes.sharepointAccessWarningUnconfirmed",
   [MATTER_STEWARD_HANDOVER_REQUIRED_CODE]:
     "errors.apiCodes.matterStewardHandoverRequired",
   [CORRESPONDENCE_SOURCE_CHANGED_CODE]:

@@ -623,6 +623,7 @@ export const ENUM_COLUMNS = {
     "managed_ai_residency",
     "personal_api_key_policy",
     "sanctions_monitoring_mode",
+    "sharepoint_access_policy",
   ],
   organization_sso_pending_member: ["reason"],
   organization_sso_policy: ["provisioning_mode", "requirement"],

@@ -54,6 +54,10 @@ export const NATIVE_TOOL_COPY = {
   },
   infosoud: { name: null, description: "catalogue.toolDescriptions.infosoud" },
   krs: { name: null, description: "catalogue.toolDescriptions.krs" },
+  normattiva: {
+    name: null,
+    description: "catalogue.toolDescriptions.normattiva",
+  },
   orsr: { name: null, description: "catalogue.toolDescriptions.orsr" },
   prh: { name: null, description: "catalogue.toolDescriptions.prh" },
   "recherche-entreprises": {

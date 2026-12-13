@@ -12,6 +12,8 @@ import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
 import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
 import updateSharepointLink from "@/api/handlers/sharepoint/links/update";
 import sharepointOAuthCallback from "@/api/handlers/sharepoint/oauth-callback";
+import listSharepointMatterReaders from "@/api/handlers/sharepoint/readers/list";
+import setSharepointAccessPolicy from "@/api/handlers/sharepoint/set-access-policy";
 import setSharepointCapabilities from "@/api/handlers/sharepoint/set-capabilities";
 import setSharepointEnablement from "@/api/handlers/sharepoint/set-enablement";
 import listSharepointSites from "@/api/handlers/sharepoint/sites/list";
@@ -36,12 +38,14 @@ export const sharepointRoute = mount(
     routes(
       {
         "/capabilities": { PUT: setSharepointCapabilities },
+        "/access-policy": { PUT: setSharepointAccessPolicy },
         "/sites": { GET: listSharepointSites },
         "/drives": { GET: listSharepointDrives },
         "/drives/:driveId/items/:itemId/children": {
           GET: listSharepointDriveItems,
         },
         "/imports/:workspaceId": { POST: importSharepointFiles },
+        "/readers/:workspaceId": { GET: listSharepointMatterReaders },
         // Making a link synced, saving a document as a new file, pulling a
         // file and pushing to it also need FEATURE_SHAREPOINT_SYNC, which
         // those handlers check themselves so the capability path refuses the

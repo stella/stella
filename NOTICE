@@ -14,8 +14,32 @@ model is by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, converted to GGUF
 by handy-computer, and licensed under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). stella does not modify it.
 
-Desktop dictation's design was informed by Hex
-(https://github.com/anomalyco/hex), MIT License.
+Desktop dictation's design and behavior are inspired by and informed by Hex
+(https://github.com/anomalyco/hex), under the following license:
+
+MIT License
+
+Copyright (c) 2026 Christopher Langton
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
 
 Parts of the desktop Activity recorder are ported from screenpipe
 (https://screenpi.pe) at commit 892199f742e4, under the following license:
@@ -72,7 +96,7 @@ SOFTWARE.
 ---
 
 Parts of the agent harness integration (packages/agent-engine,
-packages/api-contract and the desktop app) are ported or adapted from t3code
+packages/api-contract, the desktop app and the mobile app) are ported or adapted from t3code
 (https://github.com/pingdotgg/t3code), under the following license:
 
 MIT License

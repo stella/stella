@@ -6,9 +6,14 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_IMPORT_MAX_ITEMS,
 } from "@stll/api-contract/sharepoint";
+import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import { Temporal } from "@stll/time";
 
 import { documentVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import {
+  confirmAccessWarningSchema,
+  sharepointAccessWarning,
+} from "@/api/handlers/sharepoint/access-warning";
 import {
   sharepointDriveIdSchema,
   sharepointFileIdSchema,
@@ -69,6 +74,7 @@ const requestBody = v.strictObject({
     ),
     SHAREPOINT_FILE_LINK_MODE.snapshot,
   ),
+  confirmAccessWarning: confirmAccessWarningSchema,
 });
 
 const config = {
@@ -87,7 +93,10 @@ const config = {
     "SharePoint, otherwise it is a no-op. With mode synced, new SharePoint " +
     "versions also arrive on their own. Returns one result per file; a " +
     "failed file does not stop the others, and files the request had no " +
-    "time left for come back deferred: send those again.",
+    "time left for come back deferred: send those again. When the " +
+    "organization asks members to confirm who can read imported files and " +
+    "anyone else can open the matter, imports nothing and returns " +
+    `${SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE} unless confirmAccessWarning is set.`,
   permissions: { workspace: ["read"], entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: documentVersionRealtimeUpdates,
@@ -138,7 +147,7 @@ const refKey = ({ driveId, itemId }: { driveId: string; itemId: string }) =>
 const importSharepointFiles = createSafeHandler(
   config,
   async function* ({
-    body: { items, parentId, mode },
+    body: { items, parentId, mode, confirmAccessWarning },
     getWorkspaceAccess,
     memberRole,
     recordAuditEvent,
@@ -173,6 +182,24 @@ const importSharepointFiles = createSafeHandler(
       }
     }
     const refs = [...new Map(items.map((ref) => [refKey(ref), ref])).values()];
+    const warning = yield* Result.await(
+      safeDb(async (tx) => {
+        const outcome = await sharepointAccessWarning(tx, {
+          organizationId,
+          workspaceId,
+          callerId: user.id,
+          confirmed: confirmAccessWarning === true,
+          subject: { type: "import", files: refs },
+        });
+        if (outcome.type === "confirmed") {
+          await recordAuditEvent(tx, outcome.audit);
+        }
+        return outcome;
+      }),
+    );
+    if (warning.type === "unconfirmed") {
+      return Result.err(warning.refusal);
+    }
     const workspace = await getWorkspaceAccess(workspaceId);
     const startedAtMs = Temporal.Now.instant().epochMilliseconds;
 

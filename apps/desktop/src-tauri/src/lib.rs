@@ -21,6 +21,7 @@ mod activity_setup;
 mod activity_store;
 mod activity_titles;
 mod activity_window;
+mod app_data;
 mod app_exit;
 mod app_lifecycle;
 mod app_window;

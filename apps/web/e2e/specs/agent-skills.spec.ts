@@ -271,11 +271,13 @@ test("a team skill is authored, used in chat, read by members, and removed", asy
     const memberPage = await memberContext.newPage();
     const detachMemberErrors = browserErrors.trackPage(memberPage);
     try {
-      // Edit access reads as none until the member role loads, so wait for it
-      // before asserting the controls stay absent.
+      // Edit access reads as none until the member role loads (either
+      // piggybacked onto two-factor-requirement or from the role endpoint), so
+      // wait for it before asserting the controls stay absent.
       const memberRoleLoaded = memberPage.waitForResponse(
         (response) =>
-          response.url().includes("/organization/get-active-member-role") &&
+          (response.url().includes("/v1/me/two-factor-requirement") ||
+            response.url().includes("/organization/get-active-member-role")) &&
           response.ok(),
       );
       await memberPage.goto(`/knowledge/tools/skills/${teamSkillId}`, {

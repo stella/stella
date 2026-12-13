@@ -149,7 +149,7 @@ pub fn chatgpt_auth_open_usage(
 /// Builds the connection owner at startup. Nothing is read until a window
 /// asks for the status.
 pub fn manage(app: &AppHandle) {
-  let Some(data) = dirs::data_dir() else {
+  let Some(data) = crate::app_data::system_data_dir() else {
     tracing::warn!("ChatGPT connection has no data directory");
     return;
   };

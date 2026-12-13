@@ -609,6 +609,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `sharepoint.links.push` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-push` |
 | `sharepoint.links.sync` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-sync` |
 | `sharepoint.links.update` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-update` |
+| `sharepoint.readers.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint readers-list` |
 | `sharepoint.sites.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint sites-list` |
 
 ## signals
@@ -870,7 +871,7 @@ mechanics, and similar), not gaps in coverage.
 | Reason | Count |
 | --- | --- |
 | account_lifecycle | 7 |
-| agent_autonomy_ceiling | 3 |
+| agent_autonomy_ceiling | 4 |
 | assistant_chat | 28 |
 | auth_plumbing | 64 |
 | billing_ui | 1 |

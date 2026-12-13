@@ -27,7 +27,8 @@ Matches the build's privacy manifest (`privacyManifests` in `app.config.ts`).
 - Data collected, all **linked to the user**, none used for tracking, all
   for **App Functionality** only:
   - Contact Info → Email Address, Name.
-  - User Content → Other User Content (messages, tasks, timers, scans).
+  - User Content → Other User Content (messages, tasks, timers, scans),
+    Audio Data (voice dictation recorded by the user for transcription).
 - Not collected: location, contacts, browsing or search history,
   identifiers for advertising, usage data, diagnostics (the app carries no
   analytics or crash reporting).
@@ -35,7 +36,10 @@ Matches the build's privacy manifest (`privacyManifests` in `app.config.ts`).
 ## App Review
 
 App Review's sign-in details and notes go into App Store Connect only, never
-into this repository.
+into this repository. Include a brief note explaining that background audio
+is strictly user-initiated during active voice dictation (with an active
+Live Activity / recording indicator), and that Settings › Delete account
+opens the account's own deletion flow.
 
 ## Screenshots
 

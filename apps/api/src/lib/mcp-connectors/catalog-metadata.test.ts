@@ -141,6 +141,26 @@ describe("isNativeToolEnabledForOrg", () => {
     ).toBe(false);
   });
 
+  it("defaults Normattiva on for Italian practice", () => {
+    expect(
+      isNativeToolEnabledForOrg({
+        slug: "normattiva",
+        practiceJurisdictions: [{ countryCode: "IT", isPrimary: true }],
+        nativeToolOverrides: {},
+      }),
+    ).toBe(true);
+  });
+
+  it("defaults Normattiva off when IT is not in practice jurisdictions", () => {
+    expect(
+      isNativeToolEnabledForOrg({
+        slug: "normattiva",
+        practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
+        nativeToolOverrides: {},
+      }),
+    ).toBe(false);
+  });
+
   it("respects an explicit enable override outside the recommended jurisdiction", () => {
     expect(
       isNativeToolEnabledForOrg({

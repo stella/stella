@@ -15,6 +15,8 @@ import { ListItemStatus } from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
 
 import { workspaceMemberOptions } from "@/components/member-combobox";
+import { SharepointAccessWarningDialog } from "@/features/sharepoint/sharepoint-access-warning-dialog";
+import { isSharepointAccessWarningRefusal } from "@/features/sharepoint/sharepoint-access-warning.logic";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_FILE_GRANT,
@@ -310,22 +312,34 @@ const LinkActions = ({
   const connect = useSharepointConnect();
   const pending =
     update.isPending || sync.isPending || unlink.isPending || connect.isPending;
+  const [accessWarning, setAccessWarning] = useState<AccessWarningState>({
+    type: "closed",
+  });
+
+  // The organization may ask who will read the document's new versions:
+  // the refusal changed nothing, so the member confirms and it goes again.
+  const keepUpToDate = (body: SyncedLinkBody) => {
+    update.mutate(
+      { ...document, body },
+      {
+        onError: (error) => {
+          if (isSharepointAccessWarningRefusal(error)) {
+            setAccessWarning({ type: "confirming", body });
+          }
+        },
+      },
+    );
+  };
 
   const run = (action: SharepointLinkAction) => {
     switch (action) {
       case SHAREPOINT_LINK_ACTION.keepUpToDate:
-        update.mutate({
-          ...document,
-          body: { mode: SHAREPOINT_FILE_LINK_MODE.synced },
-        });
+        keepUpToDate({ mode: SHAREPOINT_FILE_LINK_MODE.synced });
         return;
       case SHAREPOINT_LINK_ACTION.takeOver:
-        update.mutate({
-          ...document,
-          body: {
-            mode: SHAREPOINT_FILE_LINK_MODE.synced,
-            keptBy: SHAREPOINT_LINK_KEEPER.caller,
-          },
+        keepUpToDate({
+          mode: SHAREPOINT_FILE_LINK_MODE.synced,
+          keptBy: SHAREPOINT_LINK_KEEPER.caller,
         });
         return;
       case SHAREPOINT_LINK_ACTION.stopKeeping:
@@ -365,6 +379,24 @@ const LinkActions = ({
           {t(ACTION_LABEL[action])}
         </Button>
       ))}
+      <SharepointAccessWarningDialog
+        confirmLabel={t("sharepoint.sync.keepUpToDate")}
+        onCancel={() => {
+          setAccessWarning({ type: "closed" });
+        }}
+        onConfirm={() => {
+          if (accessWarning.type === "confirming") {
+            update.mutate({
+              ...document,
+              body: { ...accessWarning.body, confirmAccessWarning: true },
+            });
+          }
+          setAccessWarning({ type: "closed" });
+        }}
+        open={accessWarning.type === "confirming"}
+        pending={update.isPending}
+        workspaceId={workspaceId}
+      />
     </div>
   );
 };
@@ -372,6 +404,14 @@ const LinkActions = ({
 type UpdateLinkBody = Parameters<
   ReturnType<ReturnType<typeof api.sharepoint.links>>["patch"]
 >[0];
+
+type SyncedLinkBody = Extract<
+  UpdateLinkBody,
+  { mode: typeof SHAREPOINT_FILE_LINK_MODE.synced }
+>;
+
+type AccessWarningState =
+  { type: "closed" } | { type: "confirming"; body: SyncedLinkBody };
 
 const linkEndpoint = ({ workspaceId, entityId }: SharepointDocumentRef) =>
   api.sharepoint.links({ workspaceId })({ entityId });
@@ -399,7 +439,13 @@ const useSharepointLinkWrites = () => {
       await invokeCapability("sharepoint.links.update", async (request) =>
         unwrapApiResponse(await linkEndpoint(document).patch(body, request)),
       ),
-    onError: failed("useSharepointLinkUpdate"),
+    onError: (error) => {
+      // The action asks the member to confirm instead.
+      if (isSharepointAccessWarningRefusal(error)) {
+        return;
+      }
+      failed("useSharepointLinkUpdate")(error);
+    },
   });
 
   const sync = useResourceMutation({

@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# step} other {# steps}}",
     "stop": "Stop",
     "submitAnswers": "Submit answers",
+    "takePhoto": "Take a photo",
     "threadLoadFailed": "This conversation could not be loaded.",
     "threadTitle": "Conversation",
     "tool": {
@@ -460,6 +461,9 @@
       "list_templates": "Listing templates",
       "load-skill": "Reading guidance",
       "lookup_court_proceeding": "Court proceeding lookup",
+      "normattiva_get_act": "Normattiva act lookup",
+      "normattiva_list_act_types": "Normattiva act types",
+      "normattiva_search_legislation": "Normattiva legislation search",
       "read-contact": "Reading contact",
       "read-content-across-matters": "Reading content across matters",
       "read-skill-resource": "Reading guidance",
@@ -530,6 +534,17 @@
   },
   "common": {
     "previewTruncated": "The full text is unavailable in this preview."
+  },
+  "devicePrivacy": {
+    "appLock": "Lock with biometrics or passcode",
+    "appLockHint": "Requires authentication when returning to stella after leaving the app.",
+    "lockedHint": "Authenticate to continue.",
+    "lockedTitle": "stella is locked",
+    "privacyBlur": "Blur in App Switcher",
+    "privacyBlurHint": "Hides your matters and chats in multitasking previews.",
+    "sectionTitle": "Device privacy",
+    "unlock": "Unlock",
+    "unlockReason": "Unlock stella to continue."
   },
   "document": {
     "appearance": {
@@ -647,6 +662,11 @@
     "loadFailed": "This item could not be loaded.",
     "reference": "Reference",
     "type": "Type"
+  },
+  "errors": {
+    "reload": "Reload",
+    "unexpectedHint": "stella ran into an unexpected problem. Reload the screen to continue.",
+    "unexpectedTitle": "Could not display this screen"
   },
   "fileParts": {
     "archiveUnreadable": "This archive couldn’t be read.",
@@ -994,6 +1014,8 @@
     "dictationCitationsHint": "Citations dictated in Czech or Slovak are written as in legislation: “paragraf dva odstavec jedna písmeno a” becomes “§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Clean up with AI",
     "dictationCleanupHint": "Fixes recognition mistakes and spoken formatting such as “new line”. Only the text, not the audio, goes through stella to your organization’s AI provider; stella does not store it.",
+    "dictationEnabled": "Dictation on this device",
+    "dictationEnabledHint": "Shows the microphone button in the message box on this device.",
     "dictationLearnedDelete": "Delete what stella learned",
     "dictationLearnedEmpty": "No fixes learned yet.",
     "dictationLearnedFix": "{from} → {to}",

@@ -1,0 +1,63 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/atto/dettaglio-atto-urn",
+    "body": {
+      "urn": "urn:nir:stato:legge:2001-12-28;448~art2"
+    }
+  },
+  "status": 200,
+  "body": {
+    "code": null,
+    "message": null,
+    "data": {
+      "atto": null,
+      "lista": [
+        {
+          "titolo": "LEGGE 28 dicembre 2001, n. 448",
+          "sottoTitolo": "  Disposizioni per la formazione del bilancio annuale e pluriennale\r\ndello Stato (legge finanziaria 2002).\r\n",
+          "articoloHtml": "<div class=\"bodyTesto\">\n        <h2 class=\"preamble-title-akn\"></h2>\n        <h2 class=\"preamble-end-akn\"></h2>\n        <h2 class=\"article-num-akn\" id=\"art_2\">Art. 2</h2>\n        <div class=\"article-heading-akn\">\n            (Modificazioni alla disciplina dell'IRPEF per le famiglie, della\n            <br>\n            detraibilit&agrave; delle spese sostenute dai soggetti sordomuti e della deducibilit&agrave; delle spese per le imprese del settore farmaceutico)\n        </div>\n        <div class=\"art-commi-div-akn\">\n            <div class=\"art-comma-div-akn\">\n                <span class=\"comma-num-akn\">1. </span><span class=\"art_text_in_comma\">All'articolo 12, comma 1, del testo unico delle imposte sui redditi, di cui al <a href=\"http://www.normattiva.it/uri-res/N2Ls?urn:nir:presidente.repubblica:decreto:1986-12-22;917\" target=\"_blank\">decreto del Presidente della Repubblica 22 dicembre 1986, n. 917</a>, in materia di detrazioni per carichi di famiglia, la lettera b) &egrave; sostituita dalla seguente:\n                    <br>\n                     \"b) per ciascun figlio, compresi i figli naturali riconosciuti, i figli adottivi e gli affidati o affiliati, nonch&egrave; ogni altra pers<!-- truncated for the fixture -->",
+          "tipoProvvedimentoDescrizione": "LEGGE",
+          "tipoProvvedimentoCodice": "PLE",
+          "annoProvvedimento": 2001,
+          "meseProvvedimento": 12,
+          "giornoProvvedimento": 28,
+          "numeroProvvedimento": 448,
+          "tipoSupplementoCode": "SO",
+          "numeroSupplemento": 285,
+          "annoGU": 2001,
+          "meseGU": 12,
+          "giornoGU": 29,
+          "numeroGU": 301,
+          "dataPubblicazioneInGazzetta": null,
+          "articoloDataInizioVigenza": "20020101",
+          "articoloDataFineVigenza": "99999999",
+          "testoInVigore": null
+        },
+        {
+          "titolo": "LEGGE 28 dicembre 2001, n. 448",
+          "sottoTitolo": "  Ripubblicazione  del  testo  della  legge 28 dicembre 2001, n. 448,\nrecante:  \"Disposizioni  per  la  formazione  del  bilancio annuale e\npluriennale  dello  Stato  (legge finanziaria 2002)\", corredato delle\nrelative  note.  (Legge  pubblicata  in  supplemento  ordinario  alla\nGazzetta Ufficiale - serie generale - n. 301 del 29 dicembre 2001).\n",
+          "articoloHtml": "<div class=\"bodyTesto\">\n        <h2 class=\"preamble-title-akn\"></h2>\n        <h2 class=\"preamble-end-akn\"></h2>\n        <h2 class=\"article-num-akn\" id=\"art_2\">Art. 2</h2>\n        <div class=\"article-pre-comma-text-akn\">\n            (Modificazioni alla disciplina dell'IRPEF per le famiglie, della detraibilit&agrave; delle spese sostenute dai soggetti sordomuti e della deducibilit&agrave; delle spese per le imprese del settore farmaceutico)\n            <br>\n            \n            <br>\n             \n        </div>\n        <div class=\"art-commi-div-akn\">\n            <div class=\"art-comma-div-akn\">\n                <span class=\"comma-num-akn\">1. </span><span class=\"art_text_in_comma\">All'articolo 12, comma 1, del testo unico delle imposte sui redditi, di cui al <a href=\"http://www.normattiva.it/uri-res/N2Ls?urn:nir:presidente.repubblica:decreto:1986-12-22;917\" target=\"_blank\">decreto del Presidente della Repubblica 22 dicembre 1986, n. 917</a>, in materia di detrazioni per carichi di famiglia, la lettera b) &egrave; sostituita dalla seguente:\n                    <br>\n                     \"b) per ciascun figlio, compresi i figli naturali riconosciuti, i figli adottivi e gli affidati o a<!-- truncated for the fixture -->",
+          "tipoProvvedimentoDescrizione": "LEGGE",
+          "tipoProvvedimentoCodice": "PLE",
+          "annoProvvedimento": 2001,
+          "meseProvvedimento": 12,
+          "giornoProvvedimento": 28,
+          "numeroProvvedimento": 448,
+          "tipoSupplementoCode": "SO",
+          "numeroSupplemento": 20,
+          "annoGU": 2002,
+          "meseGU": 1,
+          "giornoGU": 30,
+          "numeroGU": 25,
+          "dataPubblicazioneInGazzetta": null,
+          "articoloDataInizioVigenza": "0",
+          "articoloDataFineVigenza": "99999999",
+          "testoInVigore": null
+        }
+      ],
+      "message": "ricerca effettuata con successo"
+    },
+    "success": true
+  }
+}

@@ -616,6 +616,7 @@
       "sellerLogoUnsupportedType": "Logo musi być obrazem SVG, PNG lub JPEG. Prześlij plik w jednym z tych formatów.",
       "sellerLogoUploadUnavailable": "Przesyłanie logo wygasło lub plik nie dotarł w całości. Prześlij logo ponownie.",
       "sharepointAccessDenied": "Microsoft odmówił dostępu do tej witryny, biblioteki lub tego pliku.",
+      "sharepointAccessWarningUnconfirmed": "Potwierdź, kto będzie mógł czytać te pliki, i spróbuj ponownie.",
       "sharepointAlreadyLinked": "Ten dokument jest już powiązany z plikiem w SharePoint lub OneDrive.",
       "sharepointConflictAwaitingPull": "Wersji z SharePoint nie ma jeszcze w tym dokumencie. Zapisz ponownie w SharePoint, gdy plik zostanie zamknięty, albo poczekaj na następną aktualizację.",
       "sharepointConflictNotComparable": "Porównać można tylko dokumenty Word (DOCX). Zachowaj obie wersje albo wersję z SharePoint.",

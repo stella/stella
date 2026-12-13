@@ -5,8 +5,8 @@ import {
 } from "@tanstack/react-query";
 import { Result } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { memberHasPermissions } from "@stll/permissions";
 import type { PermissionInput } from "@stll/permissions";
 

@@ -145,6 +145,9 @@ fn other_code(keycode: i64) -> Option<OtherCode> {
 /// `flagsChanged` event for one of them is that key changing, even when fn's
 /// flag is set, so it is never fn going down.
 const NOT_FN_KEYCODES: [i64; 9] = [54, 55, 56, 57, 58, 59, 60, 61, 62];
+/// A keyless `flagsChanged` event (e.g. from Mission Control or trackpad
+/// gestures) carries keycode 0; it never represents a real Fn press or release.
+const KEYLESS_MODIFIER_KEYCODE: i64 = 0;
 
 /// `kVK_Escape` and `kVK_Space`: the keys a dictation may take through its
 /// own shortcuts while the hold key is down. While one is down, a press it
@@ -240,6 +243,13 @@ impl Matcher {
   ) -> Vec<HoldEdge> {
     let flag = self.key.flag();
     let flag_set = flags.contains(flag);
+    if self.key == HoldKey::Fn && keycode == KEYLESS_MODIFIER_KEYCODE {
+      return if self.held {
+        self.typed_since_press(key_downs).into_iter().collect()
+      } else {
+        Vec::new()
+      };
+    }
     if self.held {
       let mut edges: Vec<HoldEdge> =
         self.typed_since_press(key_downs).into_iter().collect();
@@ -272,7 +282,9 @@ impl Matcher {
   /// going down.
   fn goes_down_with(&self, keycode: i64) -> bool {
     match self.key {
-      HoldKey::Fn => !NOT_FN_KEYCODES.contains(&keycode),
+      HoldKey::Fn => {
+        keycode != KEYLESS_MODIFIER_KEYCODE && !NOT_FN_KEYCODES.contains(&keycode)
+      }
       HoldKey::RightOption
       | HoldKey::RightCommand
       | HoldKey::RightControl
@@ -686,6 +698,20 @@ mod tests {
   }
 
   #[test]
+  fn a_keyless_flags_change_never_presses_or_releases_fn() {
+    let mut fn_key = matcher(HoldKey::Fn);
+
+    assert_eq!(fn_key.feed(0, CGEventFlags::MaskSecondaryFn, COUNT), []);
+    assert_eq!(
+      fn_key.feed(63, CGEventFlags::MaskSecondaryFn, COUNT),
+      [DOWN_ALONE]
+    );
+    assert_eq!(fn_key.feed(0, NONE, COUNT), []);
+    assert_eq!(fn_key.feed(0, CGEventFlags::MaskSecondaryFn, COUNT), []);
+    assert_eq!(fn_key.feed(63, NONE, COUNT), [HoldEdge::Up]);
+  }
+
+  #[test]
   fn the_left_side_does_not_count_for_the_right() {
     let mut right = matcher(HoldKey::RightOption);
     let left_down = with_sides(CGEventFlags::MaskAlternate, LEFT_OPTION_SIDE);
@@ -921,7 +947,7 @@ mod tests {
       HoldKey::RightCommand,
       HoldKey::RightControl,
     ];
-    let keycodes = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 179];
+    let keycodes = [0, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 179];
     let flags = [
       CGEventFlags::MaskSecondaryFn,
       CGEventFlags::MaskAlternate,
@@ -965,7 +991,10 @@ mod tests {
           {
             assert!(set.contains(key.flag()), "a press without the key's flag");
             match key {
-              HoldKey::Fn => assert!(!NOT_FN_KEYCODES.contains(&keycode)),
+              HoldKey::Fn => assert!(
+                keycode != KEYLESS_MODIFIER_KEYCODE
+                  && !NOT_FN_KEYCODES.contains(&keycode)
+              ),
               _ => assert_eq!(Some(keycode), key.keycode()),
             }
           }
