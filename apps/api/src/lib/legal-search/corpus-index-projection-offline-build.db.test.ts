@@ -78,6 +78,7 @@ import {
   reserveCorpusProjectionIntentsTx,
   startCorpusProjectionAppendBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { CORPUS_PROJECTION_SHARD_PHASES } from "@/api/lib/legal-search/corpus-projection-shard-timer";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
@@ -219,7 +220,20 @@ type Model = {
   large: Set<string>;
   /** Each lock check waits the next of these first, as a busy host might. */
   stillHeldDelaysMs: number[];
+  /**
+   * The clock shards are timed by: a millisecond for every reading, so each
+   * phase entered takes some, and the cost below of each scripted wait.
+   */
+  phaseClockMs: number;
 };
+
+/** What each wait costs on the phase clock: far apart, so none passes for another. */
+const PHASE_COST_MS = {
+  transaction: 100,
+  admission: 10_000,
+  payload: 1_000_000,
+  delivery: 100_000_000,
+} as const;
 
 const crashIf = (model: Model, matches: boolean, at: string) => {
   if (matches) {
@@ -236,6 +250,7 @@ const transactionRunner =
   ): Promise<TResult> => {
     const index = model.transactions;
     model.transactions += 1;
+    model.phaseClockMs += PHASE_COST_MS.transaction;
     const { crash } = model;
     const dies = crash.type === "transaction" && crash.index === index;
     crashIf(model, dies && crash.phase === "before", `transaction ${index}`);
@@ -458,6 +473,7 @@ const deliverer =
     shard: CorpusProjectionOfflineShard,
   ): Promise<CorpusProjectionOfflineDeliveryOutcome> => {
     model.shards.push(shard);
+    model.phaseClockMs += PHASE_COST_MS.delivery;
     // The budget was measured on the database clock at the hand-off.
     expect(shard.killAfterMs).toBeGreaterThan(0);
     expect(shard.killAfterMs).toBeLessThanOrEqual(PLAN.killBudgetMs);
@@ -862,6 +878,7 @@ const admissionOf = (
     unit: CorpusProjectionOfflineWorkUnit,
     work: () => Promise<Value>,
   ): Promise<Value> => {
+    model.phaseClockMs += PHASE_COST_MS.admission;
     if (unit.phase === "reserve") {
       if (command.serveBeforeReservePage === reservePages) {
         await db
@@ -974,14 +991,20 @@ const runBuild = async (
               }
             }
           },
-          payloadReader: async (_runInTransaction, material) =>
-            Result.ok({
+          monotonicMs: () => {
+            model.phaseClockMs += 1;
+            return model.phaseClockMs;
+          },
+          payloadReader: async (_runInTransaction, material) => {
+            model.phaseClockMs += PHASE_COST_MS.payload;
+            return Result.ok({
               text: model.large.has(material.lease.entityId)
                 ? `Text of ${material.lease.entityId}. ${"Words ".repeat(4000)}`
                 : `Text of ${material.lease.entityId}.`,
               ast: null,
               storedAst: { type: "absent" },
-            }),
+            });
+          },
           ...(command.rederive === undefined
             ? {}
             : { rederive: command.rederive }),
@@ -1165,6 +1188,7 @@ const newModel = async (entities = ENTITIES): Promise<Model> => {
     lockReleasedAt: null,
     hanging: new Set(),
     large: new Set(),
+    phaseClockMs: 0,
     stillHeldDelaysMs: [],
   };
 };
@@ -1626,6 +1650,71 @@ describe("offline route build", () => {
         .slice(0, pages.length)
         .map(({ canonicalInputMismatch }) => canonicalInputMismatch.rederived),
     ).toEqual([8, 24, 56, 120]);
+  });
+
+  test("every shard reports once where its wall time went", async () => {
+    const model = await newModel();
+    const progressReports: CorpusProjectionOfflineBuildProgress[] = [];
+    const outcome = await runBuild(model, { ...QUIET_RUN, progressReports });
+    expect(outcome?.status).toBe("drained");
+    expect(outcome?.progress.shards.timing).toBeNull();
+    const timings = progressReports.flatMap(({ shards }) =>
+      shards.timing === null ? [] : [shards.timing],
+    );
+    expect(
+      timings.map(({ shard, slot, revisions, bytes }) => ({
+        name: shard,
+        slot,
+        revisionCount: revisions,
+        bytes,
+      })),
+    ).toEqual(
+      model.shards.map(({ name, slot, revisionCount, bytes }) => ({
+        name,
+        slot,
+        revisionCount,
+        bytes,
+      })),
+    );
+    expect(timings).toHaveLength(ENTITIES / SHARD_REVISIONS);
+
+    /** How many of a wait a phase held, whatever cheaper ones it held too. */
+    const held = (phaseMs: number, wait: keyof typeof PHASE_COST_MS) =>
+      Math.floor(phaseMs / PHASE_COST_MS[wait]);
+    for (const [index, { phaseMs, wallMs }] of timings.entries()) {
+      // The clock here counts whole milliseconds, so nothing is rounded.
+      expect(Object.values(phaseMs).reduce((sum, ms) => sum + ms, 0)).toBe(
+        wallMs,
+      );
+      for (const phase of CORPUS_PROJECTION_SHARD_PHASES) {
+        expect(phaseMs[phase]).toBeGreaterThanOrEqual(0);
+      }
+      // Nothing that waits is left without a phase of its own.
+      expect(phaseMs.other).toBeLessThan(PHASE_COST_MS.transaction);
+      expect({
+        ...phaseMs,
+        slotWait: held(phaseMs.slotWait, "delivery"),
+        admission: held(phaseMs.admission, "admission"),
+        read: held(phaseMs.read, "payload"),
+        deliver: held(phaseMs.deliver, "delivery"),
+      }).toMatchObject({
+        // One slot: every shard but the first waits out the one before it.
+        slotWait: index === 0 ? 0 : 1,
+        admission: 3,
+        read: SHARD_REVISIONS,
+        deliver: 1,
+      });
+      // `settle` keeps the admissions of the proofs it waits for.
+      expect(held(phaseMs.settle, "transaction")).toBeGreaterThan(0);
+      for (const phase of ["reserve", "start", "record"] as const) {
+        expect(held(phaseMs[phase], "transaction")).toBeGreaterThan(0);
+        expect(held(phaseMs[phase], "admission")).toBe(0);
+      }
+      // Nothing else reads the clock during a build, so each takes one tick.
+      expect(phaseMs.build).toBe(SHARD_REVISIONS);
+      expect(phaseMs.write).toBeGreaterThan(0);
+      expect(phaseMs.write).toBeLessThan(PHASE_COST_MS.transaction);
+    }
   });
 
   test("bounds consecutive pages of mismatches re-deriving cannot move and resumes them once due", async () => {

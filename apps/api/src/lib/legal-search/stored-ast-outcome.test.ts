@@ -366,6 +366,7 @@ describe("a batch counts the documents it read per outcome", () => {
         runInTransaction: async () =>
           await Promise.resolve(panic("The fake payload reads no rows")),
         material: materialOf(`0198e331-e578-7000-8000-00000000c00${index}`),
+        nowMs: () => 0,
         recordBuildMs: () => undefined,
         payloadReader: async () =>
           await Promise.resolve(
