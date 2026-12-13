@@ -37,6 +37,8 @@ import {
   caseLawSourceCompleteness,
   type CaseLawSourceHealth,
   caseLawSourceHealth,
+  countIsStale,
+  expireStoredComparison,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import {
   type CaseLawKnownGaps,
@@ -166,7 +168,7 @@ type CaseLawCoverageSource = {
   name: string;
   /** Where the publisher offers it, for attribution. */
   publicHomeUrl: string;
-  health: CaseLawSourceHealth;
+  health: CaseLawSourceHealth & { storedCount?: "stale" | undefined };
   /**
    * What the publisher can still add: `live`, or one fixed `snapshot` and the
    * day it was taken, which is how current such a source can ever be.
@@ -187,6 +189,7 @@ type CaseLawCoverageSource = {
    * counted it; null before the first count, never a zero standing in for one.
    */
   storedDecisions: number | null;
+  storedAsOf?: string | null | undefined;
   /** Published decisions, partitioned by deciding court in the same snapshot. */
   publishedDecisions: number;
   courts: readonly CoverageCourt[];
@@ -809,7 +812,10 @@ const coverageSourceVerdicts = ({
     now,
   });
   return {
-    health,
+    health:
+      source.storedTotalAsOf && countIsStale(source.storedTotalAsOf, now)
+        ? { ...health, storedCount: "stale" as const }
+        : health,
     completeness: caseLawSourceCompleteness({
       edition,
       health,
@@ -936,6 +942,7 @@ export const loadCaseLawCoverage = async ({
       courts: source.courts,
       publishedDecisions: source.publishedDecisions,
       storedDecisions: source.storedTotalAsOf ? source.storedTotal : null,
+      storedAsOf: source.storedTotalAsOf?.toISOString() ?? null,
       knownGaps,
       addedLastWeek: sourceArrivals.addedLastWeek,
     });
@@ -1061,6 +1068,26 @@ export const loadCaseLawCoverage = async ({
 type CaseLawCoverageSnapshot = CaseLawCoverage & {
   countsFreshness?: PopulationCountsFreshness | undefined;
   provisionProcessing: Awaited<ReturnType<typeof readProvisionPendingCounts>>;
+};
+
+const coverageCountsFreshness = ({
+  countries,
+  countsFreshness,
+}: CaseLawCoverageSnapshot) => {
+  const stale = countries.some(({ sources }) =>
+    sources.some(({ health }) => health.storedCount === "stale"),
+  );
+  return {
+    stale: stale || countsFreshness?.status === "stale",
+    countsFreshness:
+      stale && countsFreshness
+        ? ({
+            status: "stale",
+            fold: countsFreshness.fold,
+            foldedAt: countsFreshness.foldedAt,
+          } as const)
+        : countsFreshness,
+  };
 };
 
 type CaseLawCoverageUnavailable = { message: string };
@@ -1326,14 +1353,47 @@ export const readCaseLawCoverageHandler = async (
     logger.warn("case_law.coverage.summary_invalid");
     return COVERAGE_UNAVAILABLE;
   }
+  const countries = stored.answer.countries.map((country) => {
+    const sources = country.sources.map((source) => {
+      if (source.storedDecisions === null) {
+        return source;
+      }
+      // Older summaries date measured comparisons and the country's oldest
+      // count, but lack per-source dates for feeds without a publisher total.
+      const legacyDate =
+        "storedAsOf" in source.completeness
+          ? source.completeness.storedAsOf
+          : country.stored.asOf;
+      const observed = source.storedAsOf ?? legacyDate;
+      if (observed && !countIsStale(new Date(observed), now)) {
+        return source;
+      }
+      return {
+        ...source,
+        health: { ...source.health, storedCount: "stale" as const },
+        completeness: expireStoredComparison(source.completeness),
+      };
+    });
+    if (!sources.some(({ health }) => health.storedCount === "stale")) {
+      return country;
+    }
+    return {
+      ...country,
+      sources,
+      completeness: caseLawCountryCompleteness(
+        sources.map(({ completeness }) => completeness),
+      ),
+    };
+  });
+  const answer = { ...stored.answer, countries };
+  const { countsFreshness, stale } = coverageCountsFreshness(answer);
   return {
-    ...stored.answer,
+    ...answer,
+    ...(countsFreshness && { countsFreshness }),
     freshness: caseLawCoverageFreshness({
       generatedAt,
       now,
-      policyCurrent:
-        stored.policyCurrent &&
-        stored.answer.countsFreshness?.status !== "stale",
+      policyCurrent: stored.policyCurrent && !stale,
     }),
   };
 };
@@ -1596,9 +1656,13 @@ export const computeCaseLawCoverageAnswer = async (
   if ("message" in computation.answer) {
     return computation;
   }
+  const snapshot = { ...computation.answer, countsFreshness };
   return {
     answer: projectResponseText(
-      { ...computation.answer, countsFreshness },
+      {
+        ...snapshot,
+        countsFreshness: coverageCountsFreshness(snapshot).countsFreshness,
+      },
       coverageSnapshotSchema,
     ),
     complete: computation.complete,

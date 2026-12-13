@@ -643,9 +643,42 @@ type SourceCompletenessRead = {
 /**
  * Whether the count predates its freshness window or has yet to be observed.
  */
-const countIsStale = (asOf: Date, now: Date) => {
+export const countIsStale = (asOf: Date, now: Date) => {
   const ageMs = now.getTime() - asOf.getTime();
-  return ageMs > COVERAGE_COUNT_FRESH_WITHIN_MS || ageMs < 0;
+  return !(ageMs >= 0 && ageMs <= COVERAGE_COUNT_FRESH_WITHIN_MS);
+};
+
+/** A cached verdict can outlive the count that supported it. */
+export const expireStoredComparison = (
+  comparison: CaseLawSourceCompleteness,
+): CaseLawSourceCompleteness => {
+  if (!("storedAsOf" in comparison)) {
+    return comparison;
+  }
+  const reasons = comparison.state === "unverified" ? comparison.reasons : [];
+  if (
+    reasons.some(
+      ({ type }) => type === CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+    )
+  ) {
+    return comparison;
+  }
+  return {
+    state: "unverified",
+    stored: comparison.stored,
+    storedAsOf: comparison.storedAsOf,
+    reported: comparison.reported,
+    reportedAsOf: comparison.reportedAsOf,
+    reportedBy: comparison.reportedBy,
+    publisherStatement: comparison.publisherStatement,
+    reasons: [
+      {
+        type: CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+        asOf: comparison.storedAsOf,
+      },
+      ...reasons,
+    ],
+  };
 };
 
 /**

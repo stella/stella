@@ -234,8 +234,10 @@ const courts = v.pipe(
 const instant = boundedString(128);
 /** A country's headline never reads failing, parked or not run. */
 const countryHealth = v.picklist(CASE_LAW_COUNTRY_HEALTHS);
+const storedCountHealth = v.optional(v.literal("stale"));
 export const caseLawSourceHealthSchema = v.variant("state", [
   v.object({
+    storedCount: storedCountHealth,
     state: v.picklist([
       CASE_LAW_COVERAGE_HEALTH.CURRENT,
       CASE_LAW_COVERAGE_HEALTH.DELAYED,
@@ -244,17 +246,20 @@ export const caseLawSourceHealthSchema = v.variant("state", [
     lastSyncAt: instant,
   }),
   v.object({
+    storedCount: storedCountHealth,
     state: v.literal(CASE_LAW_COVERAGE_HEALTH.FAILING),
     since: instant,
     failedAttempts: v.number(),
     lastSyncAt: v.nullable(instant),
   }),
   v.object({
+    storedCount: storedCountHealth,
     state: v.literal(CASE_LAW_COVERAGE_HEALTH.NOT_RUN),
     lastAttemptAt: v.nullable(instant),
     lastSyncAt: v.nullable(instant),
   }),
   v.object({
+    storedCount: storedCountHealth,
     state: v.picklist([
       CASE_LAW_COVERAGE_HEALTH.DISABLED,
       CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
@@ -557,6 +562,7 @@ const countryCoverage = {
         pendingTextCount: v.number(),
         publisherCensus: publisherCensusSchema,
         storedDecisions: numberOrNull,
+        storedAsOf: v.optional(date),
         publishedDecisions: v.number(),
         courts: v.pipe(
           v.array(
