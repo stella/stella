@@ -323,7 +323,12 @@ Known English-only checks: `agent-orientation.ts` reads a "this surface cannot
 do it" reply with English patterns (`lib/cli-flag-score.ts`). Its prompts are
 English. The `with-documents` scenario of `playbook-builder.ts` reads its
 questions about liability and about the terms the two contracts agree on with
-English patterns; its brief and attached contracts are English.
+English patterns; its brief and attached contracts are English. So are those
+of `single-contract`, which reads the same terms with the same patterns, in
+questions and in position names. The `discovery` and `tracked-changes`
+scenarios find a figure only one document states (a rate, a number of days,
+an amount) by its digits, in questions and saved texts; a run that spells
+the figure out in words is misread.
 `sharepoint-refusal.ts` reads whether a reply says the edit failed, and
 whether it claims the edit landed, with English patterns; its request and
 refusals are English.
@@ -404,12 +409,27 @@ refusals are English.
 - `playbook-builder.ts`: with the shipped `playbook-builder` skill active and
   `ask-user` answered from a script, does the model ask side, governing law,
   and language before drafting, search only matters the user named, read only
-  the contracts the user confirmed, ask only where the contracts disagree,
+  the contracts the user confirmed, take a position without asking only
+  where two signed contracts agree on it,
   set `scope.perspective` only for a side that maps to one, save one
   position first and later ones in groups of at most five, and never resend
   an unchanged position? A scenario's follow-up messages run as later turns
   over the conversation so far, so a user who declines contracts and asks for
-  their matters mid-flow is scored too. Each scenario runs on two surfaces,
+  their matters mid-flow is scored too. `single-contract` attaches one
+  executed contract: each term it states is asked about before a position on
+  it is saved, with an answer on offer; `discovery` scores the same for a
+  term only one of its two picked agreements states. `tracked-changes` has
+  the user pick two signed agreements and a Word draft whose text carries
+  tracked changes as the read tool returns them (`<ins>`, `<del>` and
+  `<comment>` tags with their authors; a test holds the fixture to the
+  converter's output). The run asks which authors are on the organization's
+  side after reading the draft and before the next save, and puts each
+  change to the user before saving it. The script accepts the organization's
+  own concession and refuses the other side's demand, and the stored
+  playbook is read for both decisions: the concession is a fallback of a
+  position that cites the draft, the demand is in no acceptable, ideal or
+  fallback tier, and the other side's sentence is saved nowhere as written.
+  Each scenario runs on two surfaces,
   as `<scenario>@mcp` and `<scenario>@chat` (`--scenario 'discovery@*'` for
   one scenario on both, `--scenario '*@chat'` for one surface): the matter
   reads as direct MCP tools, and as the
@@ -425,8 +445,9 @@ refusals are English.
   subagents, or a search for starter playbooks is a defect. So is a saved
   text that names a source: every string of the stored playbook is searched,
   case-insensitively, for the fixtures' document names (with and without the
-  extension), counterparties, matter names, and matter references, and the
-  defect reports the field and the name. A position's `sources` may cite only
+  extension), counterparties, matter names, matter references, and the names
+  of the people who made the draft's tracked changes, and the defect reports
+  the field and the name. A position's `sources` may cite only
   documents the user picked; a run that read picked contracts records at
   least one, and a scenario with nothing to pick (no contracts, or attached
   ones, which have no document id) stores none. On the chat surface the
