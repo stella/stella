@@ -330,9 +330,11 @@
       "compared": "Palyginimas išsaugotas kaip versija {versionNumber, number}.",
       "dismiss": "Palikti dabartinę versiją",
       "dismissDescription": "Dokumentas lieka toks, koks yra dabar. Jūsų versija lieka versijų istorijoje.",
+      "dismissWaitingDescription": "Dokumentas lieka toks, koks yra, kol jį kas nors redaguoja; paskui prie jo bus pridėta SharePoint versija. Jūsų versija lieka versijų istorijoje.",
       "dismissed": "Dabartinė versija palikta.",
       "keepBoth": "Palikti abi",
       "keepBothDescription": "Nukopijuoti čia išsaugotą versiją į naują šios bylos dokumentą. Šis dokumentas lieka toks, koks yra dabar.",
+      "keepBothWaitingDescription": "Nukopijuoti čia išsaugotą versiją į naują šios bylos dokumentą. SharePoint versija bus pridėta prie šio dokumento, kai jo niekas neredaguos.",
       "keptBoth": "Jūsų versija nukopijuota į naują dokumentą.",
       "later": "Nuspręsti vėliau",
       "locked": "Failas SharePoint užrakintas, pavyzdžiui, atidarytas Word arba paimtas redaguoti. Jūsų versija išsaugota čia ir nebuvo išsiųsta į SharePoint.",
@@ -342,7 +344,7 @@
       "pushFailed": "Nepavyko išsaugoti SharePoint",
       "refusedTitle": "SharePoint paliko savo versiją",
       "title": "Pasirinkite, ką palikti",
-      "waiting": "Failas SharePoint pasikeitė anksčiau, nei ten pateko čia išsaugota versija. SharePoint versija netrukus bus pridėta prie dokumento; čia išsaugota versija lieka versijų istorijoje."
+      "waiting": "Failas SharePoint pasikeitė anksčiau, nei ten pateko čia išsaugota versija. SharePoint versija bus pridėta prie dokumento, kai jo niekas neredaguos; čia išsaugota versija lieka versijų istorijoje."
     },
     "connectFailed": "Nepavyko prijungti SharePoint ir OneDrive",
     "connected": "SharePoint ir OneDrive prijungti",

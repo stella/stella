@@ -111,7 +111,7 @@ describe("the conflict prompt", () => {
     ]);
   });
 
-  test("while SharePoint's file is not a version yet, says why and offers what needs no comparison", () => {
+  test("while SharePoint's file is not a version yet, says why and offers what needs no comparison, saying a changed file still arrives", () => {
     const waiting = [
       SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
       SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
@@ -132,6 +132,16 @@ describe("the conflict prompt", () => {
     for (const prompt of [locked, changed]) {
       expect(prompt.choices.map(({ decision }) => decision)).toEqual(waiting);
     }
+    expect(changed.choices.map(({ descriptionKey }) => descriptionKey)).toEqual(
+      [
+        "sharepoint.conflict.keepBothWaitingDescription",
+        "sharepoint.conflict.dismissWaitingDescription",
+      ],
+    );
+    expect(locked.choices.map(({ descriptionKey }) => descriptionKey)).toEqual([
+      "sharepoint.conflict.keepBothDescription",
+      "sharepoint.conflict.dismissDescription",
+    ]);
   });
 });
 

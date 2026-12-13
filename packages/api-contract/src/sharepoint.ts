@@ -173,7 +173,7 @@ export const SHAREPOINT_SYNC_CONFLICT_DECISION = {
   compared: "compared",
   /** The refused version became a new document beside the linked one. */
   keptBoth: "kept_both",
-  /** The person closed it and left the document as it is. */
+  /** The person closed it without changing the document. */
   dismissed: "dismissed",
 } as const;
 export type SharepointSyncConflictDecision =

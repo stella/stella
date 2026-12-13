@@ -67,9 +67,11 @@ const config = {
     "beside this one, not linked to SharePoint; compared records that the " +
     "two versions were compared (compare Word versions with " +
     "documents.compare, base remoteVersionId and target localVersionId); " +
-    "dismissed closes it and leaves the document as it is. compared waits " +
-    "until SharePoint's file is a version of the document; its decisions " +
-    "list what applies now. Deciding a closed conflict again changes " +
+    "dismissed closes it without changing the document. A decision taken " +
+    "while SharePoint's changed file is not a version yet does not stop " +
+    "that file from becoming current once nobody edits the document. " +
+    "compared waits until SharePoint's file is a version of the document; " +
+    "its decisions list what applies now. Deciding a closed conflict again changes " +
     "nothing and answers already_resolved. Refused while the matter is " +
     "archived.",
   permissions: { workspace: ["read"], entity: ["create", "update"] },

@@ -330,9 +330,11 @@
       "compared": "Comparación guardada como versión {versionNumber, number}.",
       "dismiss": "Mantener la versión actual",
       "dismissDescription": "El documento queda como está ahora. Tu versión permanece en el historial de versiones.",
+      "dismissWaitingDescription": "El documento queda como está mientras alguien lo edite; después se le añade la versión de SharePoint. Tu versión permanece en el historial de versiones.",
       "dismissed": "Se mantuvo la versión actual.",
       "keepBoth": "Conservar ambas",
       "keepBothDescription": "Copia la versión guardada aquí en un documento nuevo de este asunto. Este documento queda como está ahora.",
+      "keepBothWaitingDescription": "Copia la versión guardada aquí en un documento nuevo de este asunto. La versión de SharePoint se añadirá a este documento cuando nadie lo esté editando.",
       "keptBoth": "Tu versión se copió en un documento nuevo.",
       "later": "Decidir más tarde",
       "locked": "El archivo está bloqueado en SharePoint, por ejemplo abierto en Word o desprotegido. Tu versión se conserva aquí y no se envió a SharePoint.",
@@ -342,7 +344,7 @@
       "pushFailed": "No se pudo guardar en SharePoint",
       "refusedTitle": "SharePoint conservó su propia versión",
       "title": "Elige qué conservar",
-      "waiting": "El archivo cambió en SharePoint antes de que llegara allí una versión guardada aquí. La versión de SharePoint se añadirá al documento en breve; la versión guardada aquí permanece en el historial de versiones."
+      "waiting": "El archivo cambió en SharePoint antes de que llegara allí una versión guardada aquí. La versión de SharePoint se añadirá al documento cuando nadie lo esté editando; la versión guardada aquí permanece en el historial de versiones."
     },
     "connectFailed": "No se pudo conectar SharePoint y OneDrive",
     "connected": "SharePoint y OneDrive conectados",

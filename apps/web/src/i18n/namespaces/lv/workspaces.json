@@ -330,9 +330,11 @@
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
       "dismiss": "Paturēt pašreizējo versiju",
       "dismissDescription": "Dokuments paliek tāds, kāds tas ir tagad. Jūsu versija paliek versiju vēsturē.",
+      "dismissWaitingDescription": "Dokuments paliek tāds, kāds tas ir, kamēr kāds to rediģē; pēc tam tam tiks pievienota SharePoint versija. Jūsu versija paliek versiju vēsturē.",
       "dismissed": "Pašreizējā versija paturēta.",
       "keepBoth": "Paturēt abas",
       "keepBothDescription": "Kopēt šeit saglabāto versiju jaunā dokumentā šajā lietā. Šis dokuments paliek tāds, kāds tas ir tagad.",
+      "keepBothWaitingDescription": "Kopēt šeit saglabāto versiju jaunā dokumentā šajā lietā. SharePoint versija tiks pievienota šim dokumentam, kad neviens to vairs nerediģēs.",
       "keptBoth": "Jūsu versija nokopēta jaunā dokumentā.",
       "later": "Izlemt vēlāk",
       "locked": "Fails SharePoint ir bloķēts, piemēram, atvērts programmā Word vai izrakstīts. Jūsu versija ir saglabāta šeit un netika nosūtīta uz SharePoint.",
@@ -342,7 +344,7 @@
       "pushFailed": "Neizdevās saglabāt SharePoint",
       "refusedTitle": "SharePoint paturēja savu versiju",
       "title": "Izvēlieties, ko paturēt",
-      "waiting": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. SharePoint versija drīz tiks pievienota dokumentam; šeit saglabātā versija paliek versiju vēsturē."
+      "waiting": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. SharePoint versija tiks pievienota dokumentam, kad neviens to vairs nerediģēs; šeit saglabātā versija paliek versiju vēsturē."
     },
     "connectFailed": "Neizdevās pievienot SharePoint un OneDrive",
     "connected": "SharePoint un OneDrive pievienoti",

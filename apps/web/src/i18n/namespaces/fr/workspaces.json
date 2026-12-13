@@ -330,9 +330,11 @@
       "compared": "Comparaison enregistrée comme version {versionNumber, number}.",
       "dismiss": "Conserver la version actuelle",
       "dismissDescription": "Le document reste tel qu’il est maintenant. Votre version reste dans l’historique des versions.",
+      "dismissWaitingDescription": "Le document reste tel qu’il est tant que quelqu’un le modifie ; ensuite, la version de SharePoint y est ajoutée. Votre version reste dans l’historique des versions.",
       "dismissed": "La version actuelle a été conservée.",
       "keepBoth": "Garder les deux",
       "keepBothDescription": "Copier la version enregistrée ici dans un nouveau document de ce dossier. Ce document reste tel qu’il est maintenant.",
+      "keepBothWaitingDescription": "Copier la version enregistrée ici dans un nouveau document de ce dossier. La version de SharePoint sera ajoutée à ce document dès que plus personne ne le modifie.",
       "keptBoth": "Votre version a été copiée dans un nouveau document.",
       "later": "Décider plus tard",
       "locked": "Le fichier est verrouillé dans SharePoint, par exemple ouvert dans Word ou extrait. Votre version est conservée ici et n’a pas été envoyée à SharePoint.",
@@ -342,7 +344,7 @@
       "pushFailed": "Impossible d’enregistrer dans SharePoint",
       "refusedTitle": "SharePoint a gardé sa propre version",
       "title": "Choisir ce qui est conservé",
-      "waiting": "Le fichier a été modifié dans SharePoint avant qu’une version enregistrée ici n’y parvienne. La version de SharePoint sera bientôt ajoutée au document ; la version enregistrée ici reste dans l’historique des versions."
+      "waiting": "Le fichier a été modifié dans SharePoint avant qu’une version enregistrée ici n’y parvienne. La version de SharePoint sera ajoutée au document dès que plus personne ne le modifie ; la version enregistrée ici reste dans l’historique des versions."
     },
     "connectFailed": "Impossible de connecter SharePoint et OneDrive",
     "connected": "SharePoint et OneDrive connectés",

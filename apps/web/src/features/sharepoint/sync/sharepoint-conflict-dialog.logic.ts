@@ -116,6 +116,25 @@ const CHOICE = {
   SharepointConflictChoice
 >;
 
+/**
+ * While SharePoint's changed file is still to come, a decision does not stop
+ * it: the document takes that file once nobody edits it.
+ */
+const WAITING_CHOICE = {
+  ...CHOICE,
+  [SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth]: {
+    ...CHOICE[SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth],
+    descriptionKey: "sharepoint.conflict.keepBothWaitingDescription",
+  },
+  [SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed]: {
+    ...CHOICE[SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed],
+    descriptionKey: "sharepoint.conflict.dismissWaitingDescription",
+  },
+} as const satisfies Record<
+  SharepointSyncConflictDecision,
+  SharepointConflictChoice
+>;
+
 /** Comparing comes first: it is the one choice that shows what differs. */
 const CHOICE_ORDER = [
   SHAREPOINT_SYNC_CONFLICT_DECISION.compared,
@@ -128,18 +147,37 @@ type SharepointConflictPrompt = {
   choices: readonly SharepointConflictChoice[];
 };
 
-const promptMessageKey = (
+/** What the dialog says happened, and what each decision then does. */
+const PROMPT_BY_STATE = {
+  /** SharePoint's version is a version of the document. */
+  changed: { messageKey: "sharepoint.conflict.changed", choice: CHOICE },
+  /** SharePoint's changed file is still to become a version. */
+  waiting: {
+    messageKey: "sharepoint.conflict.waiting",
+    choice: WAITING_CHOICE,
+  },
+  /** SharePoint's file was locked; it did not change. */
+  locked: { messageKey: SHAREPOINT_LOCKED_KEY, choice: CHOICE },
+} as const satisfies Record<
+  string,
+  {
+    messageKey: TranslationKey;
+    choice: Record<SharepointSyncConflictDecision, SharepointConflictChoice>;
+  }
+>;
+
+const promptState = (
   reason: SharepointSyncConflictReason,
   remoteVersionId: string | null,
-): TranslationKey => {
+): keyof typeof PROMPT_BY_STATE => {
   if (remoteVersionId !== null) {
-    return "sharepoint.conflict.changed";
+    return "changed";
   }
   switch (reason) {
     case SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged:
-      return "sharepoint.conflict.waiting";
+      return "waiting";
     case SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked:
-      return SHAREPOINT_LOCKED_KEY;
+      return "locked";
     default:
       reason satisfies never;
       return panic("Unhandled SharePoint sync conflict reason");
@@ -159,12 +197,16 @@ export const sharepointConflictPrompt = ({
   reason: SharepointSyncConflictReason;
   remoteVersionId: string | null;
   decisions: readonly SharepointSyncConflictDecision[];
-}): SharepointConflictPrompt => ({
-  messageKey: promptMessageKey(reason, remoteVersionId),
-  choices: CHOICE_ORDER.filter((decision) => decisions.includes(decision)).map(
-    (decision) => CHOICE[decision],
-  ),
-});
+}): SharepointConflictPrompt => {
+  const { messageKey, choice } =
+    PROMPT_BY_STATE[promptState(reason, remoteVersionId)];
+  return {
+    messageKey,
+    choices: CHOICE_ORDER.filter((decision) =>
+      decisions.includes(decision),
+    ).map((decision) => choice[decision]),
+  };
+};
 
 export const SHAREPOINT_EDITOR_NOTICE = {
   none: "none",

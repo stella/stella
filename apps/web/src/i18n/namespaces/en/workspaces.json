@@ -330,9 +330,11 @@
       "compared": "Comparison saved as version {versionNumber, number}.",
       "dismiss": "Keep the current version",
       "dismissDescription": "The document stays as it is now. Your version stays in the version history.",
+      "dismissWaitingDescription": "The document stays as it is while it is edited; SharePoint's version is added after that. Your version stays in the version history.",
       "dismissed": "The current version was kept.",
       "keepBoth": "Keep both",
       "keepBothDescription": "Copy the version saved here into a new document in this matter. This document stays as it is now.",
+      "keepBothWaitingDescription": "Copy the version saved here into a new document in this matter. SharePoint's version is added to this document once nobody edits it.",
       "keptBoth": "Your version was copied into a new document.",
       "later": "Decide later",
       "locked": "The file is locked in SharePoint, for example open in Word or checked out. Your version is kept here and was not sent to SharePoint.",
@@ -342,7 +344,7 @@
       "pushFailed": "Couldn't save to SharePoint",
       "refusedTitle": "SharePoint kept its own version",
       "title": "Choose what to keep",
-      "waiting": "The file changed in SharePoint before a version saved here reached it. SharePoint's version is added to the document shortly; the version saved here stays in the version history."
+      "waiting": "The file changed in SharePoint before a version saved here reached it. SharePoint's version is added to the document once nobody edits it; the version saved here stays in the version history."
     },
     "connectFailed": "Couldn't connect SharePoint and OneDrive",
     "connected": "SharePoint and OneDrive connected",

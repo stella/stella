@@ -330,9 +330,11 @@
       "compared": "Porovnání bylo uloženo jako verze {versionNumber, number}.",
       "dismiss": "Ponechat aktuální verzi",
       "dismissDescription": "Dokument zůstane tak, jak je teď. Vaše verze zůstává v historii verzí.",
+      "dismissWaitingDescription": "Dokument zůstane tak, jak je, dokud ho někdo upravuje; pak do něj bude přidána verze ze SharePointu. Vaše verze zůstává v historii verzí.",
       "dismissed": "Aktuální verze byla ponechána.",
       "keepBoth": "Ponechat obě",
       "keepBothDescription": "Zkopírovat verzi uloženou zde do nového dokumentu v tomto spisu. Tento dokument zůstane tak, jak je teď.",
+      "keepBothWaitingDescription": "Zkopírovat verzi uloženou zde do nového dokumentu v tomto spisu. Verze ze SharePointu bude do tohoto dokumentu přidána, jakmile ho nikdo nebude upravovat.",
       "keptBoth": "Vaše verze byla zkopírována do nového dokumentu.",
       "later": "Rozhodnout později",
       "locked": "Soubor je v SharePointu uzamčen, například je otevřen ve Wordu nebo rezervován. Vaše verze zůstává zde a do SharePointu nebyla odeslána.",
@@ -342,7 +344,7 @@
       "pushFailed": "Uložení do SharePointu se nezdařilo",
       "refusedTitle": "SharePoint si ponechal svou verzi",
       "title": "Vyberte, co ponechat",
-      "waiting": "Soubor se v SharePointu změnil dříve, než do něj dorazila verze uložená zde. Verze ze SharePointu bude brzy přidána do dokumentu; verze uložená zde zůstává v historii verzí."
+      "waiting": "Soubor se v SharePointu změnil dříve, než do něj dorazila verze uložená zde. Verze ze SharePointu bude přidána do dokumentu, jakmile ho nikdo nebude upravovat; verze uložená zde zůstává v historii verzí."
     },
     "connectFailed": "SharePoint a OneDrive se nepodařilo připojit",
     "connected": "SharePoint a OneDrive jsou připojeny",

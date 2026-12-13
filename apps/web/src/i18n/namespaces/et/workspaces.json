@@ -330,9 +330,11 @@
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
       "dismiss": "Säilita praegune versioon",
       "dismissDescription": "Dokument jääb praegusele kujule. Teie versioon jääb versiooniajalukku.",
+      "dismissWaitingDescription": "Dokument jääb praegusele kujule seni, kuni seda redigeeritakse; seejärel lisatakse sellesse SharePointi versioon. Teie versioon jääb versiooniajalukku.",
       "dismissed": "Praegune versioon säilitati.",
       "keepBoth": "Jäta mõlemad",
       "keepBothDescription": "Kopeerige siin salvestatud versioon selle toimiku uude dokumenti. See dokument jääb praegusele kujule.",
+      "keepBothWaitingDescription": "Kopeerige siin salvestatud versioon selle toimiku uude dokumenti. SharePointi versioon lisatakse sellesse dokumenti, kui keegi seda enam ei redigeeri.",
       "keptBoth": "Teie versioon kopeeriti uude dokumenti.",
       "later": "Otsusta hiljem",
       "locked": "Fail on SharePointis lukus, näiteks avatud Wordis või välja registreeritud. Teie versioon on siin alles ja seda ei saadetud SharePointi.",
@@ -342,7 +344,7 @@
       "pushFailed": "SharePointi salvestamine ebaõnnestus",
       "refusedTitle": "SharePoint jättis alles oma versiooni",
       "title": "Valige, mis alles jääb",
-      "waiting": "Fail muutus SharePointis enne, kui siin salvestatud versioon sinna jõudis. SharePointi versioon lisatakse dokumenti peagi; siin salvestatud versioon jääb versiooniajalukku."
+      "waiting": "Fail muutus SharePointis enne, kui siin salvestatud versioon sinna jõudis. SharePointi versioon lisatakse dokumenti, kui keegi seda enam ei redigeeri; siin salvestatud versioon jääb versiooniajalukku."
     },
     "connectFailed": "SharePointi ja OneDrive'i ühendamine ebaõnnestus",
     "connected": "SharePoint ja OneDrive on ühendatud",
