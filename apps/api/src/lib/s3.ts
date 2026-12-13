@@ -35,7 +35,10 @@ import { envBase } from "@/api/env-base";
 import { resolveAwsRuntimeCredentials } from "@/api/lib/aws/runtime-credentials";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorSystemFields, safeErrorCode } from "@/api/lib/errors/utils";
-import { withPublicReadIo } from "@/api/lib/legal-search/public-read-timeout-context";
+import {
+  combinedPublicReadSignal,
+  withPublicReadIo,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import { logger } from "@/api/lib/observability/logger";
 import {
   meterStorageRead,
@@ -154,9 +157,7 @@ const resolveRuntimeRoleCredentials = async ({
       await resolveAwsRuntimeCredentials({
         runtimeEnv,
         fetcher: fetchImpl,
-        signal: AbortSignal.any(
-          [signal, io.signal].filter((candidate) => candidate !== undefined),
-        ),
+        signal: combinedPublicReadSignal(signal, io.signal),
       }),
   );
   switch (outcome.type) {
@@ -240,15 +241,15 @@ export class S3DeadlineCredentialsError extends TaggedError(
 
 /** A bounded job must not fall through to the SDK's unbounded credential chain. */
 const resolveRefreshCredentials = async (
-  s3Policy?: S3CredentialRefreshOptions,
+  s3Policy: S3CredentialRefreshOptions | undefined,
+  signal: AbortSignal | undefined,
 ) => {
-  const signal = s3Policy?.signal;
   const credentials = await resolveS3Credentials({
     ...(signal === undefined ? {} : { signal }),
   });
   signal?.throwIfAborted();
   if (
-    signal !== undefined &&
+    s3Policy !== undefined &&
     (credentials === null ||
       !isUsableStaticCredential(credentials.accessKeyId) ||
       !isUsableStaticCredential(credentials.secretAccessKey))
@@ -271,9 +272,9 @@ const resolveRefreshCredentials = async (
  */
 export const refreshS3 = async (
   s3Policy?: S3CredentialRefreshOptions,
+  signal: AbortSignal | undefined = s3Policy?.signal,
 ): Promise<void> => {
-  const credentials = await resolveRefreshCredentials(s3Policy);
-  s3Policy?.signal.throwIfAborted();
+  const credentials = await resolveRefreshCredentials(s3Policy, signal);
   _client = buildS3Client(envBase.S3_BUCKET, credentials);
   _abortableClient = buildAbortableS3Client(credentials);
   _clientCreatedAt = Temporal.Now.instant().epochMilliseconds;
@@ -333,9 +334,9 @@ let _corpusCredentialMode: "default" | S3CredentialRefreshOptions["mode"] =
 
 export const refreshCorpusS3 = async (
   s3Policy?: S3CredentialRefreshOptions,
+  signal: AbortSignal | undefined = s3Policy?.signal,
 ): Promise<void> => {
-  const credentials = await resolveRefreshCredentials(s3Policy);
-  s3Policy?.signal.throwIfAborted();
+  const credentials = await resolveRefreshCredentials(s3Policy, signal);
   _corpusClient = buildS3Client(corpusBucket(), credentials);
   _abortableCorpusClient = buildAbortableS3Client(credentials);
   _corpusClientCreatedAt = Temporal.Now.instant().epochMilliseconds;
@@ -361,18 +362,14 @@ const documentsCredentials = createS3CredentialGuard({
   isStale: (options) =>
     isS3Stale() ||
     (options !== undefined && _clientCredentialMode !== options.mode),
-  refresh: async (s3Policy) => {
-    await refreshS3(s3Policy);
-  },
+  refresh: refreshS3,
 });
 
 const corpusCredentials = createS3CredentialGuard({
   isStale: (options) =>
     isCorpusS3Stale() ||
     (options !== undefined && _corpusCredentialMode !== options.mode),
-  refresh: async (s3Policy) => {
-    await refreshCorpusS3(s3Policy);
-  },
+  refresh: refreshCorpusS3,
 });
 
 /**
