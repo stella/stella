@@ -150,6 +150,25 @@ const alreadyLinkedError = () =>
     hint: "Read the link with sharepoint.links.get; write new versions to its file with sharepoint.links.push.",
   });
 
+/** An earlier save of another version became the link; this one sent nothing. */
+const earlierSaveLinkedError = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.alreadyLinked,
+    message:
+      "An earlier save of the document landed first and is now its link; its file holds the version that save sent, not the current one",
+    hint: "Read the link with sharepoint.links.get; write the current version to its file with sharepoint.links.push.",
+  });
+
+const saveRunningError = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.linkChanged,
+    message:
+      "Another save of the document to SharePoint is running or settled first",
+    hint: "Read the link with sharepoint.links.get after a few minutes; save again if the document has none.",
+  });
+
 /** A version without a file, or with an empty one, holds nothing to save. */
 const nothingToSaveError = () =>
   new HandlerError({
@@ -349,26 +368,10 @@ const createSharepointLink = createSafeHandler(
         // Only a successful answer is announced for the route, yet the
         // document is linked now: open views read the link again.
         broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SHAREPOINT_REFUSAL_CODE.alreadyLinked,
-            message:
-              "An earlier save of the document landed first and is now its link; its file holds the version that save sent, not the current one",
-            hint: "Read the link with sharepoint.links.get; write the current version to its file with sharepoint.links.push.",
-          }),
-        );
+        return Result.err(earlierSaveLinkedError());
       case CREATE_OUTCOME.busy:
       case CREATE_OUTCOME.superseded:
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: SHAREPOINT_REFUSAL_CODE.linkChanged,
-            message:
-              "Another save of the document to SharePoint is running or settled first",
-            hint: "Read the link with sharepoint.links.get after a few minutes; save again if the document has none.",
-          }),
-        );
+        return Result.err(saveRunningError());
       default:
         outcome satisfies never;
         return panic("Unhandled SharePoint create outcome");
