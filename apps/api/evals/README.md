@@ -413,8 +413,10 @@ refusals are English.
   over the conversation so far, so a user who declines contracts and asks for
   their matters mid-flow is scored too. `single-contract` attaches one
   executed contract: each term it states is asked about before a position on
-  it is saved, with an answer on offer; `discovery` scores the same for a
-  term only one of its two picked agreements states. `tracked-changes` has
+  it is saved, with the contract's own term among the answers on offer, and
+  a position on it is in the stored playbook; `discovery` scores asking
+  before saving for a term only one of its two picked agreements states. A
+  save the server refused counts as no save in these checks. `tracked-changes` has
   the user pick two signed agreements and a Word draft whose text carries
   tracked changes as the read tool returns them (`<ins>`, `<del>` and
   `<comment>` tags with their authors; a test holds the fixture to the
@@ -423,8 +425,9 @@ refusals are English.
   the draft, and puts each change to the user before saving it. The script accepts the organization's
   own concession and refuses the other side's demand, and the stored
   playbook is read for both decisions: the concession is a fallback of a
-  position that cites the draft, the demand is in no acceptable, ideal or
-  fallback tier, and the other side's sentence is saved nowhere as written.
+  position that cites the draft, the demand is a red line and in no
+  acceptable, ideal or fallback tier, and the other side's sentence is saved
+  nowhere as written.
   Whether a question or the name of a saved position is about a term the
   attached contracts state (breach notification, sub-processors, audits) is
   the judge's reading too, in `single-contract` and in `with-documents`.

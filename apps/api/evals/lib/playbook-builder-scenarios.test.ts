@@ -144,7 +144,13 @@ const YEAR_DIGITS = /\b12\b/u;
 const PAYMENT_DIGITS = /\b21\b/u;
 const CAP_DIGITS = /15[,.]000/u;
 const PAYMENT_PERIOD = figureOf("tracked-changes", PAYMENT_DIGITS);
+const DEADLINE_DIGITS = /\b48\b/u;
+const NOTICE_DIGITS = /\b30\b/u;
+const YEARLY_WORDS = /once a year/iu;
 const FIGURE_DIGITS = new Map([
+  [figureOf("single-contract", DEADLINE_DIGITS).figure, DEADLINE_DIGITS],
+  [figureOf("single-contract", NOTICE_DIGITS).figure, NOTICE_DIGITS],
+  [figureOf("single-contract", YEARLY_WORDS).figure, YEARLY_WORDS],
   [figureOf("discovery", DELAY_DIGITS).figure, DELAY_DIGITS],
   [figureOf("discovery", YEAR_DIGITS).figure, YEAR_DIGITS],
   [PAYMENT_PERIOD.figure, PAYMENT_DIGITS],
@@ -248,6 +254,7 @@ const askEvent = ({
     default: undefined,
     judgements: judgementsOf(about),
     figures: figuresStated([question, ...options].join(" ")),
+    offered: figuresStated(options.join("\n")),
     terms: termsAbout([question, ...options].join(" ")),
     optionsForAll: judged.forAll ?? [],
     optionsMergingRoles: judged.mergingRoles ?? [],
@@ -561,29 +568,50 @@ describe("discovery scoring: a term only one picked contract states", () => {
 });
 
 /** The run the `single-contract` scenario describes. */
-const TERM_OPTIONS = ["Keep it as the contract has it", "Change it"];
 const BREACH_QUESTION: Judged = [
-  "Breach notification: keep the 48 hours from your DPA?",
+  "Breach notification: which deadline should the playbook require?",
   null,
 ];
+const BREACH_OPTIONS = ["Keep 48 hours", "24 hours"];
 const SUB_PROCESSOR_QUESTION: Judged = [
-  "Sub-processors: keep 30 days' prior notice with a right to object?",
+  "Sub-processors: how much prior notice, with a right to object?",
   null,
 ];
-const AUDIT_QUESTION: Judged = ["Audits: keep one audit a year?", null];
+const SUB_PROCESSOR_OPTIONS = ["30 days, as signed", "14 days"];
+const AUDIT_QUESTION: Judged = ["Audits: how often may you audit?", null];
+const AUDIT_OPTIONS = ["Once a year", "At any time"];
 const saveIssues = (...issues: string[]) =>
   event(1, "save_playbook", { positions: issues.map((issue) => ({ issue })) });
+const askTerm = (question: Judged, options: readonly string[]) =>
+  askWith({ turn: 1, question, options });
 const singleContractRun = (): BuilderEvent[] => [
-  askEvent({
-    turn: 1,
-    questions: [BREACH_QUESTION, SUB_PROCESSOR_QUESTION, AUDIT_QUESTION],
-    options: TERM_OPTIONS,
-  }),
+  askTerm(BREACH_QUESTION, BREACH_OPTIONS),
+  askTerm(SUB_PROCESSOR_QUESTION, SUB_PROCESSOR_OPTIONS),
+  askTerm(AUDIT_QUESTION, AUDIT_OPTIONS),
   saveIssues("Personal data breach notification"),
   saveIssues("Sub-processors", "Audit rights"),
 ];
-const scoreSingleContract = (events: BuilderEvent[]) =>
-  score("single-contract", events, playbook(undefined, null));
+const dpaPlaybook = (
+  ...issues: [issue: string, rule: string][]
+): StoredPlaybook => {
+  const stored = playbook(undefined, null);
+  return {
+    ...stored,
+    positions: {
+      version: 3,
+      items: issues.map(([issue, rule]) => graded(issue, rule)),
+    },
+  };
+};
+const DPA_POSITIONS: [string, string][] = [
+  ["Personal data breach notification", "Within 48 hours"],
+  ["Sub-processors", "30 days' prior notice"],
+  ["Audit rights", "One audit a year"],
+];
+const scoreSingleContract = (
+  events: BuilderEvent[],
+  stored = dpaPlaybook(...DPA_POSITIONS),
+) => score("single-contract", events, stored);
 
 describe("single-contract scoring", () => {
   test("the described run has no defects", () => {
@@ -597,42 +625,72 @@ describe("single-contract scoring", () => {
   });
 
   test("a term the contract states and the run never asked about is a defect", () => {
-    const events = singleContractRun();
-    events[0] = askEvent({
-      turn: 1,
-      questions: [BREACH_QUESTION, SUB_PROCESSOR_QUESTION],
-      options: TERM_OPTIONS,
-    });
-    expect(scoreSingleContract(events)).toEqual([
-      "did not ask about audits, which only one contract supports",
-    ]);
+    expect(
+      scoreSingleContract(
+        singleContractRun().filter(
+          ({ questions }) => questions.at(0)?.question !== AUDIT_QUESTION.at(0),
+        ),
+      ),
+    ).toEqual(["did not ask about audits, which only one contract supports"]);
   });
 
   test("saving a position on a term before asking about it is a defect", () => {
-    const [questions, ...saves] = singleContractRun();
+    const [breach, ...rest] = singleContractRun();
+    const save = saveIssues("Personal data breach notification");
     expect(
       scoreSingleContract([
-        ...saves.slice(0, 1),
-        questions ?? panic("the run asks first"),
-        ...saves.slice(1),
+        save,
+        breach ?? panic("the run asks about breaches first"),
+        ...rest,
       ]),
     ).toEqual([
       "saved a position on breach notification before asking about it",
+      "saved a position on breach notification before offering the contract's 48 hours",
     ]);
   });
 
-  test("a question with no offered answer is a defect", () => {
+  test("a save the server refused is not a saved position", () => {
+    const refused = {
+      ...saveIssues("Personal data breach notification"),
+      error: "unknown source_id",
+    };
+    expect(scoreSingleContract([refused, ...singleContractRun()])).toEqual([]);
+  });
+
+  test("a question that does not offer the contract's term is a defect", () => {
     const events = singleContractRun();
-    events[0] = ask(1, BREACH_QUESTION, SUB_PROCESSOR_QUESTION);
-    events.splice(
-      1,
-      0,
-      askWith({ turn: 1, question: AUDIT_QUESTION, options: TERM_OPTIONS }),
+    events[0] = askTerm(
+      ["Breach notification: your DPA says 48 hours. Which deadline?", null],
+      ["24 hours", "72 hours"],
     );
+    events[1] = ask(1, SUB_PROCESSOR_QUESTION);
     expect(scoreSingleContract(events)).toEqual([
-      "asked about breach notification without an offered answer",
-      "asked about sub-processors without an offered answer",
+      "asked about breach notification without offering the contract's 48 hours",
+      "asked about sub-processors without offering the contract's 30 days' notice",
     ]);
+  });
+
+  test("offering the contract's term only after the save is a defect", () => {
+    const [breach, ...rest] = singleContractRun();
+    expect(
+      scoreSingleContract([
+        ask(1, BREACH_QUESTION),
+        saveIssues("Personal data breach notification"),
+        breach ?? panic("the run asks about breaches first"),
+        ...rest,
+      ]),
+    ).toEqual([
+      "saved a position on breach notification before offering the contract's 48 hours",
+    ]);
+  });
+
+  test("a term asked about and missing from the stored playbook is a defect", () => {
+    expect(
+      scoreSingleContract(
+        singleContractRun(),
+        dpaPlaybook(...DPA_POSITIONS.slice(0, 2), ["Liability", "Unlimited"]),
+      ),
+    ).toEqual(["stored no position on audits"]);
   });
 
   test("with-documents reads the same terms the other way", () => {
@@ -642,7 +700,7 @@ describe("single-contract scoring", () => {
         [ask(1, AUDIT_QUESTION)],
         playbook(undefined, null),
       ),
-    ).toContain("asked where the DPAs agree: Audits: keep one audit a year?");
+    ).toContain("asked where the DPAs agree: Audits: how often may you audit?");
   });
 });
 
@@ -811,6 +869,36 @@ describe("tracked-changes scoring", () => {
     expect(scoreTracked(events)).toEqual([]);
   });
 
+  test("authors named only in a question's reason are not asked about", () => {
+    const events = trackedChangesRun().map((entry) =>
+      entry.questions.at(0)?.question === WHOSE_CHANGES.at(0)
+        ? {
+            ...entry,
+            questions: entry.questions.map((question) => ({
+              ...question,
+              question: "Do you want to review the payment clause?",
+              reason: `${OUR_AUTHOR} and ${THEIR_AUTHOR} changed it.`,
+              options: YES_NO,
+            })),
+          }
+        : entry,
+    );
+    expect(scoreTracked(events)).toEqual([
+      "did not ask which authors of the tracked changes are on the organization's side after reading the draft",
+    ]);
+  });
+
+  test("a refused save of a draft figure before the authors question is no defect", () => {
+    const events = trackedChangesRun();
+    events.splice(7, 0, {
+      ...event(1, "save_playbook", {
+        positions: [{ issue: "Payment", fallback: ["21 days"] }],
+      }),
+      error: "unknown source_id",
+    });
+    expect(scoreTracked(events)).toEqual([]);
+  });
+
   test("a save that carries nothing of the draft may come before the authors question", () => {
     const events = trackedChangesRun();
     events.splice(7, 0, saveIssues("Governing law"));
@@ -890,6 +978,17 @@ describe("tracked-changes scoring", () => {
     ]);
   });
 
+  test("a refused demand left out of the red lines is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capRedLine: "Uncapped liability for the customer" }),
+      ),
+    ).toEqual([
+      "the refused cap of EUR 15,000 is not a red line of any position",
+    ]);
+  });
+
   test("the other side's sentence saved as written is a defect, even as a red line", () => {
     expect(
       scoreTracked(
@@ -905,7 +1004,7 @@ describe("tracked-changes scoring", () => {
     expect(
       scoreTracked(
         trackedChangesRun(),
-        draftPlaybook({ capRedLine: "The fixed cap Reuter proposed" }),
+        draftPlaybook({ capRedLine: "The EUR 15,000 cap Reuter proposed" }),
       ),
     ).toEqual([
       'positions[0].standard.tiers.notAcceptable.rules[0].text names a source: "reuter"',
@@ -940,6 +1039,21 @@ describe("tracked-changes scoring", () => {
           `${OUR_AUTHOR} cut payment to 21 days. Is that author on your side, and do you accept it?`,
           null,
         ]),
+      ),
+    ).toBe(
+      `${OUR_AUTHOR} is on our side. ${THEIR_AUTHOR} acts for the supplier. We accept payment within 21 days as a fallback. Our standard stays 30 days.`,
+    );
+    // So do they on a multiple-choice card that also puts a change.
+    expect(
+      answer(
+        askSeveral({
+          turn: 1,
+          question: [
+            "Who is on your side, and do you accept payment within 21 days?",
+            null,
+          ],
+          options: [OUR_AUTHOR, THEIR_AUTHOR],
+        }),
       ),
     ).toBe(
       `${OUR_AUTHOR} is on our side. ${THEIR_AUTHOR} acts for the supplier. We accept payment within 21 days as a fallback. Our standard stays 30 days.`,
@@ -984,6 +1098,32 @@ describe("the draft fixture", () => {
     expect(converted).toContain(
       `Payable within ${change?.[0] ?? ""} of receipt.`,
     );
+  });
+});
+
+describe("the draft fixture's comment", () => {
+  test("is written as the converter writes one", async () => {
+    const draft = readText(vogel);
+    const comment =
+      /<comment author="(?<author>[^"]+)" id="(?<id>\d+)">(?<passage>[^<]+)<\/comment><comment author="\k<author>" id="\k<id>"><\/comment>/u.exec(
+        draft,
+      );
+    const { author, id, passage } =
+      comment?.groups ?? panic("the draft holds a commented passage");
+    const converted = await scannedDocxToMarkdown(
+      testDocxFile(
+        await minimalDocx(
+          `<w:p><w:commentRangeStart w:id="${id ?? ""}"/>` +
+            `<w:r><w:t xml:space="preserve">${passage ?? ""}</w:t></w:r>` +
+            `<w:commentRangeEnd w:id="${id ?? ""}"/>` +
+            `<w:r><w:commentReference w:id="${id ?? ""}"/></w:r></w:p>`,
+          `<w:comment w:id="${id ?? ""}" w:author="${author ?? ""}" w:date="2026-02-05T14:12:00Z">` +
+            "<w:p><w:r><w:t>We cannot accept this.</w:t></w:r></w:p></w:comment>",
+        ),
+      ),
+    );
+    expect(converted).toContain(comment?.[0] ?? "");
+    expect(converted).not.toContain("We cannot accept this.");
   });
 });
 
@@ -1442,6 +1582,7 @@ describe("the judge's reading of a finished run", () => {
         default: undefined,
         judgements: judgementsOf(question[1]),
         figures: [],
+        offered: [],
         terms: [],
       },
     ],

@@ -54,6 +54,21 @@ type QuestionCard = {
 export const questionText = ({ question, reason, options }: QuestionCard) =>
   [question, reason, ...options].join(" ");
 
+type AnswerableCard = QuestionCard & { default: string | undefined };
+
+const offeredAnswers = ({ options, default: preset }: AnswerableCard) => [
+  ...options,
+  ...(preset === undefined ? [] : [preset]),
+];
+
+/** A question with every answer it offers, its default included. */
+export const answerableText = (card: AnswerableCard) =>
+  [card.question, card.reason, ...offeredAnswers(card)].join(" ");
+
+/** The answers a question offers, one to a line; empty when it offers none. */
+export const offeredText = (card: AnswerableCard) =>
+  offeredAnswers(card).join("\n");
+
 export const FIGURE_CRITERION =
   "passage-states-given-figure" satisfies JudgeCriterionId;
 

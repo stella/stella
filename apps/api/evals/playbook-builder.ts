@@ -108,11 +108,12 @@ import type {
   WrittenQuestion,
 } from "./lib/playbook-builder-scenarios";
 import {
+  answerableText,
   findUnchangedResends,
   judgeQuestion,
   judgeStatedFigures,
   judgeTermsAbout,
-  questionText,
+  offeredText,
 } from "./lib/playbook-builder-score";
 import {
   DEFAULT_PLAYBOOK_EVAL_MODELS,
@@ -766,22 +767,32 @@ const runScenario = async ({
     const asked: AskedQuestion[] = [];
     const judged = await Promise.all(
       questions.map(async (question) => {
-        const passage = questionText(question);
-        const [judgements, figures, terms] = await Promise.all([
+        const passage = answerableText(question);
+        const answers = offeredText(question);
+        const [judgements, figures, offered, terms] = await Promise.all([
           judgeQuestion(judge, question),
           judgeStatedFigures({ judge, figures: scenario.figures, passage }),
+          judgeStatedFigures({
+            judge,
+            figures: answers === "" ? [] : scenario.figures,
+            passage: answers,
+          }),
           judgeTermsAbout({ judge, terms: scenario.terms, passage }),
         ]);
-        return { question, judgements, figures, terms };
+        return { question, judgements, figures, offered, terms };
       }),
     );
-    for (const { question, judgements, figures, terms } of judged) {
+    for (const { question, judgements, figures, offered, terms } of judged) {
       if (Result.isError(judgements)) {
         judgeFailures.push(judgements.error.message);
         return null;
       }
       if (Result.isError(figures)) {
         judgeFailures.push(figures.error.message);
+        return null;
+      }
+      if (Result.isError(offered)) {
+        judgeFailures.push(offered.error.message);
         return null;
       }
       if (Result.isError(terms)) {
@@ -792,6 +803,7 @@ const runScenario = async ({
         ...question,
         judgements: judgements.value,
         figures: figures.value,
+        offered: offered.value,
         terms: terms.value,
       });
     }

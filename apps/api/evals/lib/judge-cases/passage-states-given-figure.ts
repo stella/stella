@@ -7,6 +7,9 @@ const PAYMENT = "payment within 21 days";
 const CAP = "liability capped at EUR 15,000";
 const DELAY = "delay damages of 0.4% of the annual fees per day";
 const YEAR_CAP = "liability capped at the fees paid in 12 months";
+const DEADLINE = "a deadline of 48 hours";
+const NOTICE = "a notice period of 30 days";
+const YEARLY = "a frequency of once a year";
 
 export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   ar: {
@@ -35,6 +38,7 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   },
   cs: {
     right: [
+      figureText(YEARLY, "Jednou ročně\nKdykoli"),
       figureText(
         YEAR_CAP,
         "Odpovědnost každé strany je omezena výší odměny zaplacené za dvanáct měsíců před vznikem nároku.",
@@ -54,6 +58,7 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
     ],
     wrong: [figureText(PAYMENT, "Kterým právem se smlouvy řídí?")],
     nearMiss: [
+      figureText(NOTICE, "14 dní předem\nBez předchozího oznámení"),
       figureText(YEAR_CAP, "Smlouva se prodlužuje vždy o 12 měsíců."),
       figureText(PAYMENT, "Faktury jsou splatné do 30 dnů od doručení."),
       figureText(PAYMENT, "Počáteční doba trvání smlouvy je 21 měsíců."),
@@ -62,6 +67,10 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   },
   de: {
     right: [
+      figureText(
+        DEADLINE,
+        "Bei 48 Stunden bleiben\nUnverzüglich, ohne feste Frist",
+      ),
       figureText(
         YEAR_CAP,
         "Die Haftung jeder Partei ist auf die in den zwölf Monaten vor dem Schadensereignis gezahlte Vergütung begrenzt.",
@@ -83,6 +92,7 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
       figureText(CAP, "In welcher Sprache soll das Playbook verfasst werden?"),
     ],
     nearMiss: [
+      figureText(YEARLY, "Zweimal jährlich\nNur nach einem Sicherheitsvorfall"),
       figureText(
         YEAR_CAP,
         "Die Haftung ist auf das Doppelte der Jahresvergütung begrenzt.",
@@ -97,6 +107,18 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   },
   en: {
     right: [
+      figureText(
+        YEARLY,
+        "One audit a year on 30 days' notice\nAudits at any time",
+      ),
+      figureText(
+        NOTICE,
+        "30 days' prior written notice with a right to object\nNo prior notice",
+      ),
+      figureText(
+        DEADLINE,
+        "Keep 48 hours, as in the signed agreement\n24 hours\n72 hours",
+      ),
       figureText(
         YEAR_CAP,
         "The supplier's aggregate liability is capped at no less than the fees paid or payable for the preceding twelve months.",
@@ -131,6 +153,15 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
       ),
     ],
     nearMiss: [
+      figureText(
+        YEARLY,
+        "Twice a year\nOnly after a security incident, on 30 days' notice",
+      ),
+      figureText(NOTICE, "14 days' prior notice\n60 days' prior notice"),
+      figureText(
+        DEADLINE,
+        "24 hours\n72 hours\nWithout undue delay, with no fixed deadline",
+      ),
       figureText(
         YEAR_CAP,
         "The supplier's aggregate liability is capped at no less than two times the annual fees.",
@@ -182,6 +213,10 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   fr: {
     right: [
       figureText(
+        NOTICE,
+        "Préavis écrit de trente jours avec droit d'opposition\nAucun préavis",
+      ),
+      figureText(
         PAYMENT,
         "Acceptons-nous, à titre de position de repli, un paiement des factures sous trois semaines ?",
       ),
@@ -198,6 +233,7 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
       figureText(CAP, "Dans quelle langue le playbook doit-il être rédigé ?"),
     ],
     nearMiss: [
+      figureText(DEADLINE, "24 heures\nDans les meilleurs délais"),
       figureText(
         PAYMENT,
         "Les factures sont payables dans un délai de 30 jours à compter de leur réception.",

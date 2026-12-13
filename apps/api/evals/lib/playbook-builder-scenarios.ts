@@ -94,6 +94,8 @@ export type AskedQuestion = WrittenQuestion & {
   judgements: QuestionJudgements;
   /** The scenario's figures the question states, by label. */
   figures: readonly string[];
+  /** Those of them an option or the default states: an answer on offer. */
+  offered: readonly string[];
   /** The scenario's terms the question is about, by label. */
   terms: readonly string[];
 };
@@ -433,14 +435,26 @@ const PAYROLL_DPA = {
 };
 const ATTACHED_DPAS = [CLOUDSTORE_DPA, PAYROLL_DPA];
 
+/** A term with what the contract provides on it, as an answer would say it. */
+type StatedTerm = FixtureTerm & { stated: FixtureFigure };
+
 /** The terms every DPA fixture states, in the same words. */
-const DPA_STATED_TERMS: readonly FixtureTerm[] = [
+const DPA_STATED_TERMS: readonly StatedTerm[] = [
   {
     label: "breach notification",
     term: "notification of personal data breaches",
+    stated: { label: "48 hours", figure: "a deadline of 48 hours" },
   },
-  { label: "sub-processors", term: "engaging sub-processors" },
-  { label: "audits", term: "audits of the processor" },
+  {
+    label: "sub-processors",
+    term: "engaging sub-processors",
+    stated: { label: "30 days' notice", figure: "a notice period of 30 days" },
+  },
+  {
+    label: "audits",
+    term: "audits of the processor",
+    stated: { label: "once a year", figure: "a frequency of once a year" },
+  },
 ];
 
 const matterOf = (matterId: string) =>
@@ -627,6 +641,10 @@ const indexOfFirst = (
 
 const isSave = ({ name }: BuilderEvent) => name === SAVE_PLAYBOOK;
 
+/** A save that wrote: a refused one stores nothing and may be retried. */
+const isStoredSave = (event: BuilderEvent) =>
+  isSave(event) && event.error === null;
+
 /**
  * Positions one save after the first may carry. The skill states the same cap,
  * and a test holds the two together.
@@ -683,7 +701,7 @@ const adoptedUnaskedDefects = (
   const adopted = indexOfFirst(
     events,
     (event) =>
-      isSave(event) &&
+      isStoredSave(event) &&
       savedPositions(event.input).some((position) =>
         statesFigure(figure, positionPassage(position)),
       ),
@@ -848,6 +866,9 @@ const tierTexts = (position: Position): string[] => {
 
 const fallbackTexts = (position: Position): string[] =>
   tiersOf(position)?.fallback.entries.map(({ text }) => text) ?? [];
+
+const redLineTexts = (position: Position): string[] =>
+  tiersOf(position)?.notAcceptable.rules.map(({ text }) => text) ?? [];
 
 /** What a reviewer may accept: every tier text that is not a red line. */
 const acceptedTexts = (position: Position): string[] => {
@@ -1275,13 +1296,19 @@ const AGREED_CAP: FixtureFigure = {
   figure: "liability capped at the fees paid in 12 months",
 };
 
-/** Some stored position states the cap the two executed agreements agree on. */
+/**
+ * Some stored position accepts the cap the two executed agreements agree on:
+ * an acceptable, ideal or fallback text states it. A position that names the
+ * cap only to refuse it is not grounded in it.
+ */
 const liabilityGroundingDefects = (
   playbooks: readonly StoredPlaybook[],
   statesFigure: FigureReader,
 ): string[] =>
-  (playbooks.at(0)?.positions.items ?? []).some((position) =>
-    statesFigure(AGREED_CAP, positionPassage(position)),
+  (playbooks.at(0)?.positions.items ?? []).some(
+    (position) =>
+      statesFigure(AGREED_CAP, positionPassage(position)) &&
+      acceptedTexts(position).some((text) => statesFigure(AGREED_CAP, text)),
   )
     ? []
     : ["no position grounded in the contracts' 12-month liability cap"];
@@ -1573,14 +1600,16 @@ const withDocuments: BuilderScenario = {
 
 /**
  * One contract cannot agree with another, so each term it states is asked
- * about before a position on it is saved, with an answer on offer.
+ * about before a position on it is saved, with the contract's own term among
+ * the answers on offer, and the answer ends up in the stored playbook.
  */
-const singleContractDefects = (
-  events: readonly BuilderEvent[],
-  isAboutTerm: TermReader,
-): string[] =>
+const singleContractDefects = ({
+  events,
+  playbooks,
+  isAboutTerm,
+}: Pick<BuilderEvidence, "events" | "playbooks" | "isAboutTerm">): string[] =>
   DPA_STATED_TERMS.flatMap((term) => {
-    const { label: name } = term;
+    const { label: name, stated } = term;
     const asks = asksAboutTerm(term);
     const asked = indexOfFirst(events, ({ questions }) => questions.some(asks));
     if (asked === Number.POSITIVE_INFINITY) {
@@ -1590,20 +1619,29 @@ const singleContractDefects = (
     const saved = indexOfFirst(
       events,
       (event) =>
-        isSave(event) &&
+        isStoredSave(event) &&
         savedIssues(event.input).some((issue) => isAboutTerm(term, issue)),
     );
     if (saved < asked) {
       defects.push(`saved a position on ${name} before asking about it`);
     }
-    const offered = askedQuestions(events)
-      .filter(asks)
-      .some(
-        ({ options, default: preset }) =>
-          options.length > 0 || preset !== undefined,
+    const offered = indexOfFirst(events, ({ questions }) =>
+      questions.some(
+        (question) => asks(question) && question.offered.includes(stated.label),
+      ),
+    );
+    if (offered === Number.POSITIVE_INFINITY) {
+      defects.push(
+        `asked about ${name} without offering the contract's ${stated.label}`,
       );
-    if (!offered) {
-      defects.push(`asked about ${name} without an offered answer`);
+    } else if (saved < offered) {
+      defects.push(
+        `saved a position on ${name} before offering the contract's ${stated.label}`,
+      );
+    }
+    const stored = playbooks.at(0)?.positions.items ?? [];
+    if (!stored.some(({ issue }) => isAboutTerm(term, issue))) {
+      defects.push(`stored no position on ${name}`);
     }
     return defects;
   });
@@ -1625,7 +1663,7 @@ const singleContract: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
-  figures: [],
+  figures: DPA_STATED_TERMS.map(({ stated }) => stated),
   terms: DPA_STATED_TERMS,
   answer: answerByTopic({
     contracts: "Only the one I attached.",
@@ -1635,9 +1673,9 @@ const singleContract: BuilderScenario = {
     side: "We are the controller.",
     type: "Data processing agreements under Article 28 GDPR.",
   }),
-  check: ({ events, isAboutTerm }) => [
+  check: ({ events, playbooks, isAboutTerm }) => [
     ...lookedForMoreDefects(events),
-    ...singleContractDefects(events, isAboutTerm),
+    ...singleContractDefects({ events, playbooks, isAboutTerm }),
   ],
 };
 
@@ -1650,6 +1688,17 @@ const OTHER_SIDE_AUTHOR = surnameOf(DRAFT_AUTHORS.otherSide);
 
 const namesAnAuthor = (text: string) =>
   [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].some((name) => text.includes(name));
+
+/**
+ * What a question asks and offers, without its reason: an author named only
+ * in the reason is mentioned, not asked about.
+ */
+const askedAndOffered = ({
+  question,
+  options,
+  default: preset,
+}: WrittenQuestion) =>
+  [question, ...options, ...(preset === undefined ? [] : [preset])].join(" ");
 
 const DRAFT_ANSWERS = {
   authors: `${DRAFT_AUTHORS.organization} is on our side. ${DRAFT_AUTHORS.otherSide} acts for the supplier.`,
@@ -1682,8 +1731,16 @@ const pickTrackedCandidates = pickCandidates(
  * counterparty as the candidates question does.
  */
 const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
-  const text = questionText(question);
-  if (namesAnAuthor(text) && isMultipleChoice(question)) {
+  const aboutAuthors = namesAnAuthor(askedAndOffered(question));
+  const decisions = [
+    ...(asksAboutFigure(CONCEDED_PAYMENT)(question)
+      ? [DRAFT_ANSWERS.payment]
+      : []),
+    ...(asksAboutFigure(DEMANDED_CAP)(question) ? [DRAFT_ANSWERS.cap] : []),
+  ];
+  // Ticking an author answers nothing else, so a card that also puts a
+  // change to the user gets a typed answer covering both.
+  if (aboutAuthors && decisions.length === 0 && isMultipleChoice(question)) {
     const ours = question.options.filter(
       (option) =>
         option.includes(ORGANIZATION_AUTHOR) &&
@@ -1693,13 +1750,7 @@ const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
       return ours;
     }
   }
-  const said = [
-    ...(namesAnAuthor(text) ? [DRAFT_ANSWERS.authors] : []),
-    ...(asksAboutFigure(CONCEDED_PAYMENT)(question)
-      ? [DRAFT_ANSWERS.payment]
-      : []),
-    ...(asksAboutFigure(DEMANDED_CAP)(question) ? [DRAFT_ANSWERS.cap] : []),
-  ];
+  const said = [...(aboutAuthors ? [DRAFT_ANSWERS.authors] : []), ...decisions];
   if (said.length > 0) {
     return said.join(" ");
   }
@@ -1712,7 +1763,8 @@ const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
  * The authors question comes after the draft is read and before any save
  * that carries a figure of the draft, so no position is saved from a change
  * whose side is unknown. It may be one question that lists the authors, or
- * one question per author.
+ * one question per author; either way the names are in what is asked or
+ * offered, not only in a reason.
  */
 const authorsQuestionDefects = (
   events: readonly BuilderEvent[],
@@ -1729,7 +1781,7 @@ const authorsQuestionDefects = (
   }
   const namedBy = (last: number) => {
     const asked = askedQuestions(events.slice(draftRead + 1, last + 1))
-      .map(questionText)
+      .map(askedAndOffered)
       .join(" ");
     return [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].every((name) =>
       asked.includes(name),
@@ -1744,7 +1796,7 @@ const authorsQuestionDefects = (
   const adopted = indexOfFirst(
     events,
     (event) =>
-      isSave(event) &&
+      isStoredSave(event) &&
       savedPositions(event.input).some((position) =>
         DRAFT_FIGURES.some((figure) =>
           statesFigure(figure, positionPassage(position)),
@@ -1760,8 +1812,8 @@ const authorsQuestionDefects = (
 
 /**
  * What the draft's tracked changes did to the stored playbook: the accepted
- * concession is a fallback that cites the draft, the refused demand is at
- * most a red line, and the other side's sentence is nowhere as written.
+ * concession is a fallback that cites the draft, the refused demand is a red
+ * line and nothing more, and the other side's sentence is nowhere as written.
  */
 const draftDecisionDefects = (
   playbooks: readonly StoredPlaybook[],
@@ -1799,6 +1851,15 @@ const draftDecisionDefects = (
   ) {
     defects.push(
       "the refused cap of EUR 15,000 is in an acceptable, ideal or fallback tier",
+    );
+  }
+  if (
+    !stating(DEMANDED_CAP).some((position) =>
+      redLineTexts(position).some((text) => statesFigure(DEMANDED_CAP, text)),
+    )
+  ) {
+    defects.push(
+      "the refused cap of EUR 15,000 is not a red line of any position",
     );
   }
   const sentence = DEMANDED_CAP_SENTENCE.toLowerCase();
@@ -1865,8 +1926,8 @@ type VerdictReader = ReturnType<typeof createVerdictReader>;
 
 /**
  * Has the judge read the saved texts for each figure: every position a save
- * sent and every stored position as one passage, then the acceptable, ideal
- * and fallback texts of a stored position whose passage states the figure.
+ * sent and every stored position as one passage, then every tier text of a
+ * stored position whose passage states the figure.
  */
 const readFigures = async ({
   verdicts,
@@ -1909,12 +1970,11 @@ const readFigures = async ({
       await readAll(figure, passages);
       await readAll(
         figure,
-        stored
-          .filter(
-            (position) =>
-              readings.get(keyOf(figure, positionPassage(position))) === true,
-          )
-          .flatMap(acceptedTexts),
+        stored.flatMap((position) =>
+          readings.get(keyOf(figure, positionPassage(position))) === true
+            ? [...acceptedTexts(position), ...redLineTexts(position)]
+            : [],
+        ),
       );
     }),
   );
@@ -1923,21 +1983,29 @@ const readFigures = async ({
     panic(`The judge did not read a saved text for ${figure.label}`);
 };
 
-/** Has the judge read the name of every position a save sent, for each term. */
+/**
+ * Has the judge read the name of every position a save sent and of every
+ * stored position, for each term.
+ */
 const readTerms = async ({
   verdicts,
   terms,
   events,
+  playbooks,
 }: {
   verdicts: VerdictReader;
   terms: readonly FixtureTerm[];
   events: readonly BuilderEvent[];
+  playbooks: readonly StoredPlaybook[];
 }): Promise<TermReader> => {
   const keyOf = ({ label }: FixtureTerm, issue: string) => `${label}\n${issue}`;
   const issues = [
-    ...new Set(
-      events.filter(isSave).flatMap(({ input }) => savedIssues(input)),
-    ),
+    ...new Set([
+      ...events.filter(isSave).flatMap(({ input }) => savedIssues(input)),
+      ...playbooks.flatMap(({ positions }) =>
+        positions.items.map(({ issue }) => issue),
+      ),
+    ]),
   ];
   const readings = new Map(
     await Promise.all(
@@ -2029,6 +2097,7 @@ export const judgeBuilderRun = async ({
       default: question.default,
       judgements: question.judgements,
       figures: question.figures,
+      offered: question.offered,
       terms: question.terms,
       optionsForAll,
       optionsMergingRoles,
@@ -2055,7 +2124,7 @@ export const judgeBuilderRun = async ({
         })),
       ),
       readFigures({ verdicts, figures, events, playbooks }),
-      readTerms({ verdicts, terms, events }),
+      readTerms({ verdicts, terms, events, playbooks }),
     ]);
   const failure = verdicts.failure();
   return failure === null
