@@ -10,7 +10,6 @@ import {
 } from "@stll/api-contract/sharepoint";
 
 import {
-  SHAREPOINT_CONFLICT_PROMPT,
   SHAREPOINT_EDITOR_NOTICE,
   SHAREPOINT_LOCKED_KEY,
   SHAREPOINT_PUSH_PLAN,
@@ -88,12 +87,8 @@ describe("the conflict prompt", () => {
       decisions: ALL_DECISIONS.toReversed(),
     });
 
-    expect(prompt.type).toBe(SHAREPOINT_CONFLICT_PROMPT.decide);
-    expect(
-      prompt.type === SHAREPOINT_CONFLICT_PROMPT.decide
-        ? prompt.choices.map(({ decision }) => decision)
-        : [],
-    ).toEqual([
+    expect(prompt.messageKey).toBe("sharepoint.conflict.changed");
+    expect(prompt.choices.map(({ decision }) => decision)).toEqual([
       SHAREPOINT_SYNC_CONFLICT_DECISION.compared,
       SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
       SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
@@ -110,37 +105,43 @@ describe("the conflict prompt", () => {
       ],
     });
 
-    expect(
-      prompt.type === SHAREPOINT_CONFLICT_PROMPT.decide
-        ? prompt.choices.map(({ decision }) => decision)
-        : [],
-    ).toEqual([
+    expect(prompt.choices.map(({ decision }) => decision)).toEqual([
       SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
       SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
     ]);
   });
 
-  test("waits while SharePoint's file is not a version yet, saying why", () => {
-    expect(
-      sharepointConflictPrompt({
-        reason: SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked,
-        remoteVersionId: null,
-        decisions: [],
-      }),
-    ).toEqual({
-      type: SHAREPOINT_CONFLICT_PROMPT.waiting,
-      messageKey: SHAREPOINT_LOCKED_KEY,
+  test("while SharePoint's file is not a version yet, says why and offers what needs no comparison, saying a changed file still arrives", () => {
+    const waiting = [
+      SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
+      SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
+    ];
+    const locked = sharepointConflictPrompt({
+      reason: SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked,
+      remoteVersionId: null,
+      decisions: waiting,
     });
-    expect(
-      sharepointConflictPrompt({
-        reason: SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged,
-        remoteVersionId: null,
-        decisions: [],
-      }),
-    ).toEqual({
-      type: SHAREPOINT_CONFLICT_PROMPT.waiting,
-      messageKey: "sharepoint.conflict.waiting",
+    const changed = sharepointConflictPrompt({
+      reason: SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged,
+      remoteVersionId: null,
+      decisions: waiting,
     });
+
+    expect(locked.messageKey).toBe(SHAREPOINT_LOCKED_KEY);
+    expect(changed.messageKey).toBe("sharepoint.conflict.waiting");
+    for (const prompt of [locked, changed]) {
+      expect(prompt.choices.map(({ decision }) => decision)).toEqual(waiting);
+    }
+    expect(changed.choices.map(({ descriptionKey }) => descriptionKey)).toEqual(
+      [
+        "sharepoint.conflict.keepBothWaitingDescription",
+        "sharepoint.conflict.dismissWaitingDescription",
+      ],
+    );
+    expect(locked.choices.map(({ descriptionKey }) => descriptionKey)).toEqual([
+      "sharepoint.conflict.keepBothDescription",
+      "sharepoint.conflict.dismissDescription",
+    ]);
   });
 });
 

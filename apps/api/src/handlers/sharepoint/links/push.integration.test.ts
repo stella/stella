@@ -15,10 +15,12 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_CONFLICT_DECISION,
   type SharepointFileLinkMode,
 } from "@stll/api-contract/sharepoint";
 import {
@@ -33,6 +35,7 @@ import {
   entities,
   entityVersions,
   fields,
+  folioCollabRooms,
   organizationSettings,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointConnections,
@@ -42,6 +45,9 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
+import joinFolioCollabRoom from "@/api/handlers/entities/join-folio-collab-room";
+import resolveSharepointConflict from "@/api/handlers/sharepoint/conflicts/resolve";
 import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
 import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
 import {
@@ -52,10 +58,20 @@ import {
   recognisePushConservatively,
   syncedPushableLink,
 } from "@/api/handlers/sharepoint/sync/push-link";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
+import {
+  loadPublicationPreliminary,
+  publishCheckpointInTransaction,
+} from "@/api/lib/entity-versions/publish-folio-collab-checkpoint";
+import { createFileKey } from "@/api/lib/file-key";
+import { allocateFileObject } from "@/api/lib/files/file-object-ids";
+import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
@@ -65,6 +81,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -74,10 +91,12 @@ import {
   currentDocumentFile,
   documentVersionCount,
   importSharepointDocument,
+  openCollabRoom,
   SHAREPOINT_TEST_ACCESS_TOKEN,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -124,14 +143,27 @@ testState.beforeAll(async () => {
   ids = fixture.ids;
 });
 
+type FakeGraphItem = Parameters<FakeGraph["put"]>[2];
+
+/** A Word file, which the collaborative editor opens, holding `text`. */
+const wordItem = async (
+  tags: (typeof TAGS)[keyof typeof TAGS],
+  text: string,
+): Promise<FakeGraphItem> => ({
+  ...tags,
+  bytes: await minimalDocx(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`),
+  fileType: { extension: "docx", mimeType: DOCX_MIME_TYPE },
+});
+
 /**
  * A linked document (synced unless told otherwise) whose current version its
  * file does not hold yet: the link names no synced version.
  */
 const seedUnpushedDocument = async (
   mode: SharepointFileLinkMode = SHAREPOINT_FILE_LINK_MODE.synced,
+  original: FakeGraphItem = TAGS.original,
 ): Promise<SafeId<"entity">> => {
-  graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
+  graph.put(DRIVE_ID, ITEM_ID, original);
   const imported = (
     await importSharepointDocument(fixture, {
       graph,
@@ -289,6 +321,109 @@ const pushWith = async (
     await pushCallWith(entityId, recognise, afterRead),
   );
 
+const roomOf = async (entityId: SafeId<"entity">) =>
+  (
+    await testDb
+      .select()
+      .from(folioCollabRooms)
+      .where(eq(folioCollabRooms.entityId, entityId))
+  ).at(0) ?? panic("The document has no collaboration room");
+
+/** Member A1 opens the document in the editor, joining its room. */
+const joinRoom = async (
+  entityId: SafeId<"entity">,
+  propertyId: SafeId<"property">,
+) =>
+  await joinFolioCollabRoom.handler(
+    createTestHandlerContext<Parameters<typeof joinFolioCollabRoom.handler>[0]>(
+      {
+        ...callAsA1(entityId),
+        body: { entityId, propertyId },
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1, email: "editor@example.test" },
+        memberRole: sessionMemberRole("owner"),
+        request: new Request("https://example.test/join"),
+        route:
+          "/v1/entities/:workspaceId/folio-collab-rooms/join" satisfies ApiRoutePath,
+      },
+    ),
+  );
+
+/** Publishes a checkpoint of the room at `generation`, as its editor does. */
+const publishRoom = async (
+  roomId: SafeId<"folioCollabRoom">,
+  generation: number,
+) => {
+  const checkpointHash = "c".repeat(64);
+  const checkpointFileId = createSafeId<"userFile">();
+  const sourceFileId = allocateFileObject();
+  const fileKey = (fileId: string) =>
+    createFileKey({
+      fileId,
+      mimeType: DOCX_MIME_TYPE,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+    });
+  const safeDb = safeDbOf();
+  const cleanupIntentId = (
+    await reserveObjectCleanupIntent({
+      objectKey: fileKey(sourceFileId),
+      organizationId: ids.orgA,
+      safeDb,
+      workspaceId: ids.wsA1,
+    })
+  ).unwrap();
+  await testDb
+    .update(folioCollabRooms)
+    .set({
+      docxCheckpointFileId: checkpointFileId,
+      docxCheckpointSha256Hex: checkpointHash,
+      docxCheckpointSizeBytes: 1,
+      docxCheckpointUpdatedAt: new Date(testClock.now()),
+    })
+    .where(eq(folioCollabRooms.id, roomId));
+  const cut = {
+    roomId,
+    expectedGeneration: generation,
+    expectedSha256Hex: checkpointHash,
+    idempotencyKey: Bun.randomUUIDv7(),
+  };
+  return (
+    await safeDb(async (scopedTx) => {
+      const tx =
+        asTestRaw<Parameters<typeof publishCheckpointInTransaction>[0]["tx"]>(
+          scopedTx,
+        );
+      const preliminary = await loadPublicationPreliminary({
+        cut,
+        tx,
+        workspaceId: ids.wsA1,
+      });
+      if (preliminary.status !== "checkpoint") {
+        return panic("The room holds no checkpoint", { preliminary });
+      }
+      return await publishCheckpointInTransaction({
+        body: cut,
+        checkpointKey: fileKey(checkpointFileId),
+        checkpointRoom: preliminary.room,
+        organizationId: ids.orgA,
+        recordAuditEvent,
+        source: {
+          cleanupIntentId,
+          fileId: sourceFileId,
+          key: fileKey(sourceFileId),
+          organizationId: ids.orgA,
+        },
+        storedSha256Hex: checkpointHash,
+        storedSizeBytes: 1,
+        tx,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+      });
+    })
+  ).unwrap();
+};
+
 const refusalOf = (answer: unknown) => {
   if (!(answer instanceof HttpStatusResponse)) {
     return panic("The call should have been refused", { answer });
@@ -337,6 +472,29 @@ const conflictsOf = async (entityId: SafeId<"entity">) =>
     })
     .from(sharepointSyncConflicts)
     .where(eq(sharepointSyncConflicts.entityId, entityId));
+
+/** A member closes the document's only conflict, leaving the document as it is. */
+const dismissConflictOf = async (entityId: SafeId<"entity">) => {
+  const conflict = (
+    await testDb
+      .select({ id: sharepointSyncConflicts.id })
+      .from(sharepointSyncConflicts)
+      .where(eq(sharepointSyncConflicts.entityId, entityId))
+  ).at(0);
+  await resolveSharepointConflict.handler(
+    createTestHandlerContext<
+      Parameters<typeof resolveSharepointConflict.handler>[0]
+    >({
+      ...callAsA1(entityId),
+      params: {
+        workspaceId: ids.wsA1,
+        entityId,
+        conflictId: conflict?.id ?? panic("The push opened no conflict"),
+      },
+      body: { resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed },
+    }),
+  );
+};
 
 /** The document's live versions, oldest first. */
 const versionIdsOf = async (entityId: SafeId<"entity">) =>
@@ -544,6 +702,272 @@ describe("pushing a document to its file", () => {
     expect(await conflictsOf(entityId)).toHaveLength(1);
   });
 
+  test("a file changed in SharePoint while a collaboration room edits the document is pulled once the room is idle", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    // The room's next version still starts from the current one.
+    expect(await versionIdsOf(entityId)).toEqual([refusedVersionId]);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: refusedVersionId,
+        remoteVersionId: null,
+        status: "open",
+      },
+    ]);
+
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(folioCollabRooms.entityId, entityId));
+    await checkForChanges(entityId);
+
+    const { versionId: pulledVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    expect(pulledVersionId).not.toBe(refusedVersionId);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: refusedVersionId,
+        remoteVersionId: pulledVersionId,
+        status: "open",
+      },
+    ]);
+  });
+
+  test("a room idle on the refused version moves to SharePoint's: the next editor starts from it and can publish", async () => {
+    const entityId = await seedUnpushedDocument(
+      SHAREPOINT_FILE_LINK_MODE.synced,
+      await wordItem(TAGS.original, "Engagement letter"),
+    );
+    await grantWrite();
+    const { versionId: refusedVersionId, propertyId } =
+      await currentDocumentFile(fixture, entityId);
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    graph.put(
+      DRIVE_ID,
+      ITEM_ID,
+      await wordItem(TAGS.edited, "Engagement letter, edited in SharePoint"),
+    );
+    refusalOf(await push(entityId));
+
+    // As if the file was renamed in SharePoint since the room opened.
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0), fileName: "Draft.docx" })
+      .where(eq(folioCollabRooms.entityId, entityId));
+    await checkForChanges(entityId);
+
+    const { versionId: pulledVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    expect(pulledVersionId).not.toBe(refusedVersionId);
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: pulledVersionId,
+      sourceVersionId: pulledVersionId,
+      seedState: "empty",
+      generation: before.generation + 1,
+      fileName: `${ITEM_ID}.docx`,
+    });
+
+    const joined = await joinRoom(entityId, propertyId);
+    expect(joined).toMatchObject({
+      roomId: before.id,
+      baseVersionId: pulledVersionId,
+      shouldSeed: true,
+      snapshotRecovery: "none",
+    });
+    const generation =
+      "generation" in joined
+        ? joined.generation
+        : panic("The editor could not join the room", { joined });
+
+    const published = await publishRoom(before.id, generation);
+    const publishedVersionId =
+      published.status === "created"
+        ? published.versionId
+        : panic("The room's checkpoint was not published", { published });
+    expect(await currentDocumentFile(fixture, entityId)).toMatchObject({
+      versionId: publishedVersionId,
+    });
+  });
+
+  test("a room keeps its version when SharePoint's file that replaces it is no longer a Word file", async () => {
+    const entityId = await seedUnpushedDocument(
+      SHAREPOINT_FILE_LINK_MODE.synced,
+      await wordItem(TAGS.original, "Engagement letter"),
+    );
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(folioCollabRooms.id, before.id));
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    refusalOf(await push(entityId));
+
+    expect(await currentDocumentFile(fixture, entityId)).not.toMatchObject({
+      versionId: refusedVersionId,
+    });
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: refusedVersionId,
+      generation: before.generation,
+      fileName: before.fileName,
+    });
+  });
+
+  test("a room holding changes no version saved keeps its version when SharePoint's file replaces the refused one", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    // Edits stored after the room's seed, idle since, and never published.
+    s3.put(
+      envBase.S3_BUCKET,
+      createFileKey({
+        fileId: before.yjsSnapshotFileId,
+        mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+      }),
+      new Uint8Array([1, 2, 3]),
+      FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+    );
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        seedState: "seeded",
+        seedClaimedAt: new Date(0),
+        seededAt: new Date(0),
+        yjsSnapshotRevision: 1,
+        yjsSnapshotSizeBytes: 3,
+        yjsSnapshotUpdatedAt: sql`now() + interval '1 minute'`,
+        lastActivityAt: new Date(0),
+      })
+      .where(eq(folioCollabRooms.id, before.id));
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    refusalOf(await push(entityId));
+
+    expect(await currentDocumentFile(fixture, entityId)).not.toMatchObject({
+      versionId: refusedVersionId,
+    });
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: refusedVersionId,
+      generation: before.generation,
+      yjsSnapshotFileId: before.yjsSnapshotFileId,
+      yjsSnapshotRevision: 1,
+    });
+  });
+
+  test("a push stopped while the room is read writes no version and leaves the room", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    s3.put(
+      envBase.S3_BUCKET,
+      createFileKey({
+        fileId: before.yjsSnapshotFileId,
+        mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+      }),
+      new Uint8Array([1, 2, 3]),
+      FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+    );
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        seedState: "seeded",
+        seedClaimedAt: new Date(0),
+        seededAt: new Date(0),
+        yjsSnapshotRevision: 1,
+        yjsSnapshotSizeBytes: 3,
+        yjsSnapshotUpdatedAt: new Date(0),
+        lastActivityAt: new Date(0),
+      })
+      .where(eq(folioCollabRooms.id, before.id));
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    const hold = s3.holdNext({
+      method: "GET",
+      keyIncludes: before.yjsSnapshotFileId,
+    });
+    const caller = new AbortController();
+    const pushing = withTestFetch(
+      graph.fetch,
+      async () =>
+        await pushSharepointLink.handler(
+          createTestHandlerContext<
+            Parameters<typeof pushSharepointLink.handler>[0]
+          >({
+            ...callAsA1(entityId),
+            request: new Request("https://example.test/push", {
+              signal: caller.signal,
+            }),
+          }),
+        ),
+    );
+    await hold.reached;
+    caller.abort();
+    hold.release();
+    await pushing;
+
+    expect(await versionIdsOf(entityId)).toEqual([refusedVersionId]);
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: refusedVersionId,
+      generation: before.generation,
+    });
+  });
+
+  test("a conflict decided while it waits is not opened again when SharePoint's version arrives", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    await openCollabRoom(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    refusalOf(await push(entityId));
+    await dismissConflictOf(entityId);
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(folioCollabRooms.entityId, entityId));
+
+    await checkForChanges(entityId);
+
+    expect(await versionIdsOf(entityId)).toHaveLength(2);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      { status: "resolved", resolution: "dismissed" },
+    ]);
+  });
+
   test("a blocked link whose version was deleted has nothing to write and returns to in sync", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
@@ -664,6 +1088,25 @@ describe("pushing a document to its file", () => {
     ]);
   });
 
+  test("a file only renamed in SharePoint while a collaboration room edits the document takes the version", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await openCollabRoom(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.renamed);
+
+    expect(await push(entityId)).toMatchObject({
+      result: "pushed",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+
+    expect(graph.writes()).toBe(1);
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+    expect(await storedLink(entityId)).toMatchObject({
+      syncedVersionId: versionId,
+    });
+  });
+
   test("a locked file blocks the push and keeps a conflict; once it is closed the push writes it and resolves the conflict", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
@@ -702,6 +1145,168 @@ describe("pushing a document to its file", () => {
     ]);
   });
 
+  test("a version pushed while an older one waits leaves that one's conflict open against it", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: waitingVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    await writeLocalVersion(fixture, entityId);
+    const { versionId: pushedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+
+    // SharePoint never took the older version: it is still to decide.
+    expect(await conflictsOf(entityId)).toEqual([
+      {
+        localVersionId: waitingVersionId,
+        remoteVersionId: pushedVersionId,
+        userId: ids.userA1,
+        reason: "remote_changed",
+        status: "open",
+        resolution: null,
+      },
+    ]);
+  });
+
+  test("a waiting conflict decided as the push lands records no change it did not make", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    await writeLocalVersion(fixture, entityId);
+    // As a decision committed between the push's read and its update: the
+    // update finds the conflict no longer open and leaves it.
+    await testDb.execute(
+      sql`CREATE FUNCTION test_skip_conflict_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.remote_version_id IS DISTINCT FROM OLD.remote_version_id THEN RETURN NULL; END IF; RETURN NEW; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_skip_conflict_update BEFORE UPDATE ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_skip_conflict_update()`,
+    );
+    const recordedBefore = events.length;
+    try {
+      expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_skip_conflict_update ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_skip_conflict_update()`,
+      );
+    }
+
+    expect(
+      events
+        .slice(recordedBefore)
+        .map(({ metadata }) => metadata?.["operation"]),
+    ).not.toContain("sharepoint_sync_conflict_recorded");
+    expect(await conflictsOf(entityId)).toMatchObject([
+      { remoteVersionId: null, status: "open" },
+    ]);
+  });
+
+  test("a link switched to a snapshot as the refusal commits takes no pull", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    await testDb.execute(
+      sql`CREATE FUNCTION test_snapshot_on_conflict() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN UPDATE sharepoint_file_links SET mode = 'snapshot', sync_user_id = NULL, next_check_at = NULL, status = 'in_sync', seen_etag = NULL, seen_at = NULL, observed_at = NULL, failure_code = NULL, generation = generation + 1 WHERE id = NEW.link_id; RETURN NULL; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_snapshot_on_conflict AFTER INSERT ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_snapshot_on_conflict()`,
+    );
+    try {
+      expect(await push(entityId)).toMatchObject({ result: "superseded" });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_snapshot_on_conflict ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_snapshot_on_conflict()`,
+      );
+    }
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+  });
+
+  test("a link replaced as the refusal commits takes no pull", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    // Unlinking and linking the file again: the same file, another link.
+    await testDb.execute(
+      sql`CREATE FUNCTION test_relink_on_conflict() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ DECLARE copy sharepoint_file_links; BEGIN SELECT * INTO copy FROM sharepoint_file_links WHERE id = NEW.link_id; DELETE FROM sharepoint_file_links WHERE id = NEW.link_id; copy.id := gen_random_uuid(); INSERT INTO sharepoint_file_links SELECT (copy).*; RETURN NULL; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_relink_on_conflict AFTER INSERT ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_relink_on_conflict()`,
+    );
+    try {
+      expect(await push(entityId)).toMatchObject({ result: "superseded" });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_relink_on_conflict ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_relink_on_conflict()`,
+      );
+    }
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+  });
+
+  test("a link removed as the refusal commits takes no pull and answers superseded with no link", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    await testDb.execute(
+      sql`CREATE FUNCTION test_unlink_on_conflict() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN DELETE FROM sharepoint_file_links WHERE id = NEW.link_id; RETURN NULL; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_unlink_on_conflict AFTER INSERT ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_unlink_on_conflict()`,
+    );
+    try {
+      expect(await push(entityId)).toEqual({
+        result: "superseded",
+        link: null,
+      });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_unlink_on_conflict ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_unlink_on_conflict()`,
+      );
+    }
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+  });
+
+  test("a link switched to a snapshot while SharePoint's file is pulled keeps the document and answers superseded", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    graph.beforeNextDownload(async () => {
+      await testDb.execute(
+        sql`UPDATE sharepoint_file_links SET mode = 'snapshot', sync_user_id = NULL, next_check_at = NULL, status = 'in_sync', seen_etag = NULL, seen_at = NULL, observed_at = NULL, failure_code = NULL, generation = generation + 1 WHERE entity_id = ${entityId}`,
+      );
+    });
+
+    expect(await push(entityId)).toMatchObject({
+      result: "superseded",
+      link: { mode: SHAREPOINT_FILE_LINK_MODE.snapshot },
+    });
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+  });
+
   test("a locked file changed meanwhile turns the retry into a changed-file conflict", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
@@ -733,6 +1338,85 @@ describe("pushing a document to its file", () => {
         resolution: null,
       },
     ]);
+    expect(graph.writes()).toBe(0);
+  });
+
+  test("a version whose conflict was decided gets no second one while the file stays locked; a new version gets its own", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: decidedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    await dismissConflictOf(entityId);
+    events = [];
+
+    expect(refusalOf(await push(entityId)).body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+    });
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: decidedVersionId,
+        status: "resolved",
+        resolution: "dismissed",
+      },
+    ]);
+    expect(operations()).not.toContain("sharepoint_sync_conflict_recorded");
+
+    await writeLocalVersion(fixture, entityId);
+    const { versionId: newVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    refusalOf(await push(entityId));
+    const conflicts = await conflictsOf(entityId);
+    expect(conflicts).toHaveLength(2);
+    expect(conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          localVersionId: decidedVersionId,
+          status: "resolved",
+        }),
+        expect.objectContaining({
+          localVersionId: newVersionId,
+          reason: "remote_locked",
+          status: "open",
+        }),
+      ]),
+    );
+  });
+
+  test("a version whose conflict was decided is not asked about again when its file changed meanwhile", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: decidedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    await dismissConflictOf(entityId);
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    events = [];
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    expect(await versionIdsOf(entityId)).toHaveLength(2);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: decidedVersionId,
+        remoteVersionId: null,
+        status: "resolved",
+        resolution: "dismissed",
+      },
+    ]);
+    expect(operations()).not.toContain("sharepoint_sync_conflict_recorded");
     expect(graph.writes()).toBe(0);
   });
 

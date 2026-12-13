@@ -173,7 +173,7 @@ export const SHAREPOINT_SYNC_CONFLICT_DECISION = {
   compared: "compared",
   /** The refused version became a new document beside the linked one. */
   keptBoth: "kept_both",
-  /** The person kept SharePoint's version without comparing. */
+  /** The person closed it without changing the document. */
   dismissed: "dismissed",
 } as const;
 export type SharepointSyncConflictDecision =
@@ -183,8 +183,8 @@ export type SharepointSyncConflictDecision =
 export const SHAREPOINT_SYNC_CONFLICT_RESOLUTION = {
   ...SHAREPOINT_SYNC_CONFLICT_DECISION,
   /**
-   * A later push wrote the refused version, or a newer one made on top of
-   * it, before SharePoint's version replaced it: nothing is left to decide.
+   * A later push wrote the refused version itself before SharePoint's
+   * version replaced it: nothing is left to decide.
    */
   pushed: "pushed",
 } as const;

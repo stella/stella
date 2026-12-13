@@ -32,6 +32,7 @@ import {
   sharepointConnections,
   sharepointFileLinks,
   sharepointSyncConflicts,
+  workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -476,7 +477,7 @@ describe("deciding a SharePoint sync conflict", () => {
     expect(operations()).toEqual([]);
   });
 
-  test("a conflict waits for SharePoint's version while the file is locked", async () => {
+  test("while the file is locked a conflict is kept or closed, and only comparing waits for SharePoint's version", async () => {
     const entityId = await seedUnpushedDocument();
     graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
     refusalOf(await push(entityId));
@@ -484,11 +485,16 @@ describe("deciding a SharePoint sync conflict", () => {
     expect(conflict).toMatchObject({
       reason: "remote_locked",
       remoteVersionId: null,
-      decisions: [],
     });
+    expect(conflict.decisions.toSorted()).toEqual(
+      [
+        SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
+        SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
+      ].toSorted(),
+    );
 
     const refusal = refusalOf(
-      await resolve(conflict, SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed),
+      await resolve(conflict, SHAREPOINT_SYNC_CONFLICT_DECISION.compared),
     );
 
     expect(refusal.status).toBe(409);
@@ -498,6 +504,69 @@ describe("deciding a SharePoint sync conflict", () => {
     expect(await storedConflicts(entityId)).toEqual([
       { status: "open", resolution: null },
     ]);
+    expect(
+      answered(
+        await resolve(conflict, SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed),
+      ),
+    ).toMatchObject({
+      result: SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
+      conflict: { status: "resolved", resolution: "dismissed" },
+    });
+  });
+
+  test("a matter archived after the decision was checked refuses it and keeps the conflict open", async () => {
+    const conflict = await refusedAsChanged();
+    // The caller still reads the matter as active; its row says archived.
+    await testDb
+      .update(workspaces)
+      .set({ status: WORKSPACE_STATUS.archived })
+      .where(eq(workspaces.id, ids.wsA1));
+    try {
+      const refusal = refusalOf(
+        await resolve(conflict, SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed),
+      );
+
+      expect(refusal.status).toBe(409);
+    } finally {
+      await testDb
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.active })
+        .where(eq(workspaces.id, ids.wsA1));
+    }
+    expect(await storedConflicts(conflict.entityId)).toEqual([
+      { status: "open", resolution: null },
+    ]);
+  });
+
+  test("keeping both answers with the decision even when the link goes as it commits", async () => {
+    const conflict = await refusedAsChanged();
+    // Removing the link removes its conflicts with it.
+    await testDb.execute(
+      sql`CREATE FUNCTION test_unlink_on_resolve() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN DELETE FROM sharepoint_file_links WHERE id = NEW.link_id; RETURN NULL; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE CONSTRAINT TRIGGER test_unlink_on_resolve AFTER UPDATE ON sharepoint_sync_conflicts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'resolved') EXECUTE FUNCTION test_unlink_on_resolve()`,
+    );
+    try {
+      const answer = answered(
+        await resolve(conflict, SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth),
+      );
+
+      expect(answer).toMatchObject({
+        result: SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
+        conflict: { status: "resolved", resolution: "kept_both" },
+      });
+      const kept = answer.keptDocument ?? panic("Keeping both kept nothing");
+      documents.push(kept.entityId);
+      expect(await storedConflicts(conflict.entityId)).toEqual([]);
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_unlink_on_resolve ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_unlink_on_resolve()`,
+      );
+    }
   });
 
   test("only two Word documents are compared", async () => {
