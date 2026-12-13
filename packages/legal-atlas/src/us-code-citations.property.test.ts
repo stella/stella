@@ -16,6 +16,7 @@ import {
   usCodeAnchor,
   usCodeReference,
   usCodeWorkIdentifier,
+  usSectionIdentity,
 } from "./us-code-citations";
 
 const USC_SPELLINGS = [
@@ -62,6 +63,15 @@ const cfrSection = fc
   );
 
 const generated = fc.oneof(
+  fc
+    .record({
+      title: fc.constantFrom(36, 54),
+      spelling: fc.constantFrom(...USC_SPELLINGS),
+      marker: fc.constantFrom(...MARKERS),
+      section: fc.integer({ min: 100_000, max: 999_999 }).map(String),
+      path,
+    })
+    .map((parts) => ({ ...parts, code: "U.S.C." })),
   fc
     .record({
       title: fc.integer({ min: 1, max: 54 }),
@@ -143,6 +153,272 @@ const hostileText = fc.oneof(
     )
     .map(([token, count]) => `42 U.S.C. § 1${token.repeat(count)}`),
 );
+
+const ECFR = "https://www.ecfr.gov/current";
+const concurrent = [
+  "/us/usc/t5/s3598",
+  "/us/usc/t5/s5757",
+  "/us/usc/t10/s130g",
+  "/us/usc/t28/s1932",
+  "/us/usc/t38/s1167",
+  "/us/usc/t40/s3318",
+];
+
+const publisherSections = [
+  "/us/usc/t28/s1915A",
+  "/us/usc/t8/s1440–1",
+  "/us/usc/t42/s300ff–101",
+  "/us/usc/t16/s1a–10",
+  "/us/usc/t16/s8–1",
+  "/us/usc/t36/s100101",
+  "/us/usc/t54/s100301",
+  `${ECFR}/title-8/section-1.1`,
+  `${ECFR}/title-29/section-2584.8477(e)-1`,
+  ...concurrent.flatMap((address) => [address, `${address}/other`]),
+];
+
+test("only concurrent pages share a printed section identity", () => {
+  const seen = new Set<string>();
+  const shared: string[] = [];
+  for (const address of publisherSections) {
+    const result = usSectionIdentity(address);
+    expect(result.type).toBe(address.endsWith("/other") ? "shared" : "section");
+    if (result.type === "section" || result.type === "shared") {
+      const { eli, work } = result;
+      if (seen.has(eli)) {
+        shared.push(eli);
+      }
+      seen.add(eli);
+      expect(usSectionIdentity(eli)).toEqual({ type: "section", eli, work });
+      expect(
+        locateUsCodeCitations(usCodeWorkIdentifier(work)).map((c) => c.work),
+      ).toEqual([work]);
+    }
+  }
+  expect(shared).toEqual(concurrent);
+});
+
+test("non-section addresses never supply a section key", () => {
+  expect(usSectionIdentity("/us/usc/t5/s4306...4308")).toEqual({
+    type: "range",
+  });
+  for (const address of [
+    "/us/usc/t18a/pl/96/456/s9A",
+    `${ECFR}/title-12/part-14/appendix-Appendix%20A%20to%20Part%2014`,
+  ]) {
+    expect(usSectionIdentity(address)).toEqual({ type: "appendix" });
+  }
+  for (const address of [
+    "/us/usc/t55/s1",
+    "/us/usc/t5/s4306...",
+    "/us/usc/t5/s1...2...3",
+    "/us/usc/t5/s1/extra",
+    "/us/usc/t5/s1 /us/usc/t5/s2",
+    "/us/usc/t5/s1234567",
+    "/us/usc/t15/s168111",
+    "/us/usc/t42/s1981-1983",
+    `${ECFR}/title-8/section-103.20-103.36`,
+    `${ECFR}/title-12/section-1222.%2027`,
+    `${ECFR}/title-51/section-1.1`,
+  ]) {
+    expect(usSectionIdentity(address)).toMatchObject({
+      type: "refused",
+      reason: expect.any(String),
+    });
+  }
+});
+
+test("publisher spelling and printed citations converge on one section", () => {
+  assertProperty(
+    "publisher spelling and printed citations converge on one section",
+    fc.property(generated, ({ code, section, title }) => {
+      const address =
+        code === "U.S.C."
+          ? `/us/usc/t${String(title)}/s${section.toUpperCase().replaceAll("-", "–")}`
+          : `${ECFR}/title-${String(title)}/section-${section}`;
+      const identity = usSectionIdentity(address);
+      expect(identity.type).toBe("section");
+      if (identity.type === "section") {
+        expect(usSectionIdentity(identity.eli)).toEqual(identity);
+        const [citation] = locateUsCodeCitations(
+          usCodeWorkIdentifier(identity.work),
+        );
+        expect(citation?.work).toEqual(identity.work);
+        expect(identity.work.section).toBe(section);
+      }
+    }),
+  );
+});
+
+const targets = (text: string) =>
+  locateUsCodeCitations(text).map(({ work }) => usCodeWorkIdentifier(work));
+
+test("short runs retain ordinary wrapped sections and list entries", () => {
+  for (const [text, expected] of [
+    ["9 U.S.C. §\n4\n2020", ["9 U.S.C. 4"]],
+    ["9 U.S.C. §\n4 28 U.S.C. § 1291", ["9 U.S.C. 4", "28 U.S.C. 1291"]],
+    ["See 9 U.S.C. §\n4\n\nNext paragraph.", ["9 U.S.C. 4"]],
+    ["9 U.S.C. §\n16\n28 U.S.C. § 1291", ["9 U.S.C. 16", "28 U.S.C. 1291"]],
+    [
+      "under 9 U.S.C. §\n4 of the FAA.\n5 U.S.C. § 706",
+      ["9 U.S.C. 4", "5 U.S.C. 706"],
+    ],
+    ["1. See 9 U.S.C. §\n1.\n2 See also Smith.", ["9 U.S.C. 1"]],
+    ["28 U.S.C. §§ 1331,\n19 1332", ["28 U.S.C. 1331", "28 U.S.C. 19"]],
+    ["28 U.S.C. §§ 1331 and\n19 1332", ["28 U.S.C. 1331", "28 U.S.C. 19"]],
+    ["28 U.S.C. §\n28 The court held\n1 Next page.", ["28 U.S.C. 28"]],
+    ["28 U.S.C.\n2020", ["28 U.S.C. 2020"]],
+    ["28 U.S.C.\n19 § 1391", ["28 U.S.C. 1391"]],
+    ["section 1915A of title 28, United States Code", ["28 U.S.C. 1915a"]],
+    ["15 U.S.C. § 168111", []],
+  ] as const) {
+    expect(targets(text)).toEqual([...expected]);
+  }
+});
+
+test("numbered runs span gaps and page resets", () => {
+  const paragraphs =
+    "1\nFacts\n2\nAnalysis\n3\nRecord\n4\nOrder\n5\n6 U.S.C. § 101";
+  expect(targets(paragraphs)).toEqual(["6 U.S.C. 101"]);
+  const prefix = "24 Order\n25 Background\n\nHeading\n26 Facts\n27 ";
+  expect(
+    targets(`${prefix}28 U.S.C. §\n28 The court held\n1 Next page.`),
+  ).toEqual([]);
+  expect(targets(`${prefix}28 U.S.C. §\n28 The court held`)).toEqual([
+    "28 U.S.C. 28",
+  ]);
+  for (const separator of [",", " and"]) {
+    const text = `14 Order\n15 Facts\n16 Findings\n17 Discussion\n18 28 U.S.C. §§ 1331${separator}\n19 1332`;
+    expect(targets(text)).toEqual(["28 U.S.C. 1331", "28 U.S.C. 1332"]);
+    const last = locateUsCodeCitations(text).at(-1);
+    expect(text.slice(last?.start, last?.end)).toBe("1332");
+  }
+});
+
+test("a code at the margin uses the preceding title only when it wraps", () => {
+  const prefix = "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 ";
+  expect(targets(`${prefix}See\n28 U.S.C. § 2255`)).toEqual(["28 U.S.C. 2255"]);
+  expect(targets(`${prefix}under 42\n28 U.S.C. § 1983`)).toEqual([
+    "42 U.S.C. 1983",
+  ]);
+  expect(targets(`${prefix}under 51\n28 CFR § 1.1`)).toEqual(["28 C.F.R. 1.1"]);
+});
+
+test("titles at numbered line starts retain their section and span", () => {
+  assertProperty(
+    "titles at numbered line starts retain their section and span",
+    fc.property(
+      generated,
+      fc.integer({ min: 1, max: 99 }),
+      ({ title, spelling, section, code, path: labels }, number) => {
+        const printed = `${String(title)} ${spelling} § ${section}${labels.map((label) => `(${label})`).join("")}`;
+        for (const margin of [number, title, null]) {
+          const line = margin ?? title;
+          const previous = line === 1 ? 28 : line - 1;
+          const prefix = `${String(previous)} Analysis\n${margin === null ? "" : `${String(margin)} `}`;
+          const rest = Array.from(
+            { length: 5 },
+            (_, i) => `${String(line + i + 1)} Findings`,
+          );
+          const text = [`${prefix}${printed}`, ...rest].join("\n");
+          expect(locateUsCodeCitations(text)).toEqual([
+            {
+              work: { code: code === "U.S.C." ? "usc" : "cfr", title, section },
+              path: labels,
+              openEnded: false,
+              start: prefix.length,
+              end: prefix.length + printed.length,
+            },
+          ]);
+        }
+      },
+    ),
+  );
+});
+
+test("a short run preserves the printed section and its span", () => {
+  assertProperty(
+    "a short run preserves the printed section and its span",
+    fc.property(
+      fc.integer({ min: 1, max: 99 }),
+      fc.integer({ min: 0, max: 4 }),
+      fc.constantFrom(" 2020", "\n2020", "\n\nNext paragraph.", " of the Act."),
+      (number, count, after) => {
+        const prefix = Array.from(
+          { length: count },
+          (_, i) => `${String(number + i)} Findings\n`,
+        ).join("");
+        const section = String(number + count);
+        const printed = `9 U.S.C. §\n${section}`;
+        expect(locateUsCodeCitations(`${prefix}${printed}${after}`)).toEqual([
+          {
+            work: { code: "usc", title: 9, section },
+            start: prefix.length,
+            end: prefix.length + printed.length,
+            path: [],
+            openEnded: false,
+          },
+        ]);
+      },
+    ),
+  );
+});
+
+test("numbering every line preserves citation targets", () => {
+  assertProperty(
+    "numbering every line preserves citation targets",
+    fc.property(
+      fc.array(generated, { minLength: 3, maxLength: 10 }),
+      fc.integer({ min: 1, max: 28 }),
+      (items, first) => {
+        const lines = items.flatMap(
+          ({ title, spelling, section, path: labels }, index) => [
+            `See ${String(title)} ${spelling}${index % 2 === 0 ? " §" : ""}`,
+            `${section}${labels.map((label) => `(${label})`).join("")}.`,
+          ],
+        );
+        lines.push("28 U.S.C. §§ 1331 and", "1332.");
+        const expected = items.map(
+          ({ code, title, section, path: labels }) => ({
+            identifier: `${String(title)} ${code} ${section}`,
+            path: labels,
+            openEnded: false,
+          }),
+        );
+        for (const section of ["1331", "1332"]) {
+          expected.push({
+            identifier: `28 U.S.C. ${section}`,
+            path: [],
+            openEnded: false,
+          });
+        }
+        for (const page of [
+          lines,
+          lines.map(
+            (line, i) => `${String(((first + i - 1) % 28) + 1)} ${line}`,
+          ),
+        ]) {
+          expect(
+            locateUsCodeCitations(page.join("\n")).map(
+              ({ work, path: labels, openEnded }) => ({
+                identifier: usCodeWorkIdentifier(work),
+                path: labels,
+                openEnded,
+              }),
+            ),
+          ).toEqual(expected);
+        }
+      },
+    ),
+  );
+});
+
+test("range endpoints cannot form a single work", () => {
+  const work = { code: "usc", title: 42, section: "1981-1983" } as const;
+  expect(isUsCodeWork(work)).toBe(false);
+  expect(parseUsCodeWorkIdentifier(usCodeWorkIdentifier(work))).toBeNull();
+  expect(usSectionIdentity("/us/usc/t42/s1981-1983").type).toBe("refused");
+});
 
 describe("US code citation properties", () => {
   test(
