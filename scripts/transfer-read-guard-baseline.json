@@ -861,13 +861,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/lib/lists/sanctions/monitoring-diff.ts",
-    "function": "module/commitSanctionsMonitoringBatch",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/lib/lists/sanctions/source-fetch.ts",
     "function": "module/fetchBytes",
     "kind": "numeric-timeout",
