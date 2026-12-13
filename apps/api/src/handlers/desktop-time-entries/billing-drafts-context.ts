@@ -87,7 +87,7 @@ type LoadBillingDraftMattersOptions = Pick<
   matterIds: SafeId<"workspace">[];
 };
 
-const loadBillingDraftMattersOnTx = async ({
+const loadBillingDraftMatters = async ({
   tx,
   organizationId,
   matterIds,
@@ -202,7 +202,7 @@ export const loadBillingDraftContext = async ({
             await Result.gen(async function* () {
               const { selected: txSelected, matters: txMatters } =
                 yield* Result.await(
-                  loadBillingDraftMattersOnTx({
+                  loadBillingDraftMatters({
                     tx,
                     organizationId,
                     matterIds: validatedMatterIds,
