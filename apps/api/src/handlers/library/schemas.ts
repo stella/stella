@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/library";
 
 import {
+  displayNameSchema,
   paginationCursorSchema,
   paginationLimitSchema,
   resourceIdSchema,
@@ -140,7 +141,7 @@ export const libraryCollectionParamsSchema = v.strictObject({
 });
 
 export const createLibraryCollectionBodySchema = v.strictObject({
-  name: trimmedString(LIBRARY_COLLECTION_NAME_MAX_LENGTH),
+  name: displayNameSchema({ maxLength: LIBRARY_COLLECTION_NAME_MAX_LENGTH }),
   parentId: v.exactOptional(
     v.nullable(
       resourceIdSchema("libraryCollection", {
@@ -152,7 +153,9 @@ export const createLibraryCollectionBodySchema = v.strictObject({
 });
 
 export const updateLibraryCollectionBodySchema = v.strictObject({
-  name: v.exactOptional(trimmedString(LIBRARY_COLLECTION_NAME_MAX_LENGTH)),
+  name: v.exactOptional(
+    displayNameSchema({ maxLength: LIBRARY_COLLECTION_NAME_MAX_LENGTH }),
+  ),
   parentId: v.exactOptional(
     v.nullable(
       resourceIdSchema("libraryCollection", {

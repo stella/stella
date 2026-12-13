@@ -13,6 +13,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -69,7 +70,7 @@ const createLibraryCollection = createSafeRootHandler(
             return { type: "parent_not_found" as const };
           }
           let depth = 1;
-          let cursor: string | null = parentId;
+          let cursor: SafeId<"libraryCollection"> | null = parentId;
           while (cursor !== null) {
             depth += 1;
             if (depth > LIBRARY_COLLECTION_MAX_DEPTH) {

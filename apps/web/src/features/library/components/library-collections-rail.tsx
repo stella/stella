@@ -85,9 +85,12 @@ export const collectSubtreeIds = (
 ): ReadonlySet<string> => {
   const childrenByParent = new Map<string | null, string[]>();
   for (const col of collections) {
-    const bucket = childrenByParent.get(col.parentId) ?? [];
-    bucket.push(col.id);
-    childrenByParent.set(col.parentId, bucket);
+    const existing = childrenByParent.get(col.parentId);
+    if (existing) {
+      existing.push(col.id);
+    } else {
+      childrenByParent.set(col.parentId, [col.id]);
+    }
   }
   const visited = new Set<string>();
   const stack = [collectionId];
@@ -107,7 +110,7 @@ export const collectSubtreeIds = (
   return visited;
 };
 
-export const buildCollectionTree = (
+const buildCollectionTree = (
   collections: readonly LibraryCollectionItem[],
 ): CollectionTreeNode[] => {
   const byParent = new Map<string | null, LibraryCollectionItem[]>();
@@ -115,17 +118,22 @@ export const buildCollectionTree = (
   for (const col of collections) {
     const parentKey =
       col.parentId !== null && validIds.has(col.parentId) ? col.parentId : null;
-    const bucket = byParent.get(parentKey) ?? [];
-    bucket.push(col);
-    byParent.set(parentKey, bucket);
+    const existing = byParent.get(parentKey);
+    if (existing) {
+      existing.push(col);
+    } else {
+      byParent.set(parentKey, [col]);
+    }
   }
   const buildLevel = (
     parentId: string | null,
     depth: number,
   ): CollectionTreeNode[] => {
-    const siblings = (byParent.get(parentId) ?? []).toSorted((a, b) =>
-      compareCodeUnit(a.name, b.name),
-    );
+    const bucket = byParent.get(parentId);
+    if (!bucket) {
+      return [];
+    }
+    const siblings = bucket.toSorted((a, b) => compareCodeUnit(a.name, b.name));
     return siblings.map((col) => ({
       ...col,
       depth,
@@ -523,7 +531,7 @@ const CollectionTreeRow = ({
     <li>
       <div
         className={cn(
-          "group flex h-8 items-center gap-0.5 rounded-md pe-1 text-xs transition-colors",
+          "group flex h-8 items-center gap-0.5 rounded-md pe-1 text-xs",
           isSelected
             ? "bg-accent text-foreground font-medium"
             : "text-foreground hover:bg-muted/70",
@@ -772,6 +780,16 @@ export const LibraryCollectionsRail = ({
     }
   };
 
+  const handleDeleted = async (deletedId: string) => {
+    if (
+      scope.kind === "collection" &&
+      collectSubtreeIds(deletedId, collections).has(scope.collectionId)
+    ) {
+      onScopeChange({ kind: "all" });
+    }
+    await onMutated();
+  };
+
   return (
     <aside
       aria-label={t("internalLibrary.collectionsHeading")}
@@ -839,6 +857,7 @@ export const LibraryCollectionsRail = ({
         <div className="px-2 pb-1.5">
           <SearchField
             aria-label={t("internalLibrary.filterCollectionsPlaceholder")}
+            clearLabel={t("common.clear")}
             onValueChange={setFilterQuery}
             placeholder={t("internalLibrary.filterCollectionsPlaceholder")}
             value={filterQuery}
@@ -909,24 +928,14 @@ export const LibraryCollectionsRail = ({
       <CollectionNameDialog
         key={getCollectionDialogKey(nameDialog)}
         onClose={() => setNameDialog(null)}
-        onSaved={async () => {
-          await onMutated();
-        }}
+        onSaved={onMutated}
         state={nameDialog}
       />
 
       <DeleteCollectionDialog
         collection={deleteTarget}
         onClose={() => setDeleteTarget(null)}
-        onDeleted={async (deletedId) => {
-          if (
-            scope.kind === "collection" &&
-            collectSubtreeIds(deletedId, collections).has(scope.collectionId)
-          ) {
-            onScopeChange({ kind: "all" });
-          }
-          await onMutated();
-        }}
+        onDeleted={handleDeleted}
       />
     </aside>
   );

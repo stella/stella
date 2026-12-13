@@ -16,7 +16,9 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { readCapped } from "@/api/lib/db/read-bounded";
+import { lockTree } from "@/api/lib/db/tree-parent-guard";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -50,7 +52,10 @@ const subtreeHeight = (
   rootId: string,
   childrenByParent: ReadonlyMap<string | null, readonly string[]>,
 ): number => {
-  const children = childrenByParent.get(rootId) ?? [];
+  const children = childrenByParent.get(rootId);
+  if (!children) {
+    return 1;
+  }
   let maxChild = 0;
   for (const childId of children) {
     maxChild = Math.max(maxChild, subtreeHeight(childId, childrenByParent));
@@ -66,6 +71,12 @@ const updateLibraryCollection = createSafeRootHandler(
 
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
+        if (body.parentId !== undefined) {
+          await lockTree(tx, {
+            tree: "libraryCollections",
+            scopeId: organizationId,
+          });
+        }
         const { rows: allCollections } = await readCapped(
           tx
             .select()
@@ -92,7 +103,7 @@ const updateLibraryCollection = createSafeRootHandler(
             return { type: "parent_not_found" as const };
           }
           let ancestorDepth = 0;
-          let cursor: string | null = nextParentId;
+          let cursor: SafeId<"libraryCollection"> | null = nextParentId;
           while (cursor !== null) {
             if (cursor === collectionId) {
               return { type: "cycle" as const };
@@ -102,9 +113,12 @@ const updateLibraryCollection = createSafeRootHandler(
           }
           const childrenByParent = new Map<string | null, string[]>();
           for (const col of allCollections) {
-            const list = childrenByParent.get(col.parentId) ?? [];
-            list.push(col.id);
-            childrenByParent.set(col.parentId, list);
+            const existingChildren = childrenByParent.get(col.parentId);
+            if (existingChildren) {
+              existingChildren.push(col.id);
+            } else {
+              childrenByParent.set(col.parentId, [col.id]);
+            }
           }
           const height = subtreeHeight(collectionId, childrenByParent);
           if (ancestorDepth + height > LIBRARY_COLLECTION_MAX_DEPTH) {

@@ -200,6 +200,9 @@ export const knowledgeFixtureResponse = (
   if (pathname === "/v1/library/works") {
     return Response.json({ items: [] });
   }
+  if (pathname === "/v1/library/collections") {
+    return Response.json({ items: [] });
+  }
   if (pathname === "/v1/library/editions/00000000-0000-4000-8000-00000000000c") {
     return Response.json({
       work: {

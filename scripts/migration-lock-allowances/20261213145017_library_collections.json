@@ -1,5 +1,0 @@
-{
-  "row-level-security": "Enables tenant RLS on newly created library_collections and library_collection_works tables in the same migration (zero existing rows).",
-  "add-foreign-key": "Adds foreign keys on newly created library_collections and library_collection_works tables introduced in this PR.",
-  "create-policy": "Creates tenant-isolation RLS policies on newly created library_collections and library_collection_works tables in the same migration."
-}

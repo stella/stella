@@ -415,6 +415,8 @@ const TABLE_CLASSIFICATIONS = {
   legislationWorkIdentifiers: RESEARCH_CORPUS_EXCLUSION,
   legislationWorkNames: RESEARCH_CORPUS_EXCLUSION,
   libraryCitationOccurrences: FORMAT_SCOPE_EXCLUSION,
+  libraryCollectionWorks: FORMAT_SCOPE_EXCLUSION,
+  libraryCollections: FORMAT_SCOPE_EXCLUSION,
   libraryEditions: FORMAT_SCOPE_EXCLUSION,
   libraryEditorialCoverages: FORMAT_SCOPE_EXCLUSION,
   libraryIngestionJobs: FORMAT_SCOPE_EXCLUSION,

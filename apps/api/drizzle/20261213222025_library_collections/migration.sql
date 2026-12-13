@@ -67,3 +67,7 @@ CREATE POLICY "organization_insert" ON "library_collection_works" AS PERMISSIVE 
 CREATE POLICY "organization_update" ON "library_collection_works" AS PERMISSIVE FOR UPDATE TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
 CREATE POLICY "organization_delete" ON "library_collection_works" AS PERMISSIVE FOR DELETE TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));
+--> statement-breakpoint
+CREATE TRIGGER "library_collections_parent_acyclic"
+AFTER INSERT OR UPDATE OF "parent_id" ON "library_collections"
+FOR EACH ROW EXECUTE FUNCTION "guard_tree_parent"('organization_id', 'advisory', '1279411020', 'library_collections_parent_acyclic');

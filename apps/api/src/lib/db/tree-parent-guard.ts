@@ -42,6 +42,9 @@ export const TREE_PARENT_CYCLE_ERROR_CODE = "tree_parent_cycle";
 /** Second key of the clause-category tree lock; the organization hash is the first. */
 const CLAUSE_CATEGORY_TREE_LOCK_NAMESPACE = 0x43_4c_43_54;
 
+/** Second key of the library-collection tree lock; the organization hash is the first. */
+const LIBRARY_COLLECTION_TREE_LOCK_NAMESPACE = 0x4c_42_43_4c;
+
 type TreeLock =
   /** The matter row `FOR UPDATE`, as `lockWorkspacesForEntityCap` takes it. */
   | { readonly kind: "workspace-row" }
@@ -81,6 +84,15 @@ export const TREE_PARENT_GUARDS = {
     scopeColumn: "organization_id",
     lock: { kind: "organization-catalog" },
     constraint: "template_categories_parent_acyclic",
+  },
+  libraryCollections: {
+    table: "library_collections",
+    scopeColumn: "organization_id",
+    lock: {
+      kind: "advisory",
+      namespace: LIBRARY_COLLECTION_TREE_LOCK_NAMESPACE,
+    },
+    constraint: "library_collections_parent_acyclic",
   },
 } as const satisfies Record<string, TreeParentGuard>;
 
@@ -130,7 +142,8 @@ export const treeParentTriggerArguments = (
 type LockTreeTarget =
   | { readonly tree: "entities"; readonly scopeId: SafeId<"workspace"> }
   | {
-      readonly tree: "clauseCategories" | "templateCategories";
+      readonly tree:
+        "clauseCategories" | "templateCategories" | "libraryCollections";
       readonly scopeId: SafeId<"organization">;
     };
 

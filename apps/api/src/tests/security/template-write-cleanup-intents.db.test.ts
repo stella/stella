@@ -41,7 +41,7 @@ let migratedPolicyExpression: string;
 
 const migrationPath = nodePath.resolve(
   import.meta.dir,
-  "../../../drizzle/20261213145016_library_source_files_and_parts/migration.sql",
+  "../../../drizzle/20261213222024_library_source_files_and_parts/migration.sql",
 );
 
 const insertPolicy = getTableConfig(bufferObjectCleanupIntents).policies.find(

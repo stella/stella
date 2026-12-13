@@ -1633,7 +1633,8 @@ const MemberLibraryPage = () => {
       : null;
   const activeCollection =
     collectionScope.kind === "collection"
-      ? (collectionById.get(collectionScope.collectionId) ?? null)
+      ? (allCollections.find((c) => c.id === collectionScope.collectionId) ??
+        null)
       : null;
   const highlightedCollectionIds = new Set(
     selectedWork ? selectedWork.collectionIds : [],
