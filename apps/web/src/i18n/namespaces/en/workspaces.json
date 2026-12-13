@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Owners, admins and the people assigned to this matter can open it.",
+        "allMembers": "Every team member except external users can open this matter, and so will anyone who joins the team later: all of them will be able to read these files.",
+        "assignedOnly": "Only the people assigned to this matter can open it."
+      },
+      "description": "Everyone who can open this matter will be able to read the files here, even people SharePoint does not let open them.",
+      "more": "and {count, plural, one {# other person} other {# other people}}",
+      "readers": "Besides you:",
+      "title": "Who will be able to read these files?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Members import files with their own Microsoft account, but everyone who can open the matter reads them there. Choose whether members confirm that before they import a file or keep it up to date.",
+        "off": "Don't ask",
+        "title": "Confirm who can read imported files",
+        "updated": "SharePoint import setting saved.",
+        "warn": "Ask when others can open the matter"
+      },
       "description": "Members connect their own Microsoft account and import files into matters. stella reads only what each member can open in Microsoft 365.",
       "disableConfirm": "Turn off",
       "disableDescription": "Every member's Microsoft connection is removed and their stored sign-in is deleted. Documents already imported stay in their matters. Members must connect again if you turn this back on.",

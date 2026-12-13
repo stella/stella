@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Los propietarios, los administradores y las personas asignadas a este asunto pueden abrirlo.",
+        "allMembers": "Todos los miembros del equipo excepto los usuarios externos pueden abrir este asunto, igual que quienes se unan al equipo más adelante: todos podrán leer estos archivos.",
+        "assignedOnly": "Solo las personas asignadas a este asunto pueden abrirlo."
+      },
+      "description": "Todas las personas que pueden abrir este asunto podrán leer aquí los archivos, incluso aquellas a las que SharePoint no permite abrirlos.",
+      "more": "y {count, plural, one {# persona más} many {# personas más} other {# personas más}}",
+      "readers": "Además de ti:",
+      "title": "¿Quién podrá leer estos archivos?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Los miembros importan archivos con su propia cuenta de Microsoft, pero en el asunto los puede leer cualquiera que pueda abrirlo. Elige si los miembros deben confirmarlo antes de importar un archivo o mantenerlo actualizado.",
+        "off": "No preguntar",
+        "title": "Confirmar quién puede leer los archivos importados",
+        "updated": "Se guardó la configuración de importación de SharePoint.",
+        "warn": "Preguntar si otras personas pueden abrir el asunto"
+      },
       "description": "Los miembros conectan su propia cuenta de Microsoft e importan archivos a los asuntos. stella solo lee lo que cada miembro puede abrir en Microsoft 365.",
       "disableConfirm": "Desactivar",
       "disableDescription": "Se eliminará la conexión de Microsoft de todos los miembros y se borrará su inicio de sesión almacenado. Los documentos ya importados permanecen en sus asuntos. Los miembros tendrán que volver a conectarse si vuelves a activar la función.",

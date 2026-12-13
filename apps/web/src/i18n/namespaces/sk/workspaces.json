@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Otvoriť ho môžu vlastníci, administrátori a ľudia priradení k tomuto spisu.",
+        "allMembers": "Tento spis môžu otvoriť všetci členovia tímu okrem externých používateľov a tiež každý, kto sa k tímu pridá neskôr. Všetci budú môcť čítať tieto súbory.",
+        "assignedOnly": "Otvoriť ho môžu iba ľudia priradení k tomuto spisu."
+      },
+      "description": "Súbory tu budú môcť čítať všetci, ktorí môžu otvoriť tento spis, aj ľudia, ktorým ich SharePoint otvoriť nedovolí.",
+      "more": "a {count, plural, one {# ďalšia osoba} few {# ďalšie osoby} many {# ďalšej osoby} other {# ďalších osôb}}",
+      "readers": "Okrem vás:",
+      "title": "Kto bude môcť čítať tieto súbory?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Členovia importujú súbory pomocou vlastného účtu Microsoft, v spise ich však čítajú všetci, ktorí ho môžu otvoriť. Zvoľte, či to členovia musia potvrdiť, skôr ako súbor importujú alebo ho začnú udržiavať aktuálny.",
+        "off": "Nepýtať sa",
+        "title": "Potvrdzovať, kto môže čítať importované súbory",
+        "updated": "Nastavenie importu zo SharePointu bolo uložené.",
+        "warn": "Pýtať sa, keď spis môžu otvoriť aj ďalší ľudia"
+      },
       "description": "Členovia pripoja svoj vlastný účet Microsoft a importujú súbory do spisov. stella číta iba to, čo môže každý člen otvoriť v Microsoft 365.",
       "disableConfirm": "Vypnúť",
       "disableDescription": "Pripojenie všetkých členov k Microsoftu sa odstráni a ich uložené prihlásenia sa vymažú. Už importované dokumenty zostanú vo svojich spisoch. Ak funkciu znova zapnete, členovia sa budú musieť pripojiť znova.",

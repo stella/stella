@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Eigentümer, Administratoren und dieser Akte zugewiesene Personen können sie öffnen.",
+        "allMembers": "Alle Teammitglieder außer externen Nutzern können diese Akte öffnen, ebenso alle, die dem Team später beitreten. Sie alle können diese Dateien lesen.",
+        "assignedOnly": "Nur die dieser Akte zugewiesenen Personen können sie öffnen."
+      },
+      "description": "Alle, die diese Akte öffnen können, werden die Dateien hier lesen können, auch Personen, denen SharePoint das Öffnen nicht erlaubt.",
+      "more": "und {count, plural, one {# weitere Person} other {# weitere Personen}}",
+      "readers": "Außer Ihnen:",
+      "title": "Wer kann diese Dateien lesen?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Mitglieder importieren Dateien mit ihrem eigenen Microsoft-Konto, lesen kann sie in der Akte aber jeder, der die Akte öffnen kann. Legen Sie fest, ob Mitglieder das bestätigen, bevor sie eine Datei importieren oder aktuell halten.",
+        "off": "Nicht fragen",
+        "title": "Bestätigen, wer importierte Dateien lesen kann",
+        "updated": "SharePoint-Importeinstellung gespeichert.",
+        "warn": "Fragen, wenn andere die Akte öffnen können"
+      },
       "description": "Mitglieder verbinden ihr eigenes Microsoft-Konto und importieren Dateien in Akten. stella liest nur, was das jeweilige Mitglied in Microsoft 365 öffnen kann.",
       "disableConfirm": "Ausschalten",
       "disableDescription": "Die Microsoft-Verbindung aller Mitglieder wird entfernt und ihre gespeicherte Anmeldung gelöscht. Bereits importierte Dokumente bleiben in ihren Akten. Mitglieder müssen sich erneut verbinden, wenn Sie die Funktion wieder einschalten.",

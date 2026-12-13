@@ -9,6 +9,11 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_ACCESS_POLICY,
+  SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
+  type SharepointAccessPolicy,
+} from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -17,7 +22,7 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -55,9 +60,28 @@ const linkOf = (syncUserId: string) => ({
   failureCode: null,
 });
 
-type Stored = ReturnType<typeof linkOf> | "not-linked";
+type Stored =
+  | ReturnType<typeof linkOf>
+  | (Omit<ReturnType<typeof linkOf>, "mode" | "syncUserId"> & {
+      mode: typeof SHAREPOINT_FILE_LINK_MODE.snapshot;
+      syncUserId: null;
+    })
+  | "not-linked";
 
-const mount = (stored: Stored) => {
+/** A document imported once, which nothing keeps up to date. */
+const snapshotLink = () => ({
+  ...linkOf(VIEWER),
+  mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+  syncUserId: null,
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const mount = (
+  stored: Stored,
+  accessPolicy: SharepointAccessPolicy = SHAREPOINT_ACCESS_POLICY.off,
+) => {
   const writes: { method: string; path: string; body: unknown }[] = [];
   let current = stored;
   let linkReads = 0;
@@ -77,6 +101,21 @@ const mount = (stored: Stored) => {
             createdAt: "2026-10-01T09:00:00Z",
           },
           sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+          accessPolicy,
+        });
+      }
+      if (pathname.endsWith(`/sharepoint/readers/${WORKSPACE_ID}`)) {
+        return Response.json({
+          policy: accessPolicy,
+          visibility: "admins_and_assigned",
+          readers: [
+            {
+              userId: MEMBER,
+              name: "Ada Okafor",
+              email: "ada@example.test",
+              image: null,
+            },
+          ],
         });
       }
       if (pathname.endsWith(`/workspaces/${WORKSPACE_ID}/members`)) {
@@ -104,11 +143,22 @@ const mount = (stored: Stored) => {
               )
             : Response.json({ link: current });
         }
-        writes.push({
-          method: request.method,
-          path: pathname,
-          body: request.method === "PATCH" ? await request.json() : null,
-        });
+        const body = request.method === "PATCH" ? await request.json() : null;
+        writes.push({ method: request.method, path: pathname, body });
+        if (
+          accessPolicy === SHAREPOINT_ACCESS_POLICY.warn &&
+          current !== "not-linked" &&
+          current.mode === SHAREPOINT_FILE_LINK_MODE.snapshot &&
+          !(isRecord(body) && body["confirmAccessWarning"] === true)
+        ) {
+          return Response.json(
+            {
+              code: SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
+              message: "Confirm who will be able to read these files",
+            },
+            { status: 409 },
+          );
+        }
         // Every write here leaves the link kept by the viewer.
         current = linkOf(VIEWER);
         return pathname.endsWith("/sync")
@@ -205,4 +255,37 @@ test("a document without a link shows nothing", async () => {
 
   await waitFor(() => expect(server.linkReads()).toBe(1));
   expect(server.view.container.textContent).toBe("");
+});
+
+test("keeping a document up to date asks who will read it when the organization does", async () => {
+  const server = mount(snapshotLink(), SHAREPOINT_ACCESS_POLICY.warn);
+
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.sharepoint.sync.keepUpToDate,
+    }),
+  );
+
+  const warning = await screen.findByRole("alertdialog", {
+    name: messages.sharepoint.accessWarning.title,
+  });
+  expect(await within(warning).findByText("Ada Okafor")).toBeDefined();
+  // The refusal is the question, not a failure.
+  expect(screen.queryByText(messages.errors.actionFailed)).toBeNull();
+
+  fireEvent.click(
+    within(warning).getByRole("button", {
+      name: messages.sharepoint.sync.keepUpToDate,
+    }),
+  );
+
+  await waitFor(() => expect(server.writes).toHaveLength(2));
+  expect(server.writes.at(1)).toMatchObject({
+    method: "PATCH",
+    body: {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      confirmAccessWarning: true,
+    },
+  });
+  expect(await screen.findByText(link.keeping.viewer)).toBeDefined();
 });

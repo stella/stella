@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Seda saavad avada omanikud, administraatorid ja sellesse toimikusse määratud inimesed.",
+        "allMembers": "Seda toimikut saavad avada kõik meeskonnaliikmed peale väliste kasutajate ning ka kõik, kes meeskonnaga hiljem liituvad. Nad kõik saavad neid faile lugeda.",
+        "assignedOnly": "Seda saavad avada ainult sellesse toimikusse määratud inimesed."
+      },
+      "description": "Kõik, kes saavad seda toimikut avada, saavad siinseid faile lugeda, ka need, kellel SharePoint ei luba neid avada.",
+      "more": "ja {count, plural, one {veel # inimene} other {veel # inimest}}",
+      "readers": "Peale teie:",
+      "title": "Kes saavad neid faile lugeda?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Liikmed impordivad faile oma Microsofti kontoga, kuid toimikus loevad neid kõik, kes toimikut avada saavad. Valige, kas liikmed peavad seda kinnitama enne faili importimist või selle ajakohasena hoidmist.",
+        "off": "Ära küsi",
+        "title": "Imporditud failide lugejate kinnitamine",
+        "updated": "SharePointi importimise seade salvestati.",
+        "warn": "Küsi, kui toimikut saavad avada ka teised"
+      },
       "description": "Liikmed ühendavad oma Microsofti konto ja impordivad faile toimikutesse. stella loeb ainult seda, mida iga liige saab Microsoft 365-s avada.",
       "disableConfirm": "Lülita välja",
       "disableDescription": "Kõigi liikmete Microsofti ühendus eemaldatakse ja nende salvestatud sisselogimine kustutatakse. Juba imporditud dokumendid jäävad oma toimikutesse. Kui lülitate funktsiooni uuesti sisse, peavad liikmed uuesti ühenduma.",

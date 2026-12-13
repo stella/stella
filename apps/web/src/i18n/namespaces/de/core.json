@@ -616,6 +616,7 @@
       "sellerLogoUnsupportedType": "Ein Logo muss ein SVG-, PNG- oder JPEG-Bild sein. Laden Sie eine Datei in einem dieser Formate hoch.",
       "sellerLogoUploadUnavailable": "Der Logo-Upload ist abgelaufen oder nicht vollständig angekommen. Laden Sie das Logo erneut hoch.",
       "sharepointAccessDenied": "Microsoft hat den Zugriff auf diese Website, Bibliothek oder Datei verweigert.",
+      "sharepointAccessWarningUnconfirmed": "Bestätigen Sie, wer diese Dateien lesen kann, und versuchen Sie es erneut.",
       "sharepointConflictAwaitingPull": "Die SharePoint-Version ist noch nicht in diesem Dokument. Speichern Sie erneut in SharePoint, sobald die Datei geschlossen ist, oder warten Sie auf die nächste Aktualisierung.",
       "sharepointConflictNotComparable": "Nur Word-Dokumente (DOCX) können verglichen werden. Behalten Sie beide Versionen oder die SharePoint-Version.",
       "sharepointConflictNotFound": "Diesen SharePoint-Konflikt gibt es für dieses Dokument nicht mehr.",

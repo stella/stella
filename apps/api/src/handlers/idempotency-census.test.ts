@@ -1439,6 +1439,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PUT /v1/sharepoint/access-policy": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/sharepoint/capabilities": {
     type: "non-replay",
     reason: "credential",

@@ -1,14 +1,28 @@
 import { useId, useState } from "react";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import type { SharepointAccessPolicy } from "@stll/api-contract/sharepoint-access";
+import { SHAREPOINT_ACCESS_POLICIES } from "@stll/api-contract/sharepoint-access";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import { Label } from "@stll/ui/label";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
 import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  isSharepointAccessPolicy,
+  SHAREPOINT_ACCESS_POLICY_LABELS,
+} from "@/features/sharepoint/sharepoint-access-warning.logic";
 import { SHAREPOINT_ACCESS } from "@/features/sharepoint/sharepoint-access.logic";
 import {
   type SharepointAccessView,
@@ -19,6 +33,9 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 /** The product name typed to confirm turning SharePoint off. */
@@ -52,6 +69,11 @@ export const SharepointCard = () => {
   return (
     <SharepointEnablement
       access={access}
+      accessPolicy={
+        access.items.type === SHAREPOINT_ACCESS.enabled
+          ? access.items.accessPolicy
+          : null
+      }
       enabled={access.items.type === SHAREPOINT_ACCESS.enabled}
     />
   );
@@ -59,10 +81,13 @@ export const SharepointCard = () => {
 
 const SharepointEnablement = ({
   access,
+  accessPolicy,
   enabled,
 }: {
   /** Shown when a refetch failed; the switch keeps the last known state. */
   access: SharepointAccessView;
+  /** Read only while SharePoint is on; `null` hides the choice. */
+  accessPolicy: SharepointAccessPolicy | null;
   enabled: boolean;
 }) => {
   const t = useTranslations();
@@ -120,6 +145,9 @@ const SharepointEnablement = ({
             }}
           />
         </SettingsRow>
+        {accessPolicy !== null && (
+          <SharepointAccessPolicyRow canEdit={canEdit} policy={accessPolicy} />
+        )}
       </SettingsSection>
       <QueryViewFeedback view={access} />
       <DestructiveConfirmDialog
@@ -137,5 +165,83 @@ const SharepointEnablement = ({
         title={t("sharepoint.admin.disableTitle")}
       />
     </>
+  );
+};
+
+/**
+ * Whether members confirm who will be able to read a file they import from
+ * SharePoint, or start keeping up to date, when others can open the matter.
+ */
+const SharepointAccessPolicyRow = ({
+  canEdit,
+  policy,
+}: {
+  canEdit: boolean;
+  policy: SharepointAccessPolicy;
+}) => {
+  const t = useTranslations();
+  const selectId = useId();
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    // Saves reach the server in the order they were chosen.
+    scope: { id: "settings:sharepoint-access-policy" },
+    // A committed save refreshes the SharePoint settings read through the
+    // contract, so the select shows what was stored.
+    mutationFn: resourceMutation({
+      mutation: "setSharepointAccessPolicy",
+      queryClient,
+      scope: { type: "organization" },
+      // An agent that could turn the confirmation off could skip it.
+      mutationFn: async (next: SharepointAccessPolicy) =>
+        await invokeAppOnlyWrite("sharepoint.access-policy.update", async () =>
+          unwrapApiResponse(
+            await api.sharepoint["access-policy"].put({ policy: next }),
+          ),
+        ),
+    }),
+    onSuccess: () => {
+      stellaToast.add({
+        title: t("sharepoint.admin.accessPolicy.updated"),
+        type: "success",
+      });
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"), {
+        description: userErrorFromThrown(error, t("common.somethingWentWrong")),
+      });
+    },
+  });
+  return (
+    <SettingsRow
+      description={t("sharepoint.admin.accessPolicy.description")}
+      title={
+        <Label className="text-sm font-medium" htmlFor={selectId}>
+          {t("sharepoint.admin.accessPolicy.title")}
+        </Label>
+      }
+    >
+      <Select
+        disabled={!canEdit || mutation.isPending}
+        onValueChange={(next) => {
+          if (isSharepointAccessPolicy(next) && next !== policy) {
+            mutation.mutate(next);
+          }
+        }}
+        value={policy}
+      >
+        <SelectTrigger className="w-56" id={selectId}>
+          <SelectValue>
+            {t(SHAREPOINT_ACCESS_POLICY_LABELS[policy])}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          {SHAREPOINT_ACCESS_POLICIES.map((option) => (
+            <SelectItem key={option} value={option}>
+              {t(SHAREPOINT_ACCESS_POLICY_LABELS[option])}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </SettingsRow>
   );
 };

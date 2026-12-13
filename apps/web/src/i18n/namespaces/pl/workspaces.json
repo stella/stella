@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Mogą ją otworzyć właściciele, administratorzy i osoby przypisane do tej sprawy.",
+        "allMembers": "Tę sprawę mogą otworzyć wszyscy członkowie zespołu oprócz użytkowników zewnętrznych, a także każdy, kto dołączy do zespołu później. Wszyscy będą mogli czytać te pliki.",
+        "assignedOnly": "Mogą ją otworzyć tylko osoby przypisane do tej sprawy."
+      },
+      "description": "Wszyscy, którzy mogą otworzyć tę sprawę, będą mogli czytać znajdujące się tu pliki, nawet osoby, którym SharePoint nie pozwala ich otwierać.",
+      "more": "i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
+      "readers": "Oprócz Ciebie:",
+      "title": "Kto będzie mógł czytać te pliki?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Członkowie importują pliki za pomocą własnego konta Microsoft, ale w sprawie czytają je wszyscy, którzy mogą ją otworzyć. Wybierz, czy członkowie mają to potwierdzać przed zaimportowaniem pliku lub włączeniem jego aktualizacji na bieżąco.",
+        "off": "Nie pytaj",
+        "title": "Potwierdzanie, kto może czytać importowane pliki",
+        "updated": "Zapisano ustawienie importu z SharePoint.",
+        "warn": "Pytaj, gdy inni mogą otworzyć sprawę"
+      },
       "description": "Członkowie łączą własne konto Microsoft i importują pliki do spraw. stella odczytuje tylko to, co dany członek może otworzyć w Microsoft 365.",
       "disableConfirm": "Wyłącz",
       "disableDescription": "Połączenia wszystkich członków z Microsoft zostaną usunięte, a zapisane logowania skasowane. Zaimportowane już dokumenty pozostaną w swoich sprawach. Jeśli ponownie włączysz tę funkcję, członkowie będą musieli połączyć się ponownie.",

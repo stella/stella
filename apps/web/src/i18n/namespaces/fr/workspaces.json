@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Les propriétaires, les administrateurs et les personnes affectées à ce dossier peuvent l’ouvrir.",
+        "allMembers": "Tous les membres de l’équipe, sauf les utilisateurs externes, peuvent ouvrir ce dossier, tout comme les personnes qui rejoindront l’équipe plus tard : toutes pourront lire ces fichiers.",
+        "assignedOnly": "Seules les personnes affectées à ce dossier peuvent l’ouvrir."
+      },
+      "description": "Toutes les personnes qui peuvent ouvrir ce dossier pourront y lire les fichiers, même celles que SharePoint n’autorise pas à les ouvrir.",
+      "more": "et {count, plural, one {# autre personne} many {# autres personnes} other {# autres personnes}}",
+      "readers": "À part vous :",
+      "title": "Qui pourra lire ces fichiers ?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Les membres importent des fichiers avec leur propre compte Microsoft, mais dans le dossier, toute personne qui peut l’ouvrir peut les lire. Choisissez si les membres doivent le confirmer avant d’importer un fichier ou de le maintenir à jour.",
+        "off": "Ne pas demander",
+        "title": "Confirmer qui peut lire les fichiers importés",
+        "updated": "Paramètre d’importation SharePoint enregistré.",
+        "warn": "Demander si d’autres personnes peuvent ouvrir le dossier"
+      },
       "description": "Les membres connectent leur propre compte Microsoft et importent des fichiers dans les dossiers. stella lit uniquement ce que chaque membre peut ouvrir dans Microsoft 365.",
       "disableConfirm": "Désactiver",
       "disableDescription": "La connexion Microsoft de chaque membre est supprimée et sa session enregistrée est effacée. Les documents déjà importés restent dans leurs dossiers. Les membres devront se reconnecter si vous réactivez cette fonction.",
