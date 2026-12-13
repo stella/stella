@@ -420,12 +420,16 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
   const startLeafColumns = table.getStartLeafColumns();
   const centerLeafColumns = table.getCenterLeafColumns();
   const endLeafColumns = table.getEndLeafColumns();
+  const columnVisibility = table.state.columnVisibility;
   const { orderedColumns, addPropertyColumn, renderColumns } = useMemo(() => {
     const ordered = getOrderedColumns({
       startColumns: startLeafColumns,
       centerColumns: centerLeafColumns,
       endColumns: endLeafColumns,
-    }).filter((column) => column.getIsVisible());
+    }).filter(
+      (column) =>
+        columnVisibility[column.id] !== false && column.getIsVisible(),
+    );
     const addProperty =
       ordered.find((column) => column.id === addPropertyColId) ?? null;
     const rendered = ordered.filter((column) => column.id !== addPropertyColId);
@@ -434,7 +438,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       addPropertyColumn: addProperty,
       renderColumns: rendered,
     };
-  }, [startLeafColumns, centerLeafColumns, endLeafColumns]);
+  }, [startLeafColumns, centerLeafColumns, endLeafColumns, columnVisibility]);
   // A standalone table overlays one full-height rail on its own scroller.
   // Grouped sections share the outer scroll, where that absolute overlay would
   // not pin, so each section puts the trigger in its sticky header cell.

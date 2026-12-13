@@ -146,6 +146,8 @@ const areDraggableRowPropsEqual = (
   prev.renderColumns === next.renderColumns &&
   prev.addPropertyColumn === next.addPropertyColumn &&
   prev.table.atoms === next.table.atoms &&
+  prev.table.state.columnSizing === next.table.state.columnSizing &&
+  prev.table.state.columnResizing === next.table.state.columnResizing &&
   prev.workspaceId === next.workspaceId &&
   prev.contentMode === next.contentMode &&
   prev.isEditing === next.isEditing &&
