@@ -11,6 +11,10 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
+import {
+  type FencedTransactionRunner,
+  fenceTransactions,
+} from "@/api/lib/db/fenced-transaction";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -272,7 +276,7 @@ export type RenewingCaseLawSourceIngestionLease = Pick<
   "beforeDatabaseMark" | "leaseToken" | "source"
 > & {
   beforePublisherRequest: () => Promise<void>;
-  fencedDb: ScopedDb;
+  fencedDb: FencedTransactionRunner<Transaction>;
 };
 
 type RenewingSourceLease = {
@@ -291,40 +295,46 @@ const SOURCE_LEASE_RELEASE_FAILURE = failureSink({
   expected: [],
 });
 
-const fencedSourceLeaseDb =
-  ({
-    scopedDb,
-    sourceId,
-    leaseToken,
-    assertActive,
-    onRejected,
-    limitLifetime,
-  }: {
-    scopedDb: ScopedDb;
-    sourceId: SafeId<"caseLawSource">;
-    leaseToken: SafeId<"caseLawSourceIngestionLease">;
-    assertActive: () => void;
-    onRejected: () => void;
-    limitLifetime: boolean;
-  }): ScopedDb =>
-  async (write) =>
-    await scopedDb(async (tx) => {
-      assertActive();
-      if (limitLifetime) {
-        // A stopped JS callback can leave the session idle in a transaction.
-        // Keep the database fence inside the same window as cancellation grace.
-        await setSharedTransactionLifetime(tx, SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
-      }
+const fencedSourceLeaseDb = ({
+  scopedDb,
+  sourceId,
+  leaseToken,
+  assertActive,
+  onRejected,
+  limitLifetime,
+}: {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  leaseToken: SafeId<"caseLawSourceIngestionLease">;
+  assertActive: () => void;
+  onRejected: () => void;
+  limitLifetime: boolean;
+}): FencedTransactionRunner<Transaction> =>
+  fenceTransactions({
+    open: async (write) =>
+      await scopedDb(async (tx) => {
+        assertActive();
+        if (limitLifetime) {
+          // A stopped JS callback can leave the session idle in a transaction.
+          // Keep the database fence inside the same window as cancellation grace.
+          await setSharedTransactionLifetime(
+            tx,
+            SOURCE_LEASE_RENEWAL_TIMEOUT_MS,
+          );
+        }
+        const result = await write(tx);
+        assertActive();
+        return result;
+      }),
+    enter: async (tx) => {
       if (
         !(await lockCaseLawSourceIngestionLease({ tx, sourceId, leaseToken }))
       ) {
         onRejected();
       }
       assertActive();
-      const result = await write(tx);
-      assertActive();
-      return result;
-    });
+    },
+  });
 
 const runCancellableLeaseWork = async <T>(
   work: () => Promise<T>,
@@ -524,7 +534,7 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       }
       assertLeaseTime();
     };
-    const fenceWrites = (writeSignal: AbortSignal): ScopedDb =>
+    const fenceWrites = (writeSignal: AbortSignal) =>
       fencedSourceLeaseDb({
         scopedDb: options.scopedDb,
         sourceId: options.sourceId,

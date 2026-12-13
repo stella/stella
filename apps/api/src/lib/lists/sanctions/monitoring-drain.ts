@@ -1,8 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
-import { contacts, sanctionsContactMarks } from "@/api/db/schema";
+import { sanctionsContactMarks } from "@/api/db/schema";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -10,6 +9,7 @@ import {
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockMonitoredContacts } from "@/api/lib/db/aggregate-lock";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import {
   addMonitoringBatchAuditCounts,
@@ -20,12 +20,13 @@ import {
 import { lockSanctionsMonitoring } from "@/api/lib/lists/sanctions/monitoring-lock";
 import { prepareMonitoringContacts } from "@/api/lib/lists/sanctions/monitoring-screen";
 import { sanctionsSourceIds } from "@/api/lib/lists/sanctions/source-config";
+import type { OrganizationBackgroundDb } from "@/api/lib/root-scoped-db";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
 export const SANCTIONS_MARK_LEASE_MS = 5 * 60_000;
 
 type MonitoringDrainOptions = {
-  db: ScopedDb;
+  db: OrganizationBackgroundDb;
   organizationId: SafeId<"organization">;
   now: Date;
   signal: AbortSignal;
@@ -72,21 +73,11 @@ const processSanctionsContactMarks = async (
     if (candidates.length === 0) {
       return { claimed: 0, terminal: 0, hasMore: page.nextCursor !== null };
     }
-    const contactRows = await tx
-      .select()
-      .from(contacts)
-      .where(
-        and(
-          eq(contacts.organizationId, organizationId),
-          inArray(
-            contacts.id,
-            candidates.map(({ contactId }) => contactId),
-          ),
-        ),
-      )
-      .orderBy(asc(contacts.id))
-      .limit(candidates.length)
-      .for("no key update");
+    const contactRows = await lockMonitoredContacts({
+      tx,
+      organizationId,
+      contactIds: candidates.map(({ contactId }) => contactId),
+    });
     if (contactRows.length === 0) {
       return { claimed: 0, terminal: 0, hasMore: page.nextCursor !== null };
     }
@@ -246,23 +237,15 @@ const recordFailedDrain = async ({
 }: RecordFailedDrainOptions) =>
   await db(async (tx) => {
     await lockSanctionsMonitoring(tx, organizationId);
-    const ids = attempted.map(({ contactId }) => contactId);
     // attempted is constructed only from the SANCTIONS_MONITORING_BATCH_SIZE candidate fence.
     if (attempted.length > SANCTIONS_MONITORING_BATCH_SIZE) {
       panic("Sanctions retry batch exceeds its bound");
     }
-    await tx
-      .select({ id: contacts.id })
-      .from(contacts)
-      .where(
-        and(
-          eq(contacts.organizationId, organizationId),
-          inArray(contacts.id, ids),
-        ),
-      )
-      .orderBy(asc(contacts.id))
-      .limit(ids.length)
-      .for("no key update");
+    await lockMonitoredContacts({
+      tx,
+      organizationId,
+      contactIds: attempted.map(({ contactId }) => contactId),
+    });
     const changed = await tx.execute(sql`
       UPDATE sanctions_contact_marks AS mark
       SET attempt_count = LEAST(mark.attempt_count::bigint + 1, 2147483647)::integer,

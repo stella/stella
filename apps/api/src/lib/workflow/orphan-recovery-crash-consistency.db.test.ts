@@ -9,7 +9,12 @@ import {
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { fields } from "@/api/db/schema";
+import { extractionRuns, fields } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
+import {
+  executePendingCellRecoveryRetry,
+  type PendingCellRecoveryStartParams,
+} from "@/api/lib/workflow-queue";
 import {
   errorPendingCell,
   type OrphanCellsDatabase,
@@ -595,5 +600,220 @@ describe("workflow orphan recovery crash consistency (Postgres)", () => {
     });
     expect(afterAttemptAdvance?.ownerRunId).toBe("fresh-owner-2");
     expect(afterAttemptAdvance?.attempt).toBe(1);
+  });
+
+  test("production retry boundary retains original extractionRuns requester across mid-start crash and recovery", async () => {
+    const deadRunId = createSafeId<"extractionRun">();
+    await testDb.insert(extractionRuns).values({
+      id: deadRunId,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      requestedBy: ids.userA1,
+      scope: "workspace",
+    });
+    await testDb
+      .update(fields)
+      .set({
+        content: { type: "pending", version: 1 },
+        ...pendingCellClaim(deadRunId, 0),
+        deadlineAt: expiredAt,
+      })
+      .where(eq(fields.id, ids.fieldA1));
+
+    const startedParams: PendingCellRecoveryStartParams[] = [];
+    const crashed = await Result.tryPromise({
+      try: async () => {
+        await reconcilePendingCells({
+          now: baseNow,
+          pageSize: 10,
+          selectPage: async (cursor, limit) =>
+            await selectPendingCellPage(dbHandle(), cursor, limit),
+          currentRunId: async () => await Promise.resolve(null),
+          retry: async (cell, attempt, delayMs) => {
+            await executePendingCellRecoveryRetry({
+              cell,
+              attempt,
+              delayMs,
+              database: dbHandle(),
+              sleepFn: async () => {
+                await Promise.resolve();
+              },
+              startRetry: async (params) => {
+                startedParams.push(params);
+                return await Promise.reject(
+                  new SimulatedCrashError({
+                    message: "crashed inside startWorkflow during retry",
+                    checkpoint: "startWorkflowCrash",
+                  }),
+                );
+              },
+            });
+          },
+          error: async (cell) => {
+            await errorPendingCell(dbHandle(), cell);
+          },
+        });
+      },
+      catch: (cause) => cause,
+    });
+    expectCrashCheckpoint(crashed, "startWorkflowCrash");
+    expect(startedParams).toEqual([
+      {
+        workspaceId: ids.wsA1,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        entityId: ids.entityA1,
+        propertyId: ids.propertyA1,
+        attempt: 1,
+      },
+    ]);
+
+    // Original claim stays intact in Postgres after mid-start crash.
+    const afterCrash = await readField(ids.fieldA1);
+    expect(afterCrash?.content).toEqual({ type: "pending", version: 1 });
+    expect(afterCrash?.ownerRunId).toBe(deadRunId);
+    expect(afterCrash?.attempt).toBe(0);
+
+    // On restart, startRetry succeeds and claims attempt 1 under a new run.
+    const nextRunId = createSafeId<"extractionRun">();
+    await reconcilePendingCells({
+      now: baseNow,
+      pageSize: 10,
+      selectPage: async (cursor, limit) =>
+        await selectPendingCellPage(dbHandle(), cursor, limit),
+      currentRunId: async () => await Promise.resolve(null),
+      retry: async (cell, attempt, delayMs) => {
+        await executePendingCellRecoveryRetry({
+          cell,
+          attempt,
+          delayMs,
+          database: dbHandle(),
+          sleepFn: async () => {
+            await Promise.resolve();
+          },
+          startRetry: async () => {
+            await claimRetryInDb({
+              cell,
+              nextRunId,
+              nextDeadline: futureAt,
+            });
+            return { status: "started" };
+          },
+        });
+      },
+      error: async (cell) => {
+        await errorPendingCell(dbHandle(), cell);
+      },
+    });
+
+    const afterRecovery = await readField(ids.fieldA1);
+    expect(afterRecovery?.content).toEqual({ type: "pending", version: 1 });
+    expect(afterRecovery?.ownerRunId).toBe(nextRunId);
+    expect(afterRecovery?.attempt).toBe(1);
+  });
+
+  test("production retry boundary settles cell to error when startRetry returns failed", async () => {
+    const deadRunId = createSafeId<"extractionRun">();
+    await testDb.insert(extractionRuns).values({
+      id: deadRunId,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      requestedBy: ids.userA1,
+      scope: "workspace",
+    });
+    await testDb
+      .update(fields)
+      .set({
+        content: { type: "pending", version: 1 },
+        ...pendingCellClaim(deadRunId, 0),
+        deadlineAt: expiredAt,
+      })
+      .where(eq(fields.id, ids.fieldA1));
+
+    await reconcilePendingCells({
+      now: baseNow,
+      pageSize: 10,
+      selectPage: async (cursor, limit) =>
+        await selectPendingCellPage(dbHandle(), cursor, limit),
+      currentRunId: async () => await Promise.resolve(null),
+      retry: async (cell, attempt, delayMs) => {
+        await executePendingCellRecoveryRetry({
+          cell,
+          attempt,
+          delayMs,
+          database: dbHandle(),
+          sleepFn: async () => {
+            await Promise.resolve();
+          },
+          startRetry: async () => await Promise.resolve({ status: "failed" }),
+        });
+      },
+      error: async (cell) => {
+        await errorPendingCell(dbHandle(), cell);
+      },
+    });
+
+    const settled = await readField(ids.fieldA1);
+    expect(settled?.content).toEqual({ type: "error", version: 1 });
+    expect(settled?.ownerRunId).toBeNull();
+    expect(settled?.attempt).toBeNull();
+    expect(settled?.aiSettlement).toMatchObject({
+      type: "failed",
+      runId: deadRunId,
+    });
+  });
+
+  test("legacy unowned pending cell settles to error without invoking startRetry or borrowing another member's run", async () => {
+    await testDb.insert(extractionRuns).values({
+      id: createSafeId<"extractionRun">(),
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      requestedBy: ids.userA2,
+      scope: "workspace",
+    });
+    await testDb
+      .update(fields)
+      .set({
+        content: { type: "pending", version: 1 },
+        ...NO_CELL_CLAIM,
+      })
+      .where(eq(fields.id, ids.fieldA1));
+
+    let startRetryCalls = 0;
+    await reconcilePendingCells({
+      now: baseNow,
+      pageSize: 10,
+      selectPage: async (cursor, limit) =>
+        await selectPendingCellPage(dbHandle(), cursor, limit),
+      currentRunId: async () => await Promise.resolve(null),
+      retry: async (cell, attempt, delayMs) => {
+        await executePendingCellRecoveryRetry({
+          cell,
+          attempt,
+          delayMs,
+          database: dbHandle(),
+          sleepFn: async () => {
+            await Promise.resolve();
+          },
+          startRetry: async () => {
+            startRetryCalls += 1;
+            return await Promise.resolve({ status: "started" });
+          },
+        });
+      },
+      error: async (cell) => {
+        await errorPendingCell(dbHandle(), cell);
+      },
+    });
+
+    expect(startRetryCalls).toBe(0);
+    const settled = await readField(ids.fieldA1);
+    expect(settled?.content).toEqual({ type: "error", version: 1 });
+    expect(settled?.ownerRunId).toBeNull();
+    expect(settled?.attempt).toBeNull();
+    expect(settled?.aiSettlement).toMatchObject({
+      type: "failed",
+      runId: null,
+    });
   });
 });

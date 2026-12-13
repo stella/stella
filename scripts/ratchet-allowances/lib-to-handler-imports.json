@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 1,
+  "reason": "The storage rule for judge names needs the key stored beside a name. Its module stays in handlers for now: the parser output proof loads it by one path from both the base and the changed tree, so it moves in a change of its own."
+}

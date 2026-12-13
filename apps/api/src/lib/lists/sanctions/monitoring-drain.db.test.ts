@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  expect,
+  expectTypeOf,
+  spyOn,
+  test,
+} from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -36,6 +43,7 @@ import {
   sanctionsSources,
   systemAuditRuns,
 } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import { readSanctionsFreshness } from "@/api/lib/lists/sanctions/freshness";
 import { advanceSanctionsMonitoringBackfill } from "@/api/lib/lists/sanctions/monitoring-backfill";
@@ -61,8 +69,12 @@ import {
   SANCTIONS_SOURCE_CONFIG,
   sanctionsSourceIds,
 } from "@/api/lib/lists/sanctions/source-config";
+import {
+  createRootOrganizationBackgroundDb,
+  type OrganizationBackgroundDb,
+} from "@/api/lib/root-scoped-db";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
-import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -96,18 +108,14 @@ const productionSchedulerDb = () =>
     transaction: async (run: (tx: Transaction) => Promise<unknown>) =>
       await db.transaction(async (tx) => await run(productionTransaction(tx))),
   });
-const scopedFor = (organizationId: typeof orgId): ScopedDb =>
-  executeRowsScopedDb(
-    async (run) =>
-      await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL ROLE stella`);
-        await tx.execute(
-          sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
-        );
-        return await run(tx);
-      }),
+const scopedFor = (organizationId: typeof orgId): OrganizationBackgroundDb =>
+  createRootOrganizationBackgroundDb(
+    organizationId,
+    markRlsDatabase(executeRowsDatabase(db)),
   );
-const scopedDb = scopedFor(orgId);
+// The database opens in `beforeAll`, after this module is read.
+const scopedDb: OrganizationBackgroundDb = async (run) =>
+  await scopedFor(orgId)(run);
 const drainSuccessfully = async (
   options: Parameters<typeof drainSanctionsContactMarks>[0],
 ) => (await drainSanctionsContactMarks(options)).unwrap();
@@ -292,7 +300,7 @@ test(
   async () => {
     const contact = await addContact();
     const controller = new AbortController();
-    const abortAfterClaim: ScopedDb = async (run) =>
+    const abortAfterClaim: OrganizationBackgroundDb = async (run) =>
       await scopedDb(async (tx) => {
         const value = await run(tx);
         controller.abort(new Error("synthetic drain crash"));
@@ -338,7 +346,7 @@ test(
         .where(eq(contacts.id, contact.id));
     });
     let edited = false;
-    const editAfterClaim: ScopedDb = async (run) => {
+    const editAfterClaim: OrganizationBackgroundDb = async (run) => {
       const value = await scopedDb(run);
       if (!edited) {
         edited = true;
@@ -626,7 +634,7 @@ test(
         .where(eq(sanctionsMonitoringBackfills.organizationId, orgId));
     });
     let newerEdition: typeof nextEdition | undefined;
-    const activateAfterClaim: ScopedDb = async (run) => {
+    const activateAfterClaim: OrganizationBackgroundDb = async (run) => {
       const value = await scopedDb(run);
       newerEdition ??= await emptyEdition();
       return value;
@@ -709,7 +717,7 @@ const expiredWorkerRace = async (mode: "activation" | "stale") => {
       events: await tx.select().from(sanctionsScreeningEvents),
     }));
   let replacement: Awaited<ReturnType<typeof snapshot>> | undefined;
-  const stallAfterFreshnessRead: ScopedDb = async (run) => {
+  const stallAfterFreshnessRead: OrganizationBackgroundDb = async (run) => {
     const value = await tenant(run);
     const first = Array.isArray(value) ? value.at(0) : undefined;
     if (
@@ -814,7 +822,7 @@ test(
         .values({ organizationId, sourceId: "eu", editionId });
     });
     const advance = async (
-      scoped: ScopedDb,
+      scoped: OrganizationBackgroundDb,
       now: Date,
       signal = new AbortController().signal,
     ) =>
@@ -837,7 +845,7 @@ test(
     expect(firstPage.status).toBe("pending");
     expect(firstPage.cursorContactId).not.toBeNull();
     const abort = new AbortController();
-    const crashAfterClaim: ScopedDb = async (run) => {
+    const crashAfterClaim: OrganizationBackgroundDb = async (run) => {
       const result = await tenant(run);
       abort.abort(new Error("synthetic mid-cursor crash"));
       return result;
@@ -2129,7 +2137,7 @@ test(
       ).toEqual(sanctionsSourceIds().toSorted());
       let calls = 0;
       let edited = false;
-      const editBeforeCommit: ScopedDb = async (run) => {
+      const editBeforeCommit: OrganizationBackgroundDb = async (run) => {
         calls += 1;
         if (calls === 3) {
           expect(
@@ -2679,3 +2687,64 @@ test(
   },
   TIMEOUT,
 );
+
+test("the drain and the backfill hold their organization before any other lock", async () => {
+  const organizationId = toSafeId<"organization">("monitoring-lock-order");
+  await db.insert(organization).values({
+    id: organizationId,
+    name: "Monitoring lock order",
+    slug: organizationId,
+    createdAt: new Date("2026-01-05T09:00:00Z"),
+  });
+  const background = scopedFor(organizationId);
+  // PGlite runs one session, so the row's locker is this transaction or none.
+  const opened: unknown[] = [];
+  const observed: OrganizationBackgroundDb = async (run) =>
+    await background(async (tx) => {
+      opened.push(
+        ...(await tx.execute(sql`
+            SELECT xmax = pg_current_xact_id()::xid AS "organizationHeld",
+                   current_user AS role
+              FROM organization WHERE id = ${organizationId}
+          `)),
+      );
+      return await run(tx);
+    });
+  const held = { organizationHeld: true, role: "stella" };
+  // A handle that opens without the organization is not accepted at all.
+  type MonitoringDb = Parameters<typeof drainSanctionsContactMarks>[0]["db"];
+  expectTypeOf<ScopedDb>().not.toExtend<MonitoringDb>();
+  const editionId = await emptyEdition();
+  await background(async (tx) => {
+    await tx.insert(contacts).values({
+      organizationId,
+      type: "person",
+      displayName: "Lock Order Person",
+    });
+    await tx
+      .insert(sanctionsMonitoringBackfills)
+      .values({ organizationId, sourceId: "eu", editionId });
+  });
+
+  expect(
+    await drainSuccessfully({
+      db: observed,
+      organizationId,
+      now: futureNow(),
+      signal: new AbortController().signal,
+    }),
+  ).toMatchObject({ claimed: 1, terminal: 1 });
+  expect(opened).toEqual([held]);
+  opened.length = 0;
+  expect(
+    await advanceSanctionsMonitoringBackfill({
+      db: observed,
+      organizationId,
+      sourceId: "eu",
+      now: futureNow(),
+      signal: new AbortController().signal,
+    }),
+  ).toBe("advanced");
+  expect(opened.length).toBeGreaterThan(1);
+  expect(opened).toEqual(opened.map(() => held));
+});

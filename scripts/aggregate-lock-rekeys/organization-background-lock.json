@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/db/scoped.ts",
+    "from": "a0d461591d9aabd02a6e3345d40088c1e01e780e8883b00ca61898780df9e8dd",
+    "to": "a9c829732216e477ad9cad45d49db28b92871eeb251287aa0e346e34dcbd82df",
+    "reason": "The scoped transaction runner opens the same transaction; it also passes on whether a service actor's settings statement holds the organization row, through the lock owner."
+  }
+]

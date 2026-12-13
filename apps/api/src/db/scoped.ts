@@ -20,8 +20,17 @@ import {
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  holdOrganizationReference,
+  organizationReferenceTransaction,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
+import type { OrganizationReferenceTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  type FencedTransactionRunner,
+  fenceTransactions,
+} from "@/api/lib/db/fenced-transaction";
 import {
   DatabaseError,
   DatabaseRlsError,
@@ -131,6 +140,9 @@ export const TRANSACTION_DEADLINE = {
   request: { timeoutMs: 30_000, mode: TRANSACTION_DEADLINE_MODE.observe },
 } as const satisfies Record<"request", TransactionDeadline>;
 
+/** Whether a service actor's transaction opens holding its organization's row. */
+type OrganizationRowLock = "held" | "unheld";
+
 type RunScopedTransactionOptions<
   TTransaction extends ScopedTransactionBase,
   T,
@@ -143,6 +155,7 @@ type RunScopedTransactionOptions<
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   /** Omitted for background work, which runs under the pool's statement bound only. */
   deadline?: TransactionDeadline | undefined;
+  organizationRow?: OrganizationRowLock | undefined;
 };
 
 type SetScopedTransactionSettingsOptions = {
@@ -153,6 +166,8 @@ type SetScopedTransactionSettingsOptions = {
   featureIds: readonly string[];
   /** Set only by the transaction that opens the scope. */
   deadline?: TransactionDeadline | undefined;
+  /** Read for a service actor only: its scope opens as the connection owner. */
+  organizationRow?: OrganizationRowLock | undefined;
 };
 
 const workspaceIdsSetting = (workspaceScope: WorkspaceScope): string => {
@@ -171,12 +186,13 @@ export const setScopedTransactionSettings = async ({
   workspaceScope,
   featureIds,
   deadline,
+  organizationRow = "unheld",
 }: SetScopedTransactionSettingsOptions): Promise<void> => {
   const wsIds = workspaceIdsSetting(workspaceScope);
   if (userId === null) {
     // A service actor has no membership-derived authority. Resolve its
     // explicit workspace IDs against the tenant before changing the role.
-    await tx.execute(sql`SELECT set_config(
+    const resolveWorkspaceIds = sql`set_config(
       '${sql.raw(SETTING_WORKSPACE_IDS)}',
       coalesce((
         SELECT pg_catalog.array_agg(${workspaces.id})::text
@@ -185,7 +201,17 @@ export const setScopedTransactionSettings = async ({
           AND ${workspaces.organizationId} = ${organizationId}
       ), '{}'),
       true
-    )`);
+    )`;
+    if (organizationRow === "held") {
+      await holdOrganizationReference({
+        tx,
+        organizationId,
+        open: async (lock) =>
+          await tx.execute(sql`SELECT ${lock}, ${resolveWorkspaceIds}`),
+      });
+    } else {
+      await tx.execute(sql`SELECT ${resolveWorkspaceIds}`);
+    }
   }
 
   await tx.execute(
@@ -289,6 +315,7 @@ const runScopedTransaction = async <
   workspaceScope,
   featureAccessSnapshot,
   deadline,
+  organizationRow,
 }: RunScopedTransactionOptions<TTransaction, T>): Promise<T> => {
   // The pool hands over a connection only when one is free, and the callback
   // runs only then: the deadline is measured from that entry, so time spent
@@ -305,6 +332,7 @@ const runScopedTransaction = async <
       workspaceScope,
       featureAccessSnapshot,
       deadline,
+      organizationRow,
       onEnter: () => {
         enteredAt = monotonic();
       },
@@ -357,6 +385,7 @@ const openScopedTransaction = async <
   workspaceScope,
   featureAccessSnapshot,
   deadline,
+  organizationRow,
   onEnter,
 }: RunScopedTransactionOptions<TTransaction, T> & {
   /** Called first inside the transaction, once it holds its connection. */
@@ -384,6 +413,7 @@ const openScopedTransaction = async <
       workspaceScope,
       featureIds,
       deadline,
+      organizationRow,
     });
 
     return await fn(tx);
@@ -413,6 +443,30 @@ export const createScopedDb = <TTransaction extends ScopedTransactionBase>(
       fn,
     });
 };
+
+/**
+ * The scope of background work on one organization: no user, no matter, and
+ * the organization's row held before any other lock.
+ */
+export const createOrganizationBackgroundDb =
+  <TTransaction extends ScopedTransactionBase>(
+    database: RlsDatabase<TTransaction>,
+    organizationId: SafeId<"organization">,
+  ) =>
+  async <T>(
+    fn: (tx: OrganizationReferenceTransaction<TTransaction>) => Promise<T>,
+  ): Promise<T> =>
+    await runScopedTransaction({
+      database,
+      workspaceScope: {
+        type: WORKSPACE_ACCESS_MODE.membership,
+        serverValidatedWorkspaceIds: [],
+      },
+      organizationId,
+      userId: null,
+      organizationRow: "held",
+      fn: async (tx) => await fn(organizationReferenceTransaction(tx)),
+    });
 
 type ExplicitScopedDbOptions = {
   workspaceIds: readonly SafeId<"workspace">[];
@@ -605,14 +659,7 @@ export const createMembershipScopedDb = <
   );
 };
 
-export type CreateIngestionDbOptions<
-  TTransaction extends ScopedTransactionBase = ScopedTransactionBase,
-> = {
-  /** Owner-only maintenance receipts surround canonical role-scoped writes in the same transaction. */
-  maintenance?: {
-    before: (tx: TTransaction) => Promise<void>;
-    after: (tx: TTransaction) => Promise<void>;
-  };
+export type CreateIngestionDbOptions = {
   /**
    * How long a batch keeps trying to enter the corpus schema lane. Pass the
    * caller's own transaction budget: a batch that has outlived it must fail
@@ -637,47 +684,72 @@ export type CreateIngestionDbOptions<
 export const createIngestionDb =
   <TTransaction extends ScopedTransactionBase>(
     database: RlsDatabase<TTransaction>,
-    {
-      laneWaitMs,
-      signal,
-      maintenance,
-    }: CreateIngestionDbOptions<TTransaction> = {},
+    { laneWaitMs, signal }: CreateIngestionDbOptions = {},
   ) =>
   async <T>(
     fn: (tx: TTransaction) => Promise<T>,
-    options: Pick<
-      CreateIngestionDbOptions<TTransaction>,
-      "laneWaitMs" | "signal"
-    > = {},
+    options: CreateIngestionDbOptions = {},
   ): Promise<T> =>
     await runUnderCorpusSchemaLane({
       database,
       work: async (tx) => {
-        const ownerRow =
-          maintenance === undefined
-            ? null
-            : executedRows(
-                await tx.execute(sql`SELECT current_user AS role`),
-              ).at(0);
-        const owner = isRecord(ownerRow) ? ownerRow["role"] : null;
-        if (maintenance !== undefined && typeof owner !== "string") {
-          panic("Maintenance transaction has no owner role");
-        }
-        await maintenance?.before(tx);
-        await tx.execute(
-          sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
-        );
-        const value = await fn(tx);
-        if (maintenance !== undefined && typeof owner === "string") {
-          await tx.execute(sql`SELECT set_config('role', ${owner}, true)`);
-          await maintenance.after(tx);
-        }
-        return value;
+        await enterIngestionRole(tx);
+        return await fn(tx);
       },
       ...(laneWaitMs === undefined ? {} : { laneWaitMs }),
       ...(signal === undefined ? {} : { signal }),
       ...options,
     });
+
+const enterIngestionRole = async (tx: ScopedTransactionBase) => {
+  await tx.execute(
+    sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
+  );
+};
+
+type ReceiptedIngestionDbOptions<TTransaction extends ScopedTransactionBase> =
+  CreateIngestionDbOptions & {
+    before: (tx: TTransaction) => Promise<void>;
+    after: (tx: TTransaction) => Promise<void>;
+  };
+
+/**
+ * The ingestion runner of a canonical write that keeps owner-only receipts in
+ * the same transaction: `before` and `after` run as the owner around the
+ * ingestion role. `before` locks the source and the decision the receipt is
+ * for, so it is the runner's fence: a write that takes the citation graph or
+ * its upload's addresses takes them first.
+ */
+export const createReceiptedIngestionDb = <
+  TTransaction extends ScopedTransactionBase,
+>(
+  database: RlsDatabase<TTransaction>,
+  { before, after, ...options }: ReceiptedIngestionDbOptions<TTransaction>,
+): FencedTransactionRunner<TTransaction> =>
+  fenceTransactions({
+    open: async (fn) =>
+      await runUnderCorpusSchemaLane({
+        database,
+        work: async (tx) => {
+          const row = executedRows(
+            await tx.execute(sql`SELECT current_user AS role`),
+          ).at(0);
+          const owner = isRecord(row) ? row["role"] : null;
+          if (typeof owner !== "string") {
+            return panic("Receipted transaction has no owner role");
+          }
+          const value = await fn(tx);
+          await tx.execute(sql`SELECT set_config('role', ${owner}, true)`);
+          await after(tx);
+          return value;
+        },
+        ...options,
+      }),
+    enter: async (tx) => {
+      await before(tx);
+      await enterIngestionRole(tx);
+    },
+  });
 
 const toSafeDbError = (cause: unknown): SafeDbError => {
   const code = getPgErrorCode(cause);

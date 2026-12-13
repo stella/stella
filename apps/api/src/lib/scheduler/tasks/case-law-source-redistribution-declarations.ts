@@ -318,8 +318,9 @@ export const withdrawWithheldSourceDeclarationsStep = async (
   ) {
     return { type: "settled" };
   }
-  // The source's share lock comes before the graph, the order a fenced source
-  // write takes them in: the mirror never waits on the source holding the graph.
+  // Graph writers take the graph before their source. Holding the source's
+  // share lock first is safe here because the attempt below never waits: a
+  // held graph declines it.
   const walked = await walkedSourceTx(tx, walkedSourceId);
   if (
     walked === undefined ||

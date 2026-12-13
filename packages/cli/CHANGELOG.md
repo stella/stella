@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.3.4
+
+### Patch Changes
+
+- [#10937](https://github.com/stella/stella/pull/10937) [`e080022`](https://github.com/stella/stella/commit/e080022a85c3d15a643a48e7c9e6d6d6f0c5a161) Thanks [@andreadorizza](https://github.com/andreadorizza)! - `capability sharepoint` gains `conflicts-list` and `conflicts-resolve`: list a document's versions that SharePoint did not take because its file changed or was locked, and decide each one (compared, kept_both or dismissed); both versions stay in the document's history. `conflicts-list` answers 50 conflicts a page, newest first; pass its `nextCursor` as `--cursor` for older ones. `links-push` now makes a changed file's content the document's current version at once and records a sync conflict for the refused version.
+
 ## 9.3.3
 
 ### Patch Changes

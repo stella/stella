@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   contacts,
   sanctionsMonitoringBackfills,
@@ -34,6 +33,7 @@ import { lockSanctionsMonitoring } from "@/api/lib/lists/sanctions/monitoring-lo
 import { prepareMonitoringContacts } from "@/api/lib/lists/sanctions/monitoring-screen";
 import { sanctionsSourceIds } from "@/api/lib/lists/sanctions/source-config";
 import { commitReplaySafeIngestionBatch } from "@/api/lib/replay-safe-ingestion";
+import type { OrganizationBackgroundDb } from "@/api/lib/root-scoped-db";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
 type BackfillTransitionOptions = {
@@ -174,7 +174,7 @@ const transitionMonitoringBackfill = async ({
 };
 
 type MonitoringBackfillOptions = {
-  db: ScopedDb;
+  db: OrganizationBackgroundDb;
   organizationId: SafeId<"organization">;
   sourceId: string;
   now: Date;

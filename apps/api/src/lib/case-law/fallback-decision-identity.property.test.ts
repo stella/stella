@@ -6,16 +6,19 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   decisionFallbackState,
+  decisionPublicationCompatible,
   decisionStorageIdentity,
   fallbackDecisionIdentity,
   fallbackDecisionIdentityKey,
   parseFallbackDecisionIdentityKey,
 } from "@/api/lib/case-law/fallback-decision-identity";
+import { toPlainText } from "@/api/lib/case-law/plain-text";
 
 const text = fc
   .array(
@@ -265,4 +268,26 @@ test("textless same-cohort publications retain distinct stated metadata", () => 
   }
   expect(first.cohortKey).toBe(second.cohortKey);
   expect(first.contentHash).not.toBe(second.contentHash);
+});
+
+test("a listing matches its stored decision when one of its judges is no storable name", () => {
+  const judge = (nameAsPrinted: string) => ({
+    role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
+    nameAsPrinted: toPlainText(nameAsPrinted).unwrap(),
+  });
+  const stored = judge("Svatoň Jan");
+  const matchesStored = (judges: ReturnType<typeof judge>[]) =>
+    decisionPublicationCompatible(
+      decisionStorageIdentity({ ...publishedDecision(""), judges }).unwrap(),
+      {
+        ...publishedDecision(""),
+        judges: [stored],
+        hasStoredDocument: true,
+      },
+    );
+
+  expect(matchesStored([stored])).toBe(true);
+  expect(matchesStored([stored, judge("x".repeat(10_000))])).toBe(true);
+  // A judge the stored row could name, and does not, still conflicts.
+  expect(matchesStored([stored, judge("Ředina Ota")])).toBe(false);
 });

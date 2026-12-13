@@ -16,6 +16,7 @@ import {
   lockCaseLawProceedingWriter,
   lockCaseLawSourceIngestionLease,
 } from "@/api/lib/db/aggregate-lock";
+import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 const proceedingSchema = v.object({
@@ -94,11 +95,12 @@ export const isirProceedingWriteDb = (
 ): ScopedDb =>
   proceeding === null
     ? scopedDb
-    : async (run) =>
-        await scopedDb(async (tx) => {
+    : fenceTransactions({
+        open: scopedDb,
+        enter: async (tx) => {
           await lockCaseLawProceedingWriter(tx, sourceId);
-          return await run(tx);
-        });
+        },
+      });
 
 export const isIsirProceedingStruckOffTx = async (
   tx: Transaction,
@@ -139,7 +141,7 @@ export const requireActiveIsirProceedingTx = async (
   }
 };
 
-/** Abort the generic row writer before graph admission while holding the source lock. */
+/** Abort the generic row writer before its first row, holding the source lock. */
 export const activeIsirProceedingWriteDb = (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
@@ -148,12 +150,12 @@ export const activeIsirProceedingWriteDb = (
   if (proceeding === null) {
     return scopedDb;
   }
-  const lockedDb = isirProceedingWriteDb(scopedDb, sourceId, proceeding);
-  return async (run) =>
-    await lockedDb(async (tx) => {
+  return fenceTransactions({
+    open: isirProceedingWriteDb(scopedDb, sourceId, proceeding),
+    enter: async (tx) => {
       await requireActiveIsirProceedingTx(tx, sourceId, proceeding);
-      return await run(tx);
-    });
+    },
+  });
 };
 
 /** Unknown court data may hold a read back; it cannot authorize an erasure. */
