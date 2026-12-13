@@ -589,9 +589,16 @@ export type CorpusIndexDeleteSettlementRead = Result<
   CorpusIndexError
 >;
 
-/** Result of checking one immutable manifest against its physical index. */
+/**
+ * Result of checking one immutable manifest against its physical index. Each
+ * is what the engine answered; a configuration that could not be read is the
+ * call's error instead, and says nothing about the index.
+ */
 type CorpusIndexConfigAttestation =
-  { status: "missing" } | { status: "matching"; indexUri: string };
+  | { status: "missing" }
+  | { status: "matching"; indexUri: string }
+  /** `path` names the first setting that differs, as `$.doc_mapping.mode`. */
+  | { status: "different"; path: string };
 
 /**
  * Where one index's ingest shards stand, by shard id. A position is the
@@ -2174,11 +2181,7 @@ const buildClient = (
     const observedConfig = metadata["index_config"];
     const difference = configDifference(config, observedConfig);
     if (difference !== null) {
-      return Result.err(
-        new CorpusIndexError({
-          message: `corpus index ${config.index_id} configuration drift at ${difference}`,
-        }),
-      );
+      return Result.ok({ status: "different", path: difference });
     }
     const indexUri = observedConfig["index_uri"];
     if (typeof indexUri !== "string" || indexUri.length === 0) {

@@ -566,7 +566,7 @@ export type CorpusProjectionOfflineBuildOutcome = {
 );
 
 /**
- * How a run the index's configuration admitted ended.
+ * How a run ended that the index's configuration did not refuse.
  *
  * - `drained`: a full pass over the queue reserved nothing, and nothing of
  *   the route is outstanding.
@@ -585,7 +585,8 @@ export type CorpusProjectionOfflineBuildOutcome = {
  *   last pass still found work.
  * - `rate_too_slow`: a shard was killed too large and half of it no longer
  *   holds the largest revision.
- * - `infrastructure_failed`: a delivery failed outside its documents.
+ * - `infrastructure_failed`: a delivery failed outside its documents, or the
+ *   index's configuration could not be read before the first reservation.
  */
 type CorpusProjectionOfflineBuildEnd =
   | "drained"
@@ -2725,13 +2726,31 @@ export const buildCorpusProjectionRouteOffline = async <
       indexId,
       observer: "unobserved",
     });
-    if (admission.type === "refused") {
-      return {
-        status: "index_config_refused",
-        configRefusal: admission.reason,
-        progress,
-        publishedSplits: { read: "not_read" },
-      };
+    switch (admission.type) {
+      case "admitted":
+        break;
+      case "refused":
+        return {
+          status: "index_config_refused",
+          configRefusal: admission.reason,
+          progress,
+          publishedSplits: { read: "not_read" },
+        };
+      case "unread":
+        logger.warn("corpus_projection.index_config_unread", {
+          generation,
+          index: indexId,
+          reach: admission.reach,
+          httpStatus: admission.httpStatus,
+        });
+        return {
+          status: "infrastructure_failed",
+          progress,
+          publishedSplits: { read: "not_read" },
+        };
+      default:
+        admission satisfies never;
+        return panic(`Unhandled admission: ${String(admission)}`);
     }
     const status = await new OfflineRouteBuild(
       options,

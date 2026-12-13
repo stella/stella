@@ -41,7 +41,10 @@ import {
   type CorpusIndexGroupContractVersion,
   isCaseLawIndexGroup,
 } from "@/api/lib/legal-search/case-law-index-groups";
-import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import type {
+  CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
 import {
   type CorpusIndexConfig,
   PROVISION_KEYS_FIELD,
@@ -712,18 +715,27 @@ export const corpusIndexGroupConfig = (
 ): CorpusIndexConfig =>
   corpusIndexConfigWithId(contract.indexConfig, contract.indexId);
 
-/** Why documents may not be written to an index, or that they may. */
+/** Whether documents may be written to an index, and why not. */
 export type CorpusIndexWriteAdmission =
-  { type: "admitted" } | { type: "refused"; reason: string };
+  | { type: "admitted" }
+  /** The engine answered, and the index is not its contract's. */
+  | { type: "refused"; reason: string }
+  /** The engine did not answer. Asking again may admit the same index. */
+  | {
+      type: "unread";
+      reason: string;
+      reach: CorpusIndexError["reach"];
+      httpStatus: number | null;
+    };
 
 /**
  * Whether the live index is the one its contract describes. Asked before
  * anything writes to it in bulk: the merge policy and the split target are
  * outside the digest a generation is registered under, and any setting can be
  * changed on a created index, so only the engine's own configuration says what
- * a build would be written with. A difference, an index that does not exist
- * and a configuration that could not be read all refuse; the reason names the
- * setting.
+ * a build would be written with. A difference refuses, naming the setting, and
+ * so does an index that does not exist; a configuration that could not be read
+ * proves neither. Only `admitted` lets a caller write.
  */
 export const admitCorpusIndexWrites = async ({
   client,
@@ -741,13 +753,24 @@ export const admitCorpusIndexWrites = async ({
     observer,
   );
   if (attested.isErr()) {
-    return { type: "refused", reason: attested.error.message };
+    const { message, reach, status } = attested.error;
+    return {
+      type: "unread",
+      reason: message,
+      reach,
+      httpStatus: status ?? null,
+    };
   }
   switch (attested.value.status) {
     case "matching":
       return { type: "admitted" };
     case "missing":
       return { type: "refused", reason: `corpus index ${indexId} is missing` };
+    case "different":
+      return {
+        type: "refused",
+        reason: `corpus index ${indexId} configuration drift at ${attested.value.path}`,
+      };
     default:
       attested.value satisfies never;
       return panic("Unhandled corpus index attestation");

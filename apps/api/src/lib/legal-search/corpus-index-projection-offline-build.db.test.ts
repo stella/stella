@@ -2407,27 +2407,25 @@ describe("offline route build", () => {
   });
 
   test("a route whose live index is not its contract's is refused, naming the difference, before anything is reserved", async () => {
-    const drift = "configuration drift at $.indexing_settings.merge_policy";
     const refusals = [
-      {
-        answer: Result.err(new CorpusIndexError({ message: drift })),
-        reason: drift,
-      },
-      { answer: Result.ok({ status: "missing" as const }), reason: "missing" },
-    ];
-    for (const { answer, reason } of refusals) {
+      { status: "different", path: "$.indexing_settings.merge_policy" },
+      { status: "missing" },
+    ] as const;
+    for (const refusal of refusals) {
       const model = await newModel();
       const asked: CorpusIndexConfig[] = [];
       const outcome = await runBuild(model, {
         ...QUIET_RUN,
         attest: async (config) => {
           asked.push(config);
-          return answer;
+          return Result.ok(refusal);
         },
       });
       expect(outcome).toMatchObject({
         status: "index_config_refused",
-        configRefusal: expect.stringContaining(reason),
+        configRefusal: expect.stringContaining(
+          refusal.status === "different" ? refusal.path : refusal.status,
+        ),
         publishedSplits: { read: "not_read" },
       });
       expect(asked).toEqual([
@@ -2438,6 +2436,32 @@ describe("offline route build", () => {
       expect(await readIntents(model.entityIds)).toEqual([]);
 
       // Nothing was held back: the corrected index builds in full.
+      expect((await runBuild(model, QUIET_RUN))?.progress.proved).toBe(
+        ENTITIES,
+      );
+    }
+  });
+
+  test("a route whose index configuration cannot be read ends as an infrastructure failure, and the next run builds it", async () => {
+    const failures = [
+      new CorpusIndexError({ message: "503 from the engine", status: 503 }),
+      new CorpusIndexError({ message: "timed out", reach: "unreachable" }),
+    ];
+    for (const failure of failures) {
+      const model = await newModel();
+      const outcome = await runBuild(model, {
+        ...QUIET_RUN,
+        attest: async () => Result.err(failure),
+      });
+      expect(outcome).toMatchObject({
+        status: "infrastructure_failed",
+        publishedSplits: { read: "not_read" },
+      });
+      expect(outcome).not.toHaveProperty("configRefusal");
+      expect(model.transactions).toBe(0);
+      expect(model.deliveries).toEqual([]);
+      expect(await readIntents(model.entityIds)).toEqual([]);
+
       expect((await runBuild(model, QUIET_RUN))?.progress.proved).toBe(
         ENTITIES,
       );
