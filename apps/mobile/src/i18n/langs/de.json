@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# Schritt} other {# Schritte}}",
     "stop": "Stoppen",
     "submitAnswers": "Antworten absenden",
+    "takePhoto": "Foto aufnehmen",
     "threadLoadFailed": "Diese Unterhaltung konnte nicht geladen werden.",
     "threadTitle": "Unterhaltung",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Der vollständige Text ist in dieser Vorschau nicht verfügbar."
   },
+  "devicePrivacy": {
+    "appLock": "Mit Biometrie oder Code sperren",
+    "appLockHint": "Erfordert eine Authentifizierung bei der Rückkehr zu stella nach dem Verlassen der App.",
+    "lockedHint": "Authentifizieren Sie sich, um fortzufahren.",
+    "lockedTitle": "stella ist gesperrt",
+    "privacyBlur": "Im App-Umschalter unkenntlich machen",
+    "privacyBlurHint": "Verbirgt Ihre Akten und Chats in der Multitasking-Vorschau.",
+    "sectionTitle": "Gerätedatenschutz",
+    "unlock": "Entsperren",
+    "unlockReason": "Entsperren Sie stella, um fortzufahren."
+  },
   "document": {
     "appearance": {
       "dark": "Darstellung: dunkel",
@@ -647,6 +659,11 @@
     "loadFailed": "Dieser Eintrag konnte nicht geladen werden.",
     "reference": "Aktenzeichen",
     "type": "Typ"
+  },
+  "errors": {
+    "reload": "Neu laden",
+    "unexpectedHint": "stella ist auf ein unerwartetes Problem gestoßen. Laden Sie die Ansicht neu, um fortzufahren.",
+    "unexpectedTitle": "Ansicht konnte nicht angezeigt werden"
   },
   "fileParts": {
     "archiveUnreadable": "Das Archiv konnte nicht gelesen werden.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Mit KI überarbeiten",
     "dictationCleanupHint": "Behebt Erkennungsfehler und gesprochene Formatierung wie „neue Zeile“. Nur der Text, nicht das Audio, geht über stella an den KI-Anbieter Ihrer Organisation; stella speichert ihn nicht.",
+    "dictationEnabled": "Diktat auf diesem Gerät",
+    "dictationEnabledHint": "Zeigt die Mikrofontaste im Nachrichtenfeld auf diesem Gerät an.",
     "dictationLearnedDelete": "Gelerntes löschen",
     "dictationLearnedEmpty": "Noch nichts gelernt.",
     "dictationLearnedFix": "{from} → {to}",

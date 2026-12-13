@@ -1,0 +1,34 @@
+import { Result } from "better-result";
+import { requireOptionalNativeModule } from "expo";
+
+type DevicePrivacyModule = {
+  readonly canAuthenticate: () => boolean;
+  readonly authenticate: (reason: string) => Promise<boolean>;
+  readonly setPrivacyBlurEnabled: (enabled: boolean) => void;
+};
+
+const devicePrivacy =
+  requireOptionalNativeModule<DevicePrivacyModule>("DevicePrivacy");
+
+/** Whether this build has the native device-privacy module. */
+export const DEVICE_PRIVACY_AVAILABLE = devicePrivacy !== null;
+
+/** Whether Face ID, Touch ID or a device passcode is configured on this device. */
+export const canAuthenticateDevice = (): boolean =>
+  devicePrivacy?.canAuthenticate() ?? false;
+
+/** Prompts the device owner with Face ID, Touch ID or passcode. */
+export const authenticateDevice = async (reason: string): Promise<boolean> => {
+  if (devicePrivacy === null) {
+    return true;
+  }
+  const outcome = await Result.tryPromise(
+    async () => await devicePrivacy.authenticate(reason),
+  );
+  return Result.isOk(outcome) ? outcome.value : false;
+};
+
+/** Enables or disables the native App Switcher blur shield. */
+export const setPrivacyBlurEnabled = (enabled: boolean): void => {
+  devicePrivacy?.setPrivacyBlurEnabled(enabled);
+};

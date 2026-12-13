@@ -826,3 +826,52 @@ describe("the app's dictation choices", () => {
     },
   );
 });
+
+describe("native modules support Android by default", () => {
+  /**
+   * Pre-existing Apple-only native modules (iOS Live Activities, Control
+   * Center, custom keyboard, iPad hardware key commands, iOS audio route,
+   * UIKit layout metrics, iOS file bookmarking). This list may only shrink:
+   * every new native module must ship Android support alongside iOS.
+   */
+  const APPLE_ONLY_MODULES = new Set([
+    "dictation-device",
+    "document-files",
+    "key-commands",
+    "keyboard-dictation",
+    "layout-metrics",
+    "quick-dictation",
+    "timer-actions",
+  ]);
+
+  const modulesRoot = path.join(SOURCE_ROOT, "..", "modules");
+  const nativeModules = readdirSync(modulesRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .toSorted();
+
+  test("every non-allowlisted native module declares Android support", () => {
+    for (const name of nativeModules) {
+      const configPath = path.join(
+        modulesRoot,
+        name,
+        "expo-module.config.json",
+      );
+      const raw: unknown = JSON.parse(readFileSync(configPath, "utf-8"));
+      const platforms =
+        typeof raw === "object" &&
+        raw !== null &&
+        "platforms" in raw &&
+        Array.isArray(raw.platforms)
+          ? raw.platforms
+          : [];
+      if (APPLE_ONLY_MODULES.has(name)) {
+        continue;
+      }
+      expect(platforms).toContain("android");
+      expect(
+        existsSync(path.join(modulesRoot, name, "android", "build.gradle")),
+      ).toBe(true);
+    }
+  });
+});

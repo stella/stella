@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# kroků}}",
     "stop": "Zastavit",
     "submitAnswers": "Odeslat odpovědi",
+    "takePhoto": "Vyfotit",
     "threadLoadFailed": "Tuto konverzaci se nepodařilo načíst.",
     "threadTitle": "Konverzace",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Úplný text není v tomto náhledu dostupný."
   },
+  "devicePrivacy": {
+    "appLock": "Zamykat biometrií nebo kódem",
+    "appLockHint": "Vyžaduje ověření při návratu do aplikace stella po jejím opuštění.",
+    "lockedHint": "Ověřte se pro pokračování.",
+    "lockedTitle": "Aplikace stella je zamčená",
+    "privacyBlur": "Rozmazat v přepínači aplikací",
+    "privacyBlurHint": "Skryje vaše spisy a chaty v náhledech přepínače aplikací.",
+    "sectionTitle": "Soukromí zařízení",
+    "unlock": "Odemknout",
+    "unlockReason": "Odemkněte aplikaci stella pro pokračování."
+  },
   "document": {
     "appearance": {
       "dark": "Vzhled: tmavý",
@@ -647,6 +659,11 @@
     "loadFailed": "Položku se nepodařilo načíst.",
     "reference": "Číslo jednací",
     "type": "Typ"
+  },
+  "errors": {
+    "reload": "Načíst znovu",
+    "unexpectedHint": "Aplikace stella narazila na neočekávanou chybu. Pokračujte znovunačtením obrazovky.",
+    "unexpectedTitle": "Obrazovku se nepodařilo zobrazit"
   },
   "fileParts": {
     "archiveUnreadable": "Archiv se nepodařilo přečíst.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Upravit pomocí AI",
     "dictationCleanupHint": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“. Jen text, ne zvuk, jde přes aplikaci stella k poskytovateli AI vaší organizace; stella ho neukládá.",
+    "dictationEnabled": "Diktování na tomto zařízení",
+    "dictationEnabledHint": "Zobrazí tlačítko mikrofonu v poli pro zprávu na tomto zařízení.",
     "dictationLearnedDelete": "Smazat, co se aplikace stella naučila",
     "dictationLearnedEmpty": "Zatím žádné naučené opravy.",
     "dictationLearnedFix": "{from} → {to}",

@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# žingsnis} few {# žingsniai} other {# žingsnių} many {# žingsnių}}",
     "stop": "Sustabdyti",
     "submitAnswers": "Pateikti atsakymus",
+    "takePhoto": "Nufotografuoti",
     "threadLoadFailed": "Nepavyko įkelti šio pokalbio.",
     "threadTitle": "Pokalbis",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Visas tekstas šioje peržiūroje nepasiekiamas."
   },
+  "devicePrivacy": {
+    "appLock": "Užrakinti biometriniais duomenimis arba kodu",
+    "appLockHint": "Reikalauja tapatybės patvirtinimo grįžus į programą stella iš jos išėjus.",
+    "lockedHint": "Patvirtinkite tapatybę, kad tęstumėte.",
+    "lockedTitle": "Programa stella užrakinta",
+    "privacyBlur": "Sulieti programų perjungiklyje",
+    "privacyBlurHint": "Paslepia jūsų bylas ir pokalbius kelių užduočių peržiūrose.",
+    "sectionTitle": "Įrenginio privatumas",
+    "unlock": "Atrakinti",
+    "unlockReason": "Atrakinkite programą stella, kad tęstumėte."
+  },
   "document": {
     "appearance": {
       "dark": "Išvaizda: tamsi",
@@ -647,6 +659,11 @@
     "loadFailed": "Nepavyko įkelti šio įrašo.",
     "reference": "Numeris",
     "type": "Tipas"
+  },
+  "errors": {
+    "reload": "Įkelti iš naujo",
+    "unexpectedHint": "Programoje stella įvyko netikėta klaida. Norėdami tęsti, įkelkite ekraną iš naujo.",
+    "unexpectedTitle": "Nepavyko parodyti šio ekrano"
   },
   "fileParts": {
     "archiveUnreadable": "Archyvo nepavyko perskaityti.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Taisyti su DI",
     "dictationCleanupHint": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“. Tik tekstas, ne garsas, per stella siunčiamas jūsų organizacijos DI paslaugų teikėjui; stella jo nesaugo.",
+    "dictationEnabled": "Diktavimas šiame įrenginyje",
+    "dictationEnabledHint": "Rodo mikrofono mygtuką pranešimo lauke šiame įrenginyje.",
     "dictationLearnedDelete": "Ištrinti, ką išmoko stella",
     "dictationLearnedEmpty": "Kol kas nieko neišmokta.",
     "dictationLearnedFix": "{from} → {to}",

@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, zero {# خطوة} one {# خطوة} two {# خطوتان} few {# خطوات} many {# خطوة} other {# خطوة}}",
     "stop": "إيقاف",
     "submitAnswers": "إرسال الإجابات",
+    "takePhoto": "التقاط صورة",
     "threadLoadFailed": "تعذّر تحميل هذه المحادثة.",
     "threadTitle": "محادثة",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "النص الكامل غير متاح في هذه المعاينة."
   },
+  "devicePrivacy": {
+    "appLock": "القفل بالقياسات الحيوية أو رمز المرور",
+    "appLockHint": "يطلب المصادقة عند العودة إلى stella بعد مغادرة التطبيق.",
+    "lockedHint": "قم بالمصادقة للمتابعة.",
+    "lockedTitle": "stella مقفل",
+    "privacyBlur": "التمويه في مبدّل التطبيقات",
+    "privacyBlurHint": "يخفي ملفاتك القانونية ودردشاتك في معاينات تعدد المهام.",
+    "sectionTitle": "خصوصية الجهاز",
+    "unlock": "فتح القفل",
+    "unlockReason": "افتح قفل stella للمتابعة."
+  },
   "document": {
     "appearance": {
       "dark": "المظهر: داكن",
@@ -647,6 +659,11 @@
     "loadFailed": "تعذّر تحميل هذا العنصر.",
     "reference": "المرجع",
     "type": "النوع"
+  },
+  "errors": {
+    "reload": "إعادة التحميل",
+    "unexpectedHint": "واجه stella مشكلة غير متوقعة. أعد تحميل الشاشة للمتابعة.",
+    "unexpectedTitle": "تعذّر عرض هذه الشاشة"
   },
   "fileParts": {
     "archiveUnreadable": "تعذّرت قراءة الأرشيف.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "تُكتب الإحالات المُملاة بالتشيكية أو السلوفاكية كما في التشريعات: تصبح «paragraf dva odstavec jedna písmeno a» على الشكل «§ 2 odst. 1 písm. a)».",
     "dictationCleanup": "التنقيح بالذكاء الاصطناعي",
     "dictationCleanupHint": "يصحّح أخطاء التعرّف والتنسيق المنطوق مثل «سطر جديد». يمر النص فقط، لا الصوت، عبر stella إلى مزوّد الذكاء الاصطناعي لدى مؤسستك؛ ولا تخزّنه stella.",
+    "dictationEnabled": "الإملاء على هذا الجهاز",
+    "dictationEnabledHint": "يعرض زر الميكروفون في مربع الرسالة على هذا الجهاز.",
     "dictationLearnedDelete": "حذف ما تعلّمته stella",
     "dictationLearnedEmpty": "لم تُتعلَّم أي تصحيحات بعد.",
     "dictationLearnedFix": "{from} ← {to}",

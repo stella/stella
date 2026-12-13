@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# étape} other {# étapes} many {# étapes}}",
     "stop": "Arrêter",
     "submitAnswers": "Envoyer les réponses",
+    "takePhoto": "Prendre une photo",
     "threadLoadFailed": "Cette conversation n’a pas pu être chargée.",
     "threadTitle": "Conversation",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Le texte intégral n’est pas disponible dans cet aperçu."
   },
+  "devicePrivacy": {
+    "appLock": "Verrouiller par biométrie ou code",
+    "appLockHint": "Demande une authentification lors du retour dans stella après avoir quitté l’app.",
+    "lockedHint": "Authentifiez-vous pour continuer.",
+    "lockedTitle": "stella est verrouillée",
+    "privacyBlur": "Flouter dans le sélecteur d’apps",
+    "privacyBlurHint": "Masque vos dossiers et discussions dans les aperçus multitâches.",
+    "sectionTitle": "Confidentialité de l’appareil",
+    "unlock": "Déverrouiller",
+    "unlockReason": "Déverrouillez stella pour continuer."
+  },
   "document": {
     "appearance": {
       "dark": "Apparence : sombre",
@@ -647,6 +659,11 @@
     "loadFailed": "Cet élément n’a pas pu être chargé.",
     "reference": "Référence",
     "type": "Type"
+  },
+  "errors": {
+    "reload": "Recharger",
+    "unexpectedHint": "stella a rencontré un problème inattendu. Rechargez l’écran pour continuer.",
+    "unexpectedTitle": "Impossible d’afficher cet écran"
   },
   "fileParts": {
     "archiveUnreadable": "Impossible de lire l’archive.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Les citations dictées en tchèque ou en slovaque s’écrivent comme dans les textes de loi : « paragraf dva odstavec jedna písmeno a » devient « § 2 odst. 1 písm. a) ».",
     "dictationCleanup": "Corriger avec l’IA",
     "dictationCleanupHint": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne ». Seul le texte, pas l’audio, passe par stella vers le fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
+    "dictationEnabled": "Dictée sur cet appareil",
+    "dictationEnabledHint": "Affiche le bouton du microphone dans le champ de message sur cet appareil.",
     "dictationLearnedDelete": "Supprimer ce que stella a appris",
     "dictationLearnedEmpty": "Aucune correction apprise pour l’instant.",
     "dictationLearnedFix": "{from} → {to}",

@@ -18,7 +18,7 @@ import { listActiveChatRuns } from "@/state/chat-runs";
 import type { ActiveChatRun, ActiveRunsState } from "@/state/chat-runs";
 import { queueRunBanners } from "@/state/run-banners";
 import type { RunBanner } from "@/state/run-banners";
-import { readUserEvents } from "@/state/user-events";
+import { readUserEvents, WAKE_CONNECT_TIMEOUT_MS } from "@/state/user-events";
 
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
@@ -202,9 +202,10 @@ const useRunsStream = (
     };
     // Every open reads the runs: events sent while no stream was open are
     // lost, and the first open is this sign-in's first read.
-    const attempt = async (signal: AbortSignal) => {
+    const attempt = async (signal: AbortSignal, waking: boolean) => {
       let heard = false;
       const ended = await readUserEvents({
+        connectTimeoutMs: waking ? WAKE_CONNECT_TIMEOUT_MS : undefined,
         fetch: streamingFetch,
         onEvent: (event) => {
           onEvent(event);
@@ -222,10 +223,12 @@ const useRunsStream = (
       });
       return { ended, heard };
     };
-    const follow = async (signal: AbortSignal) => {
+    const follow = async (signal: AbortSignal, wakingFirst: boolean) => {
       let failures = 0;
+      let waking = wakingFirst;
       while (!signal.aborted) {
-        const { ended, heard } = await attempt(signal);
+        const { ended, heard } = await attempt(signal, waking);
+        waking = false;
         // A stream that never opens still owes the sign-in one read.
         if (!asked.runs) {
           resync();
@@ -253,16 +256,16 @@ const useRunsStream = (
         }
       }
     };
-    const connect = () => {
+    const connect = (waking: boolean) => {
       const controller = new AbortController();
       connection = controller;
-      void follow(controller.signal);
+      void follow(controller.signal, waking);
     };
 
-    connect();
+    connect(false);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active" && connection === null) {
-        connect();
+        connect(true);
       } else if (state === "background") {
         connection?.abort();
         connection = null;

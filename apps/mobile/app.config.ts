@@ -759,6 +759,7 @@ const appConfigBase = ({
           "NSPrivacyCollectedDataTypeEmailAddress",
           "NSPrivacyCollectedDataTypeName",
           "NSPrivacyCollectedDataTypeOtherUserContent",
+          "NSPrivacyCollectedDataTypeAudioData",
         ].map((type) => ({
           NSPrivacyCollectedDataType: type,
           NSPrivacyCollectedDataTypeLinked: true,
@@ -793,6 +794,10 @@ const appConfigBase = ({
       // matter's documents.
       NSCameraUsageDescription:
         "stella scans paper documents with the camera to add them to a matter.",
+      // Optional biometric app lock (modules/device-privacy) protects
+      // privileged matters on this device.
+      NSFaceIDUsageDescription:
+        "stella uses Face ID to lock and unlock your workspace on this device.",
       // iOS runs an app only in a language its bundle declares: without the
       // list the app's locale is English on every phone, so the catalogs it
       // ships for the device's language never load.
@@ -811,6 +816,10 @@ const appConfigBase = ({
   android: {
     package: VARIANT_CONFIG[variant].identifier,
     versionCode: buildNumber,
+    permissions: [
+      "android.permission.CAMERA",
+      "android.permission.USE_BIOMETRIC",
+    ],
     predictiveBackGestureEnabled: false,
   },
   web: {
