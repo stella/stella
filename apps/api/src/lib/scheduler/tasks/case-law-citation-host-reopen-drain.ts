@@ -179,7 +179,7 @@ export const createCitationReopenDrainTask =
             // failure: it goes back without an attempt counted.
             if (boundedSignal.aborted) {
               await handBack();
-              throw boundedSignal.reason;
+              return "canceled" as const;
             }
             const paged = await Result.tryPromise({
               try: async () =>
@@ -264,11 +264,13 @@ export const createCitationReopenDrainTask =
       logger.info(`${logPrefix}_index_held`);
       return Result.ok();
     }
-    if (outcome.isErr()) {
+    if (outcome.isErr() || outcome.value === "canceled") {
       return Result.err(
         new SchedulerTaskFailure({
           message: `Case-law citation ${drain.kind} reopen drain failed`,
-          cause: schedulerFailureCause(outcome.error),
+          cause: schedulerFailureCause(
+            outcome.isErr() ? outcome.error : boundedSignal.reason,
+          ),
         }),
       );
     }
