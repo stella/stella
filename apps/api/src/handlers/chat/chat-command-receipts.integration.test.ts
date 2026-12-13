@@ -1,12 +1,13 @@
 import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -15,9 +16,15 @@ import {
   chatMessages,
   chatThreads,
   chatTurns,
+  entities,
+  fields,
+  organizationSettings,
+  sharepointConnections,
+  sharepointFileLinks,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import type { IncomingActiveFile } from "@/api/handlers/chat/chat-schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -31,6 +38,14 @@ import {
 } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  connectSharepointMember,
+  currentDocumentFile,
+  importSharepointDocument,
+} from "@/api/tests/helpers/sharepoint-documents";
+import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -82,17 +97,20 @@ const newThreadId = (): SafeId<"chatThread"> => {
 
 /** A member's send as their client sends it, under a command id. */
 const commandSend = ({
+  activeFile,
   commandId,
   harness,
   messageId,
   threadId,
 }: {
+  activeFile?: IncomingActiveFile | undefined;
   commandId: string;
   harness: ChatHarness;
   messageId: SafeId<"chatMessage">;
   threadId: SafeId<"chatThread">;
 }) => {
   const ctx = harness.sendContext({
+    activeFile,
     message: {
       id: messageId,
       parts: [{ content: "What does the lease say?", type: "text" }],
@@ -377,6 +395,114 @@ describe("a send retried under its command id", () => {
       ).toEqual([]);
     } finally {
       await harness.close();
+    }
+  });
+
+  test("reads nothing from SharePoint for the synced document it names", async () => {
+    testState.setConfig("FEATURE_SHAREPOINT", true);
+    testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
+    const s3 = startFakeS3();
+    const fixture = { testDb, ids };
+    await testDb
+      .update(organizationSettings)
+      .set({ sharepointConnectionEnabled: true })
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+    await connectSharepointMember(fixture, ids.userA1);
+    const graph = createFakeGraph();
+    graph.put("b!leases", "01LEASE", {
+      eTag: '"{01LEASE},1"',
+      cTag: '"c:{01LEASE},1"',
+    });
+    const imported = (
+      await importSharepointDocument(fixture, {
+        graph,
+        driveId: "b!leases",
+        itemId: "01LEASE",
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      })
+    ).unwrap();
+    if (imported.status !== "created") {
+      s3.stop();
+      return panic(`Seeding imported nothing: ${JSON.stringify(imported)}`);
+    }
+    const { entityId } = imported;
+    const { versionId, propertyId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    const fileFieldId =
+      (
+        await testDb
+          .select({ id: fields.id })
+          .from(fields)
+          .where(
+            and(
+              eq(fields.entityVersionId, versionId),
+              eq(fields.propertyId, propertyId),
+            ),
+          )
+      ).at(0)?.id ?? panic("The document holds no file field");
+    const activeFile = {
+      entityId,
+      fileFieldId,
+      fileName: "lease.txt",
+      supportsDocxEdits: true,
+    };
+    const toGraph = async <T>(operation: () => Promise<T>) =>
+      await withTestFetchInterceptor(
+        async (input, init, delegate) =>
+          new URL(input instanceof Request ? input.url : String(input))
+            .hostname === "graph.microsoft.com"
+            ? await graph.fetch(input, init)
+            : await delegate(input, init),
+        operation,
+      );
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+      workspaceId: ids.wsA1,
+    });
+    const threadId = newThreadId();
+    const commandId = Bun.randomUUIDv7();
+    const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    graph.requests.length = 0;
+    try {
+      harness.script(threadId, [
+        { finishReason: "stop", text: "It runs for a year.", type: "text" },
+      ]);
+      // The first attempt names no document, so only the retry could reach
+      // SharePoint.
+      const first = commandSend({ commandId, harness, messageId, threadId });
+      expect(await harness.send(first)).toEqual({ status: "streamed" });
+
+      const retry = commandSend({
+        activeFile,
+        commandId,
+        harness,
+        messageId,
+        threadId,
+      });
+      expect(await toGraph(async () => await harness.send(retry))).toEqual(
+        replayed,
+      );
+      expect(graph.requests).toEqual([]);
+    } finally {
+      await harness.close();
+      await testDb
+        .delete(sharepointFileLinks)
+        .where(eq(sharepointFileLinks.entityId, entityId));
+      await testDb.delete(entities).where(eq(entities.id, entityId));
+      await testDb
+        .delete(sharepointConnections)
+        .where(eq(sharepointConnections.organizationId, ids.orgA));
+      await testDb
+        .update(organizationSettings)
+        .set({ sharepointConnectionEnabled: false })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      s3.stop();
     }
   });
 });

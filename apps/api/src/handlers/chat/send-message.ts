@@ -3162,6 +3162,22 @@ export const createSendMessage = (
         requestedBody.docxEditRepresentation ??
         DEFAULT_DOCX_EDIT_REPRESENTATION;
       const activeFile = requestedBody.activeFile;
+      // An accepted command's retry is answered before anything checks the
+      // request against the thread, which the first attempt has changed, or
+      // pulls the document it names.
+      const command = yield* Result.await(
+        receiptedMemberCommand({
+          headers,
+          message: requestedBody.message,
+          rewritesHistory: requestedBody.turnIntent !== undefined,
+          safeDb,
+          threadId: requestedBody.threadId,
+        }).then((receipted) =>
+          receipted.mapError((error) =>
+            answeredSendRefusal(error, set.headers),
+          ),
+        ),
+      );
       await refreshAutomaticEditTarget({
         accessibleWorkspaceIds,
         activeFile,
@@ -3177,21 +3193,6 @@ export const createSendMessage = (
       });
       const { boundActiveFile, activeFileForTools } = yield* Result.await(
         bindActiveFile({ activeFile, safeDb, workspaceId }),
-      );
-      // An accepted command's retry is answered before anything checks the
-      // request against the thread, which the first attempt has changed.
-      const command = yield* Result.await(
-        receiptedMemberCommand({
-          headers,
-          message: requestedBody.message,
-          rewritesHistory: requestedBody.turnIntent !== undefined,
-          safeDb,
-          threadId: requestedBody.threadId,
-        }).then((receipted) =>
-          receipted.mapError((error) =>
-            answeredSendRefusal(error, set.headers),
-          ),
-        ),
       );
       const validationThreadState = yield* Result.await(
         readThreadValidationState({
