@@ -7,11 +7,7 @@ import fc from "fast-check";
 
 import { isPublicLegislationPageCountry } from "@stll/api-contract/legislation-publication";
 import { STATUTE_SITEMAP_BODY_MAX_AGE_MS } from "@stll/api-contract/public-sitemap-budget";
-import {
-  assertProperty,
-  propertyConfig,
-  propertyTestTimeout,
-} from "@stll/property-testing";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -275,7 +271,7 @@ test(
           ),
         );
       }),
-      propertyConfig({ numRuns: 25 }),
+      { numRuns: 25 },
     );
   },
   propertyTestTimeout(DB_TEST_TIMEOUT_MS), // timeout: an embedded Postgres refreshes and reads once per run.
