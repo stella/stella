@@ -390,17 +390,17 @@ test("retrying after organization activation fails skips re-accepting and hides 
   fireEvent.click(accept);
 
   // After acceptInvitation succeeds and setActive fails, Decline disappears and
-  // the primary button switches to Continue.
-  const continueButton = (
-    await screen.findByText(messages.common.continue)
+  // the primary button switches to Try again.
+  const retryButton = (
+    await screen.findByText(messages.common.tryAgain)
   ).closest("button");
-  if (continueButton === null) {
-    throw new Error("Expected Continue button after partial acceptance");
+  if (retryButton === null) {
+    throw new Error("Expected Try again button after partial acceptance");
   }
   expect(screen.queryByText(messages.common.decline)).toBeNull();
   expect(acceptCalls).toBe(1);
 
-  fireEvent.click(continueButton);
+  fireEvent.click(retryButton);
 
   await waitFor(() => {
     expect(router.state.location.pathname).toBe("/workspaces");

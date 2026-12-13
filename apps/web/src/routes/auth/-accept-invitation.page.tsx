@@ -159,7 +159,7 @@ function AcceptInvitation({ invitation }: AcceptInvitationProps) {
           onClick={() => acceptInvitation.mutate()}
           type="button"
         >
-          {decision === "accepted" ? t("common.continue") : t("common.accept")}
+          {decision === "accepted" ? t("common.tryAgain") : t("common.accept")}
         </Button>
       }
       secondaryAction={
