@@ -39,9 +39,7 @@ export const caseLawIngestionRunSentence = (
   }
 };
 
-export const caseLawSourceHealthSentence = (
-  health: CaseLawSourceHealth,
-): string => {
+const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
   switch (health.state) {
     case CASE_LAW_COVERAGE_HEALTH.CURRENT:
       return "Up to date";
@@ -65,6 +63,19 @@ export const caseLawSourceHealthSentence = (
       health satisfies never;
       return panic("Unhandled case-law source health");
   }
+};
+
+export const caseLawSourceHealthSentence = (
+  health: CaseLawSourceHealth,
+): string => {
+  if (health.storedCount !== "stale") {
+    return sourceSyncSentence(health);
+  }
+  const sync =
+    health.state === CASE_LAW_COVERAGE_HEALTH.CURRENT
+      ? "Updates are current"
+      : sourceSyncSentence(health);
+  return `${sync}. The stored count is out of date.`;
 };
 
 export const caseLawCompletenessReasonSentence = (

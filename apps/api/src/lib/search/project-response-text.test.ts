@@ -54,6 +54,27 @@ test("response text projection picks a branch discriminated by a picklist", () =
   expect(v.is(schema, projected)).toBe(true);
 });
 
+test("response text projection bounds a branch whose optional fixed value is left out", () => {
+  const mark = v.optional(v.literal("stale"));
+  const schema = v.variant("state", [
+    v.object({ mark, state: v.literal("current"), at: boundedString(8) }),
+    v.object({ mark, state: v.literal("failing"), since: boundedString(16) }),
+  ]);
+  const text = "ě".repeat(100);
+  for (const marked of [{}, { mark: undefined }, { mark: "stale" }] as const) {
+    expect(
+      projectResponseText({ ...marked, state: "current", at: text }, schema),
+    ).toEqual({ ...marked, state: "current", at: truncateTextBytes(text, 8) });
+    expect(
+      projectResponseText({ ...marked, state: "failing", since: text }, schema),
+    ).toEqual({
+      ...marked,
+      state: "failing",
+      since: truncateTextBytes(text, 16),
+    });
+  }
+});
+
 test("response text projection bounds a tuple's positions and its rest", () => {
   const item = v.object({ text: boundedString(8) });
   const schema = v.pipe(v.tupleWithRest([item], item), v.maxLength(3));

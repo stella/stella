@@ -1,3 +1,7 @@
+import * as v from "valibot";
+
+import { boundedString } from "@/api/lib/search/response-text-bounds";
+
 /** Why a ratio is shown but not stated as complete or incomplete. */
 export const CASE_LAW_COMPLETENESS_REASON = {
   /** The total is the length of the source's own listing, counted by us. */
@@ -81,3 +85,48 @@ export const CASE_LAW_COUNTRY_HEALTHS: readonly CaseLawCountryHealth[] =
       health !== CASE_LAW_COVERAGE_HEALTH.FAILING &&
       health !== CASE_LAW_COVERAGE_HEALTH.NOT_RUN,
   );
+
+/** The API bounds timestamps in bytes. Agent projections use their own text codec. */
+export const createCaseLawSourceHealthSchema = <
+  TInstant extends v.GenericSchema<string, string>,
+>(
+  instant: TInstant,
+) => {
+  const storedCountHealth = v.optional(v.literal("stale"));
+  return v.variant("state", [
+    v.object({
+      storedCount: storedCountHealth,
+      state: v.picklist([
+        CASE_LAW_COVERAGE_HEALTH.CURRENT,
+        CASE_LAW_COVERAGE_HEALTH.DELAYED,
+        CASE_LAW_COVERAGE_HEALTH.STALLED,
+      ]),
+      lastSyncAt: instant,
+    }),
+    v.object({
+      storedCount: storedCountHealth,
+      state: v.literal(CASE_LAW_COVERAGE_HEALTH.FAILING),
+      since: instant,
+      failedAttempts: v.number(),
+      lastSyncAt: v.nullable(instant),
+    }),
+    v.object({
+      storedCount: storedCountHealth,
+      state: v.literal(CASE_LAW_COVERAGE_HEALTH.NOT_RUN),
+      lastAttemptAt: v.nullable(instant),
+      lastSyncAt: v.nullable(instant),
+    }),
+    v.object({
+      storedCount: storedCountHealth,
+      state: v.picklist([
+        CASE_LAW_COVERAGE_HEALTH.DISABLED,
+        CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+        CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
+      ]),
+    }),
+  ]);
+};
+
+export const caseLawSourceHealthSchema = createCaseLawSourceHealthSchema(
+  boundedString(128),
+);

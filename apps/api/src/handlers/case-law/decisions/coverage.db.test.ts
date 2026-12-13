@@ -10,6 +10,7 @@ import fc from "fast-check";
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
 import { PL_NSA_SNAPSHOT } from "@stll/case-law-adapters/pl-nsa-dataset";
+import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -1357,6 +1358,44 @@ test(
     } finally {
       warn.mockRestore();
       error.mockRestore();
+    }
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: read source observations under the public role in the migrated database.
+test(
+  "an expired count stays dated and an uncounted source stays unknown",
+  async () => {
+    const measuredAt = new Date(NOW.getTime() - 2 * HOUR_IN_MS);
+    const boundary = measuredAt.getTime() + COVERAGE_COUNT_FRESH_WITHIN_MS;
+    for (const offset of [0, 1]) {
+      const coverage = (
+        await loadCoverage({ now: new Date(boundary + offset) })
+      ).unwrap();
+      const cze = coverage.countries.find(({ country }) => country === "CZE");
+      const measured = cze?.sources.find(
+        ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_NS,
+      );
+      expect(measured).toMatchObject({
+        storedDecisions: 4,
+        storedAsOf: measuredAt.toISOString(),
+      });
+      if (offset === 0) {
+        expect(measured?.health).not.toHaveProperty("storedCount");
+      } else {
+        expect(measured?.health).toMatchObject({ storedCount: "stale" });
+      }
+      expect(
+        cze?.sources.find(
+          ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_NSS,
+        ),
+      ).toMatchObject({
+        storedDecisions: null,
+        storedAsOf: null,
+      });
+      expect(cze?.stored.decisions).toBe(4);
+      expect(coverage.totals.stored.decisions).toBe(5);
     }
   },
   DB_TEST_TIMEOUT_MS,

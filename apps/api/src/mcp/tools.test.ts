@@ -9470,6 +9470,48 @@ describe("OpenAI-compatible MCP tools", () => {
       walk(result.structuredContent);
     });
 
+    test("a current sync reports an out-of-date stored count without a publisher total", async () => {
+      const [country] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = country.sources;
+      const lastSyncAt = CASE_LAW_COVERAGE_FIXTURE.generatedAt;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        freshness: { status: "refresh_pending", ageSeconds: 60 },
+        countsFreshness: { status: "stale", fold: 2, foldedAt: null },
+        countries: [
+          {
+            ...country,
+            health: "current",
+            latestSourceSyncAt: lastSyncAt,
+            sources: [
+              {
+                ...source,
+                edition: { type: "live" },
+                lastSyncAt,
+                storedAsOf: "2026-09-20T12:00:00.000Z",
+                health: { state: "current", lastSyncAt, storedCount: "stale" },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                health: { state: "current", storedCount: "stale" },
+                healthSentence:
+                  "Updates are current. The stored count is out of date.",
+                completeness: { state: "not-measured-yet" },
+              },
+            ],
+          },
+        ],
+      });
+    });
+
     test("states each typed state with its English sentence beside it", async () => {
       const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
       const [source] = czechia.sources;
