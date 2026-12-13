@@ -724,6 +724,11 @@ export const EXTRACTION_WORKER_ERROR_CODE = {
   memory: "worker_memory_exceeded",
   parser: "parser_failed",
   timeout: "worker_timeout",
+  /**
+   * The worker never started, or its pipe broke before it ended: nothing is
+   * known about the file it was given.
+   */
+  unobserved: "worker_exit_unobserved",
 } as const;
 
 export type ExtractionWorkerErrorCode =
@@ -742,12 +747,21 @@ const EXTRACTION_WORKER_TERMINATION_ERROR_CODE = {
   ExtractionWorkerErrorCode
 >;
 
-export const extractionWorkerErrorCode = (
-  termination: ExtractionWorkerTermination | null,
-): ExtractionWorkerErrorCode =>
-  termination === null
-    ? EXTRACTION_WORKER_ERROR_CODE.parser
-    : EXTRACTION_WORKER_TERMINATION_ERROR_CODE[termination.reason];
+/** `parser_failed` only when the worker ended by itself and reported so. */
+export const extractionWorkerErrorCode = ({
+  exitCode,
+  termination,
+}: {
+  exitCode: number | null;
+  termination: ExtractionWorkerTermination | null;
+}): ExtractionWorkerErrorCode => {
+  if (termination !== null) {
+    return EXTRACTION_WORKER_TERMINATION_ERROR_CODE[termination.reason];
+  }
+  return exitCode === null
+    ? EXTRACTION_WORKER_ERROR_CODE.unobserved
+    : EXTRACTION_WORKER_ERROR_CODE.parser;
+};
 
 /** File content extraction failure. */
 export class ExtractionWorkerError extends TaggedError(

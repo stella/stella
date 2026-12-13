@@ -23,6 +23,21 @@ export const OCR_LOCAL_MODEL_FILES = {
 /** Persisted-output contract for sandboxed native text extraction. */
 export const DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION = 1;
 
+/**
+ * Run error codes another attempt cannot clear: the stored file is gone, the
+ * store withholds it, or its parser refuses its bytes.
+ */
+export const DOCUMENT_SOURCE_FAILURE_CODE = {
+  fileMissing: "source_file_missing",
+  accessDenied: "storage_access_denied",
+  /** The store answers a withheld key and an absent one alike. */
+  accessDeniedOrFileMissing: "source_refused_or_missing",
+  parserFailed: "parser_failed",
+} as const;
+
+export type DocumentSourceFailureCode =
+  (typeof DOCUMENT_SOURCE_FAILURE_CODE)[keyof typeof DOCUMENT_SOURCE_FAILURE_CODE];
+
 /** Implementation-neutral document state exposed beyond the processing slice. */
 export const DOCUMENT_PROCESSING_KIND = "document-processing";
 export const DOCUMENT_PROCESSING_REQUIRED_STATUS = "requires_processing";

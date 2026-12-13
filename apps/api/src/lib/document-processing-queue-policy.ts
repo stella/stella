@@ -9,12 +9,30 @@ import {
 import type { documentProcessingRuns, workspaces } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
+import { DOCUMENT_PROCESSING_MAX_ATTEMPTS } from "@/api/lib/document-processing-contract";
 import { requiresDurableNativeExtraction } from "@/api/lib/search/process-extraction";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 export const SEARCH_INDEX_FAILURE_CODE = "search_index_failed";
 export const SEARCHABLE_PDF_FAILURE_CODE = "searchable_pdf_failed";
 export const SEARCH_INDEX_ATTEMPT_TIMEOUT_MS = 30_000;
+
+/**
+ * Whether reconciliation attempts this failed run again. An index failure
+ * from before its run's structure was recorded may carry no schedule, and is
+ * still due.
+ */
+export const isDocumentProcessingRetryScheduled = ({
+  attemptCount,
+  errorCode,
+  nextAttemptAt,
+}: Pick<
+  typeof documentProcessingRuns.$inferSelect,
+  "attemptCount" | "errorCode" | "nextAttemptAt"
+>): boolean =>
+  nextAttemptAt !== null ||
+  (errorCode === SEARCH_INDEX_FAILURE_CODE &&
+    attemptCount < DOCUMENT_PROCESSING_MAX_ATTEMPTS);
 
 export type CurrentDocumentSource = {
   content: FieldContent;
