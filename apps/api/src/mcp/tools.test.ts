@@ -13599,60 +13599,75 @@ describe("OpenAI-compatible MCP tools", () => {
     );
   });
 
-  test("read_document does not advertise a failed DOCX source as readable", async () => {
-    const sha256Hex = "a".repeat(64);
-    const currentDocx = {
-      encrypted: false,
-      fileName: "corrupt.docx",
-      id: "file_1",
-      mimeType: DOCX_MIME_TYPE,
-      pdfFileId: null,
-      sha256Hex,
-      sizeBytes: 128,
-      type: "file",
-      version: 1,
-    };
-    const result = await handleMcpToolCall({
-      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
-      context: createContext({
-        scopedDb: createScopedDb(
-          [],
-          null,
-          [currentDocx],
-          {
-            entityId: "00000000-0000-4000-8000-0000000e0001",
-            kind: "document",
-            name: "Corrupt Agreement",
-            workspaceId: WORKSPACE_ID,
-          },
-          {
-            runs: [
-              {
-                errorCode: "processing_failed",
-                finishedAt: new Date("2026-01-02T00:00:00.000Z"),
-                id: "run_native",
-                kind: "native-extraction",
-                sourceFileId: "file_1",
-                sourceSha256Hex: sha256Hex,
-                status: "failed",
-              },
-            ],
-          },
-        ),
-      }),
-      toolName: "read_document",
-    });
+  test.each([
+    [
+      "scheduled for another attempt",
+      new Date("2026-01-02T00:05:00.000Z"),
+      true,
+    ],
+    ["failed for good", null, false],
+  ] as const)(
+    "read_document does not advertise a DOCX source %s as readable",
+    async (_label, nextAttemptAt, retryable) => {
+      const sha256Hex = "a".repeat(64);
+      const currentDocx = {
+        encrypted: false,
+        fileName: "corrupt.docx",
+        id: "file_1",
+        mimeType: DOCX_MIME_TYPE,
+        pdfFileId: null,
+        sha256Hex,
+        sizeBytes: 128,
+        type: "file",
+        version: 1,
+      };
+      const result = await handleMcpToolCall({
+        args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
+        context: createContext({
+          scopedDb: createScopedDb(
+            [],
+            null,
+            [currentDocx],
+            {
+              entityId: "00000000-0000-4000-8000-0000000e0001",
+              kind: "document",
+              name: "Corrupt Agreement",
+              workspaceId: WORKSPACE_ID,
+            },
+            {
+              runs: [
+                {
+                  attemptCount: 1,
+                  errorCode:
+                    nextAttemptAt === null
+                      ? "parser_failed"
+                      : "processing_failed",
+                  finishedAt: new Date("2026-01-02T00:00:00.000Z"),
+                  id: "run_native",
+                  kind: "native-extraction",
+                  nextAttemptAt,
+                  sourceFileId: "file_1",
+                  sourceSha256Hex: sha256Hex,
+                  status: "failed",
+                },
+              ],
+            },
+          ),
+        }),
+        toolName: "read_document",
+      });
 
-    expect(parseToolPayload(result)).toMatchObject({
-      contentState: {
-        status: "failed",
-        processingKind: "document-processing",
-        runId: "run_native",
-        errorCode: "document_processing_failed",
-        retryable: true,
-      },
-    });
-  });
+      expect(parseToolPayload(result)).toMatchObject({
+        contentState: {
+          status: "failed",
+          processingKind: "document-processing",
+          runId: "run_native",
+          errorCode: "document_processing_failed",
+          retryable,
+        },
+      });
+    },
+  );
 
   test("read_document returns the exact manual OCR action for an extension-resolved PDF when automatic OCR is off", async () => {
     const textlessProjection = createExtractedContentRow({ charCount: 0 });
@@ -13861,63 +13876,73 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  test("read_document keeps extracted OCR content ready when only indexing failed", async () => {
-    const sha256Hex = "a".repeat(64);
-    const currentPdf = {
-      encrypted: false,
-      fileName: "scan.pdf",
-      id: "file_1",
-      mimeType: "application/pdf",
-      pdfFileId: null,
-      sha256Hex,
-      sizeBytes: 128,
-      type: "file",
-      version: 1,
-    };
-    const result = await handleMcpToolCall({
-      args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
-      context: {
-        ...createContext({
-          scopedDb: createScopedDb(
-            [],
-            createExtractedContentRow(),
-            [currentPdf],
-            {
-              entityId: "00000000-0000-4000-8000-0000000e0001",
-              kind: "document",
-              name: "Scan",
-              workspaceId: WORKSPACE_ID,
-            },
-            {
-              runs: [
-                {
-                  errorCode: "search_index_failed",
-                  finishedAt: null,
-                  id: "run_ocr",
-                  kind: "ocr",
-                  sourceFileId: "file_1",
-                  sourceSha256Hex: sha256Hex,
-                  status: "failed",
-                },
-              ],
-            },
-          ),
-        }),
-        grantedScopes: ["stella:read", "stella:matters_write"],
-        request: new Request("https://example.test/mcp"),
-      },
-      toolName: "read_document",
-    });
+  test.each([
+    ["with a replay scheduled", 2, new Date("2026-01-02T00:05:00.000Z"), true],
+    ["with a replay due but unscheduled", 2, null, true],
+    ["for good", 5, null, false],
+  ] as const)(
+    "read_document keeps extracted OCR content ready when only indexing failed %s",
+    async (_label, attemptCount, nextAttemptAt, retryable) => {
+      const sha256Hex = "a".repeat(64);
+      const currentPdf = {
+        encrypted: false,
+        fileName: "scan.pdf",
+        id: "file_1",
+        mimeType: "application/pdf",
+        pdfFileId: null,
+        sha256Hex,
+        sizeBytes: 128,
+        type: "file",
+        version: 1,
+      };
+      const result = await handleMcpToolCall({
+        args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
+        context: {
+          ...createContext({
+            scopedDb: createScopedDb(
+              [],
+              createExtractedContentRow(),
+              [currentPdf],
+              {
+                entityId: "00000000-0000-4000-8000-0000000e0001",
+                kind: "document",
+                name: "Scan",
+                workspaceId: WORKSPACE_ID,
+              },
+              {
+                runs: [
+                  {
+                    attemptCount,
+                    errorCode: "search_index_failed",
+                    finishedAt: null,
+                    id: "run_ocr",
+                    kind: "ocr",
+                    nextAttemptAt,
+                    sourceFileId: "file_1",
+                    sourceSha256Hex: sha256Hex,
+                    status: "failed",
+                  },
+                ],
+              },
+            ),
+          }),
+          grantedScopes: ["stella:read", "stella:matters_write"],
+          request: new Request("https://example.test/mcp"),
+        },
+        toolName: "read_document",
+      });
 
-    expect(parseToolPayload(result)).toMatchObject({
-      contentState: { status: "ready", source: "extracted_text" },
-      searchIndexState: {
-        status: "failed",
-        errorCode: "search_index_failed",
-        runId: "run_ocr",
-      },
-    });
-  });
+      expect(parseToolPayload(result)).toMatchObject({
+        contentState: { status: "ready", source: "extracted_text" },
+        searchIndexState: {
+          status: "failed",
+          errorCode: "search_index_failed",
+          runId: "run_ocr",
+          retryable,
+        },
+      });
+    },
+  );
 
   test("read_document treats workspace-unavailable OCR cancellation as terminal", async () => {
     const sha256Hex = "a".repeat(64);

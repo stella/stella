@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { RefreshCwIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 
 import { detached } from "@/lib/detached";
@@ -15,9 +16,15 @@ type QueryViewFeedbackProps<TData, TError> = {
   /** Retries the step that failed when it is not the read itself (a next
    *  page); the read's own refetch otherwise. */
   onRetry?: (() => Promise<unknown>) | undefined;
+  /** "line" states the outcome in words, in the content's place. "compact"
+   *  stands beside content that stays: one icon, the spinner or the failed
+   *  read's retry, which names the failure in its tooltip. A phone's bar has
+   *  no room for words beside a title and its open editor. */
+  layout?: "line" | "compact" | undefined;
 };
 
 export const QueryViewFeedback = <TData, TError>({
+  layout = "line",
   message,
   onRetry,
   view,
@@ -25,6 +32,9 @@ export const QueryViewFeedback = <TData, TError>({
   const t = useTranslations();
   switch (view.type) {
     case "pending":
+      if (layout === "compact") {
+        return <Loader label={t("common.loading")} size="sm" />;
+      }
       return (
         <div
           role="status"
@@ -47,6 +57,30 @@ export const QueryViewFeedback = <TData, TError>({
       view satisfies never;
       return panic("Unhandled query feedback state");
   }
+  const failure = message ?? t("common.somethingWentWrong");
+  const retry = () =>
+    detached((onRetry ?? view.retry)(), "query-view-feedback.retry");
+  if (layout === "compact") {
+    return (
+      <div role="alert" className="flex shrink-0 items-center">
+        <span className="sr-only">{failure}</span>
+        <Button
+          aria-label={t("common.retry")}
+          onClick={retry}
+          // An editor in the content beside it commits on blur, so the press
+          // leaves the focus there.
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          size="icon-xs"
+          tooltip={failure}
+          variant="ghost"
+        >
+          <RefreshCwIcon aria-hidden="true" className="text-destructive" />
+        </Button>
+      </div>
+    );
+  }
   return (
     // Wraps and shrinks, whatever the container sets: a narrow or
     // single-line column (the sidebar) holds this too, and a row that cannot
@@ -55,16 +89,8 @@ export const QueryViewFeedback = <TData, TError>({
       role="alert"
       className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal"
     >
-      <span className="text-destructive min-w-0 text-sm">
-        {message ?? t("common.somethingWentWrong")}
-      </span>
-      <Button
-        size="xs"
-        variant="ghost"
-        onClick={() =>
-          detached((onRetry ?? view.retry)(), "query-view-feedback.retry")
-        }
-      >
+      <span className="text-destructive min-w-0 text-sm">{failure}</span>
+      <Button size="xs" variant="ghost" onClick={retry}>
         {t("common.retry")}
       </Button>
     </div>

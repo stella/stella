@@ -146,7 +146,11 @@ const FullscreenPdfViewer = () => {
           page={pageNumber}
           scaleOffset={scaleOffset}
           renderPage={(props) => (
-            <PDFPage {...props} renderOverlay={renderPageOverlay} />
+            <PDFPage
+              {...props}
+              renderOverlay={renderPageOverlay}
+              timingSurface="full-view"
+            />
           )}
         />
       </PdfSelectionActions>

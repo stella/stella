@@ -3,7 +3,8 @@
  * has no structure at the current builder version and requests a `structure`
  * processing run for each. It reads no file and calls no external service;
  * the run does that work, one file at a time, under the processing queue's
- * own limits.
+ * own limits. A file whose parsing already failed for good is requested too:
+ * its run records it as unreadable without opening it.
  *
  * A field is left alone when:
  * - its record already holds a structure at the current builder version for

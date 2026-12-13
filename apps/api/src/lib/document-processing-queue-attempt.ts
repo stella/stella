@@ -1,11 +1,17 @@
 import { TaggedError } from "better-result";
 
 import type { documentProcessingRuns } from "@/api/db/schema";
-import { DOCUMENT_PROCESSING_MAX_ATTEMPTS } from "@/api/lib/document-processing-contract";
 import {
+  DOCUMENT_PROCESSING_MAX_ATTEMPTS,
+  DOCUMENT_SOURCE_FAILURE_CODE,
+} from "@/api/lib/document-processing-contract";
+import { DocumentOcrError } from "@/api/lib/document-processing-ocr-result";
+import {
+  DocumentProcessingJobError,
   SEARCH_INDEX_FAILURE_CODE,
   SEARCHABLE_PDF_FAILURE_CODE,
 } from "@/api/lib/document-processing-queue-policy";
+import { runSourceVerdict } from "@/api/lib/document-understanding/run-source";
 import { isTransientRedisConnectionError } from "@/api/lib/redis-error-classification";
 
 const RETRYABLE_AUTOMATIC_OCR_FAILURE_CODES = [
@@ -13,6 +19,24 @@ const RETRYABLE_AUTOMATIC_OCR_FAILURE_CODES = [
   "processing_failed",
   "request_failed",
 ] as const;
+
+/** An error and everything it wraps, outermost first. */
+const causeChain = function* (error: unknown): Generator {
+  const visited = new Set<unknown>();
+  let current: unknown = error;
+  while (current !== undefined && !visited.has(current)) {
+    yield current;
+    visited.add(current);
+    if (
+      typeof current !== "object" ||
+      current === null ||
+      !("cause" in current)
+    ) {
+      return;
+    }
+    current = current.cause;
+  }
+};
 
 const isLifecycleInterruptionError = ({
   error,
@@ -25,21 +49,10 @@ const isLifecycleInterruptionError = ({
     return false;
   }
 
-  const visited = new Set<unknown>();
-  let current: unknown = error;
-  while (current !== undefined && !visited.has(current)) {
-    if (current === lifecycleSignal.reason) {
+  for (const node of causeChain(error)) {
+    if (node === lifecycleSignal.reason) {
       return true;
     }
-    visited.add(current);
-    if (
-      typeof current !== "object" ||
-      current === null ||
-      !("cause" in current)
-    ) {
-      return false;
-    }
-    current = current.cause;
   }
   return false;
 };
@@ -131,3 +144,48 @@ export const isRetryableOcrDerivativeFailure = ({
 }): boolean =>
   errorCode === SEARCHABLE_PDF_FAILURE_CODE &&
   attemptCount < DOCUMENT_PROCESSING_MAX_ATTEMPTS;
+
+/**
+ * The code a failed attempt persists. A verdict on the run's source names the
+ * failure whichever stage wrapped it, so every kind of run settles it alike.
+ */
+export const documentProcessingFailureCode = (error: unknown): string => {
+  for (const node of causeChain(error)) {
+    const code = runSourceVerdict(node);
+    if (code !== null) {
+      return code;
+    }
+  }
+  return DocumentProcessingJobError.is(error) || DocumentOcrError.is(error)
+    ? error.code
+    : "processing_failed";
+};
+
+const SOURCE_FAILURE_CODES: ReadonlySet<string> = new Set(
+  Object.values(DOCUMENT_SOURCE_FAILURE_CODE),
+);
+
+/** Whether another attempt at the same source could end differently. */
+export const isRetryableDocumentProcessingFailure = ({
+  attemptCount,
+  errorCode,
+  kind,
+  requestSource,
+}: Pick<
+  typeof documentProcessingRuns.$inferSelect,
+  "attemptCount" | "kind" | "requestSource"
+> & { errorCode: string }): boolean => {
+  if (SOURCE_FAILURE_CODES.has(errorCode)) {
+    return false;
+  }
+  return (
+    kind !== "ocr" ||
+    isRetryableAutomaticOcrFailure({
+      attemptCount,
+      errorCode,
+      requestSource,
+    }) ||
+    isRetryableSearchIndexFailure(errorCode) ||
+    isRetryableOcrDerivativeFailure({ attemptCount, errorCode })
+  );
+};

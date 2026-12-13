@@ -31,7 +31,7 @@ import {
 } from "@/lib/resource-query-roots.logic";
 import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 // ── Key factory ─────────────────────────────────────
 

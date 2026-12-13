@@ -56,7 +56,6 @@ import {
   getWorkspaceReconnectQueryActions,
   RESOURCE_MUTATION_CONTRACTS,
   resourceMutation,
-  resourceQueryOptions,
 } from "@/lib/workspace-realtime";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
@@ -79,6 +78,7 @@ import {
   timeEntriesOptions,
 } from "@/lib/workspaces/queries/time-entries";
 import { RESOURCE_MUTATION_WRITES } from "@/lib/workspaces/realtime-mutation-writes";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { applyResourceQueryActions } from "@/testing/resource-query-actions.test-fixtures";
 
 const WORKSPACE_ID = "workspace-rename";

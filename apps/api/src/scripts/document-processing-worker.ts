@@ -21,7 +21,6 @@ import {
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
-import { refreshS3 } from "@/api/lib/s3";
 
 const IDLE_CHECK_INTERVAL_MS = 60_000;
 // Well inside the interval, so a sample stuck on a hung read ends before
@@ -77,7 +76,6 @@ const idleExitFields = (reason: IdleExitReason): LoggerAttributes => {
 };
 
 await assertDatabaseLoginPosture(rootDb);
-await refreshS3();
 // The host owns the root connection and hands it to its worker.
 const documentProcessingWorkers = createBullMqWorkerHost(
   "document-processing-worker",

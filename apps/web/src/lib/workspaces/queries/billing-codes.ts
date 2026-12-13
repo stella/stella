@@ -7,9 +7,9 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { billingCodesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import type { BillingCodeListOwner } from "@/lib/workspaces/queries/rate-owner";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const BILLING_CODE_QUERY_MODE = {
   ACTIVE: "active",

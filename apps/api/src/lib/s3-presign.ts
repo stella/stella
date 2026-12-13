@@ -48,18 +48,27 @@ import { detached } from "@/api/lib/analytics/capture";
 import { contentDisposition } from "@/api/lib/content-disposition";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { recordReadWork } from "@/api/lib/observability/request-work";
+import {
+  meterStorageReadStream,
+  recordReadWork,
+} from "@/api/lib/observability/request-work";
+import type { S3ObjectStream } from "@/api/lib/s3";
 import {
   isMissingS3ObjectError,
+  readableChunks,
   resolveS3Credentials,
   TEMP_UPLOAD_TAGGING,
 } from "@/api/lib/s3";
-import { createS3CredentialGuard } from "@/api/lib/s3/credential-guard";
+import {
+  createS3CredentialGuard,
+  isExpiredCredentialsError,
+} from "@/api/lib/s3/credential-guard";
 import {
   issueSessionBoundCredentialTtl,
   requireSessionCredentialIssuer,
 } from "@/api/lib/synthetic-principal/credential-policy";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
+import { isRecord } from "@/api/lib/type-guards";
 
 export class S3PresignError extends TaggedError("S3PresignError")<{
   message: string;
@@ -75,6 +84,28 @@ export class S3PresignError extends TaggedError("S3PresignError")<{
 export class S3ObjectMissingError extends TaggedError("S3ObjectMissingError")<{
   message: string;
   cause: unknown;
+}> {}
+
+/**
+ * The store refused a tenant object to its organization/workspace session.
+ * No retry clears it: a grant, or the key, has to change.
+ *
+ * `refused_or_missing` is a read whose session may not list the bucket. The
+ * store then answers a key it does not hold exactly as one it withholds, so
+ * the error says both rather than guess.
+ */
+export class S3ObjectRefusedError extends TaggedError("S3ObjectRefusedError")<{
+  message: string;
+  established: "refused" | "refused_or_missing";
+  cause: unknown;
+}> {}
+
+/** The object is larger than its reader accepts; no body was handed over. */
+export class S3ObjectTooLargeError extends TaggedError(
+  "S3ObjectTooLargeError",
+)<{
+  message: string;
+  maxBytes: number;
 }> {}
 
 /**
@@ -521,6 +552,8 @@ const getTenantAwsS3Client = async ({
   return await getScopedAwsS3Client(scope, actions, 0);
 };
 
+type TenantReadBounds = { maxBytes: number; signal: AbortSignal };
+
 type TenantS3OperationHooks = {
   resolveClient: typeof getTenantAwsS3Client;
   headObjectSize: (
@@ -531,8 +564,13 @@ type TenantS3OperationHooks = {
   readObject: (
     client: AwsS3Client,
     command: GetObjectCommand,
-    signal: AbortSignal,
+    bounds: TenantReadBounds,
   ) => Promise<Uint8Array>;
+  openObject: (
+    client: AwsS3Client,
+    command: GetObjectCommand,
+    signal: AbortSignal,
+  ) => Promise<S3ObjectStream>;
   writeObject: (
     client: AwsS3Client,
     command: PutObjectCommand,
@@ -545,17 +583,22 @@ export const createTenantS3RequestSignal = (
   timeoutMs = AWS_SDK_REQUEST_TIMEOUT_MS,
 ): AbortSignal => AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
 
-const readTenantObjectBody = async ({
-  Body,
-  ContentLength,
-}: GetObjectCommandOutput): Promise<Result<Uint8Array, S3PresignError>> => {
-  if (
-    ContentLength === undefined ||
-    ContentLength > FILE_SIZE_LIMIT_BYTES.document
-  ) {
+const readTenantObjectBody = async (
+  { Body, ContentLength }: GetObjectCommandOutput,
+  maxBytes: number,
+): Promise<Result<Uint8Array, S3ObjectTooLargeError | S3PresignError>> => {
+  if (ContentLength === undefined) {
     return Result.err(
       new S3PresignError({
-        message: "S3 object length does not satisfy the document byte limit",
+        message: "S3 returned an object without a length",
+      }),
+    );
+  }
+  if (ContentLength > maxBytes) {
+    return Result.err(
+      new S3ObjectTooLargeError({
+        message: "S3 object length exceeds the byte limit of its reader",
+        maxBytes,
       }),
     );
   }
@@ -583,15 +626,45 @@ const readTenantObjectBody = async ({
         },
       }),
     ),
-    FILE_SIZE_LIMIT_BYTES.document,
+    maxBytes,
   );
   return bytes === null
     ? Result.err(
-        new S3PresignError({
-          message: "S3 object body exceeds the document byte limit",
+        new S3ObjectTooLargeError({
+          message: "S3 object body exceeds the byte limit of its reader",
+          maxBytes,
         }),
       )
     : Result.ok(bytes);
+};
+
+const openTenantObjectBody = async ({
+  Body,
+  ContentLength,
+}: GetObjectCommandOutput): Promise<Result<S3ObjectStream, S3PresignError>> => {
+  const body = Body?.transformToWebStream();
+  if (body === undefined || ContentLength === undefined) {
+    await body?.cancel();
+    return Result.err(
+      new S3PresignError({
+        message: "S3 returned an object without a body or a length",
+      }),
+    );
+  }
+  return Result.ok({
+    sizeBytes: ContentLength,
+    chunks: readableChunks(meterStorageReadStream(body)),
+  });
+};
+
+/** A body the operation can use, or its defect as the operation's failure. */
+const usableTenantBody = <T>(
+  body: Result<T, S3ObjectTooLargeError | S3PresignError>,
+): T => {
+  if (Result.isError(body)) {
+    throw body.error;
+  }
+  return body.value;
 };
 
 const DEFAULT_TENANT_S3_OPERATION_HOOKS: TenantS3OperationHooks = {
@@ -602,7 +675,7 @@ const DEFAULT_TENANT_S3_OPERATION_HOOKS: TenantS3OperationHooks = {
     });
     return response.ContentLength ?? null;
   },
-  readObject: async (client, command, signal) => {
+  readObject: async (client, command, { maxBytes, signal }) => {
     const operation = new AbortController();
     try {
       const response = await client.send(command, {
@@ -610,15 +683,17 @@ const DEFAULT_TENANT_S3_OPERATION_HOOKS: TenantS3OperationHooks = {
           AbortSignal.any([signal, operation.signal]),
         ),
       });
-      const body = await readTenantObjectBody(response);
-      if (Result.isError(body)) {
-        throw body.error;
-      }
-      return body.value;
+      return usableTenantBody(await readTenantObjectBody(response, maxBytes));
     } finally {
       // Header refusal must close the unread body without aborting its caller.
       operation.abort();
     }
+  },
+  openObject: async (client, command, signal) => {
+    // No request deadline here: the signal also ends the body, which runs on
+    // for as long as its reader needs.
+    const response = await client.send(command, { abortSignal: signal });
+    return usableTenantBody(await openTenantObjectBody(response));
   },
   writeObject: async (client, command, signal) => {
     await client.send(command, {
@@ -682,11 +757,81 @@ const evictTenantAwsS3Client = async ({
   }
 };
 
+type TenantObjectStage = "session" | "object";
+
+/**
+ * An access decision that stands until a grant or the key changes, which the
+ * service names `AccessDenied`. A 403 under any other name is about the
+ * credential or the request, and a later attempt may carry a good one.
+ */
+const isAccessRefusal = (error: unknown): boolean =>
+  isRecord(error) &&
+  error["name"] === "AccessDenied" &&
+  !isExpiredCredentialsError(error);
+
+/** What the SDK names an answer without a body. */
+const SDK_UNNAMED_ERROR = "Unknown";
+
+/**
+ * A 403 without a reason, as every refused HeadObject is: the answer has no
+ * body to name one. The key may be withheld or absent, or the credential
+ * stale, so it decides nothing about the object.
+ */
+export const isUnexplainedS3Refusal = (error: unknown): boolean => {
+  if (!isRecord(error)) {
+    return false;
+  }
+  const { name, $metadata: metadata } = error;
+  return (
+    name === SDK_UNNAMED_ERROR &&
+    isRecord(metadata) &&
+    metadata["httpStatusCode"] === 403
+  );
+};
+
+type TenantObjectFailureOptions = {
+  actions: readonly S3SigningAction[];
+  error: unknown;
+  /** Where the operation stopped: opening its session, or on the object. */
+  stage: TenantObjectStage;
+};
+
+/** The typed reason a tenant operation cannot heal, or null for any other. */
+const tenantObjectFailure = ({
+  actions,
+  error,
+  stage,
+}: TenantObjectFailureOptions):
+  S3ObjectMissingError | S3ObjectRefusedError | null => {
+  if (isMissingS3ObjectError(error)) {
+    return new S3ObjectMissingError({
+      message: "The store holds no object for the key",
+      cause: error,
+    });
+  }
+  if (!isAccessRefusal(error)) {
+    return null;
+  }
+  return stage === "object" && actions.includes("s3:GetObject")
+    ? new S3ObjectRefusedError({
+        established: "refused_or_missing",
+        message: "The store refused the object, or does not hold it",
+        cause: error,
+      })
+    : new S3ObjectRefusedError({
+        established: "refused",
+        message: "The store refused access to the object",
+        cause: error,
+      });
+};
+
 /**
  * Run one tenant-object operation on a freshly resolved client. Cached
  * clients carry credentials that can expire (the task role rotates; a scoped
  * session ends), so an expired-credential refusal evicts the client and
- * replays the operation once, as the unscoped documents helpers do.
+ * replays the operation once, as the unscoped documents helpers do. A missing
+ * or refused object leaves typed; every other failure leaves as the SDK
+ * raised it.
  */
 const runTenantS3Operation = async <T>({
   actions,
@@ -708,14 +853,29 @@ const runTenantS3Operation = async <T>({
       await evictTenantAwsS3Client({ actions, client, scope });
     },
   });
-  return await credentials.run(async () => {
+  let stage: TenantObjectStage = "session";
+  const attempted = credentials.run(async () => {
+    stage = "session";
     client = await tenantS3OperationHooks.resolveClient({
       actions,
       key,
       scope,
     });
+    stage = "object";
     return await operation(client);
   });
+  const outcome = await Result.tryPromise({
+    try: async () => await attempted,
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(outcome)) {
+    return outcome.value;
+  }
+  const failure = tenantObjectFailure({ actions, error: outcome.error, stage });
+  if (failure !== null) {
+    throw failure;
+  }
+  return await attempted;
 };
 
 /**
@@ -746,13 +906,73 @@ export const readTenantS3ObjectSize = async ({
     scope,
   });
 
-/** Read an object after enforcing its organization/workspace key scope. */
-export const readTenantS3ArrayBuffer = async ({
+/**
+ * An object's stored size and modification time without reading it, after
+ * enforcing its organization/workspace key scope.
+ */
+export const readTenantS3ObjectMetadata = async ({
   key,
   scope,
   signal,
 }: {
   key: string;
+  scope: S3SigningScope;
+  signal: AbortSignal;
+}): Promise<Pick<HeadObjectResult, "contentLength" | "lastModified">> =>
+  await runTenantS3Operation({
+    actions: ["s3:GetObject"],
+    key,
+    operation: async (client) => {
+      const response = await client.send(
+        new HeadObjectCommand({ Bucket: envBase.S3_BUCKET, Key: key }),
+        { abortSignal: createTenantS3RequestSignal(signal) },
+      );
+      return {
+        contentLength: response.ContentLength ?? 0,
+        lastModified: response.LastModified ?? null,
+      };
+    },
+    scope,
+  });
+
+/**
+ * Open an object as a stream of chunks after enforcing its
+ * organization/workspace key scope. Memory holds one network chunk at a time;
+ * `signal` cancels the open and the whole body.
+ */
+export const openTenantS3ObjectStream = async ({
+  key,
+  scope,
+  signal,
+}: {
+  key: string;
+  scope: S3SigningScope;
+  signal: AbortSignal;
+}): Promise<S3ObjectStream> =>
+  await runTenantS3Operation({
+    actions: ["s3:GetObject"],
+    key,
+    operation: async (client) =>
+      await tenantS3OperationHooks.openObject(
+        client,
+        new GetObjectCommand({ Bucket: envBase.S3_BUCKET, Key: key }),
+        signal,
+      ),
+    scope,
+  });
+
+/**
+ * Read an object of at most `maxBytes` (a document, unless given) after
+ * enforcing its organization/workspace key scope.
+ */
+export const readTenantS3ArrayBuffer = async ({
+  key,
+  maxBytes = FILE_SIZE_LIMIT_BYTES.document,
+  scope,
+  signal,
+}: {
+  key: string;
+  maxBytes?: number;
   scope: S3SigningScope;
   signal: AbortSignal;
 }): Promise<ArrayBuffer> => {
@@ -763,7 +983,7 @@ export const readTenantS3ArrayBuffer = async ({
       await tenantS3OperationHooks.readObject(
         client,
         new GetObjectCommand({ Bucket: envBase.S3_BUCKET, Key: key }),
-        signal,
+        { maxBytes, signal },
       ),
     scope,
   });

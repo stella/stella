@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { AVT_MODES } from "@/features/avt/avt-mode";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { detached } from "@/lib/detached";
 import { loadCallerFeature } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import {
@@ -29,6 +30,7 @@ import {
 import { legalListsOptions } from "@/lib/workspaces/queries/legal-lists";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
+import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 import { isFilesystemView } from "@/lib/workspaces/view-layout";
 import {
   optionalSearchStringSchema,
@@ -86,6 +88,27 @@ export const Route = createFileRoute(
         await ensureRouteQueryData(queryClient, propertiesOptions(workspaceId));
       },
       overview: async () => {
+        // MembersSection and LeadSection always subscribe to workspace members
+        // on the overview page; warm the query alongside overview + activity so
+        // it does not open a separate sequential round after mount.
+        detached(
+          prefetchRouteQuery(
+            queryClient,
+            workspaceMembersOptions(workspaceId),
+            (error: unknown) => {
+              getAnalytics().captureError(error, {
+                fingerprintKey:
+                  "workspaces.workspaceId.viewId.index.loader:members-failure",
+                scope: {
+                  type: "request",
+                  method: "GET",
+                  routeTemplate: "/_protected/workspaces/$workspaceId/$viewId/",
+                },
+              });
+            },
+          ),
+          "workspace-view-index.prefetch",
+        );
         await Promise.all([
           ensureRouteQueryData(
             queryClient,

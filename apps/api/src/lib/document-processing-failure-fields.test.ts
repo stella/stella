@@ -24,10 +24,13 @@ const terminationFor = (
   reason: SubprocessTerminationReason,
 ): ExtractionWorkerTermination => ({ reason, signalCode: "SIGKILL" });
 
-const errorFor = (termination: ExtractionWorkerTermination | null) =>
+const errorFor = (
+  termination: ExtractionWorkerTermination | null,
+  exitCode: number | null = termination === null ? 1 : null,
+) =>
   new ExtractionWorkerError({
-    code: extractionWorkerErrorCode(termination),
-    exitCode: termination === null ? 1 : null,
+    code: extractionWorkerErrorCode({ exitCode, termination }),
+    exitCode,
     message: MESSAGE,
     mimeType: "application/pdf",
     sizeBytes: 12_345,
@@ -36,22 +39,23 @@ const errorFor = (termination: ExtractionWorkerTermination | null) =>
   });
 
 /**
- * `null` is the parser branch: it is the one code with no termination, so it
- * cannot be derived from the reason list and has to be named here.
+ * The parser and the unobserved exit have no termination, so they cannot be
+ * derived from the reason list and have to be named here.
  */
-const TERMINATIONS = [
-  null,
-  ...Object.values(SUBPROCESS_TERMINATION_REASON).map(terminationFor),
+const FAILURES = [
+  errorFor(null),
+  errorFor(null, null),
+  ...Object.values(SUBPROCESS_TERMINATION_REASON).map((reason) =>
+    errorFor(terminationFor(reason)),
+  ),
 ];
 
 describe("documentProcessingFailureFields", () => {
   test("discriminates every extraction failure code", () => {
     const exercised = new Set<ExtractionWorkerErrorCode>();
-    for (const termination of TERMINATIONS) {
-      const code = extractionWorkerErrorCode(termination);
-      expect(
-        documentProcessingFailureFields(errorFor(termination)),
-      ).toMatchObject({
+    for (const error of FAILURES) {
+      const { code } = error;
+      expect(documentProcessingFailureFields(error)).toMatchObject({
         "error.code": code,
         "error.type": "ExtractionWorkerError",
         mimeType: "application/pdf",
@@ -81,10 +85,8 @@ describe("documentProcessingFailureFields", () => {
   });
 
   test("never carries the message", () => {
-    for (const termination of TERMINATIONS) {
-      const values = Object.values(
-        documentProcessingFailureFields(errorFor(termination)),
-      );
+    for (const error of FAILURES) {
+      const values = Object.values(documentProcessingFailureFields(error));
       expect(values.some((value) => value.includes(MESSAGE))).toBe(false);
     }
   });

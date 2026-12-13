@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.3.5
+
+### Patch Changes
+
+- [#11001](https://github.com/stella/stella/pull/11001) [`b00ee67`](https://github.com/stella/stella/commit/b00ee67022b61b2d1f0eebd69c01c31e0b86944e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A failed document state's `retryable` is `false` once no further processing attempt is due.
+
 ## 9.3.4
 
 ### Patch Changes

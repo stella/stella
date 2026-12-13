@@ -16,8 +16,9 @@ import {
   responseByteFile,
   responseByteStream,
 } from "@/api/tests/helpers/response-byte-stream";
+import { startScopedOnlyS3 } from "@/api/tests/helpers/scoped-s3";
 
-import { readStoredFile } from "./stored-file";
+import { readStoredFile, readTenantStoredFile } from "./stored-file";
 
 describe("bounded stored file reads", () => {
   test("reads at the byte boundary and refuses larger objects", async () => {
@@ -275,5 +276,42 @@ describe("stored file default transport ownership", () => {
       await reading;
       store.stop();
     }
+  });
+});
+
+describe("tenant stored file reads", () => {
+  const scope = { organizationId: "org_1", workspaceId: "ws_1" };
+  const key = testFileKey("org_1/ws_1/plna-moc.pdf");
+  const bytes = new TextEncoder().encode("Plná moc");
+
+  test("carry the scope, the byte limit and the file's provenance", async () => {
+    const store = startScopedOnlyS3();
+    store.put(envBase.S3_BUCKET, key, bytes, "application/pdf");
+    const read = async (maxBytes: number) =>
+      await readTenantStoredFile({
+        key,
+        maxBytes,
+        mimeType: "application/pdf",
+        scope,
+        signal: AbortSignal.timeout(5000),
+      });
+    try {
+      const file = await read(bytes.byteLength);
+      expect(new Uint8Array(file.bytes)).toEqual(bytes);
+      expect(file.source).toEqual({ type: "stored", key });
+      expect(await rejectionOf(read(bytes.byteLength - 1))).toMatchObject({
+        _tag: "S3ObjectTooLargeError",
+      });
+      expect(store.ownerRequests()).toEqual([]);
+    } finally {
+      store.stop();
+    }
+  });
+
+  test("the unscoped reader cannot stand in for the tenant one", () => {
+    type TenantRead = typeof readTenantStoredFile;
+    // @ts-expect-error the unscoped reader takes no scope
+    const reader: TenantRead = readStoredFile;
+    expect(reader).toBeFunction();
   });
 });

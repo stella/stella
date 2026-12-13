@@ -123,7 +123,7 @@ const extractionError = ({
   workerErrorClass?: string | null;
 }): ExtractionWorkerError =>
   new ExtractionWorkerError({
-    code: extractionWorkerErrorCode(termination),
+    code: extractionWorkerErrorCode({ exitCode, termination }),
     exitCode,
     message,
     mimeType: "application/pdf",

@@ -18,6 +18,7 @@ import {
   parseOcrPage,
   validateOcrResult,
 } from "@/api/lib/document-processing-ocr-result";
+import { withRunSource } from "@/api/lib/document-understanding/run-source";
 import type { FileKey } from "@/api/lib/file-key";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -27,7 +28,7 @@ import {
 import type { S3SigningScope } from "@/api/lib/s3-presign";
 import {
   readTenantS3ArrayBuffer,
-  readTenantS3ObjectSize,
+  S3ObjectTooLargeError,
 } from "@/api/lib/s3-presign";
 import { spawnWorker } from "@/api/lib/subprocess";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
@@ -89,33 +90,16 @@ export const recognizePdfTextLocally = async ({
         });
       }
 
-      // Refuse an oversized source before materializing it; the post-read
-      // check backstops storage backends that do not report a length.
-      const declaredSize = await readTenantS3ObjectSize({
-        key: sourceKey,
-        scope,
-        signal,
-      });
-      if (
-        declaredSize !== null &&
-        declaredSize > LIMITS.documentOcrSourceMaxBytes
-      ) {
-        throw new DocumentOcrError({
-          code: "response_too_large",
-          message: "OCR source document exceeded the allowed size",
-        });
-      }
-      const source = await readTenantS3ArrayBuffer({
-        key: sourceKey,
-        scope,
-        signal,
-      });
-      if (source.byteLength > LIMITS.documentOcrSourceMaxBytes) {
-        throw new DocumentOcrError({
-          code: "response_too_large",
-          message: "OCR source document exceeded the allowed size",
-        });
-      }
+      // The read refuses an oversized source by its length, before its body.
+      const source = await withRunSource(
+        async () =>
+          await readTenantS3ArrayBuffer({
+            key: sourceKey,
+            maxBytes: LIMITS.documentOcrSourceMaxBytes,
+            scope,
+            signal,
+          }),
+      );
       signal.throwIfAborted();
       const output = await runWorker({
         workerPath: WORKER_PATH,
@@ -137,14 +121,22 @@ export const recognizePdfTextLocally = async ({
         assembleDocumentOcrResult(parseWorkerOutput(output.value)),
       );
     },
-    catch: (cause) =>
-      cause instanceof DocumentOcrError
-        ? cause
+    catch: (cause) => {
+      if (cause instanceof DocumentOcrError) {
+        return cause;
+      }
+      return S3ObjectTooLargeError.is(cause)
+        ? new DocumentOcrError({
+            code: "response_too_large",
+            message: "OCR source document exceeded the allowed size",
+            cause,
+          })
         : new DocumentOcrError({
             code: "request_failed",
             message: "Local OCR failed",
             cause,
-          }),
+          });
+    },
   });
 
 export const isLocalDocumentOcrConfigured = (): boolean =>

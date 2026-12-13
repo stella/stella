@@ -278,6 +278,10 @@
     ],
     "scripts/docker-source-closure.test.ts": ["**"],
     "scripts/document-identity-guard.test.ts": ["**"],
+    "scripts/document-worker-storage-boundary.test.ts": [
+      "apps/api/src/**",
+      "packages/**"
+    ],
     "scripts/dom-test-isolation.test.ts": ["**"],
     "scripts/download-run-artifact.test.ts": ["**"],
     "scripts/draft-release-reads.test.ts": ["**"],

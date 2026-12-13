@@ -5,8 +5,8 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { api } from "@/lib/api";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { taskKeys } from "@/lib/workspaces/queries/tasks.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export { taskKeys } from "@/lib/workspaces/queries/tasks.logic";
 

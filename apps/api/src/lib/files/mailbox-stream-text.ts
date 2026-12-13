@@ -7,28 +7,29 @@ import {
   ExtractionWorkerError,
 } from "@/api/lib/errors/tagged-errors";
 import type { FileKey } from "@/api/lib/file-key";
-import { openS3ObjectStream } from "@/api/lib/s3";
+import { openS3ObjectStream, type S3ObjectStream } from "@/api/lib/s3";
+import {
+  openTenantS3ObjectStream,
+  type S3SigningScope,
+} from "@/api/lib/s3-presign";
 import {
   extractMailboxStreamText,
   type StreamedMailboxFormat,
 } from "@/api/lib/search/extract-content";
 
-/**
- * Streams a stored mailbox, one network chunk in memory at a time. A live
- * file's object is never removed while the file is live, so one the store
- * does not hold is a broken invariant, never an answer to pass on.
- */
-export const openStoredMailbox = async ({
-  key,
-  signal,
-  openTimeoutMs,
-}: {
-  key: FileKey;
+type OpenWithinDeadlineOptions = {
+  open: (signal: AbortSignal) => Promise<S3ObjectStream>;
   /** Cancels the open and the whole read. */
   signal: AbortSignal;
   /** How long the store may take to start answering; the read then runs on. */
-  openTimeoutMs?: number | undefined;
-}) => {
+  openTimeoutMs: number | undefined;
+};
+
+const openWithinDeadline = async ({
+  open,
+  signal,
+  openTimeoutMs,
+}: OpenWithinDeadlineOptions): Promise<S3ObjectStream> => {
   const read = new AbortController();
   const forward = () => {
     read.abort(signal.reason);
@@ -46,14 +47,29 @@ export const openStoredMailbox = async ({
           );
         }, openTimeoutMs);
   try {
-    const opened = await openS3ObjectStream({ key, signal: read.signal });
-    return opened ?? panic("The stored mailbox is missing from the store");
+    return await open(read.signal);
   } finally {
     if (deadline !== null) {
       clearTimeout(deadline);
     }
   }
 };
+
+/**
+ * Streams a stored mailbox, one network chunk in memory at a time. A live
+ * file's object is never removed while the file is live, so one the store
+ * does not hold is a broken invariant, never an answer to pass on.
+ */
+export const openStoredMailbox = async ({
+  key,
+  signal,
+}: {
+  key: FileKey;
+  /** Cancels the open and the whole read. */
+  signal: AbortSignal;
+}): Promise<S3ObjectStream> =>
+  (await openS3ObjectStream({ key, signal })) ??
+  panic("The stored mailbox is missing from the store");
 
 /**
  * Chunks as a stream that pulls one at a time; cancelling stops the source.
@@ -84,20 +100,7 @@ export const streamOf = (chunks: AsyncIterable<Uint8Array>) => {
   return { stream, state };
 };
 
-/**
- * A stored mailbox's text for search, chat, workflows and agents: the stored
- * object is streamed straight into the extraction worker, which reads one
- * message at a time, so neither side ever holds the mailbox whole.
- */
-export const readStoredMailboxText = async ({
-  key,
-  fileName,
-  format = MBOX_FILE_FORMAT,
-  maxChars,
-  signal,
-  timeoutMs,
-  openTimeoutMs,
-}: {
+type MailboxTextOptions = {
   key: FileKey;
   fileName: string;
   /** The mailbox's format: a `.mbox` unless named. */
@@ -105,9 +108,18 @@ export const readStoredMailboxText = async ({
   maxChars?: number;
   signal: AbortSignal;
   timeoutMs?: number;
-  openTimeoutMs?: number;
-}): Promise<Result<string | null, ExtractionWorkerError>> => {
-  const opened = await openStoredMailbox({ key, signal, openTimeoutMs });
+};
+
+const mailboxTextFrom = async (
+  opened: S3ObjectStream,
+  {
+    fileName,
+    format = MBOX_FILE_FORMAT,
+    maxChars,
+    signal,
+    timeoutMs,
+  }: MailboxTextOptions,
+): Promise<Result<string | null, ExtractionWorkerError>> => {
   const { stream, state } = streamOf(opened.chunks);
   const text = await extractMailboxStreamText({
     stream,
@@ -133,3 +145,39 @@ export const readStoredMailboxText = async ({
     }),
   );
 };
+
+/**
+ * A stored mailbox's text for search, chat, workflows and agents: the stored
+ * object is streamed straight into the extraction worker, which reads one
+ * message at a time, so neither side ever holds the mailbox whole.
+ */
+export const readStoredMailboxText = async (
+  options: MailboxTextOptions & {
+    /** This read is not confined to a tenant; {@link readTenantMailboxText} is. */
+    scope?: never;
+  },
+): Promise<Result<string | null, ExtractionWorkerError>> =>
+  await mailboxTextFrom(await openStoredMailbox(options), options);
+
+/**
+ * {@link readStoredMailboxText} through a session confined to one
+ * organization or workspace: the store itself refuses a key outside `scope`.
+ */
+export const readTenantMailboxText = async ({
+  openTimeoutMs,
+  scope,
+  ...options
+}: MailboxTextOptions & {
+  openTimeoutMs?: number;
+  /** The organization and workspace the key must lie in. */
+  scope: S3SigningScope;
+}): Promise<Result<string | null, ExtractionWorkerError>> =>
+  await mailboxTextFrom(
+    await openWithinDeadline({
+      open: async (signal) =>
+        await openTenantS3ObjectStream({ key: options.key, scope, signal }),
+      openTimeoutMs,
+      signal: options.signal,
+    }),
+    options,
+  );
