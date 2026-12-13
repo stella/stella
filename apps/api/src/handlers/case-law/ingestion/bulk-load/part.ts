@@ -515,10 +515,12 @@ export const readAdmittedBulkShard = async ({
           ]).get(name);
         const object = await objects.read(keyOf(name), pinned);
         if (pinned && object?.versionId !== pinned) {
-          throw new BulkLoadRefusedError({
-            message: `Unexpected version for ${name}`,
-            refusal: { type: "ledger-mismatch" },
-          });
+          return await Promise.reject(
+            new BulkLoadRefusedError({
+              message: `Unexpected version for ${name}`,
+              refusal: { type: "ledger-mismatch" },
+            }),
+          );
         }
         versions.set(name, object?.versionId ?? null);
         return (

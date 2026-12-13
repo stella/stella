@@ -196,7 +196,9 @@ export type BulkLoadRunOptions = {
   tagLoaded: (
     key: string,
     versionId: string,
-  ) => Promise<"tagged" | "expired" | "changed-version" | "missing-version">;
+  ) => Promise<
+    "tagged" | "expired" | "changed-version" | "missing-version" | "unconfirmed"
+  >;
   readExtractManifest: (
     input: BulkPartClaim["input"],
   ) => Promise<Uint8Array | null>;

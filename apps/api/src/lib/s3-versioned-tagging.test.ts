@@ -255,6 +255,27 @@ describe("adding one object tag", () => {
     },
   );
 
+  test("a tag the store does not show afterwards is unconfirmed", async () => {
+    await withStore(
+      () => ({
+        status: 200,
+        versionId: "loaded",
+        body: "<Tagging><TagSet/></Tagging>",
+      }),
+      async () => {
+        expect(
+          await addS3ObjectTag({
+            bucket,
+            key,
+            versionId: "loaded",
+            tag: { Key: "stella:loaded", Value: "true" },
+            signal: new AbortController().signal,
+          }),
+        ).toBe("unconfirmed");
+      },
+    );
+  });
+
   test("keeps the object's other tags and replaces the tag's earlier value", async () => {
     await withStore(
       ({ method, query }) =>

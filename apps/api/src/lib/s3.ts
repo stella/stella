@@ -1503,9 +1503,7 @@ export const addS3ObjectTag = async ({
         ({ Key, Value }) => Key === tag.Key && Value === tag.Value,
       )
     ) {
-      throw new S3ObjectReadError({
-        message: `Loaded tag was not confirmed for ${key}`,
-      });
+      return "unconfirmed" as const;
     }
     return "tagged" as const;
   }, s3Policy);
