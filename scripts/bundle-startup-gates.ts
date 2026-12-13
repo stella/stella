@@ -435,6 +435,14 @@ const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
     target: "@formatjs/icu-messageformat-parser",
     segment: "node_modules/@formatjs/icu-messageformat-parser/",
   },
+  {
+    target: "immer",
+    segment: "node_modules/immer/",
+  },
+  {
+    target: "zod",
+    segment: "node_modules/zod/",
+  },
 ];
 const DEFERRED_STARTUP_CHUNK_PREFIX = "vendor-base-ui-deferred-";
 
