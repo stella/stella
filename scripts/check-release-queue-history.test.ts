@@ -884,7 +884,7 @@ describe("merge queue membership", () => {
 
   test("depends on the removal reasons, not on the order of the final events", () => {
     assertProperty(
-      "release queue membership follows removal reasons in any event order",
+      "depends on the removal reasons, not on the order of the final events",
       fc.property(
         fc.array(otherRemovalReason, { maxLength: 4 }),
         fc.oneof(
