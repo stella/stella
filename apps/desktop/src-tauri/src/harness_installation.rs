@@ -499,9 +499,19 @@ impl HarnessInstallation {
         if !matches!(slot.operation, Operation::Idle) {
           continue;
         }
+        let pointer_before = read_record::<ActivePointer>(&dir.join(ACTIVE_POINTER));
         let Ok(installed) = resolve_active(&dir) else {
           continue;
         };
+        if pointer_before
+          .as_ref()
+          .is_some_and(|pointer| pointer.version != installed.version)
+        {
+          replace_state(
+            &slot,
+            HarnessInstallState::settled(Some(installed.version.clone())),
+          );
+        }
         if read_record::<ActivePointer>(&dir.join(ACTIVE_POINTER))
           .is_some_and(|pointer| pointer.previous.is_some())
           && let Err(error) = write_pointer(
@@ -1116,7 +1126,18 @@ fn sweep_harness_home_scratch(config_root: &Path, now: std::time::SystemTime) {
   let Some(cutoff) = now.checked_sub(HARNESS_SCRATCH_MAX_AGE) else {
     return;
   };
-  let scratch = config_root.join(ManagedHarness::Codex.id()).join(".tmp");
+  let codex_home = config_root.join(ManagedHarness::Codex.id());
+  if !std::fs::symlink_metadata(&codex_home)
+    .is_ok_and(|metadata| metadata.file_type().is_dir())
+  {
+    return;
+  }
+  let scratch = codex_home.join(".tmp");
+  if !std::fs::symlink_metadata(&scratch)
+    .is_ok_and(|metadata| metadata.file_type().is_dir())
+  {
+    return;
+  }
   let Ok(entries) = std::fs::read_dir(&scratch) else {
     return;
   };

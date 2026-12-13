@@ -81,19 +81,19 @@ impl AppDataRoot {
   pub(crate) const fn relative_name(self) -> &'static str {
     match self {
       Self::AccountAvatar => "account-avatar.json",
-      Self::Activity => "activity",
+      Self::Activity => "activity-timeline",
       Self::ActivityCapture => "activity-capture",
       Self::AgentHolder => "agent-holder",
       Self::AgentPackageCacheRetired => "agent-package-cache",
       Self::AgentRuns => "agent-runs",
-      Self::ChatGptSubscriptions => "chatgpt-subscriptions",
+      Self::ChatGptSubscriptions => "agent-subscriptions",
       Self::ClipboardHistory => "clipboard-history.json.enc",
       Self::DesktopRunnerJournal => "desktop-runner",
       Self::Dictation => "dictation",
       Self::Harness => "harness",
       Self::HarnessHome => "harness-home",
       Self::Logs => "logs",
-      Self::StandInState => "stand-in",
+      Self::StandInState => "runner-stand-in",
       Self::TranscribeHistory => "transcribe-history",
       Self::UpdaterLastCheck => "updater-last-check",
     }

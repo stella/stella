@@ -2022,7 +2022,7 @@ impl ClipboardManager {
     }
     // Ungrouping puts the clip back under the history rules.
     prune_items(&mut self.items, self.retention, Utc::now());
-    prune_image_history(&mut self.items);
+    prune_image_history_preserving(&mut self.items, Some(id));
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2042,7 +2042,7 @@ impl ClipboardManager {
       return Err(error);
     }
     prune_items_preserving(&mut self.items, self.retention, Utc::now(), Some(id));
-    prune_image_history(&mut self.items);
+    prune_image_history_preserving(&mut self.items, Some(id));
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2117,7 +2117,7 @@ impl ClipboardManager {
       self.move_to_front(index, now);
     }
     prune_items_preserving(&mut self.items, self.retention, now, Some(id));
-    prune_image_history(&mut self.items);
+    prune_image_history_preserving(&mut self.items, Some(id));
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2979,12 +2979,20 @@ fn check_organised_image_quota(
 }
 
 fn prune_image_history(items: &mut Vec<ClipboardItem>) -> bool {
+  prune_image_history_preserving(items, None)
+}
+
+fn prune_image_history_preserving(
+  items: &mut Vec<ClipboardItem>,
+  preserved_id: Option<&str>,
+) -> bool {
   let original_len = items.len();
   while plain_image_history_bytes(items) > MAX_HISTORY_IMAGE_BYTES {
-    let Some(index) = items
-      .iter()
-      .rposition(|item| item.image_byte_size() > 0 && !item.is_organised())
-    else {
+    let Some(index) = items.iter().rposition(|item| {
+      Some(item.id()) != preserved_id
+        && item.image_byte_size() > 0
+        && !item.is_organised()
+    }) else {
       break;
     };
     items.remove(index);
