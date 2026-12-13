@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
 import {
   courtListenerClusterReference,
@@ -8,6 +9,7 @@ import {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
+import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -34,6 +36,7 @@ import {
   buildCorpusProjectionDocuments,
   buildLegislationV2ProjectionDocuments,
   LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES,
+  legislationNeedsPassages,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import type {
   CaseLawProjectionInput,
@@ -413,6 +416,7 @@ test("builder dispatch is exhaustive over manifest-owned versions", () => {
       input: LEGISLATION_INPUT,
       payload: { text: "Zákon", ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     }).isOk(),
   ).toBe(true);
 });
@@ -1102,6 +1106,167 @@ test("the serving generations write the documents they wrote before, whatever ke
       }
     }
   }
+});
+
+const buildLegislationV4 = (
+  input: LegislationV2ProjectionInput,
+  { text = "§ 1 Předmět úpravy", epoch = 1n } = {},
+) =>
+  buildCorpusProjectionDocuments({
+    family: "legislation",
+    manifest: CORPUS_INDEX_MANIFESTS.legislation_v4,
+    input,
+    payload: { text, ast: null },
+    revision: REVISION,
+    projectionEpoch: epoch,
+  });
+
+test("legislation v4 writes every mapped field, with the copy, the window and the stems of the version", () => {
+  const [document, ...rest] = buildLegislationV4(
+    { ...LEGISLATION_INPUT, versionValidTo: "2025-07-01" },
+    { epoch: 7n },
+  ).unwrap();
+  expect(rest).toEqual([]);
+  expect(document).toEqual({
+    document_id: LEGISLATION_INPUT.documentId,
+    chunk_id: `${LEGISLATION_INPUT.documentId}:0`,
+    projection_revision: REVISION,
+    projection_generation: "legislation_v4",
+    epoch: 7,
+    passage_count: 1,
+    jurisdiction: "CZE",
+    document_type: "act",
+    source: LEGISLATION_INPUT.sourceId,
+    language: "cs",
+    status: "current",
+    title: "Občanský zákoník",
+    text: "§ 1 Předmět úpravy",
+    text_stem: stemCorpusText("Občanský zákoník\n§ 1 Předmět úpravy", "cs"),
+    is_opening: true,
+    effective_date: "2014-01-01",
+    valid_from: "2014-01-01",
+    valid_until: "2025-07-01",
+    window_era: "past",
+  });
+  expect(Object.keys(document ?? {}).toSorted()).toEqual(
+    [...manifestFields("legislation_v4")].toSorted(),
+  );
+});
+
+test("legislation v4 stems each country's text in the language it is written in", () => {
+  const texts = {
+    CZE: { language: "cs", text: "náhrada škody způsobené zaměstnancem" },
+    SVK: { language: "sk", text: "náhrada škody spôsobenej zamestnancom" },
+    USA: { language: "en", text: "deprivation of rights secured by the laws" },
+  } as const;
+  const stemsOf = Object.entries(texts).map(
+    ([jurisdiction, { language, text }]) => {
+      const [document] = buildLegislationV4(
+        { ...LEGISLATION_INPUT, jurisdiction, language, title: text },
+        { text },
+      ).unwrap();
+      expect(document?.["text_stem"]).toBe(
+        stemCorpusText(`${text}\n${text}`, language),
+      );
+      return document?.["text_stem"];
+    },
+  );
+  expect(new Set(stemsOf).size).toBe(stemsOf.length);
+});
+
+test("a statute in a language its country does not declare is refused where stems are written", () => {
+  const input = { ...LEGISLATION_INPUT, language: "de" };
+  const refused = buildLegislationV4(input);
+  expect(refused.isErr() && refused.error.message).toBe(
+    "Corpus document of CZE in an undeclared language: de",
+  );
+  expect(
+    buildCorpusProjectionDocuments({
+      family: "legislation",
+      manifest: CORPUS_INDEX_MANIFESTS.legislation_v3,
+      input,
+      payload: { text: "§ 1", ast: null },
+      revision: REVISION,
+      projectionEpoch: 1n,
+    }).isOk(),
+  ).toBe(true);
+});
+
+test("legislation v4 writes each status of the vocabulary as stored and no other", () => {
+  for (const status of LEGISLATION_DOCUMENT_STATUSES) {
+    const [document] = buildLegislationV4({
+      ...LEGISLATION_INPUT,
+      status,
+    }).unwrap();
+    expect(document?.["status"]).toBe(status);
+  }
+  expect(() =>
+    buildLegislationV4({ ...LEGISLATION_INPUT, status: "omitted" }),
+  ).toThrow("Legislation status outside the vocabulary: omitted");
+});
+
+test("an oversized version is one copy whose passages say how many it has", () => {
+  const paragraph = `${"ustanovení ".repeat(1000)}\n\n`;
+  const text = paragraph.repeat(
+    Math.ceil(
+      LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES /
+        Buffer.byteLength(paragraph, "utf-8"),
+    ),
+  );
+  const documents = buildLegislationV4(LEGISLATION_INPUT, { text }).unwrap();
+  expect(documents.length).toBeGreaterThan(1);
+  expect(documents.map((document) => document["text"]).join("")).toBe(text);
+  expect(
+    documents.map((document) => [
+      document["chunk_id"],
+      document["passage_count"],
+      document["is_opening"],
+    ]),
+  ).toEqual(
+    documents.map((_, index) => [
+      `${LEGISLATION_INPUT.documentId}:${String(index)}`,
+      documents.length,
+      index === 0,
+    ]),
+  );
+});
+
+test("the read of an act's structure is asked for exactly when the act is cut", () => {
+  // With its stems beside it, a v4 text reaches the ceiling first.
+  const text = "ustanovení ".repeat(
+    Math.ceil(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES / 18),
+  );
+  for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
+    if (manifest.family !== "legislation") {
+      continue;
+    }
+    for (const candidate of ["§ 1", text]) {
+      const options = {
+        manifest,
+        input: LEGISLATION_INPUT,
+        revision: REVISION,
+        projectionEpoch: 1n,
+      };
+      const documents = buildCorpusProjectionDocuments({
+        ...options,
+        family: "legislation",
+        payload: { text: candidate, ast: null },
+      }).unwrap();
+      expect([
+        manifest.generation,
+        legislationNeedsPassages({ ...options, text: candidate }),
+      ]).toEqual([manifest.generation, documents.length > 1]);
+    }
+  }
+  expect(
+    legislationNeedsPassages({
+      manifest: CORPUS_INDEX_MANIFESTS.legislation_v4,
+      input: LEGISLATION_INPUT,
+      revision: REVISION,
+      projectionEpoch: 1n,
+      text,
+    }),
+  ).toBe(true);
 });
 
 test("a key set at the cap fits a passage and one past it is refused", () => {

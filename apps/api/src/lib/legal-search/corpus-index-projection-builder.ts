@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
 import * as v from "valibot";
 
+import {
+  isLegislationDocumentStatus,
+  type LegislationDocumentStatus,
+} from "@stll/api-contract/legislation-status";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
   type CorpusDocumentLanguageUndeclaredError,
@@ -28,14 +32,19 @@ import {
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
-  type COPY_EPOCH_FIELD,
+  COPY_EPOCH_FIELD,
   type DECISION_TERMS_FIELD,
   type DECISION_TERMS_PARTIAL_FIELD,
+  PASSAGE_COUNT_FIELD,
   type PASSAGE_KIND_FIELD,
   type PASSAGE_KINDS,
-  type PROJECTION_GENERATION_FIELD,
+  PROJECTION_GENERATION_FIELD,
   PROVISION_KEYS_FIELD,
   UNDATED_DECISION_TIMESTAMP,
+  type VALID_FROM_FIELD,
+  type VALID_UNTIL_FIELD,
+  type WINDOW_ERA_FIELD,
+  type WindowEra,
 } from "@/api/lib/legal-search/corpus-index-config";
 import {
   corpusIndexGroupContractForJurisdiction,
@@ -54,6 +63,8 @@ import {
   corpusIndexRankingSignals,
   type CorpusIndexStemFields,
   corpusIndexStemFields,
+  corpusIndexTextStemField,
+  type LegislationV4Field,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CaseLawProjectionInput,
@@ -64,6 +75,7 @@ import {
   CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { legislationIndexWindow } from "@/api/lib/legal-search/legislation-index-window";
 import { LIMITS } from "@/api/lib/limits";
 
 type ProjectionRevision = SafeId<"corpusIndexProjectionIntent">;
@@ -141,6 +153,7 @@ type BuildCorpusProjectionDocumentsOptions =
       family: "legislation";
       manifest: Extract<CorpusIndexManifest, { family: "legislation" }>;
       input: LegislationV2ProjectionInput;
+      projectionEpoch: bigint;
     });
 
 const sharedFields = (
@@ -314,6 +327,13 @@ const COPY_EPOCH = v.pipe(
   v.minValue(1),
 );
 
+const copyEpochValue = (projectionEpoch: bigint): number => {
+  const epoch = v.safeParse(COPY_EPOCH, projectionEpoch);
+  return epoch.success
+    ? epoch.output
+    : panic(`Projection epoch out of range: ${String(projectionEpoch)}`);
+};
+
 /** The epoch a copy is ordered by, or nothing where unmapped. */
 const copyEpoch = (
   manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
@@ -323,11 +343,7 @@ const copyEpoch = (
   if (field === null) {
     return {};
   }
-  const epoch = v.safeParse(COPY_EPOCH, projectionEpoch);
-  if (!epoch.success) {
-    return panic(`Projection epoch out of range: ${String(projectionEpoch)}`);
-  }
-  return { [field]: epoch.output };
+  return { [field]: copyEpochValue(projectionEpoch) };
 };
 
 /**
@@ -640,85 +656,232 @@ export const buildCaseLawProjectionDocuments = (
   options: BuildCaseLawOptions,
 ): CaseLawProjectionDocument[] => buildCaseLawProjection(options).documents;
 
-type BuildLegislationV2Options = ProjectionBuildBase & {
+type LegislationManifest = Extract<
+  CorpusIndexManifest,
+  { family: "legislation" }
+>;
+
+type BuildLegislationOptions = ProjectionBuildBase & {
+  manifest: LegislationManifest;
   input: LegislationV2ProjectionInput;
+  /** Beside the input for the reason given at `BuildCaseLawOptions`. */
+  projectionEpoch: bigint;
 };
 
 /** Engine document cap with room for indexing metadata. */
 export const LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES =
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES;
 
-type LegislationWholeDocumentOptions = {
-  input: LegislationV2ProjectionInput;
+/** One document of a version: its whole text, or a cut of an oversized one. */
+type LegislationPassage = { seq: number; text: string; passageCount: number };
+
+type WriteLegislationPassage<TDocument> = (
+  passage: LegislationPassage,
+) => TDocument;
+
+const legislationV2Writer =
+  (
+    input: LegislationV2ProjectionInput,
+    revision: ProjectionRevision,
+  ): WriteLegislationPassage<LegislationV2ProjectionDocument> =>
+  ({ seq, text }) => ({
+    ...sharedFields(input, revision),
+    ...(seq === 0 ? { title: input.title } : {}),
+    text,
+    is_opening: seq === 0,
+    status: input.status,
+    eli: input.eli,
+    ...(input.effectiveDate === null
+      ? {}
+      : { effective_date: input.effectiveDate }),
+    ...(input.versionValidFrom === null
+      ? {}
+      : { version_valid_from: input.versionValidFrom }),
+    ...(input.versionValidTo === null
+      ? {}
+      : { version_valid_to: input.versionValidTo }),
+  });
+
+type LegislationV4Manifest = Extract<
+  CorpusIndexManifest,
+  { generation: "legislation_v4" }
+>;
+
+/**
+ * Every field of the mapping, so a field added to it has to be written here.
+ * `undefined` is a field the version has no value for, and serializes to
+ * nothing.
+ */
+type LegislationV4ProjectionDocument = {
+  document_id: string;
+  chunk_id: string;
+  projection_revision: ProjectionRevision;
+  [PROJECTION_GENERATION_FIELD]: LegislationV4Manifest["generation"];
+  [COPY_EPOCH_FIELD]: number;
+  [PASSAGE_COUNT_FIELD]: number;
+  jurisdiction: string;
+  document_type: string | undefined;
+  source: string;
+  language: string;
+  status: LegislationDocumentStatus;
+  title: string | undefined;
   text: string;
+  text_stem: string | undefined;
+  is_opening: boolean;
+  effective_date: string | undefined;
+  [VALID_FROM_FIELD]: string;
+  [VALID_UNTIL_FIELD]: string;
+  [WINDOW_ERA_FIELD]: WindowEra;
+};
+
+true satisfies [LegislationV4Field] extends [
+  keyof LegislationV4ProjectionDocument,
+]
+  ? [keyof LegislationV4ProjectionDocument] extends [LegislationV4Field]
+    ? true
+    : never
+  : never;
+
+type LegislationV4WriterOptions = {
+  manifest: LegislationV4Manifest;
+  input: LegislationV2ProjectionInput;
   revision: ProjectionRevision;
+  projectionEpoch: bigint;
+  /** The stemmer of the version's own language; null where it has none. */
+  stemLanguage: MorphologyLanguage | null;
 };
 
-const legislationWholeDocument = ({
+const legislationV4Writer = ({
+  manifest,
   input,
-  text,
   revision,
-}: LegislationWholeDocumentOptions): LegislationV2ProjectionDocument => ({
-  ...sharedFields(input, revision),
-  title: input.title,
-  text,
-  is_opening: true,
-  status: input.status,
-  eli: input.eli,
-  ...(input.effectiveDate === null
-    ? {}
-    : { effective_date: input.effectiveDate }),
-  ...(input.versionValidFrom === null
-    ? {}
-    : { version_valid_from: input.versionValidFrom }),
-  ...(input.versionValidTo === null
-    ? {}
-    : { version_valid_to: input.versionValidTo }),
-});
-
-export const legislationV2NeedsPassages = (
-  options: LegislationWholeDocumentOptions,
-): boolean => {
-  if (
-    Buffer.byteLength(options.text, "utf-8") >
-    LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES
-  ) {
-    return true;
+  projectionEpoch,
+  stemLanguage,
+}: LegislationV4WriterOptions): WriteLegislationPassage<LegislationV4ProjectionDocument> => {
+  const { status } = input;
+  if (!isLegislationDocumentStatus(status)) {
+    return panic(`Legislation status outside the vocabulary: ${status}`);
   }
-  return (
-    Buffer.byteLength(
-      JSON.stringify(legislationWholeDocument(options)),
-      "utf-8",
-    ) > LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES
-  );
+  const version = {
+    document_id: input.documentId,
+    projection_revision: revision,
+    [PROJECTION_GENERATION_FIELD]: manifest.generation,
+    [COPY_EPOCH_FIELD]: copyEpochValue(projectionEpoch),
+    jurisdiction: input.jurisdiction.toUpperCase(),
+    document_type: input.documentType ?? undefined,
+    source: input.sourceId,
+    language: input.language,
+    status,
+    effective_date: input.effectiveDate ?? undefined,
+    ...legislationIndexWindow(manifest.projection.window, input),
+  };
+  return ({ seq, text, passageCount }) => {
+    const title = seq === 0 ? input.title : undefined;
+    return {
+      ...version,
+      chunk_id: `${input.documentId}:${String(seq)}`,
+      [PASSAGE_COUNT_FIELD]: passageCount,
+      title,
+      text,
+      // With the title's, which a query reaches like the text's words.
+      text_stem:
+        stemLanguage === null
+          ? undefined
+          : stemCorpusText(
+              title === undefined ? text : `${title}\n${text}`,
+              stemLanguage,
+            ),
+      is_opening: seq === 0,
+    };
+  };
 };
 
-export const buildLegislationV2ProjectionDocuments = ({
-  input,
-  payload,
-  revision,
-}: BuildLegislationV2Options): Result<
-  LegislationV2ProjectionDocument[],
-  ChunkBudgetError
+const legislationWriter = (
+  { manifest, input, revision, projectionEpoch }: LegislationWriterOptions,
+  stemLanguage: MorphologyLanguage | null,
+): WriteLegislationPassage<
+  LegislationV2ProjectionDocument | LegislationV4ProjectionDocument
 > => {
-  const textBytes = Buffer.byteLength(payload.text, "utf-8");
-  if (textBytes > LIMITS.corpusPayloadMaxDecompressedBytes) {
+  switch (manifest.generation) {
+    case "legislation_v2":
+    case "legislation_v3":
+      return legislationV2Writer(input, revision);
+    case "legislation_v4":
+      return legislationV4Writer({
+        manifest,
+        input,
+        revision,
+        projectionEpoch,
+        stemLanguage,
+      });
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
+type LegislationWriterOptions = Pick<
+  BuildLegislationOptions,
+  "manifest" | "input" | "revision" | "projectionEpoch"
+>;
+
+/** The version's documents' writer, or why none may be written. */
+const requireLegislationWriter = (options: LegislationWriterOptions) => {
+  if (corpusIndexTextStemField(options.manifest) === null) {
+    return Result.ok(legislationWriter(options, null));
+  }
+  const stemLanguage = corpusDocumentStemLanguage(options.input);
+  return stemLanguage.isErr()
+    ? Result.err(stemLanguage.error)
+    : Result.ok(legislationWriter(options, stemLanguage.value));
+};
+
+/** The version as one document, or null where it is over the engine's cap. */
+const legislationWholeDocument = <TDocument>(
+  write: WriteLegislationPassage<TDocument>,
+  text: string,
+): TDocument | null => {
+  if (
+    Buffer.byteLength(text, "utf-8") > LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES
+  ) {
+    return null;
+  }
+  const document = write({ seq: 0, text, passageCount: 1 });
+  return Buffer.byteLength(JSON.stringify(document), "utf-8") >
+    LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES
+    ? null
+    : document;
+};
+
+/**
+ * Whether the version is written in more than one document, which cuts at the
+ * headings of its stored AST and so asks for it.
+ */
+export const legislationNeedsPassages = ({
+  text,
+  ...options
+}: LegislationWriterOptions & { text: string }): boolean => {
+  const writer = requireLegislationWriter(options);
+  // A version no writer exists for is refused by the build, AST or none.
+  return writer.isOk() && legislationWholeDocument(writer.value, text) === null;
+};
+
+const buildLegislationDocuments = <TDocument>(
+  write: WriteLegislationPassage<TDocument>,
+  payload: CorpusDocumentPayload,
+): Result<TDocument[], ChunkBudgetError> => {
+  if (
+    Buffer.byteLength(payload.text, "utf-8") >
+    LIMITS.corpusPayloadMaxDecompressedBytes
+  ) {
     return Result.err(
       new ChunkBudgetError({
         message: "Legislation text exceeds the projection ceiling",
       }),
     );
   }
-  const document = legislationWholeDocument({
-    input,
-    text: payload.text,
-    revision,
-  });
-  if (
-    textBytes <= LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES &&
-    Buffer.byteLength(JSON.stringify(document), "utf-8") <=
-      LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES
-  ) {
+  const document = legislationWholeDocument(write, payload.text);
+  if (document !== null) {
     return Result.ok([document]);
   }
   const chunks = Result.try({
@@ -735,26 +898,10 @@ export const buildLegislationV2ProjectionDocuments = ({
     }
     return panic("Legislation chunker failed unexpectedly");
   }
-  const passages: LegislationV2ProjectionDocument[] = [];
+  const passages: TDocument[] = [];
   let revisionBytes = 0;
   for (const { seq, text } of chunks.value) {
-    const passage = {
-      ...sharedFields(input, revision),
-      text,
-      is_opening: seq === 0,
-      ...(seq === 0 ? { title: input.title } : {}),
-      status: input.status,
-      eli: input.eli,
-      ...(input.effectiveDate === null
-        ? {}
-        : { effective_date: input.effectiveDate }),
-      ...(input.versionValidFrom === null
-        ? {}
-        : { version_valid_from: input.versionValidFrom }),
-      ...(input.versionValidTo === null
-        ? {}
-        : { version_valid_to: input.versionValidTo }),
-    } satisfies LegislationV2ProjectionDocument;
+    const passage = write({ seq, text, passageCount: chunks.value.length });
     const lineBytes = Buffer.byteLength(JSON.stringify(passage), "utf-8");
     if (lineBytes > LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES) {
       return Result.err(
@@ -775,6 +922,19 @@ export const buildLegislationV2ProjectionDocuments = ({
   }
   return Result.ok(passages);
 };
+
+type BuildLegislationV2Options = ProjectionBuildBase & {
+  input: LegislationV2ProjectionInput;
+};
+
+export const buildLegislationV2ProjectionDocuments = ({
+  input,
+  payload,
+  revision,
+}: BuildLegislationV2Options): Result<
+  LegislationV2ProjectionDocument[],
+  ChunkBudgetError
+> => buildLegislationDocuments(legislationV2Writer(input, revision), payload);
 
 export const buildCorpusProjectionDocuments = (
   options: BuildCorpusProjectionDocumentsOptions,
@@ -805,12 +965,12 @@ export const buildCorpusProjectionDocuments = (
         },
       });
     }
-    case "legislation":
-      return buildLegislationV2ProjectionDocuments({
-        input: options.input,
-        payload: options.payload,
-        revision: options.revision,
-      });
+    case "legislation": {
+      const writer = requireLegislationWriter(options);
+      return writer.isErr()
+        ? Result.err(writer.error)
+        : buildLegislationDocuments(writer.value, options.payload);
+    }
     default:
       options satisfies never;
       return panic(`Unhandled options: ${String(options)}`);

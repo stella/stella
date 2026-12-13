@@ -59,6 +59,7 @@ import {
   CORPUS_FINAL_INDEX_DOCSTORE_V7,
   CORPUS_FINAL_INDEX_HEAP_SIZE_BYTES,
   CORPUS_FINAL_INDEX_INDEXING_DEFAULT,
+  CORPUS_FINAL_INDEX_INDEXING_LEGISLATION_V4,
   CORPUS_FINAL_INDEX_INDEXING_V8,
   CORPUS_FINAL_INDEX_MAX_PARTITIONS,
   CORPUS_FINAL_INDEX_MIN_SHARDS,
@@ -71,12 +72,16 @@ import {
   DECISION_TERMS_PARTIAL_FIELD,
   DECISION_TIMESTAMP_FIELD,
   FOLDED_TOKENIZER,
+  PASSAGE_COUNT_FIELD,
   PASSAGE_KIND_FIELD,
   PASSAGE_KINDS,
   PROJECTION_GENERATION_FIELD,
   PUBLISHER_KEYWORDS_FIELD,
   PUBLISHER_SUMMARY_FIELD,
   STEM_FIELD_OF,
+  VALID_FROM_FIELD,
+  VALID_UNTIL_FIELD,
+  WINDOW_ERA_FIELD,
 } from "@/api/lib/legal-search/corpus-index-config";
 import {
   QUICKWIT_V09_BUILD_VERSION,
@@ -455,6 +460,43 @@ type LegislationV3Manifest = Omit<LegislationV2Manifest, "generation"> & {
   generation: "legislation_v3";
 };
 
+/**
+ * The days a generation's window fields are written against. `floor` and
+ * `ceiling` stand for "always" and "until further notice", inside the engine's
+ * date range; `horizon` is the day the window eras are split at.
+ *
+ * Part of the manifest, because a document written under one set of days and
+ * read under another would answer for the wrong dates.
+ */
+export type LegislationIndexWindowContract = {
+  fromField: typeof VALID_FROM_FIELD;
+  untilField: typeof VALID_UNTIL_FIELD;
+  eraField: typeof WINDOW_ERA_FIELD;
+  floor: string;
+  ceiling: string;
+  horizon: string;
+};
+
+/**
+ * One document per stored version of a statute or a section, for every
+ * country. Beyond v3 each document stores its copy's identity and epoch, so a
+ * hit proves which copy it comes from; states its validity window on the
+ * engine's timestamp field, so a read for a date skips the splits of texts
+ * that ended before it; and holds its stems in its own language.
+ */
+type LegislationV4Manifest = CorpusIndexManifestBase & {
+  family: "legislation";
+  generation: "legislation_v4";
+  projection: CorpusIndexProjectionContract & {
+    layout: "document";
+    builderVersion: "legislation-document-v2";
+    textStemField: (typeof STEM_FIELD_OF)["text"];
+    copyEpochField: typeof COPY_EPOCH_FIELD;
+    window: LegislationIndexWindowContract;
+  };
+  route: { type: "jurisdiction" };
+};
+
 export type CorpusIndexManifest =
   | CaseLawV5Manifest
   | CaseLawV6Manifest
@@ -466,7 +508,8 @@ export type CorpusIndexManifest =
   | CaseLawV12Manifest
   | CaseLawV13Manifest
   | LegislationV2Manifest
-  | LegislationV3Manifest;
+  | LegislationV3Manifest
+  | LegislationV4Manifest;
 export type CorpusIndexManifestGeneration = CorpusIndexManifest["generation"];
 
 export type CorpusRevisionRetrieval =
@@ -563,6 +606,21 @@ const withFastFields = (
   );
 };
 
+/** Words a reader's query reaches, under the one language-neutral tokenizer. */
+const fullTextField = (
+  name: string,
+  { stored }: { stored: boolean },
+): CorpusIndexFieldMapping => ({
+  name,
+  type: "text",
+  tokenizer: FOLDED_TOKENIZER.name,
+  record: "position",
+  fieldnorms: true,
+  indexed: true,
+  stored,
+  fast: false,
+});
+
 const unsignedIntegerField = (name: string): CorpusIndexFieldMapping => ({
   name,
   type: "u64",
@@ -571,6 +629,14 @@ const unsignedIntegerField = (name: string): CorpusIndexFieldMapping => ({
   fast: true,
   coerce: true,
   output_format: "number",
+});
+
+const openingField = (name: string): CorpusIndexFieldMapping => ({
+  name,
+  type: "bool",
+  indexed: true,
+  stored: false,
+  fast: false,
 });
 
 const commonFields = (): CorpusIndexFieldMapping[] => [
@@ -582,33 +648,9 @@ const commonFields = (): CorpusIndexFieldMapping[] => [
   rawField("document_type", { stored: false, fast: true }),
   rawField("source", { stored: false, fast: true }),
   rawField("language", { stored: false, fast: true }),
-  {
-    name: "title",
-    type: "text",
-    tokenizer: FOLDED_TOKENIZER.name,
-    record: "position",
-    fieldnorms: true,
-    indexed: true,
-    stored: false,
-    fast: false,
-  },
-  {
-    name: "text",
-    type: "text",
-    tokenizer: FOLDED_TOKENIZER.name,
-    record: "position",
-    fieldnorms: true,
-    indexed: true,
-    stored: true,
-    fast: false,
-  },
-  {
-    name: "is_opening",
-    type: "bool",
-    indexed: true,
-    stored: false,
-    fast: false,
-  },
+  fullTextField("title", { stored: false }),
+  fullTextField("text", { stored: true }),
+  openingField("is_opening"),
 ];
 
 type IndexConfigOptions = {
@@ -628,7 +670,9 @@ type IndexConfigOptions = {
   defaultSearchFields: string[];
   /** Absent on every generation before v11, so their digests keep their bytes. */
   partitionKey?:
-    typeof CASE_LAW_OPENING_PARTITION_KEY | typeof PASSAGE_KIND_FIELD;
+    | typeof CASE_LAW_OPENING_PARTITION_KEY
+    | typeof PASSAGE_KIND_FIELD
+    | typeof WINDOW_ERA_FIELD;
 };
 
 /**
@@ -669,7 +713,8 @@ const indexConfig = ({
       commit_timeout_secs: indexing.commitTimeoutSecs,
       docstore_blocksize: docstore.blocksize,
       docstore_compression_level: docstore.compressionLevel,
-      split_num_docs_target: CORPUS_FINAL_INDEX_SPLIT_NUM_DOCS_TARGET,
+      split_num_docs_target:
+        indexing.splitNumDocsTarget ?? CORPUS_FINAL_INDEX_SPLIT_NUM_DOCS_TARGET,
       resources: { heap_size: CORPUS_FINAL_INDEX_HEAP_SIZE_BYTES },
     },
     ingest_settings: { min_shards: CORPUS_FINAL_INDEX_MIN_SHARDS },
@@ -1118,6 +1163,77 @@ const LEGISLATION_V3_INDEX_CONFIG = deepFreeze(
   ),
 );
 
+/**
+ * Every field of legislation_v4 by name. Keyed, so the builder's document type
+ * is checked against it in both directions: a field mapped here and not
+ * written, or written and not mapped, does not compile.
+ *
+ * The full-text fields share one tokenizer that only lowercases and folds
+ * diacritics, because one that stemmed would stem every country's text under
+ * one language. What depends on the language is the stem companion, filled by
+ * the stemmer of the document's own language.
+ *
+ * Raw fields are filtered by exact value and aggregated nowhere, so none is
+ * fast but the revision, which the standing census counts.
+ */
+const LEGISLATION_V4_FIELD_MAPPINGS = {
+  document_id: (name) => rawField(name, { stored: true, fast: false }),
+  chunk_id: (name) => rawField(name, { stored: true, fast: false }),
+  projection_revision: (name) => rawField(name, { stored: true, fast: true }),
+  [PROJECTION_GENERATION_FIELD]: (name) =>
+    rawField(name, { stored: true, fast: false }),
+  [COPY_EPOCH_FIELD]: () => copyEpochField(),
+  [PASSAGE_COUNT_FIELD]: (name) => storedOnlyField(name, "u64"),
+  jurisdiction: (name) => rawField(name, { stored: false, fast: false }),
+  document_type: (name) => rawField(name, { stored: false, fast: false }),
+  source: (name) => rawField(name, { stored: false, fast: false }),
+  language: (name) => rawField(name, { stored: false, fast: false }),
+  status: (name) => rawField(name, { stored: false, fast: false }),
+  title: (name) => fullTextField(name, { stored: false }),
+  text: (name) => fullTextField(name, { stored: true }),
+  [STEM_FIELD_OF.text]: (name) => ({
+    ...stemCompanionField(fullTextField("text", { stored: true }), name),
+    record: "freq",
+  }),
+  is_opening: openingField,
+  effective_date: dateField,
+  [VALID_FROM_FIELD]: dateField,
+  [VALID_UNTIL_FIELD]: dateField,
+  [WINDOW_ERA_FIELD]: (name) => rawField(name, { stored: false, fast: false }),
+} as const satisfies Record<string, (name: string) => CorpusIndexFieldMapping>;
+
+export type LegislationV4Field = keyof typeof LEGISLATION_V4_FIELD_MAPPINGS;
+
+const LEGISLATION_V4_INDEX_CONFIG = deepFreeze(
+  structuredClone(
+    indexConfig({
+      fieldMappings: Object.entries(LEGISLATION_V4_FIELD_MAPPINGS).map(
+        ([name, mapping]) => mapping(name),
+      ),
+      // The country, so an unscoped search skips the splits of a country it
+      // does not cover. A type, status, source or language is on every split
+      // of its country and would skip none.
+      tagFields: ["jurisdiction", WINDOW_ERA_FIELD],
+      timestampField: VALID_UNTIL_FIELD,
+      docstore: CORPUS_FINAL_INDEX_DOCSTORE_V7,
+      indexing: CORPUS_FINAL_INDEX_INDEXING_LEGISLATION_V4,
+      defaultSearchFields: ["title", "text"],
+      // Texts that ended long ago hardly change, so a change rewrites splits
+      // of the other era only, and a read for a later day opens none of theirs.
+      partitionKey: WINDOW_ERA_FIELD,
+    }),
+  ),
+);
+
+const LEGISLATION_V4_WINDOW = {
+  fromField: VALID_FROM_FIELD,
+  untilField: VALID_UNTIL_FIELD,
+  eraField: WINDOW_ERA_FIELD,
+  floor: "1700-01-01",
+  ceiling: "2200-01-01",
+  horizon: "2026-01-01",
+} as const satisfies LegislationIndexWindowContract;
+
 export const CORPUS_INDEX_MANIFESTS = deepFreeze({
   case_law_v5: {
     schemaVersion: CORPUS_INDEX_MANIFEST_SCHEMA_VERSION,
@@ -1415,6 +1531,27 @@ export const CORPUS_INDEX_MANIFESTS = deepFreeze({
     },
     route: { type: "jurisdiction" },
   },
+  legislation_v4: {
+    schemaVersion: CORPUS_INDEX_MANIFEST_SCHEMA_VERSION,
+    family: "legislation",
+    generation: "legislation_v4",
+    cluster: "q09",
+    engine: {
+      binaryVersion: QUICKWIT_V093_BUILD_VERSION,
+      indexConfig: LEGISLATION_V4_INDEX_CONFIG,
+    },
+    projection: {
+      layout: "document",
+      builderVersion: "legislation-document-v2",
+      documentIdField: "document_id",
+      projectionRevisionField: "projection_revision",
+      openingField: "is_opening",
+      textStemField: STEM_FIELD_OF.text,
+      copyEpochField: COPY_EPOCH_FIELD,
+      window: LEGISLATION_V4_WINDOW,
+    },
+    route: { type: "jurisdiction" },
+  },
 } as const satisfies Record<
   CorpusIndexManifestGeneration,
   CorpusIndexManifest
@@ -1454,6 +1591,8 @@ export const requireCorpusIndexManifest = (
           return CORPUS_INDEX_MANIFESTS.legislation_v2;
         case "legislation_v3":
           return CORPUS_INDEX_MANIFESTS.legislation_v3;
+        case "legislation_v4":
+          return CORPUS_INDEX_MANIFESTS.legislation_v4;
         default:
           return panic(`Unknown legislation index manifest: ${generation}`);
       }
@@ -1513,6 +1652,7 @@ export const corpusIndexPublisherFields = (
       };
     case "legislation_v2":
     case "legislation_v3":
+    case "legislation_v4":
       return { kind: "none" };
     default:
       manifest satisfies never;
@@ -1555,13 +1695,13 @@ export type CorpusIndexStemFields = {
 };
 
 /**
- * The stem companions a generation maps, or null. Total for the same reason:
- * the writer must not emit a field the generation's mapping lacks, and the
- * query builder must not name one, since a `strict` index rejects a clause
+ * The stem companions a case-law generation maps, or null. Total for the same
+ * reason: the writer must not emit a field the generation's mapping lacks, and
+ * the query builder must not name one, since a `strict` index rejects a clause
  * over a field it never declared.
  */
 export const corpusIndexStemFields = (
-  manifest: CorpusIndexManifest,
+  manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
 ): CorpusIndexStemFields | null => {
   switch (manifest.generation) {
     case "case_law_v5":
@@ -1575,9 +1715,44 @@ export const corpusIndexStemFields = (
     case "case_law_v12":
     case "case_law_v13":
       return manifest.projection.stemFields;
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
+/**
+ * The field a generation of either family holds its text's stems in, or null.
+ * A document of a generation that has one depends on its language's stemmer.
+ */
+export const corpusIndexTextStemField = (
+  manifest: CorpusIndexManifest,
+): (typeof STEM_FIELD_OF)["text"] | null => {
+  if (manifest.family === "case_law") {
+    return corpusIndexStemFields(manifest)?.text ?? null;
+  }
+  switch (manifest.generation) {
     case "legislation_v2":
     case "legislation_v3":
       return null;
+    case "legislation_v4":
+      return manifest.projection.textStemField;
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
+/** How a generation's documents answer "valid on a date", or null. */
+export const legislationIndexWindowContract = (
+  manifest: Extract<CorpusIndexManifest, { family: "legislation" }>,
+): LegislationIndexWindowContract | null => {
+  switch (manifest.generation) {
+    case "legislation_v2":
+    case "legislation_v3":
+      return null;
+    case "legislation_v4":
+      return manifest.projection.window;
     default:
       manifest satisfies never;
       return panic(`Unhandled manifest: ${String(manifest)}`);
@@ -1607,6 +1782,7 @@ export const corpusIndexRankingSignals = (
       return manifest.projection.rankingSignals;
     case "legislation_v2":
     case "legislation_v3":
+    case "legislation_v4":
       return null;
     default:
       manifest satisfies never;
@@ -1638,6 +1814,7 @@ export const corpusIndexDecisionTerms = (
       return manifest.projection.decisionTerms;
     case "legislation_v2":
     case "legislation_v3":
+    case "legislation_v4":
       return null;
     default:
       manifest satisfies never;
@@ -1689,6 +1866,7 @@ export const corpusIndexPassageKind = (
       return manifest.projection.passageKind;
     case "legislation_v2":
     case "legislation_v3":
+    case "legislation_v4":
       return null;
     default:
       manifest satisfies never;
@@ -1709,12 +1887,12 @@ export const corpusIndexCopyEpochField = (
     case "case_law_v10":
     case "case_law_v11":
     case "case_law_v12":
-      return null;
-    case "case_law_v13":
-      return manifest.projection.copyEpochField;
     case "legislation_v2":
     case "legislation_v3":
       return null;
+    case "case_law_v13":
+    case "legislation_v4":
+      return manifest.projection.copyEpochField;
     default:
       manifest satisfies never;
       return panic(`Unhandled manifest: ${String(manifest)}`);
@@ -1767,11 +1945,12 @@ export const corpusIndexContractDigest = (value: unknown): string =>
 
 /**
  * What a generation's digest covers: the whole manifest up to `case_law_v12`
- * and for legislation, whose registered digests it must keep matching. From
- * `case_law_v13` on, without the split target and the merge policy. The engine
- * changes both on an existing index and neither changes a document or when an
- * ingest publishes, so a new value asks for no rebuild. The commit window and the indexing memory stay covered: publish fences and the
- * offline build's shards are sized by them.
+ * and `legislation_v3`, whose registered digests it must keep matching. From
+ * `case_law_v13` and `legislation_v4` on, without the split target and the
+ * merge policy. The engine changes both on an existing index and neither
+ * changes a document or when an ingest publishes, so a new value asks for no
+ * rebuild. The commit window and the indexing memory stay covered: publish
+ * fences and the offline build's shards are sized by them.
  */
 const digestedManifest = (manifest: CorpusIndexManifest): unknown => {
   switch (manifest.generation) {
@@ -1786,7 +1965,8 @@ const digestedManifest = (manifest: CorpusIndexManifest): unknown => {
     case "legislation_v2":
     case "legislation_v3":
       return manifest;
-    case "case_law_v13": {
+    case "case_law_v13":
+    case "legislation_v4": {
       const { engine, ...contract } = manifest;
       const { indexing_settings: settings, ...config } = engine.indexConfig;
       const {

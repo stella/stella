@@ -21,7 +21,7 @@ import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors
 import { corpusIndexDecisionTerms } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   buildCorpusProjectionDocuments,
-  legislationV2NeedsPassages,
+  legislationNeedsPassages,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import {
   type CorpusProjectionCanonicalInvalid,
@@ -925,8 +925,10 @@ export const loadCorpusProjectionPayload = async (
     }
     const text = await textPromise;
     if (
-      !legislationV2NeedsPassages({
+      !legislationNeedsPassages({
+        manifest: material.manifest,
         input: material.input,
+        projectionEpoch: material.projectionEpoch,
         text,
         revision: material.lease.intentId,
       })
@@ -1120,6 +1122,7 @@ const buildCorpusProjectionRevisionBlock = (
           input: material.input,
           payload,
           revision: material.lease.intentId,
+          projectionEpoch: material.projectionEpoch,
         });
       default:
         material satisfies never;

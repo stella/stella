@@ -28,7 +28,7 @@ import {
   type CorpusIndexPublisherFields,
   corpusIndexPublisherFields,
   corpusIndexRankingSignals,
-  corpusIndexStemFields,
+  corpusIndexTextStemField,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type LegislationExpressionClassification,
@@ -278,14 +278,14 @@ const rankingSignalFingerprintFields = (
     : {};
 
 /**
- * A decision in a language its jurisdiction does not declare is blocked, not
+ * A document in a language its jurisdiction does not declare is blocked, not
  * built. Its fingerprint carries that mark, and only its: every declared
- * decision keeps the fingerprint it had, and declaring the language later
- * changes exactly the blocked decisions' fingerprints, which makes their
+ * document keeps the fingerprint it had, and declaring the language later
+ * changes exactly the blocked documents' fingerprints, which makes their
  * states eligible again.
  */
 export const undeclaredLanguageFingerprintFields = (
-  input: Pick<CaseLawProjectionInput, "jurisdiction" | "language">,
+  input: Pick<ProjectionInputBase, "jurisdiction" | "language">,
 ): { documentLanguage?: "undeclared" } =>
   corpusDocumentStemLanguage(input).isErr()
     ? { documentLanguage: "undeclared" }
@@ -315,7 +315,7 @@ export const corpusIndexProjectionTarget = (
 ): CorpusIndexProjectionTarget => ({
   manifestDigest: corpusIndexManifestDigest(manifest),
   indexId: corpusIndexIdFromManifest(manifest, jurisdiction),
-  stemsDocuments: corpusIndexStemFields(manifest) !== null,
+  stemsDocuments: corpusIndexTextStemField(manifest) !== null,
   publisher: corpusIndexPublisherFields(manifest),
   writesRankingSignals: corpusIndexRankingSignals(manifest) !== null,
   groupContract:
@@ -435,6 +435,8 @@ export const deriveCorpusIndexProjectionDescriptor = (
           versionValidTo: input.versionValidTo,
           eli: input.eli,
           ...(classification === null ? {} : { classification }),
+          // A generation that writes no stems builds a version in any language.
+          ...(stemsDocuments ? undeclaredLanguageFingerprintFields(input) : {}),
         }),
       };
     }

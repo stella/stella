@@ -82,13 +82,22 @@ type CorpusIndexFieldMapping = {
   output_format?: "number" | "string" | "rfc3339";
 };
 
-type CorpusIndexMergePolicy = {
-  type: "stable_log";
-  maturation_period: CorpusIndexMaturationPeriod;
-  merge_factor: number;
-  max_merge_factor: number;
-  min_level_num_docs: number;
-};
+type CorpusIndexMergePolicy =
+  | {
+      type: "stable_log";
+      maturation_period: CorpusIndexMaturationPeriod;
+      merge_factor: number;
+      max_merge_factor: number;
+      min_level_num_docs: number;
+    }
+  | {
+      /** A split is merged at most `max_merge_ops` times, then is mature. */
+      type: "limit_merge";
+      maturation_period: CorpusIndexMaturationPeriod;
+      merge_factor: number;
+      max_merge_factor: number;
+      max_merge_ops: number;
+    };
 
 /**
  * The engine reports a maturation period back in humantime's format, whatever
@@ -149,6 +158,8 @@ const CORPUS_FINAL_INDEX_MERGE_POLICY = {
 export type CorpusIndexIndexingSettings = {
   commitTimeoutSecs: number;
   mergePolicy: CorpusIndexMergePolicy;
+  /** Documents at which a split is mature and never merged again. */
+  splitNumDocsTarget?: number;
 };
 
 /** What the generations through case_law_v7 and legislation_v2 use. */
@@ -176,6 +187,27 @@ export const CORPUS_FINAL_INDEX_INDEXING_V8 = {
     ...CORPUS_FINAL_INDEX_MERGE_POLICY,
     maturation_period: "7days",
   },
+} as const satisfies CorpusIndexIndexingSettings;
+
+/**
+ * Settings legislation_v4 is created with, for an index that holds whole
+ * statutes and takes a few changes a day. A split stops growing at a count a
+ * statute index reaches, so a delete rewrites a bounded part of it. Three
+ * small splits merge, not ten, because a daily commit never stages ten within
+ * the maturation period; and a split is merged twice at most, so its maturity
+ * is restarted twice at most and a delete reaches it within a bounded time.
+ * Neither the target nor the policy is part of the generation's digest.
+ */
+export const CORPUS_FINAL_INDEX_INDEXING_LEGISLATION_V4 = {
+  commitTimeoutSecs: 600,
+  mergePolicy: {
+    type: "limit_merge",
+    maturation_period: "7days",
+    merge_factor: 3,
+    max_merge_factor: 12,
+    max_merge_ops: 2,
+  },
+  splitNumDocsTarget: 25_000,
 } as const satisfies CorpusIndexIndexingSettings;
 
 /**
@@ -558,6 +590,27 @@ export const PASSAGE_KINDS = { opening: "opening", body: "body" } as const;
  * and differ by projection revision alone (`corpus-index-copy-order.ts`).
  */
 export const COPY_EPOCH_FIELD = "epoch";
+
+/** How many passages a copy has, so a reader can tell a whole copy. */
+export const PASSAGE_COUNT_FIELD = "passage_count";
+
+/**
+ * The first day a version applies and the first day it no longer does, as the
+ * engine answers "valid on a date" from them (`legislation-index-window.ts`).
+ */
+export const VALID_FROM_FIELD = "valid_from";
+export const VALID_UNTIL_FIELD = "valid_until";
+
+/**
+ * The index field saying whether a version's window had ended by the
+ * generation's horizon. A fixed day rather than today, so the value a version
+ * gets depends on the version alone and never moves.
+ */
+export const WINDOW_ERA_FIELD = "window_era";
+
+export const WINDOW_ERAS = { past: "past", recent: "recent" } as const;
+
+export type WindowEra = (typeof WINDOW_ERAS)[keyof typeof WINDOW_ERAS];
 
 /**
  * The index field carrying a decision's classification: the subject-index

@@ -73,6 +73,8 @@ export type CorpusProjectionMaterial =
       family: "legislation";
       manifest: Extract<CorpusIndexManifest, { family: "legislation" }>;
       input: LegislationV2ProjectionInput;
+      /** The version's own epoch, for the case-law material's reason. */
+      projectionEpoch: bigint;
       astS3Key: string | null;
     });
 
@@ -494,6 +496,7 @@ const readLegislationMaterials = async ({
   const rows = await tx
     .select({
       ...LEGISLATION_PROJECTION_CANONICAL_COLUMNS,
+      projectionEpoch: legislationDocuments.projectionEpoch,
       textS3Key: legislationDocuments.textS3Key,
       astS3Key: legislationDocuments.astS3Key,
       sourceDescriptor: legislationSources.descriptor,
@@ -512,6 +515,7 @@ const readLegislationMaterials = async ({
       lease,
       manifest,
       input,
+      projectionEpoch: row.projectionEpoch,
       textS3Key,
       astS3Key: row.astS3Key,
     }),

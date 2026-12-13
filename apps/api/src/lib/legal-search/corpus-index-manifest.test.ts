@@ -15,6 +15,7 @@ import {
   DECISION_TERMS_FIELD,
   DECISION_TERMS_PARTIAL_FIELD,
   DECISION_TIMESTAMP_FIELD,
+  PASSAGE_COUNT_FIELD,
   PROJECTION_GENERATION_FIELD,
   STEM_FIELD_OF,
 } from "@/api/lib/legal-search/corpus-index-config";
@@ -37,6 +38,8 @@ import {
   corpusIndexRevisionRetrieval,
   corpusIndexRoute,
   corpusIndexStemFields,
+  corpusIndexTextStemField,
+  legislationIndexWindowContract,
   requireCorpusIndexIdForManifest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -70,6 +73,8 @@ const EXPECTED_DIGESTS = {
     "dc252d8635081d8037e7f9b1aca6713181a27390e8eb6dda54139ae6a1e68583",
   legislation_v3:
     "a3a9c8005b8475abc0565d4c9ff7aa41b2e9882a86e7202217789ea02c6aa8d0",
+  legislation_v4:
+    "6ed56e5c0953d7f4ef73bf54fcb8d4e5b8a5e1765b27254ead26e981e706bbc7",
 } as const satisfies Record<keyof typeof CORPUS_INDEX_MANIFESTS, string>;
 
 /** The case-law generations that hold every jurisdiction. */
@@ -191,6 +196,7 @@ test("the final-generation registry is exact and fails closed", () => {
     "case_law_v9",
     "legislation_v2",
     "legislation_v3",
+    "legislation_v4",
   ]);
   expect(requireCorpusIndexManifest("case_law", "case_law_v9")).toBe(
     CORPUS_INDEX_MANIFESTS.case_law_v9,
@@ -225,6 +231,9 @@ test("the final-generation registry is exact and fails closed", () => {
   expect(requireCorpusIndexManifest("legislation", "legislation_v3")).toBe(
     CORPUS_INDEX_MANIFESTS.legislation_v3,
   );
+  expect(requireCorpusIndexManifest("legislation", "legislation_v4")).toBe(
+    CORPUS_INDEX_MANIFESTS.legislation_v4,
+  );
   expect(() => requireCorpusIndexManifest("case_law", "case_law_v4")).toThrow(
     "Unknown case-law index manifest: case_law_v4",
   );
@@ -251,10 +260,14 @@ test("revision retrieval capability follows each manifest mapping", () => {
     "case_law_v11",
     "case_law_v12",
     "case_law_v13",
+    "legislation_v4",
   ] as const) {
     expect(
       corpusIndexRevisionRetrieval(CORPUS_INDEX_MANIFESTS[generation]),
-    ).toEqual({ type: "stored", field: "projection_revision" });
+    ).toEqual({
+      type: "stored",
+      field: "projection_revision",
+    });
   }
   for (const generation of [
     "case_law_v5",
@@ -266,7 +279,10 @@ test("revision retrieval capability follows each manifest mapping", () => {
   ] as const) {
     expect(
       corpusIndexRevisionRetrieval(CORPUS_INDEX_MANIFESTS[generation]),
-    ).toEqual({ type: "query_only", field: "projection_revision" });
+    ).toEqual({
+      type: "query_only",
+      field: "projection_revision",
+    });
   }
   const malformed = {
     ...CORPUS_INDEX_MANIFESTS.case_law_v9,
@@ -289,7 +305,7 @@ test("revision retrieval capability follows each manifest mapping", () => {
   );
 });
 
-test("only case_law_v13's split target and merge policy can move without its digest", () => {
+test("only the generations since case_law_v13 can move their split target and merge policy without their digest", () => {
   type IndexingSettings = CorpusIndexConfig["indexing_settings"];
   const changes = {
     split_num_docs_target: (settings: IndexingSettings) => {
@@ -320,7 +336,8 @@ test("only case_law_v13's split target and merge policy can move without its dig
     });
     expect([manifest.generation, free]).toEqual([
       manifest.generation,
-      manifest.generation === "case_law_v13"
+      manifest.generation === "case_law_v13" ||
+      manifest.generation === "legislation_v4"
         ? ["split_num_docs_target", "merge_policy"]
         : [],
     ]);
@@ -360,6 +377,9 @@ test("manifest digests pin every semantic array and ignore object key order", ()
   );
   expect(corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS.legislation_v3)).toBe(
     EXPECTED_DIGESTS.legislation_v3,
+  );
+  expect(corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS.legislation_v4)).toBe(
+    EXPECTED_DIGESTS.legislation_v4,
   );
   for (const digest of Object.values(EXPECTED_DIGESTS)) {
     expect(digest).toMatch(/^[0-9a-f]{64}$/u);
@@ -540,7 +560,10 @@ test("a query routes where the projection writes", () => {
   });
   expect(
     corpusIndexRoute(CORPUS_INDEX_MANIFESTS.case_law_v7, undefined),
-  ).toEqual({ indexId: "case_law_v7_*", jurisdictionClause: undefined });
+  ).toEqual({
+    indexId: "case_law_v7_*",
+    jurisdictionClause: undefined,
+  });
   // Declared after the generation was built: the query names the same index
   // the projection writes to, read off the live group map.
   expect(corpusIndexRoute(CORPUS_INDEX_MANIFESTS.case_law_v7, "HUN")).toEqual({
@@ -557,7 +580,10 @@ test("a query routes where the projection writes", () => {
   ).toThrow("Undeclared case-law jurisdiction: XXX");
   expect(
     corpusIndexRoute(CORPUS_INDEX_MANIFESTS.legislation_v2, "HUN"),
-  ).toEqual({ indexId: "legislation_v2_hun", jurisdictionClause: undefined });
+  ).toEqual({
+    indexId: "legislation_v2_hun",
+    jurisdictionClause: undefined,
+  });
 });
 
 test("physical route validation is exact for closed and open manifests", () => {
@@ -694,15 +720,24 @@ const EXPECTED_DOCSTORE_BLOCKSIZE = {
   case_law_v13: 65_536,
   legislation_v2: 1_000_000,
   legislation_v3: 1_000_000,
+  legislation_v4: 65_536,
 } as const satisfies Record<keyof typeof CORPUS_INDEX_MANIFESTS, number>;
 
+const STABLE_LOG = {
+  type: "stable_log",
+  merge_factor: 10,
+  max_merge_factor: 12,
+  min_level_num_docs: 100_000,
+} as const;
 const BUILT_THROUGH_V7_INDEXING = {
   commit_timeout_secs: 60,
-  maturation_period: "4hours",
+  merge_policy: { ...STABLE_LOG, maturation_period: "4hours" },
+  split_num_docs_target: 10_000_000,
 } as const;
 const V8_INDEXING = {
   commit_timeout_secs: 600,
-  maturation_period: "7days",
+  merge_policy: { ...STABLE_LOG, maturation_period: "7days" },
+  split_num_docs_target: 10_000_000,
 } as const;
 
 /** Per generation, and total so a new generation answers rather than inherits. */
@@ -718,9 +753,23 @@ const EXPECTED_INDEXING = {
   case_law_v13: V8_INDEXING,
   legislation_v2: BUILT_THROUGH_V7_INDEXING,
   legislation_v3: V8_INDEXING,
+  legislation_v4: {
+    commit_timeout_secs: 600,
+    merge_policy: {
+      type: "limit_merge",
+      maturation_period: "7days",
+      merge_factor: 3,
+      max_merge_factor: 12,
+      max_merge_ops: 2,
+    },
+    split_num_docs_target: 25_000,
+  },
 } as const satisfies Record<
   keyof typeof CORPUS_INDEX_MANIFESTS,
-  { commit_timeout_secs: number; maturation_period: string }
+  Pick<
+    CorpusIndexConfig["indexing_settings"],
+    "commit_timeout_secs" | "merge_policy" | "split_num_docs_target"
+  >
 >;
 
 test("final manifests make every storage and index cost explicit", () => {
@@ -753,7 +802,8 @@ test("final manifests make every storage and index cost explicit", () => {
         manifest.generation === "case_law_v10" ||
         manifest.generation === "case_law_v11" ||
         manifest.generation === "case_law_v12" ||
-        manifest.generation === "case_law_v13",
+        manifest.generation === "case_law_v13" ||
+        manifest.generation === "legislation_v4",
     );
     expect(manifest.engine.indexConfig.doc_mapping.store_source).toBe(false);
     expect(manifest.engine.indexConfig.doc_mapping.max_num_partitions).toBe(
@@ -767,17 +817,9 @@ test("final manifests make every storage and index cost explicit", () => {
     );
     const indexing = EXPECTED_INDEXING[manifest.generation];
     expect(manifest.engine.indexConfig.indexing_settings).toMatchObject({
-      commit_timeout_secs: indexing.commit_timeout_secs,
+      ...indexing,
       docstore_blocksize: EXPECTED_DOCSTORE_BLOCKSIZE[manifest.generation],
       docstore_compression_level: 8,
-      merge_policy: {
-        type: "stable_log",
-        maturation_period: indexing.maturation_period,
-        merge_factor: 10,
-        max_merge_factor: 12,
-        min_level_num_docs: 100_000,
-      },
-      split_num_docs_target: 10_000_000,
       resources: { heap_size: 2_000_000_000 },
     });
     expect(manifest.engine.indexConfig.ingest_settings).toEqual({
@@ -1012,6 +1054,45 @@ test("legislation v3 is v2 under the v8 commit window and maturation", () => {
   });
 });
 
+test("legislation v4 prunes by the last day a text applies and keeps ended texts in splits of their own", () => {
+  const v4 = CORPUS_INDEX_MANIFESTS.legislation_v4;
+  const { doc_mapping: mapping } = v4.engine.indexConfig;
+  expect(mapping.timestamp_field).toBe("valid_until");
+  expect(mapping.partition_key).toBe("window_era");
+  expect<readonly string[]>(mapping.tag_fields).toEqual([
+    "jurisdiction",
+    "window_era",
+  ]);
+  expect(v4.route).toEqual(CORPUS_INDEX_MANIFESTS.legislation_v3.route);
+  for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
+    if (manifest.family === "legislation") {
+      expect(legislationIndexWindowContract(manifest)).toEqual(
+        manifest === v4 ? v4.projection.window : null,
+      );
+    }
+  }
+  const { floor, horizon, ceiling } = v4.projection.window;
+  expect([ceiling, horizon, floor].toSorted()).toEqual([
+    floor,
+    horizon,
+    ceiling,
+  ]);
+});
+
+test("no tokenizer of legislation v4 stems, so one language's rules never reach another's text", () => {
+  const { field_mappings: fields, tokenizers } =
+    CORPUS_INDEX_MANIFESTS.legislation_v4.engine.indexConfig.doc_mapping;
+  for (const { name, type, tokenizer } of fields) {
+    if (type === "text" && name !== "passage_count") {
+      expect([name, tokenizer]).toEqual([
+        name,
+        expect.stringMatching(/^(?:raw|folded)$/u),
+      ]);
+    }
+  }
+  expect(tokenizers.flatMap(({ filters }) => filters)).not.toContain("stemmer");
+});
+
 test("only a generation that maps a publisher field reports one", () => {
   expect(
     corpusIndexPublisherFields(CORPUS_INDEX_MANIFESTS.case_law_v5),
@@ -1021,7 +1102,10 @@ test("only a generation that maps a publisher field reports one", () => {
   // inside a single index.
   expect(
     corpusIndexPublisherFields(CORPUS_INDEX_MANIFESTS.case_law_v6),
-  ).toEqual({ kind: "summary", summaryField: "headnote" });
+  ).toEqual({
+    kind: "summary",
+    summaryField: "headnote",
+  });
   expect(
     corpusIndexPublisherFields(CORPUS_INDEX_MANIFESTS.case_law_v7),
   ).toEqual({
@@ -1034,10 +1118,14 @@ test("only a generation that maps a publisher field reports one", () => {
   ).toEqual(corpusIndexPublisherFields(CORPUS_INDEX_MANIFESTS.case_law_v7));
   expect(
     corpusIndexPublisherFields(CORPUS_INDEX_MANIFESTS.legislation_v2),
-  ).toEqual({ kind: "none" });
+  ).toEqual({
+    kind: "none",
+  });
   expect(
     corpusIndexPublisherFields(CORPUS_INDEX_MANIFESTS.legislation_v3),
-  ).toEqual({ kind: "none" });
+  ).toEqual({
+    kind: "none",
+  });
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
     const publisher = corpusIndexPublisherFields(manifest);
     const declared = new Set(
@@ -1102,22 +1190,21 @@ test("only a generation that maps the stem fields reports them", () => {
     text: "text_stem",
     publisherSummary: "headnote_stem",
   });
-  expect(
-    corpusIndexStemFields(CORPUS_INDEX_MANIFESTS.legislation_v2),
-  ).toBeNull();
-  expect(
-    corpusIndexStemFields(CORPUS_INDEX_MANIFESTS.legislation_v3),
-  ).toBeNull();
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
-    const fields = corpusIndexStemFields(manifest);
-    if (fields === null) {
-      continue;
-    }
-    const declared = new Set(
+    const declared = new Set<string>(
       manifest.engine.indexConfig.doc_mapping.field_mappings.map(
         ({ name }) => name,
       ),
     );
+    expect([manifest.generation, corpusIndexTextStemField(manifest)]).toEqual([
+      manifest.generation,
+      declared.has("text_stem") ? "text_stem" : null,
+    ]);
+    const fields =
+      manifest.family === "case_law" ? corpusIndexStemFields(manifest) : null;
+    if (fields === null) {
+      continue;
+    }
     expect([
       declared.has(fields.text),
       declared.has(fields.publisherSummary),
@@ -1230,7 +1317,8 @@ test("generation origin filtering follows mapping presence", () => {
     expect(mapped).toBe(
       manifest === CORPUS_INDEX_MANIFESTS.case_law_v9 ||
         manifest === CORPUS_INDEX_MANIFESTS.case_law_v12 ||
-        manifest === CORPUS_INDEX_MANIFESTS.case_law_v13,
+        manifest === CORPUS_INDEX_MANIFESTS.case_law_v13 ||
+        manifest === CORPUS_INDEX_MANIFESTS.legislation_v4,
     );
     if (corpusIndexManifestIsPartial(manifest)) {
       expect(corpusIndexGenerationField(manifest)).not.toBeNull();
@@ -1317,9 +1405,12 @@ test("only case_law_v10 and later write ranking signals, each a stored field not
         null,
       ]);
       for (const name of Object.values(CASE_LAW_RANKING_SIGNAL_FIELDS)) {
-        expect([manifest.generation, fields.has(name)]).toEqual([
+        // A statute copy states its passages too, to prove it arrived whole.
+        expect([manifest.generation, name, fields.has(name)]).toEqual([
           manifest.generation,
-          false,
+          name,
+          manifest.generation === "legislation_v4" &&
+            name === PASSAGE_COUNT_FIELD,
         ]);
       }
       continue;
