@@ -36,9 +36,12 @@ export const MatterOptionLabel = ({
     {matter.reference === null ||
     matter.reference === undefined ||
     matter.reference === "" ? null : (
-      <BidiText className="text-muted-foreground ms-auto shrink-0 text-xs tabular-nums">
+      <TruncatedText
+        className="text-muted-foreground ms-auto max-w-28 shrink-0 text-xs tabular-nums"
+        render={<BidiText />}
+      >
         {matter.reference}
-      </BidiText>
+      </TruncatedText>
     )}
   </span>
 );

@@ -872,11 +872,12 @@ const ChooseScreen = ({
           </p>
         )}
         {kept === null ? null : (
-          <div className="relative z-10 flex max-w-md flex-col items-center gap-2">
+          <div className="flex max-w-md flex-col items-center gap-2">
             <p className="text-foreground-strong-muted text-xs text-pretty">
               {t("kept.ready", { name: kept.name })}
             </p>
             <Button
+              className="relative z-10"
               disabled={!usable}
               disabledReason={destinationDisabledReason}
               onClick={() => {
