@@ -7,10 +7,7 @@ import type { DesktopMatter } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ChevronDownIcon } from "@stll/ui/icons";
-import { MatterIcon } from "@stll/ui/matter-icon";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import { ScrollArea } from "@stll/ui/scroll-area";
-import { SearchField } from "@stll/ui/search-field";
+import { MatterPickerPopover } from "@stll/ui/matter-picker-popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 const SEARCH_DELAY_MS = 250;
@@ -70,76 +67,41 @@ export const TranscribeMatterPicker = ({
     setOpen(false);
   };
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            className="max-w-56 min-w-44 justify-between"
-            size="sm"
-            variant="outline"
+    <MatterPickerPopover
+      align="end"
+      emptyLabel={t("noMatters")}
+      errorLabel={t("failed")}
+      failed={failed}
+      matters={matters}
+      noneOption={
+        query === "" && matter !== null
+          ? { label: t("none"), onSelect: () => choose(null) }
+          : undefined
+      }
+      onChoose={choose}
+      onOpenChange={setOpen}
+      onQueryChange={setQuery}
+      open={open}
+      query={query}
+      searchClearLabel={t("clearSearch")}
+      searching={!answered}
+      searchingLabel={t("searching")}
+      searchPlaceholder={t("search")}
+      trigger={
+        <Button
+          className="max-w-56 min-w-44 justify-between"
+          size="sm"
+          variant="outline"
+        >
+          <TruncatedText render={<bdi />}>
+            {matter === null ? t("none") : matter.name}
+          </TruncatedText>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className="text-muted-foreground"
           />
-        }
-      >
-        <TruncatedText render={<bdi />}>
-          {matter === null ? t("none") : matter.name}
-        </TruncatedText>
-        <ChevronDownIcon aria-hidden="true" className="text-muted-foreground" />
-      </PopoverTrigger>
-      <PopoverPopup align="end" className="w-80" side="bottom">
-        <SearchField
-          aria-label={t("search")}
-          clearLabel={t("clearSearch")}
-          onValueChange={setQuery}
-          placeholder={t("search")}
-          value={query}
-        />
-        {failed ? (
-          <p className="text-destructive text-xs" role="alert">
-            {t("failed")}
-          </p>
-        ) : null}
-        {!answered ? (
-          <p className="text-muted-foreground text-xs" role="status">
-            {t("searching")}
-          </p>
-        ) : null}
-        <ScrollArea className="max-h-64">
-          <div className="flex flex-col">
-            {query === "" && matter !== null ? (
-              <Button
-                className="justify-start"
-                onClick={() => choose(null)}
-                size="row"
-                variant="ghost"
-              >
-                {t("none")}
-              </Button>
-            ) : null}
-            {matters?.map((option) => (
-              <Button
-                className="justify-start"
-                key={option.id}
-                onClick={() => choose(option)}
-                size="row"
-                variant="ghost"
-              >
-                <MatterIcon className="size-4" matter={option} />
-                <TruncatedText render={<bdi />}>{option.name}</TruncatedText>
-                {option.reference ? (
-                  <bdi className="text-muted-foreground text-xs">
-                    {option.reference}
-                  </bdi>
-                ) : null}
-              </Button>
-            ))}
-            {matters?.length === 0 ? (
-              <p className="text-muted-foreground py-2 text-xs">
-                {t("noMatters")}
-              </p>
-            ) : null}
-          </div>
-        </ScrollArea>
-      </PopoverPopup>
-    </Popover>
+        </Button>
+      }
+    />
   );
 };

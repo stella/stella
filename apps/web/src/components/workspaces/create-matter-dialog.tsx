@@ -27,6 +27,7 @@ import {
 import { Field, FieldLabel } from "@stll/ui/field";
 import { XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -35,7 +36,6 @@ import {
   CONTACT_PICKER_SUGGESTIONS,
   ContactPicker,
 } from "@/components/contact-picker";
-import { MatterOptionLabel } from "@/components/matter-option-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { MatterVisibilitySelect } from "@/components/workspaces/matter-visibility-select";
 import { MATTER_VISIBILITY_COPY } from "@/components/workspaces/matter-visibility.logic";

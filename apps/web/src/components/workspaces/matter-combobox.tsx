@@ -17,12 +17,12 @@ import {
 } from "@stll/ui/combobox";
 import { SearchIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
+import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 
 import {
   chatActivityByWorkspace,
   selectPinnedThenRecentWorkspaces,
 } from "@/components/app-sidebar.logic";
-import { MatterOptionLabel } from "@/components/matter-option-label";
 import {
   groupMatterOptions,
   isBrowsingMatters,
