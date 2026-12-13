@@ -6,14 +6,14 @@ import { Result } from "better-result";
 
 import type { SafeId } from "@/api/lib/branded-types";
 
-export type ReservedObjectState =
+type ReservedObjectState =
   | { status: "stored"; contentLength: number; lastModified: Date | null }
   | { status: "missing" }
   /** The store answers a withheld key and an absent one alike. */
   | { status: "undecided" }
   | { status: "unavailable"; cause: unknown };
 
-export type ReservedObjectBytes =
+type ReservedObjectBytes =
   | { status: "read"; bytes: ArrayBuffer }
   /** It went, or was withheld, after it was inspected. */
   | { status: "undecided" }
