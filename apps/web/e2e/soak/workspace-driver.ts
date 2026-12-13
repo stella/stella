@@ -58,6 +58,24 @@ export type HttpFailureCollector = {
   dispose: () => void;
 };
 
+/**
+ * Expected fail-closed feature-gate refusals that the UI handles cleanly:
+ * `GET /v1/sharepoint/connection` answers 404 when SharePoint is not enabled
+ * on the deployment and 403 when the organization has not opted in.
+ */
+const isExpectedFeatureGateRefusal = ({
+  method,
+  pathname,
+  status,
+}: {
+  method: string;
+  pathname: string;
+  status: number;
+}): boolean =>
+  method === "GET" &&
+  pathname === "/v1/sharepoint/connection" &&
+  (status === 404 || status === 403);
+
 /** Track only method, path and status; never retain query strings or bodies. */
 export const trackApiFailures = (page: Page): HttpFailureCollector => {
   const apiOrigin = new URL(WORKSPACE_REPLAY_ENV.apiUrl).origin;
@@ -66,6 +84,15 @@ export const trackApiFailures = (page: Page): HttpFailureCollector => {
     const request = response.request();
     const url = new URL(response.url());
     if (url.origin !== apiOrigin || response.status() < 400) {
+      return;
+    }
+    if (
+      isExpectedFeatureGateRefusal({
+        method: request.method(),
+        pathname: url.pathname,
+        status: response.status(),
+      })
+    ) {
       return;
     }
     failures.push({
