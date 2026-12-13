@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { BulkShardVersions } from "@/api/db/schema";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import type {
   BulkPartClaim,
@@ -25,7 +26,11 @@ import {
  */
 export type BulkPartObjects = {
   /** The object's bytes, or null when no object has the key. */
-  read: (key: string) => Promise<Uint8Array | null>;
+  read: (
+    key: string,
+    versionId?: string,
+  ) => Promise<{ bytes: Uint8Array; versionId: string | null } | null>;
+  headVersion?: (key: string) => Promise<string | null>;
   /** Every key under the prefix, in any order. */
   list: (
     prefix: string,
@@ -73,11 +78,13 @@ export type AdmittedBulkShard = {
   manifest: BulkShardManifest;
   /** SHA-256 of the manifest's bytes as admitted: a shard read later must match. */
   manifestSha256: string;
+  versions?: BulkShardVersions;
 };
 
 type FinalizationInventory = ReadonlyMap<
   string,
   {
+    versions?: BulkShardVersions;
     manifest: unknown;
     manifestSha256: string;
   }
@@ -113,6 +120,27 @@ const parseManifest = (bytes: Uint8Array) =>
       ),
     catch: (cause: unknown) => cause,
   });
+
+const readManifest = async ({
+  objects,
+  key,
+  pins,
+  listed,
+}: {
+  objects: BulkPartObjects;
+  key: string;
+  pins: BulkShardVersions | undefined;
+  listed: boolean;
+}) => {
+  if (!pins && !listed) {
+    return null;
+  }
+  const file = await objects.read(key, pins?.manifest);
+  if (file && pins && file.versionId !== pins.manifest) {
+    return undefined;
+  }
+  return file;
+};
 
 /**
  * Read one extract part of the transform's output and decide whether it may
@@ -159,12 +187,12 @@ export const readBulkLoadPart = async ({
     return refused(`${part} is not a part name`);
   }
   const claimKey = bulkPartClaimKey(outputPrefix, extract, part);
-  const claimBytes = await objects.read(claimKey);
-  if (claimBytes === null) {
+  const claimFile = await objects.read(claimKey);
+  if (claimFile === null) {
     return refused(`Part ${extract}/${part} has no claim at ${claimKey}`);
   }
   const claim = Result.try({
-    try: () => readBulkPartClaim(claimBytes),
+    try: () => readBulkPartClaim(claimFile.bytes),
     catch: (cause: unknown) => cause,
   });
   if (claim.isErr()) {
@@ -211,8 +239,17 @@ export const readBulkLoadPart = async ({
       shardId,
       BULK_SHARD_FILES.MANIFEST,
     );
-    const bytes = listedShards.has(shardId) ? await objects.read(key) : null;
-    if (bytes === null) {
+    const pins = finalization.get(shardId)?.versions;
+    const file = await readManifest({
+      objects,
+      key,
+      pins,
+      listed: listedShards.has(shardId),
+    });
+    if (file === undefined) {
+      return refused(`Unexpected manifest version for ${shardId}`);
+    }
+    if (file === null) {
       const inventory = finalization.get(shardId);
       const manifest = v.safeParse(BULK_SHARD_MANIFEST, inventory?.manifest);
       if (
@@ -222,6 +259,7 @@ export const readBulkLoadPart = async ({
       ) {
         shards.push({
           shardId,
+          ...(pins && { versions: pins }),
           manifest: manifest.output,
           manifestSha256: inventory.manifestSha256,
         });
@@ -229,7 +267,7 @@ export const readBulkLoadPart = async ({
       }
       return refused(`Shard ${shardId}'s manifest went away while it was read`);
     }
-    const manifest = parseManifest(bytes);
+    const manifest = parseManifest(file.bytes);
     if (manifest.isErr()) {
       return refused(`Shard ${shardId}'s manifest at ${key} is unreadable`);
     }
@@ -240,8 +278,9 @@ export const readBulkLoadPart = async ({
     }
     shards.push({
       shardId,
+      ...(pins && { versions: pins }),
       manifest: manifest.value,
-      manifestSha256: sha256Hex(bytes),
+      manifestSha256: sha256Hex(file.bytes),
     });
   }
   const refusal = bulkPartRefusal({
@@ -386,8 +425,47 @@ const missingOrdinalsNote = (
   return `; missing shard ordinals ${ordinals}`;
 };
 
+export const validBulkVersion = (id: string | null | undefined): id is string =>
+  !!id && id.trim() !== "" && id.trim() !== "null";
+
+// Resolve the entire part before writing its first decision. S3 needs only
+// headers here. The verified GETs must return these same versions at open.
+export const pinBulkShard = async ({
+  objects,
+  outputPrefix,
+  runId,
+  shard,
+}: {
+  objects: BulkPartObjects;
+  outputPrefix: string;
+  runId: string;
+  shard: AdmittedBulkShard;
+}) => {
+  const version = async (name: string) => {
+    const key = bulkShardFileKey(outputPrefix, runId, shard.shardId, name);
+    return objects.headVersion
+      ? await objects.headVersion(key)
+      : (await objects.read(key))?.versionId;
+  };
+  const manifest = await version(BULK_SHARD_FILES.MANIFEST);
+  const decisions = await version(BULK_SHARD_FILES.DECISIONS);
+  const members = await version(BULK_SHARD_FILES.MEMBERS);
+  const quarantine = await version(BULK_SHARD_FILES.QUARANTINE);
+  if (
+    !validBulkVersion(manifest) ||
+    !validBulkVersion(decisions) ||
+    !validBulkVersion(members) ||
+    !validBulkVersion(quarantine)
+  ) {
+    return refused(`Shard ${shard.shardId}: missing-version`);
+  }
+  return Result.ok({ manifest, decisions, members, quarantine });
+};
+
 /** A shard's records, every file checked against the manifest the part admitted. */
-export type LoadedBulkShard = Awaited<ReturnType<typeof readBulkShard>>;
+export type LoadedBulkShard = Awaited<ReturnType<typeof readBulkShard>> & {
+  versions: BulkShardVersions;
+};
 
 /**
  * Read one admitted shard whole (`readBulkShard`: every file checked against
@@ -408,24 +486,43 @@ export const readAdmittedBulkShard = async ({
 }): Promise<Result<LoadedBulkShard, BulkLoadRefusedError>> => {
   const keyOf = (name: string) =>
     bulkShardFileKey(outputPrefix, runId, shard.shardId, name);
-  const manifestBytes = await objects.read(keyOf(BULK_SHARD_FILES.MANIFEST));
+  const manifestFile = await objects.read(
+    keyOf(BULK_SHARD_FILES.MANIFEST),
+    shard.versions?.manifest,
+  );
   if (
-    manifestBytes === null ||
-    sha256Hex(manifestBytes) !== shard.manifestSha256
+    manifestFile === null ||
+    (shard.versions && manifestFile.versionId !== shard.versions.manifest) ||
+    sha256Hex(manifestFile.bytes) !== shard.manifestSha256
   ) {
     return refused(
       `Shard ${shard.shardId}'s manifest changed since its part was admitted`,
     );
   }
+  const versions = new Map<string, string | null>();
   const read = await Result.tryPromise({
     try: async () =>
       await readBulkShard(async (name) => {
         if (name === BULK_SHARD_FILES.MANIFEST) {
-          return manifestBytes;
+          return manifestFile.bytes;
         }
-        const bytes = await objects.read(keyOf(name));
+        const pinned =
+          shard.versions &&
+          new Map<string, string>([
+            [BULK_SHARD_FILES.DECISIONS, shard.versions.decisions],
+            [BULK_SHARD_FILES.QUARANTINE, shard.versions.quarantine],
+            [BULK_SHARD_FILES.MEMBERS, shard.versions.members],
+          ]).get(name);
+        const object = await objects.read(keyOf(name), pinned);
+        if (pinned && object?.versionId !== pinned) {
+          throw new BulkLoadRefusedError({
+            message: `Unexpected version for ${name}`,
+            refusal: { type: "ledger-mismatch" },
+          });
+        }
+        versions.set(name, object?.versionId ?? null);
         return (
-          bytes ??
+          object?.bytes ??
           Promise.reject(new Error(`Shard ${shard.shardId} has no ${name}`))
         );
       }),
@@ -436,5 +533,20 @@ export const readAdmittedBulkShard = async ({
       `Shard ${shard.shardId} does not match its manifest: ${read.error instanceof Error ? read.error.message : "unreadable"}`,
     );
   }
-  return Result.ok(read.value);
+  const decisions = versions.get(BULK_SHARD_FILES.DECISIONS);
+  const members = versions.get(BULK_SHARD_FILES.MEMBERS);
+  const quarantine = versions.get(BULK_SHARD_FILES.QUARANTINE);
+  const manifest = manifestFile.versionId;
+  if (
+    !validBulkVersion(manifest) ||
+    !validBulkVersion(decisions) ||
+    !validBulkVersion(members) ||
+    !validBulkVersion(quarantine)
+  ) {
+    return refused(`Shard ${shard.shardId}: missing-version`);
+  }
+  return Result.ok({
+    ...read.value,
+    versions: { manifest, decisions, members, quarantine },
+  });
 };

@@ -26,15 +26,16 @@ import {
   markBulkLoadShardObjectsTx,
   openBulkLoadShardTx,
   readBulkLoadPartProgress,
-  reserveBulkLoadShardFinalizationTx,
 } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
   type AdmittedBulkPart,
   type AdmittedBulkShard,
   type BulkPartObjects,
   bulkShardFileKey,
+  pinBulkShard,
   readAdmittedBulkShard,
   readBulkLoadPart,
+  validBulkVersion,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import type {
   BulkLoadRefusal,
@@ -50,7 +51,10 @@ import {
   readWriteDelta,
   type WriteDelta,
 } from "@/api/handlers/case-law/ingestion/bulk-load/write-counters";
-import type { BulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import {
+  BULK_SHARD_FILES,
+  type BulkPartClaim,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { PopulationFoldSummary } from "@/api/lib/case-law/population-fold";
@@ -189,7 +193,10 @@ type BulkLoadRunOutcome =
 export type BulkLoadRunOptions = {
   objects: BulkPartObjects;
   /** Tag objects of the transform's output as loaded, so their expiry may take them. */
-  tagLoaded: (keys: readonly string[]) => Promise<void>;
+  tagLoaded: (
+    key: string,
+    versionId: string,
+  ) => Promise<"tagged" | "expired" | "changed-version" | "missing-version">;
   readExtractManifest: (
     input: BulkPartClaim["input"],
   ) => Promise<Uint8Array | null>;
@@ -332,6 +339,7 @@ const summaryOf = (
 
 /** What every chunk of one load shares. */
 type RunContext = BulkLoadRunOptions & {
+  location: string;
   admitted: AdmittedBulkPart;
   governor: BulkLoadGovernor;
   chunks: ChunkGovernor;
@@ -988,6 +996,8 @@ const loadShard = async (
             extract: admitted.extract,
             part: admitted.part,
             shard,
+            location: context.location,
+            versions: loaded.value.versions,
             quarantined: loaded.value.quarantined,
           }),
       ),
@@ -1052,7 +1062,11 @@ const checkPartProgress = (
         `Shard ${row.shardId} has a different manifest in the ledger`,
       );
     }
-    if (row.finalization !== null && row.finalization.location !== location) {
+    if (
+      !row.objectsMarked &&
+      row.finalization?.versions &&
+      row.finalization.location !== location
+    ) {
       return ledgerMismatch(
         `Shard ${row.shardId} is being finalized at a different output location`,
       );
@@ -1063,64 +1077,84 @@ const checkPartProgress = (
 
 const tagLoadedShard = async (
   context: RunContext,
-  shard: AdmittedBulkShard,
-  location: string,
+  row: PartProgress[number],
 ): Promise<BulkLoadRunStop | null> => {
   const key = {
     sourceId: context.sourceId,
     runId: context.admitted.claim.runId,
-    shardId: shard.shardId,
+    shardId: row.shardId,
   };
-  const reserved = await throughDoor(
-    context,
-    { shardId: shard.shardId, phase: "finalization" },
-    async (scopedDb) =>
-      await scopedDb(
-        async (tx) =>
-          await reserveBulkLoadShardFinalizationTx(tx, key, {
-            location,
-            shard,
-          }),
-      ),
-  );
-  if (reserved.type === "stopped") {
-    return reserved.stop;
-  }
-  if (!reserved.value) {
-    return ledgerMismatch(
-      `Shard ${shard.shardId} could not reserve finalization at this output location`,
+  const versions = row.finalization?.versions;
+  const eligible = versions
+    ? ([
+        [BULK_SHARD_FILES.DECISIONS, versions.decisions],
+        [BULK_SHARD_FILES.MEMBERS, versions.members],
+      ] as const)
+    : [];
+  let expired = 0;
+  let tagged = 0;
+  for (const [name, versionId] of eligible) {
+    // A loader exception may still need both the decision line and its raw frame.
+    if (
+      row.excepted > 0 ||
+      (name === BULK_SHARD_FILES.MEMBERS &&
+        row.finalization?.pack !== "disposable")
+    ) {
+      continue;
+    }
+    const objectKey = bulkShardFileKey(
+      context.outputPrefix,
+      key.runId,
+      key.shardId,
+      name,
     );
+    const status = !validBulkVersion(versionId)
+      ? "missing-version"
+      : await context.tagLoaded(objectKey, versionId);
+    if (status === "expired") {
+      expired += 1;
+      continue;
+    }
+    if (status !== "tagged") {
+      return ledgerMismatch(`Shard ${row.shardId} retained ${name}: ${status}`);
+    }
+    tagged += 1;
   }
-  const listing = await context.objects.list(
-    bulkShardFileKey(context.outputPrefix, key.runId, key.shardId, ""),
-  );
-  if (listing.isErr()) {
-    return refusedStop(listing.error);
-  }
-  const keys = listing.value;
-  await context.tagLoaded(keys);
+  const retained = versions
+    ? undefined
+    : {
+        location: context.location,
+        outcome: "retained-unversioned" as const,
+        manifest: context.admitted.shards.find(
+          (shard) => shard.shardId === row.shardId,
+        )?.manifest,
+      };
   const recorded = await throughDoor(
     context,
-    { shardId: shard.shardId, phase: "finalization" },
+    { shardId: row.shardId, phase: "finalization" },
     async (scopedDb) =>
-      await scopedDb(async (tx) => await markBulkLoadShardObjectsTx(tx, key)),
+      await scopedDb(
+        async (tx) => await markBulkLoadShardObjectsTx(tx, key, retained),
+      ),
   );
   if (recorded.type === "stopped") {
     return recorded.stop;
   }
   if (!recorded.value) {
-    return panic(`Shard ${shard.shardId} was loaded but its mark failed`);
+    return panic(`Shard ${row.shardId} was loaded but its mark failed`);
   }
   context.log("case_law.bulk_load.shard_marked", {
-    shardId: shard.shardId,
-    objects: keys.length,
+    shardId: row.shardId,
+    objects: tagged,
+    expired,
+    outcome: retained?.outcome ?? "marked",
   });
   return null;
 };
 
 /** Tag only after all decisions commit, then checkpoint each shard's tags. */
-const tagLoadedPart = async (context: RunContext, location: string) => {
-  const { admitted } = context;
+const tagLoadedPart = async (context: RunContext) => {
+  const { admitted, location } = context;
   const progress = await readPartProgress(context, admitted.claim.runId);
   const mismatch = checkPartProgress(admitted, progress, location);
   if (mismatch !== null) {
@@ -1138,11 +1172,17 @@ const tagLoadedPart = async (context: RunContext, location: string) => {
   let marked = 0;
   for (const shard of admitted.shards) {
     const row = byShard.get(shard.shardId);
-    if (row?.objectsMarked === true && row.finalization !== null) {
+    if (!row) {
+      return panic("Loaded shard has no ledger row");
+    }
+    if (
+      row.objectsMarked ||
+      row.finalization?.outcome === "retained-unversioned"
+    ) {
       continue;
     }
     // db-await-in-loop: checkpoint the expiry tags of each shard before proceeding to the next.
-    const stop = await tagLoadedShard(context, shard, location);
+    const stop = await tagLoadedShard(context, row);
     if (stop !== null) {
       return { marked, stop };
     }
@@ -1197,11 +1237,19 @@ export const runBulkLoadPart = async (
       progress = await readPartProgress(options, runId);
       return new Map(
         progress.flatMap(({ shardId, loaded, finalization, manifestSha256 }) =>
-          !options.dryRun && loaded && finalization?.location === location
+          finalization &&
+          (finalization.versions ||
+            (loaded && !options.dryRun && finalization.location === location))
             ? [
                 [
                   shardId,
-                  { manifest: finalization.manifest, manifestSha256 },
+                  {
+                    manifest: finalization.manifest,
+                    manifestSha256,
+                    ...(finalization.versions && {
+                      versions: finalization.versions,
+                    }),
+                  },
                 ] as const,
               ]
             : [],
@@ -1276,6 +1324,7 @@ export const runBulkLoadPart = async (
   }
   const context: RunContext = {
     ...options,
+    location,
     admitted: admitted.value,
     chunks: createChunkGovernor({
       governor: options.governor,
@@ -1290,12 +1339,27 @@ export const runBulkLoadPart = async (
     measures: [],
     refusedWrites: [],
   };
+  const pending: AdmittedBulkShard[] = [];
   for (const shard of admitted.value.shards) {
-    // A shard the ledger holds loaded from this very manifest is not read
-    // again: a resumed run starts at the first shard still loading.
-    if (loadedManifests.get(shard.shardId) === shard.manifestSha256) {
+    if (loadedManifests.has(shard.shardId)) {
       continue;
     }
+    if (shard.versions) {
+      pending.push(shard);
+      continue;
+    }
+    const pins = await pinBulkShard({
+      objects: options.objects,
+      outputPrefix: options.outputPrefix,
+      runId: admitted.value.claim.runId,
+      shard,
+    });
+    if (pins.isErr()) {
+      return stopped(refusedStop(pins.error));
+    }
+    pending.push({ ...shard, versions: pins.value });
+  }
+  for (const shard of pending) {
     // db-await-in-loop: shards load one after another, in ordinal order.
     const stop = await loadShard(context, shard);
     if (stop !== null) {
@@ -1304,7 +1368,7 @@ export const runBulkLoadPart = async (
       return { type: "stopped", stop, summary };
     }
   }
-  const finalization = await tagLoadedPart(context, location);
+  const finalization = await tagLoadedPart(context);
   const summary = summaryOf(context, finalization.marked);
   if (finalization.stop !== null) {
     options.log("case_law.bulk_load.part_stopped", {
