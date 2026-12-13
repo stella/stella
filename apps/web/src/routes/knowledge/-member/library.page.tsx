@@ -610,7 +610,7 @@ const LibraryWorkRow = ({
           ) : null}
           <MenuItem onClick={onSelectInspect}>
             <BookTextIcon className="size-3.5" />
-            {t("internalLibrary.bookDetailsTitle")}
+            {t("internalLibrary.bookDetails")}
           </MenuItem>
           {canCreate ? (
             <MenuItem onClick={onUploadEdition}>
