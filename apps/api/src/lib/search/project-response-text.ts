@@ -42,9 +42,14 @@ const matchesBranch = (
     if (!isRecord(properties)) {
       return true;
     }
+    const required = schema["required"];
     return Object.entries(properties).every(
       ([key, property]) =>
-        !isRecord(property) || matchesFixedValue(value[key], property),
+        !isRecord(property) ||
+        // An optional property left out rules no branch out.
+        (value[key] === undefined &&
+          !(isUnknownArray(required) && required.includes(key))) ||
+        matchesFixedValue(value[key], property),
     );
   }
   return true;
