@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.115.1
+
+### Patch Changes
+
+- [#10862](https://github.com/stella/stella/pull/10862) [`725c52a`](https://github.com/stella/stella/commit/725c52ac630928e36a3e3c5e7e5a6c84a2ded8b3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Index Kanban board matrix columns and lanes by value once instead of rescanning axes per row.
+
 ## 0.115.0
 
 ### Minor Changes
