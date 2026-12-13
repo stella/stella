@@ -1105,6 +1105,51 @@ describe("pushing a document to its file", () => {
     expect(await versionIdsOf(entityId)).toEqual([versionId]);
   });
 
+  test("a link removed as the refusal commits takes no pull and answers superseded with no link", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    await testDb.execute(
+      sql`CREATE FUNCTION test_unlink_on_conflict() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN DELETE FROM sharepoint_file_links WHERE id = NEW.link_id; RETURN NULL; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_unlink_on_conflict AFTER INSERT ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_unlink_on_conflict()`,
+    );
+    try {
+      expect(await push(entityId)).toEqual({
+        result: "superseded",
+        link: null,
+      });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_unlink_on_conflict ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_unlink_on_conflict()`,
+      );
+    }
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+  });
+
+  test("a link switched to a snapshot while SharePoint's file is pulled keeps the document and answers superseded", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    graph.beforeNextDownload(async () => {
+      await testDb.execute(
+        sql`UPDATE sharepoint_file_links SET mode = 'snapshot', sync_user_id = NULL, next_check_at = NULL, status = 'in_sync', seen_etag = NULL, seen_at = NULL, observed_at = NULL, failure_code = NULL, generation = generation + 1 WHERE entity_id = ${entityId}`,
+      );
+    });
+
+    expect(await push(entityId)).toMatchObject({
+      result: "superseded",
+      link: { mode: SHAREPOINT_FILE_LINK_MODE.snapshot },
+    });
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+  });
+
   test("a locked file changed meanwhile turns the retry into a changed-file conflict", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();

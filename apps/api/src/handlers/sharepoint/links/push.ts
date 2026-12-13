@@ -78,10 +78,11 @@ const config = {
     "document last took it: a file that changed in SharePoint before then " +
     "is refused. pushed means the file now holds the version, in_sync that " +
     "it already did; superseded means another write or push moved the link " +
-    "first. When the file changed in SharePoint, its content becomes the " +
-    "document's current version at once, the refused version stays in the " +
-    "history and a sync conflict records both for a decision. Only a synced " +
-    "link is pushed; refused while the matter is archived.",
+    "first, and link is null when the document was unlinked meanwhile. When " +
+    "the file changed in SharePoint, its content becomes the document's " +
+    "current version once nobody edits the document, the refused version " +
+    "stays in the history and a sync conflict records both for a decision. " +
+    "Only a synced link is pushed; refused while the matter is archived.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: documentVersionRealtimeUpdates,
@@ -113,7 +114,7 @@ const remoteChangedError = (pulled: boolean) =>
       "The SharePoint file changed since the last sync; nothing was written to it",
     hint: pulled
       ? "SharePoint's file is now the document's current version and this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve."
-      : "The next check makes SharePoint's file the document's current version; this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve.",
+      : "A later check makes SharePoint's file the document's current version once nobody edits the document; this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve.",
   });
 
 const refusalError = (refusal: SharepointWriteRefusal) =>
@@ -204,17 +205,19 @@ const pushSharepointLink = createSafeHandler(
       );
     }
     const organizationId = session.activeOrganizationId;
-    /** What the push did, with the link as it now stands. */
+    /**
+     * What the push did, with the link as it now stands: null when the
+     * document was unlinked meanwhile.
+     */
     const answer = async (result: SharepointLinkPushResult) =>
       (
         await safeDb(
           async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
         )
-      ).andThen((after) =>
-        after === null
-          ? Result.err(notLinkedError())
-          : Result.ok({ result, link: documentLinkView(after) }),
-      );
+      ).map((after) => ({
+        result,
+        link: after === null ? null : documentLinkView(after),
+      }));
     const found = yield* Result.await(
       safeDb(
         async (tx) => await readPushableLink(tx, { workspaceId, entityId }),
@@ -355,7 +358,12 @@ const pushSharepointLink = createSafeHandler(
           return failOnRefusal(first);
         }
         const pulled = yield* Result.await(pullOverRefused(accessToken));
-        if (pulled?.type === LINK_MOVED_ON.type) {
+        // The link moved on before the pull read it or while it wrote: no
+        // check pulls into a link removed, replaced or switched to snapshot.
+        if (
+          pulled?.type === LINK_MOVED_ON.type ||
+          pulled?.type === PULL_OUTCOME.superseded
+        ) {
           return Result.ok({ type: PUSH_OUTCOME.superseded } as const);
         }
         if (pulled?.type === PULL_OUTCOME.pulled) {

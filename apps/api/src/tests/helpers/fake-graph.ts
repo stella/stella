@@ -140,6 +140,7 @@ export const createFakeGraph = () => {
   /** Items whose uploads are stored with other bytes; see `rewriteUploads`. */
   const rewritten = new Set<string>();
   let afterCommit: (() => void) | null = null;
+  let beforeDownload: (() => Promise<void>) | null = null;
   const sessions = new Map<string, FakeUploadSession>();
   const fragmentFaults: FakeFragmentFault[] = [];
   let refusal: FakeGraphRefusal | null = null;
@@ -393,8 +394,19 @@ export const createFakeGraph = () => {
       input: Parameters<typeof globalThis.fetch>[0],
       init?: RequestInit,
     ) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      const then = beforeDownload;
+      if (
+        then !== null &&
+        url.hostname === "graph.microsoft.com" &&
+        itemRequestKind(GRAPH_ITEM_PATH.exec(url.pathname)?.[3]) ===
+          FAKE_GRAPH_REQUEST.content
+      ) {
+        beforeDownload = null;
+        await then();
+      }
       const answered = answer(
-        new URL(input instanceof Request ? input.url : input),
+        url,
         init?.method ?? "GET",
         new Headers(init?.headers),
         init?.body,
@@ -488,6 +500,10 @@ export const createFakeGraph = () => {
     /** Runs once, right after the next upload commits and before its answer. */
     afterNextCommit: (action: () => void) => {
       afterCommit = action;
+    },
+    /** Runs once, when the next download arrives and before its answer. */
+    beforeNextDownload: (action: () => Promise<void>) => {
+      beforeDownload = action;
     },
     /** Upload sessions Graph still holds: neither committed nor cancelled. */
     openSessions: () => sessions.size,
