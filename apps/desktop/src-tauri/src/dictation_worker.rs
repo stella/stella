@@ -220,8 +220,12 @@ mod engine {
       };
       if run.prewarm {
         const PREWARM_SILENCE: [f32; 4_800] = [0.0; 4_800];
-        let _ = loaded.session.run(&PREWARM_SILENCE, &RunOptions::default());
-        return (Some(String::new()), Some(loaded.backend.clone()));
+        let warmed = loaded
+          .session
+          .run(&PREWARM_SILENCE, &RunOptions::default())
+          .ok()
+          .map(|_| String::new());
+        return (warmed, Some(loaded.backend.clone()));
       }
       // A hint the model does not list would fail the run, so it is dropped.
       let language = run

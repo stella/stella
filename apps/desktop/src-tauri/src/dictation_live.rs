@@ -683,20 +683,32 @@ impl<T: Transcribe> Transcription<T> {
       if ends_with_question(trimmed)
         && let Some(next_idx) = self.texts.next_index_after(first)
       {
-        let mut grown = window;
-        if queue
+        let merges_front = queue
           .front()
           .and_then(|next_window| next_window.first())
           .copied()
-          == Some(next_idx)
-        {
-          if let Some(merged) = queue.pop_front() {
-            grown.extend(merged);
+          == Some(next_idx);
+        let mut grown = window;
+        if merges_front {
+          if let Some(next_window) = queue.front() {
+            grown.extend(next_window.iter().copied());
           }
         } else {
           grown.push(next_idx);
         }
-        queue.push_front(grown);
+        let mut grown_total = 0usize;
+        let grown_fits = grown.iter().all(|index| {
+          self.seam_audio.get(index).is_some_and(|span| {
+            grown_total = grown_total.saturating_add(span.len());
+            grown_total <= MAX_SEAM_WINDOW_SAMPLES
+          })
+        });
+        if grown_fits && grown_total > 0 {
+          if merges_front {
+            let _ = queue.pop_front();
+          }
+          queue.push_front(grown);
+        }
       }
     }
     self.seam_audio.clear();
@@ -2080,6 +2092,39 @@ mod tests {
     assert_eq!(
       scripted.local_lengths,
       vec![SECOND, SECOND, SECOND, SECOND, 2 * SECOND, 4 * SECOND]
+    );
+  }
+
+  #[test]
+  fn oversized_seam_growth_preserves_next_queued_window_repair() {
+    let ten_seconds = 10 * SECOND;
+    let scripted = Scripted::new([
+      Some("First?"),
+      Some("second."),
+      Some("Third?"),
+      Some("fourth."),
+      // Window [0, 1] (20s) still asks, but merging with [2, 3] would be 40s (> 30s limit).
+      Some("First second?"),
+      // Window [2, 3] (20s) must still be repaired independently.
+      Some("Third fourth."),
+    ]);
+    let mut transcription = Transcription::new(scripted, Destination::Local, true);
+    transcription.add(0, speech(1, ten_seconds), Speech::Sustained);
+    transcription.add(1, speech(2, ten_seconds), Speech::Sustained);
+    transcription.add(2, speech(3, ten_seconds), Speech::Sustained);
+    transcription.add(3, speech(4, ten_seconds), Speech::Sustained);
+    let (result, scripted) = transcription.finish();
+    assert_eq!(result, Ok("First second? Third fourth.".to_string()));
+    assert_eq!(
+      scripted.local_lengths,
+      vec![
+        ten_seconds,
+        ten_seconds,
+        ten_seconds,
+        ten_seconds,
+        2 * ten_seconds,
+        2 * ten_seconds,
+      ]
     );
   }
 
