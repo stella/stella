@@ -588,13 +588,11 @@ test.each([
   },
 );
 
-const sequenceProperty =
-  "statute observations and interrupted uploads publish only complete revisions";
 test(
-  sequenceProperty,
+  "statute observations and interrupted uploads publish only complete revisions",
   async () => {
     await assertProperty(
-      sequenceProperty,
+      "statute observations and interrupted uploads publish only complete revisions",
       fc.asyncProperty(
         fc.array(
           fc.record({
