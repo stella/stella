@@ -299,7 +299,9 @@ export const resolvePushedConflicts = async (
     ({ localVersionId }) => localVersionId !== pushedVersionId,
   );
   if (others.length > 0) {
-    await tx
+    // A conflict decided since the read keeps its decision and records
+    // nothing: only the rows this update changed are audited.
+    const named = await tx
       .update(sharepointSyncConflicts)
       .set({
         remoteVersionId: pushedVersionId,
@@ -316,10 +318,14 @@ export const resolvePushedConflicts = async (
           ),
           OPEN,
         ),
-      );
+      )
+      .returning({
+        id: sharepointSyncConflicts.id,
+        localVersionId: sharepointSyncConflicts.localVersionId,
+      });
     await recorder.recordAuditEvent(
       tx,
-      others.map((conflict) =>
+      named.map((conflict) =>
         conflictAuditEvent({
           workspaceId: recorder.workspaceId,
           link,

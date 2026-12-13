@@ -1075,6 +1075,43 @@ describe("pushing a document to its file", () => {
     ]);
   });
 
+  test("a waiting conflict decided as the push lands records no change it did not make", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    await writeLocalVersion(fixture, entityId);
+    // As a decision committed between the push's read and its update: the
+    // update finds the conflict no longer open and leaves it.
+    await testDb.execute(
+      sql`CREATE FUNCTION test_skip_conflict_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.remote_version_id IS DISTINCT FROM OLD.remote_version_id THEN RETURN NULL; END IF; RETURN NEW; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_skip_conflict_update BEFORE UPDATE ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_skip_conflict_update()`,
+    );
+    const recordedBefore = events.length;
+    try {
+      expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_skip_conflict_update ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_skip_conflict_update()`,
+      );
+    }
+
+    expect(
+      events
+        .slice(recordedBefore)
+        .map(({ metadata }) => metadata?.["operation"]),
+    ).not.toContain("sharepoint_sync_conflict_recorded");
+    expect(await conflictsOf(entityId)).toMatchObject([
+      { remoteVersionId: null, status: "open" },
+    ]);
+  });
+
   test("a link switched to a snapshot as the refusal commits takes no pull", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
