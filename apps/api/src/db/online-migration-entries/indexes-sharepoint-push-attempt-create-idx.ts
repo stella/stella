@@ -6,7 +6,7 @@ const INTRODUCED_BY = "20261213163027_sharepoint_push_attempt_create";
 export default {
   id: "indexes-sharepoint-push-attempt-create-idx",
   introducedBy: INTRODUCED_BY,
-  lifecycle: "pending",
+  lifecycle: "finalized",
   type: "indexes",
   values: [
     {
