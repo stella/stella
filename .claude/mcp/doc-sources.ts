@@ -186,6 +186,8 @@ export const DOC_SOURCES = {
   AWSSDK: {
     dependencies: [
       "@aws-sdk/client-bedrock-runtime",
+      "@aws-sdk/client-cloudwatch",
+      "@aws-sdk/client-lambda",
       "@aws-sdk/client-s3",
       "@aws-sdk/client-ssm",
       "@aws-sdk/client-sesv2",
