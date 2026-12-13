@@ -237,7 +237,7 @@ describe.skipIf(!enabled)("provision task on PostgreSQL", () => {
         },
       });
       const schedulerClient = await createTestPglite();
-      const failureLog = spyOn(logger, "warn");
+      const failureLog = spyOn(logger, "error");
       try {
         const schedulerDb = drizzle({ client: schedulerClient });
         const jobId = "test.provision.postgres-timeout";
