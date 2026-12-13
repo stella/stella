@@ -1080,10 +1080,10 @@ export const processLegislationDocument = async (
   }
   const window = revision.window;
   const stated = statedClassification(revisionInput);
-  let existing = await scopedDb(
+  const found = await scopedDb(
     async (tx) => await findStoredVersionTx(tx, revision, false),
   );
-  if (existing !== undefined && countryDiffers(existing, revisionInput)) {
+  if (found !== undefined && countryDiffers(found, revisionInput)) {
     const refusal = await scopedDb(async (tx) => {
       await declareWriterContract(tx);
       await withAggregateLock({
@@ -1100,14 +1100,14 @@ export const processLegislationDocument = async (
   }
   const raw = await storeSourceRaw({
     input: revisionInput,
-    existing,
+    existing: found,
     writeSourceRaw,
   });
   if (raw.status === "write-failed") {
     return { type: "source-raw-write-failed" };
   }
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const publish = async (existing: typeof found) => {
     const documentId = existing?.id ?? createSafeId<"legislationDocument">();
     const classification = storedClassification(
       revisionInput,
@@ -1138,9 +1138,8 @@ export const processLegislationDocument = async (
           step: "processLegislationDocument.corpusWrite",
         }),
       );
-      return { type: "corpus-write-failed" };
+      return { type: "corpus-write-failed" } as const;
     }
-    // db-await-in-loop: at most two rounds; the second follows a concurrent first insert's identity
     const written = await commitLegislationVersion({
       documentId,
       order: observation.order,
@@ -1173,39 +1172,47 @@ export const processLegislationDocument = async (
         }
       }
     }
-    if (written.type === "country-refresh-refused") {
+    return written;
+  };
+
+  const first = await publish(found);
+  // A concurrent first insert owns the expression: publish once more as it.
+  const written = first.type === "rebind" ? await publish(first.row) : first;
+  switch (written.type) {
+    case "corpus-write-failed":
+    case "country-refresh-refused":
       return written;
-    }
-    if (written.type === "rebind") {
-      existing = written.row;
-      continue;
-    }
-    if (written.type === "published") {
-      // db-await-in-loop: runs once, in the round that publishes
+    case "rebind":
+      return panic(
+        "Legislation expression changed identity twice during publication",
+      );
+    case "published":
       await reportWindowJunctions({
         input: revisionInput,
         window,
         classification: written.classification,
-        documentId,
+        documentId: written.id,
         scopedDb,
       });
-    }
-    await recoverVersionChanges({
-      db: scopedDb,
-      works: [revisionInput],
-      around: written.id,
-    });
-    return {
-      type: "stored",
-      id: written.id,
-      inserted: written.type === "published" && written.inserted,
-      skipped: written.type === "skipped",
-      amendmentObservation,
-    };
+      break;
+    case "skipped":
+      break;
+    default:
+      written satisfies never;
+      return panic(`Unhandled publication: ${String(written)}`);
   }
-  return panic(
-    "Legislation expression changed identity twice during publication",
-  );
+  await recoverVersionChanges({
+    db: scopedDb,
+    works: [revisionInput],
+    around: written.id,
+  });
+  return {
+    type: "stored",
+    id: written.id,
+    inserted: written.type === "published" && written.inserted,
+    skipped: written.type === "skipped",
+    amendmentObservation,
+  };
 };
 
 type LegislationIngestionSource = {
