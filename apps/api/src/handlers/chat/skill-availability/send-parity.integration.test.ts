@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
@@ -204,7 +205,7 @@ const openFileFieldId = (field: OpenFileField | undefined) => {
     }
     default: {
       field satisfies never;
-      return {};
+      return panic(`Unknown open file field: ${String(field)}`);
     }
   }
 };
