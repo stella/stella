@@ -8,6 +8,7 @@ import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/
 
 import { COURTLISTENER_PARSER_VERSION } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/map";
 import { decodeCourtListenerRaw } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/raw";
+import { bulkShardId } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
 import { openBulkShard } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -60,7 +61,7 @@ await mkdir(shardsRoot, { recursive: true });
 
 for (let start = 0; start < files.length; start += shardSize) {
   const batch = files.slice(start, start + shardSize);
-  const shardId = `sample-${String(start / shardSize).padStart(5, "0")}`;
+  const shardId = bulkShardId("sample", start / shardSize);
   const shard = openBulkShard({
     runId,
     shardId,

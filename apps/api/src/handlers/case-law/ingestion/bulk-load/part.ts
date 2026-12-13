@@ -10,11 +10,17 @@ import type {
   BulkShardManifest,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import {
+  BULK_EVIDENCE_VERSION,
   BULK_NAME,
+  BULK_PART_SHARDS_MAX,
   BULK_SHARD_FILES,
   BULK_SHARD_MANIFEST,
+  BULK_SHARD_ORDINAL_DIGITS,
   bulkPartRefusal,
+  bulkShardDigest,
+  bulkShardId,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { readBulkLedger } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import {
   readBulkPartClaim,
   readBulkShard,
@@ -66,18 +72,13 @@ export const bulkShardFileKey = (
   name: string,
 ): string => `${shardsPrefix(outputPrefix, runId)}${shardId}/${name}`;
 
-/** Shard ids are the part's name and a five-digit ordinal from zero. */
-const SHARD_ORDINAL_DIGITS = 5;
-
-/** The most shards one part's run can name: every five-digit ordinal. */
-export const BULK_PART_SHARDS_MAX = 10 ** SHARD_ORDINAL_DIGITS;
-
 /** One shard the part's claim admitted, with the manifest bytes' digest. */
 export type AdmittedBulkShard = {
   shardId: string;
   manifest: BulkShardManifest;
   /** SHA-256 of the manifest's bytes as admitted: a shard read later must match. */
   manifestSha256: string;
+  manifestVersionId: string | null;
   versions?: BulkShardVersions;
 };
 
@@ -204,7 +205,10 @@ export const readBulkLoadPart = async ({
   // Any ordinal of the part, so a shard numbered past the five digits is
   // refused rather than passed over.
   const partShard = new RegExp(`^${part}-[0-9]+$`, "u");
-  const shardName = new RegExp(`^${part}-[0-9]{${SHARD_ORDINAL_DIGITS}}$`, "u");
+  const shardName = new RegExp(
+    `^${part}-[0-9]{${BULK_SHARD_ORDINAL_DIGITS}}$`,
+    "u",
+  );
   // Only this part's shards are listed, not the whole run's.
   const finalization: FinalizationInventory =
     (await readFinalization?.(claim.value.runId)) ?? new Map();
@@ -227,7 +231,7 @@ export const readBulkLoadPart = async ({
   const misnamed = shardIds.find((shardId) => !shardName.test(shardId));
   if (misnamed !== undefined) {
     return refused(
-      `Shard ${misnamed} of part ${extract}/${part} is not numbered with ${SHARD_ORDINAL_DIGITS} digits`,
+      `Shard ${misnamed} of part ${extract}/${part} is not numbered with ${BULK_SHARD_ORDINAL_DIGITS} digits`,
     );
   }
   const listedShards = new Set(listed);
@@ -262,6 +266,7 @@ export const readBulkLoadPart = async ({
           ...(pins && { versions: pins }),
           manifest: manifest.output,
           manifestSha256: inventory.manifestSha256,
+          manifestVersionId: pins?.manifest ?? null,
         });
         continue;
       }
@@ -281,6 +286,7 @@ export const readBulkLoadPart = async ({
       ...(pins && { versions: pins }),
       manifest: manifest.value,
       manifestSha256: sha256Hex(file.bytes),
+      manifestVersionId: file.versionId,
     });
   }
   const refusal = bulkPartRefusal({
@@ -293,9 +299,7 @@ export const readBulkLoadPart = async ({
     return refused(`Part ${extract}/${part} is not loadable: ${refusal}`);
   }
   const gap = shards.findIndex(
-    ({ shardId }, index) =>
-      shardId !==
-      `${part}-${String(index).padStart(SHARD_ORDINAL_DIGITS, "0")}`,
+    ({ shardId }, index) => shardId !== bulkShardId(part, index),
   );
   if (gap !== -1) {
     return refused(
@@ -332,7 +336,7 @@ export const readBulkLoadPart = async ({
       `Part ${extract}/${part}'s shards hold ${decisions + quarantined} records of the ${expected.value} clusters its extract part holds${missingOrdinalsNote(shards, expected.value)}`,
     );
   }
-  return Result.ok({
+  return await admitLedger(objects, {
     extract,
     part,
     claim: claim.value,
@@ -341,6 +345,30 @@ export const readBulkLoadPart = async ({
     decisions,
     quarantined,
   });
+};
+
+const admitLedger = async (
+  objects: BulkPartObjects,
+  candidate: AdmittedBulkPart,
+) => {
+  const { claim, sourceKey, decisions, quarantined, shards } = candidate;
+  const pin = claim.ledger;
+  const file = pin && (await objects.read(pin.key, pin.versionId));
+  if (!file || file.versionId !== pin.versionId) {
+    return refused("The pinned durable ledger is unavailable");
+  }
+  const ledger = Result.try(() => readBulkLedger(claim, file.bytes));
+  if (
+    ledger.isErr() ||
+    ledger.value.sourceKey !== sourceKey ||
+    ledger.value.accepted !== decisions ||
+    ledger.value.leftOut !== quarantined ||
+    ledger.value.shardsSha256 !==
+      bulkShardDigest(shards.map(({ manifest }) => manifest))
+  ) {
+    return refused("The durable ledger does not cover these shards");
+  }
+  return Result.ok(candidate);
 };
 
 /**
@@ -426,7 +454,7 @@ const missingOrdinalsNote = (
 };
 
 export const validBulkVersion = (id: string | null | undefined): id is string =>
-  !!id && id.trim() !== "" && id.trim() !== "null";
+  v.is(BULK_EVIDENCE_VERSION, id);
 
 // Resolve the entire part before writing its first decision. S3 needs only
 // headers here. The verified GETs must return these same versions at open.
@@ -447,7 +475,7 @@ export const pinBulkShard = async ({
       ? await objects.headVersion(key)
       : (await objects.read(key))?.versionId;
   };
-  const manifest = await version(BULK_SHARD_FILES.MANIFEST);
+  const manifest = shard.manifestVersionId;
   const decisions = await version(BULK_SHARD_FILES.DECISIONS);
   const members = await version(BULK_SHARD_FILES.MEMBERS);
   const quarantine = await version(BULK_SHARD_FILES.QUARANTINE);
