@@ -112,6 +112,23 @@ test("a named file runs alone, however it is written and wherever it stands", ()
   }
 });
 
+test("a named file needs no options, and an absolute path stays as written", () => {
+  const absolute = path.join(PACKAGE_ROOT, NAMED);
+  for (const [args, expected] of [
+    [[NAMED], [`./${NAMED}`]],
+    [[absolute], [absolute]],
+    [
+      ["--bail", absolute, NAMED],
+      ["--bail", absolute, `./${NAMED}`],
+    ],
+  ] as const) {
+    const run = runScript(args);
+    expect(run.stderr).toBe("");
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toEqual([[...PRELOAD, ...expected]]);
+  }
+});
+
 test("arguments it cannot place and a selection that misses a suite run nothing", () => {
   for (const [args, message] of [
     [["src/missing.test.ts"], "Not a test file: src/missing.test.ts"],

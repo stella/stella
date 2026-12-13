@@ -44,7 +44,11 @@ while (($# > 0)); do
         echo "Not a test file: $1 (write an option's value as --option=value)" >&2
         exit 2
       fi
-      files+=("./${1#./}")
+      # Bun reads a bare relative path as a name filter, not as a file.
+      case "$1" in
+        /*) files+=("$1") ;;
+        *) files+=("./${1#./}") ;;
+      esac
       shift
       ;;
   esac
