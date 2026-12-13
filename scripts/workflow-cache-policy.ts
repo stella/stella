@@ -187,18 +187,33 @@ const runsOnlyOnMain = (condition: unknown) =>
 const GHA_BUILDKIT_CACHE_EXPORT_PROBLEM =
   "BuildKit cache-to type=gha is forbidden; exporting image layers to the Actions cache stalls builds and exhausts the shared cache quota (use type=registry or omit cache-to)";
 
+const isGhaCacheExporter = (value: string): boolean =>
+  value
+    .split(/[\r\n,'"]+/u)
+    .some((part) => part.replaceAll(/\s+/gu, "").toLowerCase() === "type=gha");
+
 /** Whether a step exports Docker/BuildKit layers to the GitHub Actions cache. */
 const hasGhaBuildkitCacheExport = (step: Record<string, unknown>): boolean => {
   const inputs = isRecord(step["with"]) ? step["with"] : {};
   const cacheTo = inputs["cache-to"];
-  if (typeof cacheTo === "string" && /\btype\s*=\s*gha\b/iu.test(cacheTo)) {
+  if (typeof cacheTo === "string" && isGhaCacheExporter(cacheTo)) {
     return true;
   }
   const run = step["run"];
-  return (
-    typeof run === "string" &&
-    /--cache-to(?:=|\s+)[^\n]*\btype\s*=\s*gha\b/iu.test(run)
-  );
+  if (typeof run !== "string") {
+    return false;
+  }
+  const tokens = run.split(/\s+/u);
+  return tokens.some((token, index) => {
+    if (token === "--cache-to") {
+      const next = tokens.at(index + 1);
+      return next !== undefined && isGhaCacheExporter(next);
+    }
+    return (
+      token.startsWith("--cache-to=") &&
+      isGhaCacheExporter(token.slice("--cache-to=".length))
+    );
+  });
 };
 
 /** Why a step of an ordinary job can write the Actions cache on any ref. */
@@ -556,7 +571,9 @@ export const workflowCacheProblems = (
       const uses = typeof step["uses"] === "string" ? step["uses"] : "";
       const inputs = isRecord(step["with"]) ? step["with"] : {};
       if (hasGhaBuildkitCacheExport(step)) {
-        return [`job '${name}': ${GHA_BUILDKIT_CACHE_EXPORT_PROBLEM}`];
+        return enforcesCacheSaves(name)
+          ? [`job '${name}': ${GHA_BUILDKIT_CACHE_EXPORT_PROBLEM}`]
+          : [];
       }
       if (
         [
