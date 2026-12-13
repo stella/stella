@@ -29,6 +29,7 @@ import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
 import {
   BookTextIcon,
+  CheckIcon,
   LibraryIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -37,8 +38,17 @@ import {
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuLinkItem,
+  MenuPopup,
+  MenuTrigger,
+} from "@stll/ui/menu";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { SearchField } from "@stll/ui/search-field";
 import {
   Select,
   SelectItem,
@@ -47,11 +57,24 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { StatusMark } from "@stll/ui/status-mark";
+import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import {
+  COLLECTION_SEARCH_FIELD_CLASS,
+  CollectionMenuTriggerContent,
+  CollectionSortChipContent,
+  CollectionSortDirectionIcon,
+  CollectionToolbarRow,
+} from "@/components/collection-toolbar.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LIBRARY_KIND_PRESENTATION,
+  LIBRARY_TOOLBAR_SLOT,
+  LibraryTabLabel,
+} from "@/features/knowledge/views/intelligence-library.pending";
 import {
   LibraryImportStagingDialog,
   type StagedImportPreview,
@@ -79,6 +102,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { LIBRARY_KINDS } from "@/lib/knowledge/intelligence-library.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
@@ -745,102 +769,51 @@ const LibraryCatalogueList = ({
   );
 };
 
+const LIBRARY_SORT_OPTIONS = [
+  { key: "updated", labelKey: "internalLibrary.sortUpdated" },
+  { key: "title", labelKey: "internalLibrary.sortTitle" },
+  { key: "year", labelKey: "internalLibrary.sortYear" },
+] as const;
+
 const LibraryCatalogueHeader = ({
   allWorksCount,
-  commentariesCount,
-  referencesCount,
-  processingCount,
   canCreate,
   isInspecting,
-  activeTab,
   searchQuery,
-  jurisdictions,
-  jurisdictionFilter,
   sortBy,
   onPickFiles,
   onOpenCreate,
-  onTabChange,
   onSearchChange,
-  onJurisdictionChange,
   onSortChange,
 }: {
   allWorksCount: number;
-  commentariesCount: number;
-  referencesCount: number;
-  processingCount: number;
   canCreate: boolean;
   isInspecting: boolean;
-  activeTab: LibraryTab;
   searchQuery: string;
-  jurisdictions: readonly string[];
-  jurisdictionFilter: string;
   sortBy: LibrarySort;
   onPickFiles: () => void;
   onOpenCreate: () => void;
-  onTabChange: (tab: LibraryTab) => void;
   onSearchChange: (value: string) => void;
-  onJurisdictionChange: (value: string) => void;
   onSortChange: (value: LibrarySort) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
 
-  return (
-    <header className="flex flex-col gap-2 border-b px-4 py-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <nav
-          aria-label={t("internalLibrary.title")}
-          className="flex flex-wrap items-center gap-1"
-        >
-          {(
-            [
-              {
-                id: "all",
-                label: t("internalLibrary.allBooks"),
-                count: allWorksCount,
-              },
-              {
-                id: "commentaries",
-                label: t("internalLibrary.commentariesTab"),
-                count: commentariesCount,
-              },
-              {
-                id: "references",
-                label: t("internalLibrary.referencesTab"),
-                count: referencesCount,
-              },
-              ...(processingCount > 0
-                ? [
-                    {
-                      id: "processing" as const,
-                      label: t("internalLibrary.processingTab"),
-                      count: processingCount,
-                    },
-                  ]
-                : []),
-            ] as const
-          ).map((tab) => (
-            <Button
-              key={tab.id}
-              onClick={() => onTabChange(tab.id)}
-              size="xs"
-              variant={activeTab === tab.id ? "secondary" : "ghost"}
-            >
-              <span>{tab.label}</span>
-              <span className="text-muted-foreground text-2xs tabular-nums">
-                {format.number(tab.count)}
-              </span>
-            </Button>
-          ))}
-        </nav>
+  const activeSortOption =
+    LIBRARY_SORT_OPTIONS.find((option) => option.key === sortBy) ??
+    LIBRARY_SORT_OPTIONS[0];
+  const booksCountLabel = format.number(allWorksCount);
 
-        {canCreate ? (
+  return (
+    <CollectionToolbarRow
+      create={
+        canCreate ? (
           <div className="flex shrink-0 items-center gap-1.5">
             <Button
               disabled={isInspecting}
               disabledReason={t("internalLibrary.inspecting")}
               onClick={onPickFiles}
-              size="sm"
+              size="xs"
             >
               <UploadIcon className="size-3.5" />
               {isInspecting
@@ -852,12 +825,12 @@ const LibraryCatalogueHeader = ({
                 render={
                   <Button
                     aria-label={t("common.actions")}
-                    size="icon-sm"
+                    size="icon-xs"
                     variant="outline"
                   />
                 }
               >
-                <MoreHorizontalIcon className="size-4" />
+                <MoreHorizontalIcon className="size-3.5" />
               </MenuTrigger>
               <MenuPopup align="end">
                 <MenuItem onClick={onOpenCreate}>
@@ -867,78 +840,303 @@ const LibraryCatalogueHeader = ({
               </MenuPopup>
             </Menu>
           </div>
-        ) : null}
-      </div>
-
-      <div className="flex items-center gap-2">
-        <div className="min-w-48 flex-1 sm:max-w-sm">
-          <Input
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder={t("internalLibrary.searchBooksPlaceholder")}
-            size="sm"
-            value={searchQuery}
-          />
-        </div>
-
-        {jurisdictions.length > 1 ? (
-          <div className="w-28 shrink-0">
-            <Select
-              onValueChange={(val) => {
-                if (typeof val === "string") {
-                  onJurisdictionChange(val);
-                }
-              }}
-              value={jurisdictionFilter}
+        ) : null
+      }
+      menu={
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button aria-label={t("common.type")} size="xs" variant="ghost" />
+            }
+          >
+            <CollectionMenuTriggerContent
+              label={
+                <LibraryTabLabel
+                  label={t("internalLibrary.title")}
+                  quietLabel={booksCountLabel}
+                />
+              }
+            />
+          </MenuTrigger>
+          <MenuPopup className="w-44">
+            <MenuLinkItem render={<Link to="/knowledge" />}>
+              <LibraryTabLabel label={t("common.all")} quietLabel={null} />
+            </MenuLinkItem>
+            {LIBRARY_KINDS.map((kind) => (
+              <MenuLinkItem
+                key={kind}
+                render={<Link search={{ type: kind }} to="/knowledge" />}
+              >
+                <LibraryTabLabel
+                  label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
+                  quietLabel={null}
+                />
+              </MenuLinkItem>
+            ))}
+            <MenuItem>
+              <LibraryTabLabel
+                label={t("internalLibrary.title")}
+                quietLabel={booksCountLabel}
+              />
+              <CheckIcon className="ms-auto" />
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      }
+      search={
+        <SearchField
+          aria-label={t("internalLibrary.searchBooksPlaceholder")}
+          clearLabel={t("common.clearSearch")}
+          groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
+          onValueChange={onSearchChange}
+          placeholder={t("internalLibrary.searchBooksPlaceholder")}
+          size="sm"
+          value={searchQuery}
+        />
+      }
+      slot={LIBRARY_TOOLBAR_SLOT}
+      tabs={
+        <Tabs className="min-w-0" value="books">
+          <TabsList size="sm">
+            <TabsTab
+              nativeButton={false}
+              render={<Link to="/knowledge" />}
+              value="all"
             >
-              <SelectTrigger size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="all">
-                  {t("internalLibrary.allJurisdictions")}
-                </SelectItem>
-                {jurisdictions.map((jur) => (
-                  <SelectItem key={jur} value={jur}>
-                    {jur}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-        ) : null}
+              <LibraryTabLabel label={t("common.all")} quietLabel={null} />
+            </TabsTab>
+            {LIBRARY_KINDS.map((kind) => (
+              <TabsTab
+                key={kind}
+                nativeButton={false}
+                render={<Link search={{ type: kind }} to="/knowledge" />}
+                value={kind}
+              >
+                <LibraryTabLabel
+                  label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
+                  quietLabel={null}
+                />
+              </TabsTab>
+            ))}
+            <TabsTab value="books">
+              <LibraryTabLabel
+                label={t("internalLibrary.title")}
+                quietLabel={booksCountLabel}
+              />
+            </TabsTab>
+          </TabsList>
+        </Tabs>
+      }
+      view={
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label={t("common.sort")}
+                size="xs"
+                title={t("common.sort")}
+                variant="ghost"
+              />
+            }
+          >
+            <CollectionSortChipContent
+              direction={
+                <CollectionSortDirectionIcon desc={sortBy !== "title"} />
+              }
+              label={t(activeSortOption.labelKey)}
+            />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuGroup>
+              <MenuGroupLabel>{t("common.sort")}</MenuGroupLabel>
+              {LIBRARY_SORT_OPTIONS.map((option) => (
+                <MenuItem
+                  key={option.key}
+                  onClick={() => onSortChange(option.key)}
+                >
+                  <span className="flex-1">{t(option.labelKey)}</span>
+                  {sortBy === option.key ? (
+                    <CheckIcon className="size-3.5" />
+                  ) : null}
+                </MenuItem>
+              ))}
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
+      }
+    />
+  );
+};
 
-        <div className="w-44 shrink-0">
+const LibraryBooksFilterBar = ({
+  allWorksCount,
+  commentariesCount,
+  referencesCount,
+  processingCount,
+  activeTab,
+  jurisdictions,
+  jurisdictionFilter,
+  onTabChange,
+  onJurisdictionChange,
+}: {
+  allWorksCount: number;
+  commentariesCount: number;
+  referencesCount: number;
+  processingCount: number;
+  activeTab: LibraryTab;
+  jurisdictions: readonly string[];
+  jurisdictionFilter: string;
+  onTabChange: (tab: LibraryTab) => void;
+  onJurisdictionChange: (value: string) => void;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
+      <nav
+        aria-label={t("internalLibrary.title")}
+        className="flex flex-wrap items-center gap-1"
+      >
+        {(
+          [
+            {
+              id: "all",
+              label: t("internalLibrary.allBooks"),
+              count: allWorksCount,
+            },
+            {
+              id: "commentaries",
+              label: t("internalLibrary.commentariesTab"),
+              count: commentariesCount,
+            },
+            {
+              id: "references",
+              label: t("internalLibrary.referencesTab"),
+              count: referencesCount,
+            },
+            ...(processingCount > 0
+              ? [
+                  {
+                    id: "processing" as const,
+                    label: t("internalLibrary.processingTab"),
+                    count: processingCount,
+                  },
+                ]
+              : []),
+          ] as const
+        ).map((tab) => (
+          <Button
+            key={tab.id}
+            onClick={() => onTabChange(tab.id)}
+            size="xs"
+            variant={activeTab === tab.id ? "secondary" : "ghost"}
+          >
+            <span>{tab.label}</span>
+            <span className="text-muted-foreground text-2xs tabular-nums">
+              {format.number(tab.count)}
+            </span>
+          </Button>
+        ))}
+      </nav>
+
+      {jurisdictions.length > 1 ? (
+        <div className="w-28 shrink-0">
           <Select
             onValueChange={(val) => {
-              if (val === "updated" || val === "title" || val === "year") {
-                onSortChange(val);
+              if (typeof val === "string") {
+                onJurisdictionChange(val);
               }
             }}
-            value={sortBy}
+            value={jurisdictionFilter}
           >
             <SelectTrigger size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="updated">
-                {t("internalLibrary.sortUpdated")}
+              <SelectItem value="all">
+                {t("internalLibrary.allJurisdictions")}
               </SelectItem>
-              <SelectItem value="title">
-                {t("internalLibrary.sortTitle")}
-              </SelectItem>
-              <SelectItem value="year">
-                {t("internalLibrary.sortYear")}
-              </SelectItem>
+              {jurisdictions.map((jur) => (
+                <SelectItem key={jur} value={jur}>
+                  {jur}
+                </SelectItem>
+              ))}
             </SelectPopup>
           </Select>
         </div>
-      </div>
-    </header>
+      ) : null}
+    </div>
   );
 };
 
 const readableEditionOf = (work: LibraryInspectorWork) =>
   work.editions.find((edition) => edition.activeRevisionId !== null) ?? null;
+
+const isWorkProcessing = (work: LibraryInspectorWork) =>
+  work.editions.some((ed) => {
+    const rev = ed.latestRevision;
+    if (!rev) {
+      return false;
+    }
+    return rev.parseStatus !== "ready" || rev.citationStatus !== "ready";
+  });
+
+type FilterAndSortWorksOptions = {
+  works: readonly LibraryInspectorWork[];
+  activeTab: LibraryTab;
+  jurisdictionFilter: string;
+  searchQuery: string;
+  sortBy: LibrarySort;
+};
+
+const filterAndSortWorks = ({
+  works,
+  activeTab,
+  jurisdictionFilter,
+  searchQuery,
+  sortBy,
+}: FilterAndSortWorksOptions) => {
+  const queryMatcher = createSearchQueryMatcher(searchQuery);
+  return works
+    .filter((work) => {
+      if (activeTab === "commentaries" && work.workKind !== "commentary") {
+        return false;
+      }
+      if (activeTab === "references" && work.workKind === "commentary") {
+        return false;
+      }
+      if (activeTab === "processing" && !isWorkProcessing(work)) {
+        return false;
+      }
+      if (
+        jurisdictionFilter !== "all" &&
+        work.jurisdiction !== jurisdictionFilter
+      ) {
+        return false;
+      }
+      const statuteChip = formatStatuteEliChip(work.primaryActEli) ?? "";
+      const haystack = [
+        work.title,
+        work.authors.join(" "),
+        work.primaryActEli ?? "",
+        statuteChip,
+        ...work.editions.map((ed) => ed.editionLabel),
+      ].join(" ");
+      return queryMatcher(haystack);
+    })
+    .toSorted((a, b) => {
+      if (sortBy === "title") {
+        return compareCodeUnit(a.title, b.title);
+      }
+      if (sortBy === "year") {
+        const yearA = a.editions.at(0)?.publicationYear ?? 0;
+        const yearB = b.editions.at(0)?.publicationYear ?? 0;
+        return yearB - yearA;
+      }
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+};
 
 const MemberLibraryPage = () => {
   const t = useTranslations();
@@ -1077,15 +1275,6 @@ const MemberLibraryPage = () => {
     ),
   ].toSorted(compareCodeUnit);
 
-  const isWorkProcessing = (work: (typeof allWorks)[number]) =>
-    work.editions.some((ed) => {
-      const rev = ed.latestRevision;
-      if (!rev) {
-        return false;
-      }
-      return rev.parseStatus !== "ready" || rev.citationStatus !== "ready";
-    });
-
   const processingCount = allWorks.filter(isWorkProcessing).length;
   const commentariesCount = allWorks.filter(
     (w) => w.workKind === "commentary",
@@ -1094,45 +1283,13 @@ const MemberLibraryPage = () => {
     (w) => w.workKind !== "commentary",
   ).length;
 
-  const queryMatcher = createSearchQueryMatcher(searchQuery);
-  const filteredWorks = allWorks
-    .filter((work) => {
-      if (activeTab === "commentaries" && work.workKind !== "commentary") {
-        return false;
-      }
-      if (activeTab === "references" && work.workKind === "commentary") {
-        return false;
-      }
-      if (activeTab === "processing" && !isWorkProcessing(work)) {
-        return false;
-      }
-      if (
-        jurisdictionFilter !== "all" &&
-        work.jurisdiction !== jurisdictionFilter
-      ) {
-        return false;
-      }
-      const statuteChip = formatStatuteEliChip(work.primaryActEli) ?? "";
-      const haystack = [
-        work.title,
-        work.authors.join(" "),
-        work.primaryActEli ?? "",
-        statuteChip,
-        ...work.editions.map((ed) => ed.editionLabel),
-      ].join(" ");
-      return queryMatcher(haystack);
-    })
-    .toSorted((a, b) => {
-      if (sortBy === "title") {
-        return compareCodeUnit(a.title, b.title);
-      }
-      if (sortBy === "year") {
-        const yearA = a.editions.at(0)?.publicationYear ?? 0;
-        const yearB = b.editions.at(0)?.publicationYear ?? 0;
-        return yearB - yearA;
-      }
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
+  const filteredWorks = filterAndSortWorks({
+    works: allWorks,
+    activeTab,
+    jurisdictionFilter,
+    searchQuery,
+    sortBy,
+  });
 
   const selectedWork =
     selectedWorkId !== null
@@ -1140,7 +1297,7 @@ const MemberLibraryPage = () => {
       : null;
 
   return (
-    <div ref={dropRef} className="relative flex h-full min-h-0 w-full">
+    <div ref={dropRef} className="relative flex h-full min-h-0 w-full flex-col">
       {isDropTarget ? (
         <div className="bg-background/90 border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed backdrop-blur-xs">
           <UploadIcon className="text-primary size-8" />
@@ -1153,67 +1310,73 @@ const MemberLibraryPage = () => {
         </div>
       ) : null}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <LibraryCatalogueHeader
-          activeTab={activeTab}
-          allWorksCount={allWorks.length}
-          canCreate={canCreate}
-          commentariesCount={commentariesCount}
-          isInspecting={inspectDropMutation.isPending}
-          jurisdictionFilter={jurisdictionFilter}
-          jurisdictions={jurisdictions}
-          onJurisdictionChange={setJurisdictionFilter}
-          onOpenCreate={() => setCreateOpen(true)}
-          onPickFiles={handlePickFiles}
-          onSearchChange={setSearchQuery}
-          onSortChange={setSortBy}
-          onTabChange={setActiveTab}
-          processingCount={processingCount}
-          referencesCount={referencesCount}
-          searchQuery={searchQuery}
-          sortBy={sortBy}
-        />
+      <LibraryCatalogueHeader
+        allWorksCount={allWorks.length}
+        canCreate={canCreate}
+        isInspecting={inspectDropMutation.isPending}
+        onOpenCreate={() => setCreateOpen(true)}
+        onPickFiles={handlePickFiles}
+        onSearchChange={setSearchQuery}
+        onSortChange={setSortBy}
+        searchQuery={searchQuery}
+        sortBy={sortBy}
+      />
 
-        <ScrollArea className="min-h-0 flex-1">
-          <LibraryCatalogueList
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <LibraryBooksFilterBar
+            activeTab={activeTab}
             allWorksCount={allWorks.length}
-            canCreate={canCreate}
-            canDelete={canDelete}
-            filteredWorks={filteredWorks}
-            onClearSelection={() => setSelectedWorkId(null)}
-            onDeleteWork={(work) => setDeleteTarget(work)}
-            onOpenCreate={() => setCreateOpen(true)}
-            onOpenImportPicker={handlePickFiles}
-            onOpenReader={(work) => {
-              const readable = readableEditionOf(work);
-              if (readable) {
-                detached(
-                  navigate({
-                    to: "/knowledge/library/$workId/$editionId",
-                    params: { editionId: readable.id, workId: work.id },
-                  }),
-                  "knowledge-library.open-reader",
-                );
-              }
-            }}
-            onSelectInspect={(workId) => setSelectedWorkId(workId)}
-            onUploadEdition={(work) => setUploadTarget(work)}
-            selectedWorkId={selectedWorkId}
-            showJurisdiction={jurisdictions.length > 1}
-            worksView={worksView}
+            commentariesCount={commentariesCount}
+            jurisdictionFilter={jurisdictionFilter}
+            jurisdictions={jurisdictions}
+            onJurisdictionChange={setJurisdictionFilter}
+            onTabChange={setActiveTab}
+            processingCount={processingCount}
+            referencesCount={referencesCount}
           />
-        </ScrollArea>
-      </div>
 
-      {selectedWork ? (
-        <LibraryWorkInspector
-          canCreate={canCreate}
-          onClose={() => setSelectedWorkId(null)}
-          onUploadEdition={(work) => setUploadTarget(work)}
-          showJurisdiction={jurisdictions.length > 1}
-          work={selectedWork}
-        />
-      ) : null}
+          <ScrollArea className="min-h-0 flex-1">
+            <LibraryCatalogueList
+              allWorksCount={allWorks.length}
+              canCreate={canCreate}
+              canDelete={canDelete}
+              filteredWorks={filteredWorks}
+              onClearSelection={() => setSelectedWorkId(null)}
+              onDeleteWork={(work) => setDeleteTarget(work)}
+              onOpenCreate={() => setCreateOpen(true)}
+              onOpenImportPicker={handlePickFiles}
+              onOpenReader={(work) => {
+                const readable = readableEditionOf(work);
+                if (readable) {
+                  detached(
+                    navigate({
+                      to: "/knowledge/library/$workId/$editionId",
+                      params: { editionId: readable.id, workId: work.id },
+                    }),
+                    "knowledge-library.open-reader",
+                  );
+                }
+              }}
+              onSelectInspect={(workId) => setSelectedWorkId(workId)}
+              onUploadEdition={(work) => setUploadTarget(work)}
+              selectedWorkId={selectedWorkId}
+              showJurisdiction={jurisdictions.length > 1}
+              worksView={worksView}
+            />
+          </ScrollArea>
+        </div>
+
+        {selectedWork ? (
+          <LibraryWorkInspector
+            canCreate={canCreate}
+            onClose={() => setSelectedWorkId(null)}
+            onUploadEdition={(work) => setUploadTarget(work)}
+            showJurisdiction={jurisdictions.length > 1}
+            work={selectedWork}
+          />
+        ) : null}
+      </div>
 
       <LibraryImportStagingDialog
         key={

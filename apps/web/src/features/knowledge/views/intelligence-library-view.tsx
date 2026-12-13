@@ -657,7 +657,11 @@ export const IntelligenceLibraryView = ({
                   />
                 </TabsTab>
               ))}
-              <TabsTab render={<Link to="/knowledge/library" />} value="books">
+              <TabsTab
+                nativeButton={false}
+                render={<Link to="/knowledge/library" />}
+                value="books"
+              >
                 <LibraryTabLabel
                   label={t("internalLibrary.title")}
                   quietLabel={null}

@@ -36,11 +36,7 @@ export const Route = createFileRoute("/knowledge/library")({
     );
   },
   staticData: {
-    presentation: routePresentation({
-      type: "label",
-      labelKey: "internalLibrary.title",
-      to: "/knowledge/library",
-    }),
+    presentation: routePresentation({ type: "inherit" }),
   },
   head: () => ({ meta: [{ title: pageTitle("internalLibrary.title") }] }),
   component: LibraryPage,
