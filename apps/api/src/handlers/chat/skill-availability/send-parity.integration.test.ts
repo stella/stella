@@ -179,12 +179,30 @@ type Chat = {
   browserExtension: boolean;
   /** Omitted: the composer sends none and the send's default applies. */
   editApplyMode?: ChatEditApplyMode;
-  /** An open file, and whether its file field is known. */
-  file: false | { withField: boolean };
+  /** An open file, and the field it names, if any. */
+  file: false | { field?: OpenFileField };
   matter: boolean;
   /** The chat draws from a pinned matter. */
   pinned?: boolean;
   webSearch: boolean;
+};
+
+/** The field an open file names: its Word file, or one holding no file. */
+const OPEN_FILE_FIELD = { word: "word", noFile: "no_file" } as const;
+type OpenFileField = (typeof OPEN_FILE_FIELD)[keyof typeof OPEN_FILE_FIELD];
+
+const openFileFieldId = (field: OpenFileField | undefined) => {
+  switch (field) {
+    case undefined: {
+      return {};
+    }
+    case OPEN_FILE_FIELD.word: {
+      return { fileFieldId: ids.fileFieldA1 };
+    }
+    case OPEN_FILE_FIELD.noFile: {
+      return { fileFieldId: ids.fieldA1 };
+    }
+  }
 };
 
 // Only its shape matters: no tool built here runs.
@@ -228,7 +246,7 @@ const menuOffers = async (chat: Chat): Promise<ReadonlySet<string>> => {
           : {
               document: CHAT_SKILL_DOCUMENT.file,
               documentId: ids.entityA1,
-              ...(chat.file.withField ? { fileFieldId: ids.fieldA1 } : {}),
+              ...openFileFieldId(chat.file.field),
             }),
         ...(chat.matter ? { workspaceId: ids.wsA1 } : {}),
         ...(chat.pinned === true ? { contextMatterIds: [ids.wsA2] } : {}),
@@ -301,7 +319,7 @@ const sendAccepts = async (chat: Chat): Promise<ReadonlySet<string>> => {
             entityId: ids.entityA1,
             fileName: "entityA1.docx",
             supportsDocxEdits: true,
-            ...(chat.file.withField ? { fileFieldId: ids.fieldA1 } : {}),
+            ...openFileFieldId(chat.file.field),
           },
         }),
     ...(workspaceId === null ? {} : { workspaceId }),
@@ -356,7 +374,7 @@ const CHATS: readonly (Chat & { name: string })[] = [
     anonymized: false,
     browserExtension: true,
     editApplyMode: CHAT_EDIT_APPLY_MODE.manual,
-    file: { withField: false },
+    file: {},
     matter: true,
     webSearch: true,
   },
@@ -365,7 +383,16 @@ const CHATS: readonly (Chat & { name: string })[] = [
     anonymized: false,
     browserExtension: true,
     editApplyMode: CHAT_EDIT_APPLY_MODE.auto,
-    file: { withField: true },
+    file: { field: OPEN_FILE_FIELD.word },
+    matter: true,
+    webSearch: true,
+  },
+  {
+    name: "a matter chat over a file holding no Word file, edits applied directly",
+    anonymized: false,
+    browserExtension: true,
+    editApplyMode: CHAT_EDIT_APPLY_MODE.auto,
+    file: { field: OPEN_FILE_FIELD.noFile },
     matter: true,
     webSearch: true,
   },
@@ -398,7 +425,7 @@ const CHATS: readonly (Chat & { name: string })[] = [
     name: "an anonymized global chat over a file, in the default edit mode",
     anonymized: true,
     browserExtension: true,
-    file: { withField: false },
+    file: {},
     matter: false,
     webSearch: false,
   },
