@@ -423,6 +423,8 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointConflictVersionDeleted",
   [SHAREPOINT_REFUSAL_CODE.conflictNotComparable]:
     "errors.apiCodes.sharepointConflictNotComparable",
+  [SHAREPOINT_REFUSAL_CODE.localVersionUnsynced]:
+    "errors.apiCodes.sharepointLocalVersionUnsynced",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**
@@ -606,6 +608,10 @@ const isUsageRejectionReason = (
   reason: string,
 ): reason is keyof typeof USAGE_REJECTION_REASON_KEYS =>
   Object.hasOwn(USAGE_REJECTION_REASON_KEYS, reason);
+
+/** The localized message for a SharePoint refusal carried in a tool result. */
+export const sharepointRefusalMessage = (code: SharepointRefusalCode): string =>
+  translateError(SHAREPOINT_REFUSAL_ERROR_KEYS[code]);
 
 /**
  * The localized message for a refusal code carried outside an HTTP error (a

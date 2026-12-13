@@ -384,6 +384,9 @@ export const TAGGED_FAILURE_REASON = {
   LegislationFacetsError: "tagged_failure",
   LegislationShelfError: "tagged_failure",
   LinkRecallPayloadError: "tagged_failure",
+  // SharePoint or the document's state refused an automatic edit; the chat
+  // tool and the bilingual run answer it to the user.
+  LinkedWriteRefusedError: "conflict",
   ListReplacementError: "tagged_failure",
   ListVerificationAccessRevokedError: "tagged_failure",
   LocalModuleLoadError: "tagged_failure",

@@ -50,11 +50,8 @@ export const UPLOAD_COMMIT_WINDOW_MS = UPLOAD_BUDGET_MS + FRAGMENT_TIMEOUT_MS;
 const RETRYABLE_FRAGMENT_STATUSES = new Set([416, 500, 502, 504]);
 
 /**
- * Why a write was not confirmed. No kind proves SharePoint holds what it
- * held before: a commit whose answer was lost is followed by a new session,
- * and the write reports that session's refusal (see
- * `uploadDriveItemContent`). `remoteChanged` and `upstream` are the usual
- * ones.
+ * Why a write was not confirmed. A kind alone does not say whether the
+ * write's bytes landed; the `UploadFailure` that carries it does.
  */
 export type SharepointWriteRefusal =
   /** The item no longer carries the tag the write was based on. */
@@ -73,6 +70,22 @@ export type SharepointWriteRefusal =
       message: string;
       cause?: unknown;
     };
+
+export const UPLOAD_FAILURE = {
+  /** No fragment that could commit the write went unanswered: none of its bytes landed. */
+  refused: "refused",
+  /**
+   * The answer to a fragment that could commit the write was lost, so its
+   * bytes may be in SharePoint; the refusal is what the write met after.
+   */
+  unconfirmed: "unconfirmed",
+} as const;
+
+/** How a write that returned no commit ended. */
+export type UploadFailure = {
+  type: (typeof UPLOAD_FAILURE)[keyof typeof UPLOAD_FAILURE];
+  refusal: SharepointWriteRefusal;
+};
 
 const upstream = (
   message: string,
@@ -389,6 +402,8 @@ type UploadHostRequest = {
 type SendFragmentsOptions = Omit<UploadHostRequest, "fragment"> & {
   /** Epoch milliseconds after which no fragment is sent. */
   deadline: number;
+  /** How the write's failure reads before this session. */
+  failure: UploadFailure["type"];
 };
 
 const sendToUploadHost = async ({
@@ -445,20 +460,29 @@ const SESSION_END = {
 
 type SessionEnd =
   | { type: typeof SESSION_END.committed; item: UploadedDriveItem }
-  | { type: typeof SESSION_END.gone }
-  | { type: typeof SESSION_END.refused; refusal: SharepointWriteRefusal };
+  /** `failure`: how the write's failure reads after this session. */
+  | { type: typeof SESSION_END.gone; failure: UploadFailure["type"] }
+  | { type: typeof SESSION_END.refused; failure: UploadFailure };
 
 /**
  * Sends the bytes through one session. A lost or unusable answer is followed
  * by a status read, and the upload resumes from the first byte the session
- * still expects.
+ * still expects. Once the answer to the fragment carrying the last byte is
+ * lost, the write stays unconfirmed: that fragment may have committed, even
+ * after its answer timed out.
  */
 const sendFragments = async ({
   uploadUrl,
   itemId,
   bytes,
   deadline,
+  failure: before,
 }: SendFragmentsOptions): Promise<SessionEnd> => {
+  let failure = before;
+  const refused = (refusal: SharepointWriteRefusal): SessionEnd => ({
+    type: SESSION_END.refused,
+    failure: { type: failure, refusal },
+  });
   let offset = 0;
   // The furthest byte the session has asked for. A session that asks for
   // earlier bytes again is replayed, which is not progress.
@@ -467,10 +491,7 @@ const sendFragments = async ({
   // Each pass either moves `reached` forward or spends one of the failures.
   while (failures < FRAGMENT_ATTEMPTS) {
     if (Temporal.Now.instant().epochMilliseconds >= deadline) {
-      return {
-        type: SESSION_END.refused,
-        refusal: upstream("The SharePoint upload ran out of time"),
-      };
+      return refused(upstream("The SharePoint upload ran out of time"));
     }
     const end = Math.min(offset + UPLOAD_FRAGMENT_BYTES, bytes.byteLength);
     const answer = await sendToUploadHost({
@@ -479,6 +500,9 @@ const sendFragments = async ({
       bytes,
       fragment: { start: offset, end },
     });
+    if (end === bytes.byteLength && answer.type === FRAGMENT_ANSWER.retry) {
+      failure = UPLOAD_FAILURE.unconfirmed;
+    }
     const next =
       answer.type === FRAGMENT_ANSWER.retry
         ? await sendToUploadHost({ uploadUrl, itemId, bytes, fragment: null })
@@ -487,9 +511,9 @@ const sendFragments = async ({
       case FRAGMENT_ANSWER.committed:
         return { type: SESSION_END.committed, item: next.item };
       case FRAGMENT_ANSWER.sessionGone:
-        return { type: SESSION_END.gone };
+        return { type: SESSION_END.gone, failure };
       case FRAGMENT_ANSWER.refused:
-        return { type: SESSION_END.refused, refusal: next.refusal };
+        return refused(next.refusal);
       case FRAGMENT_ANSWER.accepted:
         failures = next.nextOffset > reached ? 0 : failures + 1;
         reached = Math.max(reached, next.nextOffset);
@@ -503,10 +527,7 @@ const sendFragments = async ({
         return panic("Unhandled upload fragment answer");
     }
   }
-  return {
-    type: SESSION_END.refused,
-    refusal: upstream("The SharePoint upload stopped making progress"),
-  };
+  return refused(upstream("The SharePoint upload stopped making progress"));
 };
 
 /**
@@ -515,44 +536,48 @@ const sendFragments = async ({
  * all. A lost answer can hide a commit: the session is gone either way, and
  * the session started again is refused, as `remote_changed` unless Graph
  * refuses it sooner for another reason (throttling, a lock), or the write
- * gives up as `upstream`. A refusal therefore does not tell the caller that
- * its bytes did not land. A session that ends refused is cancelled, so it
- * does not stand in the way of the next write. No commit comes later than
- * `UPLOAD_COMMIT_WINDOW_MS` after the call.
+ * gives up as `upstream`. Such a failure is `unconfirmed`; a `refused` one
+ * proves none of the bytes landed. A session that ends refused is
+ * cancelled, so it does not stand in the way of the next write. No commit
+ * comes later than `UPLOAD_COMMIT_WINDOW_MS` after the call.
  */
 export const uploadDriveItemContent = async (
   options: UploadContentOptions,
-): Promise<Result<UploadedDriveItem, SharepointWriteRefusal>> => {
+): Promise<Result<UploadedDriveItem, UploadFailure>> => {
   if (options.bytes.byteLength === 0) {
     return panic("An upload session cannot carry an empty file");
   }
   const deadline = Temporal.Now.instant().epochMilliseconds + UPLOAD_BUDGET_MS;
+  let failure: UploadFailure["type"] = UPLOAD_FAILURE.refused;
   for (let start = 0; start < SESSION_STARTS; start += 1) {
     const uploadUrl = await createUploadSession(options);
     if (Result.isError(uploadUrl)) {
-      return uploadUrl;
+      return Result.err({ type: failure, refusal: uploadUrl.error });
     }
     const end = await sendFragments({
       uploadUrl: uploadUrl.value,
       itemId: options.itemId,
       bytes: options.bytes,
       deadline,
+      failure,
     });
     switch (end.type) {
       case SESSION_END.committed:
         return Result.ok(end.item);
       case SESSION_END.refused:
         await cancelUploadSession(uploadUrl.value);
-        return Result.err(end.refusal);
+        return Result.err(end.failure);
       // Graph no longer knows the session: there is nothing to cancel.
       case SESSION_END.gone:
+        failure = end.failure;
         continue;
       default:
         end satisfies never;
         return panic("Unhandled upload session end");
     }
   }
-  return Result.err(
-    upstream("Microsoft Graph dropped the upload session twice"),
-  );
+  return Result.err({
+    type: failure,
+    refusal: upstream("Microsoft Graph dropped the upload session twice"),
+  });
 };

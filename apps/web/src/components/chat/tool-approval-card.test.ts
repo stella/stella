@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 import { createTestState } from "@stll/test-state";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
@@ -105,6 +106,19 @@ describe("describeSuggestChangesApplyOutcome", () => {
     ).toEqual({
       kind: "author-name-required",
       message: "Set a preferred name before using automatic document edits.",
+    });
+  });
+
+  test("reports a SharePoint refusal by its code", () => {
+    expect(
+      describeSuggestChangesApplyOutcome({
+        success: false,
+        code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+        message: "The document is open or locked outside the app.",
+      }),
+    ).toEqual({
+      kind: "sharepoint-refused",
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
     });
   });
 

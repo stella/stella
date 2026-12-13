@@ -57,6 +57,8 @@ export const SHAREPOINT_REFUSAL_CODE = {
   conflictVersionDeleted: "sharepoint_conflict_version_deleted",
   /** Only two unencrypted Word documents in one file property are compared. */
   conflictNotComparable: "sharepoint_conflict_not_comparable",
+  /** The document's current version is not the one its synced file holds. */
+  localVersionUnsynced: "sharepoint_local_version_unsynced",
 } as const;
 
 /**

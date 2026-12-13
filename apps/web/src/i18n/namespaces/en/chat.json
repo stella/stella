@@ -1100,6 +1100,7 @@
       "suggestChangesRepresentationDirect": "Rewrite",
       "suggestChangesRepresentationTrackedChanges": "Track changes",
       "suggestChangesSetNameAction": "Set your name",
+      "suggestChangesSharepointRefused": "The edits were not saved.",
       "suggest_changes": "Preparing document edits",
       "suggest_template_fields": "Suggesting template fields",
       "unknown": "Using tool",

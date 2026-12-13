@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "An automatic edit's SharePoint link names the written version after the version row exists, in the transaction whose push confirmation recorded the audited event naming that version."
+}

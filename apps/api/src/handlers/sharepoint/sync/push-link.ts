@@ -44,6 +44,7 @@ import {
 import {
   type SharepointWriteRefusal,
   UPLOAD_COMMIT_WINDOW_MS,
+  UPLOAD_FAILURE,
   uploadDriveItemContent,
   type UploadedDriveItem,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -1100,12 +1101,12 @@ const pushOnce = async ({
     }
     return settled;
   }
-  const refusal = written.error;
-  switch (refusal.kind) {
-    // A lost commit answer most often reads as one of these two; the file
-    // says whether the bytes landed.
-    case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
-    case SHAREPOINT_WRITE_REFUSAL.upstream:
+  const failure = written.error;
+  const { refusal } = failure;
+  switch (failure.type) {
+    // The bytes may have landed whatever refused the write after; the file
+    // says whether they did.
+    case UPLOAD_FAILURE.unconfirmed:
       return (
         await resolveUnknownOutcome({
           accessToken,
@@ -1122,15 +1123,11 @@ const pushOnce = async ({
           recognise,
         })
       ).map(({ outcome }) => outcome);
-    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
-    case SHAREPOINT_WRITE_REFUSAL.throttled:
-    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
-    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
-    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    // None of the bytes landed: a file that moved on is someone else's.
+    case UPLOAD_FAILURE.refused:
       return await settleRefused({ ...settle, refusal });
     default:
-      refusal satisfies never;
-      return panic("Unhandled SharePoint write refusal");
+      failure.type satisfies never;
+      return panic("Unhandled SharePoint upload failure");
   }
 };

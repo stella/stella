@@ -35,6 +35,7 @@ import {
   getBuiltinReportTemplate,
   initBuiltinReportTemplates,
 } from "@/api/handlers/reports/builtin-templates";
+import { SHAREPOINT_LINKED_WRITE_GATE } from "@/api/handlers/sharepoint/sync/agent-write";
 import * as aiConfigLoader from "@/api/lib/ai-config-loader";
 import * as bilingualAI from "@/api/lib/bilingual/ai";
 import { processBilingualRun } from "@/api/lib/bilingual/run-queue";
@@ -243,7 +244,11 @@ afterAll(async () => {
 });
 
 const expectStoppedBeforeReading = async () => {
-  await processBilingualRun(actor, testModelAdmission(actor.organizationId));
+  await processBilingualRun(
+    actor,
+    testModelAdmission(actor.organizationId),
+    SHAREPOINT_LINKED_WRITE_GATE,
+  );
   const run = await readRun();
   expect(run).toMatchObject({
     status: "failed",
@@ -278,7 +283,11 @@ describe("bilingual run", () => {
   });
 
   test("a run completes while its requester keeps access", async () => {
-    await processBilingualRun(actor, testModelAdmission(actor.organizationId));
+    await processBilingualRun(
+      actor,
+      testModelAdmission(actor.organizationId),
+      SHAREPOINT_LINKED_WRITE_GATE,
+    );
     expect(await readRun()).toMatchObject({
       status: "completed",
       errorCode: null,
@@ -294,7 +303,11 @@ describe("bilingual run", () => {
 
   test("a run whose requester loses access after model dispatch publishes nothing", async () => {
     downgradeBeforePublication = true;
-    await processBilingualRun(actor, testModelAdmission(actor.organizationId));
+    await processBilingualRun(
+      actor,
+      testModelAdmission(actor.organizationId),
+      SHAREPOINT_LINKED_WRITE_GATE,
+    );
     const run = await readRun();
     expect(run?.status).not.toBe("completed");
     expect(run?.outputEntityVersionId).toBeNull();

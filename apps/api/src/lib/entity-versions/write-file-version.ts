@@ -29,6 +29,10 @@ import {
 } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { CARRIED_FIELD_COLUMNS } from "@/api/lib/entity-versions/field-clone-policy";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
+import type {
+  LinkedWriteClearance,
+  LinkedWriteConfirmOptions,
+} from "@/api/lib/entity-versions/linked-write";
 import {
   buildVersionStamp,
   cloneFieldsForRevision,
@@ -59,6 +63,11 @@ export type FileVersionWritePolicy =
       expectedCurrentVersionId: SafeId<"entityVersion">;
       filePropertyId: SafeId<"property">;
       replacedFileFieldId: SafeId<"field">;
+      /**
+       * From `clearLinkedAgentWrite`: a synced document's SharePoint file
+       * took the edit first, or the document has no synced link.
+       */
+      linkedWrite: LinkedWriteClearance;
     }
   | {
       /**
@@ -104,6 +113,7 @@ export type WriteFileVersionResult =
         | "edit-session-open"
         | "entity-not-found"
         | "entity-read-only"
+        | "external-link-changed"
         | "missing-file-field"
         | "source-version-not-found"
         | "target-file-not-found"
@@ -301,6 +311,24 @@ const lockFileVersionParents = async ({
   return workspaceLock.rows.at(0) ?? null;
 };
 
+type LinkedWriteConfirmation = Omit<
+  LinkedWriteConfirmOptions,
+  "expectedCurrentVersionId"
+>;
+
+/**
+ * Whether the write still stands against the document's SharePoint link:
+ * an automatic edit confirms its clearance; other writes carry none.
+ */
+const linkedWriteStands = async (
+  writePolicy: FileVersionWritePolicy,
+  confirmation: LinkedWriteConfirmation,
+): Promise<boolean> =>
+  writePolicy.type !== "automatic-docx-edit" ||
+  (await writePolicy.linkedWrite.confirm({
+    ...confirmation,
+    expectedCurrentVersionId: writePolicy.expectedCurrentVersionId,
+  }));
 /**
  * Canonical transaction for writing an entity file version.
  *
@@ -538,6 +566,19 @@ export const writeFileVersion = async ({
     return { status: "missing-file-field" };
   }
 
+  // Last of the refusals: an uploaded clearance writes the link here, and
+  // every later step either commits with it or fails the transaction.
+  if (
+    !(await linkedWriteStands(writePolicy, {
+      tx,
+      workspaceId,
+      entityId,
+      entityVersionId,
+      recordAuditEvent,
+    }))
+  ) {
+    return { status: "external-link-changed" };
+  }
   const versionNumber = await nextEntityVersionNumber(tx, {
     entityId,
     workspaceId,
@@ -652,6 +693,7 @@ export const writeFileVersion = async ({
       );
   }
   if (writePolicy.type === "automatic-docx-edit") {
+    await writePolicy.linkedWrite.settle({ tx, workspaceId, entityVersionId });
     // File-chat identity follows the logical document across automatic edits.
     // Move every user's exact field mapping atomically with the version write.
     await tx

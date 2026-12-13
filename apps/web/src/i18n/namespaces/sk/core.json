@@ -623,6 +623,7 @@
       "sharepointFileTooLarge": "Tento súbor je príliš veľký na import.",
       "sharepointInvalidCursor": "Zoznam sa počas prehliadania zmenil. Otvorte priečinok znova.",
       "sharepointLinkChanged": "Prepojenie tohto dokumentu so súborom sa práve zmenilo. Skúste to znova.",
+      "sharepointLocalVersionUnsynced": "Tento dokument obsahuje zmeny, ktoré ešte nie sú v SharePointe ani OneDrive. Nič sa neuložilo.",
       "sharepointNoFileContent": "Tento dokument neobsahuje žiadny súbor, ktorý by sa dal uložiť do SharePointu alebo OneDrive. Pridajte doň súbor a skúste to znova.",
       "sharepointNotAFile": "Importovať možno iba súbory, nie priečinky ani poznámkové bloky.",
       "sharepointNotConnected": "Ak chcete používať SharePoint a OneDrive, pripojte svoj účet Microsoft.",

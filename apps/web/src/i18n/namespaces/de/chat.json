@@ -1100,6 +1100,7 @@
       "suggestChangesRepresentationDirect": "Überschreiben",
       "suggestChangesRepresentationTrackedChanges": "Änderungen verfolgen",
       "suggestChangesSetNameAction": "Namen festlegen",
+      "suggestChangesSharepointRefused": "Die Änderungen wurden nicht gespeichert.",
       "suggest_changes": "Dokumentänderungen vorbereiten",
       "suggest_template_fields": "Vorlagenfelder werden vorgeschlagen",
       "unknown": "Werkzeug verwenden",

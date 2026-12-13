@@ -21,6 +21,7 @@ import {
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_CONFLICT_DECISION,
+  SHAREPOINT_WRITE_REFUSAL,
   type SharepointFileLinkMode,
 } from "@stll/api-contract/sharepoint";
 import {
@@ -1797,6 +1798,54 @@ describe("a write whose answer never came", () => {
 
     expect(graph.writes()).toBe(1);
     expect(outcome).toMatchObject({ type: "refused" });
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+    );
+  });
+
+  test("a lost commit answer that a later refusal follows is still settled from the file", async () => {
+    const entityId = await seedUnpushedDocument();
+    graph.failFragments({ type: "lose_answer" });
+    // Graph throttles the session started again, before its tag is checked.
+    const throttleRestart: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        return url.endsWith("/createUploadSession") && uploadSessions() > 0
+          ? new Response(null, {
+              status: 429,
+              headers: { "retry-after": "30" },
+            })
+          : await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const outcome = await withTestFetch(
+      throttleRestart,
+      await pushCallWith(entityId, () => PUSH_ORIGIN.ours),
+    );
+
+    expect(graph.writes()).toBe(1);
+    expect(outcome).toEqual({ type: "pushed" });
+    expect((await storedLink(entityId)).remoteEtag).toBe(
+      graph.item(DRIVE_ID, ITEM_ID).eTag,
+    );
+  });
+
+  test("a file that moved on before any byte was sent is not claimed as the write", async () => {
+    const entityId = await seedUnpushedDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    const outcome = await pushWith(entityId, () => PUSH_ORIGIN.ours);
+
+    expect(graph.writes()).toBe(0);
+    expect(outcome).toMatchObject({
+      type: "refused",
+      refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged },
+    });
     expect((await storedLink(entityId)).status).toBe(
       SHAREPOINT_FILE_LINK_STATUS.pushRefused,
     );

@@ -56,6 +56,7 @@
     "bench:mcp-call": "bun run generate:capability-runtime && bun --preload ./src/tests/setup-env.ts scripts/benchmark-mcp-call.ts",
     "eval:create-document": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/create-document-drafting.ts",
     "eval:suggest-changes": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/suggest-changes-precision.ts",
+    "eval:sharepoint-refusal": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/sharepoint-refusal.ts",
     "eval:template-fill": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/template-fill.ts",
     "eval:template-authoring": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/template-authoring.ts",
     "eval:playbook-authoring": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/playbook-authoring.ts",

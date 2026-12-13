@@ -1,0 +1,5 @@
+{
+  "metric": "cross-handler-imports",
+  "delta": 1,
+  "reason": "Chat's automatic edit tool clears each edit through the SharePoint slice's write gate, which needs the slice's link, session and Graph modules; chat has no composition root that could pass the gate in without threading it through the shared chat tool wiring."
+}

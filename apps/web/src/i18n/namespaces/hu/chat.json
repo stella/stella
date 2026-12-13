@@ -1100,6 +1100,7 @@
       "suggestChangesRepresentationDirect": "Átírás",
       "suggestChangesRepresentationTrackedChanges": "Változások követése",
       "suggestChangesSetNameAction": "Név beállítása",
+      "suggestChangesSharepointRefused": "A módosítások nem lettek mentve.",
       "suggest_changes": "Dokumentummódosítások előkészítése",
       "suggest_template_fields": "Sablonmezők javaslása",
       "unknown": "Eszköz használata",

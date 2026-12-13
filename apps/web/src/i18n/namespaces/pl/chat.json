@@ -1100,6 +1100,7 @@
       "suggestChangesRepresentationDirect": "Przepisz",
       "suggestChangesRepresentationTrackedChanges": "Śledź zmiany",
       "suggestChangesSetNameAction": "Ustaw swoją nazwę",
+      "suggestChangesSharepointRefused": "Zmiany nie zostały zapisane.",
       "suggest_changes": "Przygotowywanie zmian w dokumencie",
       "suggest_template_fields": "Proponowanie pól szablonu",
       "unknown": "Używanie narzędzia",

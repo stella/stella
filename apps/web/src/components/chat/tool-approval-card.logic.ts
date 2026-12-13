@@ -1,4 +1,8 @@
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
+import {
+  SHAREPOINT_REFUSAL_CODE,
+  type SharepointRefusalCode,
+} from "@stll/api-contract/sharepoint";
 import { parseSuggestChangesInput } from "@stll/folio-agents";
 import { FOLIO_DOCUMENT_OPERATION_TYPES } from "@stll/folio-core";
 
@@ -48,7 +52,16 @@ export type SuggestChangesApplyOutcome =
       representation: "direct" | "tracked-changes";
       skippedCount: number;
     }
-  | { kind: "author-name-required"; message: string };
+  | { kind: "author-name-required"; message: string }
+  /** The document's SharePoint file refused the edit; nothing was saved. */
+  | { kind: "sharepoint-refused"; code: SharepointRefusalCode };
+
+const SHAREPOINT_REFUSAL_CODES: ReadonlySet<string> = new Set(
+  Object.values(SHAREPOINT_REFUSAL_CODE),
+);
+
+const isSharepointRefusalCode = (code: string): code is SharepointRefusalCode =>
+  SHAREPOINT_REFUSAL_CODES.has(code);
 
 type SuggestChangesApplyOutputLike =
   | {
@@ -62,11 +75,10 @@ type SuggestChangesApplyOutputLike =
 /**
  * Turns the apply variant's completed-tool-call output into a render-ready
  * outcome for `ToolApprovalCard`'s result block. Returns `null` for a
- * failure code with no known UI treatment (there is currently only the one
- * -- author-name-required -- but every other failure on this tool is a
- * thrown `ChatToolError`, which never reaches this shape at all, so `null`
- * here is a defensive "render nothing" rather than a case the backend is
- * expected to produce today).
+ * failure code with no known UI treatment: the backend answers with
+ * author-name-required or a SharePoint refusal, and every other failure on
+ * this tool is a thrown `ChatToolError`, which never reaches this shape, so
+ * `null` here is a defensive "render nothing".
  */
 export const describeSuggestChangesApplyOutcome = (
   output: SuggestChangesApplyOutputLike,
@@ -80,11 +92,13 @@ export const describeSuggestChangesApplyOutcome = (
     };
   }
 
-  if (output.code !== SUGGEST_CHANGES_AUTHOR_NAME_REQUIRED_CODE) {
-    return null;
+  if (output.code === SUGGEST_CHANGES_AUTHOR_NAME_REQUIRED_CODE) {
+    return { kind: "author-name-required", message: output.message };
   }
 
-  return { kind: "author-name-required", message: output.message };
+  return isSharepointRefusalCode(output.code)
+    ? { kind: "sharepoint-refused", code: output.code }
+    : null;
 };
 
 /** One proposed DOCX edit, as the approval card words it. */

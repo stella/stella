@@ -407,6 +407,7 @@ const publicationOutcome = (
       } as const;
     case "current-version-changed":
     case "current-version-not-found":
+    case "external-link-changed":
     case "source-version-not-found":
     case "missing-file-field":
     case "target-file-not-found":

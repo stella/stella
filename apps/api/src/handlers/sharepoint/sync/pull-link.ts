@@ -415,6 +415,7 @@ const storeRefusalOutcome = async (
     // pre-check.
     case "edit-session-open":
     case "current-version-changed":
+    case "external-link-changed":
     case "entity-read-only":
     case "workspace-not-active":
     case "entity-not-found":
