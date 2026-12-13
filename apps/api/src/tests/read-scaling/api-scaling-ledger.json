@@ -1877,6 +1877,12 @@
       }
     },
     {
+      "id": "DELETE /v1/library/collections/:collectionId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/library/editions/:editionId/annotations/:annotationId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2546,6 +2552,12 @@
     },
     {
       "id": "PATCH /v1/invoices/:workspaceId/:invoiceId/lines/:lineId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/library/collections/:collectionId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3584,6 +3596,12 @@
     },
     {
       "id": "POST /v1/invoices/:workspaceId/export",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/library/collections",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4966,6 +4984,12 @@
     },
     {
       "id": "PUT /v1/library/works",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/library/works/:workId/collections",
       "reason": {
         "type": "awaits-write-harness"
       }

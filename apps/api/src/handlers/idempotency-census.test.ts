@@ -51,6 +51,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/library/collections/:collectionId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/library/editions/:editionId/annotations/:annotationId": {
     type: "non-replay",
     reason: "current-state",
@@ -59,7 +63,15 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PATCH /v1/library/collections/:collectionId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/library/editions/:editionId/annotations/:annotationId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/library/collections": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -87,6 +99,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "PUT /v1/library/works": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/library/works/:workId/collections": {
     type: "non-replay",
     reason: "current-state",
   },

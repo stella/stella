@@ -13,6 +13,7 @@ import {
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import listLibraryDecisionBacklinks from "@/api/handlers/library/backlinks/decisions/list";
 import listLibraryProvisionBacklinks from "@/api/handlers/library/backlinks/provisions/list";
+import listLibraryCollections from "@/api/handlers/library/collections/list";
 import listLibrarySectionAnnotations from "@/api/handlers/library/editions/annotations/list";
 import getLibraryEdition from "@/api/handlers/library/editions/get";
 import searchLibraryEdition from "@/api/handlers/library/editions/search";
@@ -304,6 +305,20 @@ const baseContext = (fixture: LibraryScalingFixture, route: string) => ({
 });
 
 export const internalLibraryScalingScenarios = [
+  {
+    name: "library collections list",
+    definition: listLibraryCollections,
+    measure: async (fixture: LibraryScalingFixture) =>
+      await measureResponse(
+        async () =>
+          await listLibraryCollections.handler(
+            asTestRaw<Parameters<typeof listLibraryCollections.handler>[0]>({
+              ...baseContext(fixture, "/v1/library/collections"),
+            }),
+          ),
+        (res) => res.items.length,
+      ),
+  },
   {
     name: "library works list",
     definition: listLibraryWorks,
