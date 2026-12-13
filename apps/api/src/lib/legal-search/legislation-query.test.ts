@@ -1,18 +1,25 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import {
   FUNCTION_WORD_LANGUAGES,
   FUNCTION_WORDS,
 } from "@stll/legal-morphology/function-words";
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
+import { Temporal } from "@stll/time";
 
+import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
+import { corpusIndexReadContract } from "@/api/lib/legal-search/corpus-index-read-contract";
 import {
   CORPUS_QUERY_LEAF_BUDGET,
   corpusFreeTextClause,
 } from "@/api/lib/legal-search/corpus-query";
-import { relaxedLegislationClause } from "@/api/lib/legal-search/legislation-query";
+import {
+  legislationCorpusQuery,
+  relaxedLegislationClause,
+} from "@/api/lib/legal-search/legislation-query";
 
 test("relaxed legislation coverage ORs content words and drops Czech function words", () => {
   expect(
@@ -255,5 +262,153 @@ test("relaxed coverage excludes function-word-only queries in every supported la
         ).not.toBeNull();
       },
     ),
+  );
+});
+
+const LEGISLATION_MANIFESTS = Object.values(CORPUS_INDEX_MANIFESTS).filter(
+  (manifest) => manifest.family === "legislation",
+);
+const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
+const SCOPE = '(jurisdiction:"CZE" OR jurisdiction:"SVK")';
+
+type QueryRequest = Parameters<typeof legislationCorpusQuery>[0]["request"];
+
+const queryOf = (
+  generation: string,
+  request: Partial<QueryRequest>,
+  match: "strict" | "relaxed" = "strict",
+) =>
+  legislationCorpusQuery({
+    request: { query: "náhrada škody", ...request },
+    generation,
+    match,
+    now: () => NOW,
+  });
+
+/** Field names before a colon, outside quoted values. */
+const fieldsNamed = (query: string | null): string[] =>
+  [...(query ?? "").replace(/"[^"]*"/gu, '""').matchAll(/([a-z_]+):/gu)].map(
+    ([, name]) => name ?? "",
+  );
+
+test("a generation without a window or stems is asked what it always was", () => {
+  for (const generation of ["legislation_v2", "legislation_v3"]) {
+    expect(
+      queryOf(generation, {
+        jurisdiction: "CZE",
+        asOf: "2020-01-01",
+        status: "current",
+      }),
+    ).toBe(`("náhrada" AND "škody") AND ${SCOPE}`);
+    expect(
+      queryOf(
+        generation,
+        {
+          jurisdiction: "CZE",
+          documentType: "act",
+          status: "unknown",
+          source: "source",
+          language: "cs",
+          dateFrom: "2020-01-01",
+        },
+        "relaxed",
+      ),
+    ).toBe(
+      `("náhrada" OR "škody") AND ${SCOPE} AND document_type:"act" AND status:"unknown" AND source:"source" AND language:"cs" AND effective_date:[2020-01-01 TO *]`,
+    );
+  }
+});
+
+test("legislation v4 is asked for the texts of a date and for the words' stems", () => {
+  expect(
+    queryOf("legislation_v4", { jurisdiction: "CZE", asOf: "2020-01-01" }),
+  ).toBe(
+    `(("náhrada" OR text_stem:"náhrad") AND ("škody" OR text_stem:"škod")) AND ${SCOPE} AND valid_from:[* TO 2020-01-01] AND valid_until:{2020-01-01 TO *}`,
+  );
+  // A day on each side, because PostgreSQL's date may not be this process's.
+  expect(queryOf("legislation_v4", { query: "42", status: "current" })).toBe(
+    `("42") AND ${SCOPE} AND valid_from:[* TO 2026-12-14] AND valid_until:{2026-12-12 TO *}`,
+  );
+  // The stored word, never the one that moves with the date.
+  expect(queryOf("legislation_v4", { query: "42", status: "unknown" })).toBe(
+    `("42") AND ${SCOPE} AND status:"unknown"`,
+  );
+  // Without a date, texts no longer in force stay findable.
+  expect(queryOf("legislation_v4", { query: "42" })).toBe(
+    `("42") AND ${SCOPE}`,
+  );
+});
+
+test("a statute query names only fields the generation it is sent to maps", () => {
+  const optional = <T>(value: fc.Arbitrary<T>) =>
+    fc.option(value, { nil: undefined });
+  const date = optional(
+    fc.constantFrom("0500-01-01", "1993-01-01", "2026-12-13", "9999-12-31"),
+  );
+  assertProperty(
+    "a statute query names only fields the generation it is sent to maps",
+    fc.property(
+      fc.record({
+        query: fc.constantFrom("náhrada škody", "§ 1983 rights", "jak být"),
+        jurisdiction: optional(fc.constantFrom("CZE", "SVK", "USA", "EU")),
+        language: optional(fc.constantFrom("cs", "sk", "en", "bg")),
+        documentType: optional(fc.constant("act")),
+        status: optional(fc.constantFrom(...LEGISLATION_DOCUMENT_STATUSES)),
+        source: optional(fc.constant("source")),
+        dateFrom: date,
+        dateTo: date,
+        asOf: date,
+      }),
+      fc.constantFrom("strict", "relaxed"),
+      (request, match) => {
+        for (const { generation, engine } of LEGISLATION_MANIFESTS) {
+          const mapped: ReadonlySet<string> = new Set(
+            engine.indexConfig.doc_mapping.field_mappings.map(
+              ({ name }) => name,
+            ),
+          );
+          expect([
+            generation,
+            fieldsNamed(queryOf(generation, request, match)).filter(
+              (name) => !mapped.has(name),
+            ),
+          ]).toEqual([generation, []]);
+        }
+      },
+    ),
+  );
+});
+
+test("every field of legislation v4 is one a read uses", () => {
+  const { engine, projection, generation } =
+    CORPUS_INDEX_MANIFESTS.legislation_v4;
+  const { doc_mapping: mapping, search_settings: search } = engine.indexConfig;
+  const used = new Set<string>([
+    ...search.default_search_fields,
+    ...fieldsNamed(
+      queryOf(generation, {
+        jurisdiction: "CZE",
+        documentType: "act",
+        status: "unknown",
+        source: "source",
+        language: "cs",
+        dateFrom: "2020-01-01",
+        asOf: "2020-01-01",
+      }),
+    ),
+    ...fieldsNamed(
+      corpusIndexReadContract("legislation", generation).openingPassageQuery,
+    ),
+    mapping.partition_key ?? "",
+    // What a hit says about the copy it comes from.
+    projection.documentIdField,
+    projection.projectionRevisionField,
+    projection.copyEpochField,
+    "chunk_id",
+    "passage_count",
+    "projection_generation",
+  ]);
+  expect([...used].toSorted()).toEqual(
+    mapping.field_mappings.map(({ name }) => name).toSorted(),
   );
 });

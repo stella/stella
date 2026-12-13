@@ -3,11 +3,7 @@ import { and, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type * as v from "valibot";
 
-import {
-  isPublicLegislationCountry,
-  PUBLIC_LEGISLATION_COUNTRIES,
-} from "@stll/api-contract/legislation-publication";
-import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
+import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
 import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
@@ -67,10 +63,6 @@ import {
   corpusAppliedProjection,
 } from "@/api/lib/legal-search/corpus-index-revision-clause";
 import {
-  corpusFreeTextClause,
-  quoteCorpusValue,
-} from "@/api/lib/legal-search/corpus-query";
-import {
   partitionCorpusRehydration,
   recordCorpusRehydrationDispositions,
 } from "@/api/lib/legal-search/corpus-rehydration-disposition";
@@ -103,7 +95,7 @@ import {
   isCurrentVersionOfWork,
   legislationDocumentStatusToday,
 } from "@/api/lib/legal-search/legislation-current-version";
-import { relaxedLegislationClause } from "@/api/lib/legal-search/legislation-query";
+import { legislationCorpusQuery } from "@/api/lib/legal-search/legislation-query";
 import {
   publishedLegislationCountryFor,
   publishedLegislationDocumentFor,
@@ -239,43 +231,18 @@ const statusTodayAtD = legislationStatusToday(
   sql.raw("d.status"),
 );
 
-const buildCorpusIndexQuery = (
-  body: SearchLegislationBody,
-  match: "strict" | "relaxed" = "strict",
-): string | null => {
-  const freeText =
-    match === "strict"
-      ? corpusFreeTextClause(body.query)
-      : relaxedLegislationClause(body);
-  if (freeText === null) {
-    return null;
-  }
-  const clauses = [
-    freeText,
-    `(${PUBLIC_LEGISLATION_COUNTRIES.map((country) => `jurisdiction:${quoteCorpusValue(country)}`).join(" OR ")})`,
-  ];
-  if (body.documentType) {
-    clauses.push(`document_type:${quoteCorpusValue(body.documentType)}`);
-  }
-  // The index holds the stored status. Only a publisher statement is read
-  // from it; `current` and `historical` move with the date, so they are
-  // filtered when candidates are re-read (`legislationRequestFilters`).
-  if (body.status && !isLegislationWindowStatus(body.status)) {
-    clauses.push(`status:${quoteCorpusValue(body.status)}`);
-  }
-  if (body.source) {
-    clauses.push(`source:${quoteCorpusValue(body.source)}`);
-  }
-  if (body.language) {
-    clauses.push(`language:${quoteCorpusValue(body.language)}`);
-  }
-  if (body.dateFrom || body.dateTo) {
-    clauses.push(
-      `effective_date:[${body.dateFrom ?? "*"} TO ${body.dateTo ?? "*"}]`,
-    );
-  }
-  return clauses.join(" AND ");
-};
+/** The engine query for this request, under this process's clock. */
+const corpusQueryNow = (
+  request: SearchLegislationBody,
+  generation: string,
+  match: "strict" | "relaxed",
+) =>
+  legislationCorpusQuery({
+    request,
+    generation,
+    match,
+    now: () => Temporal.Now.instant(),
+  });
 
 const extractCorpusDocumentId = (hit: Record<string, unknown>) => {
   const id = hit["document_id"];
@@ -1448,7 +1415,7 @@ const corpusIndexSearch = async ({
     pageLimit,
     cursor,
   }: ReadCorpusPhaseOptions) => {
-    const query = buildCorpusIndexQuery(body, active.type);
+    const query = corpusQueryNow(body, generation, active.type);
     if (query === null) {
       return null;
     }
