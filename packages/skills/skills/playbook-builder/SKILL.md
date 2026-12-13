@@ -183,7 +183,10 @@ fallback. Wording the organization struck and the other side accepted
 suggests a red line. Wording the other side struck or inserted shows what
 they resist or push for, and is a red line when the user refuses it. Restate
 the other side's wording, and any reasoning taken from them, in the
-organization's own words: never save their sentence as they wrote it.
+organization's own words: never save their sentence as they wrote it. Every
+saved text, negotiation notes included, states the organization's position
+and the reason for it, never where it came from: not what a contract or a
+draft said, and not what the other side proposed.
 
 If the contract type matches one of stella's starter playbooks (NDA, DPA, MSA,
 SaaS), mention that the user can start from it on the playbooks page instead.
