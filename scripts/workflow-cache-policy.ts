@@ -2,7 +2,7 @@
 // Cold-scanner wiring and explicit no-cache runtime inputs are contracts; where
 // a no-cache input or a raw Bun setup is allowed outside the structural rules,
 // the job is listed below with the reason.
-import { definitelyFalse, evaluate } from "./github-expression";
+import { definitelyFalse } from "./github-expression";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
@@ -184,15 +184,22 @@ const runsOnlyOnMain = (condition: unknown) =>
   !definitelyFalse(condition, ON_MAIN) &&
   definitelyFalse(onOtherRefs(condition), { values: {} });
 
-/**
- * Whether a layer export is configured on main and empty on every other ref.
- * Only an empty value exports nothing: a bare `&&` yields the text `false`.
- */
-const exportsLayersOnlyOnMain = (cacheTo: unknown) =>
-  typeof cacheTo === "string" &&
-  /^\$\{\{[^{}]*\}\}$/u.test(cacheTo.trim()) &&
-  evaluate(cacheTo, ON_MAIN) !== "" &&
-  evaluate(onOtherRefs(cacheTo), { values: {} }) === "";
+const GHA_BUILDKIT_CACHE_EXPORT_PROBLEM =
+  "BuildKit cache-to type=gha is forbidden; exporting image layers to the Actions cache stalls builds and exhausts the shared cache quota (use type=registry or omit cache-to)";
+
+/** Whether a step exports Docker/BuildKit layers to the GitHub Actions cache. */
+const hasGhaBuildkitCacheExport = (step: Record<string, unknown>): boolean => {
+  const inputs = isRecord(step["with"]) ? step["with"] : {};
+  const cacheTo = inputs["cache-to"];
+  if (typeof cacheTo === "string" && /\btype\s*=\s*gha\b/iu.test(cacheTo)) {
+    return true;
+  }
+  const run = step["run"];
+  return (
+    typeof run === "string" &&
+    /--cache-to(?:=|\s+)[^\n]*\btype\s*=\s*gha\b/iu.test(run)
+  );
+};
 
 /** Why a step of an ordinary job can write the Actions cache on any ref. */
 const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
@@ -214,18 +221,6 @@ const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
     return `${uses} saves the binaries it installs`;
   }
   return cacheSave(step);
-};
-
-/** Whether the step's one cache write is a layer export that only main makes. */
-const savesOnlyMainLayers = (step: Record<string, unknown>) => {
-  if (!isRecord(step["with"])) {
-    return false;
-  }
-  const { "cache-to": cacheTo, ...inputs } = step["with"];
-  return (
-    exportsLayersOnlyOnMain(cacheTo) &&
-    ordinaryCacheSave({ ...step, with: inputs }) === null
-  );
 };
 
 type CacheSaveReview = { problems: string[]; exemptions: string[] };
@@ -258,11 +253,7 @@ const reviewCacheSave = ({
       exemptions: [],
     };
   }
-  if (
-    runsOnlyOnMain(step["if"]) ||
-    runsOnlyOnMain(job["if"]) ||
-    savesOnlyMainLayers(step)
-  ) {
+  if (runsOnlyOnMain(step["if"]) || runsOnlyOnMain(job["if"])) {
     return { problems: [], exemptions: [] };
   }
   // Only a named step of a known file can be listed.
@@ -564,6 +555,9 @@ export const workflowCacheProblems = (
       }
       const uses = typeof step["uses"] === "string" ? step["uses"] : "";
       const inputs = isRecord(step["with"]) ? step["with"] : {};
+      if (hasGhaBuildkitCacheExport(step)) {
+        return [`job '${name}': ${GHA_BUILDKIT_CACHE_EXPORT_PROBLEM}`];
+      }
       if (
         [
           "$/.github/actions/ci-install",
