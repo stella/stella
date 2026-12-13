@@ -290,10 +290,18 @@ const readsPreparedBaseline = (step: Record<string, unknown>): boolean => {
   );
 };
 
+// The recording workflow offers only these two modes; any other value compares.
+const RECORDING_MODE = githubExpression("inputs.mode || 'write'");
+const RECORDING_MODES: ReadonlySet<unknown> = new Set([
+  "write",
+  "rewrite",
+  RECORDING_MODE,
+]);
+
 /** A recorder writes the budget, so it may start without a prepared one. */
 const recordsBaseline = (step: Record<string, unknown>): boolean => {
   const env = step["env"];
-  return isRecord(env) && env["E2E_NETWORK_BASELINE"] !== undefined;
+  return isRecord(env) && RECORDING_MODES.has(env["E2E_NETWORK_BASELINE"]);
 };
 
 type RunsWithoutPreparationOptions = {
@@ -475,9 +483,7 @@ describe("network baseline workflows", () => {
     expect(source).toContain(
       `network-baseline-record-${githubExpression("github.sha")}`,
     );
-    expect(source).toContain(
-      `E2E_NETWORK_BASELINE: ${githubExpression("inputs.mode || 'write'")}`,
-    );
+    expect(source).toContain(`E2E_NETWORK_BASELINE: ${RECORDING_MODE}`);
     expect(source).not.toMatch(/\bsecrets\.(?!GITHUB_TOKEN\b)\w/u);
     expect(
       record.steps.filter((step) =>
@@ -502,7 +508,7 @@ describe("network baseline workflows", () => {
     expect(record.steps.at(registryCleanup)?.if).toBe("always()");
     expect(browserRecording).toBeGreaterThan(registryCleanup);
     expect(record.steps.at(browserRecording)?.env).toMatchObject({
-      E2E_NETWORK_BASELINE: githubExpression("inputs.mode || 'write'"),
+      E2E_NETWORK_BASELINE: RECORDING_MODE,
     });
     for (const job of Object.values(jobs)) {
       for (const step of job.steps) {
@@ -624,12 +630,23 @@ describe("network baseline workflows", () => {
     expect(
       problems(conditional, compare("steps.budget.outcome == 'success'")),
     ).toEqual([]);
-    expect(
-      problems(conditional, {
-        ...compare(),
-        env: { E2E_NETWORK_BASELINE: "rewrite" },
-      }),
-    ).toEqual([]);
+    for (const [mode, expected] of [
+      ["write", []],
+      ["rewrite", []],
+      [RECORDING_MODE, []],
+      ["", [after("skipped")]],
+      [null, [after("skipped")]],
+      ["compare", [after("skipped")]],
+      [githubExpression("inputs.mode"), [after("skipped")]],
+    ] as const) {
+      expect(
+        problems(conditional, {
+          ...compare(),
+          env: { E2E_NETWORK_BASELINE: mode },
+        }),
+        String(mode),
+      ).toEqual([...expected]);
+    }
     for (const tolerated of [true, githubExpression("github.ref != ''")]) {
       expect(
         problems({ ...prepare, "continue-on-error": tolerated }, compare()),
