@@ -380,6 +380,7 @@
     "diagramUnavailable": "Não foi possível exibir este diagrama. O código-fonte está abaixo.",
     "dictate": "Ditar",
     "dictationDenied": "O ditado precisa do microfone. Permita para este site no seu navegador.",
+    "dictationNoMicrophone": "Nenhum microfone foi encontrado. Conecte um microfone e tente novamente.",
     "dictationFailed": "Não foi possível transcrever a gravação. Tente de novo.",
     "dictationFinish": "Concluir ditado",
     "dictationSilent": "Nenhuma fala foi ouvida.",
