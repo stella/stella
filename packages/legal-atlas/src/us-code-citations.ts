@@ -199,6 +199,8 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
 // as one gap, even in a list or a tightly spaced code token.
 const GAP = String.raw`(?:\n\u2007*(?!\u2007)|[^\S\n])`;
 
+// A page's line numbers stay within two digits; a column of years or of
+// section numbers does not.
 const blankMargins = (text: string): string => {
   const lines = text.split("\n");
   const run: [number, string, number][] = [];
@@ -209,7 +211,7 @@ const blankMargins = (text: string): string => {
       continue;
     }
     nonblank += 1;
-    const digits = /^[^\S\r\n]*([1-9]\d{0,3})(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
+    const digits = /^[^\S\r\n]*([1-9]\d?)(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
     if (digits === undefined) {
       continue;
     }

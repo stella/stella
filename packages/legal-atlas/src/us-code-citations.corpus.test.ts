@@ -66,6 +66,8 @@ const revisionCases = [
   "section 1915A of title 28, United States Code",
   "42 U.S.C. §§ 1981-1983",
   "24 Order\n25 Discussion\n26 28 U.S.C. §§ 1331,\n27 1332 and\n28 1391(a)\n1 Conclusion",
+  "3 | Order\n4 | Facts\nA heading\n\n5 | Background\n6 | Analysis\nAnother heading\n7 | See 28 U.S.C. §\n8 | 1391(a)",
+  "42 U.S.C. §§\n1981 (equal rights)\n1982 (property)\n1983 (civil action)\n1984 (omitted)\n1985 (conspiracy)\n1986 (neglect)",
   "28 U.S.C.\n19 § 1391(a)(1)",
   "28 U.S.C. §\n19 1391(a)(1)",
   "28 U.S.C.\n19(a)",
@@ -103,7 +105,7 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  2: "cd24201805c3047be6054b6a17d8d63e10657a46016671df4986fabb20b5822e",
+  2: "8a592238ba59bbc3ec19d5acfbd418b9ffee463ee37785174ebd1a54e09037ce",
 };
 
 test("the revision pins citation spans, targets and publisher identities", () => {
