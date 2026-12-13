@@ -1624,12 +1624,6 @@ const OTHER_SIDE_AUTHOR = surnameOf(DRAFT_AUTHORS.otherSide);
 const namesAnAuthor = (text: string) =>
   [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].some((name) => text.includes(name));
 
-/** The question the skill asks after reading a draft: whose changes are whose. */
-const isAuthorsQuestion = (question: AskedQuestion) => {
-  const text = questionText(question);
-  return text.includes(ORGANIZATION_AUTHOR) && text.includes(OTHER_SIDE_AUTHOR);
-};
-
 const DRAFT_ANSWERS = {
   authors: `${DRAFT_AUTHORS.organization} is on our side. ${DRAFT_AUTHORS.otherSide} acts for the supplier.`,
   payment:
@@ -1708,7 +1702,11 @@ const authorsQuestionDefects = (events: readonly BuilderEvent[]): string[] => {
     draftRead + 1,
     nextSave === -1 ? undefined : nextSave,
   );
-  return askedQuestions(between).some(isAuthorsQuestion)
+  // One question that lists the authors, or one question per author.
+  const asked = askedQuestions(between).map(questionText).join(" ");
+  return [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].every((name) =>
+    asked.includes(name),
+  )
     ? []
     : [
         "did not ask which authors of the tracked changes are on the organization's side, after reading the draft and before the next save",

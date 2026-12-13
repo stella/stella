@@ -769,6 +769,21 @@ describe("tracked-changes scoring", () => {
     ]);
   });
 
+  test("asking about each author in a question of their own is no defect", () => {
+    const events = trackedChangesRun().flatMap((entry) =>
+      entry.questions.at(0)?.question === WHOSE_CHANGES.at(0)
+        ? [OUR_AUTHOR, THEIR_AUTHOR].map((author) =>
+            askWith({
+              turn: 1,
+              question: [`Is ${author} on your side?`, null],
+              options: YES_NO,
+            }),
+          )
+        : [entry],
+    );
+    expect(scoreTracked(events)).toEqual([]);
+  });
+
   test("asking whose changes are whose only after a save is a defect", () => {
     const events = trackedChangesRun();
     events.splice(7, 0, event(1, "save_playbook", { positions: [] }));
