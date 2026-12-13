@@ -341,6 +341,34 @@ describe("writing a linked file to SharePoint", () => {
     expect(sameBytes(graph.item(DRIVE_ID, ITEM_ID).bytes, bytes)).toBe(true);
   });
 
+  test.each([
+    ["no tag", { id: ITEM_ID }],
+    ["another item", { id: "01OTHER", eTag: EDITED_ELSEWHERE.eTag }],
+  ])(
+    "a commit answer naming %s fails unconfirmed, because the write landed",
+    async (_, answer) => {
+      const graph = driveWith();
+      const bytes = fileOf(1019);
+      const unusableCommitAnswer: typeof globalThis.fetch = Object.assign(
+        async (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: RequestInit,
+        ) => {
+          const response = await graph.fetch(input, init);
+          return init?.method === "PUT" && response.status === 201
+            ? Response.json(answer, { status: 201 })
+            : response;
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+
+      const result = await write(graph, bytes, unusableCommitAnswer);
+
+      expect(failureOf(result)).toBe(UPLOAD_FAILURE.unconfirmed);
+      expect(sameBytes(graph.item(DRIVE_ID, ITEM_ID).bytes, bytes)).toBe(true);
+    },
+  );
+
   test("a lost answer to a fragment that cannot commit leaves the refusal definite", async () => {
     const graph = driveWith();
     graph.failFragments({ type: "lose_answer" });

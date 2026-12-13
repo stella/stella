@@ -18,6 +18,8 @@ type ReadCurrentFileFieldOptions = {
 type CurrentFileField = {
   currentVersionId: SafeId<"entityVersion">;
   fieldId: SafeId<"field">;
+  /** The type the current version's file was stored as. */
+  mimeType: string;
 };
 
 /**
@@ -25,15 +27,19 @@ type CurrentFileField = {
  * belongs to, read together. Each version holds its file in a field of its
  * own, so a field a client read names an older version once another is
  * written (a pulled SharePoint file, another member's save). Null when
- * `fieldId` is no field of the entity, or the current version has none for
- * its property.
+ * `fieldId` is no field of the entity, or the current version holds no file
+ * for its property.
  */
 export const readCurrentFileField = async (
   tx: Transaction,
   { workspaceId, entityId, fieldId }: ReadCurrentFileFieldOptions,
 ): Promise<CurrentFileField | null> => {
   const rows = await tx
-    .select({ currentVersionId: entities.currentVersionId, fieldId: fields.id })
+    .select({
+      currentVersionId: entities.currentVersionId,
+      fieldId: fields.id,
+      content: fields.content,
+    })
     .from(readFields)
     .innerJoin(readVersions, eq(readVersions.id, readFields.entityVersionId))
     .innerJoin(
@@ -59,8 +65,12 @@ export const readCurrentFileField = async (
     )
     .limit(1);
   const row = rows.at(0);
-  if (!row?.currentVersionId) {
+  if (!row?.currentVersionId || row.content.type !== "file") {
     return null;
   }
-  return { currentVersionId: row.currentVersionId, fieldId: row.fieldId };
+  return {
+    currentVersionId: row.currentVersionId,
+    fieldId: row.fieldId,
+    mimeType: row.content.mimeType,
+  };
 };

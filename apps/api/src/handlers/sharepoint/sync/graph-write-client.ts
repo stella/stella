@@ -336,12 +336,11 @@ const readUploadHostAnswer = async ({
       if (nextOffset !== null) {
         return { type: FRAGMENT_ANSWER.accepted, nextOffset };
       }
+      // A commit answer the write cannot use still means the bytes may have
+      // landed: the session's status says what arrived.
       const item = v.safeParse(committedItemSchema, body.value);
       if (!item.success || item.output.id !== itemId) {
-        return {
-          type: FRAGMENT_ANSWER.refused,
-          refusal: upstream("Microsoft Graph committed an unexpected item"),
-        };
+        return { type: FRAGMENT_ANSWER.retry };
       }
       return {
         type: FRAGMENT_ANSWER.committed,
@@ -468,8 +467,8 @@ type SessionEnd =
  * Sends the bytes through one session. A lost or unusable answer is followed
  * by a status read, and the upload resumes from the first byte the session
  * still expects. Once the answer to the fragment carrying the last byte is
- * lost, the write stays unconfirmed: that fragment may have committed, even
- * after its answer timed out.
+ * lost or unusable, the write stays unconfirmed: that fragment may have
+ * committed, even after its answer timed out.
  */
 const sendFragments = async ({
   uploadUrl,
@@ -533,7 +532,7 @@ const sendFragments = async ({
 /**
  * Replaces the item's content with `bytes` if it still carries `ifMatch`,
  * and returns the tags the commit gave it. The write lands whole or not at
- * all. A lost answer can hide a commit: the session is gone either way, and
+ * all. A lost or unusable answer can hide a commit: the session is gone either way, and
  * the session started again is refused, as `remote_changed` unless Graph
  * refuses it sooner for another reason (throttling, a lock), or the write
  * gives up as `upstream`. Such a failure is `unconfirmed`; a `refused` one
