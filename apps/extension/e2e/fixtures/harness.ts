@@ -64,8 +64,14 @@ export const closeServer = async (server: Server): Promise<void> => {
  * the built output.
  */
 export const prepareGrantedExtension = async (): Promise<string> => {
+  // Removes the copy when it cannot be completed; a complete one is the
+  // caller's to remove.
+  await using preparing = new AsyncDisposableStack();
   const directory = await mkdtemp(
     path.join(tmpdir(), "stella-extension-granted-"),
+  );
+  preparing.defer(
+    async () => await rm(directory, { force: true, recursive: true }),
   );
   await cp(builtExtensionPath, directory, { recursive: true });
   const manifestPath = path.join(directory, "manifest.json");
@@ -92,6 +98,7 @@ export const prepareGrantedExtension = async (): Promise<string> => {
       ],
     }),
   );
+  preparing.move();
   return directory;
 };
 
@@ -159,20 +166,32 @@ export const launchExtensionHarness = async ({
   httpsSite?: HttpsSite;
   serveLoopback?: (url: string) => string | undefined;
 } = {}): Promise<ExtensionHarness> => {
+  // Released in reverse order, by `close` or when the launch fails.
+  await using launching = new AsyncDisposableStack();
   const site =
     httpsSite === undefined ? null : await startHttpsSite(httpsSite);
+  if (site !== null) {
+    launching.defer(async () => await closeServer(site.server));
+  }
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(serveLoopback?.(request.url ?? "/") ?? STELLA_PAGE);
   });
   const port = await listen(server);
+  launching.defer(async () => await closeServer(server));
   const stellaOrigin = `http://127.0.0.1:${port}`;
-  const extensionPath = await prepareGrantedExtension();
-  const profilePath = await mkdtemp(
-    path.join(tmpdir(), "stella-extension-harness-"),
+  const removeLater = (directory: string) => {
+    launching.defer(
+      async () => await rm(directory, { force: true, recursive: true }),
+    );
+    return directory;
+  };
+  const extensionPath = removeLater(await prepareGrantedExtension());
+  const profilePath = removeLater(
+    await mkdtemp(path.join(tmpdir(), "stella-extension-harness-")),
   );
-  const downloadPath = await mkdtemp(
-    path.join(tmpdir(), "stella-extension-downloads-"),
+  const downloadPath = removeLater(
+    await mkdtemp(path.join(tmpdir(), "stella-extension-downloads-")),
   );
   // Downloads go through Chrome's own path, the one the extension's
   // download listeners see in a real browser, into a temporary folder.
@@ -199,16 +218,7 @@ export const launchExtensionHarness = async ({
     colorScheme,
     headless: true,
   });
-  const close = async () => {
-    await context.close();
-    await closeServer(server);
-    if (site !== null) {
-      await closeServer(site.server);
-    }
-    await rm(profilePath, { force: true, recursive: true });
-    await rm(downloadPath, { force: true, recursive: true });
-    await rm(extensionPath, { force: true, recursive: true });
-  };
+  launching.defer(async () => await context.close());
 
   const stella = await context.newPage();
   // Playwright otherwise saves downloads itself, around the extension.
@@ -228,8 +238,9 @@ export const launchExtensionHarness = async ({
     context.serviceWorkers().at(0) ??
     (await context.waitForEvent("serviceworker"));
 
+  const launched = launching.move();
   return {
-    close,
+    close: async () => await launched.disposeAsync(),
     context,
     downloadPath,
     async pair(controllerId) {
