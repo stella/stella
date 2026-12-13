@@ -8,6 +8,7 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_ROOT_ITEM_ID,
 } from "@stll/api-contract/sharepoint";
+import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
   checkSharepointFileName,
   SHAREPOINT_FILE_NAME_MAX_LENGTH,
@@ -15,6 +16,10 @@ import {
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import {
+  confirmAccessWarningSchema,
+  sharepointAccessWarning,
+} from "@/api/handlers/sharepoint/access-warning";
 import {
   sharepointDriveIdSchema,
   sharepointFolderIdSchema,
@@ -95,6 +100,7 @@ const requestBody = v.strictObject({
         "naming rules apply and an existing name is refused",
     ),
   ),
+  confirmAccessWarning: confirmAccessWarningSchema,
 });
 
 const config = {
@@ -112,7 +118,10 @@ const config = {
     "date with it. The file holds the document's current version. A folder " +
     "that already holds the name is refused and nothing is replaced. Returns " +
     "the link as sharepoint.links.get does. Refused while the matter is " +
-    "archived.",
+    "archived. When the organization asks members to confirm who can read " +
+    "files from SharePoint and anyone else can open the matter, nothing is " +
+    `saved and it returns ${SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE} ` +
+    "unless confirmAccessWarning is set.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityRealtimeUpdates,
@@ -154,7 +163,7 @@ const nothingToSaveError = () =>
 const createSharepointLink = createSafeHandler(
   config,
   async function* ({
-    body: { destination, fileName },
+    body: { destination, fileName, confirmAccessWarning },
     getWorkspaceAccess,
     params: { entityId },
     recordAuditEvent,
@@ -193,6 +202,24 @@ const createSharepointLink = createSafeHandler(
     );
     if (existing !== null) {
       return Result.err(alreadyLinkedError());
+    }
+    // The saved file's later SharePoint versions come into the matter, as
+    // when a linked document starts being kept up to date, so the same
+    // confirmation applies before anything is recorded or sent.
+    const accessWarning = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await sharepointAccessWarning(tx, {
+            organizationId,
+            workspaceId,
+            callerId: user.id,
+            confirmed: confirmAccessWarning === true,
+            subject: { type: "keep_up_to_date", entityId },
+          }),
+      ),
+    );
+    if (accessWarning.type === "unconfirmed") {
+      return Result.err(accessWarning.refusal);
     }
     const beside =
       destination.type === SHAREPOINT_LINK_DESTINATION.besideLinkedDocument
@@ -283,6 +310,7 @@ const createSharepointLink = createSafeHandler(
       const saved = await createLinkedFile({
         accessToken,
         writer,
+        accessWarning,
         entityId,
         version: { id: file.entityVersionId, bytes },
         destination: {
