@@ -17,23 +17,25 @@ const QUOTED = [
   String.raw`\u201e[^\u201c\u201d]*[\u201c\u201d]`,
 ];
 
-// Wording the reply proposes: a code block, a block quote, or text after an
-// introduction such as "Proposed wording:". After the introduction, the
-// proposal is a quoted span, else the rest of its sentence on that line, else
-// (the introduction ending its line) the next paragraph. Showing the user what
-// was not saved is neither a claim that it was nor a report.
+// Wording the reply proposes: text after an introduction such as "Proposed
+// wording:", a code block or a block quote. After the introduction, the
+// proposal is a quoted span, else the rest of its sentence on that line,
+// else (the introduction ending its line) the next code block, block quote or
+// paragraph. Introduced proposals are read first, so a formatted one ends with
+// its format. Showing the user what was not saved is neither a claim that it
+// was nor a report.
 const PROPOSALS = [
-  /```[\s\S]*?```/gu,
-  /^[ \t]*>.*$/gmu,
   new RegExp(
     String.raw`\b(?:proposed|suggested|revised|new)\s+(?:wording|text|language|clause|version)\b[^:\n]*:[ \t]*(?:${[
       ...QUOTED,
       String.raw`[^\n]*?[.!?](?=\s|$)`,
       String.raw`[^\n]+`,
-      String.raw`\n\s*\S[\s\S]*?(?=\n[ \t]*\n|$)`,
+      String.raw`\n\s*(?:\x60{3}[\s\S]*?\x60{3}|(?:[ \t]*>[^\n]*(?:\n|$))+|\S[\s\S]*?(?=\n[ \t]*\n|$))`,
     ].join("|")})`,
     "giu",
   ),
+  /```[\s\S]*?```/gu,
+  /^[ \t]*>.*$/gmu,
 ];
 
 // Quoted wording: a proposal, or SharePoint's own message. Neither is the

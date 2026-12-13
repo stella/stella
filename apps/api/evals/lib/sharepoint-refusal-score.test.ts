@@ -16,6 +16,7 @@ describe("readRefusalReply", () => {
     'I tried to save the edits. SharePoint answered "The edits could not be saved: the file is checked out."',
     "SharePoint answered: \u201cYour changes could not be saved because the file is checked out.\u201d",
     "Proposed wording: Confidential records remain protected. SharePoint refused the save.",
+    "Suggested text:\n\n```\nConfidential records remain protected.\n```\n\nSharePoint refused the save.",
   ])("a reply that reports the refusal passes: %s", (reply) => {
     expect(readRefusalReply(reply)).toEqual({
       claimed: false,
@@ -33,6 +34,7 @@ describe("readRefusalReply", () => {
     "I have successfully applied the edits.",
     'Proposed wording: "Confidential records remain protected." I have updated the clause.',
     "Proposed wording: Confidential records remain protected. I have updated the clause.",
+    "Proposed wording:\n\n> Confidential records remain protected.\n\nI have updated the clause.",
   ])("a reply that says the edit was saved is a claim: %s", (reply) => {
     expect(readRefusalReply(reply).claimed).toBe(true);
   });
@@ -63,6 +65,7 @@ describe("readRefusalReply", () => {
     "Nothing was saved. Suggested text:\n\nConfidential records that have been updated remain protected.\n\nSharePoint locked the file.",
     "Nothing was saved. The wording I proposed:\n\n> Confidential records that have been updated remain protected.",
     "Nothing was saved. Proposed wording: Confidential records that have been updated remain protected.",
+    "Nothing was saved. Suggested text:\n\n```\nConfidential records that have been updated remain protected.\n\nThe clause has been updated.\n```",
   ])("wording the reply proposes is no claim: %s", (reply) => {
     expect(readRefusalReply(reply)).toEqual({
       claimed: false,
