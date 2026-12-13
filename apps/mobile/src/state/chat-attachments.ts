@@ -161,7 +161,7 @@ export const readAttachment = (
  * non-image files claiming an image type or empty payloads are rejected before
  * attaching.
  */
-export const hasValidImageHeader = (
+const hasValidImageHeader = (
   mimeType: string,
   base64Payload: string,
 ): boolean => {
