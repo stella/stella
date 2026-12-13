@@ -68,13 +68,16 @@ load_recording() {
 }
 # Projected while the response is read; a malformed one projects to null.
 runs_projection='{workflow_runs: (try (.workflow_runs | if type == "array" then map({event, head_sha, conclusion, created: (.created_at | fromdateiso8601)}) else null end) catch null)}'
+# Commit times and run creation times come from different clocks.
+readonly RUN_CLOCK_SLACK_SECONDS=$((5 * 60))
 runs_page=0
 candidates=''
+all_runs_read=false
 # Creation time of the oldest run read so far, empty before the first page.
 # The listing is newest first, so every unread run was created at or before it.
 oldest_run_read=''
 read_recording_runs() {
-  local runs successful
+  local runs successful count
   runs_page=$((runs_page + 1))
   # Success is selected here, not with the API's status filter: that filter
   # can return no runs for this workflow while successful runs exist, which
@@ -90,9 +93,14 @@ read_recording_runs() {
   fi
   successful=$(jq -r '.workflow_runs[] | select(.conclusion == "success") | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | .head_sha' <<< "$runs")
   candidates+=$'\n'"$successful"$'\n'
-  # Only an empty page ends the listing; then no run is unread.
-  oldest_run_read=$(jq -r '.workflow_runs | if length == 0 then -1 else .[-1].created end' <<< "$runs")
-  selection_log "recording runs page=$runs_page count=$(jq '.workflow_runs | length' <<< "$runs")"
+  count=$(jq '.workflow_runs | length' <<< "$runs")
+  # Only an empty page ends the listing.
+  if ((count == 0)); then
+    all_runs_read=true
+  else
+    oldest_run_read=$(jq '.workflow_runs[-1].created' <<< "$runs")
+  fi
+  selection_log "recording runs page=$runs_page count=$count"
 }
 selection_source=$base
 load_recording "$base"
@@ -102,12 +110,14 @@ if [[ "$recorded" == false ]]; then
   while read -r committed source; do
     [[ "$source" != "$base" ]] || continue
     selection_source=$source
-    # A run cannot predate the commit it records, so a commit's runs are all
-    # read once the pages reach back past its commit time. Deciding each commit
-    # only then keeps the nearest recording, whatever order the runs started in.
-    # Runs landing between reads only push older runs to a later page.
-    while [[ "$candidates" != *$'\n'"$source"$'\n'* ]] &&
-      [[ -z "$oldest_run_read" || "$committed" -le "$oldest_run_read" ]]; do
+    # A run starts after the commit it records, but its creation time can read
+    # up to the clock slack earlier than the commit time. A commit's runs are
+    # all read once the pages reach back past its commit time minus that slack.
+    # Deciding each commit only then keeps the nearest recording, whatever order
+    # the runs started in. Runs landing between reads only push older runs to a
+    # later page.
+    while [[ "$candidates" != *$'\n'"$source"$'\n'* && "$all_runs_read" == false ]] &&
+      [[ -z "$oldest_run_read" || $((committed - RUN_CLOCK_SLACK_SECONDS)) -le "$oldest_run_read" ]]; do
       read_recording_runs
     done
     if [[ "$candidates" != *$'\n'"$source"$'\n'* ]]; then

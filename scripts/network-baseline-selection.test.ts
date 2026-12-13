@@ -27,6 +27,7 @@ type RecordingRun = {
 };
 
 const RUNS_PER_PAGE = 100;
+const RUN_CLOCK_SLACK_SECONDS = 5 * 60;
 
 const committedAt = new Map(Object.entries(fixture.committed));
 const commitTime = (sha: string): number =>
@@ -488,9 +489,9 @@ test("page requests do not grow with the recorded history", () => {
   expect([0, 1, 12].map((pages) => pagesRead(pages))).toEqual([1, 1, 1]);
   // Reading every page selects the same recording and only costs requests.
   const readEverything = selectorMutant(
-    `[[ "$candidates" != *$'\\n'"$source"$'\\n'* ]] &&
-      [[ -z "$oldest_run_read" || "$committed" -le "$oldest_run_read" ]]`,
-    '[[ "$oldest_run_read" != -1 ]]',
+    `[[ "$candidates" != *$'\\n'"$source"$'\\n'* && "$all_runs_read" == false ]] &&
+      [[ -z "$oldest_run_read" || $((committed - RUN_CLOCK_SLACK_SECONDS)) -le "$oldest_run_read" ]]`,
+    '[[ "$all_runs_read" == false ]]',
   );
   expect([0, 1, 12].map((pages) => pagesRead(pages, readEverything))).toEqual([
     2, 3, 14,
@@ -514,7 +515,10 @@ const newerRuns = (length: number, createdAt = commitTime(fixture.base)) =>
     }),
   );
 const stopAfterFirstPage = () =>
-  selectorMutant('|| "$committed" -le "$oldest_run_read"', "");
+  selectorMutant(
+    '|| $((committed - RUN_CLOCK_SLACK_SECONDS)) -le "$oldest_run_read"',
+    "",
+  );
 
 test("a merge base far behind main reads past the pages of newer commits", () => {
   const options = {
@@ -542,8 +546,9 @@ test("a merge base far behind main reads past the pages of newer commits", () =>
 });
 
 test("a farther recording on an earlier page cannot displace a nearer one on the next", () => {
-  // The farther commit was recorded again after the nearer one.
-  const boundary = commitTime(nearest);
+  // The farther commit was recorded again, and the nearer commit's run reads
+  // as created the whole clock slack before the commit itself.
+  const boundary = commitTime(nearest) - RUN_CLOCK_SLACK_SECONDS;
   const options = {
     walk: farWalk,
     overrides: {
@@ -563,8 +568,12 @@ test("a farther recording on an earlier page cannot displace a nearer one on the
   for (const selectorSource of [
     stopAfterFirstPage(),
     selectorMutant(
-      '"$committed" -le "$oldest_run_read"',
-      '"$committed" -lt "$oldest_run_read"',
+      "RUN_CLOCK_SLACK_SECONDS=$((5 * 60))",
+      "RUN_CLOCK_SLACK_SECONDS=0",
+    ),
+    selectorMutant(
+      'SECONDS)) -le "$oldest_run_read"',
+      'SECONDS)) -lt "$oldest_run_read"',
     ),
   ]) {
     expect(replay({ ...options, selectorSource }).stdout).toContain(

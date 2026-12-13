@@ -290,6 +290,47 @@ const readsPreparedBaseline = (step: Record<string, unknown>): boolean => {
   );
 };
 
+/** A recorder writes the budget, so it may start without a prepared one. */
+const recordsBaseline = (step: Record<string, unknown>): boolean => {
+  const env = step["env"];
+  return isRecord(env) && env["E2E_NETWORK_BASELINE"] !== undefined;
+};
+
+type RunsWithoutPreparationOptions = {
+  reader: Record<string, unknown>;
+  preparation: Record<string, unknown> | undefined;
+  outcome: "failure" | "skipped";
+};
+
+/** Whether the reader's condition can hold after this preparation outcome. */
+const runsWithoutPreparation = ({
+  reader,
+  preparation,
+  outcome,
+}: RunsWithoutPreparationOptions): boolean => {
+  const condition = stepText(reader, "if") || "success()";
+  // GitHub adds success() to a condition without a status function. It is false
+  // after a failure, and an unconditional step is skipped only after one.
+  const implicitSuccess =
+    stepText(reader, "if") === "" || !hasStatusCheckFunction(condition);
+  if (
+    implicitSuccess &&
+    (outcome === "failure" || preparation?.["if"] === undefined)
+  ) {
+    return false;
+  }
+  return !definitelyFalse(condition, {
+    values: {
+      [`steps.${stepText(preparation, "id")}.outcome`]: outcome,
+    },
+    // An earlier failure or the step's own condition can skip the preparation.
+    status:
+      outcome === "failure"
+        ? { always: true, cancelled: false, failure: true, success: false }
+        : { always: true, cancelled: false },
+  });
+};
+
 type PreparedBaselineProblemsOptions = {
   job: string;
   steps: Record<string, unknown>[];
@@ -315,28 +356,31 @@ const preparedBaselineProblems = ({
   if (readers.length === 0) {
     return [`${job}: no step is known to read the prepared baseline`];
   }
-  const id = stepText(steps[prepare], "id");
-  return readers.flatMap(({ step, index }) => {
-    const condition = stepText(step, "if");
-    // GitHub adds success() to a condition without a status function.
-    const guarded =
-      condition === "" ||
-      !hasStatusCheckFunction(condition) ||
-      definitelyFalse(condition, {
-        values: { [`steps.${id}.outcome`]: "failure" },
-        status: {
-          always: true,
-          cancelled: false,
-          failure: true,
-          success: false,
-        },
-      });
-    return index > prepare && guarded
-      ? []
-      : [
-          `${job}: "${stepText(step, "name")}" runs after a failed baseline preparation`,
-        ];
-  });
+  const preparation = steps[prepare];
+  // success() holds after a tolerated failure, so it would guard nothing.
+  const toleratesFailure =
+    (preparation?.["continue-on-error"] ?? false) !== false;
+  return [
+    ...(toleratesFailure
+      ? [`${job}: the baseline preparation continues on error`]
+      : []),
+    ...readers.flatMap(({ step, index }) => {
+      const name = `${job}: "${stepText(step, "name")}"`;
+      if (index < prepare) {
+        return [`${name} runs before the baseline preparation`];
+      }
+      const outcomes = recordsBaseline(step)
+        ? (["failure"] as const)
+        : (["failure", "skipped"] as const);
+      return outcomes
+        .filter((outcome) =>
+          runsWithoutPreparation({ reader: step, preparation, outcome }),
+        )
+        .map(
+          (outcome) => `${name} runs after a baseline preparation: ${outcome}`,
+        );
+    }),
+  ];
 };
 
 const readWorkflowJobs = (file: string): Record<string, WorkflowJob> => {
@@ -512,7 +556,7 @@ describe("network baseline workflows", () => {
     expect(source).not.toContain("secrets.");
   });
 
-  test("no step reads a baseline whose preparation failed", () => {
+  test("no step reads a baseline that was not prepared", () => {
     const directory = path.join(import.meta.dirname, "../.github/workflows");
     const users: string[] = [];
     const problems = readdirSync(directory)
@@ -554,21 +598,53 @@ describe("network baseline workflows", () => {
     expect(problems(prepare, compare())).toEqual([]);
     expect(problems(prepare, compare("matrix.shard == 1"))).toEqual([]);
     expect(problems(prepare, compare(bound))).toEqual([]);
-    for (const condition of [
-      "always()",
-      githubExpression("!cancelled() && steps.stack.outcome == 'success'"),
-      githubExpression("!cancelled() || steps.budget.outcome == 'success'"),
-      githubExpression("!cancelled() && steps.budget.outcome != 'skipped'"),
-    ]) {
-      expect(problems(prepare, compare(condition)), condition).toEqual([
-        'job: "Compare" runs after a failed baseline preparation',
-      ]);
+    const after = (outcome: string) =>
+      `job: "Compare" runs after a baseline preparation: ${outcome}`;
+    for (const [condition, outcomes] of [
+      ["always()", ["failure", "skipped"]],
+      [
+        "!cancelled() && steps.stack.outcome == 'success'",
+        ["failure", "skipped"],
+      ],
+      [
+        "!cancelled() || steps.budget.outcome == 'success'",
+        ["failure", "skipped"],
+      ],
+      ["!cancelled() && steps.budget.outcome != 'skipped'", ["failure"]],
+      ["!cancelled() && steps.budget.outcome != 'failure'", ["skipped"]],
+    ] as const) {
+      expect(
+        problems(prepare, compare(githubExpression(condition))),
+        condition,
+      ).toEqual(outcomes.map(after));
     }
-    // Without an id the condition cannot name the preparation.
+    // A preparation with its own condition can be skipped in a passing job.
+    const conditional = { ...prepare, if: "matrix.shard == 1" };
+    expect(problems(conditional, compare())).toEqual([after("skipped")]);
     expect(
-      problems({ uses: PREPARE_BASELINE_ACTION }, compare(bound)),
-    ).toHaveLength(1);
-    expect(problems(compare(bound), prepare)).toHaveLength(1);
+      problems(conditional, compare("steps.budget.outcome == 'success'")),
+    ).toEqual([]);
+    expect(
+      problems(conditional, {
+        ...compare(),
+        env: { E2E_NETWORK_BASELINE: "rewrite" },
+      }),
+    ).toEqual([]);
+    for (const tolerated of [true, githubExpression("github.ref != ''")]) {
+      expect(
+        problems({ ...prepare, "continue-on-error": tolerated }, compare()),
+      ).toEqual(["job: the baseline preparation continues on error"]);
+    }
+    expect(
+      problems({ ...prepare, "continue-on-error": false }, compare()),
+    ).toEqual([]);
+    // Without an id the condition cannot name the preparation.
+    expect(problems({ uses: PREPARE_BASELINE_ACTION }, compare(bound))).toEqual(
+      [after("failure"), after("skipped")],
+    );
+    expect(problems(compare(bound), prepare)).toEqual([
+      'job: "Compare" runs before the baseline preparation',
+    ]);
     expect(problems(compare())).toEqual([
       'job: "Compare" has no baseline preparation',
     ]);
