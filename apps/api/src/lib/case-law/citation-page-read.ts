@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] reads pages of stored citations for the reopen drains; extracted citations are unchanged.
 /**
  * How a paging loop reads the citations under one value: the ones drawn to a
  * decision, or the ones printed under a key. Each such value has an index on
