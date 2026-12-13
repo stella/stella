@@ -80,7 +80,7 @@ test("every registered document window has a live owner and executable budget gu
     // Complete-file consumers whose other phases/cursors are unrelated live
     // in the reviewed, shrinking exception ledger.
     if (
-      /\b(readStoredFile|readDecisionReaderSource|readDecisionAnalysisAst|readCachedDecisionRowAst|readCachedDecisionAst)\s*\(/u.test(
+      /\b(readStoredFile|readTenantStoredFile|readDecisionReaderSource|readDecisionAnalysisAst|readCachedDecisionRowAst|readCachedDecisionAst)\s*\(/u.test(
         source,
       ) &&
       /\b(cursor|referenceCursor|maxChars|paragraphId|excerpt|phase)\b/u.test(
