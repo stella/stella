@@ -2,49 +2,45 @@ import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { US_COURTS } from "@stll/api-contract/us-courts";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
-  planRankedSearch,
-  rankedSearchShape,
   readRankedPageWords,
   readRankedTermDecisionCounts,
 } from "@/api/handlers/case-law/decisions/search-ranked";
-import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
-import type { CorpusIndexConfig } from "@/api/lib/legal-search/corpus-index-config";
 import { corpusIndexBrowseFacets } from "@/api/lib/legal-search/corpus-index-facets";
 import {
+  admitCorpusIndexWrites,
+  corpusIndexGroupConfig,
+  corpusIndexGroupContractForJurisdiction,
   corpusIndexReadTarget,
-  resolveCorpusIndexGroupContract,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
-import {
-  CORPUS_INDEX_MANIFESTS,
-  corpusIndexConfigWithId,
-  corpusIndexDecisionTerms,
-  corpusIndexPassageKind,
-  corpusIndexStoredTimestampField,
-} from "@/api/lib/legal-search/corpus-index-manifest";
-import {
-  readCorpusIndexSearchPage,
-  SCORED_SCAN_TRANSPORT,
-} from "@/api/lib/legal-search/corpus-index-pagination";
-import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import {
   coalescedCorpusProjectionDeleteBatch,
   type CorpusProjectionDeleteRequest,
   erasureCorpusProjectionDelete,
 } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
-import {
-  caseLawCorpusQueryFields,
-  requireCaseLawDecisionCountField,
-} from "@/api/lib/legal-search/corpus-index-read-contract";
-import { corpusAppliedProjection } from "@/api/lib/legal-search/corpus-index-revision-clause";
-import { caseLawCorpusQuery } from "@/api/lib/legal-search/corpus-query";
-import { RELEVANCE_ORDER } from "@/api/lib/legal-search/corpus-search-order";
+import { requireCaseLawDecisionCountField } from "@/api/lib/legal-search/corpus-index-read-contract";
 import { meterCorpusEngineSearches } from "@/api/tests/helpers/corpus-engine-metrics";
 import { corpusEngineMutationBase } from "@/api/tests/helpers/corpus-engine-publication";
+import {
+  createEngineIndex,
+  ingestUsCopies,
+  publishedEngineSplits,
+  readUsPage,
+  splitsOfKind,
+  US_COMMON_WORD,
+  US_INDEX_GROUP,
+  US_JURISDICTION,
+  US_MANIFEST,
+  US_PASSAGE_KIND,
+  US_TEST_COURTS,
+  type UsCopy,
+  usCopyOf,
+  usIndexConfig,
+  usRankedPlan,
+} from "@/api/tests/helpers/us-index-engine";
 
 /**
  * What the engine opens for a read of the United States generation, and what
@@ -61,11 +57,6 @@ import { corpusEngineMutationBase } from "@/api/tests/helpers/corpus-engine-publ
  */
 const runEngineTests = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
 
-const MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v13;
-const JURISDICTION = "USA";
-const INDEX_GROUP = "usa";
-const REVISION_FIELD = MANIFEST.projection.projectionRevisionField;
-
 const ENGINE_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 60_000;
 /** The engine's delete pipeline polls for work about once a minute. */
@@ -75,257 +66,18 @@ const POLL_MS = 1000;
 
 const client = getCorpusIndexClient("q09");
 
-const splitSchema = v.object({
-  split_id: v.string(),
-  partition_id: v.number(),
-  num_docs: v.number(),
-  tags: v.array(v.string()),
-  delete_opstamp: v.number(),
-  time_range: v.object({ start: v.number(), end: v.number() }),
-});
-type Split = v.InferOutput<typeof splitSchema>;
-const splitListSchema = v.object({ splits: v.array(splitSchema) });
-
-const publishedSplits = async (indexId: string): Promise<Split[]> => {
-  const response = await fetch(
-    `${corpusEngineMutationBase()}/api/v1/indexes/${indexId}/splits?limit=1000&split_states=Published`,
-    { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
-  );
-  if (!response.ok) {
-    return panic(`split list ${String(response.status)}`);
-  }
-  return v.parse(splitListSchema, await response.json()).splits;
-};
-
-const passageKind =
-  corpusIndexPassageKind(MANIFEST) ?? panic("The generation maps no kind");
-
-const splitsOfKind = (splits: readonly Split[], kind: string) =>
-  splits.filter(({ tags }) => tags.includes(`${passageKind.field}:${kind}`));
-
-const groupConfig = (name: string): CorpusIndexConfig =>
-  corpusIndexConfigWithId(
-    resolveCorpusIndexGroupContract({
-      manifest: MANIFEST,
-      indexGroup: INDEX_GROUP,
-    }).indexConfig,
-    `split_pruning_${name}_${Bun.randomUUIDv7().replaceAll("-", "")}`,
-  );
-
 /** The route a United States read takes in this generation. */
 const readRoute = (() => {
   const resolution = corpusIndexReadTarget({
-    manifest: MANIFEST,
-    jurisdiction: JURISDICTION,
-    attestedGroups: new Set([INDEX_GROUP]),
-    enrolledGroups: new Set([INDEX_GROUP]),
+    manifest: US_MANIFEST,
+    jurisdiction: US_JURISDICTION,
+    attestedGroups: new Set([US_INDEX_GROUP]),
+    enrolledGroups: new Set([US_INDEX_GROUP]),
   });
   return resolution.type === "ready"
     ? resolution.target.route
     : panic("The United States route is not ready");
 })();
-
-const createIndex = async (config: Record<string, unknown>) => {
-  const response = await fetch(`${corpusEngineMutationBase()}/api/v1/indexes`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(config),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    panic(`index ${String(response.status)}: ${await response.text()}`);
-  }
-};
-
-/** Two courts of different directory partitions, so a split by court shows. */
-const COURTS = [
-  US_COURTS.at(0) ?? panic("The US court directory is empty"),
-  US_COURTS.find(
-    ({ courtPartition }) => courtPartition !== US_COURTS.at(0)?.courtPartition,
-  ) ?? panic("The US court directory has one partition"),
-] as const;
-
-const SOURCE_ID = "0198e331-e578-7000-8000-0000000000a2";
-const COMMON_WORD = "covenant";
-/** Long enough that each paragraph is a passage of its own. */
-const FILLER =
-  "The parties briefed the remaining procedural questions. ".repeat(30);
-const PARAGRAPHS = 4;
-
-type Copy = {
-  documentId: SafeId<"caseLawDecision">;
-  revision: SafeId<"corpusIndexProjectionIntent">;
-  epoch: bigint;
-  decisionDate: string | null;
-  word: string;
-  court: (typeof COURTS)[number];
-};
-
-const copyOf = (
-  fields: Pick<Copy, "decisionDate" | "word"> & Partial<Copy>,
-): Copy => ({
-  documentId: createSafeId<"caseLawDecision">(),
-  revision: createSafeId<"corpusIndexProjectionIntent">(),
-  epoch: 1n,
-  court: COURTS[0],
-  ...fields,
-});
-
-const documentsOf = (copy: Copy) =>
-  buildCaseLawProjectionDocuments({
-    manifest: MANIFEST,
-    revision: copy.revision,
-    projectionEpoch: copy.epoch,
-    payload: {
-      text: Array.from(
-        { length: PARAGRAPHS },
-        (_, index) =>
-          `Paragraph ${String(index)} reads the ${COMMON_WORD} beside the ${copy.word}. ${FILLER}`,
-      ).join("\n\n"),
-      ast: null,
-    },
-    input: {
-      family: "case_law",
-      documentId: copy.documentId,
-      sourceId: SOURCE_ID,
-      jurisdiction: JURISDICTION,
-      language: "en",
-      documentType: "judgment",
-      contentHash: "a".repeat(64),
-      redistributionEligible: true,
-      redacted: false,
-      listingOnly: false,
-      retired: false,
-      provisionKeys: [],
-      rankingSignals: {
-        citationAuthorityBucket: 0,
-        languageGroupKey: null,
-        languageGroupShared: false,
-      },
-      vacatedFrom: null,
-      caseNumber: "No. 1",
-      identifiersOmitted: 0,
-      identifiers: [],
-      court: copy.court.canonicalName,
-      courtId: copy.court.id,
-      decisionDate: copy.decisionDate,
-      ecli: null,
-      metadata: null,
-    },
-  });
-
-/** One commit, published when the request returns. */
-const ingest = async (indexId: string, copies: readonly Copy[]) => {
-  const documents = copies.flatMap(documentsOf);
-  const response = await fetch(
-    `${corpusEngineMutationBase()}/api/v1/${indexId}/ingest?commit=force`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/x-ndjson" },
-      body: `${documents.map((document) => JSON.stringify(document)).join("\n")}\n`,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    },
-  );
-  if (!response.ok) {
-    panic(`ingest ${String(response.status)}: ${await response.text()}`);
-  }
-  return documents;
-};
-
-const rankedPlan = (text: string) => {
-  const shape = rankedSearchShape({
-    decisionTerms: corpusIndexDecisionTerms(MANIFEST),
-    text,
-    sort: "relevance",
-    strict: false,
-    functionWords: null,
-    queryVariant: "off",
-    jurisdiction: JURISDICTION,
-  });
-  if (shape.type !== "ranked") {
-    return panic(`Not a ranked search: ${shape.reason}`);
-  }
-  return planRankedSearch(shape, {
-    fields: caseLawCorpusQueryFields({
-      generation: MANIFEST.generation,
-      jurisdiction: JURISDICTION,
-      language: undefined,
-    }),
-    legalAlternatives: null,
-    filterClauses: [],
-  });
-};
-
-type ReadPageOptions = {
-  indexId: string;
-  text: string;
-  copies: readonly Copy[];
-  excerpts: "read" | "skipped";
-};
-
-const readPage = async ({
-  indexId,
-  text,
-  copies,
-  excerpts,
-}: ReadPageOptions) => {
-  const fields = caseLawCorpusQueryFields({
-    generation: MANIFEST.generation,
-    jurisdiction: JURISDICTION,
-    language: undefined,
-  });
-  const revisionById = new Map<string, Copy["revision"]>(
-    copies.map(({ documentId, revision }) => [documentId, revision]),
-  );
-  return await readCorpusIndexSearchPage({
-    observer: "unobserved",
-    cluster: MANIFEST.cluster,
-    indexId,
-    query:
-      caseLawCorpusQuery({
-        text,
-        jurisdiction: JURISDICTION,
-        filters: {},
-        stemming: fields.stemming,
-        surfaceFields: fields.surfaceFields,
-        keywordFields: fields.keywordFields,
-        match: "any",
-      }) ?? panic("The text holds no word"),
-    rankedScan: { query: rankedPlan(text).scanQuery },
-    limit: 100,
-    order: RELEVANCE_ORDER,
-    parsedCursor: null,
-    scanTransport: SCORED_SCAN_TRANSPORT,
-    snippetFields: excerpts === "read" ? ["text"] : [],
-    projectionRevisionField: REVISION_FIELD,
-    copyTimestampField: corpusIndexStoredTimestampField(MANIFEST),
-    extractId: (hit) =>
-      typeof hit["document_id"] === "string" ? hit["document_id"] : null,
-    extractSnippet: (snippet) => {
-      const value = snippet?.["text"];
-      return Array.isArray(value) ? String(value.at(0)) : null;
-    },
-    unseenScoreUpperBound: () => 0,
-    rankCandidates: async (_candidates, { selectAppliedCandidates }) => ({
-      context: null,
-      groups: [],
-      revisionById,
-      ranked: selectAppliedCandidates(
-        new Map(
-          [...revisionById].map(([id, revision]) => [
-            id,
-            corpusAppliedProjection(MANIFEST, revision),
-          ]),
-        ),
-      ).map(({ id, score }) => ({
-        id,
-        score,
-        lexicalScore: score,
-        citationAuthority: 0,
-      })),
-    }),
-  });
-};
 
 /** A commit per day, one of them of undated decisions, two courts in each. */
 const DAYS = [
@@ -334,16 +86,26 @@ const DAYS = [
   { decisionDate: "1969-12-31", word: "copperfield" },
   { decisionDate: "2021-03-02", word: "driftwood" },
   { decisionDate: "2021-03-03", word: "evergreen" },
-  { decisionDate: "2022-07-15", word: "foxglove" },
-  { decisionDate: "2023-11-30", word: "goldfinch" },
-  { decisionDate: "2024-02-29", word: "hawthorn" },
+  { decisionDate: "2024-02-29", word: "foxglove" },
 ] as const;
 const BATCHES = DAYS.map((day) =>
-  COURTS.map((court) => copyOf({ ...day, court })),
+  US_TEST_COURTS.map((court) => usCopyOf({ ...day, court })),
 );
-/** Split counts compared: fewer commits than one merge takes, so none runs. */
+/**
+ * Commits of decisions one passage long, which write no body split: the two
+ * kinds then differ in number, and a read of the wrong one in its count.
+ */
+const OPENING_ONLY = ["2022-07-15", "2022-07-16", "2023-11-30"].map(
+  (decisionDate) => [
+    usCopyOf({ decisionDate, word: "goldfinch", paragraphs: 1 }),
+  ],
+);
+/** Commits compared. With the ones above, fewer than one merge takes. */
 const FEW = 2;
-const MANY = 4 * FEW;
+const MANY = 3 * FEW;
+
+const uniqueIndexId = (name: string) =>
+  `split_pruning_${name}_${Bun.randomUUIDv7().replaceAll("-", "")}`;
 
 describe.skipIf(!runEngineTests)("the United States index", () => {
   test("is read by the engine build the runner names", async () => {
@@ -364,39 +126,46 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
   });
 
   describe("split by passage kind", () => {
-    const config = groupConfig("reads");
+    const config = usIndexConfig(uniqueIndexId("reads"));
     const indexId = config.index_id;
-    const excerptCost = new Map<string, number[]>();
+    /** Splits each day's excerpts were sent to, at few commits and at many. */
+    const excerptSplits = {
+      decisions: new Map<string, number[]>(),
+      passages: new Map<string, number[]>(),
+    };
 
-    const measureExcerpts = async (batches: readonly Copy[][]) => {
+    const measureExcerpts = async (batches: readonly UsCopy[][]) => {
       for (const batch of batches.slice(0, FEW)) {
         const text = batch.at(0)?.word ?? panic("A batch holds decisions");
-        const options = { indexId, text, copies: batches.flat() };
-        const scan = await meterCorpusEngineSearches(
-          async () => await readPage({ ...options, excerpts: "skipped" }),
-        );
-        const page = await meterCorpusEngineSearches(
-          async () => await readPage({ ...options, excerpts: "read" }),
-        );
-        expect(page.value.pageRanked.map(({ id }) => id).toSorted()).toEqual(
-          batch.map(({ documentId }) => documentId).toSorted(),
-        );
-        for (const { documentId } of batch) {
-          expect(page.value.snippetById.get(documentId)).toContain(text);
+        for (const scan of ["decisions", "passages"] as const) {
+          const options = { indexId, text, copies: batches.flat(), scan };
+          const scanned = await meterCorpusEngineSearches(
+            async () => await readUsPage({ ...options, excerpts: "skipped" }),
+          );
+          const page = await meterCorpusEngineSearches(
+            async () => await readUsPage({ ...options, excerpts: "read" }),
+          );
+          expect(page.value.pageRanked.map(({ id }) => id).toSorted()).toEqual(
+            batch.map(({ documentId }) => documentId).toSorted(),
+          );
+          for (const { documentId } of batch) {
+            expect(page.value.snippetById.get(documentId)).toContain(text);
+          }
+          expect(page.requests - scanned.requests).toBe(batch.length);
+          const counted = excerptSplits[scan];
+          counted.set(text, [
+            ...(counted.get(text) ?? []),
+            page.splits - scanned.splits,
+          ]);
         }
-        expect(page.requests - scan.requests).toBe(batch.length);
-        excerptCost.set(text, [
-          ...(excerptCost.get(text) ?? []),
-          page.splits - scan.splits,
-        ]);
       }
     };
 
-    // timeout: creates the index and commits eight times on a real engine.
+    // timeout: creates the index and commits nine times on a real engine.
     beforeAll(async () => {
-      await createIndex(config);
+      await createEngineIndex(config);
       for (const batch of BATCHES.slice(0, FEW)) {
-        await ingest(indexId, batch);
+        await ingestUsCopies(indexId, batch);
       }
       // The engine exposes its search counters from its first search on.
       const first = await client.search({
@@ -408,13 +177,16 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
       expect(first.unwrap().numHits).toBeGreaterThan(0);
       await measureExcerpts(BATCHES.slice(0, FEW));
       for (const batch of BATCHES.slice(FEW, MANY)) {
-        await ingest(indexId, batch);
+        await ingestUsCopies(indexId, batch);
+      }
+      for (const batch of OPENING_ONLY) {
+        await ingestUsCopies(indexId, batch);
       }
       await measureExcerpts(BATCHES.slice(0, MANY));
     }, ENGINE_TIMEOUT_MS);
 
     test("every split carries one value of every declared tag, and a commit adds one split per passage kind", async () => {
-      const splits = await publishedSplits(indexId);
+      const splits = await publishedEngineSplits(indexId);
       const tagFields = config.doc_mapping.tag_fields;
       expect(tagFields.length).toBeGreaterThan(0);
       for (const { tags } of splits) {
@@ -424,28 +196,32 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
           ).toHaveLength(1);
         }
       }
-      const kinds = Object.values(passageKind.values);
-      expect(kinds.map((kind) => splitsOfKind(splits, kind).length)).toEqual(
-        kinds.map(() => MANY),
-      );
-      expect(splits).toHaveLength(MANY * kinds.length);
+      const { opening, body } = US_PASSAGE_KIND.values;
+      expect({
+        opening: splitsOfKind(splits, opening).length,
+        body: splitsOfKind(splits, body).length,
+      }).toEqual({ opening: MANY + OPENING_ONLY.length, body: MANY });
+      expect(splits).toHaveLength(2 * MANY + OPENING_ONLY.length);
       expect(new Set(splits.map(({ partition_id }) => partition_id)).size).toBe(
-        kinds.length,
+        2,
       );
     });
 
     test("a scan, a count, a page's words and a facet open the opening splits alone", async () => {
-      const copies = BATCHES.flat();
+      const copies = [...BATCHES, ...OPENING_ONLY].flat();
+      const splits = await publishedEngineSplits(indexId);
       const opening = splitsOfKind(
-        await publishedSplits(indexId),
-        passageKind.values.opening,
+        splits,
+        US_PASSAGE_KIND.values.opening,
       ).length;
-      const plan = rankedPlan(COMMON_WORD);
+      // Else the count below could not tell one kind from the other.
+      expect(opening).not.toBe(splits.length - opening);
+      const plan = usRankedPlan(US_COMMON_WORD);
       const reads = {
         scan: async () => {
-          const page = await readPage({
+          const page = await readUsPage({
             indexId,
-            text: COMMON_WORD,
+            text: US_COMMON_WORD,
             copies,
             excerpts: "skipped",
           });
@@ -459,7 +235,7 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
             indexId,
             filter: readRoute.aggregationFilter,
             decisionCountField: requireCaseLawDecisionCountField(
-              MANIFEST.generation,
+              US_MANIFEST.generation,
             ),
             plan,
             limit: copies.length + 1,
@@ -472,7 +248,7 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
             observer: "unobserved",
             indexId,
             plan,
-            revisionField: REVISION_FIELD,
+            revisionField: US_MANIFEST.projection.projectionRevisionField,
             copies: copies.map(({ documentId, revision }) => ({
               id: documentId,
               revision,
@@ -482,15 +258,15 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
         },
         facets: async () => {
           const facets = await corpusIndexBrowseFacets(
-            { jurisdiction: JURISDICTION, excludedSourceIds: [], limit: 10 },
+            { jurisdiction: US_JURISDICTION, excludedSourceIds: [], limit: 10 },
             "unobserved",
             {
               readServingTarget: async () =>
                 Result.ok({
                   serving: {
                     family: "case_law",
-                    generation: MANIFEST.generation,
-                    cluster: MANIFEST.cluster,
+                    generation: US_MANIFEST.generation,
+                    cluster: US_MANIFEST.cluster,
                   },
                   route: { ...readRoute, indexId },
                 }),
@@ -502,38 +278,117 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
               .court.map(({ value }) => value)
               .toSorted(),
           ).toEqual(
-            COURTS.map(({ canonicalName }) => canonicalName).toSorted(),
+            US_TEST_COURTS.map(({ canonicalName }) => canonicalName).toSorted(),
           );
         },
       };
       for (const [name, read] of Object.entries(reads)) {
-        const { requests, splits } = await meterCorpusEngineSearches(read);
-        expect(requests).toBeGreaterThan(0);
-        expect([name, splits]).toEqual([name, requests * opening]);
+        const metered = await meterCorpusEngineSearches(read);
+        expect(metered.requests).toBeGreaterThan(0);
+        expect([name, metered.splits]).toEqual([
+          name,
+          metered.requests * opening,
+        ]);
       }
     });
 
-    test("an excerpt opens the splits of its decision's day, however many the index holds", () => {
-      expect([...excerptCost.keys()]).toEqual(
-        DAYS.slice(0, FEW).map(({ word }) => word),
-      );
-      const kinds = Object.values(passageKind.values).length;
-      for (const [word, [few, many]] of excerptCost) {
-        expect([word, many]).toEqual([word, few]);
-        // At most the day's one split of each kind, for each of its decisions.
-        expect(few).toBeGreaterThanOrEqual(COURTS.length);
-        expect(few).toBeLessThanOrEqual(COURTS.length * kinds);
-      }
+    test("an excerpt is sent to the splits of its decision's day, and of its passage's kind where the scan named one", () => {
+      const days = DAYS.slice(0, FEW).map(({ word }) => word);
+      const perPage = (splitsPerHit: number) =>
+        days.map((word): [string, number[]] => {
+          const sentTo = US_TEST_COURTS.length * splitsPerHit;
+          // However many commits the index holds beside the day's own.
+          return [word, [sentTo, sentTo]];
+        });
+      // A decision ranking cuts its excerpt from any of the decision's
+      // passages, so both of the day's splits can hold it.
+      expect([...excerptSplits.decisions]).toEqual(perPage(2));
+      expect([...excerptSplits.passages]).toEqual(perPage(1));
     });
   });
+
+  // timeout: creates and updates an index on a real engine.
+  test(
+    "a build is admitted to the index its contract describes and refused any other, by the setting that differs",
+    async () => {
+      const config = corpusIndexGroupConfig(
+        corpusIndexGroupContractForJurisdiction(US_MANIFEST, US_JURISDICTION),
+      );
+      const admission = async () =>
+        await admitCorpusIndexWrites({
+          client,
+          manifest: US_MANIFEST,
+          indexId: config.index_id,
+          observer: "unobserved",
+        });
+      const update = async (updated: Record<string, unknown>) => {
+        const response = await fetch(
+          `${corpusEngineMutationBase()}/api/v1/indexes/${config.index_id}`,
+          {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(updated),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          },
+        );
+        if (!response.ok) {
+          panic(`update ${String(response.status)}: ${await response.text()}`);
+        }
+      };
+      expect(await admission()).toMatchObject({
+        type: "refused",
+        reason: expect.stringContaining("is missing"),
+      });
+      await createEngineIndex(config);
+      expect(await admission()).toEqual({ type: "admitted" });
+
+      const { indexing_settings: indexing, doc_mapping: mapping } = config;
+      const differences = {
+        "$.indexing_settings.split_num_docs_target": {
+          ...config,
+          indexing_settings: {
+            ...indexing,
+            split_num_docs_target: 1_000_000,
+          },
+        },
+        "$.indexing_settings.merge_policy.maturation_period": {
+          ...config,
+          indexing_settings: {
+            ...indexing,
+            merge_policy: { ...indexing.merge_policy, maturation_period: "1h" },
+          },
+        },
+        "$.doc_mapping.field_mappings": {
+          ...config,
+          doc_mapping: {
+            ...mapping,
+            field_mappings: [
+              ...mapping.field_mappings,
+              { name: "added_later", type: "text", tokenizer: "raw" },
+            ],
+          },
+        },
+      };
+      for (const [setting, updated] of Object.entries(differences)) {
+        await update(updated);
+        expect(await admission()).toMatchObject({
+          type: "refused",
+          reason: expect.stringContaining(setting),
+        });
+        await update(config);
+        expect(await admission()).toEqual({ type: "admitted" });
+      }
+    },
+    ENGINE_TIMEOUT_MS,
+  );
 
   // timeout: the engine applies deletes on its own poll, about once a minute.
   test(
     "two deletes pending together on a split of several days leave exactly the copies neither names",
     async () => {
-      const generation = groupConfig("deletes");
+      const generation = usIndexConfig(uniqueIndexId("deletes"));
       const indexId = generation.index_id;
-      await createIndex({
+      await createEngineIndex({
         ...generation,
         indexing_settings: {
           ...generation.indexing_settings,
@@ -546,28 +401,34 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
           },
         },
       });
-      const superseded = copyOf({
+      const superseded = usCopyOf({
         decisionDate: "2021-03-01",
         word: "amberlight",
       });
-      const replacement = copyOf({
+      const replacement = usCopyOf({
         documentId: superseded.documentId,
         decisionDate: "2021-03-03",
         word: "amberlight",
         epoch: 2n,
       });
-      const erased = copyOf({ decisionDate: "2021-03-02", word: "bluestone" });
-      const sameDay = copyOf({ decisionDate: "2021-03-02", word: "driftwood" });
-      const undated = copyOf({ decisionDate: null, word: "evergreen" });
-      const documents = await ingest(indexId, [
+      const erased = usCopyOf({
+        decisionDate: "2021-03-02",
+        word: "bluestone",
+      });
+      const sameDay = usCopyOf({
+        decisionDate: "2021-03-02",
+        word: "driftwood",
+      });
+      const undated = usCopyOf({ decisionDate: null, word: "evergreen" });
+      const documents = await ingestUsCopies(indexId, [
         superseded,
         erased,
         sameDay,
         replacement,
         undated,
       ]);
-      const before = await publishedSplits(indexId);
-      expect(before).toHaveLength(Object.keys(passageKind.values).length);
+      const before = await publishedEngineSplits(indexId);
+      expect(before).toHaveLength(Object.keys(US_PASSAGE_KIND.values).length);
       expect(
         before.every(({ time_range: { start, end } }) => start < end),
       ).toBe(true);
@@ -583,7 +444,7 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
       expect(second.opstamp).toBeGreaterThan(first.opstamp);
       // Neither task has run, so one rewrite of each split applies both.
       expect(
-        (await publishedSplits(indexId)).every(
+        (await publishedEngineSplits(indexId)).every(
           ({ delete_opstamp }) => delete_opstamp < first.opstamp,
         ),
       ).toBe(true);
@@ -593,7 +454,7 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
         intervalMs: POLL_MS,
         timeoutMs: DELETE_TIMEOUT_MS,
         read: async () => {
-          const splits = await publishedSplits(indexId);
+          const splits = await publishedEngineSplits(indexId);
           return (
             splits.length > 0 &&
             splits.every(

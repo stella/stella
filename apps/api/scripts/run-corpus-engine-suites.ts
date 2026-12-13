@@ -57,11 +57,27 @@ type CorpusEngineBuild = keyof typeof CORPUS_ENGINE_RUNTIMES;
 /** The build every suite runs against unless it lists its own. */
 const DEFAULT_ENGINE_BUILD = "v09" satisfies CorpusEngineBuild;
 
-type CorpusEngineTestSuite = {
-  file: string;
-  metastore: CorpusEngineMetastore;
-  builds?: readonly CorpusEngineBuild[];
-};
+/** The builds that take over one index from each other, in order. */
+type CorpusEngineStages = readonly [CorpusEngineBuild, ...CorpusEngineBuild[]];
+
+type CorpusEngineTestSuite = { file: string } & (
+  | {
+      metastore: CorpusEngineMetastore;
+      /** One run per build, each with an engine of its own. */
+      builds?: readonly CorpusEngineBuild[];
+      handover?: undefined;
+    }
+  | {
+      metastore: typeof CORPUS_ENGINE_METASTORE.postgres;
+      builds?: undefined;
+      /**
+       * One run that passes a single metastore and data volume from build to
+       * build. The file runs once per stage, in a process of its own, and
+       * learns which from `STELLA_CORPUS_ENGINE_TEST_STAGE`.
+       */
+      handover: CorpusEngineStages;
+    }
+);
 
 // Longest suite first; every file owns its engine, index storage and process.
 export const CORPUS_ENGINE_TEST_SUITES = [
@@ -71,6 +87,11 @@ export const CORPUS_ENGINE_TEST_SUITES = [
     file: "src/lib/legal-search/corpus-index-split-pruning.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
     builds: ["v09", "v093"],
+  },
+  {
+    file: "src/lib/legal-search/corpus-index-engine-handover.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.postgres,
+    handover: ["v09", "v093", "v09"],
   },
   {
     file: "src/lib/legal-search/corpus-index-replacement-gap.contract.test.ts",
@@ -174,13 +195,15 @@ type PlannedEngine =
       type: typeof CORPUS_ENGINE_METASTORE.postgres;
       network: string;
       metastoreContainerName: string;
+      /** Holds the data of a node that hands over to the next stage's. */
+      dataVolume: string | null;
     };
 
-// The Postgres topology mounts no named volume: the node's data directory
-// stays in its container's writable layer and the metastore's in an anonymous
-// volume, both removed with their containers.
+// The Postgres topology mounts a named volume only for a handover. Otherwise
+// the node's data directory stays in its container's writable layer and the
+// metastore's in an anonymous volume, both removed with their containers.
 const plannedEngine = (
-  metastore: CorpusEngineMetastore,
+  { metastore, handover }: CorpusEngineTestSuite,
   containerName: string,
 ): PlannedEngine => {
   switch (metastore) {
@@ -191,6 +214,7 @@ const plannedEngine = (
         type: metastore,
         network: `${containerName}-net`,
         metastoreContainerName: `${containerName}-metastore`,
+        dataVolume: handover === undefined ? null : `${containerName}-data`,
       };
     default:
       metastore satisfies never;
@@ -208,27 +232,38 @@ export const planCorpusEngineSuites = ({
   runId,
 }: PlanCorpusEngineSuitesOptions) =>
   CORPUS_ENGINE_TEST_SUITES.flatMap((suite: CorpusEngineTestSuite) =>
-    (suite.builds ?? [DEFAULT_ENGINE_BUILD]).map((build) => ({
-      ...suite,
-      build,
-    })),
-  ).map(({ file, metastore, build }, index) => {
+    stagesOf(suite).map((stages) => ({ suite, stages })),
+  ).map(({ suite, stages }, index) => {
     const containerName = `corpus-suite-${runId}-${index}`;
     const outputDir = path.join(outputRoot, containerName);
+    const engines = stages
+      .map((build) => CORPUS_ENGINE_RUNTIMES[build].version)
+      .join(" to ");
     return {
-      file,
-      build,
+      file: suite.file,
+      stages,
       label:
-        build === DEFAULT_ENGINE_BUILD
-          ? file
-          : `${file} [engine ${CORPUS_ENGINE_RUNTIMES[build].version}]`,
+        stages.length === 1 && stages[0] === DEFAULT_ENGINE_BUILD
+          ? suite.file
+          : `${suite.file} [engine ${engines}]`,
       kind: TEST_BATCH_KIND.regular,
       containerName,
       outputDir,
-      engine: plannedEngine(metastore, containerName),
-      junitPath: path.join(outputDir, "tests.xml"),
+      engine: plannedEngine(suite, containerName),
     };
   });
+
+/** The stages of each run a suite gets: one build, or a handover of several. */
+const stagesOf = (suite: CorpusEngineTestSuite): CorpusEngineStages[] =>
+  suite.handover === undefined
+    ? (suite.builds ?? [DEFAULT_ENGINE_BUILD]).map((build) => [build] as const)
+    : [suite.handover];
+
+export const corpusSuiteReportPath = (
+  { outputDir }: Pick<CorpusEngineSuite, "outputDir">,
+  stage: number,
+): string =>
+  path.join(outputDir, stage === 0 ? "tests.xml" : `tests-${stage}.xml`);
 
 type CorpusEngineSuite = ReturnType<typeof planCorpusEngineSuites>[number];
 
@@ -429,14 +464,21 @@ const loopbackBinding = (binding: string, what: string) => {
   return binding;
 };
 
-type StartCorpusEngineOptions = {
+type StartCorpusMetastoreOptions = {
   apiRoot: string;
-  image: string;
   metastoreImage: string;
   signal: AbortSignal;
   suite: CorpusEngineSuite;
   run: (options: CommandOptions) => Promise<string>;
 };
+
+/**
+ * A node merges only the splits written under its own id, and a container's
+ * default is its own host name, so one id spans the stages.
+ */
+const HANDOVER_NODE_ID = "corpus-suite-node";
+/** How long a node is given to stop before it is killed. */
+const HANDOVER_STOP_SECONDS = 60;
 
 /** What the suite's test process learns about its engine, beside the endpoint. */
 type EngineTestEnvironment = {
@@ -444,14 +486,14 @@ type EngineTestEnvironment = {
   STELLA_CORPUS_METASTORE_TEST_URL: string | undefined;
 };
 
-const startCorpusEngine = async ({
+/** Everything of a suite's engine that outlives one node of it. */
+const startCorpusMetastore = async ({
   apiRoot,
-  image,
   metastoreImage,
   signal,
   suite,
   run,
-}: StartCorpusEngineOptions): Promise<EngineTestEnvironment> => {
+}: StartCorpusMetastoreOptions): Promise<EngineTestEnvironment> => {
   const command = async (args: string[]) =>
     await run({ command: args, cwd: apiRoot, signal });
   const { engine } = suite;
@@ -463,25 +505,20 @@ const startCorpusEngine = async ({
         "create",
         dockerVolumeName(engine.dataVolume),
       ]);
-      await command([
-        "docker",
-        "run",
-        "--detach",
-        "--name",
-        dockerContainerName(suite.containerName),
-        "--publish",
-        "127.0.0.1::7280",
-        "--mount",
-        `type=volume,source=${dockerVolumeName(engine.dataVolume)},target=/quickwit/qwdata`,
-        dockerImageRef(image),
-        "run",
-      ]);
       return {
         STELLA_CORPUS_ENGINE_TEST_CONTAINER: undefined,
         STELLA_CORPUS_METASTORE_TEST_URL: undefined,
       };
     case CORPUS_ENGINE_METASTORE.postgres: {
       await command(["docker", "network", "create", engine.network]);
+      if (engine.dataVolume !== null) {
+        await command([
+          "docker",
+          "volume",
+          "create",
+          dockerVolumeName(engine.dataVolume),
+        ]);
+      }
       await command([
         "docker",
         "run",
@@ -522,21 +559,6 @@ const startCorpusEngine = async ({
         ]),
         "metastore",
       );
-      await command([
-        "docker",
-        "run",
-        "--detach",
-        "--name",
-        dockerContainerName(suite.containerName),
-        "--network",
-        engine.network,
-        "--env",
-        `QW_METASTORE_URI=postgres://postgres@${engine.metastoreContainerName}:5432/${METASTORE_DATABASE}`,
-        "--publish",
-        "127.0.0.1::7280",
-        dockerImageRef(image),
-        "run",
-      ]);
       return {
         STELLA_CORPUS_ENGINE_TEST_CONTAINER: suite.containerName,
         STELLA_CORPUS_METASTORE_TEST_URL: `postgres://postgres@${metastore}/${METASTORE_DATABASE}`,
@@ -548,7 +570,55 @@ const startCorpusEngine = async ({
   }
 };
 
-/** Every command that removes what `startCorpusEngine` created, in order. */
+const dataMount = (dataVolume: string): string[] => [
+  "--mount",
+  `type=volume,source=${dockerVolumeName(dataVolume)},target=/quickwit/qwdata`,
+];
+
+/** What a suite's node is started with beside its name, port and image. */
+const corpusEngineNodeArguments = ({
+  engine,
+}: Pick<CorpusEngineSuite, "engine">): string[] => {
+  switch (engine.type) {
+    case CORPUS_ENGINE_METASTORE.file:
+      return dataMount(engine.dataVolume);
+    case CORPUS_ENGINE_METASTORE.postgres:
+      return [
+        "--network",
+        engine.network,
+        "--env",
+        `QW_METASTORE_URI=postgres://postgres@${engine.metastoreContainerName}:5432/${METASTORE_DATABASE}`,
+        ...(engine.dataVolume === null
+          ? []
+          : [
+              "--env",
+              `QW_NODE_ID=${HANDOVER_NODE_ID}`,
+              ...dataMount(engine.dataVolume),
+            ]),
+      ];
+    default:
+      engine satisfies never;
+      return panic(`Unhandled corpus engine: ${String(engine)}`);
+  }
+};
+
+const corpusEngineNodeCommand = (
+  suite: CorpusEngineSuite,
+  image: string,
+): string[] => [
+  "docker",
+  "run",
+  "--detach",
+  "--name",
+  dockerContainerName(suite.containerName),
+  "--publish",
+  "127.0.0.1::7280",
+  ...corpusEngineNodeArguments(suite),
+  dockerImageRef(image),
+  "run",
+];
+
+/** Every command that removes what a suite started, in order. */
 const corpusEngineTeardown = (suite: CorpusEngineSuite): string[][] => {
   const removeNode = [
     "docker",
@@ -566,6 +636,9 @@ const corpusEngineTeardown = (suite: CorpusEngineSuite): string[][] => {
         removeNode,
         ["docker", "rm", "--force", "--volumes", engine.metastoreContainerName],
         ["docker", "network", "rm", engine.network],
+        ...(engine.dataVolume === null
+          ? []
+          : [["docker", "volume", "rm", engine.dataVolume]]),
       ];
     default:
       engine satisfies never;
@@ -575,7 +648,7 @@ const corpusEngineTeardown = (suite: CorpusEngineSuite): string[][] => {
 
 type ExecuteCorpusSuiteOptions = {
   apiRoot: string;
-  image: string;
+  images: Record<CorpusEngineBuild, string>;
   /** Postgres image for a suite whose engine keeps its metastore there. */
   metastoreImage: string;
   signal: AbortSignal;
@@ -583,9 +656,95 @@ type ExecuteCorpusSuiteOptions = {
   run?: (options: CommandOptions) => Promise<string>;
 };
 
+type RunCorpusSuiteStageOptions = {
+  apiRoot: string;
+  build: CorpusEngineBuild;
+  image: string;
+  stage: number;
+  signal: AbortSignal;
+  suite: CorpusEngineSuite;
+  run: (options: CommandOptions) => Promise<string>;
+  environment: NodeJS.ProcessEnv;
+  log: number;
+};
+
+/** Start one build's node over the suite's storage and run the file on it. */
+const runCorpusSuiteStage = async ({
+  apiRoot,
+  build,
+  image,
+  stage,
+  signal,
+  suite,
+  run,
+  environment,
+  log,
+}: RunCorpusSuiteStageOptions): Promise<void> => {
+  const command = async (args: string[]) =>
+    await run({ command: args, cwd: apiRoot, signal });
+  await command(corpusEngineNodeCommand(suite, image));
+  const binding = loopbackBinding(
+    await command(["docker", "port", suite.containerName, "7280/tcp"]),
+    "corpus engine",
+  );
+  const endpoint = `http://${binding}`;
+  await waitForCorpusEngineReadiness({ apiRoot, endpoint, signal, run });
+  const reportPath = corpusSuiteReportPath(suite, stage);
+  await run({
+    command: buildApiTestCommand({
+      bunExecutable: process.execPath,
+      bunRuntimeArguments: [],
+      testArguments: [
+        "--preload",
+        API_TEST_PRELOADS.environment,
+        "--preload",
+        API_TEST_PRELOADS.corpusEngineEnvironment,
+        "--reporter=junit",
+        `--reporter-outfile=${reportPath}`,
+      ],
+      testFiles: [suite.file],
+    }),
+    cwd: apiRoot,
+    environment: {
+      ...environment,
+      STELLA_CORPUS_ENGINE_TEST_ENDPOINT: endpoint,
+      STELLA_CORPUS_ENGINE_TEST_COMMIT: CORPUS_ENGINE_RUNTIMES[build].commit,
+      STELLA_CORPUS_ENGINE_TEST_STAGE:
+        suite.stages.length === 1 ? undefined : String(stage),
+    },
+    signal,
+    output: log,
+    timeoutMs: SUITE_TIMEOUT_MS,
+  });
+  await run({
+    command: ["python3", "-c", CORPUS_ENGINE_REPORT_CHECK, reportPath],
+    cwd: apiRoot,
+    signal,
+    output: log,
+  });
+  if (stage === suite.stages.length - 1) {
+    return;
+  }
+  // Stopped before the next build starts: two nodes never share the storage.
+  await command([
+    "docker",
+    "stop",
+    "--time",
+    String(HANDOVER_STOP_SECONDS),
+    suite.containerName,
+  ]);
+  await run({
+    command: ["docker", "logs", suite.containerName],
+    cwd: apiRoot,
+    signal,
+    output: log,
+  });
+  await command(["docker", "rm", "--volumes", suite.containerName]);
+};
+
 export const executeCorpusSuite = async ({
   apiRoot,
-  image,
+  images,
   metastoreImage,
   signal,
   suite,
@@ -596,60 +755,36 @@ export const executeCorpusSuite = async ({
   mkdirSync(temporaryDir);
   const logPath = path.join(suite.outputDir, "suite.log");
   const log = openSync(logPath, "w");
-  const command = async (args: string[]) =>
-    await run({ command: args, cwd: apiRoot, signal });
   const result = await Result.tryPromise(async () => {
-    const engineEnvironment = await startCorpusEngine({
+    const engineEnvironment = await startCorpusMetastore({
       apiRoot,
-      image,
       metastoreImage,
       signal,
       suite,
       run,
     });
-    const binding = loopbackBinding(
-      await command(["docker", "port", suite.containerName, "7280/tcp"]),
-      "corpus engine",
-    );
-    const endpoint = `http://${binding}`;
-    await waitForCorpusEngineReadiness({ apiRoot, endpoint, signal, run });
     const environment = {
       ...process.env,
       [CORPUS_ENGINE_GATE]: corpusRunner.gateValue,
       STELLA_RUN_POSTGRES_TESTS: undefined,
-      STELLA_CORPUS_ENGINE_TEST_ENDPOINT: endpoint,
-      STELLA_CORPUS_ENGINE_TEST_COMMIT:
-        CORPUS_ENGINE_RUNTIMES[suite.build].commit,
       ...engineEnvironment,
       PGLITE_TEST_SNAPSHOT: undefined,
       TMPDIR: temporaryDir,
     };
-    await run({
-      command: buildApiTestCommand({
-        bunExecutable: process.execPath,
-        bunRuntimeArguments: [],
-        testArguments: [
-          "--preload",
-          API_TEST_PRELOADS.environment,
-          "--preload",
-          API_TEST_PRELOADS.corpusEngineEnvironment,
-          "--reporter=junit",
-          `--reporter-outfile=${suite.junitPath}`,
-        ],
-        testFiles: [suite.file],
-      }),
-      cwd: apiRoot,
-      environment,
-      signal,
-      output: log,
-      timeoutMs: SUITE_TIMEOUT_MS,
-    });
-    await run({
-      command: ["python3", "-c", CORPUS_ENGINE_REPORT_CHECK, suite.junitPath],
-      cwd: apiRoot,
-      signal,
-      output: log,
-    });
+    for (const [stage, build] of suite.stages.entries()) {
+      // Sequential by construction: each stage reads what the one before wrote.
+      await runCorpusSuiteStage({
+        apiRoot,
+        build,
+        image: images[build],
+        stage,
+        signal,
+        suite,
+        run,
+        environment,
+        log,
+      });
+    }
   });
   // Cleanup is not tied to the cancelled signal: every owned container is reaped.
   const diagnostics = await Result.tryPromise(
@@ -736,7 +871,7 @@ if (import.meta.main) {
       execute: async (suite) =>
         await executeCorpusSuite({
           apiRoot,
-          image: images[suite.build],
+          images,
           metastoreImage,
           signal: abort.signal,
           suite,
