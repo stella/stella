@@ -383,6 +383,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/api-contract/src/api-date.ts",
     "packages/anonymize-chat/src/index.ts",
     "packages/anonymize-chat/src/normalization.ts",
+    "packages/anonymize-chat/src/transport-error.ts",
     "packages/business-registries/src/cnpj/index.ts",
     "packages/business-registries/src/cnpj/validation.ts",
     "packages/business-registries/src/cpf/index.ts",
