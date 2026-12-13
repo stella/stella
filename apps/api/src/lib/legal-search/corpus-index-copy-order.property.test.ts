@@ -200,7 +200,7 @@ const acceptedOf = (history: ReturnType<typeof playHistory>) => {
 
 test("the accepted copy holds the decision's current text, whole, whatever was delivered around it", () => {
   assertProperty(
-    "corpus-copy-order.current-text",
+    "the accepted copy holds the decision's current text, whole, whatever was delivered around it",
     fc.property(
       fc.array(stepArbitrary, { maxLength: 14 }),
       fc.nat({ max: 200 }),
