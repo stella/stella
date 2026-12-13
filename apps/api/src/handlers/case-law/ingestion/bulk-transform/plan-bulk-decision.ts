@@ -36,7 +36,7 @@ import {
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 
 /** A member's bytes before the shard writer gives them a place. */
-export type PlannedMember<Kind extends string = string> = {
+type PlannedMember<Kind extends string = string> = {
   kind: Kind;
   bytes: Uint8Array;
 };
