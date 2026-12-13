@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -29,9 +30,11 @@ const ACCOUNT = { serverUrl: "https://app.stll.app", userId: "user-1" };
 describe("device privacy preferences", () => {
   test("defaults to both controls off when nothing is stored", async () => {
     const store = memoryStore();
-    expect(await readDevicePrivacyPreferences(store, ACCOUNT)).toEqual(
-      DEFAULT_DEVICE_PRIVACY_PREFERENCES,
-    );
+    const outcome = await readDevicePrivacyPreferences(store, ACCOUNT);
+    expect(Result.isOk(outcome)).toBe(true);
+    if (Result.isOk(outcome)) {
+      expect(outcome.value).toEqual(DEFAULT_DEVICE_PRIVACY_PREFERENCES);
+    }
   });
 
   test("round-trips and clears per-account preferences", async () => {
@@ -40,20 +43,33 @@ describe("device privacy preferences", () => {
       appLock: true,
       privacyBlur: false,
     });
-    expect(await readDevicePrivacyPreferences(store, ACCOUNT)).toEqual({
+    const first = await readDevicePrivacyPreferences(store, ACCOUNT);
+    expect(Result.isOk(first) && first.value).toEqual({
       appLock: true,
       privacyBlur: false,
     });
-    expect(
-      await readDevicePrivacyPreferences(store, {
-        ...ACCOUNT,
-        userId: "user-2",
-      }),
-    ).toEqual(DEFAULT_DEVICE_PRIVACY_PREFERENCES);
-    await clearDevicePrivacyPreferences(store, ACCOUNT);
-    expect(await readDevicePrivacyPreferences(store, ACCOUNT)).toEqual(
+    const other = await readDevicePrivacyPreferences(store, {
+      ...ACCOUNT,
+      userId: "user-2",
+    });
+    expect(Result.isOk(other) && other.value).toEqual(
       DEFAULT_DEVICE_PRIVACY_PREFERENCES,
     );
+    await clearDevicePrivacyPreferences(store, ACCOUNT);
+    const cleared = await readDevicePrivacyPreferences(store, ACCOUNT);
+    expect(Result.isOk(cleared) && cleared.value).toEqual(
+      DEFAULT_DEVICE_PRIVACY_PREFERENCES,
+    );
+  });
+
+  test("returns Result.err when storage read fails rather than defaulting to off", async () => {
+    const failingStore: AccountStore = {
+      read: async () => await Promise.reject(new Error("keychain locked")),
+      remove: async () => undefined,
+      write: async () => undefined,
+    };
+    const outcome = await readDevicePrivacyPreferences(failingStore, ACCOUNT);
+    expect(Result.isError(outcome)).toBe(true);
   });
 
   test("enables App Switcher blur whenever app lock or privacy blur is on", () => {

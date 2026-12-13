@@ -1,5 +1,6 @@
 import { Suspense, use, useState, useTransition } from "react";
 
+import { Result } from "better-result";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
@@ -15,7 +16,6 @@ import {
   setPrivacyBlurEnabled,
 } from "@/native/device-privacy";
 import {
-  DEFAULT_DEVICE_PRIVACY_PREFERENCES,
   effectivePrivacyBlur,
   readDevicePrivacyPreferences,
   writeDevicePrivacyPreferences,
@@ -32,10 +32,13 @@ export const DevicePrivacySetting = ({
   session: StoredSession;
 }) => {
   const t = useTranslations("devicePrivacy");
-  const read = async () =>
-    await readDevicePrivacyPreferences(deviceAccountStore, session).catch(
-      () => DEFAULT_DEVICE_PRIVACY_PREFERENCES,
+  const read = async () => {
+    const outcome = await readDevicePrivacyPreferences(
+      deviceAccountStore,
+      session,
     );
+    return Result.isOk(outcome) ? outcome.value : null;
+  };
   const [stored, setStored] = useState(read);
   const [saving, startSaving] = useTransition();
 
@@ -50,6 +53,9 @@ export const DevicePrivacySetting = ({
   ) => {
     startSaving(async () => {
       const current = await stored;
+      if (current === null) {
+        return;
+      }
       const next = change(current);
       // Verify the device owner before turning app lock on or off.
       if (next.appLock !== current.appLock) {
@@ -109,10 +115,13 @@ const DevicePrivacySwitches = ({
   disabled: boolean;
   onAppLock: (next: boolean) => void;
   onPrivacyBlur: (next: boolean) => void;
-  stored: Promise<DevicePrivacyPreferences>;
+  stored: Promise<DevicePrivacyPreferences | null>;
 }) => {
   const t = useTranslations("devicePrivacy");
   const prefs = use(stored);
+  if (prefs === null) {
+    return null;
+  }
 
   return (
     <View className="gap-2">

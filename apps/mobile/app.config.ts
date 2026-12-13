@@ -816,10 +816,7 @@ const appConfigBase = ({
   android: {
     package: VARIANT_CONFIG[variant].identifier,
     versionCode: buildNumber,
-    permissions: [
-      "android.permission.CAMERA",
-      "android.permission.USE_BIOMETRIC",
-    ],
+    permissions: ["android.permission.USE_BIOMETRIC"],
     predictiveBackGestureEnabled: false,
   },
   web: {

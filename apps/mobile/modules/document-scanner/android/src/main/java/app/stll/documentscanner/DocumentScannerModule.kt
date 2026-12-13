@@ -3,24 +3,25 @@ package app.stll.documentscanner
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
-import java.io.FileOutputStream
 
 private const val CAPTURE_PHOTO_REQUEST_CODE = 0x57E1
 
 /**
- * Android camera capture for attaching photos directly in the composer,
- * sharing the same JS bridge as the iOS DocumentScanner module.
+ * Android camera capture for attaching full-resolution photos directly in the
+ * composer, sharing the same JS bridge as the iOS DocumentScanner module.
+ * Writes into a private app-cache folder exposed only via FileProvider so
+ * privileged client photos never enter the public gallery.
  */
 class DocumentScannerModule : Module() {
   private var pendingPromise: Promise? = null
-  private var pendingReview: String? = null
+  private var pendingOutputFile: File? = null
 
   override fun definition() = ModuleDefinition {
     Name("DocumentScanner")
@@ -36,7 +37,8 @@ class DocumentScannerModule : Module() {
 
     AsyncFunction("capturePhoto") { review: String, promise: Promise ->
       val activity = appContext.currentActivity
-      if (activity == null) {
+      val context = appContext.reactContext
+      if (activity == null || context == null) {
         promise.reject("ERR_SCANNER_NO_SCREEN", "There is no screen to take a photo from.", null)
         return@AsyncFunction
       }
@@ -44,14 +46,35 @@ class DocumentScannerModule : Module() {
         promise.reject("ERR_SCANNER_BUSY", "A camera session is already open.", null)
         return@AsyncFunction
       }
-      val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+      val folder = reviewFolder(review)
+      if (folder == null) {
+        promise.reject("ERR_SCANNER_FAILED", "Could not create photo folder.", null)
+        return@AsyncFunction
+      }
+      val outputFile = File(folder, "photo.jpg")
+      val contentUri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.stella.scanner.fileprovider",
+        outputFile,
+      )
+      val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+        putExtra(MediaStore.EXTRA_OUTPUT, contentUri)
+        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
       if (intent.resolveActivity(activity.packageManager) == null) {
         promise.reject("ERR_SCANNER_UNSUPPORTED", "This device has no camera.", null)
         return@AsyncFunction
       }
       pendingPromise = promise
-      pendingReview = review
-      activity.startActivityForResult(intent, CAPTURE_PHOTO_REQUEST_CODE)
+      pendingOutputFile = outputFile
+      try {
+        activity.startActivityForResult(intent, CAPTURE_PHOTO_REQUEST_CODE)
+      } catch (cause: Exception) {
+        pendingPromise = null
+        pendingOutputFile = null
+        outputFile.delete()
+        promise.reject("ERR_SCANNER_FAILED", cause.message ?: "Could not open camera.", cause)
+      }
     }
 
     OnActivityResult { _, payload ->
@@ -59,33 +82,20 @@ class DocumentScannerModule : Module() {
         return@OnActivityResult
       }
       val promise = pendingPromise ?: return@OnActivityResult
-      val review = pendingReview
+      val outputFile = pendingOutputFile
       pendingPromise = null
-      pendingReview = null
-      if (payload.resultCode != Activity.RESULT_OK || review == null) {
+      pendingOutputFile = null
+      if (payload.resultCode != Activity.RESULT_OK || outputFile == null || !outputFile.exists() || outputFile.length() == 0L) {
+        outputFile?.delete()
         promise.resolve(null)
         return@OnActivityResult
       }
-      val bitmap = payload.data?.extras?.get("data") as? Bitmap
-      if (bitmap == null) {
-        promise.resolve(null)
-        return@OnActivityResult
-      }
-      val folder = reviewFolder(review)
-      if (folder == null) {
-        promise.reject("ERR_SCANNER_FAILED", "Could not create photo folder.", null)
-        return@OnActivityResult
-      }
-      val file = File(folder, "photo.jpg")
-      FileOutputStream(file).use { out ->
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
-      }
-      val uri = Uri.fromFile(file).toString()
+      val uri = Uri.fromFile(outputFile).toString()
       promise.resolve(
         mapOf(
           "uri" to uri,
           "thumbnailUri" to uri,
-          "size" to file.length().toInt(),
+          "size" to outputFile.length().toInt(),
         ),
       )
     }
