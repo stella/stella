@@ -29,6 +29,7 @@ import { routePresentation } from "@/routes/-route-presentation";
 
 import { DocumentPage } from "./-$viewId.document.page";
 import { DocumentPagePending } from "./-$viewId.document.pending";
+import { preloadDocxEditor } from "./-preload-docx-editor";
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -157,6 +158,13 @@ export const Route = createFileRoute(
       field?.content.type === "file" &&
       field.content.mimeType === DOCX_MIME_TYPE;
     if (isDocxField) {
+      // Pre-warm the lazy Folio/ProseMirror editor and AI overlay chunks while
+      // file bytes and suggestions are in flight on navigation. Skip link-hover
+      // preloads so a stale deploy cannot trigger Vite's global reload recovery
+      // before the user actually clicks.
+      if (cause !== "preload") {
+        preloadDocxEditor();
+      }
       detached(
         prefetchRouteQuery(
           context.queryClient,
