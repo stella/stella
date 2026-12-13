@@ -1178,6 +1178,8 @@ describe("tracked-changes scoring", () => {
                 },
               },
             },
+            ask: { mode: "auto" },
+            enabled: true,
           },
           {
             mode: "graded",
@@ -1197,6 +1199,8 @@ describe("tracked-changes scoring", () => {
                 },
               },
             },
+            ask: { mode: "auto" },
+            enabled: true,
           },
           graded("Governing law", "Governed by German law.", draftSources),
         ],
