@@ -3,7 +3,6 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { CaseLawDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
-import { Temporal } from "@stll/time";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -1153,6 +1152,8 @@ const buildCorpusProjectionRevisionBlock = (
 type LoadCorpusProjectionRevisionBlockOptions = {
   runInTransaction: ProjectionTransactionRunner;
   material: CorpusProjectionMaterial;
+  /** The clock the caller times the payload window with. */
+  nowMs: () => number;
   /** Records the synchronous build's share of the payload window. */
   recordBuildMs: (elapsedMs: number) => void;
   payloadReader: CorpusProjectionPayloadReader;
@@ -1162,6 +1163,7 @@ type LoadCorpusProjectionRevisionBlockOptions = {
 export const loadCorpusProjectionRevisionBlock = async ({
   runInTransaction,
   material,
+  nowMs,
   recordBuildMs,
   payloadReader,
 }: LoadCorpusProjectionRevisionBlockOptions): Promise<
@@ -1186,11 +1188,11 @@ export const loadCorpusProjectionRevisionBlock = async ({
   }
   // The build is synchronous, so one span covers all of it and the spans of
   // concurrent revisions cannot overlap.
-  const buildStartedAt = Temporal.Now.instant().epochMilliseconds;
+  const buildStartedAt = nowMs();
   const block = buildCorpusProjectionRevisionBlock(
     material,
     payload.value.value,
   );
-  recordBuildMs(Temporal.Now.instant().epochMilliseconds - buildStartedAt);
+  recordBuildMs(nowMs() - buildStartedAt);
   return block;
 };
