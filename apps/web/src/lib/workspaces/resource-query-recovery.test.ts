@@ -21,11 +21,11 @@ import {
   getWorkspaceRealtimeQueryActions,
   organizationResourceQueryActions,
   resourceMutation,
-  resourceQueryOptions,
 } from "@/lib/workspace-realtime";
 import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const OTHER_ORGANIZATION_SESSION = {
   ...MEMBER_SESSION,

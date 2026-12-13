@@ -26,14 +26,12 @@ import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import { useQueryViewError } from "@/lib/use-query-view";
-import {
-  resourceMutation,
-  resourceQueryOptions,
-} from "@/lib/workspace-realtime";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   entityOptions,
   workspaceFilesOptions,
 } from "@/lib/workspaces/queries/entities";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ListSourceFormProps = {
   workspaceId: string;

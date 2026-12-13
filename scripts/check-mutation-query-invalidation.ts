@@ -21,6 +21,7 @@ const REALTIME_MODULE = "apps/web/src/lib/workspace-realtime.ts";
 const CONTRACT_MODULE = REALTIME_MODULE;
 const API_CONTRACT_MODULE = "packages/api-contract/src/resource-ref.ts";
 const HELPER_MODULE = "@/lib/workspace-realtime";
+const READER_HELPER_MODULE = "@/lib/workspaces/resource-query-options";
 const API_CONTRACT_IMPORT = "@stll/api-contract";
 const MUTATION_HELPER = "resourceMutation";
 const MUTATION_HOOK_HELPER = "useResourceMutation";
@@ -434,7 +435,13 @@ const canonicalCall = (
   module: ModuleIndex,
   call: ts.CallExpression,
   exportName: string,
-): boolean => importedFrom(module, call.expression, exportName, HELPER_MODULE);
+): boolean =>
+  importedFrom(
+    module,
+    call.expression,
+    exportName,
+    exportName === READER_HELPER ? READER_HELPER_MODULE : HELPER_MODULE,
+  );
 
 const resourceTypeNames = (text: string): Set<string> => {
   const source = ts.createSourceFile(
@@ -2828,6 +2835,9 @@ const invalidReaderHelperFindings = (
 ): Finding[] => {
   const findings: Finding[] = [];
   for (const module of modules.values()) {
+    if (module.file === REALTIME_MODULE) {
+      continue;
+    }
     const visit = (node: ts.Node) => {
       if (
         ts.isCallExpression(node) &&

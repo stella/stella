@@ -21,7 +21,6 @@ import type {
   WorkspaceEntity,
   WorkspaceField,
 } from "@/lib/types";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import {
   DEFAULT_ENTITY_VIEW_PAGE_SIZE,
   DEFAULT_ENTITY_WINDOW_SIZE,
@@ -39,6 +38,7 @@ import type {
   GroupCountsKey,
   KanbanGroupKey,
 } from "@/lib/workspaces/queries/entities.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export { DEFAULT_ENTITY_WINDOW_SIZE, entitiesKeys, visibleEntityFieldIds };
 

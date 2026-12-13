@@ -20,7 +20,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { iterateCursorPages } from "@/lib/infinite-query";
 import type { SafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type LocalRunStepOutputKey = {
   activeOrganizationId: string;

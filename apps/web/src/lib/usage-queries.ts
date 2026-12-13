@@ -6,7 +6,7 @@ import { env } from "@/env";
 import { api } from "@/lib/api";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import type { QueryOptionsInput } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type UsageEntitlementKey = {
   organizationId: string;

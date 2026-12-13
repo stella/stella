@@ -26,9 +26,9 @@ import {
   isWorkspaceQueryKey,
   parseWorkspaceRealtimeMessage,
   resourceMutation,
-  resourceQueryOptions,
   WORKSPACE_REALTIME_QUERY_ACTION,
 } from "./workspace-realtime";
+import { resourceQueryOptions } from "./workspaces/resource-query-options";
 
 const WORKSPACE_ID = "workspace-1";
 

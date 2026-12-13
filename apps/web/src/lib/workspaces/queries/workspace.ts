@@ -9,11 +9,11 @@ import { queryView } from "@/lib/query-view.logic";
 import type { QueryOptionsInput } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceJustification } from "@/lib/types";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import {
   workspaceJustificationsQueryRoot,
   workspaceWorkflowQueryRoot,
 } from "@/lib/workspaces/queries/workspace.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type JustificationsKey = {
   workspaceId: string;

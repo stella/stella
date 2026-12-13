@@ -12,7 +12,7 @@ import { filesKeys, parseSuccessBody } from "@/lib/files/queries";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** One part of a stored file: the file's field and the part's address. */
 export type FilePartKey = {

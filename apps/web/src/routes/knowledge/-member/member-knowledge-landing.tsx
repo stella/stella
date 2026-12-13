@@ -57,7 +57,7 @@ import type { LibraryBatch } from "@/lib/knowledge/library-queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { useConfigStore } from "@/stores/config-store";
 
 const routeApi = getRouteApi("/knowledge/");

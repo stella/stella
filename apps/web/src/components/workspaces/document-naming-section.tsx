@@ -8,9 +8,9 @@ import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import { workspaceOptions } from "@/lib/workspaces/queries";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 
 type DocumentNamingSectionProps = {
