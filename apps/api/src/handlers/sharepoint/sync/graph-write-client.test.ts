@@ -700,6 +700,40 @@ describe("creating a new file in a SharePoint folder", () => {
     expect(file !== null && sameBytes(file.item.bytes, fileOf(10))).toBe(true);
   });
 
+  test.each([
+    ["no address", { eTag: '"{NEW},1"' }],
+    ["no tag", { id: "01NEW" }],
+  ])(
+    "a commit answer naming %s fails unconfirmed, because the file landed",
+    async (_, answer) => {
+      const graph = folderWith();
+      const unusableCommitAnswer: typeof globalThis.fetch = Object.assign(
+        async (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: RequestInit,
+        ) => {
+          const response = await graph.fetch(input, init);
+          return init?.method === "PUT" && response.status === 201
+            ? Response.json(answer, { status: 201 })
+            : response;
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+
+      const created = await create(graph, fileOf(10), {
+        fetch: unusableCommitAnswer,
+      });
+
+      expect(Result.isError(created) && created.error.type).toBe(
+        UPLOAD_FAILURE.unconfirmed,
+      );
+      const file = graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME);
+      expect(file !== null && sameBytes(file.item.bytes, fileOf(10))).toBe(
+        true,
+      );
+    },
+  );
+
   test("a folder the member may not add to, or that is gone, names the folder", async () => {
     const denied = folderWith();
     denied.setState(DRIVE_ID, FOLDER_ID, "denied");
