@@ -22,13 +22,13 @@ const RELEASE_TIMEOUT_MS = 5000;
 const DEPTH_TIMEOUT_MS = 5000;
 const SQS_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
-export type SqsTarget =
+type SqsTarget =
   | "AmazonSQS.ReceiveMessage"
   | "AmazonSQS.DeleteMessage"
   | "AmazonSQS.ChangeMessageVisibilityBatch"
   | "AmazonSQS.GetQueueAttributes";
 
-export type SqsTransportRequest = {
+type SqsTransportRequest = {
   target: SqsTarget;
   queueUrl: string;
   body: string;
@@ -80,24 +80,25 @@ export const sqsClientFor = ({ region }: SqsQueue): SqsClient => {
   const client: SqsClient = {
     region,
     request: async ({ target, queueUrl, body, timeoutMs, signal }) => {
-      const response = (
-        await sendSignedAwsRequest({
-          method: "POST",
-          url: queueUrl,
-          region,
-          service: "sqs",
-          headers: {
-            "content-type": "application/x-amz-json-1.0",
-            "x-amz-target": target,
-          },
-          body,
-          maxBytes: SQS_MAX_RESPONSE_BYTES,
-          timeoutMs,
-          signal,
-        })
-      ).unwrap();
+      const response = await sendSignedAwsRequest({
+        method: "POST",
+        url: queueUrl,
+        region,
+        service: "sqs",
+        headers: {
+          "content-type": "application/x-amz-json-1.0",
+          "x-amz-target": target,
+        },
+        body,
+        maxBytes: SQS_MAX_RESPONSE_BYTES,
+        timeoutMs,
+        signal,
+      });
+      if (response.isErr()) {
+        throw response.error;
+      }
       const parsed: unknown = JSON.parse(
-        new TextDecoder("utf-8", { fatal: true }).decode(response.body),
+        new TextDecoder("utf-8", { fatal: true }).decode(response.value.body),
       );
       return parsed;
     },

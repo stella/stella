@@ -275,23 +275,24 @@ export const createSESTransport = (
           ? {}
           : { configurationSetName: config.configurationSetName }),
       });
-      const response = (
-        await sendSignedAwsRequest({
-          method: "POST",
-          url: endpoint,
-          region: config.region,
-          service: "ses",
-          headers: { "content-type": "application/json" },
-          body: serializeSesSendEmailBody(input),
-          maxBytes: SES_MAX_RESPONSE_BYTES,
-          timeoutMs: SES_REQUEST_TIMEOUT_MS,
-          credentials,
-        })
-      ).unwrap();
+      const response = await sendSignedAwsRequest({
+        method: "POST",
+        url: endpoint,
+        region: config.region,
+        service: "ses",
+        headers: { "content-type": "application/json" },
+        body: serializeSesSendEmailBody(input),
+        maxBytes: SES_MAX_RESPONSE_BYTES,
+        timeoutMs: SES_REQUEST_TIMEOUT_MS,
+        credentials,
+      });
+      if (response.isErr()) {
+        throw response.error;
+      }
 
       const decoded = Result.try((): unknown =>
         JSON.parse(
-          new TextDecoder("utf-8", { fatal: true }).decode(response.body),
+          new TextDecoder("utf-8", { fatal: true }).decode(response.value.body),
         ),
       );
       if (decoded.isErr()) {
