@@ -248,6 +248,19 @@ export const CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION = {
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
+/**
+ * Expansion release for statute sitemap shard bodies: permit the reader's
+ * columns before a later release adds, grants and reads them. This release
+ * neither grants these columns nor reads them.
+ */
+export const STATUTE_SITEMAP_BODY_COLUMN_GRANTS_BY_RELATION = {
+  statute_sitemap_shards: {
+    body: "permitted",
+    body_format: "permitted",
+    rendered_at: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
 export const CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION = {
   case_law_citations: {
     polarity_rule_id: "permitted",
@@ -948,6 +961,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     bucket: "required",
     lastmod: "required",
     total: "required",
+    ...STATUTE_SITEMAP_BODY_COLUMN_GRANTS_BY_RELATION.statute_sitemap_shards,
   },
   // Expand phase: readers tolerate the grants while reads still fall back
   // when the relations have not reached a deployment yet.
