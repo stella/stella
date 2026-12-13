@@ -6,6 +6,11 @@ import type { RateLimitOptions } from "@/api/lib/rate-limit/contracts";
 import { hasDedicatedBudget } from "@/api/lib/rate-limit/dedicated-budgets";
 import { publicCorpusConcurrencyLimit } from "@/api/lib/rate-limit/public-corpus-concurrency";
 import {
+  publicCorpusBudgetClassOf,
+  publicCorpusLiveReadAdmission,
+  STORED_BODY_BUDGET,
+} from "@/api/lib/rate-limit/public-corpus-live-read";
+import {
   createPublicCorpusAddressRateLimitOptions,
   createPublicCorpusGlobalRateLimitOptions,
 } from "@/api/lib/rate-limit/public-corpus-rate-limits";
@@ -21,7 +26,6 @@ import {
   createSearchCrawlerVerifier,
   isVerifiedSearchCrawler,
 } from "@/api/lib/rate-limit/verified-search-crawler";
-import { publicCorpusClassOf } from "@/api/public-corpus-policy";
 
 type PublicCorpusRateLimitCompositionOptions = {
   skipShared?: RateLimitOptions["skip"];
@@ -61,12 +65,11 @@ export const createPublicCorpusRateLimitComposition = ({
     }
   };
   const verifyCrawler = asRouteBudget(async (ctx, inner) => {
-    const routeClass = publicCorpusClassOf(
-      ctx.routeEntry,
-      new URL(ctx.request.url),
-    );
+    const routeClass = publicCorpusBudgetClassOf(ctx);
     const crawlerIdentity =
-      (routeClass === "browse" || routeClass === "sitemap") &&
+      (routeClass === "browse" ||
+        routeClass === "sitemap" ||
+        routeClass === STORED_BODY_BUDGET) &&
       (ctx.request.method === "GET" || ctx.request.method === "HEAD") &&
       (await isVerifiedSearchCrawler({
         request: ctx.request,
@@ -89,9 +92,18 @@ export const createPublicCorpusRateLimitComposition = ({
     }
     return await inner();
   });
-  const sitemapAddress = createPublicCorpusAddressRateLimitOptions(
+  const sitemapAddressOptions = createPublicCorpusAddressRateLimitOptions(
     "sitemap",
     createRedisBinding,
+  );
+  const sitemapAddress = rateLimit({
+    ...sitemapAddressOptions,
+    skip: (request, entry) =>
+      crawlers.has(request) || sitemapAddressOptions.skip(request, entry),
+  });
+  const concurrencyLimit = publicCorpusConcurrencyLimit(concurrency);
+  const sitemapGlobal = rateLimit(
+    createPublicCorpusGlobalRateLimitOptions("sitemap", createRedisBinding),
   );
   return [
     verifyCrawler,
@@ -106,11 +118,15 @@ export const createPublicCorpusRateLimitComposition = ({
       // A route with a dedicated budget, or a public corpus class with its own
       // buckets, is charged there instead.
       skip: async (request, entry) => {
-        const routeClass = publicCorpusClassOf(entry, new URL(request.url));
+        const routeClass = publicCorpusBudgetClassOf({
+          request,
+          routeEntry: entry,
+        });
         return (
           routeClass === "search" ||
           routeClass === "aggregate" ||
           routeClass === "sitemap" ||
+          routeClass === STORED_BODY_BUDGET ||
           (routeClass === "browse" && crawlers.has(request)) ||
           (entry !== undefined && hasDedicatedBudget(entry.middleware)) ||
           (await skipShared(request, entry))
@@ -123,23 +139,31 @@ export const createPublicCorpusRateLimitComposition = ({
         createRedisBinding,
       ),
     ),
-    rateLimit({
-      ...sitemapAddress,
-      skip: (request, entry) =>
-        crawlers.has(request) || sitemapAddress.skip(request, entry),
-    }),
+    sitemapAddress,
+    // Verified crawlers spend it too: nothing else bounds a stored read.
+    rateLimit(
+      createPublicCorpusAddressRateLimitOptions(
+        STORED_BODY_BUDGET,
+        createRedisBinding,
+      ),
+    ),
     rateLimit(
       createPublicCorpusAddressRateLimitOptions("search", createRedisBinding),
     ),
-    publicCorpusConcurrencyLimit(concurrency),
+    concurrencyLimit,
     rateLimit(
       createPublicCorpusGlobalRateLimitOptions("search", createRedisBinding),
     ),
     rateLimit(
       createPublicCorpusGlobalRateLimitOptions("aggregate", createRedisBinding),
     ),
-    rateLimit(
-      createPublicCorpusGlobalRateLimitOptions("sitemap", createRedisBinding),
-    ),
+    sitemapGlobal,
+    // A stored-body route's live read spends the sitemap budgets in the order
+    // every other sitemap request spends them on arrival.
+    publicCorpusLiveReadAdmission([
+      sitemapAddress,
+      concurrencyLimit,
+      sitemapGlobal,
+    ]),
   ];
 };

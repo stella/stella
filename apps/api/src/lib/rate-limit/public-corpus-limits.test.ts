@@ -33,6 +33,7 @@ describe("public corpus capacity configuration", () => {
     });
     expect(getPublicCorpusLimits(configuration)).toEqual({
       totalConcurrency: 6,
+      storedBody: { address: { duration: 60_000, max: 300 } },
       classes: {
         search: {
           concurrency: 4,

@@ -5,25 +5,31 @@ import { emitPublicCorpusAdmissionMetric } from "@/api/lib/observability/request
 import {
   getPublicCorpusClassPolicy,
   type PublicCorpusClass,
-  publicCorpusClassOf,
 } from "@/api/public-corpus-policy";
 
 import type { RateLimitOptions } from "./contracts";
+import {
+  type PublicCorpusBudgetClass,
+  publicCorpusBudgetClassOf,
+  STORED_BODY_BUDGET,
+} from "./public-corpus-live-read";
 import { scopedRateLimitKey } from "./rate-limit";
 import { createRedisRateLimit } from "./redis-context";
 
 export const createPublicCorpusAddressRateLimitOptions = (
-  routeClass: Exclude<PublicCorpusClass, "browse">,
+  routeClass: Exclude<PublicCorpusBudgetClass, "browse">,
   createRedisBinding = createRedisRateLimit,
 ) =>
   ({
-    ...getPublicCorpusClassPolicy().classes[routeClass].address,
+    ...(routeClass === STORED_BODY_BUDGET
+      ? getPublicCorpusClassPolicy().storedBody.address
+      : getPublicCorpusClassPolicy().classes[routeClass].address),
     ...createRedisBinding({
       failurePolicy: "fail_open_local",
       scope: `public-corpus-${routeClass}`,
     }),
     skip: (request: Request, entry: RouteEntry | undefined) =>
-      publicCorpusClassOf(entry, new URL(request.url)) !== routeClass,
+      publicCorpusBudgetClassOf({ request, routeEntry: entry }) !== routeClass,
   }) as const satisfies RateLimitOptions;
 
 export const createPublicCorpusGlobalRateLimitOptions = (
@@ -60,7 +66,7 @@ export const createPublicCorpusGlobalRateLimitOptions = (
       });
     },
     skip: (request: Request, entry: RouteEntry | undefined) =>
-      publicCorpusClassOf(entry, new URL(request.url)) !== routeClass,
+      publicCorpusBudgetClassOf({ request, routeEntry: entry }) !== routeClass,
   } as const satisfies RateLimitOptions;
 };
 

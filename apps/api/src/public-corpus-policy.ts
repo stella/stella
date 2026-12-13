@@ -74,8 +74,48 @@ const QUERY_UPGRADES: ReadonlyMap<string, QueryUpgrade> = new Map(
   QUERY_UPGRADE_ENTRIES,
 );
 
+type RouteOfClass<TClass extends PublicCorpusClass> = {
+  [
+    TRoute in keyof typeof PUBLIC_CORPUS_ROUTE_POLICY
+  ]: (typeof PUBLIC_CORPUS_ROUTE_POLICY)[TRoute] extends TClass
+    ? TRoute
+    : never;
+}[keyof typeof PUBLIC_CORPUS_ROUTE_POLICY];
+
+/**
+ * Routes that answer from a body rendered ahead of the request whenever a
+ * current one is stored. That answer is one indexed read, so on arrival they
+ * spend a budget of their own; the class above is what their live read costs,
+ * and only the live read spends it
+ * (`lib/rate-limit/public-corpus-live-read.ts`). Sitemap routes only: the
+ * composition hands a live read the sitemap budgets.
+ */
+const STORED_BODY_ROUTES: ReadonlySet<string> = new Set([
+  "GET /case/sitemap/decisions/shard",
+] as const satisfies readonly RouteOfClass<"sitemap">[]);
+
 /** A mounted route as the policy table names it: its method and full path pattern. */
 type MountedRoute = { readonly method: string; readonly path: string };
+
+/** The policy table's key of a mounted route, or `undefined` outside the API. */
+const policyKeyOf = (route: MountedRoute | undefined): string | undefined => {
+  if (
+    route === undefined ||
+    !route.path.startsWith(STELLA_API_VERSION_PREFIX)
+  ) {
+    return undefined;
+  }
+  const method = route.method === "HEAD" ? "GET" : route.method;
+  return `${method} ${route.path.slice(STELLA_API_VERSION_PREFIX.length)}`;
+};
+
+/** Whether a mounted route may answer from a body rendered ahead of it. */
+export const answersFromStoredBody = (
+  route: MountedRoute | undefined,
+): boolean => {
+  const key = policyKeyOf(route);
+  return key !== undefined && STORED_BODY_ROUTES.has(key);
+};
 
 /**
  * The public corpus class of a mounted route, or `undefined` for every other
@@ -89,14 +129,10 @@ export const publicCorpusClassOf = (
   route: MountedRoute | undefined,
   url: URL,
 ): PublicCorpusClass | undefined => {
-  if (
-    route === undefined ||
-    !route.path.startsWith(STELLA_API_VERSION_PREFIX)
-  ) {
+  const key = policyKeyOf(route);
+  if (key === undefined) {
     return undefined;
   }
-  const method = route.method === "HEAD" ? "GET" : route.method;
-  const key = `${method} ${route.path.slice(STELLA_API_VERSION_PREFIX.length)}`;
   const upgrade = QUERY_UPGRADES.get(key);
   if (
     upgrade !== undefined &&

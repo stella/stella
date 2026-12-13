@@ -63,6 +63,7 @@ import {
   PARTIAL_OBSERVATION_KEY,
 } from "@/api/lib/legal-search/partial-observation-sql";
 import { isRecord } from "@/api/lib/type-guards";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   createTestPglite,
@@ -338,7 +339,9 @@ const servedMonth = async (year: string, month: string) => {
     (listed) => listed.year === year && listed.month === month,
   )) {
     // db-await-in-loop: one shard read per listed file, as a crawler would fetch them
-    const page = await listSitemapShardDecisionsHandler(shard, caseLawDb);
+    const page = await listSitemapShardDecisionsHandler(shard, caseLawDb, {
+      admitLiveRead: admitEveryLiveRead,
+    });
     if (!("items" in page)) {
       return panic("Expected a listed file to be readable.");
     }
@@ -516,6 +519,7 @@ test(
           bucket: SITEMAP_ALL_BUCKET,
         },
         caseLawDb,
+        { admitLiveRead: admitEveryLiveRead },
       ),
     ).toMatchObject({ code: 404 });
   },
@@ -1569,6 +1573,7 @@ test(
         await listSitemapShardDecisionsHandler(
           { country: "cze", year: "2016", month: "02", bucket: "all" },
           caseLawDb,
+          { admitLiveRead: admitEveryLiveRead },
         ),
       ).toMatchObject({ code: 404 });
       await db
@@ -1877,7 +1882,9 @@ test(
     const items: { id: string; languageAlternates: readonly unknown[] }[] = [];
     for (const shard of ranges) {
       // db-await-in-loop: one shard read per listed file, as a crawler would fetch them
-      const page = await listSitemapShardDecisionsHandler(shard, caseLawDb);
+      const page = await listSitemapShardDecisionsHandler(shard, caseLawDb, {
+        admitLiveRead: admitEveryLiveRead,
+      });
       if (!("items" in page)) {
         panic("Expected every range of the multilingual month to be readable");
       }

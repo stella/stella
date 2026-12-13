@@ -1241,6 +1241,16 @@ export const EMAIL_OTP_MIN_RESPONSE_DURATION_MS = 1000;
 
 export type PublicCorpusLimitsConfiguration = typeof envPublicCorpus;
 
+/**
+ * Requests one address may make a minute to routes that answer from a stored
+ * body (`answersFromStoredBody`), served, unknown and malformed alike. Each
+ * costs one primary-key read. The web server fetches sitemap files for every
+ * crawler from one address, so this lets one full pass over the decision
+ * sitemap finish within an hour, while it caps what requests for files that do
+ * not exist can cost.
+ */
+const PUBLIC_CORPUS_STORED_BODY_ADDRESS_MAX = 300;
+
 /** Derive fleet request budgets from pool permits and assumed p95 latency.
  * Defaults are initial estimates: tune replica count, latency and overrides
  * against the first week's observations. Search may make 2–3 engine calls
@@ -1313,6 +1323,14 @@ export const getPublicCorpusLimits = (
   });
   return {
     totalConcurrency,
+    // Its own bucket: the web server's address also spends `browse` for every
+    // visitor's page, which sitemap traffic must never exhaust.
+    storedBody: {
+      address: {
+        duration: 60_000,
+        max: PUBLIC_CORPUS_STORED_BODY_ADDRESS_MAX,
+      },
+    },
     classes: {
       search: {
         concurrency: searchConcurrency,

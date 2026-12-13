@@ -12,7 +12,7 @@ import {
   caseLawSitemapShardFiles,
   caseLawSitemapShards,
 } from "@/api/db/schema";
-import { status } from "@/api/http/status";
+import { isHttpStatusResponse, status } from "@/api/http/status";
 import { caseLawPublicReadUnderSchemaLane } from "@/api/lib/case-law-public-read-db";
 import type {
   CaseLawPublicReadDb,
@@ -39,6 +39,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
+import type { AdmitLiveRead } from "@/api/lib/rate-limit/public-corpus-live-read";
 
 const SITEMAP_COUNTRY_PATTERN = "^[a-z]{2,3}$";
 const SITEMAP_YEAR_PATTERN = "^(?:\\d{4}|undated)$";
@@ -202,10 +203,15 @@ export const listSitemapShardsHandler = async (
   };
 };
 
+type SitemapShardReadOptions = {
+  /** Admits the read of the shard's decisions; a stored file needs none. */
+  admitLiveRead: AdmitLiveRead;
+} & Parameters<typeof caseLawPublicReadUnderSchemaLane>[2];
+
 export const listSitemapShardDecisionsHandler = async (
   query: SitemapShardDecisionsQuery,
   caseLawDb: CaseLawPublicReadDb,
-  lane: Parameters<typeof caseLawPublicReadUnderSchemaLane>[2] = {},
+  { admitLiveRead, ...lane }: SitemapShardReadOptions,
 ) => {
   const unavailable = publicLawCountryUnavailable(query.country, {
     domain: "caseLaw",
@@ -247,29 +253,37 @@ export const listSitemapShardDecisionsHandler = async (
     });
   }
 
-  // Without one the shard's decisions are read now. That read can still take
-  // seconds on a cold cache, while crawlers keep one in flight almost always:
+  // Without one the shard's decisions are read now, once the sitemap budgets
+  // admit it: they are sized for this read, and a request waiting for its slot
+  // holds no connection. The read can still take seconds on a cold cache,
+  // while crawlers keep one in flight almost always:
   // it holds the corpus schema lane so a schema upgrade drains it rather than
   // queueing its DDL behind it. While an upgrade holds the lane this rejects,
   // and the route (`tryCaseLawPublicRead`) answers a retryable 503 and
   // Retry-After.
-  const rendered = await caseLawPublicReadUnderSchemaLane(
-    caseLawDb,
-    async (tx) =>
-      await renderSitemapShardBody(
-        tx,
-        {
-          ...key,
-          total: listed.total,
-          range: {
-            start: rangeKey(listed.rangeStartDate, listed.rangeStartId),
-            end: rangeKey(listed.rangeEndDate, listed.rangeEndId),
-          },
-        },
-        runEverySitemapShardStatement,
+  const rendered = await admitLiveRead(
+    async () =>
+      await caseLawPublicReadUnderSchemaLane(
+        caseLawDb,
+        async (tx) =>
+          await renderSitemapShardBody(
+            tx,
+            {
+              ...key,
+              total: listed.total,
+              range: {
+                start: rangeKey(listed.rangeStartDate, listed.rangeStartId),
+                end: rangeKey(listed.rangeEndDate, listed.rangeEndId),
+              },
+            },
+            runEverySitemapShardStatement,
+          ),
+        lane,
       ),
-    lane,
   );
+  if (isHttpStatusResponse(rendered)) {
+    return rendered;
+  }
   switch (rendered.type) {
     case "invalidShard":
       return status(400, { message: "Invalid sitemap shard" });

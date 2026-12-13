@@ -43,6 +43,7 @@ import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-bud
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   createTestPglite,
@@ -161,6 +162,7 @@ test("sitemap shards reject countries outside the public list", async () => {
   const unavailable = await listSitemapShardDecisionsHandler(
     { bucket: "all", country: "xaa", month: "03", year: "2020" },
     caseLawDb,
+    { admitLiveRead: admitEveryLiveRead },
   );
   if (!("code" in unavailable)) {
     panic("Expected an unavailable-country response.");
@@ -205,6 +207,7 @@ test("sitemap bounds every language group even within a larger batch", async () 
   const response = await listSitemapShardDecisionsHandler(
     { country: "cze", year: "2020", month: "06", bucket: "all" },
     caseLawDb,
+    { admitLiveRead: admitEveryLiveRead },
   );
   if (!("items" in response)) {
     panic("Sitemap overflow fixture failed to load");
@@ -264,6 +267,7 @@ test("a shard read the schema lane refuses ends each try's transaction and answe
     CZE_SHARD,
     held.db,
     {
+      admitLiveRead: admitEveryLiveRead,
       sleep: async (ms) => {
         sleeps.push(ms);
       },
@@ -322,6 +326,7 @@ test("a shard read refused by the schema lane answers 503 with Retry-After", asy
         tryCaseLawPublicRead(
           async () =>
             await listSitemapShardDecisionsHandler(query, held.db, {
+              admitLiveRead: admitEveryLiveRead,
               sleep: async () => {},
             }),
         ),
@@ -350,6 +355,7 @@ test("a month the index does not list is not served", async () => {
   const response = await listSitemapShardDecisionsHandler(
     { bucket: "all", country: "cze", month: "01", year: "2021" },
     caseLawDb,
+    { admitLiveRead: admitEveryLiveRead },
   );
   expect(response).toMatchObject({ code: 404 });
 });
@@ -364,6 +370,7 @@ test("a file whose count outgrew what one read may serve is refused", async () =
   const response = await listSitemapShardDecisionsHandler(
     { bucket: "all", country: "cze", month: "05", year: "2020" },
     caseLawDb,
+    { admitLiveRead: admitEveryLiveRead },
   );
   expect(response).toMatchObject({ code: 500 });
 });
@@ -406,6 +413,7 @@ test("the ranges of a split month serve each of its decisions once, in index ord
     const response = await listSitemapShardDecisionsHandler(
       { bucket, country: "cze", month: "09", year: "2020" },
       caseLawDb,
+      { admitLiveRead: admitEveryLiveRead },
     );
     if (!("items" in response)) {
       return panic(`Expected range ${bucket} to be served`);
@@ -419,6 +427,7 @@ test("the ranges of a split month serve each of its decisions once, in index ord
     await listSitemapShardDecisionsHandler(
       { bucket: "all", country: "cze", month: "09", year: "2020" },
       caseLawDb,
+      { admitLiveRead: admitEveryLiveRead },
     ),
   ).toMatchObject({ code: 404 });
 });

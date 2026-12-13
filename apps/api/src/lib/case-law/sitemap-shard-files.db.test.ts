@@ -71,6 +71,7 @@ import {
 } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-files";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -178,6 +179,7 @@ const serve = async ({ year, month, bucket, country = "cze" }: ShardPath) => {
   const response = await listSitemapShardDecisionsHandler(
     { country, year, month, bucket },
     reader.db,
+    { admitLiveRead: admitEveryLiveRead },
   );
   const transactions = reader.transactions;
   const stored =
