@@ -5,8 +5,12 @@ import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatTitleRename } from "@/features/chat/components/chat-title-rename";
 import { chatThreadTitleOptions } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
+import { useHeldRead } from "@/hooks/use-held-read";
+import type { HoldableRead } from "@/hooks/use-held-read";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { queryView } from "@/lib/query-view.logic";
+import type { QueryView } from "@/lib/query-view.logic";
 
 type FileChatTitleSlotProps = {
   activeOrganizationId: string;
@@ -38,17 +42,18 @@ export const FileChatTitleSlot = ({
   });
   const titleQuery = useQuery(titleQueryOptions);
   const titleView = queryView(titleQuery);
-  const byIdTitle = titleView.type === "items" ? titleView.items : undefined;
   // Feedback belongs to a read that ran: a first message still being sent
-  // has no row to read yet, and its card shows the placeholder title.
+  // has no row to read yet, and its card shows the placeholder title. Once
+  // the title shows, that feedback stands beside it, so an open rename editor
+  // stays where it is.
   const titleRead = titleQueryOptions.enabled === true;
-  if (titleRead && titleView.type !== "items") {
-    return <QueryViewFeedback view={titleView} />;
+  const title = useHeldRead(
+    getChatThreadKey(threadRef),
+    fileChatTitleRead(titleView, titleRead),
+  );
+  if (title.type === "waiting") {
+    return <QueryViewFeedback view={title.view} />;
   }
-  const title =
-    byIdTitle !== undefined && !isPlaceholderThreadTitle(byIdTitle)
-      ? byIdTitle
-      : "";
 
   return (
     <span className="flex min-w-0 items-center text-xs font-medium">
@@ -57,9 +62,22 @@ export const FileChatTitleSlot = ({
         hasMessages={hasMessages}
         ownsRenameCommand
         threadRef={threadRef}
-        title={title}
+        title={title.value}
         usedAnonymization={usedAnonymization}
       />
     </span>
   );
+};
+
+const fileChatTitleRead = (
+  view: QueryView<string, Error>,
+  titleRead: boolean,
+): HoldableRead<string, typeof view> => {
+  if (view.type === "items") {
+    return {
+      type: "settled",
+      value: isPlaceholderThreadTitle(view.items) ? "" : view.items,
+    };
+  }
+  return titleRead ? { type: "waiting", view } : { type: "settled", value: "" };
 };

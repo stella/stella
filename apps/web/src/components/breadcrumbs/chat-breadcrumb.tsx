@@ -2,12 +2,16 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
-import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { BidiText } from "@stll/ui/bidi-text";
 import { BreadcrumbItem, BreadcrumbPage } from "@stll/ui/breadcrumb";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { shouldFetchChatThreadTitle } from "@/components/breadcrumbs/chat-breadcrumb.logic";
+import {
+  chatCrumbThreadRead,
+  chatCrumbTitleRead,
+  shouldFetchChatThreadTitle,
+} from "@/components/breadcrumbs/chat-breadcrumb.logic";
+import type { ChatCrumbThread } from "@/components/breadcrumbs/chat-breadcrumb.logic";
 import { ChatSwitcher } from "@/components/breadcrumbs/chat-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
 import { ChatTitleRename } from "@/features/chat/components/chat-title-rename";
@@ -17,9 +21,9 @@ import {
   groupedChatThreadsOptions,
   mergeGroupedChatThreadPages,
 } from "@/features/chat/queries";
+import { useHeldRead } from "@/hooks/use-held-read";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { toChatThreadId } from "@/lib/chat-thread-ref";
-import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
+import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import { queryView } from "@/lib/query-view.logic";
 
 // Thread-title crumb for chat routes. Reuses the grouped-threads list already
@@ -94,26 +98,23 @@ export const ChatBreadcrumb = ({
   });
   const titleQuery = useQuery(titleOptions);
   const titleView = queryView(titleQuery);
-  const byIdTitle = titleView.type === "items" ? titleView.items : undefined;
+  // Once this thread has its crumb, a read that waits or fails later shows
+  // beside it: the title keeps its place, and with it an open rename editor.
+  const threadKey = getChatThreadKey(threadRef);
+  const reads = { grouped: groupedView, thread: threadView, title: titleView };
+  const thread = useHeldRead(threadKey, chatCrumbThreadRead(reads));
+  const title = useHeldRead(threadKey, chatCrumbTitleRead(reads));
 
-  const title = groupedThread?.title ?? byIdTitle ?? null;
-  const currentTitle = title && !isPlaceholderThreadTitle(title) ? title : "";
-  // A title resolved from the server means the thread is persisted (threads
-  // are created on first send); otherwise fall back to the primed existence
-  // signal for a persisted thread that is still on its placeholder title.
-  const hasMessages = title !== null || threadData?.threadExists === true;
-  const usedAnonymization =
-    groupedThread?.usedAnonymization ?? threadData?.usedAnonymization ?? false;
+  if (thread.type === "waiting") {
+    return <BreadcrumbQueryContent view={thread.view} />;
+  }
+  if (title.type === "waiting") {
+    return <BreadcrumbQueryContent view={title.view} />;
+  }
 
-  if (groupedView.type !== "items") {
-    return <BreadcrumbQueryContent view={groupedView} />;
-  }
-  if (groupedThread === null && threadView.type !== "items") {
-    return <BreadcrumbQueryContent view={threadView} />;
-  }
-  if (titleEnabled && titleView.type !== "items") {
-    return <BreadcrumbQueryContent view={titleView} />;
-  }
+  // Threads are created on first send, so a title from the server means
+  // messages too, even where the thread read is from before that send.
+  const hasMessages = thread.value.threadExists || titleView.type === "items";
 
   return (
     <>
@@ -128,11 +129,11 @@ export const ChatBreadcrumb = ({
       <BreadcrumbItem className="me-1 min-w-0 flex-1">
         <BreadcrumbPage className="flex min-w-0 items-center">
           <ChatBreadcrumbTitle
-            access={groupedThread?.access ?? threadData?.access}
+            access={thread.value.access}
             hasMessages={hasMessages}
             threadRef={threadRef}
-            title={currentTitle}
-            usedAnonymization={usedAnonymization}
+            title={title.value}
+            usedAnonymization={thread.value.usedAnonymization}
           />
           <ChatSwitcher threadId={threadId} />
         </BreadcrumbPage>
@@ -144,10 +145,8 @@ export const ChatBreadcrumb = ({
 type ChatBreadcrumbTitleProps = Pick<
   Parameters<typeof ChatTitleRename>[0],
   "hasMessages" | "threadRef" | "title" | "usedAnonymization"
-> & {
-  /** How the reader reaches the chat; unknown until a read says. */
-  access: ChatThreadAccess | undefined;
-};
+> &
+  Pick<ChatCrumbThread, "access">;
 
 /**
  * The chat's title in the trail: the owner's rename affordance, or for a
@@ -189,7 +188,10 @@ type GroupedThreadsPages = Parameters<typeof mergeGroupedChatThreadPages>[0];
 type ThreadTitleSummary = Pick<
   ReturnType<typeof mergeGroupedChatThreadPages>["global"][number],
   "access" | "title" | "usedAnonymization"
->;
+> & {
+  /** The list holds saved threads only. */
+  threadExists: true;
+};
 
 const selectThreadTitleSummary = (
   pages: GroupedThreadsPages,
@@ -200,6 +202,7 @@ const selectThreadTitleSummary = (
   if (globalMatch) {
     return {
       access: globalMatch.access,
+      threadExists: true,
       title: globalMatch.title,
       usedAnonymization: globalMatch.usedAnonymization,
     };
@@ -209,6 +212,7 @@ const selectThreadTitleSummary = (
     if (match) {
       return {
         access: match.access,
+        threadExists: true,
         title: match.title,
         usedAnonymization: match.usedAnonymization,
       };
