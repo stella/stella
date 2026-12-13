@@ -8,7 +8,6 @@ import {
   documentReviewRunsOptions,
 } from "@/components/ai-suggestions/document-review-queries";
 import { readDocxDocument } from "@/components/docx/docx-document-cache";
-import { preloadDocxEditor } from "@/components/docx/preload-docx-editor";
 import { DOCUMENT_PANE_SEARCH_VALUES } from "@/components/inspector/document-pane";
 import { fileChatThreadOptions } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -30,6 +29,7 @@ import { routePresentation } from "@/routes/-route-presentation";
 
 import { DocumentPage } from "./-$viewId.document.page";
 import { DocumentPagePending } from "./-$viewId.document.pending";
+import { preloadDocxEditor } from "./-preload-docx-editor";
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/$viewId/document",

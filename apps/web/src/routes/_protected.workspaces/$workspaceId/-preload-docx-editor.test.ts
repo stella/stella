@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 
-import { createDocxEditorPreloader } from "./preload-docx-editor";
+import { createDocxEditorPreloader } from "./-preload-docx-editor";
 
 test("preloadDocxEditor loads editor and AI overlay chunks at most once while healthy", async () => {
   const loadEditorHost = mock(async () => await Promise.resolve({}));
