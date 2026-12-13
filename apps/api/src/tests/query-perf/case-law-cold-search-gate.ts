@@ -255,6 +255,7 @@ const decisionDocuments = ({ profile, serial }: DecisionDocumentsOptions) => {
     input,
     payload: { text, ast },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 };
 

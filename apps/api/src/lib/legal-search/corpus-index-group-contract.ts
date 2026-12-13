@@ -12,7 +12,8 @@
  * their generation already has.
  *
  * Which contract a group is under is declared in
- * `CASE_LAW_INDEX_GROUP_CONTRACT_OF`, never inferred from an index name.
+ * `caseLawIndexGroupContractAt`, by generation and group, never inferred from
+ * an index name.
  * Configuration, projection and query capabilities all resolve through this
  * module, so an index created under a contract is written and read under the
  * same one.
@@ -30,10 +31,10 @@ import {
 } from "@stll/api-contract/us-courts";
 
 import {
-  CASE_LAW_INDEX_GROUP_CONTRACT_OF,
   CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT,
   type CaseLawIndexGroup,
   caseLawIndexGroupAt,
+  caseLawIndexGroupContractAt,
   caseLawIndexGroupCountriesAt,
   caseLawIndexGroupNamesAt,
   type CorpusIndexGroupContractVersion,
@@ -400,7 +401,10 @@ const resolveUncached = (
   if (manifest.family !== "case_law" || !isCaseLawIndexGroup(indexGroup)) {
     return base;
   }
-  const version = CASE_LAW_INDEX_GROUP_CONTRACT_OF[indexGroup];
+  const version = caseLawIndexGroupContractAt(
+    caseLawGroupedOrder(manifest),
+    indexGroup,
+  );
   switch (version) {
     case "base":
       return base;

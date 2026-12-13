@@ -542,6 +542,39 @@ export const PROVISION_KEYS_FIELD = "provision_keys";
 export const PUBLISHER_SUMMARY_FIELD = "headnote";
 
 /**
+ * The index field saying which of a decision's passages a document is. Raw
+ * text beside the older `is_opening` flag, because the engine tags a split
+ * with a raw text field's values and never with a boolean's: a query that
+ * requires the opening kind skips every split of body passages unopened.
+ */
+export const PASSAGE_KIND_FIELD = "passage_kind";
+
+export const PASSAGE_KINDS = { opening: "opening", body: "body" } as const;
+
+/**
+ * The index fields ordering a decision's copies. A later change delivered in
+ * batches accepts copies by them, and an index never gains a field after it is
+ * created, so a generation carries them from its first document.
+ *
+ * - `epoch`: the decision's projection epoch the copy was written at.
+ * - `batch_seq`: the batch that delivered the copy.
+ * - `attempt`: which attempt of that batch did.
+ */
+export const COPY_ORDER_FIELDS = {
+  epoch: "epoch",
+  batchSeq: "batch_seq",
+  attempt: "attempt",
+} as const;
+
+/**
+ * The batch values of a copy a projection intent delivered: no batch did.
+ * The attempt names the batch's, not the intent's, so it stays 1 for every
+ * such copy; which of two copies at one epoch is applied is their projection
+ * revision's answer.
+ */
+export const UNBATCHED_COPY = { batchSeq: 0, attempt: 1 } as const;
+
+/**
  * The index field carrying a decision's classification: the subject-index
  * terms and areas of law the publisher filed it under, from
  * `publisher-summary.ts`. A separate field because it is a different kind of

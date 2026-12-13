@@ -27,10 +27,14 @@ import {
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
+  type COPY_ORDER_FIELDS,
   type DECISION_TERMS_FIELD,
   type DECISION_TERMS_PARTIAL_FIELD,
+  type PASSAGE_KIND_FIELD,
+  type PASSAGE_KINDS,
   type PROJECTION_GENERATION_FIELD,
   PROVISION_KEYS_FIELD,
+  UNBATCHED_COPY,
   UNDATED_DECISION_TIMESTAMP,
 } from "@/api/lib/legal-search/corpus-index-config";
 import {
@@ -39,10 +43,12 @@ import {
   requireCourtPartitionIdentity,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
+  corpusIndexCopyOrder,
   type CorpusIndexDecisionTerms,
   corpusIndexDecisionTerms,
   corpusIndexGenerationField,
   type CorpusIndexManifest,
+  corpusIndexPassageKind,
   type CorpusIndexPublisherFields,
   corpusIndexPublisherFields,
   corpusIndexRankingSignals,
@@ -92,7 +98,14 @@ type CaseLawProjectionDocument = SharedProjectionDocument & {
   headnote_stem?: string;
   [DECISION_TERMS_FIELD]?: string;
   [DECISION_TERMS_PARTIAL_FIELD]?: true;
-} & RankingSignalFields;
+  [PASSAGE_KIND_FIELD]?: (typeof PASSAGE_KINDS)[keyof typeof PASSAGE_KINDS];
+} & RankingSignalFields &
+  CopyOrderFields;
+
+/** What a generation that orders a decision's copies writes on every passage. */
+type CopyOrderFields = Partial<
+  Record<(typeof COPY_ORDER_FIELDS)[keyof typeof COPY_ORDER_FIELDS], number>
+>;
 
 /** What a generation carrying ranking signals writes on every passage. */
 type RankingSignalFields = {
@@ -127,6 +140,7 @@ type BuildCorpusProjectionDocumentsOptions =
       family: "case_law";
       manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
       input: CaseLawProjectionInput;
+      projectionEpoch: bigint;
     })
   | (ProjectionBuildBase & {
       family: "legislation";
@@ -149,6 +163,13 @@ const sharedFields = (
 type BuildCaseLawOptions = ProjectionBuildBase & {
   manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
   input: CaseLawProjectionInput;
+  /**
+   * The decision's projection epoch, read with the input. Beside the input
+   * because it is no part of the content: the epoch also moves for what
+   * another generation owes, and a fingerprint that followed it would
+   * re-project every copy that did not change.
+   */
+  projectionEpoch: bigint;
 };
 
 const CASE_LAW_DECISION_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
@@ -284,6 +305,28 @@ const rankingSignalFields = (
         }),
     [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]: languageGroupShared,
     [CASE_LAW_RANKING_SIGNAL_FIELDS.passageCount]: passageCount,
+  };
+};
+
+/** A copy's place among its decision's copies, or nothing where unmapped. */
+const copyOrderFields = (
+  manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
+  projectionEpoch: bigint,
+): CopyOrderFields => {
+  const fields = corpusIndexCopyOrder(manifest);
+  if (fields === null) {
+    return {};
+  }
+  // An epoch is claimed before a decision is projected, so 0 is a caller that
+  // skipped it; past the safe range JSON would write another number.
+  const epoch = Number(projectionEpoch);
+  if (epoch < 1 || !Number.isSafeInteger(epoch)) {
+    return panic(`Projection epoch out of range: ${String(projectionEpoch)}`);
+  }
+  return {
+    [fields.epoch]: epoch,
+    [fields.batchSeq]: UNBATCHED_COPY.batchSeq,
+    [fields.attempt]: UNBATCHED_COPY.attempt,
   };
 };
 
@@ -477,6 +520,7 @@ export const buildCaseLawProjection = ({
   input,
   payload,
   revision,
+  projectionEpoch,
 }: BuildCaseLawOptions): CaseLawProjection => {
   if (
     input.decisionDate !== null &&
@@ -491,6 +535,7 @@ export const buildCaseLawProjection = ({
       ? {}
       : { [generationField]: manifest.generation }),
     ...groupContractFields(manifest, input),
+    ...copyOrderFields(manifest, projectionEpoch),
     case_number: input.caseNumber,
     court: input.court,
     decision_date_ts: input.decisionDate ?? UNDATED_DECISION_TIMESTAMP,
@@ -518,6 +563,7 @@ export const buildCaseLawProjection = ({
     manifest.engine.indexConfig.doc_mapping.field_mappings.some(
       ({ name }) => name === "chunk_id",
     );
+  const passageKind = corpusIndexPassageKind(manifest);
   const decisionTerms = decisionTermsCollector(
     corpusIndexDecisionTerms(manifest),
   );
@@ -538,6 +584,14 @@ export const buildCaseLawProjection = ({
         : {}),
       text,
       is_opening: chunk.seq === 0,
+      ...(passageKind === null
+        ? {}
+        : {
+            [passageKind.field]:
+              chunk.seq === 0
+                ? passageKind.values.opening
+                : passageKind.values.body,
+          }),
       ...(chunk.seq === 0 ? { title } : {}),
       ...(chunk.seq === 0 && decisionYear !== null
         ? { decision_year: decisionYear }
@@ -726,6 +780,7 @@ export const buildCorpusProjectionDocuments = (
             input: options.input,
             payload: options.payload,
             revision: options.revision,
+            projectionEpoch: options.projectionEpoch,
           }),
         catch: (cause: unknown) => {
           if (cause instanceof ChunkBudgetError) {

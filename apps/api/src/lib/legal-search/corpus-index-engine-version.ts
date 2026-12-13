@@ -5,6 +5,9 @@
  */
 export const QUICKWIT_V09_BUILD_VERSION = "0.9.0";
 
+/** The Quickwit build `case_law_v13` is built and served with. */
+export const QUICKWIT_V093_BUILD_VERSION = "0.9.3";
+
 /**
  * The one search engine image: the Quickwit build the local stack and CI run
  * against q09 generations, upstream main at `commit`, published as a public

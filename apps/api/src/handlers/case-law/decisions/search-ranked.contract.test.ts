@@ -304,6 +304,7 @@ describe.skipIf(!runEngineTests)(
           },
           payload: { text: entry.text, ast: null },
           revision: entry.revision,
+          projectionEpoch: 1n,
         });
         if (entry.id !== FIXTURES.cut.id) {
           return built;

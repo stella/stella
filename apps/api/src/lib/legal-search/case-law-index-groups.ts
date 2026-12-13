@@ -105,8 +105,9 @@ export const CORPUS_INDEX_ENROLLMENT_CONTRACTS = [
 ] as const;
 
 /**
- * The contract each case-law index group is created under. Total, so a new
- * group answers explicitly: `base` keeps the manifest's configuration exactly,
+ * The contract each case-law index group is created under, until
+ * `CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES` moves it. Total, so a new group
+ * answers explicitly: `base` keeps the manifest's configuration exactly,
  * which is what every group that existed before a group contract did.
  */
 export const CASE_LAW_INDEX_GROUP_CONTRACT_OF = {
@@ -124,6 +125,43 @@ export const CASE_LAW_INDEX_GROUP_CONTRACT_OF = {
   CaseLawIndexGroup,
   "base" | CorpusIndexGroupContractVersion
 >;
+
+/**
+ * Groups created under another contract from a later generation on. The
+ * generations before keep `CASE_LAW_INDEX_GROUP_CONTRACT_OF`, so their
+ * configurations and effective digests never move.
+ *
+ * `usa` is `base` from v13: that manifest partitions by passage kind itself,
+ * and a court partition on top would only cut each kind's splits smaller.
+ */
+export const CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES = {
+  usa: { contract: "base", fromGeneration: 13 },
+} as const satisfies Record<
+  Extract<CaseLawIndexGroup, "usa">,
+  {
+    contract: "base" | CorpusIndexGroupContractVersion;
+    fromGeneration: number;
+  }
+>;
+
+const changesContract = (
+  group: CaseLawIndexGroup,
+): group is keyof typeof CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES =>
+  Object.hasOwn(CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES, group);
+
+/** The contract of an index group in the grouped generation of this order. */
+export const caseLawIndexGroupContractAt = (
+  order: number,
+  group: CaseLawIndexGroup,
+): "base" | CorpusIndexGroupContractVersion => {
+  if (changesContract(group)) {
+    const change = CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES[group];
+    if (order >= change.fromGeneration) {
+      return change.contract;
+    }
+  }
+  return CASE_LAW_INDEX_GROUP_CONTRACT_OF[group];
+};
 
 /** First case-law generation whose physical indexes are per group. */
 export const CASE_LAW_INDEX_GROUPING_FROM_GENERATION = 3;
@@ -238,10 +276,14 @@ export const caseLawIndexGroupCountriesAt = (
   );
 };
 
-/** Whether documents of an index group carry the `provision_keys` field. */
-const caseLawIndexGroupHasProvisionKeys = (group: string): boolean =>
-  isCaseLawIndexGroup(group) &&
-  CASE_LAW_INDEX_GROUP_CONTRACT_OF[group] === "provision_keys_v1";
+/** Whether documents of an index group ever carry the `provision_keys` field. */
+const caseLawIndexGroupHasProvisionKeys = (group: CaseLawIndexGroup): boolean =>
+  [
+    CASE_LAW_INDEX_GROUP_CONTRACT_OF[group],
+    ...(changesContract(group)
+      ? [CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES[group].contract]
+      : []),
+  ].includes("provision_keys_v1");
 
 /**
  * Whether a jurisdiction's documents carry the `provision_keys` field in any

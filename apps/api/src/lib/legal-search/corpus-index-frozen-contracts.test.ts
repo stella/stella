@@ -122,6 +122,7 @@ const sampleOf = (manifest: CorpusIndexManifest) => {
               input,
               payload: PAYLOAD,
               revision: REVISION,
+              projectionEpoch: 1n,
             }),
           };
         });
@@ -246,11 +247,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "815cdc38750c284c98263df2ae8035c753c8376b23a35ddafb8bd5df878b86c7",
+    groups: "9a7eb997bc65df91ea804adf8bb343db8a5fe2a1d0e33b6e7e78ffd5c762a7f9",
     fingerprints:
-      "8024235fb46cf2cc2d79de08615ea4880b30c0eed4ff18402fd22a22f36f4cc3",
+      "a175e0c6a9fc663f94f84dc9dd6e3f577d4c6aea12ae03125f6ac589ab2a79ff",
     documents:
-      "6bff673b6db6f1c8913d0954ba459f3de39a6e7c5a56b3cccce5b0da104d3211",
+      "8368b0e431a33ca7d161e7265a9aea091b6936d67dd83d1f42e53102ce9cdb4a",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",

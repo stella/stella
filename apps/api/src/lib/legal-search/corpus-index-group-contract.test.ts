@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
@@ -7,11 +8,15 @@ import {
 } from "@stll/api-contract/us-courts";
 
 import {
+  CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES,
   CASE_LAW_INDEX_GROUP_CONTRACT_OF,
   CASE_LAW_INDEX_GROUP_NAMES,
   caseLawIndexGroupAt,
+  caseLawIndexGroupContractAt,
   caseLawIndexGroupCountriesAt,
   caseLawIndexGroupNamesAt,
+  isCaseLawIndexGroup,
+  POSTGRES_INTEGER_MAX,
 } from "@/api/lib/legal-search/case-law-index-groups";
 import {
   PROVISION_KEYS_FIELD,
@@ -628,6 +633,61 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     pol: "base",
     usa: "court_partition_v1",
   });
+});
+
+test("a group's contract moves only from the generation that declares the change", () => {
+  for (const [group, { contract, fromGeneration }] of Object.entries(
+    CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES,
+  )) {
+    if (!isCaseLawIndexGroup(group)) {
+      panic(`Undeclared group: ${group}`);
+    }
+    expect(CASE_LAW_INDEX_GROUP_CONTRACT_OF[group]).not.toBe(contract);
+    expect(caseLawIndexGroupContractAt(fromGeneration - 1, group)).toBe(
+      CASE_LAW_INDEX_GROUP_CONTRACT_OF[group],
+    );
+    expect(caseLawIndexGroupContractAt(fromGeneration, group)).toBe(contract);
+  }
+  for (const group of CASE_LAW_INDEX_GROUP_NAMES) {
+    if (!Object.hasOwn(CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES, group)) {
+      expect(caseLawIndexGroupContractAt(POSTGRES_INTEGER_MAX, group)).toBe(
+        CASE_LAW_INDEX_GROUP_CONTRACT_OF[group],
+      );
+    }
+  }
+  // Every generation but v13 keeps the United States court partition.
+  expect(
+    Object.values(CORPUS_INDEX_MANIFESTS).flatMap((manifest) =>
+      manifest.family === "case_law" &&
+      caseLawManifestGroups(manifest).includes("usa")
+        ? [
+            [
+              manifest.generation,
+              resolveCorpusIndexGroupContract({ manifest, indexGroup: "usa" })
+                .type,
+            ],
+          ]
+        : [],
+    ),
+  ).toEqual([
+    ["case_law_v5", "court_partition_v1"],
+    ["case_law_v6", "court_partition_v1"],
+    ["case_law_v7", "court_partition_v1"],
+    ["case_law_v8", "court_partition_v1"],
+    ["case_law_v10", "court_partition_v1"],
+    ["case_law_v11", "court_partition_v1"],
+    ["case_law_v13", "base"],
+  ]);
+  // A court filter adds no partition where the index maps none.
+  expect(
+    courtPartitionsForCourtFilter(
+      resolveCorpusIndexGroupContract({
+        manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+        indexGroup: "usa",
+      }),
+      "Supreme Court of the United States",
+    ),
+  ).toBeUndefined();
 });
 
 test("the serving generations enroll no Czech group and a group of a later generation is not theirs", () => {

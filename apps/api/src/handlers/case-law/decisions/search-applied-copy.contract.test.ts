@@ -311,6 +311,7 @@ describe.skipIf(!runEngineTests)(
             },
             payload: { text: copy.text, ast: null },
             revision: copy.revision,
+            projectionEpoch: 1n,
           }),
         ),
       );

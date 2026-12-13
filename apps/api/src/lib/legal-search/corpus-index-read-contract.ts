@@ -22,7 +22,9 @@ import {
 } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
   corpusIndexFastFields,
+  type CorpusIndexManifest,
   corpusIndexManifestCoversJurisdiction,
+  corpusIndexPassageKind,
   corpusIndexPositionalFields,
   type CorpusIndexPublisherFields,
   corpusIndexPublisherFields,
@@ -216,6 +218,19 @@ export type CorpusIndexReadContract =
   CaseLawIndexReadContract | LegislationIndexReadContract;
 
 /**
+ * The clause selecting one document per decision. The passage kind where the
+ * generation maps it: a tag, so the engine skips the splits of body passages
+ * before opening them. The flag otherwise, and for any read spanning both
+ * kinds of generation, because every index maps it.
+ */
+const openingPassageQuery = (manifest: CorpusIndexManifest): string => {
+  const passageKind = corpusIndexPassageKind(manifest);
+  return passageKind === null
+    ? `${manifest.projection.openingField}:true`
+    : `${passageKind.field}:${passageKind.values.opening}`;
+};
+
+/**
  * Query capabilities owned by a generation's physical schema. Every field name
  * is derived from the generation's immutable manifest, so readers cannot drift
  * from writers when a generation changes shape.
@@ -241,7 +256,7 @@ export function corpusIndexReadContract(
     case "case_law":
       return {
         family: manifest.family,
-        openingPassageQuery: `${manifest.projection.openingField}:true`,
+        openingPassageQuery: openingPassageQuery(manifest),
         yearFacetField: manifest.projection.yearFacetField,
         stemFields: corpusIndexStemFields(manifest),
         positionalFields: corpusIndexPositionalFields(manifest),
@@ -250,7 +265,7 @@ export function corpusIndexReadContract(
     case "legislation":
       return {
         family: manifest.family,
-        openingPassageQuery: `${manifest.projection.openingField}:true`,
+        openingPassageQuery: openingPassageQuery(manifest),
       };
     default:
       manifest satisfies never;
@@ -276,6 +291,8 @@ type CaseLawDocumentStems = {
 };
 
 export type CaseLawCorpusQueryFields = {
+  /** The clause selecting each decision's opening passage. */
+  openingPassageQuery: string;
   surfaceFields: readonly string[];
   keywordFields: readonly string[];
   stemming: CorpusStemming | null;
@@ -388,8 +405,13 @@ export const caseLawCorpusQueryFields = ({
   jurisdiction,
   language,
 }: CaseLawCorpusQueryFieldsOptions): CaseLawCorpusQueryFields => {
-  const { stemFields, positionalFields, searchableFields, keywordFields } =
-    corpusIndexReadContract("case_law", generation);
+  const {
+    openingPassageQuery: openingQuery,
+    stemFields,
+    positionalFields,
+    searchableFields,
+    keywordFields,
+  } = corpusIndexReadContract("case_law", generation);
   const stemLanguage = caseLawQueryLanguage({ jurisdiction, language });
   const legacyStemmer =
     stemLanguage === null ? null : LEGACY_STEMMERS[stemLanguage];
@@ -402,6 +424,7 @@ export const caseLawCorpusQueryFields = ({
           },
         }
       : {}),
+    openingPassageQuery: openingQuery,
     surfaceFields: searchableFields,
     keywordFields,
     functionWords: functionWordsFor(stemLanguage),
