@@ -200,7 +200,7 @@
     ]
   },
   "apps/web/src/lib/pdf/pdf-viewport.tsx::PDFViewerContent": {
-    "memos": 1,
+    "memos": 0,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
   "apps/web/src/routes/-protected-app.tsx::ProtectedAppFrameInner": {
