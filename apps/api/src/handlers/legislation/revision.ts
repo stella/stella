@@ -153,10 +153,16 @@ export const legislationCorpusDependencies =
 // Not exported as a constructor: only a revision can pair a storage result
 // with the source fingerprint used to commit its metadata.
 class RevisionProjection {
+  readonly revision: LegislationRevision;
   readonly #sourceHash: string;
   readonly #outcome: CorpusWriteOutcome | null;
 
-  constructor(sourceHash: string, outcome: CorpusWriteOutcome | null) {
+  constructor(
+    revision: LegislationRevision,
+    sourceHash: string,
+    outcome: CorpusWriteOutcome | null,
+  ) {
+    this.revision = revision;
     this.#sourceHash = sourceHash;
     this.#outcome = structuredClone(outcome);
   }
@@ -166,6 +172,19 @@ class RevisionProjection {
   }
   get outcome() {
     return structuredClone(this.#outcome);
+  }
+
+  get pointers() {
+    const outcome = this.#outcome;
+    return {
+      textS3Key: outcome?.written?.textKey ?? null,
+      normalizedS3Key: outcome?.written?.sectionsKey ?? null,
+      astS3Key: outcome?.written?.astKey ?? null,
+      contentHash:
+        outcome?.type === "skipped-empty"
+          ? outcome.contentHash
+          : (outcome?.written.contentHash ?? null),
+    };
   }
 }
 
@@ -292,7 +311,7 @@ export class LegislationRevision {
   withoutCorpusWrite(
     classification: LegislationExpressionClassification,
   ): LegislationRevisionProjection {
-    return new RevisionProjection(this.sourceHash(classification), null);
+    return new RevisionProjection(this, this.sourceHash(classification), null);
   }
 
   async writeCorpus({
@@ -309,8 +328,8 @@ export class LegislationRevision {
       stored,
     });
     if (outcome.isErr()) {
-      return outcome;
+      return Result.err(outcome.error);
     }
-    return Result.ok(new RevisionProjection(sourceHash, outcome.value));
+    return Result.ok(new RevisionProjection(this, sourceHash, outcome.value));
   }
 }

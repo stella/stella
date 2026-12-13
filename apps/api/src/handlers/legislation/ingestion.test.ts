@@ -699,6 +699,25 @@ test("coverage is reported only for a page that fully persisted", async () => {
   expect(held.coverage).toEqual([]);
 
   const raw = recordingRawWriter();
+  const interrupted = await runLegislationIngestion({
+    adapter: runnerAdapter({ ...page, nextCursor: "next-edition" }),
+    source: { id: coverageSourceId, syncCursor: null },
+    scopedDb,
+    signal: new AbortController().signal,
+    writeSourceRaw: raw.write,
+    corpus: {
+      mode: "dual-write",
+      write: async () => {
+        throw new Error("Corpus storage unavailable");
+      },
+    },
+  });
+  expect(interrupted).toMatchObject({
+    inserted: 0,
+    skipped: 0,
+    nextCursor: null,
+    coverage: [],
+  });
   const settled = await runLegislationIngestion({
     adapter: runnerAdapter(page),
     source: { id: coverageSourceId, syncCursor: null },
@@ -706,6 +725,7 @@ test("coverage is reported only for a page that fully persisted", async () => {
     signal: new AbortController().signal,
     writeSourceRaw: raw.write,
   });
+  expect(settled.inserted).toBe(1);
   expect(settled.coverage).toEqual([coverage]);
 });
 

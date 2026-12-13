@@ -36,7 +36,7 @@ import {
 } from "@/api/handlers/legislation/version-windows";
 import type { StoredWindow } from "@/api/handlers/legislation/version-windows";
 import { captureError } from "@/api/lib/analytics/capture";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   advanceCorpusIngestionCheckpoint,
   CORPUS_SOURCE_TYPE,
@@ -44,13 +44,10 @@ import {
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
-  lockActiveCorpusProjectionSourceTx,
+  lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  planCorpusDocumentWrite,
-  storedCorpusWrite,
-} from "@/api/lib/legal-search/corpus-storage";
+import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
 import {
   canStartCyclePage,
   startCycleDeadline,
@@ -104,8 +101,6 @@ export type ProcessLegislationResult =
       id: SafeId<"legislationDocument">;
       inserted: boolean;
       skipped: boolean;
-      /** Object-storage write failed; the row keeps its previous sourceHash so a re-ingest retries. */
-      corpusWriteFailed: boolean;
       amendmentObservation: LegislationAmendmentObservation;
     }
   | {
@@ -117,6 +112,7 @@ export type ProcessLegislationResult =
        */
       type: "source-raw-write-failed";
     }
+  | { type: "corpus-write-failed" }
   | CountryRefreshRefused;
 
 /**
@@ -132,122 +128,6 @@ export const declareWriterContract = async (tx: Transaction): Promise<void> => {
     sql`SELECT set_config('stella.legislation_writer_contract', ${LEGISLATION_WRITER_CONTRACT}, true)`,
   );
 };
-
-type PreserveLegislationCorpusWriteRetryInput = {
-  documentId: SafeId<"legislationDocument">;
-  previousSourceHash: string | null;
-  /** The sourceHash this run persisted; the reset only applies while the row still carries it. */
-  expectedSourceHash: string | null;
-  scopedDb: ScopedDb;
-};
-
-const preserveLegislationCorpusWriteRetry = async ({
-  documentId,
-  previousSourceHash,
-  expectedSourceHash,
-  scopedDb,
-}: PreserveLegislationCorpusWriteRetryInput): Promise<void> => {
-  // Keep the next ingestion pass from treating this document as unchanged
-  // after a failed object-storage write. Clear corpus-derived pointers so
-  // reads use the fresh Postgres columns until S3 succeeds.
-  await scopedDb(async (tx) => {
-    await declareWriterContract(tx);
-    const projectionLock = await lockActiveCorpusProjectionSourceTx(tx, {
-      family: "legislation",
-      entityId: documentId,
-    });
-    // audit: skip — background corpus storage retry bookkeeping; derived state
-    const reset = (
-      await tx
-        .update(legislationDocuments)
-        .set({
-          sourceHash: previousSourceHash,
-          textS3Key: null,
-          normalizedS3Key: null,
-          astS3Key: null,
-          contentHash: null,
-        })
-        // Only undo this run's own write: a concurrent newer refresh owns
-        // the row once it has advanced sourceHash.
-        .where(
-          and(
-            eq(legislationDocuments.id, documentId),
-            sql`${legislationDocuments.sourceHash} IS NOT DISTINCT FROM ${expectedSourceHash}`,
-          ),
-        )
-        .returning({ id: legislationDocuments.id })
-    ).at(0);
-    if (reset === undefined) {
-      return;
-    }
-    if (projectionLock !== null) {
-      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-        lock: projectionLock,
-        subject: { family: "legislation", entityId: documentId },
-      });
-    }
-  });
-};
-
-type SettleLegislationCorpusProjectionInput = {
-  documentId: SafeId<"legislationDocument">;
-  projection: LegislationRevisionProjection;
-  scopedDb: ScopedDb;
-};
-
-/** Settle corpus pointers and the matching desired projection as one CAS. */
-const settleLegislationCorpusProjection = async ({
-  documentId,
-  projection,
-  scopedDb,
-}: SettleLegislationCorpusProjectionInput): Promise<boolean> =>
-  await scopedDb(async (tx) => {
-    const { sourceHash: expectedSourceHash, outcome } = projection;
-    const projectionLock = await lockActiveCorpusProjectionSourceTx(tx, {
-      family: "legislation",
-      entityId: documentId,
-    });
-    const ownerPredicate = and(
-      eq(legislationDocuments.id, documentId),
-      sql`${legislationDocuments.sourceHash} IS NOT DISTINCT FROM ${expectedSourceHash}`,
-    );
-    // audit: skip — background corpus pointer and projection settlement; derived state
-    const owned =
-      outcome === null || outcome.type === "skipped-unchanged"
-        ? (
-            await tx
-              .select({ id: legislationDocuments.id })
-              .from(legislationDocuments)
-              .where(ownerPredicate)
-              .limit(1)
-              .for("update")
-          ).at(0)
-        : (
-            await tx
-              .update(legislationDocuments)
-              .set({
-                textS3Key: outcome.written?.textKey ?? null,
-                normalizedS3Key: outcome.written?.sectionsKey ?? null,
-                astS3Key: outcome.written?.astKey ?? null,
-                contentHash:
-                  outcome.type === "skipped-empty"
-                    ? outcome.contentHash
-                    : outcome.written.contentHash,
-              })
-              .where(ownerPredicate)
-              .returning({ id: legislationDocuments.id })
-          ).at(0);
-    if (owned === undefined) {
-      return false;
-    }
-    if (projectionLock !== null) {
-      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-        lock: projectionLock,
-        subject: { family: "legislation", entityId: documentId },
-      });
-    }
-    return true;
-  });
 
 /**
  * Report a version whose window does not meet its neighbours' edge to edge.
@@ -531,6 +411,8 @@ const STORED_VERSION_COLUMNS = {
   country: legislationDocuments.country,
   id: legislationDocuments.id,
   sourceHash: legislationDocuments.sourceHash,
+  sourceObservationOrder: legislationDocuments.sourceObservationOrder,
+  publisherExpressionId: legislationDocuments.publisherExpressionId,
   slug: legislationDocuments.slug,
   // The write the row records for its corpus payload, so the corpus
   // write can refuse re-PUTting objects it already proved.
@@ -551,6 +433,8 @@ type StoredVersion = {
   slug: string | null;
   id: SafeId<"legislationDocument">;
   sourceHash: string | null;
+  sourceObservationOrder: bigint;
+  publisherExpressionId: string | null;
   contentHash: string | null;
   textS3Key: string | null;
   normalizedS3Key: string | null;
@@ -591,16 +475,6 @@ type CountryRefreshRefused = {
   id: SafeId<"legislationDocument">;
   error: LegislationCountryChangeRefused;
 };
-
-type StoredVersionObservation =
-  StoredVersion | CountryRefreshRefused | undefined;
-
-const isCountryRefreshRefused = (
-  value: { id: SafeId<"legislationDocument"> } | undefined,
-): value is CountryRefreshRefused =>
-  value !== undefined &&
-  "type" in value &&
-  value.type === "country-refresh-refused";
 
 const countryRefreshFailure = failureSink({
   event: "legislation.ingestion.country_refresh_refused",
@@ -669,47 +543,6 @@ const countryDiffers = (
   row.country.trim() !== "" &&
   row.country.trim().toUpperCase() !== input.country.trim().toUpperCase();
 
-type VersionRowWrite =
-  | {
-      type: "insert";
-      values: typeof legislationDocuments.$inferInsert;
-      publisherId: string | undefined;
-    }
-  | {
-      type: "update";
-      id: SafeId<"legislationDocument">;
-      values: Omit<
-        Partial<typeof legislationDocuments.$inferInsert>,
-        "updatedAt"
-      > & { updatedAt?: Date | SQL };
-    };
-
-/** Single row owner for complete revisions and historical observation metadata. */
-const writeVersionRowTx = async (
-  tx: Transaction,
-  write: VersionRowWrite,
-): Promise<SafeId<"legislationDocument">> => {
-  // audit: skip — background legislation ingestion; public data, not user actions
-  if (write.type === "insert") {
-    const [insertedRow] = await tx
-      .insert(legislationDocuments)
-      .values({
-        ...write.values,
-        publisherExpressionId: write.publisherId ?? null,
-      })
-      .returning({ id: legislationDocuments.id });
-    if (!insertedRow) {
-      return panic("Failed to insert legislation document");
-    }
-    return insertedRow.id;
-  }
-  await tx
-    .update(legislationDocuments)
-    .set(write.values)
-    .where(eq(legislationDocuments.id, write.id));
-  return write.id;
-};
-
 /** Called only with the row locked, before any publisher attachment or derived write. */
 const observeStoredCountryTx = async (
   tx: Transaction,
@@ -752,14 +585,14 @@ const observeStoredCountryTx = async (
       overflow,
       overflowObservationCount,
     };
-    await writeVersionRowTx(tx, {
-      type: "update",
-      id: row.id,
-      values: {
+    // audit: skip — a refusal records evidence without changing the published revision
+    await tx
+      .update(legislationDocuments)
+      .set({
         metadata: { ...row.metadata, countryDisagreement: signal },
         updatedAt: sql`${legislationDocuments.updatedAt}`,
-      },
-    });
+      })
+      .where(eq(legislationDocuments.id, row.id));
     return {
       type: "country-refresh-refused",
       id: row.id,
@@ -773,11 +606,6 @@ const observeStoredCountryTx = async (
     };
   }
   return undefined;
-};
-
-type StoredVersionLookup = {
-  input: LegislationDocumentInput;
-  scopedDb: ScopedDb;
 };
 
 const workOf = (input: LegislationDocumentInput): SQL | undefined =>
@@ -803,44 +631,54 @@ const lockStoredVersionTx = async (
 ): Promise<StoredVersion | undefined> =>
   (await storedVersionQuery(tx, where).for("update")).at(0);
 
-/**
- * Update the stored version, or insert it with its publisher id, and write the
- * names its title states in the same transaction, so a search never sees the
- * version without them.
- */
+const samePointers = (
+  row: StoredVersion,
+  pointers: LegislationRevisionProjection["pointers"],
+) =>
+  Object.is(row.contentHash, pointers.contentHash) &&
+  Object.is(row.textS3Key, pointers.textS3Key) &&
+  Object.is(row.normalizedS3Key, pointers.normalizedS3Key) &&
+  Object.is(row.astS3Key, pointers.astS3Key);
+
+type CompleteVersion = ReturnType<LegislationRevision["values"]> &
+  LegislationExpressionClassification &
+  LegislationRevisionProjection["pointers"] & {
+    sourceObservationOrder: bigint;
+    sourceHash: string;
+    publisherExpressionId: string | null;
+  };
+
 const writeDecidedVersionTx = async (
   tx: Transaction,
-  row: StoredVersion | undefined,
-  values: typeof legislationDocuments.$inferInsert,
-  publisherId: string | undefined,
+  id: SafeId<"legislationDocument">,
+  values: CompleteVersion,
+  insert: boolean,
 ) => {
-  const id = await writeVersionRowTx(
-    tx,
-    row === undefined
-      ? { type: "insert", values, publisherId }
-      : {
-          type: "update",
-          id: row.id,
-          values: { ...values, updatedAt: new Date() },
-        },
-  );
+  // audit: skip — background legislation ingestion of public documents
+  if (insert) {
+    await tx.insert(legislationDocuments).values({ id, ...values });
+  } else {
+    await tx
+      .update(legislationDocuments)
+      .set(values)
+      .where(eq(legislationDocuments.id, id));
+  }
   await syncLegislationWorkNamesTx(tx, [
     {
       id,
       country: values.country,
       title: values.title,
-      documentType: values.documentType ?? null,
+      documentType: values.documentType,
     },
   ]);
-  return id;
 };
 
 type CommitLegislationVersionOptions = {
-  revision: LegislationRevision;
-  existing: StoredVersion | undefined;
+  documentId: SafeId<"legislationDocument">;
+  order: bigint;
   stated: LegislationExpressionClassification;
   sourceRaw: StoredSourceRaw;
-  corpusMode: LegislationCorpusDependencies["mode"];
+  projection: LegislationRevisionProjection;
   scopedDb: ScopedDb;
 };
 
@@ -855,14 +693,15 @@ type CommitLegislationVersionOptions = {
  * would lift it.
  */
 const commitLegislationVersion = async ({
-  revision,
-  existing,
+  documentId,
+  order,
   stated,
   sourceRaw,
-  corpusMode,
+  projection,
   scopedDb,
 }: CommitLegislationVersionOptions) =>
   await scopedDb(async (tx) => {
+    const { revision, pointers } = projection;
     const input = revision.input;
     await declareWriterContract(tx);
     // Share the registered Work fence with amendment observations before
@@ -872,45 +711,59 @@ const commitLegislationVersion = async ({
       id: input,
       tx,
     });
-    // Settle and the write-error retry take the projection source before the
-    // row; this write takes them in the same order so they cannot deadlock.
-    const projectionLock =
-      existing === undefined
-        ? null
-        : await lockActiveCorpusProjectionSourceTx(tx, {
-            family: "legislation",
-            entityId: existing.id,
-          });
+    const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
+      family: "legislation",
+      sourceId: input.sourceId,
+    });
     const publisherId = input.expression?.publisherId;
-    let row =
-      existing === undefined
-        ? undefined
-        : await lockStoredVersionTx(
-            tx,
-            eq(legislationDocuments.id, existing.id),
-          );
-    if (row === undefined && publisherId !== undefined) {
+    if (publisherId !== undefined) {
       await lockExpressionIdentity(tx, input, publisherId);
-      row = await lockStoredVersionTx(tx, byPublisherId(input, publisherId));
+    }
+    const row = await findStoredVersionTx(tx, revision, true);
+    if (row !== undefined && row.sourceObservationOrder >= order) {
+      return { type: "skipped", id: row.id } as const;
     }
     const refusal = await observeStoredCountryTx(tx, row, input);
     if (refusal !== undefined) {
       return refusal;
     }
+    // A concurrent first insert chose its own UUID. Object keys contain it,
+    // so finish this observation outside the locks under the durable identity.
+    if (row !== undefined && row.id !== documentId) {
+      return { type: "rebind", id: row.id, row } as const;
+    }
     await syncLegislationAmendmentsTx(tx, {
       work: input,
-      snapshot: revision.input.amendments,
+      snapshot: input.amendments,
     });
     const decided = storedClassification(input, stated, row);
-    // The new body reaches object storage only after this commit. Until it
-    // settles, the stored pointers would serve the previous body under this
-    // write's metadata, so a changed body clears them: reads use the columns
-    // written here and the search projection stops serving the old passages.
-    const bodyChanged =
-      corpusMode !== "off" &&
-      row !== undefined &&
-      row.contentHash !== revision.contentHash;
-    const revisionValues = revision.values(sourceRaw);
+    const sourceHash = revision.sourceHash(decided);
+    if (
+      row?.sourceHash === sourceHash &&
+      canSkipStoredVersion(row, decided) &&
+      samePointers(row, pointers)
+    ) {
+      // A newer identical observation also fences a delayed changed upload.
+      // audit: skip — ingestion ordering only, preserve the publication timestamp
+      await tx
+        .update(legislationDocuments)
+        .set({
+          publisherExpressionId: publisherId ?? row.publisherExpressionId,
+          sourceObservationOrder: order,
+          updatedAt: sql`${legislationDocuments.updatedAt}`,
+        })
+        .where(eq(legislationDocuments.id, documentId));
+      if (projectionLock !== null) {
+        await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+          lock: projectionLock,
+          subject: { family: "legislation", entityId: documentId },
+        });
+      }
+      return { type: "skipped", id: documentId } as const;
+    }
+    const revisionValues = revision.values(
+      input.sourceRaw === undefined && row !== undefined ? row : sourceRaw,
+    );
     const metadata = { ...revisionValues.metadata };
     // Historical disagreement evidence survives all ordinary refreshes.
     delete metadata["countryDisagreement"];
@@ -945,57 +798,30 @@ const commitLegislationVersion = async ({
       // an existing Work address across title revisions.
       slug: address.slug,
       ...decided,
-      ...(bodyChanged || corpusMode === "off"
-        ? {
-            textS3Key: null,
-            normalizedS3Key: null,
-            astS3Key: null,
-            contentHash: null,
-          }
-        : {}),
-      sourceHash: revision.sourceHash(decided),
+      ...pointers,
+      publisherExpressionId: publisherId ?? row?.publisherExpressionId ?? null,
+      sourceObservationOrder: order,
+      sourceHash,
     };
-    const id = await writeDecidedVersionTx(tx, row, decidedValues, publisherId);
+    await writeDecidedVersionTx(
+      tx,
+      documentId,
+      decidedValues,
+      row === undefined,
+    );
     await syncLegislationWorkIdentifiersTx(tx, input);
-    // Every update of an existing version projects it: the decided values
-    // (country, title, withdrawal window) are projection inputs whether or
-    // not the body changed. A new version is not projectable until its
-    // settle transaction writes its content hash and projects it.
-    if (row !== undefined && projectionLock !== null) {
+    if (projectionLock !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionLock,
-        subject: { family: "legislation", entityId: id },
+        subject: { family: "legislation", entityId: documentId },
       });
     }
     return {
-      id,
-      row,
+      type: "published",
+      id: documentId,
+      inserted: row === undefined,
       classification: decided,
-      sourceHash: decidedValues.sourceHash,
-    };
-  });
-
-const selectStoredVersion = async (
-  scopedDb: ScopedDb,
-  where: SQL | undefined,
-  input: LegislationDocumentInput,
-): Promise<StoredVersionObservation> =>
-  await scopedDb(async (tx) => {
-    let row = (await storedVersionQuery(tx, where)).at(0);
-    if (row !== undefined && countryDiffers(row, input)) {
-      await declareWriterContract(tx);
-      await withAggregateLock({
-        aggregate: "legislationAmendmentWork",
-        id: input,
-        tx,
-      });
-      row = await lockStoredVersionTx(tx, eq(legislationDocuments.id, row.id));
-      const refusal = await observeStoredCountryTx(tx, row, input);
-      if (refusal !== undefined) {
-        return refusal;
-      }
-    }
-    return row;
+    } as const;
   });
 
 const byPublisherId = (
@@ -1006,15 +832,6 @@ const byPublisherId = (
     workOf(input),
     eq(legislationDocuments.publisherExpressionId, publisherId),
   );
-
-const findByPublisherId = async ({
-  input,
-  publisherId,
-  scopedDb,
-}: StoredVersionLookup & {
-  publisherId: string;
-}): Promise<StoredVersionObservation> =>
-  await selectStoredVersion(scopedDb, byPublisherId(input, publisherId), input);
 
 type LegacyRowColumns = {
   metadata: SQLWrapper;
@@ -1061,130 +878,55 @@ const legacyIdentityMatch = (
   };
 };
 
-/**
- * Give a row written before publisher identities its id, in place, so it keeps
- * its UUID and everything that references it.
- *
- * The existing row-lock owner reads the selected row before attachment, so
- * its country can be verified before any identity is written. The claim is
- * still conditional on its publisher id being null: two writers (or a writer
- * and the backfill) cannot claim it twice. A row whose IRI names a different
- * version is never adopted.
- *
- * Bounded by the work: the candidates are the rows of one
- * `(source, eli, language)`, reached through the ELI index, and a work holds
- * one row per version.
- */
-const claimLegacyVersion = async ({
-  input,
-  publisherId,
-  window,
-  scopedDb,
-}: StoredVersionLookup & {
-  publisherId: string;
-  window: StoredWindow;
-}): Promise<CountryRefreshRefused | undefined> => {
+/** Probe without mutation before upload, then repeat under the Work lock. */
+const findStoredVersionTx = async (
+  tx: Transaction,
+  revision: LegislationRevision,
+  lock: boolean,
+) => {
+  const { input, window } = revision;
+  const read = async (where: SQL | undefined) =>
+    lock
+      ? await lockStoredVersionTx(tx, where)
+      : (await storedVersionQuery(tx, where)).at(0);
+  if (input.expression === undefined) {
+    return await read(
+      and(
+        workOf(input),
+        sql`${legislationDocuments.versionValidFrom} IS NOT DISTINCT FROM ${window.versionValidFrom}`,
+      ),
+    );
+  }
+  const { publisherId } = input.expression;
+  const stored = await read(byPublisherId(input, publisherId));
+  if (stored !== undefined) {
+    return stored;
+  }
   const legacy = alias(legislationDocuments, "legacy");
   const identity = legacyIdentityMatch(input, publisherId, window, legacy);
   if (identity === null) {
     return undefined;
   }
-  return await scopedDb(async (tx) => {
-    await declareWriterContract(tx);
-    // Use the same Work-before-expression order as commits and batched addresses.
-    await withAggregateLock({
-      aggregate: "legislationAmendmentWork",
-      id: input,
-      tx,
-    });
-    await lockExpressionIdentity(tx, input, publisherId);
-    const candidate = tx
-      .select({ id: legacy.id })
-      .from(legacy)
-      .where(
-        and(
-          eq(legacy.sourceId, input.sourceId),
-          eq(legacy.eli, input.eli),
-          eq(legacy.language, input.language),
-          isNull(legacy.publisherExpressionId),
-          identity.match,
-        ),
-      )
-      .orderBy(identity.preference, asc(legacy.id))
-      .limit(1);
-    const unclaimed = await lockStoredVersionTx(
-      tx,
+  const candidate = tx
+    .select({ id: legacy.id })
+    .from(legacy)
+    .where(
       and(
-        sql`${legislationDocuments.id} = (${candidate})`,
-        isNull(legislationDocuments.publisherExpressionId),
+        eq(legacy.sourceId, input.sourceId),
+        eq(legacy.eli, input.eli),
+        eq(legacy.language, input.language),
+        isNull(legacy.publisherExpressionId),
+        identity.match,
       ),
-    );
-    if (unclaimed === undefined) {
-      return undefined;
-    }
-    const refusal = await observeStoredCountryTx(tx, unclaimed, input);
-    if (refusal !== undefined) {
-      return refusal;
-    }
-    // audit: skip — background legislation ingestion; attaches the publisher's identity to an existing public row
-    await tx
-      .update(legislationDocuments)
-      // An identity attachment, not an edit: `updated_at` keeps its value.
-      .set({
-        publisherExpressionId: publisherId,
-        updatedAt: sql`${legislationDocuments.updatedAt}`,
-      })
-      .where(
-        and(
-          eq(legislationDocuments.id, unclaimed.id),
-          isNull(legislationDocuments.publisherExpressionId),
-        ),
-      );
-    return undefined;
-  });
-};
-
-/**
- * The row this version is stored in, if any.
- *
- * By the publisher's id when the connector supplies one: first the row that
- * already carries it, then a row written before ids existed that this version
- * can be proven to be (claimed in place), then once more by id, which finds
- * the row a concurrent claim or the backfill attached. The version-window
- * lookup is only for input that carries no id.
- */
-const findStoredVersion = async ({
-  input,
-  window,
-  scopedDb,
-}: StoredVersionLookup & {
-  window: StoredWindow;
-}): Promise<StoredVersionObservation> => {
-  if (input.expression === undefined) {
-    return await selectStoredVersion(
-      scopedDb,
-      and(
-        workOf(input),
-        sql`${legislationDocuments.versionValidFrom} IS NOT DISTINCT FROM ${window.versionValidFrom}`,
-      ),
-      input,
-    );
-  }
-  const { publisherId } = input.expression;
-  const stored = await findByPublisherId({ input, publisherId, scopedDb });
-  if (stored !== undefined) {
-    return stored;
-  }
-  const refusal = await claimLegacyVersion({
-    input,
-    publisherId,
-    window,
-    scopedDb,
-  });
-  if (refusal !== undefined) {
-    return refusal;
-  }
-  return await findByPublisherId({ input, publisherId, scopedDb });
+    )
+    .orderBy(identity.preference, asc(legacy.id))
+    .limit(1);
+  return await read(
+    and(
+      sql`${legislationDocuments.id} = (${candidate})`,
+      isNull(legislationDocuments.publisherExpressionId),
+    ),
+  );
 };
 
 type ProcessLegislationDocumentOptions = {
@@ -1193,38 +935,42 @@ type ProcessLegislationDocumentOptions = {
   writeSourceRaw?: WriteRawSourcePayload | undefined;
 };
 
-const validateSourceIdentity = async (
-  raw: LegislationDocumentInput,
+const observeVersion = async (
+  revision: LegislationRevision,
   scopedDb: ScopedDb,
-): Promise<void> => {
-  const hasAliases =
-    raw.identifiers?.some((identifier) => identifier !== raw.eli) === true;
-  if (raw.expression === undefined || hasAliases) {
-    const source = await scopedDb(async (tx) =>
-      (
-        await tx
-          .select({ identityMode: legislationSources.identityMode })
-          .from(legislationSources)
-          .where(eq(legislationSources.id, raw.sourceId))
-          .limit(1)
-      ).at(0),
-    );
+) =>
+  await scopedDb(async (tx) => {
+    const input = revision.input;
+    // audit: skip — the source counter orders observations before external I/O
+    const [source] = await tx
+      .update(legislationSources)
+      .set({
+        observationOrder: sql`${legislationSources.observationOrder} + 1`,
+        updatedAt: sql`${legislationSources.updatedAt}`,
+      })
+      .where(eq(legislationSources.id, input.sourceId))
+      .returning({
+        identityMode: legislationSources.identityMode,
+        order: legislationSources.observationOrder,
+      });
+    if (!source) {
+      return panic("Legislation source disappeared before observation");
+    }
     if (
-      source?.identityMode === LEGISLATION_IDENTITY_MODES.publisher &&
-      raw.expression === undefined
+      source.identityMode === LEGISLATION_IDENTITY_MODES.publisher &&
+      input.expression === undefined
     ) {
       panic("Publisher-identity legislation source requires an expression id");
     }
-    // Older legacy writers do not reserve aliases, so only fenced sources can
-    // prevent a later canonical work from claiming an alias already in use.
     if (
-      hasAliases &&
-      source?.identityMode !== LEGISLATION_IDENTITY_MODES.publisher
+      input.identifiers?.some((identifier) => identifier !== input.eli) &&
+      source.identityMode !== LEGISLATION_IDENTITY_MODES.publisher
     ) {
       panic("Legislation work aliases require a publisher-identity source");
     }
-  }
-};
+    const existing = await findStoredVersionTx(tx, revision, false);
+    return { existing, order: source.order };
+  });
 
 /**
  * Store + upsert one legislation document. Deduplicates by a source hash
@@ -1246,7 +992,6 @@ export const processLegislationDocument = async (
     writeSourceRaw = writeRawSourcePayload,
   }: ProcessLegislationDocumentOptions = {},
 ): Promise<ProcessLegislationResult> => {
-  await validateSourceIdentity(input, scopedDb);
   const revision = new LegislationRevision({
     ...input,
     country: input.country.trim().toUpperCase(),
@@ -1268,182 +1013,105 @@ export const processLegislationDocument = async (
   }
   const window = revision.window;
   const stated = statedClassification(revisionInput);
-  const expectedContentHash = revision.contentHash;
-
-  let existing = await findStoredVersion({
-    input: revisionInput,
-    window,
-    scopedDb,
-  });
-  if (isCountryRefreshRefused(existing)) {
-    return existing;
-  }
-  let classification = storedClassification(revisionInput, stated, existing);
-  let sourceHash = revision.sourceHash(classification);
-  const existingCorpusPlan =
-    existing === undefined
-      ? null
-      : planCorpusDocumentWrite({
-          documentId: existing.id,
-          jurisdiction: revisionInput.country,
-          ...revision.payload,
-          stored: storedCorpusWrite(existing),
-        });
-  const corpusAlreadySettled =
-    corpusMode === "off"
-      ? existing?.contentHash === null &&
-        existing.textS3Key === null &&
-        existing.normalizedS3Key === null &&
-        existing.astS3Key === null
-      : existingCorpusPlan?.type === "skipped-unchanged" ||
-        (existingCorpusPlan?.type === "skipped-empty" &&
-          existing?.contentHash === expectedContentHash &&
-          existing.textS3Key === null &&
-          existing.normalizedS3Key === null &&
-          existing.astS3Key === null);
-  if (
-    existing?.sourceHash === sourceHash &&
-    corpusAlreadySettled &&
-    canSkipStoredVersion(existing, classification)
-  ) {
-    await scopedDb(async (tx) => {
-      await syncLegislationAmendmentsTx(tx, {
-        work: revisionInput,
-        snapshot: revision.input.amendments,
+  const observation = await observeVersion(revision, scopedDb);
+  let existing = observation.existing;
+  if (existing !== undefined && countryDiffers(existing, revisionInput)) {
+    const refusal = await scopedDb(async (tx) => {
+      await declareWriterContract(tx);
+      await withAggregateLock({
+        aggregate: "legislationAmendmentWork",
+        id: revisionInput,
+        tx,
       });
+      const row = await findStoredVersionTx(tx, revision, true);
+      return await observeStoredCountryTx(tx, row, revisionInput);
     });
-    await settleLegislationCorpusProjection({
-      documentId: existing.id,
-      projection: revision.withoutCorpusWrite(classification),
-      scopedDb,
-    });
-    await recoverVersionChanges({
-      db: scopedDb,
-      works: [revisionInput],
-      around: existing.id,
-    });
-    return {
-      type: "stored",
-      id: existing.id,
-      inserted: false,
-      skipped: true,
-      corpusWriteFailed: false,
-      amendmentObservation,
-    };
+    if (refusal !== undefined) {
+      return refusal;
+    }
   }
-
-  const sourceRawOutcome = await storeSourceRaw({
+  const raw = await storeSourceRaw({
     input: revisionInput,
     existing,
     writeSourceRaw,
   });
-  if (sourceRawOutcome.status === "write-failed") {
+  if (raw.status === "write-failed") {
     return { type: "source-raw-write-failed" };
   }
-  const sourceRaw = sourceRawOutcome.value;
 
-  const written = await commitLegislationVersion({
-    revision,
-    existing,
-    stated,
-    sourceRaw,
-    corpusMode,
-    scopedDb,
-  });
-  if (isCountryRefreshRefused(written)) {
-    return written;
-  }
-  const { id } = written;
-  const inserted = written.row === undefined;
-  existing = written.row;
-  classification = written.classification;
-  sourceHash = written.sourceHash;
-
-  await reportWindowJunctions({
-    input: revisionInput,
-    window,
-    classification,
-    documentId: id,
-    scopedDb,
-  });
-
-  let corpusWriteFailed = false;
-  // Legislation mirrors the payload whenever corpus storage is on and never
-  // takes the `canonical` branch: that migration is deliberately case-law
-  // first. Legislation's payload volume does not justify moving off the
-  // Postgres columns, and its readers key off row state, which stays correct
-  // either way. Treating `canonical` as `dual-write` here is the scope
-  // decision, not an oversight.
-  if (corpusMode !== "off") {
-    const mirrored = (
-      await Result.tryPromise(async () => {
-        const projected = await revision.writeCorpus({
-          documentId: id,
-          stored: existing === undefined ? null : storedCorpusWrite(existing),
-          classification,
-          write: writeCorpus,
-        });
-        if (projected.isErr()) {
-          return projected;
-        }
-        const projection = projected.value;
-        // An unchanged outcome means the row already records exactly these
-        // pointers; a written or skipped-empty outcome records the keys, or
-        // null pointers where the payload carried no document. The empty
-        // payload's hash is still recorded: the corpus indexer's missing and
-        // stale scans require a non-null content hash, so a row whose indexed
-        // document refreshed to empty must stay visible to them — with a null
-        // hash the previously indexed text would remain searchable forever.
-        await settleLegislationCorpusProjection({
-          documentId: id,
-          projection,
-          scopedDb,
-        });
-        return Result.ok(undefined);
-      })
-    ).andThen((outcome) => outcome);
-    if (mirrored.isErr()) {
-      const error = mirrored.error;
-      corpusWriteFailed = true;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const documentId = existing?.id ?? createSafeId<"legislationDocument">();
+    const classification = storedClassification(
+      revisionInput,
+      stated,
+      existing,
+    );
+    const stored = existing === undefined ? null : storedCorpusWrite(existing);
+    const uploaded =
+      corpusMode === "off"
+        ? Result.ok(revision.withoutCorpusWrite(classification))
+        : (
+            await Result.tryPromise(
+              async () =>
+                await revision.writeCorpus({
+                  documentId,
+                  stored,
+                  classification,
+                  write: writeCorpus,
+                }),
+            )
+          ).andThen((result) => result);
+    if (uploaded.isErr()) {
       captureError(
-        error,
+        uploaded.error,
         handlerErrorContext("legislation.processLegislationDocument", {
-          documentId: id,
+          documentId,
           sourceId: revisionInput.sourceId,
           step: "processLegislationDocument.corpusWrite",
         }),
       );
-      await preserveLegislationCorpusWriteRetry({
-        documentId: id,
-        previousSourceHash: existing?.sourceHash ?? null,
-        expectedSourceHash: sourceHash,
+      return { type: "corpus-write-failed" };
+    }
+    const written = await commitLegislationVersion({
+      documentId,
+      order: observation.order,
+      stated,
+      sourceRaw: raw.value,
+      projection: uploaded.value,
+      scopedDb,
+    });
+    if (written.type === "country-refresh-refused") {
+      return written;
+    }
+    if (written.type === "rebind") {
+      existing = written.row;
+      continue;
+    }
+    if (written.type === "published") {
+      await reportWindowJunctions({
+        input: revisionInput,
+        window,
+        classification: written.classification,
+        documentId,
         scopedDb,
       });
     }
-  } else {
-    await settleLegislationCorpusProjection({
-      documentId: id,
-      projection: revision.withoutCorpusWrite(classification),
-      scopedDb,
+    await recoverVersionChanges({
+      db: scopedDb,
+      works: [revisionInput],
+      around: written.id,
     });
+    return {
+      type: "stored",
+      id: written.id,
+      inserted: written.type === "published" && written.inserted,
+      skipped: written.type === "skipped",
+      amendmentObservation,
+    };
   }
-
-  // Last: settling the corpus pointers advances the payload revision, and a
-  // summary records the revision it was computed from.
-  await recoverVersionChanges({
-    db: scopedDb,
-    works: [revisionInput],
-    around: id,
-  });
-
-  return {
-    type: "stored",
-    id,
-    inserted,
-    skipped: false,
-    corpusWriteFailed,
-    amendmentObservation,
-  };
+  return panic(
+    "Legislation expression changed identity twice during publication",
+  );
 };
 
 type LegislationIngestionSource = {
@@ -1452,16 +1120,15 @@ type LegislationIngestionSource = {
   config?: Record<string, unknown> | undefined;
 };
 
-export type RunLegislationIngestionOptions = {
-  adapter: LegislationSourceAdapter;
-  source: LegislationIngestionSource;
-  scopedDb: ScopedDb;
-  signal: AbortSignal;
-  /** Cap for this cycle; defaults to the adapter's own, then MAX_SYNC_PAGES. */
-  maxPages?: number | undefined;
-  /** Test seam; production writes through the object-storage client. */
-  writeSourceRaw?: WriteRawSourcePayload;
-};
+export type RunLegislationIngestionOptions =
+  ProcessLegislationDocumentOptions & {
+    adapter: LegislationSourceAdapter;
+    source: LegislationIngestionSource;
+    scopedDb: ScopedDb;
+    signal: AbortSignal;
+    /** Cap for this cycle; defaults to the adapter's own, then MAX_SYNC_PAGES. */
+    maxPages?: number | undefined;
+  };
 
 export type RunLegislationIngestionResult = {
   inserted: number;
@@ -1497,6 +1164,7 @@ export const runLegislationIngestion = async ({
   scopedDb,
   signal,
   maxPages,
+  corpus,
   writeSourceRaw,
 }: RunLegislationIngestionOptions): Promise<RunLegislationIngestionResult> => {
   let cursor = source.syncCursor;
@@ -1554,8 +1222,7 @@ export const runLegislationIngestion = async ({
     }
 
     const { documents, nextCursor, coverage: pageCoverage } = pageResult.value;
-    let corpusWriteFailures = 0;
-    let sourceRawWriteFailures = 0;
+    let uploadFailed = false;
     for (const document of documents) {
       const checked = restrictLegislationDocumentUrls({
         // The runner holds the source row, so it stamps the identity rather
@@ -1585,7 +1252,7 @@ export const runLegislationIngestion = async ({
       const result = await processLegislationDocument(
         checked.document,
         scopedDb,
-        { writeSourceRaw },
+        { corpus, writeSourceRaw },
       );
       if (result.type === "country-refresh-refused") {
         countryRefreshRefused += 1;
@@ -1600,8 +1267,11 @@ export const runLegislationIngestion = async ({
         });
         continue;
       }
-      if (result.type === "source-raw-write-failed") {
-        sourceRawWriteFailures += 1;
+      if (
+        result.type === "source-raw-write-failed" ||
+        result.type === "corpus-write-failed"
+      ) {
+        uploadFailed = true;
         continue;
       }
       if (result.skipped) {
@@ -1609,15 +1279,9 @@ export const runLegislationIngestion = async ({
       } else {
         inserted += 1;
       }
-      if (result.corpusWriteFailed) {
-        corpusWriteFailures += 1;
-      }
     }
-    if (corpusWriteFailures > 0 || sourceRawWriteFailures > 0) {
-      // Hold the cursor on a page with failed object-storage writes: cursor
-      // sources do not re-emit consumed pages, so advancing would leave
-      // the preserved source-hash retry unreachable until the source
-      // changes again.
+    if (uploadFailed) {
+      // A cursor source may never emit this page again once acknowledged.
       break;
     }
     // A refused refresh is collected: its durable note committed on the row.
