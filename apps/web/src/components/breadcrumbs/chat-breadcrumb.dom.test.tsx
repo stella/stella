@@ -21,8 +21,12 @@ const { AuthenticatedUserProvider } =
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { Breadcrumb, BreadcrumbList } = await import("@stll/ui/breadcrumb");
-const { chatThreadOptions, groupedChatThreadsOptions, nextChatThreadTick } =
-  await import("@/features/chat/queries");
+const {
+  chatThreadOptions,
+  chatThreadTitleOptions,
+  groupedChatThreadsOptions,
+  nextChatThreadTick,
+} = await import("@/features/chat/queries");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ChatBreadcrumb } = await import("./chat-breadcrumb");
 
@@ -169,20 +173,26 @@ const renderCrumb = async (
     isServer: false,
   });
   await appRouter.load();
-  const ui = testing.render(
+  const tree = (signedIn: typeof user) => (
     <AnalyticsContext value={noopAnalytics}>
       <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
-            <AuthenticatedUserProvider user={user}>
+            <AuthenticatedUserProvider user={signedIn}>
               <router.RouterProvider router={appRouter} />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
       </QueryClientProvider>
-    </AnalyticsContext>,
+    </AnalyticsContext>
   );
-  return { ui, appRouter };
+  const ui = testing.render(tree(user));
+  const signInAs = async (next: typeof user) => {
+    await testing.act(async () => {
+      ui.rerender(tree(next));
+    });
+  };
+  return { ui, appRouter, signInAs };
 };
 
 /** The crumb of the current chat, which the list holds. */
@@ -419,20 +429,27 @@ const holdRequests = () => {
     },
     { preconnect: previousFetch.preconnect },
   );
-  return async (pathEnd: string, response: Response) => {
-    await testing.waitFor(() =>
-      expect(held.some(({ path }) => path.endsWith(pathEnd))).toBe(true),
-    );
+  const asked = (pathEnd: string) =>
+    held.some(({ path }) => path.endsWith(pathEnd));
+  const answer = async (pathEnd: string, response: Response) => {
+    await testing.waitFor(() => expect(asked(pathEnd)).toBe(true));
     const index = held.findIndex(({ path }) => path.endsWith(pathEnd));
     const [request] = held.splice(index, 1);
     await testing.act(async () => {
       request?.answer(response);
     });
   };
+  return { answer, asked };
 };
 
-const failure = () =>
-  Response.json({ message: "Unavailable" }, { status: 500 });
+const failure = (status = 500) =>
+  Response.json({ message: "Unavailable" }, { status });
+
+const unlistedTitleKey = chatThreadTitleOptions({
+  activeOrganizationId: user.activeOrganizationId,
+  key: { threadId: UNLISTED_ID },
+  persistedThread: undefined,
+}).queryKey;
 
 type CrumbUi = ReturnType<typeof testing.render>;
 
@@ -450,6 +467,13 @@ const typeDraft = async (ui: CrumbUi, shownTitle: string) => {
       expect(ui.getByRole("textbox")).toBe(input);
       expect(ui.getByDisplayValue(DRAFT_TITLE)).toBe(input);
     },
+    /** One trail item holds both: a phone shows only the last one. */
+    expectBeside: (feedback: HTMLElement) => {
+      const items = ui.getAllByRole("listitem");
+      expect(items).toHaveLength(1);
+      expect(items.at(-1)?.contains(feedback)).toBe(true);
+      expect(items.at(-1)?.contains(input)).toBe(true);
+    },
     cancel: async () => {
       await testing.act(async () => {
         testing.fireEvent.keyDown(input, { key: "Escape" });
@@ -459,7 +483,7 @@ const typeDraft = async (ui: CrumbUi, shownTitle: string) => {
 };
 
 test("a new chat's rename draft stays open while its first title loads and after it arrives", async () => {
-  const answer = holdRequests();
+  const { answer } = holdRequests();
   const client = createClient();
   seedList(client, []);
   seedThread(client, UNLISTED_ID, false);
@@ -470,7 +494,7 @@ test("a new chat's rename draft stays open while its first title loads and after
   await testing.act(async () => {
     seedThread(client, UNLISTED_ID, true);
   });
-  await ui.findByRole("status");
+  draft.expectBeside(await ui.findByRole("status"));
   draft.expectKept();
 
   await answer("/title", Response.json({ title: UNLISTED_TITLE }));
@@ -484,7 +508,7 @@ test("a new chat's rename draft stays open while its first title loads and after
 });
 
 test("a new chat's rename draft stays open beside a failed title read and its retry", async () => {
-  const answer = holdRequests();
+  const { answer } = holdRequests();
   const client = createClient();
   seedList(client, []);
   seedThread(client, UNLISTED_ID, false);
@@ -496,17 +520,18 @@ test("a new chat's rename draft stays open beside a failed title read and its re
     seedThread(client, UNLISTED_ID, true);
   });
   await answer("/title", failure());
-  await ui.findByRole("alert");
+  draft.expectBeside(await ui.findByRole("alert"));
   draft.expectKept();
   // The thread's own facts stay current: it has messages to suggest from.
   expect(
     ui.getByRole("button", { name: messages.chat.suggestTitle }),
   ).toBeDefined();
 
+  const retry = ui.getByRole("button", { name: messages.common.retry });
+  // The press leaves the focus in the editor, which commits on blur.
+  expect(testing.fireEvent.mouseDown(retry)).toBe(false);
   await testing.act(async () => {
-    testing.fireEvent.click(
-      ui.getByRole("button", { name: messages.common.retry }),
-    );
+    testing.fireEvent.click(retry);
   });
   await answer("/title", Response.json({ title: UNLISTED_TITLE }));
   await testing.waitFor(() =>
@@ -516,7 +541,7 @@ test("a new chat's rename draft stays open beside a failed title read and its re
 });
 
 test("a rename draft stays open when its chat leaves the loaded list and every later read waits or fails", async () => {
-  const answer = holdRequests();
+  const { answer } = holdRequests();
   const client = createClient();
   seedList(client, [CURRENT]);
   const { ui } = await renderCrumb(client, CURRENT.id);
@@ -539,7 +564,7 @@ test("a rename draft stays open when its chat leaves the loaded list and every l
 });
 
 test("a rename draft stays open when the chat list itself is read from nothing again", async () => {
-  const answer = holdRequests();
+  const { answer } = holdRequests();
   const client = createClient();
   seedList(client, [CURRENT]);
   const { ui } = await renderCrumb(client, CURRENT.id);
@@ -561,7 +586,7 @@ test("a rename draft stays open when the chat list itself is read from nothing a
 });
 
 test("an older chat shows its loading state, never the new chat title, until its title arrives", async () => {
-  const answer = holdRequests();
+  const { answer } = holdRequests();
   const client = createClient();
   seedList(client, []);
   seedThread(client, UNLISTED_ID, true);
@@ -585,9 +610,136 @@ test("another chat starts from its own loading state, not from the title before 
   await ui.findByRole("button", { name: CURRENT.title });
 
   await testing.act(async () => {
-    await appRouter.navigate({ to: `/chat/${OTHER_UNLISTED_ID}` });
+    await appRouter.navigate({
+      to: "/chat/$threadId",
+      params: { threadId: OTHER_UNLISTED_ID },
+    });
   });
   await ui.findByRole("status");
   expect(ui.queryByText(CURRENT.title)).toBeNull();
   expect(ui.queryByText(messages.chat.newChat)).toBeNull();
+
+  // Back on the first chat, now out of the list: its own read waits again.
+  await testing.act(async () => {
+    seedList(client, [OTHER]);
+    await appRouter.navigate({
+      to: "/chat/$threadId",
+      params: { threadId: CURRENT.id },
+    });
+  });
+  expect(ui.getByRole("status")).toBeDefined();
+  expect(ui.queryByText(CURRENT.title)).toBeNull();
+});
+
+const otherAccounts = [
+  {
+    name: "organization",
+    account: {
+      ...user,
+      activeOrganizationId: "00000000-0000-7000-8000-00000000eeee",
+    },
+  },
+  {
+    name: "member",
+    account: { ...user, id: "00000000-0000-7000-8000-00000000eeef" },
+  },
+];
+
+for (const { account, name } of otherAccounts) {
+  test(`another ${name} on the same chat starts from its own loading state`, async () => {
+    holdRequests();
+    const client = createClient();
+    seedList(client, [CURRENT]);
+    const { signInAs, ui } = await renderCrumb(client, CURRENT.id);
+    await ui.findByRole("button", { name: CURRENT.title });
+    await typeDraft(ui, CURRENT.title);
+
+    await signInAs(account);
+    expect(ui.getByRole("status")).toBeDefined();
+    expect(ui.queryByRole("textbox")).toBeNull();
+    expect(ui.queryByText(CURRENT.title)).toBeNull();
+  });
+}
+
+for (const status of [403, 404]) {
+  test(`a first title read answered ${String(status)} clears the crumb of a chat already shown`, async () => {
+    const { answer } = holdRequests();
+    const client = createClient();
+    seedList(client, []);
+    seedThread(client, UNLISTED_ID, false);
+    const { ui } = await renderCrumb(client, UNLISTED_ID);
+    await ui.findByRole("button", { name: messages.chat.newChat });
+
+    await testing.act(async () => {
+      seedThread(client, UNLISTED_ID, true);
+    });
+    await ui.findByRole("status");
+    await answer("/title", failure(status));
+    await testing.waitFor(() =>
+      expect(ui.queryAllByRole("listitem").length).toBe(0),
+    );
+  });
+
+  test(`a title refresh answered ${String(status)} clears the crumb and leaves no title to show again`, async () => {
+    const { answer } = holdRequests();
+    const client = createClient();
+    seedList(client, []);
+    seedThread(client, UNLISTED_ID, true);
+    client.setQueryData(unlistedTitleKey, UNLISTED_TITLE);
+    const { ui } = await renderCrumb(client, UNLISTED_ID);
+    await ui.findByRole("button", { name: UNLISTED_TITLE });
+
+    const refresh = client.refetchQueries({ queryKey: unlistedTitleKey });
+    await answer("/title", failure(status));
+    await refresh;
+    await testing.waitFor(() =>
+      expect(ui.queryAllByRole("listitem").length).toBe(0),
+    );
+
+    const reset = client.resetQueries({ queryKey: unlistedTitleKey });
+    await ui.findByRole("status");
+    expect(ui.queryByText(UNLISTED_TITLE)).toBeNull();
+    await answer("/title", Response.json({ title: UNLISTED_TITLE }));
+    await reset;
+    expect(
+      await ui.findByRole("button", { name: UNLISTED_TITLE }),
+    ).toBeDefined();
+  });
+}
+
+test("a thread read answered 403 clears the crumb of a chat that left the list", async () => {
+  const { answer } = holdRequests();
+  const client = createClient();
+  seedList(client, [CURRENT]);
+  const { ui } = await renderCrumb(client, CURRENT.id);
+  await ui.findByRole("button", { name: CURRENT.title });
+
+  await testing.act(async () => {
+    seedList(client, [OTHER]);
+  });
+  await ui.findByRole("status");
+  await answer("/messages", failure(403));
+  await testing.waitFor(() =>
+    expect(ui.queryAllByRole("listitem").length).toBe(0),
+  );
+});
+
+test("a saved chat asks for its title only once the list answers without it", async () => {
+  const { answer, asked } = holdRequests();
+  const client = createClient();
+  seedThread(client, UNLISTED_ID, true);
+  const { ui } = await renderCrumb(client, UNLISTED_ID);
+  await testing.waitFor(() => expect(asked("/threads")).toBe(true));
+  expect(asked("/title")).toBe(false);
+
+  await answer(
+    "/threads",
+    Response.json({
+      global: [OTHER],
+      nextCursor: null,
+      workspaces: [],
+    } satisfies ThreadsPage),
+  );
+  await answer("/title", Response.json({ title: UNLISTED_TITLE }));
+  expect(await ui.findByRole("button", { name: UNLISTED_TITLE })).toBeDefined();
 });

@@ -73,12 +73,12 @@ const openSlot = (threadExists: boolean) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const slot = (persistedThread: ChatThreadFetched) => (
+  const slot = (persistedThread: ChatThreadFetched, signedIn = user) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages}>
-        <AuthenticatedUserProvider user={user}>
+        <AuthenticatedUserProvider user={signedIn}>
           <FileChatTitleSlot
-            activeOrganizationId={user.activeOrganizationId}
+            activeOrganizationId={signedIn.activeOrganizationId}
             hasMessages
             persistedThread={persistedThread}
             threadRef={{ scope: "global", threadId: THREAD_ID }}
@@ -93,6 +93,9 @@ const openSlot = (threadExists: boolean) => {
     ui,
     persist: () => {
       ui.rerender(slot(threadRead(true)));
+    },
+    persistFor: (signedIn: typeof user) => {
+      ui.rerender(slot(threadRead(true), signedIn));
     },
     answerTitle: async (response: Response) => {
       await testing.act(async () => {
@@ -141,6 +144,37 @@ for (const { alerts, name, response, shownTitle } of outcomes) {
     expect(ui.getByRole("button", { name: shownTitle })).toBeDefined();
   });
 }
+
+for (const status of [403, 404]) {
+  test(`a title read answered ${String(status)} ends a title and rename already shown`, async () => {
+    const { answerTitle, persist, ui } = openSlot(false);
+    persist();
+    await ui.findByRole("status");
+    expect(
+      ui.getByRole("button", { name: messages.chat.newChat }),
+    ).toBeDefined();
+
+    await answerTitle(Response.json({ message: "Not found" }, { status }));
+    expect(await ui.findByRole("alert")).toBeDefined();
+    expect(
+      ui.queryByRole("button", { name: messages.chat.newChat }),
+    ).toBeNull();
+  });
+}
+
+test("another organization on the same file chat starts from its own loading state", () => {
+  const { persistFor, ui } = openSlot(false);
+  testing.fireEvent.click(
+    ui.getByRole("button", { name: messages.chat.newChat }),
+  );
+  persistFor({
+    ...user,
+    activeOrganizationId: "00000000-0000-7000-8000-00000000eeee",
+  });
+  expect(ui.getByRole("status")).toBeDefined();
+  expect(ui.queryByRole("textbox")).toBeNull();
+  expect(ui.queryByRole("button")).toBeNull();
+});
 
 test("a saved file chat shows its loading state until its title arrives", async () => {
   const { answerTitle, ui } = openSlot(true);
