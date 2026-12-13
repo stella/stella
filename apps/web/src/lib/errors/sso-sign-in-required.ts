@@ -1,4 +1,4 @@
-import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso-entry";
 import { stellaToast } from "@stll/ui/toast";
 
 import {

@@ -820,6 +820,7 @@ const DESKTOP_RUST_INPUTS = [
   "packages/api-contract/src/billing.ts",
   "packages/api-contract/src/browser-control.ts",
   "packages/api-contract/src/browser-site-grants.ts",
+  "packages/api-contract/src/refusal-constants.ts",
   "packages/api-contract/src/browser-step-gate.ts",
   "packages/api-contract/src/business-registries.ts",
   "packages/api-contract/src/case-law-analysis.ts",

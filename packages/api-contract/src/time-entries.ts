@@ -27,7 +27,7 @@ export type {
   TimeEntrySummary,
 } from "./time-entry-types";
 
-export const TIME_ENTRY_RATE_REQUIRED_CODE = "time_entry_rate_required";
+export { TIME_ENTRY_RATE_REQUIRED_CODE } from "./refusal-constants";
 
 type UnknownRecord = Record<string, unknown> & {
   actions?: unknown;

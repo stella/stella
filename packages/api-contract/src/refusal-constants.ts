@@ -1,0 +1,37 @@
+/**
+ * Dependency-free refusal codes re-exported by their domain schema modules.
+ *
+ * Startup error decoders import these constants directly so they do not pull
+ * Valibot schemas and domain helpers into the initial client bundle.
+ */
+
+/** Why the API refused to store a website approval. */
+export const BROWSER_SITE_GRANT_REFUSAL_CODE = {
+  /** The user already allows `BROWSER_SITE_GRANTS_MAX` websites. */
+  limitReached: "browser_site_grant_limit_reached",
+  /** The address is not a plain HTTPS one, so it names no grantable site. */
+  notHttps: "browser_site_grant_not_https",
+} as const;
+
+export const CHAT_LOCAL_RUN_REFUSAL = {
+  /** Running chat turns on a computer is not enabled for this member. */
+  unavailable: "local_run_unavailable",
+  /** The organization does not let a run go that far without asking. */
+  approvalsAboveLimit: "local_run_approvals_above_limit",
+  /**
+   * The organization keeps AI off members' computers (`desktopAIActions` is
+   * `off`). A run already going when it was turned off finishes.
+   */
+  organizationOff: "local_run_organization_off",
+  /** A turn cannot both run in the agent sandbox and on a computer. */
+  conflictingRunMode: "local_run_conflicting_run_mode",
+  /**
+   * The folder a member asked to allow is not one their computer lists. Only
+   * the folder approval endpoint answers it.
+   */
+  folderUnavailable: "local_run_folder_unavailable",
+} as const;
+export type ChatLocalRunRefusal =
+  (typeof CHAT_LOCAL_RUN_REFUSAL)[keyof typeof CHAT_LOCAL_RUN_REFUSAL];
+
+export const TIME_ENTRY_RATE_REQUIRED_CODE = "time_entry_rate_required";
