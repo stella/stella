@@ -18,7 +18,6 @@ import type { Transaction } from "@/api/db/root";
 import { abortTransaction, transactionAbortError } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
-  contacts,
   documentReferenceCounters,
   workspaceMembers,
   workspaces,
@@ -36,7 +35,10 @@ import {
   resourceIdSchema,
   userIdSchema,
 } from "@/api/lib/custom-schema";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import {
+  lockMatterCreationClient,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import { databaseConstraintRefusal } from "@/api/lib/db/constraint-refusals";
 import { resolveWorkspaceMemberAuthority } from "@/api/lib/db/member-authority";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -534,18 +536,11 @@ export const updateWorkspaceHandler = async function* ({
     }
 
     if (body.clientId !== undefined) {
-      const client = await tx
-        .select({ id: contacts.id })
-        .from(contacts)
-        .where(
-          and(
-            eq(contacts.id, body.clientId),
-            eq(contacts.organizationId, organizationId),
-          ),
-        )
-        .for("update")
-        .limit(1)
-        .then((rows) => rows.at(0) ?? null);
+      const client = await lockMatterCreationClient({
+        tx,
+        organizationId,
+        contactId: body.clientId,
+      });
 
       if (!client) {
         return {
