@@ -542,6 +542,24 @@ export const PROVISION_KEYS_FIELD = "provision_keys";
 export const PUBLISHER_SUMMARY_FIELD = "headnote";
 
 /**
+ * The index field saying which of a decision's passages a document is. Raw
+ * text beside the older `is_opening` flag, because the engine tags a split
+ * with a raw text field's values and never with a boolean's: a query that
+ * requires the opening kind skips every split of body passages unopened.
+ */
+export const PASSAGE_KIND_FIELD = "passage_kind";
+
+export const PASSAGE_KINDS = { opening: "opening", body: "body" } as const;
+
+/**
+ * The index field ordering a decision's copies: its projection epoch when the
+ * copy was built. Content that changed, and a decision that came back after
+ * an erasure, always has a higher one. Copies of one epoch hold one content
+ * and differ by projection revision alone (`corpus-index-copy-order.ts`).
+ */
+export const COPY_EPOCH_FIELD = "epoch";
+
+/**
  * The index field carrying a decision's classification: the subject-index
  * terms and areas of law the publisher filed it under, from
  * `publisher-summary.ts`. A separate field because it is a different kind of

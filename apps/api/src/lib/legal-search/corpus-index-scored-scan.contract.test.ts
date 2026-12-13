@@ -204,6 +204,7 @@ const decisionDocuments = (batch: number, slot: number) => {
       ast,
     },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   physicalPassagesByDocument.set(input.documentId, documents.length);
   return documents;
@@ -244,6 +245,7 @@ const tiedDocuments = (serial: number) => {
     input,
     payload: { text: "tie", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(documents).toHaveLength(1);
   physicalPassagesByDocument.set(input.documentId, documents.length);
@@ -293,6 +295,7 @@ const provisionDocuments = () =>
       },
       payload: { text, ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     }),
   );
 
@@ -361,6 +364,7 @@ const floodDocuments = () =>
         ast,
       },
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     expect(documents).toHaveLength(3);
     expect(new Set(documents.map(({ text }) => text.length))).toEqual(
@@ -492,6 +496,7 @@ const readScanPage = async ({
     rankingMode,
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
+    hitSplitFields: null,
     extractId: (hit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: (snippet) => {
@@ -717,6 +722,7 @@ describe.skipIf(!runEngineTests)(
           input,
           payload: { text: "Czech decision", ast: null },
           revision: REVISION,
+          projectionEpoch: 1n,
         });
         const oldSlovak = buildCaseLawProjectionDocuments({
           manifest: MANIFEST,
@@ -729,12 +735,14 @@ describe.skipIf(!runEngineTests)(
           },
           payload: { text: "Slovak decision", ast: null },
           revision: REVISION,
+          projectionEpoch: 1n,
         });
         const newCzech = buildCaseLawProjectionDocuments({
           manifest: v9,
           input,
           payload: { text: "Czech decision", ast: null },
           revision: REVISION,
+          projectionEpoch: 1n,
         });
         expect(oldCzech.at(0)?.[PROJECTION_GENERATION_FIELD]).toBeUndefined();
         expect(newCzech.at(0)?.[PROJECTION_GENERATION_FIELD]).toBe(

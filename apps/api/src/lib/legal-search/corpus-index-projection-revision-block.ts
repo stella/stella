@@ -1105,6 +1105,7 @@ const buildCorpusProjectionRevisionBlock = (
           input: material.input,
           payload,
           revision: material.lease.intentId,
+          projectionEpoch: material.projectionEpoch,
         });
       case "legislation":
         return buildCorpusProjectionDocuments({

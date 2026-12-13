@@ -394,12 +394,10 @@ test("config attestation rejects text fast-field normalizer drift", async () => 
     "unobserved",
   );
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.message).toContain(
-      "configuration drift at $.doc_mapping.field_mappings[1].fast",
-    );
-  }
+  expect(result.unwrap()).toEqual({
+    status: "different",
+    path: "$.doc_mapping.field_mappings[1].fast",
+  });
 });
 
 test("config attestation rejects semantic keys omitted from a manifest", async () => {
@@ -434,12 +432,10 @@ test("config attestation rejects semantic keys omitted from a manifest", async (
     "unobserved",
   );
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.message).toContain(
-      "configuration drift at $.doc_mapping.timestamp_field",
-    );
-  }
+  expect(result.unwrap()).toEqual({
+    status: "different",
+    path: "$.doc_mapping.timestamp_field",
+  });
 });
 
 test("config attestation fails closed on physical mapping drift", async () => {
@@ -463,11 +459,10 @@ test("config attestation fails closed on physical mapping drift", async () => {
     "unobserved",
   );
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.message).toContain("configuration drift");
-    expect(result.error.message).toContain("tokenizer");
-  }
+  expect(result.unwrap()).toEqual({
+    status: "different",
+    path: expect.stringContaining("tokenizer"),
+  });
 });
 
 test("config attestation rejects an extra physical field mapping", async () => {
@@ -500,10 +495,51 @@ test("config attestation rejects an extra physical field mapping", async () => {
     "unobserved",
   );
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.message).toContain("field_mappings.length");
-  }
+  expect(result.unwrap()).toEqual({
+    status: "different",
+    path: "$.doc_mapping.field_mappings.length",
+  });
+});
+
+test("config attestation reports a setting the manifest does not name", async () => {
+  const config = finalCaseLawConfig();
+  responseBody = {
+    index_config: {
+      ...config,
+      index_uri: `s3://corpus-indexes/${config.index_id}`,
+      indexing_settings: { ...config.indexing_settings, added_default: 1 },
+    },
+  };
+  baseState.patchConfig({
+    CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
+  });
+
+  const result = await getCorpusIndexClient("q09").attestIndexConfig(
+    config,
+    "unobserved",
+  );
+
+  expect(result.unwrap()).toEqual({
+    status: "different",
+    path: "$.indexing_settings.added_default",
+  });
+});
+
+test("a configuration the engine did not report is an error, never a difference", async () => {
+  baseState.patchConfig({
+    CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
+  });
+  const attest = async () =>
+    await getCorpusIndexClient("q09").attestIndexConfig(
+      finalCaseLawConfig(),
+      "unobserved",
+    );
+
+  responseStatus = 503;
+  expect((await attest()).isErr()).toBe(true);
+  responseStatus = 200;
+  responseBody = { index_uid: "case_law_v5_cs_sk:01JTEST" };
+  expect((await attest()).isErr()).toBe(true);
 });
 
 test("search sends the documented sort_by parameter", async () => {
@@ -894,6 +930,7 @@ const readSortedPage = async (
     parsedCursor: null,
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
+    hitSplitFields: null,
     extractId: (hit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: () => null,

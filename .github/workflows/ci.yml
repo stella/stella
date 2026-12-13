@@ -157,6 +157,7 @@ jobs:
       rustfs: ${{ steps.images.outputs.rustfs }}
       valkey: ${{ steps.images.outputs.valkey }}
       quickwit: ${{ steps.images.outputs.quickwit }}
+      quickwit_v093: ${{ steps.images.outputs.quickwit-v093 }}
       # Pull requests run lightweight guards, lint and type checks.
       # Test shards retain PR coverage and certify affected merge groups.
       # Builds, images, browsers and services certify the merge group.
@@ -4318,8 +4319,11 @@ jobs:
         timeout-minutes: 6
         env:
           QUICKWIT_IMAGE: ${{ needs.ci-plan.outputs.quickwit }}
+          QUICKWIT_V093_IMAGE: ${{ needs.ci-plan.outputs.quickwit_v093 }}
         run: |
-          image=$(bun .workflow-tooling/scripts/ci-service-images.ts --pull-images "$QUICKWIT_IMAGE")
+          images=$(bun .workflow-tooling/scripts/ci-service-images.ts --pull-images "$QUICKWIT_IMAGE" "$QUICKWIT_V093_IMAGE")
+          { read -r image && read -r v093_image; } <<< "$images"
+          echo "STELLA_CORPUS_ENGINE_V093_IMAGE=$v093_image" >> "$GITHUB_ENV"
           docker run --pull=never -d --name corpus-engine \
             -p 127.0.0.1:7290:7280 -p 127.0.0.1:7291:7280 \
             "$image" run

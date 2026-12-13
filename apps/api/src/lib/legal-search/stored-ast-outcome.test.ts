@@ -123,6 +123,7 @@ describe("a stored block of a type this reader does not declare", () => {
       // carry its words into the index.
       payload: { text: "Okresný súd rozhodol takto:", ast },
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     const indexed = documents.map(({ text }) => text).join("\n");
     expect(indexed).toContain("zmenkový platobný rozkaz");
@@ -323,6 +324,7 @@ const materialOf = (entityId: string): CorpusProjectionMaterial => ({
   family: "case_law",
   manifest: CORPUS_INDEX_MANIFESTS.case_law_v5,
   input: { ...SK_INPUT, documentId: entityId },
+  projectionEpoch: 1n,
   payloadOwner: caseLawPayloadOwnerFromSelection({
     decisionId: entityId,
     generation: REVISION,

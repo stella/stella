@@ -1,4 +1,6 @@
 x-quickwit09-index-root-uri: &quickwit09-index-root-uri s3://stella-quickwit-09/indexes
+# No service here: the build CI also runs the case_law_v13 engine suites against.
+x-quickwit-v093-image: ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53
 
 services:
   postgres:

@@ -39,9 +39,10 @@ import {
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import {
-  CASE_LAW_INDEX_GROUP_CONTRACT_OF,
+  CASE_LAW_INDEX_GROUP_NAMES,
   type CASE_LAW_INDEX_GROUP_OF,
   type CASE_LAW_INDEX_GROUP_REHOMES,
+  caseLawIndexGroupContractAt,
 } from "@/api/lib/legal-search/case-law-index-groups";
 import {
   CASE_LAW_RANKING_SIGNAL_FIELDS,
@@ -52,6 +53,7 @@ import {
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   canonicalCorpusIndexMaturationPeriod,
+  COPY_EPOCH_FIELD,
   CORPUS_FINAL_INDEX_CONFIG_VERSION,
   CORPUS_FINAL_INDEX_DOCSTORE_DEFAULT,
   CORPUS_FINAL_INDEX_DOCSTORE_V7,
@@ -69,14 +71,20 @@ import {
   DECISION_TERMS_PARTIAL_FIELD,
   DECISION_TIMESTAMP_FIELD,
   FOLDED_TOKENIZER,
+  PASSAGE_KIND_FIELD,
+  PASSAGE_KINDS,
   PROJECTION_GENERATION_FIELD,
   PUBLISHER_KEYWORDS_FIELD,
   PUBLISHER_SUMMARY_FIELD,
   STEM_FIELD_OF,
 } from "@/api/lib/legal-search/corpus-index-config";
-import { QUICKWIT_V09_BUILD_VERSION } from "@/api/lib/legal-search/corpus-index-engine-version";
+import {
+  QUICKWIT_V09_BUILD_VERSION,
+  QUICKWIT_V093_BUILD_VERSION,
+} from "@/api/lib/legal-search/corpus-index-engine-version";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
 import {
+  caseLawCorpusGenerationOrder,
   CORPUS_INDEX_ID_MAX_LENGTH,
   corpusIndexId,
   corpusIndexPattern,
@@ -95,7 +103,8 @@ type CorpusIndexManifestBase = {
   schemaVersion: typeof CORPUS_INDEX_MANIFEST_SCHEMA_VERSION;
   cluster: "q09";
   engine: {
-    binaryVersion: typeof QUICKWIT_V09_BUILD_VERSION;
+    binaryVersion:
+      typeof QUICKWIT_V09_BUILD_VERSION | typeof QUICKWIT_V093_BUILD_VERSION;
     indexConfig: ReturnType<typeof indexConfig>;
   };
 };
@@ -401,14 +410,31 @@ type CaseLawV12Manifest = Omit<
   };
 };
 
+/** Where a generation writes which of a decision's passages a document is. */
+type CaseLawPassageKindContract = {
+  field: typeof PASSAGE_KIND_FIELD;
+  values: typeof PASSAGE_KINDS;
+};
+
 /**
- * v11's documents for United States decisions only: the generation a US load
- * is built into offline, beside the serving one, and switched to by the gated
- * flip. Every document matches the serving generation's, so a flipped reader
- * sees the same passages; partial, so it never serves the family.
+ * v11's passages for United States decisions only: the generation a US load is
+ * built into offline, beside the serving one, and switched to by the gated
+ * flip. A flipped reader sees the same text, filters and ranking inputs;
+ * partial, so it never serves the family.
+ *
+ * Beyond v11 each document names its passage kind, which is the generation's
+ * one partition and one tag, and the epoch of its copy. Which copies a reader
+ * accepts by that epoch is never part of this manifest: the manifest is
+ * hashed into every fingerprint, so a rule stated here could only change with
+ * a rebuild.
  */
-type CaseLawV13Manifest = Omit<CaseLawV11Manifest, "generation"> & {
+type CaseLawV13Manifest = CaseLawManifestBase & {
   generation: "case_law_v13";
+  projection: Omit<CaseLawV11Manifest["projection"], "builderVersion"> & {
+    builderVersion: "case-law-passages-v7";
+    passageKind: CaseLawPassageKindContract;
+    copyEpochField: typeof COPY_EPOCH_FIELD;
+  };
 };
 
 type LegislationV2Manifest = CorpusIndexManifestBase & {
@@ -601,7 +627,8 @@ type IndexConfigOptions = {
    */
   defaultSearchFields: string[];
   /** Absent on every generation before v11, so their digests keep their bytes. */
-  partitionKey?: typeof CASE_LAW_OPENING_PARTITION_KEY;
+  partitionKey?:
+    typeof CASE_LAW_OPENING_PARTITION_KEY | typeof PASSAGE_KIND_FIELD;
 };
 
 /**
@@ -650,6 +677,9 @@ const indexConfig = ({
     retention: null,
   }) satisfies Omit<CorpusIndexConfig, "index_id">;
 
+const CASE_NUMBER_FIELD = "case_number";
+const ECLI_FIELD = "ecli";
+
 const caseLawFields = (): CorpusIndexFieldMapping[] => [
   ...commonFields(),
   {
@@ -660,7 +690,7 @@ const caseLawFields = (): CorpusIndexFieldMapping[] => [
     fast: false,
     fieldnorms: false,
   },
-  rawField("case_number", { stored: false, fast: false }),
+  rawField(CASE_NUMBER_FIELD, { stored: false, fast: false }),
   rawField("court", { stored: false, fast: true }),
   dateField("decision_date"),
   // Quickwit 0.9 supports only fixed, not calendar, date-histogram
@@ -672,7 +702,7 @@ const caseLawFields = (): CorpusIndexFieldMapping[] => [
     ...dateField(DECISION_TIMESTAMP_FIELD),
     fast_precision: "seconds",
   },
-  rawField("ecli", { stored: false, fast: false }),
+  rawField(ECLI_FIELD, { stored: false, fast: false }),
 ];
 
 const CASE_LAW_TAG_FIELDS = [
@@ -982,15 +1012,61 @@ const CASE_LAW_INDEXES_CREATED_WITH_V12 = {
 } as const satisfies CaseLawManifestRoute;
 
 /**
- * v11's mapping plus the origin marker a partial generation's documents
- * carry, which a flipped reader filters an attached generation on.
+ * The epoch that orders a decision's copies: fast, because the engine answers
+ * a range over fast fields only; indexed for an exact term; and stored, so a
+ * hit names the copy it comes from.
  */
+const copyEpochField = (): CorpusIndexFieldMapping => ({
+  name: COPY_EPOCH_FIELD,
+  type: "u64",
+  indexed: true,
+  stored: true,
+  fast: true,
+  coerce: true,
+  output_format: "number",
+});
+
+/**
+ * v11's fields, the origin marker a flipped reader filters an attached
+ * generation on, the passage kind and the copy's epoch. The docket number and
+ * the ECLI leave: no query names either field, the title holds the docket and
+ * Postgres answers an identifier. The anchor leaves the columnar store: every
+ * reader takes it from the stored hit. The timestamp and the kind are stored,
+ * so a hit names its copy's day and its own kind, and an excerpt read can keep
+ * to the splits holding both.
+ */
+const caseLawV13Fields = (): CorpusIndexFieldMapping[] => [
+  ...caseLawV11Fields().flatMap((field) => {
+    switch (field.name) {
+      case CASE_NUMBER_FIELD:
+      case ECLI_FIELD:
+        return [];
+      case "anchor_id":
+        return [{ ...field, fast: false }];
+      case DECISION_TIMESTAMP_FIELD:
+        return [{ ...field, stored: true }];
+      default:
+        return [field];
+    }
+  }),
+  rawField(PROJECTION_GENERATION_FIELD, { stored: false, fast: false }),
+  rawField(PASSAGE_KIND_FIELD, { stored: true, fast: false }),
+  copyEpochField(),
+];
+
 const CASE_LAW_V13_INDEX_CONFIG = deepFreeze(
   structuredClone(
-    caseLawV11IndexConfig("own_splits", [
-      ...caseLawV11Fields(),
-      rawField(PROJECTION_GENERATION_FIELD, { stored: false, fast: false }),
-    ]),
+    indexConfig({
+      fieldMappings: caseLawV13Fields(),
+      // One country, one language and a handful of sources: the other
+      // generations' tags would sit on every split and prune none.
+      tagFields: [PASSAGE_KIND_FIELD],
+      timestampField: DECISION_TIMESTAMP_FIELD,
+      docstore: CORPUS_FINAL_INDEX_DOCSTORE_V7,
+      indexing: CORPUS_FINAL_INDEX_INDEXING_V8,
+      defaultSearchFields: ["title", "text"],
+      partitionKey: PASSAGE_KIND_FIELD,
+    }),
   ),
 );
 
@@ -1271,12 +1347,12 @@ export const CORPUS_INDEX_MANIFESTS = deepFreeze({
     generation: "case_law_v13",
     cluster: "q09",
     engine: {
-      binaryVersion: QUICKWIT_V09_BUILD_VERSION,
+      binaryVersion: QUICKWIT_V093_BUILD_VERSION,
       indexConfig: CASE_LAW_V13_INDEX_CONFIG,
     },
     projection: {
       layout: "passage",
-      builderVersion: "case-law-passages-v6",
+      builderVersion: "case-law-passages-v7",
       documentIdField: "document_id",
       projectionRevisionField: "projection_revision",
       openingField: "is_opening",
@@ -1298,6 +1374,8 @@ export const CORPUS_INDEX_MANIFESTS = deepFreeze({
         partialField: DECISION_TERMS_PARTIAL_FIELD,
         openingPassages: "own_splits",
       },
+      passageKind: { field: PASSAGE_KIND_FIELD, values: PASSAGE_KINDS },
+      copyEpochField: COPY_EPOCH_FIELD,
     },
     route: CASE_LAW_INDEXES_CREATED_WITH_V13,
   },
@@ -1567,6 +1645,82 @@ export const corpusIndexDecisionTerms = (
   }
 };
 
+/** The stored fields by which a hit names the splits that can hold its copy. */
+export type CorpusIndexHitSplitFields = {
+  /** The engine's timestamp field: the day of the hit's copy. */
+  timestamp: string;
+  /** A tag: the splits of the other kind cannot hold the hit's passage. */
+  passageKind: string;
+};
+
+/** Where every hit of a generation names its splits, or null. */
+export const corpusIndexHitSplitFields = (
+  manifest: CorpusIndexManifest,
+): CorpusIndexHitSplitFields | null => {
+  const { field_mappings: fields, timestamp_field: timestampField } =
+    manifest.engine.indexConfig.doc_mapping;
+  const stored = new Set(
+    fields.filter((field) => field.stored).map(({ name }) => name),
+  );
+  const passageKind = corpusIndexPassageKind(manifest);
+  return timestampField !== null &&
+    passageKind !== null &&
+    stored.has(timestampField) &&
+    stored.has(passageKind.field)
+    ? { timestamp: timestampField, passageKind: passageKind.field }
+    : null;
+};
+
+/** Where a generation writes a document's passage kind, or null. */
+export const corpusIndexPassageKind = (
+  manifest: CorpusIndexManifest,
+): CaseLawPassageKindContract | null => {
+  switch (manifest.generation) {
+    case "case_law_v5":
+    case "case_law_v6":
+    case "case_law_v7":
+    case "case_law_v8":
+    case "case_law_v9":
+    case "case_law_v10":
+    case "case_law_v11":
+    case "case_law_v12":
+      return null;
+    case "case_law_v13":
+      return manifest.projection.passageKind;
+    case "legislation_v2":
+    case "legislation_v3":
+      return null;
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
+/** The field a generation orders a decision's copies by, or null. */
+export const corpusIndexCopyEpochField = (
+  manifest: CorpusIndexManifest,
+): typeof COPY_EPOCH_FIELD | null => {
+  switch (manifest.generation) {
+    case "case_law_v5":
+    case "case_law_v6":
+    case "case_law_v7":
+    case "case_law_v8":
+    case "case_law_v9":
+    case "case_law_v10":
+    case "case_law_v11":
+    case "case_law_v12":
+      return null;
+    case "case_law_v13":
+      return manifest.projection.copyEpochField;
+    case "legislation_v2":
+    case "legislation_v3":
+      return null;
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
 const compareCanonicalJsonKeys = (left: string, right: string): number => {
   if (left < right) {
     return -1;
@@ -1611,6 +1765,49 @@ const canonicalJson = (value: unknown): string => {
 export const corpusIndexContractDigest = (value: unknown): string =>
   hashSha256Hex(canonicalJson(value));
 
+/**
+ * What a generation's digest covers: the whole manifest up to `case_law_v12`
+ * and for legislation, whose registered digests it must keep matching. From
+ * `case_law_v13` on, without the split target and the merge policy. The engine
+ * changes both on an existing index and neither changes a document or when an
+ * ingest publishes, so a new value asks for no rebuild. The commit window and the indexing memory stay covered: publish fences and the
+ * offline build's shards are sized by them.
+ */
+const digestedManifest = (manifest: CorpusIndexManifest): unknown => {
+  switch (manifest.generation) {
+    case "case_law_v5":
+    case "case_law_v6":
+    case "case_law_v7":
+    case "case_law_v8":
+    case "case_law_v9":
+    case "case_law_v10":
+    case "case_law_v11":
+    case "case_law_v12":
+    case "legislation_v2":
+    case "legislation_v3":
+      return manifest;
+    case "case_law_v13": {
+      const { engine, ...contract } = manifest;
+      const { indexing_settings: settings, ...config } = engine.indexConfig;
+      const {
+        merge_policy: _mergePolicy,
+        split_num_docs_target: _splitTarget,
+        ...covered
+      } = settings;
+      return {
+        ...contract,
+        engine: {
+          ...engine,
+          indexConfig: { ...config, indexing_settings: covered },
+        },
+      };
+    }
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
 const manifestDigestByIdentity = new WeakMap<CorpusIndexManifest, string>();
 
 export const corpusIndexManifestDigest = (
@@ -1620,7 +1817,7 @@ export const corpusIndexManifestDigest = (
   if (cachedDigest !== undefined) {
     return cachedDigest;
   }
-  const digest = corpusIndexContractDigest(manifest);
+  const digest = corpusIndexContractDigest(digestedManifest(manifest));
   manifestDigestByIdentity.set(manifest, digest);
   return digest;
 };
@@ -1652,7 +1849,7 @@ export const corpusIndexConfigWithId = (
 /**
  * The configuration of a physical index created under the manifest's own
  * contract. A case-law group declared under another contract
- * (`CASE_LAW_INDEX_GROUP_CONTRACT_OF`) is refused: its configuration is the
+ * (`caseLawIndexGroupContractAt`) is refused: its configuration is the
  * group contract's, and creating it from the manifest would build an index
  * the group's writers and readers do not agree with.
  */
@@ -1661,9 +1858,11 @@ export const corpusIndexConfigFromManifest = (
   indexId: string,
 ): CorpusIndexConfig => {
   if (manifest.family === "case_law") {
-    for (const [group, contract] of Object.entries(
-      CASE_LAW_INDEX_GROUP_CONTRACT_OF,
-    )) {
+    const order =
+      caseLawCorpusGenerationOrder(manifest.generation) ??
+      panic(`Not a case-law generation: ${manifest.generation}`);
+    for (const group of CASE_LAW_INDEX_GROUP_NAMES) {
+      const contract = caseLawIndexGroupContractAt(order, group);
       if (
         contract !== "base" &&
         indexId === `${manifest.generation}_${group}`

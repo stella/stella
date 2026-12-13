@@ -2060,9 +2060,13 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_COLD_SEARCH_DROP_PAGE_CACHE",
   "STELLA_COLD_SEARCH_MODE",
   // The engine container and loopback Postgres metastore of a corpus suite
-  // whose engine keeps its metastore in Postgres, and that metastore's image.
+  // whose engine keeps its metastore in Postgres, and that metastore's image;
+  // the engine commit a run is on, and its stage in a handover.
+  "STELLA_CORPUS_ENGINE_TEST_COMMIT",
   "STELLA_CORPUS_ENGINE_TEST_CONTAINER",
   "STELLA_CORPUS_ENGINE_TEST_ENDPOINT",
+  "STELLA_CORPUS_ENGINE_TEST_STAGE",
+  "STELLA_CORPUS_ENGINE_V093_IMAGE",
   "STELLA_CORPUS_METASTORE_IMAGE",
   "STELLA_CORPUS_METASTORE_TEST_URL",
   "STELLA_DESKTOP_DOWNLOAD_BASE_URL",

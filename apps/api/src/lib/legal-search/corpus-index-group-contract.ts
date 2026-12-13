@@ -12,7 +12,8 @@
  * their generation already has.
  *
  * Which contract a group is under is declared in
- * `CASE_LAW_INDEX_GROUP_CONTRACT_OF`, never inferred from an index name.
+ * `caseLawIndexGroupContractAt`, by generation and group, never inferred from
+ * an index name.
  * Configuration, projection and query capabilities all resolve through this
  * module, so an index created under a contract is written and read under the
  * same one.
@@ -28,17 +29,22 @@ import {
   US_COURT_PARTITIONS,
   type UsCourtPartition,
 } from "@stll/api-contract/us-courts";
+import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
 import {
-  CASE_LAW_INDEX_GROUP_CONTRACT_OF,
   CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT,
   type CaseLawIndexGroup,
   caseLawIndexGroupAt,
+  caseLawIndexGroupContractAt,
   caseLawIndexGroupCountriesAt,
   caseLawIndexGroupNamesAt,
   type CorpusIndexGroupContractVersion,
   isCaseLawIndexGroup,
 } from "@/api/lib/legal-search/case-law-index-groups";
+import type {
+  CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
 import {
   type CorpusIndexConfig,
   PROVISION_KEYS_FIELD,
@@ -54,6 +60,7 @@ import {
   corpusIndexManifestDigest,
   type CorpusIndexRoute,
   corpusIndexRoute,
+  requireCorpusIndexIdForManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CORPUS_READ_TARGET_IDENTITY_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
@@ -400,7 +407,10 @@ const resolveUncached = (
   if (manifest.family !== "case_law" || !isCaseLawIndexGroup(indexGroup)) {
     return base;
   }
-  const version = CASE_LAW_INDEX_GROUP_CONTRACT_OF[indexGroup];
+  const version = caseLawIndexGroupContractAt(
+    caseLawGroupedOrder(manifest),
+    indexGroup,
+  );
   switch (version) {
     case "base":
       return base;
@@ -450,6 +460,18 @@ export const corpusIndexGroupContractForJurisdiction = (
       manifest.family === "case_law"
         ? caseLawIndexGroupAt(caseLawGroupedOrder(manifest), jurisdiction)
         : jurisdiction.toLowerCase(),
+  });
+
+/** The contract of the group `indexId` names: every id is its generation's and group's. */
+const corpusIndexGroupContractOfIndex = (
+  manifest: CorpusIndexManifest,
+  indexId: string,
+): CorpusIndexGroupContract =>
+  resolveCorpusIndexGroupContract({
+    manifest,
+    indexGroup: requireCorpusIndexIdForManifest(manifest, indexId).slice(
+      `${manifest.generation}_`.length,
+    ),
   });
 
 /**
@@ -692,6 +714,68 @@ export const corpusIndexGroupConfig = (
   contract: CorpusIndexGroupContract,
 ): CorpusIndexConfig =>
   corpusIndexConfigWithId(contract.indexConfig, contract.indexId);
+
+/** Whether documents may be written to an index, and why not. */
+type CorpusIndexWriteAdmission =
+  | { type: "admitted" }
+  /** The engine answered, and the index is not its contract's. */
+  | { type: "refused"; reason: string }
+  /** The engine did not answer. Asking again may admit the same index. */
+  | {
+      type: "unread";
+      reason: string;
+      reach: CorpusIndexError["reach"];
+      httpStatus: number | null;
+    };
+
+/**
+ * Whether the live index is the one its contract describes. Asked before
+ * anything writes to it in bulk: the merge policy and the split target are
+ * outside the digest a generation is registered under, and any setting can be
+ * changed on a created index, so only the engine's own configuration says what
+ * a build would be written with. A difference refuses, naming the setting, and
+ * so does an index that does not exist; a configuration that could not be read
+ * proves neither. Only `admitted` lets a caller write.
+ */
+export const admitCorpusIndexWrites = async ({
+  client,
+  manifest,
+  indexId,
+  observer,
+}: {
+  client: Pick<CorpusIndexClient, "attestIndexConfig">;
+  manifest: CorpusIndexManifest;
+  indexId: string;
+  observer: RegistryRequestObservation;
+}): Promise<CorpusIndexWriteAdmission> => {
+  const attested = await client.attestIndexConfig(
+    corpusIndexGroupConfig(corpusIndexGroupContractOfIndex(manifest, indexId)),
+    observer,
+  );
+  if (attested.isErr()) {
+    const { message, reach, status } = attested.error;
+    return {
+      type: "unread",
+      reason: message,
+      reach,
+      httpStatus: status ?? null,
+    };
+  }
+  switch (attested.value.status) {
+    case "matching":
+      return { type: "admitted" };
+    case "missing":
+      return { type: "refused", reason: `corpus index ${indexId} is missing` };
+    case "different":
+      return {
+        type: "refused",
+        reason: `corpus index ${indexId} configuration drift at ${attested.value.path}`,
+      };
+    default:
+      attested.value satisfies never;
+      return panic("Unhandled corpus index attestation");
+  }
+};
 
 /**
  * The partitions a court filter adds as a pruning predicate beside its exact

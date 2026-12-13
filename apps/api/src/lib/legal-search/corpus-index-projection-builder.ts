@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
+import * as v from "valibot";
 
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
@@ -27,8 +28,11 @@ import {
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
+  type COPY_EPOCH_FIELD,
   type DECISION_TERMS_FIELD,
   type DECISION_TERMS_PARTIAL_FIELD,
+  type PASSAGE_KIND_FIELD,
+  type PASSAGE_KINDS,
   type PROJECTION_GENERATION_FIELD,
   PROVISION_KEYS_FIELD,
   UNDATED_DECISION_TIMESTAMP,
@@ -39,10 +43,12 @@ import {
   requireCourtPartitionIdentity,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
+  corpusIndexCopyEpochField,
   type CorpusIndexDecisionTerms,
   corpusIndexDecisionTerms,
   corpusIndexGenerationField,
   type CorpusIndexManifest,
+  corpusIndexPassageKind,
   type CorpusIndexPublisherFields,
   corpusIndexPublisherFields,
   corpusIndexRankingSignals,
@@ -92,6 +98,8 @@ type CaseLawProjectionDocument = SharedProjectionDocument & {
   headnote_stem?: string;
   [DECISION_TERMS_FIELD]?: string;
   [DECISION_TERMS_PARTIAL_FIELD]?: true;
+  [PASSAGE_KIND_FIELD]?: (typeof PASSAGE_KINDS)[keyof typeof PASSAGE_KINDS];
+  [COPY_EPOCH_FIELD]?: number;
 } & RankingSignalFields;
 
 /** What a generation carrying ranking signals writes on every passage. */
@@ -127,6 +135,7 @@ type BuildCorpusProjectionDocumentsOptions =
       family: "case_law";
       manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
       input: CaseLawProjectionInput;
+      projectionEpoch: bigint;
     })
   | (ProjectionBuildBase & {
       family: "legislation";
@@ -149,6 +158,13 @@ const sharedFields = (
 type BuildCaseLawOptions = ProjectionBuildBase & {
   manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
   input: CaseLawProjectionInput;
+  /**
+   * The decision's projection epoch, read with the input. Beside the input
+   * because it is no part of the content: the epoch also moves for what
+   * another generation owes, and a fingerprint that followed it would
+   * re-project every copy that did not change.
+   */
+  projectionEpoch: bigint;
 };
 
 const CASE_LAW_DECISION_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
@@ -285,6 +301,33 @@ const rankingSignalFields = (
     [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]: languageGroupShared,
     [CASE_LAW_RANKING_SIGNAL_FIELDS.passageCount]: passageCount,
   };
+};
+
+/**
+ * An epoch is claimed before a decision is projected, so 0 is a caller that
+ * skipped it; past the safe range JSON would write another number.
+ */
+const COPY_EPOCH = v.pipe(
+  v.bigint(),
+  v.toNumber(),
+  v.safeInteger(),
+  v.minValue(1),
+);
+
+/** The epoch a copy is ordered by, or nothing where unmapped. */
+const copyEpoch = (
+  manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
+  projectionEpoch: bigint,
+): Pick<CaseLawProjectionDocument, typeof COPY_EPOCH_FIELD> => {
+  const field = corpusIndexCopyEpochField(manifest);
+  if (field === null) {
+    return {};
+  }
+  const epoch = v.safeParse(COPY_EPOCH, projectionEpoch);
+  if (!epoch.success) {
+    return panic(`Projection epoch out of range: ${String(projectionEpoch)}`);
+  }
+  return { [field]: epoch.output };
 };
 
 /**
@@ -471,12 +514,26 @@ const caseLawProjectionStemming = (
     : { fields, language: declared.value };
 };
 
+type MappedFields = ReadonlySet<string>;
+
+/** The decision's identifiers, those of them the generation maps. */
+const identifierFields = (
+  mapped: MappedFields,
+  { caseNumber, ecli }: BuildCaseLawOptions["input"],
+): Pick<CaseLawProjectionDocument, "case_number" | "ecli"> => ({
+  ...(caseNumber === null || !mapped.has("case_number")
+    ? {}
+    : { case_number: caseNumber }),
+  ...(ecli === null || !mapped.has("ecli") ? {} : { ecli }),
+});
+
 /** A case-law decision's documents and how its terms were written. */
 export const buildCaseLawProjection = ({
   manifest,
   input,
   payload,
   revision,
+  projectionEpoch,
 }: BuildCaseLawOptions): CaseLawProjection => {
   if (
     input.decisionDate !== null &&
@@ -485,19 +542,25 @@ export const buildCaseLawProjection = ({
     return panic("Case-law projection decision date is not canonical");
   }
   const generationField = corpusIndexGenerationField(manifest);
+  // The mapping is strict: a field it lacks would drop the document.
+  const mapped: MappedFields = new Set(
+    manifest.engine.indexConfig.doc_mapping.field_mappings.map(
+      ({ name }) => name,
+    ),
+  );
   const shared = {
     ...sharedFields(input, revision),
     ...(generationField === null
       ? {}
       : { [generationField]: manifest.generation }),
     ...groupContractFields(manifest, input),
-    ...(input.caseNumber === null ? {} : { case_number: input.caseNumber }),
+    ...copyEpoch(manifest, projectionEpoch),
+    ...identifierFields(mapped, input),
     court: input.court,
     decision_date_ts: input.decisionDate ?? UNDATED_DECISION_TIMESTAMP,
     ...(input.decisionDate === null
       ? {}
       : { decision_date: input.decisionDate }),
-    ...(input.ecli === null ? {} : { ecli: input.ecli }),
   };
   const title = caseLawProjectionTitle(input);
   const decisionYear =
@@ -514,10 +577,8 @@ export const buildCaseLawProjection = ({
       : stemCorpusText(publisher.summary.value, stemmed.language);
   const chunks = chunkDocument({ ast, fallbackText: payload.text });
   const signals = rankingSignalFields(manifest, input, chunks.length);
-  const passageIdentity =
-    manifest.engine.indexConfig.doc_mapping.field_mappings.some(
-      ({ name }) => name === "chunk_id",
-    );
+  const passageIdentity = mapped.has("chunk_id");
+  const passageKind = corpusIndexPassageKind(manifest);
   const decisionTerms = decisionTermsCollector(
     corpusIndexDecisionTerms(manifest),
   );
@@ -538,6 +599,14 @@ export const buildCaseLawProjection = ({
         : {}),
       text,
       is_opening: chunk.seq === 0,
+      ...(passageKind === null
+        ? {}
+        : {
+            [passageKind.field]:
+              chunk.seq === 0
+                ? passageKind.values.opening
+                : passageKind.values.body,
+          }),
       ...(chunk.seq === 0 ? { title } : {}),
       ...(chunk.seq === 0 && decisionYear !== null
         ? { decision_year: decisionYear }
@@ -726,6 +795,7 @@ export const buildCorpusProjectionDocuments = (
             input: options.input,
             payload: options.payload,
             revision: options.revision,
+            projectionEpoch: options.projectionEpoch,
           }),
         catch: (cause: unknown) => {
           if (cause instanceof ChunkBudgetError) {

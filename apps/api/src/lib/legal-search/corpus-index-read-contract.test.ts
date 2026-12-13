@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { FUNCTION_WORDS } from "@stll/legal-morphology/function-words";
 
+import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   caseLawCorpusQueryFields,
   caseLawIndexGroupReadContract,
@@ -79,6 +80,30 @@ test("case-law reads use their generation's declared schema", () => {
   });
 });
 
+test("the opening clause is the passage kind exactly where a generation maps it", () => {
+  for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
+    const { openingPassageQuery } = corpusIndexReadContract(
+      manifest.family,
+      manifest.generation,
+    );
+    expect([manifest.generation, openingPassageQuery]).toEqual([
+      manifest.generation,
+      manifest.generation === "case_law_v13"
+        ? "passage_kind:opening"
+        : "is_opening:true",
+    ]);
+    if (manifest.family === "case_law") {
+      expect(
+        caseLawCorpusQueryFields({
+          generation: manifest.generation,
+          jurisdiction: undefined,
+          language: undefined,
+        }).openingPassageQuery,
+      ).toBe(openingPassageQuery);
+    }
+  }
+});
+
 test("legislation reads derive the opening marker from the manifest", () => {
   expect(corpusIndexReadContract("legislation", "legislation_v2")).toEqual({
     family: "legislation",
@@ -94,6 +119,7 @@ test("extra fields and stemming both need a generation that maps them", () => {
       language: undefined,
     }),
   ).toEqual({
+    openingPassageQuery: "is_opening:true",
     surfaceFields: ["headnote"],
     keywordFields: [],
     functionWords: FUNCTION_WORDS.cs,
@@ -115,6 +141,7 @@ test("extra fields and stemming both need a generation that maps them", () => {
       language: undefined,
     }),
   ).toEqual({
+    openingPassageQuery: "is_opening:true",
     surfaceFields: ["headnote"],
     keywordFields: ["keywords"],
     functionWords: FUNCTION_WORDS.cs,
@@ -166,6 +193,7 @@ test("extra fields and stemming both need a generation that maps them", () => {
     // A generation that maps no stem companion still drops function words:
     // that is a decision about the reader's text, not about a field.
   ).toEqual({
+    openingPassageQuery: "is_opening:true",
     surfaceFields: [],
     keywordFields: [],
     functionWords: FUNCTION_WORDS.cs,

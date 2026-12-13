@@ -11,7 +11,10 @@ import {
   CORPUS_ENGINE_GATE,
   CORPUS_ENGINE_METASTORE,
   CORPUS_ENGINE_REPORT_CHECK,
+  CORPUS_ENGINE_RUNTIMES,
   CORPUS_ENGINE_TEST_FILES,
+  CORPUS_ENGINE_TEST_SUITES,
+  corpusSuiteReportPath,
   executeCorpusSuite,
   planCorpusEngineSuites,
   runCorpusEngineSuites,
@@ -19,6 +22,7 @@ import {
 } from "./run-corpus-engine-suites";
 
 const apiRoot = path.resolve(import.meta.dir, "..");
+const IMAGES = { v09: "engine-image", v093: "engine-image-v093" } as const;
 const suites = () =>
   planCorpusEngineSuites({
     outputRoot: "/tmp/corpus-runner-test",
@@ -43,7 +47,7 @@ const plannedSuite = (
   metastore: PlannedSuite["engine"]["type"],
 ) => {
   const suite = planCorpusEngineSuites({ outputRoot, runId: metastore }).find(
-    ({ engine }) => engine.type === metastore,
+    ({ engine, stages }) => engine.type === metastore && stages.length === 1,
   );
   if (suite === undefined) {
     throw new TypeError(`no ${metastore} metastore suite is planned`);
@@ -66,7 +70,7 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
       const { dataVolume } = fileEngine(suite);
       const result = await executeCorpusSuite({
         apiRoot,
-        image: "engine-image",
+        images: IMAGES,
         metastoreImage: "metastore-image",
         signal: new AbortController().signal,
         suite,
@@ -106,8 +110,15 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
             command.includes(dataVolume),
         ),
       ).toBe(true);
-      const child = commands.find(({ command }) =>
-        command.includes(suite.file),
+      // Two builds of one file run the same file: its report tells them apart.
+      const isTestRun = ({ command }: SuiteCommand) =>
+        command.includes(suite.file) &&
+        command.includes(
+          `--reporter-outfile=${corpusSuiteReportPath(suite, 0)}`,
+        );
+      const child = commands.find(isTestRun);
+      expect(child?.environment?.["STELLA_CORPUS_ENGINE_TEST_COMMIT"]).toBe(
+        CORPUS_ENGINE_RUNTIMES[suite.stages[0]].commit,
       );
       expect(child?.environment?.["STELLA_CORPUS_ENGINE_TEST_ENDPOINT"]).toBe(
         "http://127.0.0.1:12345",
@@ -123,13 +134,10 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
       expect(
         child?.environment?.["STELLA_CORPUS_METASTORE_TEST_URL"],
       ).toBeUndefined();
-      expect(child?.command).toContain(`--reporter-outfile=${suite.junitPath}`);
       const admission = commands.findIndex(({ command }) =>
         command.some((argument) => argument.endsWith("/ingest?commit=force")),
       );
-      const execution = commands.findIndex(({ command }) =>
-        command.includes(suite.file),
-      );
+      const execution = commands.findIndex(isTestRun);
       expect(admission).toBeGreaterThanOrEqual(0);
       expect(admission).toBeLessThan(execution);
     }
@@ -161,7 +169,7 @@ test.each([
       const error = await rejectionOf(
         executeCorpusSuite({
           apiRoot,
-          image: "engine-image",
+          images: IMAGES,
           metastoreImage: "metastore-image",
           signal: abort.signal,
           suite,
@@ -209,7 +217,7 @@ test.each([
   },
 );
 
-test("successful suites return zero and report every file's elapsed time", async () => {
+test("successful suites return zero and report every suite's elapsed time", async () => {
   const messages: string[] = [];
   const result = await runCorpusEngineSuites({
     suites: suites(),
@@ -220,12 +228,12 @@ test("successful suites return zero and report every file's elapsed time", async
     },
   });
   expect(result.exitCode).toBe(0);
-  expect(result.outcomes).toHaveLength(CORPUS_ENGINE_TEST_FILES.length);
-  for (const file of CORPUS_ENGINE_TEST_FILES) {
+  expect(result.outcomes).toHaveLength(suites().length);
+  for (const { label } of suites()) {
     expect(
       messages.some(
         (message) =>
-          message.startsWith(`PASS ${file}:`) && /\d+\.\d+s/u.test(message),
+          message.startsWith(`PASS ${label}:`) && /\d+\.\d+s/u.test(message),
       ),
     ).toBe(true);
   }
@@ -276,6 +284,22 @@ test("all files run with at most three active suites and every failure is named"
   }
 });
 
+test("a suite that lists engine builds gets one run of its own per build", () => {
+  const planned = suites();
+  expect(new Set(planned.map(({ file }) => file))).toEqual(
+    new Set(CORPUS_ENGINE_TEST_FILES),
+  );
+  for (const { file, builds } of CORPUS_ENGINE_TEST_SUITES.filter(
+    (suite) => "builds" in suite,
+  )) {
+    const runs = planned.filter((suite) => suite.file === file);
+    expect(runs.map(({ stages }) => stages)).toEqual(
+      builds.map((build) => [build]),
+    );
+    expect(new Set(runs.map(({ label }) => label)).size).toBe(builds.length);
+  }
+});
+
 test("a genuinely signalled Bun child fails even when its exit code is null", async () => {
   const messages: string[] = [];
   const result = await runCorpusEngineSuites({
@@ -312,10 +336,10 @@ test("executor rejection is reported and does not omit other suites", async () =
     },
   });
   expect(result.exitCode).toBe(1);
-  expect(result.outcomes).toHaveLength(CORPUS_ENGINE_TEST_FILES.length);
+  expect(result.outcomes).toHaveLength(suites().length);
   expect(
     messages.filter((message) => message.includes("fixture execution failed")),
-  ).toHaveLength(CORPUS_ENGINE_TEST_FILES.length);
+  ).toHaveLength(suites().length);
 });
 
 test("cancellation stops pending launches and records interrupted files", async () => {
@@ -335,7 +359,7 @@ test("cancellation stops pending launches and records interrupted files", async 
   expect(started).toHaveLength(1);
   expect(
     result.outcomes.filter(({ exitCode }) => exitCode === null),
-  ).toHaveLength(CORPUS_ENGINE_TEST_FILES.length - 1);
+  ).toHaveLength(suites().length - 1);
 });
 
 test("each suite and each run own distinct output, data, report and container names", () => {
@@ -346,7 +370,7 @@ test("each suite and each run own distinct output, data, report and container na
       runId: "another",
     }),
   ];
-  for (const field of ["outputDir", "junitPath", "containerName"] as const) {
+  for (const field of ["outputDir", "containerName"] as const) {
     expect(new Set(planned.map((suite) => suite[field])).size).toBe(
       planned.length,
     );
@@ -356,7 +380,11 @@ test("each suite and each run own distinct output, data, report and container na
       case CORPUS_ENGINE_METASTORE.file:
         return [engine.dataVolume];
       case CORPUS_ENGINE_METASTORE.postgres:
-        return [engine.network, engine.metastoreContainerName];
+        return [
+          engine.network,
+          engine.metastoreContainerName,
+          ...(engine.dataVolume === null ? [] : [engine.dataVolume]),
+        ];
       default:
         engine satisfies never;
         throw new TypeError("unhandled engine");
@@ -376,7 +404,7 @@ describe("a suite whose engine keeps its metastore in Postgres", () => {
       async () =>
         await executeCorpusSuite({
           apiRoot,
-          image: "engine-image",
+          images: IMAGES,
           metastoreImage: "metastore-image",
           signal: new AbortController().signal,
           suite,
@@ -510,6 +538,127 @@ describe("a suite whose engine keeps its metastore in Postgres", () => {
       rmSync(fixture, { recursive: true, force: true });
     }
   });
+});
+
+test("the index configurations are attested on every engine build in use", () => {
+  const stages = planCorpusEngineSuites({
+    outputRoot: "unused",
+    runId: "attestation",
+  }).flatMap((suite) =>
+    suite.file.endsWith("corpus-index-config-attestation.contract.test.ts")
+      ? suite.stages
+      : [],
+  );
+  expect(new Set<string>(stages)).toEqual(
+    new Set(Object.keys(CORPUS_ENGINE_RUNTIMES)),
+  );
+});
+
+test("a handover passes one metastore and one data volume from build to build, each in a test process of its own", async () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "corpus-handover-"));
+  const commands: SuiteCommand[] = [];
+  try {
+    const suite = planCorpusEngineSuites({
+      outputRoot: fixture,
+      runId: "handover",
+    }).find(({ stages }) => stages.length > 1);
+    if (
+      suite === undefined ||
+      suite.engine.type !== CORPUS_ENGINE_METASTORE.postgres ||
+      suite.engine.dataVolume === null
+    ) {
+      throw new TypeError("no handover suite is planned");
+    }
+    const { dataVolume, metastoreContainerName, network } = suite.engine;
+    await executeCorpusSuite({
+      apiRoot,
+      images: IMAGES,
+      metastoreImage: "metastore-image",
+      signal: new AbortController().signal,
+      suite,
+      run: async (options) => {
+        commands.push(options);
+        return options.command.at(1) === "port" ? "127.0.0.1:12345" : "";
+      },
+    });
+    expect(
+      commands.filter(
+        ({ command }) =>
+          command.at(1) === "run" && command.includes(metastoreContainerName),
+      ),
+    ).toHaveLength(1);
+    const isNode = ({ command }: SuiteCommand) =>
+      command.at(1) === "run" && command.includes(suite.containerName);
+    const nodes = commands.filter(isNode).map(({ command }) => command);
+    expect(nodes.map((command) => command.at(-2))).toEqual(
+      suite.stages.map((build) => IMAGES[build]),
+    );
+    // One identity over one store: the nodes differ by their image alone.
+    expect(
+      new Set(nodes.map((command) => command.toSpliced(-2, 1).join(" "))).size,
+    ).toBe(1);
+    for (const argument of [
+      `type=volume,source=${dataVolume},target=/quickwit/qwdata`,
+      `QW_METASTORE_URI=postgres://postgres@${metastoreContainerName}:5432/metastore`,
+    ]) {
+      expect(nodes.every((command) => command.includes(argument))).toBe(true);
+    }
+    expect(
+      commands
+        .filter(({ command }) => command.includes(suite.file))
+        .map(({ command, environment }) => [
+          environment?.["STELLA_CORPUS_ENGINE_TEST_STAGE"],
+          environment?.["STELLA_CORPUS_ENGINE_TEST_COMMIT"],
+          command.includes(
+            `--reporter-outfile=${corpusSuiteReportPath(
+              suite,
+              Number(environment?.["STELLA_CORPUS_ENGINE_TEST_STAGE"]),
+            )}`,
+          ),
+        ]),
+    ).toEqual(
+      suite.stages.map((build, stage) => [
+        String(stage),
+        CORPUS_ENGINE_RUNTIMES[build].commit,
+        true,
+      ]),
+    );
+    // Each node is stopped and removed before the next one starts over its
+    // data, and the store is removed once, after the last.
+    const order = commands.flatMap((entry) => {
+      const { command } = entry;
+      if (isNode(entry)) {
+        return ["start"];
+      }
+      if (command.at(1) === "stop" || command.at(1) === "rm") {
+        return command.includes(suite.containerName)
+          ? [command.includes("--force") ? "reap" : String(command.at(1))]
+          : [];
+      }
+      return command.at(1) === "volume" || command.at(1) === "network"
+        ? [`${String(command.at(1))} ${String(command.at(2))}`]
+        : [];
+    });
+    expect(order).toEqual([
+      "network create",
+      "volume create",
+      ...suite.stages.flatMap(() => ["start", "stop", "rm"]).slice(0, -2),
+      "reap",
+      "network rm",
+      "volume rm",
+    ]);
+    expect(commands.at(-1)?.command).toEqual([
+      "docker",
+      "volume",
+      "rm",
+      dataVolume,
+    ]);
+    expect(commands.some(({ command }) => command.includes(network))).toBe(
+      true,
+    );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
 });
 
 test("coverage enumerates the real sources and detects added and removed gated files", async () => {

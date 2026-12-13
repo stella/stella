@@ -265,6 +265,7 @@ beforeAll(async () => {
       },
       payload: { text: fixture.text, ast: null },
       revision,
+      projectionEpoch: 1n,
     });
     // db-await-in-loop: a dozen fixture rows, each with its own passage count.
     await db.insert(corpusIndexProjectionIntents).values({

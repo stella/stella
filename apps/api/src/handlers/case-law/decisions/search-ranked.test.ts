@@ -295,6 +295,50 @@ describe("a word typed without its diacritics", () => {
   });
 });
 
+describe("the opening clause of a generation that maps the passage kind", () => {
+  const shaped = shapeOf({ text: "fair use", jurisdiction: "USA" });
+  const shape =
+    shaped.type === "ranked" ? shaped : panic("expected a ranked shape");
+  const planAt = (generation: string) =>
+    planRankedSearch(shape, {
+      fields: caseLawCorpusQueryFields({
+        generation,
+        jurisdiction: "USA",
+        language: undefined,
+      }),
+      legalAlternatives: null,
+      filterClauses: ['court:"Supreme Court of the United States"'],
+    });
+  const requestsOf = (plan: ReturnType<typeof planAt>) => [
+    JSON.stringify(plan.scanQuery),
+    plan.allWordsQuery(plan.scope),
+    plan.wordQuery(0, plan.scope),
+    plan.partialQuery,
+  ];
+
+  test("every request for opening passages requires the tagged kind", () => {
+    for (const request of requestsOf(planAt("case_law_v13"))) {
+      expect(request).toContain("passage_kind:opening");
+      expect(request).not.toContain("is_opening");
+    }
+  });
+
+  test("a generation without the kind is sent the flag and nothing new", () => {
+    for (const request of requestsOf(planAt("case_law_v11"))) {
+      expect(request).toContain("is_opening:true");
+      expect(request).not.toContain("passage_kind");
+    }
+  });
+
+  test("the generations differ in the opening clause alone", () => {
+    expect(
+      requestsOf(planAt("case_law_v13")).map((request) =>
+        request.replaceAll("passage_kind:opening", "is_opening:true"),
+      ),
+    ).toEqual(requestsOf(planAt("case_law_v11")));
+  });
+});
+
 describe("a decision whose decision field the projection cut", () => {
   const shaped = shapeOf({ text: "zástava hypotéka", jurisdiction: "CZE" });
   const shape =

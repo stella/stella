@@ -122,6 +122,7 @@ test("case-law v5 emits exact attempt identity and one opening passage", () => {
       ast: null,
     },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(documents.length).toBeGreaterThan(1);
@@ -156,6 +157,7 @@ test("case-law v5 omits a year for an undated decision", () => {
     input: CASE_LAW_INPUT,
     payload: { text: "Usnesení", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(document).toMatchObject({
@@ -401,6 +403,7 @@ test("builder dispatch is exhaustive over manifest-owned versions", () => {
       input: CASE_LAW_INPUT,
       payload: { text: "Rozsudek", ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     }).isOk(),
   ).toBe(true);
   expect(
@@ -489,6 +492,7 @@ test("every generation emits stable unique passage identities exactly when its m
         input: CASE_LAW_INPUT,
         payload,
         revision: REVISION,
+        projectionEpoch: 1n,
       });
       expect(documents).toHaveLength(texts.length);
       if (mapping === undefined) {
@@ -513,6 +517,7 @@ test("every generation emits stable unique passage identities exactly when its m
         input: CASE_LAW_INPUT,
         payload,
         revision: nextRevision,
+        projectionEpoch: 1n,
       });
       expect(replay.map(({ chunk_id }) => chunk_id)).toEqual(identities);
       const otherId = "0198e331-e578-7000-8000-000000000008";
@@ -522,6 +527,7 @@ test("every generation emits stable unique passage identities exactly when its m
         input: { ...CASE_LAW_INPUT, documentId: otherId },
         payload,
         revision: REVISION,
+        projectionEpoch: 1n,
       });
       expect(other.map(({ chunk_id }) => chunk_id)).toEqual(
         other.map((_, seq) => `${otherId}:${seq}`),
@@ -542,6 +548,7 @@ test("v6 writes the publisher summary on the opening passage only", () => {
       ast: null,
     },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(documents.length).toBeGreaterThan(1);
@@ -569,6 +576,7 @@ test("v7 keeps a classification out of the headnote field", () => {
       ast: null,
     },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(documents.length).toBeGreaterThan(1);
@@ -599,6 +607,7 @@ test("v7 writes a headnote and a classification to their own fields", () => {
     },
     payload: { text: "Nájemního bytu se to netýká.", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(document).toMatchObject({
@@ -617,6 +626,7 @@ test("v6 prefers a marked apparatus paragraph to a metadata key", () => {
     input: { ...CASE_LAW_INPUT, metadata: { legalArea: "Daně" } },
     payload: { text: "Právní věta\n\nOdůvodnění", ast: SUMMARY_AST },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(document).toMatchObject({ headnote: "Právní věta" });
@@ -631,6 +641,7 @@ test("the summary a v6 index already holds keeps its fallback", () => {
     input: { ...CASE_LAW_INPUT, metadata: { keywords: ["nájem"] } },
     payload: { text: "Usnesení", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(document).toMatchObject({ headnote: "nájem" });
@@ -643,6 +654,7 @@ test("v5 never emits a field its strict mapping does not declare", () => {
     input: { ...CASE_LAW_INPUT, metadata: { legalArea: "Daně" } },
     payload: { text: "Právní věta", ast: SUMMARY_AST },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   for (const document of documents) {
@@ -665,6 +677,7 @@ test("v6 writes a stem beside each field a reader's words reach", () => {
     },
     payload: { text: "Nájemního bytu se to netýká.", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(document).toMatchObject({
@@ -717,6 +730,7 @@ test("literal provision indices share surface and stem boundaries without rewrit
       input: { ...CASE_LAW_INPUT, jurisdiction: "POL", language: "pl" },
       payload,
       revision: REVISION,
+      projectionEpoch: 1n,
     });
 
     expect(documents).toHaveLength(1);
@@ -744,6 +758,7 @@ test("a language with no stemmer writes no stem field at all", () => {
     },
     payload: { text: "Договорът за наем беше прекратен.", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   for (const document of documents) {
@@ -765,6 +780,7 @@ const openingTextStem = (
     input: { ...CASE_LAW_INPUT, jurisdiction, language },
     payload: { text, ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   return document?.text_stem;
 };
@@ -828,6 +844,7 @@ test("the public builder answers an undeclared language as its typed error, for 
     input: { ...CASE_LAW_INPUT, jurisdiction: "pol", language: "cs" },
     payload: { text: "Umowa jest nieważna.", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(built.isErr()).toBe(true);
   const error = built.isErr() ? built.error : null;
@@ -848,6 +865,7 @@ test("the summary stem is written to the opening passage only", () => {
       ast: null,
     },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   expect(documents.length).toBeGreaterThan(1);
@@ -868,6 +886,7 @@ test("v5 emits neither stem field", () => {
     },
     payload: { text: "Nájemního bytu se to netýká.", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 
   for (const document of documents) {
@@ -913,6 +932,7 @@ test("a revision projects to the same documents whatever preceded it", () => {
         input,
         payload: { text, ast: null },
         revision,
+        projectionEpoch: 1n,
       }),
     );
 
@@ -950,6 +970,7 @@ test("a court-partitioned decision carries its partition on every passage", () =
         ast: null,
       },
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     expect(documents.length).toBeGreaterThan(1);
     // Every passage, not only the opening one: the partition routes splits,
@@ -985,6 +1006,7 @@ test("a group under its manifest's contract writes the documents it wrote before
       input: DATED_CASE_LAW_INPUT,
       payload: { text: "Právní věta", ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     for (const document of documents) {
       expect("court_partition" in document).toBe(false);
@@ -1011,6 +1033,7 @@ test("a Czech decision in the building generation carries its provision keys on 
       ast: null,
     },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(documents.length).toBeGreaterThan(1);
   // Every passage, not only the opening one: a provision filter is one exact
@@ -1037,6 +1060,7 @@ test("a Czech decision with no recorded link writes no provision keys field", ()
     input: DATED_CASE_LAW_INPUT,
     payload: { text: "Právní věta", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(documents.length).toBeGreaterThan(0);
   for (const document of documents) {
@@ -1061,12 +1085,14 @@ test("the serving generations write the documents they wrote before, whatever ke
         input: { ...input, provisionKeys: PROVISION_KEYS },
         payload: { text: "Právní věta", ast: null },
         revision: REVISION,
+        projectionEpoch: 1n,
       });
       const plain = buildCaseLawProjectionDocuments({
         manifest,
         input,
         payload: { text: "Právní věta", ast: null },
         revision: REVISION,
+        projectionEpoch: 1n,
       });
       expect(documents).toEqual(plain);
       for (const document of documents) {
@@ -1089,6 +1115,7 @@ test("a key set at the cap fits a passage and one past it is refused", () => {
     input: { ...DATED_CASE_LAW_INPUT, provisionKeys: atCap },
     payload: { text: "Právní věta", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(document?.provision_keys).toHaveLength(PROVISION_KEYS_MAX_COUNT);
   // The field as the projection sends it fits the budget the cap is derived
@@ -1112,6 +1139,7 @@ test("a key set at the cap fits a passage and one past it is refused", () => {
       },
       payload: { text: "Právní věta", ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     }),
   ).toThrow("Provision keys exceed");
 });
@@ -1129,6 +1157,7 @@ test("every passage carries its generation origin exactly when its mapping suppo
         ast: null,
       },
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     expect(documents.length).toBeGreaterThan(1);
     const field = corpusIndexGenerationField(manifest);
@@ -1164,6 +1193,7 @@ test("case_law_v10 writes the ranking signals on every passage, and its mapping 
     input: RANKED_CASE_LAW_INPUT,
     payload: TWO_PASSAGES,
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(documents.length).toBeGreaterThan(1);
   // Every passage, not only the opening one: the scan ranks a decision by the
@@ -1192,6 +1222,7 @@ test("case_law_v10 writes no field for an absent court id or language group", ()
     input: DATED_CASE_LAW_INPUT,
     payload: { text: "Právní věta", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(rest).toEqual([]);
   expect(document).toMatchObject({
@@ -1219,6 +1250,7 @@ test("a generation without ranking signals writes the documents it wrote before"
       input: RANKED_CASE_LAW_INPUT,
       payload: TWO_PASSAGES,
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     const unsignalled = buildCaseLawProjectionDocuments({
       manifest,
@@ -1228,6 +1260,7 @@ test("a generation without ranking signals writes the documents it wrote before"
       },
       payload: TWO_PASSAGES,
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     // The fixture reaches the fault: v10 writes these signals.
     expect(signalled.length).toBeGreaterThan(1);
@@ -1288,6 +1321,7 @@ test("v11 writes the decision's terms on the opening passage in every language",
       },
       payload: { text: DECISION_TERMS_TEXT, ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     // The fixture reaches the boundary: more than one passage.
     expect(documents.length).toBeGreaterThan(1);
@@ -1345,6 +1379,7 @@ test("v11 writes exactly v10's documents plus the decision's terms", () => {
       },
       payload: { text: DECISION_TERMS_TEXT, ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     };
     const v10 = buildCaseLawProjection({
       ...options,
@@ -1374,6 +1409,7 @@ test("no generation before v11 writes the decision's terms", () => {
       input: RANKED_CASE_LAW_INPUT,
       payload: { text: DECISION_TERMS_TEXT, ast: null },
       revision: REVISION,
+      projectionEpoch: 1n,
     });
     expect([manifest.generation, decisionTerms]).toEqual([
       manifest.generation,
@@ -1409,6 +1445,7 @@ test("terms past the document ceiling are written as a marked prefix, and every 
     input,
     payload: { text, ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   const whole = corpusTokens(documents.map((d) => d.text).join(" ")).join(" ");
   // The fixture reaches the fault: the whole terms alone exceed the ceiling.
@@ -1457,6 +1494,7 @@ test("terms past the document ceiling are written as a marked prefix, and every 
     input,
     payload: { text, ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(built.isOk() ? built.value.length : -1).toBe(documents.length);
 });
@@ -1466,6 +1504,7 @@ test("the comparison twin writes v11's documents, marked with their generation",
     input: { ...RANKED_CASE_LAW_INPUT, jurisdiction: "cze", language: "cs" },
     payload: { text: DECISION_TERMS_TEXT, ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   };
   const v11 = buildCaseLawProjection({
     ...options,
@@ -1496,6 +1535,7 @@ test("an opening passage over the ceiling on its own is refused as too large, no
     input: { ...RANKED_CASE_LAW_INPUT, jurisdiction: "eu", language: "sl" },
     payload: { text, ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   } as const;
   // The fixture reaches the boundary: v10 builds one opening passage that is
   // already over the ceiling, which only the append planner would refuse.
@@ -1522,6 +1562,115 @@ test("an opening passage over the ceiling on its own is refused as too large, no
   );
 });
 
+const US_DECISION = {
+  ...DATED_CASE_LAW_INPUT,
+  jurisdiction: "usa",
+  language: "en",
+  caseNumber: "No. 29-84731",
+  identifiers: [{ type: "docket", value: "No. 29-84731" }],
+  court: "Supreme Court of the United States",
+  courtId: "scotus",
+} as const satisfies CaseLawProjectionInput;
+
+test("a generation writes a passage kind, a copy epoch and an identifier exactly where its mapping holds them", () => {
+  const ownOfV13 = ["passage_kind", "epoch"];
+  const leftOutOfV13 = ["case_number", "ecli"];
+  const written = [...ownOfV13, ...leftOutOfV13];
+  for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
+    if (manifest.family !== "case_law") {
+      continue;
+    }
+    const mapped = manifestFields(manifest.generation);
+    const expected = written.filter((name) => mapped.has(name));
+    expect([manifest.generation, expected]).toEqual([
+      manifest.generation,
+      manifest.generation === "case_law_v13" ? ownOfV13 : leftOutOfV13,
+    ]);
+    const documents = buildCaseLawProjectionDocuments({
+      manifest,
+      input: { ...US_DECISION, ecli: "ECLI:EU:C:2019:801" },
+      payload: TWO_PASSAGES,
+      revision: REVISION,
+      projectionEpoch: 7n,
+    });
+    expect(documents.length).toBeGreaterThan(1);
+    for (const document of documents) {
+      expect(written.filter((name) => name in document)).toEqual(expected);
+    }
+  }
+});
+
+test("case_law_v13 names every passage's kind and the decision's own epoch", () => {
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v13;
+  const mapped = manifestFields("case_law_v13");
+  const documents = buildCaseLawProjectionDocuments({
+    manifest,
+    input: { ...US_DECISION, ecli: "ECLI:EU:C:2019:801" },
+    payload: TWO_PASSAGES,
+    revision: REVISION,
+    projectionEpoch: 41n,
+  });
+  expect(documents.length).toBeGreaterThan(1);
+  expect(documents.map((document) => document.passage_kind)).toEqual(
+    documents.map(({ is_opening }) => (is_opening ? "opening" : "body")),
+  );
+  for (const document of documents) {
+    expect(document.epoch).toBe(41);
+    expect(document.court_partition).toBeUndefined();
+    // The mapping is strict: a field it lacks would drop the document.
+    expect(Object.keys(document).filter((name) => !mapped.has(name))).toEqual(
+      [],
+    );
+  }
+});
+
+test("case_law_v13 writes what v11 writes for the decision, beside its own fields", () => {
+  const options = {
+    input: US_DECISION,
+    payload: TWO_PASSAGES,
+    revision: REVISION,
+    projectionEpoch: 3n,
+  };
+  const v11 = buildCaseLawProjectionDocuments({
+    ...options,
+    manifest: CORPUS_INDEX_MANIFESTS.case_law_v11,
+  });
+  const v13 = buildCaseLawProjectionDocuments({
+    ...options,
+    manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+  });
+  expect(v13).toEqual(
+    v11.map(
+      ({
+        court_partition: _courtPartition,
+        case_number: _caseNumber,
+        ...document
+      }) => ({
+        ...document,
+        [PROJECTION_GENERATION_FIELD]: "case_law_v13",
+        passage_kind: document.is_opening ? "opening" : "body",
+        epoch: 3,
+      }),
+    ),
+  );
+});
+
+test("an epoch JSON would not carry exactly, or that nothing claimed, is refused", () => {
+  const at = (projectionEpoch: bigint) => () =>
+    buildCaseLawProjectionDocuments({
+      manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+      input: US_DECISION,
+      payload: TWO_PASSAGES,
+      revision: REVISION,
+      projectionEpoch,
+    });
+  expect(at(0n)).toThrow("Projection epoch out of range: 0");
+  expect(at(BigInt(Number.MAX_SAFE_INTEGER) + 1n)).toThrow(
+    "Projection epoch out of range",
+  );
+  expect(at(BigInt(Number.MAX_SAFE_INTEGER))).not.toThrow();
+});
+
 test("a publisher label appears in the title only, never the number field", () => {
   const value = courtListenerClusterReference("123");
   const type = DECISION_IDENTIFIER_TYPES.SOURCE_RECORD;
@@ -1545,6 +1694,7 @@ test("a publisher label appears in the title only, never the number field", () =
     input,
     payload: { text: "Opinion", ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
   expect(documents.at(0)?.title).toContain(value);
   for (const document of documents) {

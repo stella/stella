@@ -401,6 +401,7 @@ test("legislation scan counts retained omissions once as eligible candidates gro
       rankingMode: "off",
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -469,6 +470,7 @@ test.each(["off", "bm25-ratio"] as const)(
               : { type: "native" },
           snippetFields: ["text"],
           projectionRevisionField: "projection_revision",
+          hitSplitFields: null,
           extractId: (hit) =>
             typeof hit["document_id"] === "string" ? hit["document_id"] : null,
           extractSnippet: () => null,

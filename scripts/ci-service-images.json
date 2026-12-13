@@ -16,6 +16,10 @@
     "name": "quickwit"
   },
   {
+    "source": "ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53",
+    "name": "quickwit-v093"
+  },
+  {
     "source": "docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
     "name": "rustfs"
   },
