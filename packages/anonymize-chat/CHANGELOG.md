@@ -1,5 +1,11 @@
 # @stll/anonymize-chat
 
+## 0.4.0
+
+### Minor Changes
+
+- [#11019](https://github.com/stella/stella/pull/11019) [`86b9bc7`](https://github.com/stella/stella/commit/86b9bc7f8499110fe5fc0ce39e1fff02d2047f59) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose `@stll/anonymize-chat/transport-error` as a leaf subpath exporting `CHAT_TRANSPORT_ERROR_CODE`, `CHAT_TRANSPORT_ERROR_CODES`, and `ChatTransportErrorCode`.
+
 ## 0.3.5
 
 ### Patch Changes
