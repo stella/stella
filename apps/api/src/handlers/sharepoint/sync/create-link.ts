@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_ITEM_KIND,
+  SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_WRITE_REFUSAL,
 } from "@stll/api-contract/sharepoint";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -359,10 +360,14 @@ const findOwnFile = async ({
       : Result.err(child.error);
   }
   const { id, kind, webUrl, eTag, cTag } = child.value;
+  // No save sends more than a document holds, so a larger file is another's
+  // and is not read.
   if (
     kind !== SHAREPOINT_ITEM_KIND.file ||
     webUrl === null ||
     eTag === null ||
+    (child.value.size !== null &&
+      child.value.size > FILE_SIZE_LIMIT_BYTES.document) ||
     (size !== null && child.value.size !== size)
   ) {
     return Result.ok({ type: FOUND.other });
@@ -374,7 +379,10 @@ const findOwnFile = async ({
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
   });
   if (Result.isError(bytes)) {
-    return Result.err(bytes.error);
+    // The file grew past the limit after it was listed.
+    return bytes.error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge
+      ? Result.ok({ type: FOUND.other })
+      : Result.err(bytes.error);
   }
   return Result.ok(
     sha256Hex(bytes.value) === attempt.contentHash

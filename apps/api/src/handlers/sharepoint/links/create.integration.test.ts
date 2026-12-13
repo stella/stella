@@ -41,6 +41,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
@@ -588,6 +589,50 @@ describe("a save whose answer never came", () => {
     expect((await storedLink(entityId))?.itemId).toBe("01LANDED");
     expect(createSessions()).toEqual([]);
     expect(graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME)).toBe(null);
+  });
+
+  test("after a crash, a file of the earlier save's name larger than any document is not read, and the next save creates its file", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    await seedOpenAttempt({
+      entityId,
+      fileName: "Engagement letter.docx",
+      updatedAt: anHourAgo(),
+    });
+    graph.put(DRIVE_ID, "01LARGE", {
+      ...SOURCE_TAGS,
+      name: "Engagement letter.docx",
+      parentId: FOLDER_ID,
+      size: FILE_SIZE_LIMIT_BYTES.document + 1,
+    });
+
+    await create(entityId);
+
+    expect(
+      graph.requests.filter(
+        (request) =>
+          request.kind === FAKE_GRAPH_REQUEST.content &&
+          request.itemId === "01LARGE",
+      ),
+    ).toEqual([]);
+    const created = graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME);
+    expect((await storedLink(entityId))?.itemId).toBe(
+      created?.itemId ?? panic("No file was created"),
+    );
+    expect(
+      (await attemptsOf(entityId)).map(({ status, errorCode }) => ({
+        status,
+        errorCode,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        {
+          status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+          errorCode: "name_taken",
+        },
+        { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed, errorCode: null },
+      ]),
+    );
   });
 
   test("after a crash before the file landed, the earlier save is refused and the next one creates its file", async () => {
