@@ -1,3 +1,4 @@
+import type { Result } from "better-result";
 import * as v from "valibot";
 
 import { isEntityKind } from "@stll/api-contract";
@@ -8,6 +9,7 @@ import type { DocumentProcessingStatus } from "@/api/db/schema";
 import { searchProvenanceAnswer } from "@/api/handlers/search/provenance-error";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { getCurrentVersionProcessingStatuses } from "@/api/lib/entities/document-processing-status";
 import { LIMITS } from "@/api/lib/limits";
@@ -185,15 +187,22 @@ const enrichGlobalSearchHits = async ({
   );
 };
 
-export const searchHandler = async ({
+const executeGlobalSearch = async <
+  TResult extends { hits: GlobalSearchHit[] },
+>({
   scopedDb,
   organizationId,
   userId,
   accessibleWorkspaceIds,
   grantedScopes,
   body,
-  search = searchGlobal,
-}: SearchHandlerProps) => {
+  runSearch,
+}: Omit<SearchHandlerProps, "search"> & {
+  runSearch: (
+    query: Parameters<typeof searchGlobal>[0],
+    readers: { scopedDb: ScopedDb },
+  ) => Promise<Result<TResult, ArtefactProvenanceDecodeError>>;
+}) => {
   if (!hasSearchQueryOrSelectiveFilter(body)) {
     return status(400, {
       message: "Provide a search query or at least one filter",
@@ -216,7 +225,7 @@ export const searchHandler = async ({
 
   const types = body.types.length > 0 ? body.types : body.kinds;
 
-  const searched = await search(
+  const searched = await runSearch(
     {
       query: body.query,
       organizationId,
@@ -250,76 +259,28 @@ export const searchHandler = async ({
     previewLocatorCandidates: getSearchPreviewLocatorCandidates(body.query),
   };
 };
+
+export const searchHandler = async ({
+  search = searchGlobal,
+  ...rest
+}: SearchHandlerProps) =>
+  await executeGlobalSearch({
+    ...rest,
+    runSearch: search,
+  });
 
 type SearchHitsHandlerProps = Omit<SearchHandlerProps, "search"> & {
   search?: typeof searchGlobalHits;
 };
 
 export const searchHitsHandler = async ({
-  scopedDb,
-  organizationId,
-  userId,
-  accessibleWorkspaceIds,
-  grantedScopes,
-  body,
   search = searchGlobalHits,
-}: SearchHitsHandlerProps) => {
-  if (!hasSearchQueryOrSelectiveFilter(body)) {
-    return status(400, {
-      message: "Provide a search query or at least one filter",
-    });
-  }
-
-  if (parseGlobalSearchCursor(body.cursor).type === "invalid") {
-    return status(400, { message: "Invalid cursor" });
-  }
-
-  const resolved = await resolveSelectedWorkspaceIds({
-    scopedDb,
-    organizationId,
-    accessibleWorkspaceIds,
-    requestedWorkspaceIds: body.workspaceIds,
+  ...rest
+}: SearchHitsHandlerProps) =>
+  await executeGlobalSearch({
+    ...rest,
+    runSearch: search,
   });
-  if (resolved.kind === "error") {
-    return resolved.response;
-  }
-
-  const types = body.types.length > 0 ? body.types : body.kinds;
-
-  const searched = await search(
-    {
-      query: body.query,
-      organizationId,
-      userId,
-      accessibleWorkspaceIds,
-      selectedWorkspaceIds: resolved.ids,
-      types,
-      grantedScopes,
-      editedByUserIds: body.editedByUserIds,
-      mimeTypes: body.mimeTypes,
-      updatedFrom: body.updatedFrom,
-      updatedTo: body.updatedTo,
-      cursor: body.cursor,
-      limit: normalizeTenantPageLimit(body.limit),
-    },
-    { scopedDb },
-  );
-
-  if (searched.isErr()) {
-    return searchProvenanceAnswer(searched.error);
-  }
-  const result = searched.value;
-  const hits = await enrichGlobalSearchHits({
-    scopedDb,
-    hits: result.hits,
-  });
-
-  return {
-    ...result,
-    hits,
-    previewLocatorCandidates: getSearchPreviewLocatorCandidates(body.query),
-  };
-};
 
 type SearchAggregationsHandlerProps = {
   scopedDb: ScopedDb;

@@ -65,6 +65,7 @@ import {
   isLegalCitationSearch,
   legalCitationSearchOptions,
 } from "@/components/legal-citation-search";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { SavedSearches } from "@/components/saved-searches";
 import {
@@ -1056,6 +1057,8 @@ export const SearchDialog = ({
   const aggregationsQuery = useQuery(
     searchAggregationsOptions(sharedSearchParams),
   );
+  const aggregationsView = queryView(aggregationsQuery);
+  useQueryViewError(aggregationsView, "SearchDialog:aggregations");
 
   const isBlockingSearchError = isSearchError && !isFetchNextPageError;
   const {
@@ -2135,6 +2138,9 @@ export const SearchDialog = ({
                   )}
                 >
                   <ScrollArea axis="vertical">
+                    {hasActiveSearch && (
+                      <QueryViewFeedback view={aggregationsView} />
+                    )}
                     <SearchFacetsBody
                       aggregationsPending={aggregationsPending}
                       editorBuckets={editorBuckets}

@@ -17,6 +17,11 @@ const searchAggregations = createSafeRootHandler(
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "search_ui" },
     body: searchAggregationsBodySchema,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Writes nothing: a search body, posted like the other palette searches.",
+    },
   } satisfies HandlerConfig,
   async function* ({ body, getActiveWorkspaceIds, scopedDb, session, user }) {
     const activeWorkspaceIds = yield* Result.await(
