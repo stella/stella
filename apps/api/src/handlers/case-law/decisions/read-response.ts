@@ -155,6 +155,7 @@ const textFieldSchema = v.union([
 const languageAlternateSchema = v.object({
   id: boundedString(36),
   caseNumber: boundedString(DECISION_READER_TEXT_BYTES.caseNumber),
+  caseNumberType: v.picklist([...DECISION_PRIMARY_REFERENCE_TYPES]),
   country: boundedString(DECISION_READER_TEXT_BYTES.country),
   court: boundedString(DECISION_READER_TEXT_BYTES.court),
   decisionDate: nullableBoundedString(DECISION_READER_TEXT_BYTES.decisionDate),
@@ -589,6 +590,7 @@ export const projectDecisionReader = (
     languageAlternates: decision.languageAlternates.map((alternate) => ({
       id: truncateTextBytes(alternate.id, 36),
       caseNumber: truncateTextBytes(alternate.caseNumber, text.caseNumber),
+      caseNumberType: alternate.caseNumberType,
       country: truncateTextBytes(alternate.country, text.country),
       court: truncateTextBytes(alternate.court, text.court),
       decisionDate: nullableText(alternate.decisionDate, text.decisionDate),

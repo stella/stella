@@ -1,6 +1,7 @@
 import type * as v from "valibot";
 
 import type { ChatStepCallOutcome } from "@stll/api-contract/chat-step-ledger";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type {
   ChatProjectableToolName,
@@ -71,6 +72,7 @@ const searchHitIdentity = (decisionId: string, caseNumber: string) => ({
   url: READER_URL,
   source_url: PUBLISHER_URL,
   caseNumber,
+  caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   citationCount: 3,
   citationAuthority: 1.38,
   country: "CZE",
@@ -144,6 +146,7 @@ export const runningCaseLawSearch = {
       {
         decisionId: DECISION_ID,
         caseNumber: "III.ÚS 2429/24",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         decisionDate: "2024-11-12T00:00:00.000Z",
       },
     ],

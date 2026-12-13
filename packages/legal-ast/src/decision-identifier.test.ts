@@ -5,6 +5,7 @@ import {
   readCaseNumberList,
 } from "./decision-docket-list";
 import {
+  courtListenerClusterReference,
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
@@ -17,10 +18,24 @@ import type { DecisionIdentifiers } from "./decision-identifier";
 
 describe("decision identifiers", () => {
   test.each(Object.values(DECISION_IDENTIFIER_TYPES))("accepts %s", (type) => {
-    expect(isDecisionIdentifier({ type, value: "published identifier" })).toBe(
-      true,
-    );
+    const value =
+      type === DECISION_IDENTIFIER_TYPES.SOURCE_RECORD
+        ? courtListenerClusterReference("383875")
+        : "published identifier";
+    expect(isDecisionIdentifier({ type, value })).toBe(true);
   });
+
+  test.each(["383875", "CourtListener 383875", "CourtListener #12-345"])(
+    "rejects a malformed source record %j",
+    (value) => {
+      expect(
+        isDecisionIdentifier({
+          type: DECISION_IDENTIFIER_TYPES.SOURCE_RECORD,
+          value,
+        }),
+      ).toBe(false);
+    },
+  );
 
   test("rejects blank identifier values", () => {
     expect(

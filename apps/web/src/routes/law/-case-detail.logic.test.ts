@@ -164,6 +164,7 @@ test("textless decision heads stay noindex until the text arrives", async () => 
 test("a readable decision omits textless language variants from alternate links", async () => {
   const variant = {
     caseNumber: "1",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     country: "CZE",
     court: "Synthetic court",
     decisionDate: null,

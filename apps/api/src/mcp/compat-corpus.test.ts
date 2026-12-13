@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
+import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -22,6 +23,7 @@ import {
 } from "@/api/lib/legal-search/case-law-multi-country";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
+import type { COMPAT_SEARCH_OUTPUT_SCHEMA } from "@/api/mcp/compat-contract";
 import {
   createCompatCorpusContinuation,
   readCompatStatute,
@@ -242,7 +244,7 @@ const createContext = ({
 };
 
 type CompatPayload = {
-  results?: { id: string; title: string; url: string; source_url?: string }[];
+  results?: InferOutput<typeof COMPAT_SEARCH_OUTPUT_SCHEMA>["results"];
   nextCursor?: string | null;
   id?: string;
   title?: string;

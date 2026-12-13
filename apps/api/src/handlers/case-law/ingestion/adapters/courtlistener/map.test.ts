@@ -132,7 +132,7 @@ describe("complete CourtListener import mapping", () => {
       }),
     ).unwrap();
     const value = "CourtListener #9114912";
-    expect(result.caseNumber).toBe(value);
+    expect(result.caseNumber.toString()).toBe(value);
     expect(result.fulltext).toContain("Certiorari denied");
     const { caseNumberType, identifiers } = result;
     if (!caseNumberType || !identifiers) {
