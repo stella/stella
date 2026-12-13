@@ -102,7 +102,9 @@ type ClaimOptions = {
 
 /**
  * Records the attempt unless the document is linked or another save of it
- * is open. The started-create unique index keeps a concurrent claim out.
+ * is open. The started-create unique index keeps a concurrent claim out; a
+ * save that claimed and settled between this claim's reads and its insert
+ * left no started attempt behind, so the link is read again after it.
  */
 const claimCreate = async ({
   writer,
@@ -113,17 +115,20 @@ const claimCreate = async ({
   now,
 }: ClaimOptions): Promise<Result<Claim, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<Claim> => {
-    const links = await tx
-      .select({ id: sharepointFileLinks.id })
-      .from(sharepointFileLinks)
-      .where(
-        and(
-          eq(sharepointFileLinks.workspaceId, writer.workspaceId),
-          eq(sharepointFileLinks.entityId, entityId),
-        ),
-      )
-      .limit(1);
-    if (links.length > 0) {
+    const isLinked = async () =>
+      (
+        await tx
+          .select({ id: sharepointFileLinks.id })
+          .from(sharepointFileLinks)
+          .where(
+            and(
+              eq(sharepointFileLinks.workspaceId, writer.workspaceId),
+              eq(sharepointFileLinks.entityId, entityId),
+            ),
+          )
+          .limit(1)
+      ).length > 0;
+    if (await isLinked()) {
       return { type: CLAIM.linked };
     }
     const started = await tx
@@ -200,9 +205,17 @@ const claimCreate = async ({
       })
       .onConflictDoNothing()
       .returning({ id: sharepointPushAttempts.id });
-    return inserted.length === 0
-      ? { type: CLAIM.busy }
-      : { type: CLAIM.claimed, attempt };
+    if (inserted.length === 0) {
+      return { type: CLAIM.busy };
+    }
+    if (await isLinked()) {
+      // audit: skip - withdraws the attempt this transaction recorded; nothing was sent
+      await tx
+        .delete(sharepointPushAttempts)
+        .where(eq(sharepointPushAttempts.id, attempt.id));
+      return { type: CLAIM.linked };
+    }
+    return { type: CLAIM.claimed, attempt };
   });
 
 type SettleCreatedOptions = {
