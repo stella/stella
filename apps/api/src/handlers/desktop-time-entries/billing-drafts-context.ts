@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/desktop-billing-drafts";
 import { Temporal } from "@stll/time";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { contacts } from "@/api/db/schema";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
@@ -76,108 +77,96 @@ type LoadBillingDraftContextOptions = {
   preference: string | null;
 };
 
+type SafeDbTx = Parameters<Parameters<SafeDb>[0]>[0];
+
 type LoadBillingDraftMattersOptions = Pick<
   LoadBillingDraftContextOptions,
-  "safeDb" | "organizationId"
-> & { matterIds: SafeId<"workspace">[] };
+  "organizationId"
+> & {
+  tx: SafeDbTx;
+  matterIds: SafeId<"workspace">[];
+};
 
-const loadBillingDraftMatters = async ({
-  safeDb,
+const loadBillingDraftMattersOnTx = async ({
+  tx,
   organizationId,
   matterIds,
-}: LoadBillingDraftMattersOptions) =>
-  await Result.gen(async function* () {
-    const selected = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaces.findMany({
-          where: {
-            id: { in: matterIds },
-            organizationId: { eq: organizationId },
-            status: { eq: "active" },
-          },
-          columns: {
-            id: true,
-            name: true,
-            clientId: true,
-            billingNarrativeLanguage: true,
-          },
-          limit: matterIds.length,
-        }),
-      ),
-    );
-    if (selected.length !== matterIds.length) {
-      return Result.err(
-        new HandlerError({
-          status: 403,
-          code: DESKTOP_BILLING_DRAFT_REFUSAL_CODE.matterUnavailable,
-          message: "Selected matter is unavailable",
-        }),
-      );
-    }
-    const candidates = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaces.findMany({
-          where: {
-            organizationId: { eq: organizationId },
-            status: { eq: "active" },
-          },
-          columns: {
-            id: true,
-            name: true,
-            clientId: true,
-            billingNarrativeLanguage: true,
-          },
-          orderBy: { lastActivityAt: "desc", id: "asc" },
-          limit: BILLING_DRAFT_CONTEXT_LIMITS.candidateMatters,
-        }),
-      ),
-    );
-    const matterRows = Array.from(
-      new Map(
-        [...selected, ...candidates].map((row) => [row.id, row]),
-      ).values(),
-    );
-    const allClientIds = Array.from(
-      new Set(
-        matterRows.flatMap(({ clientId }) => (clientId ? [clientId] : [])),
-      ),
-    );
-    const formats =
-      allClientIds.length === 0
-        ? []
-        : yield* Result.await(
-            safeDb((tx) =>
-              tx
-                .select({ id: contacts.id, format: contacts.timeBillingFormat })
-                .from(contacts)
-                .where(
-                  and(
-                    eq(contacts.organizationId, organizationId),
-                    inArray(contacts.id, allClientIds),
-                  ),
-                )
-                .limit(allClientIds.length),
-            ),
-          );
-    const formatsById = new Map(formats.map(({ id, format }) => [id, format]));
-    const matters = matterRows.map(
-      ({ id, name, clientId, billingNarrativeLanguage }) => {
-        const format =
-          clientId === null ? "categories" : formatsById.get(clientId);
-        if (format === undefined) {
-          return panic("Matter billing client is inaccessible");
-        }
-        return {
-          matterId: id,
-          name,
-          clientId,
-          narrativeLanguage: billingNarrativeLanguage,
-          ledesEnabled: format === "ledes",
-        };
-      },
-    );
-    return Result.ok({ selected, matters });
+}: LoadBillingDraftMattersOptions) => {
+  const selected = await tx.query.workspaces.findMany({
+    where: {
+      id: { in: matterIds },
+      organizationId: { eq: organizationId },
+      status: { eq: "active" },
+    },
+    columns: {
+      id: true,
+      name: true,
+      clientId: true,
+      billingNarrativeLanguage: true,
+    },
+    limit: matterIds.length,
   });
+  if (selected.length !== matterIds.length) {
+    return Result.err(
+      new HandlerError({
+        status: 403,
+        code: DESKTOP_BILLING_DRAFT_REFUSAL_CODE.matterUnavailable,
+        message: "Selected matter is unavailable",
+      }),
+    );
+  }
+  const candidates = await tx.query.workspaces.findMany({
+    where: {
+      organizationId: { eq: organizationId },
+      status: { eq: "active" },
+    },
+    columns: {
+      id: true,
+      name: true,
+      clientId: true,
+      billingNarrativeLanguage: true,
+    },
+    orderBy: { lastActivityAt: "desc", id: "asc" },
+    limit: BILLING_DRAFT_CONTEXT_LIMITS.candidateMatters,
+  });
+  const matterRows = Array.from(
+    new Map([...selected, ...candidates].map((row) => [row.id, row])).values(),
+  );
+  const allClientIds = Array.from(
+    new Set(matterRows.flatMap(({ clientId }) => (clientId ? [clientId] : []))),
+  );
+  const formats =
+    allClientIds.length === 0
+      ? []
+      : await tx
+          .select({ id: contacts.id, format: contacts.timeBillingFormat })
+          .from(contacts)
+          .where(
+            and(
+              eq(contacts.organizationId, organizationId),
+              inArray(contacts.id, allClientIds),
+            ),
+          )
+          .limit(allClientIds.length);
+  const formatsById = new Map(formats.map(({ id, format }) => [id, format]));
+  const matters = matterRows.map(
+    ({ id, name, clientId, billingNarrativeLanguage }) => {
+      const format =
+        clientId === null ? "categories" : formatsById.get(clientId);
+      if (format === undefined) {
+        return panic("Matter billing client is inaccessible");
+      }
+      return {
+        matterId: id,
+        name,
+        clientId,
+        narrativeLanguage: billingNarrativeLanguage,
+        ledesEnabled: format === "ledes",
+      };
+    },
+  );
+  return Result.ok({ selected, matters });
+};
 
 export const loadBillingDraftContext = async ({
   safeDb,
@@ -201,50 +190,59 @@ export const loadBillingDraftContext = async ({
       );
     }
     const validatedMatterIds = matterIds.filter((id) => id !== null);
-    const { selected, matters } = yield* Result.await(
-      loadBillingDraftMatters({
-        safeDb,
-        organizationId,
-        matterIds: validatedMatterIds,
-      }),
-    );
-    const clientIds = Array.from(
-      new Set(selected.flatMap(({ clientId }) => (clientId ? [clientId] : []))),
-    );
     const windowEnd = Temporal.Now.plainDateISO().toString();
     const windowStart = Temporal.PlainDate.from(windowEnd)
       .subtract({ days: BILLING_DRAFT_CONTEXT_LIMITS.historyDays })
       .toString();
-    const earlierEntries = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.timeEntries.findMany({
-          where: {
-            organizationId: { eq: organizationId },
-            userId: { eq: userId },
-            workspaceId: { in: validatedMatterIds },
-            dateWorked: { gte: windowStart, lte: windowEnd },
-          },
-          columns: {
-            id: true,
-            workspaceId: true,
-            dateWorked: true,
-            durationMinutes: true,
-            narrative: true,
-            taskCode: true,
-            activityCode: true,
-            activityGroup: true,
-          },
-          orderBy: { dateWorked: "desc", id: "desc" },
-          limit: BILLING_DRAFT_CONTEXT_LIMITS.earlierEntries,
-        }),
-      ),
+    const { selected, matters, earlierEntries, aiSettings } =
+      yield* Result.await(
+        resultTx(
+          safeDb,
+          async (tx) =>
+            await Result.gen(async function* () {
+              const { selected: txSelected, matters: txMatters } =
+                yield* Result.await(
+                  loadBillingDraftMattersOnTx({
+                    tx,
+                    organizationId,
+                    matterIds: validatedMatterIds,
+                  }),
+                );
+              const txEarlierEntries = await tx.query.timeEntries.findMany({
+                where: {
+                  organizationId: { eq: organizationId },
+                  userId: { eq: userId },
+                  workspaceId: { in: validatedMatterIds },
+                  dateWorked: { gte: windowStart, lte: windowEnd },
+                },
+                columns: {
+                  id: true,
+                  workspaceId: true,
+                  dateWorked: true,
+                  durationMinutes: true,
+                  narrative: true,
+                  taskCode: true,
+                  activityCode: true,
+                  activityGroup: true,
+                },
+                orderBy: { dateWorked: "desc", id: "desc" },
+                limit: BILLING_DRAFT_CONTEXT_LIMITS.earlierEntries,
+              });
+              const txAISettings = yield* Result.await(
+                loadOrgAISettings(tx, { organizationId, userId }),
+              );
+              return Result.ok({
+                selected: txSelected,
+                matters: txMatters,
+                earlierEntries: txEarlierEntries,
+                aiSettings: txAISettings,
+              });
+            }),
+        ),
+      );
+    const clientIds = Array.from(
+      new Set(selected.flatMap(({ clientId }) => (clientId ? [clientId] : []))),
     );
-    const loadedAISettings = yield* Result.await(
-      safeDb(
-        async (tx) => await loadOrgAISettings(tx, { organizationId, userId }),
-      ),
-    );
-    const aiSettings = yield* loadedAISettings;
     const shared = {
       earlierEntries: earlierEntries.map((entry) => ({
         id: entry.id,
