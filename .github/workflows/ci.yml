@@ -6159,9 +6159,6 @@ jobs:
           build-contexts: ${{ steps.base-contexts.outputs.contexts }}
           platforms: linux/amd64
           push: false
-          cache-from: type=gha,scope=legal-atlas-runner
-          # An empty value exports nothing.
-          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=legal-atlas-runner' || '' }}
 
       - *logout_ghcr
 
