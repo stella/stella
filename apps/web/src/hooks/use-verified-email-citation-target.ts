@@ -40,6 +40,8 @@ export const useVerifiedEmailCitationTarget = (
       workspaceId: workspaceId ?? "",
     }),
     enabled: false,
+    subscribed:
+      target !== null && workspaceId !== undefined && knownTarget === null,
     staleTime: Number.POSITIVE_INFINITY,
   });
 
