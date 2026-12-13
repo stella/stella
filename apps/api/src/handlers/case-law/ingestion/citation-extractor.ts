@@ -45,6 +45,7 @@ import {
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
+  isCitableDecisionIdentifier,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
@@ -1861,6 +1862,7 @@ export const normalizeDecisionIdentifier = (
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.CASE_NUMBER:
       return bareCitationKey(identifier.value);
+    case DECISION_IDENTIFIER_TYPES.SOURCE_RECORD:
     case DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.ECLI:
     case DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION:
@@ -1885,6 +1887,8 @@ export const normalizeDecisionIdentifierValue = (
   value: string,
 ): string => {
   switch (type) {
+    case DECISION_IDENTIFIER_TYPES.SOURCE_RECORD:
+      return value;
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER:
       return normalizeDecisionIdentifier({ type, value });
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
@@ -1960,8 +1964,9 @@ export const isSelfCitation = (
 ): boolean =>
   identifiers.some(
     (identifier) =>
+      isCitableDecisionIdentifier(identifier.type) &&
       normalizeDecisionIdentifierValue(identifier.type, citationText) ===
-      normalizeDecisionIdentifier(identifier),
+        normalizeDecisionIdentifier(identifier),
   );
 
 export const decisionIdentifierTypeOfCitation = (

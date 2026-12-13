@@ -3,7 +3,10 @@
 import { panic } from "better-result";
 
 import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  isCitableDecisionIdentifier,
+} from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import type { DecisionTypeKind } from "./case-law-decision-types";
@@ -615,6 +618,7 @@ type ExactDecisionMatchesOptions = {
 
 type DecisionHitIdentity = {
   caseNumber: string;
+  caseNumberType?: string | undefined;
   country?: string | undefined;
   ecli: string | null;
   /** Every identifier the publisher supplied, parallel case numbers included. */
@@ -626,6 +630,14 @@ type DecisionHitIdentity = {
   /** The decision's kind, as its stated type reads; null when none does. */
   decisionTypeKind?: DecisionTypeKind | null | undefined;
 };
+
+const hasCitablePrimary = (hit: DecisionHitIdentity) =>
+  hit.caseNumberType === undefined
+    ? !hit.identifiers?.some(
+        ({ type, value }) =>
+          value === hit.caseNumber && !isCitableDecisionIdentifier(type),
+      )
+    : isCitableDecisionIdentifier(hit.caseNumberType);
 
 /**
  * The hits that answer to the reference: for a docket, every decision of its
@@ -701,9 +713,12 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
             (identifier.kind === "reference" || identifier.kind === "docket") &&
             matchesUsDocket(value));
         return (
-          matches(hit.caseNumber) ||
+          (hasCitablePrimary(hit) && matches(hit.caseNumber)) ||
           (hit.ecli !== null && matches(hit.ecli)) ||
-          hit.identifiers?.some(({ value }) => matches(value)) === true
+          hit.identifiers?.some(
+            ({ type, value }) =>
+              isCitableDecisionIdentifier(type) && matches(value),
+          ) === true
         );
       });
     }
@@ -911,7 +926,7 @@ const identifierValuesOf = (hit: DecisionHitIdentity, type: string): string[] =>
     .map(({ value }) => value);
 
 const HIT_SHEET_SOURCE_VALUES = {
-  "case-number": (hit) => [hit.caseNumber],
+  "case-number": (hit) => (hasCitablePrimary(hit) ? [hit.caseNumber] : []),
   "published-case-number": (hit) =>
     hit.publishedCaseNumber ? [hit.publishedCaseNumber] : [],
   "case-number-identifier": (hit) =>

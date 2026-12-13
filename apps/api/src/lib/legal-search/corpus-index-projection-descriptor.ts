@@ -61,7 +61,7 @@ export type CaseLawProjectionInput = ProjectionInputBase & {
    * generation holds a copy of it, so a search can never return both.
    */
   retired: boolean;
-  caseNumber: string;
+  caseNumber: string | null;
   /**
    * The identifiers a projection shows: at most
    * `DECISION_IDENTIFIER_SHOWN_MAX_COUNT`, ordered by the presentation owner.
@@ -174,7 +174,10 @@ export const caseLawProjectionTitle = ({
 >): string => {
   const reference =
     identifiers.length === 0
-      ? caseNumber
+      ? (caseNumber ??
+        panic(
+          "A record without an indexed number must have a display identifier",
+        ))
       : identifiers.map(({ value }) => value).join(" · ");
   return `${reference} — ${court}`;
 };

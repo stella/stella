@@ -79,6 +79,7 @@ const emptyCatalogsByWorkspace = async ({
 const decisionHit = {
   decisionId: DECISION_ID,
   caseNumber: "29 Cdo 1234/2020",
+  caseNumberType: "case-number" as const,
   court: "Nejvyšší soud",
   country: "CZE",
   language: "cs",
@@ -618,6 +619,10 @@ describe("compat search reaching the public corpus", () => {
         id: `decision:${DECISION_ID}`,
         // The heading a `fetch` on this id answers with, minted once.
         title: "Nejvyšší soud 29 Cdo 1234/2020",
+        reference: {
+          caseNumber: decisionHit.caseNumber,
+          caseNumberType: decisionHit.caseNumberType,
+        },
         url: `${APP_BASE_URL}/law/cze/cases/nejvyssi-soud/29-cdo-1234-2020`,
         source_url: "https://example.test/decision",
       });
@@ -633,6 +638,7 @@ describe("compat search reaching the public corpus", () => {
     const ENGLISH_ID = "019dce0c-e98c-7000-a129-07b2b5486973";
     const version = (id: string, language: string) => ({
       caseNumber: decisionHit.caseNumber,
+      caseNumberType: "case-number" as const,
       country: decisionHit.country,
       court: decisionHit.court,
       decisionDate: "2020-06-01",

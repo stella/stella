@@ -4,6 +4,7 @@ import { preferredLanguageVersionId } from "@/api/lib/case-law/language-alternat
 
 const version = (id: string, language: string) => ({
   caseNumber: "C-51/17",
+  caseNumberType: "case-number" as const,
   country: "EU",
   court: "Court of Justice",
   decisionDate: "2018-09-20",

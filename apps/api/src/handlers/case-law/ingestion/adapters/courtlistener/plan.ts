@@ -1,3 +1,4 @@
+// parser-output-unchanged: only previously refused clusters without a legal reference gain a source identity.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 // parser-output-unchanged: CourtListener parser imports moved to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
@@ -47,6 +48,7 @@ import {
   readCaseNumberList,
 } from "@stll/legal-ast/decision-docket-list";
 import {
+  courtListenerClusterReference,
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
@@ -167,7 +169,8 @@ const primaryReferenceTypeOf = (
   type: DecisionIdentifier["type"],
 ): DecisionPrimaryReferenceType =>
   type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION ||
-  type === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION
+  type === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION ||
+  type === DECISION_IDENTIFIER_TYPES.SOURCE_RECORD
     ? type
     : DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
 
@@ -223,18 +226,11 @@ const planReferences = (
   const primary =
     [...usReports, ...reporters].at(0)?.identifier ??
     docket.at(0) ??
-    neutrals.at(0)?.identifier;
-  if (primary === undefined) {
-    return Result.err({
-      reason: COURTLISTENER_REJECTION_REASON.MISSING_PRIMARY_REFERENCE,
-      diagnostics: [
-        {
-          path: "citations",
-          detail: "no reporter tuple, docket or neutral citation",
-        },
-      ],
-    });
-  }
+    neutrals.at(0)?.identifier ??
+    ({
+      type: DECISION_IDENTIFIER_TYPES.SOURCE_RECORD,
+      value: courtListenerClusterReference(admitted.clusterId),
+    } as const);
 
   const candidates = [
     primary,

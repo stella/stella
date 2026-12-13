@@ -54,6 +54,7 @@ export const DECISION_IDENTIFIER_TYPES = {
   ECLI: "ecli",
   NEUTRAL_CITATION: "neutral-citation",
   REPORTER_CITATION: "reporter-citation",
+  SOURCE_RECORD: "source-record",
 } as const;
 
 export type DecisionIdentifierType =
@@ -70,6 +71,7 @@ export const DECISION_PRIMARY_REFERENCE_TYPES = [
   DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
   DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
   DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+  DECISION_IDENTIFIER_TYPES.SOURCE_RECORD,
 ] as const;
 
 export type DecisionPrimaryReferenceType =
@@ -105,6 +107,14 @@ export const isDecisionDocumentNumberType = (
   type: DecisionIdentifierType,
 ): type is DecisionDocumentNumberType =>
   DECISION_DOCUMENT_NUMBER_TYPES.some((documentType) => documentType === type);
+
+/** Publisher record addresses locate a document but never cite a ruling. */
+export const isCitableDecisionIdentifier = (type: string) =>
+  type !== DECISION_IDENTIFIER_TYPES.SOURCE_RECORD;
+
+const COURTLISTENER_CLUSTER_PREFIX = "CourtListener #";
+export const courtListenerClusterReference = (clusterId: string) =>
+  `${COURTLISTENER_CLUSTER_PREFIX}${clusterId}`;
 
 export type AuthorityDecisionNumberIdentifier = {
   type: typeof DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER;
@@ -142,6 +152,7 @@ export type ReporterCitationIdentifier = {
 };
 
 export type DecisionIdentifier =
+  | { type: typeof DECISION_IDENTIFIER_TYPES.SOURCE_RECORD; value: string }
   | AuthorityDecisionNumberIdentifier
   | AuthorityReferenceNumberIdentifier
   | CaseNumberIdentifier
@@ -180,6 +191,8 @@ const decisionIdentifierOmissionCountSchema = v.pipe(
   v.maxValue(DECISION_IDENTIFIER_STORED_MAX_COUNT),
 );
 const decisionIdentifierOmissionCountEntries = {
+  [DECISION_IDENTIFIER_TYPES.SOURCE_RECORD]:
+    decisionIdentifierOmissionCountSchema,
   [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]:
     decisionIdentifierOmissionCountSchema,
   [DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]:
@@ -212,6 +225,7 @@ type ShownDecisionIdentifiers = {
 };
 
 const PRESENTATION_ORDER = {
+  [DECISION_IDENTIFIER_TYPES.SOURCE_RECORD]: 4,
   [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: 0,
   [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]: 0,
   [DECISION_IDENTIFIER_TYPES.ECLI]: 1,
@@ -316,6 +330,15 @@ export const reporterCitationIdentifierSchema = v.strictObject({
 export const decisionIdentifierSchema: v.GenericSchema<DecisionIdentifier> =
   v.variant("type", [
     v.strictObject({
+      type: v.literal(DECISION_IDENTIFIER_TYPES.SOURCE_RECORD),
+      value: v.pipe(
+        identifierValueSchema,
+        v.regex(
+          new RegExp(`^${COURTLISTENER_CLUSTER_PREFIX}[1-9][0-9]*$`, "u"),
+        ),
+      ),
+    }),
+    v.strictObject({
       type: v.literal(DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER),
       value: identifierValueSchema,
     }),
@@ -388,6 +411,8 @@ export const normalizeStructuredDecisionIdentifier = (
   >,
 ): string => {
   switch (identifier.type) {
+    case DECISION_IDENTIFIER_TYPES.SOURCE_RECORD:
+      return identifier.value;
     case DECISION_IDENTIFIER_TYPES.ECLI:
       return normalizeStructuredCitation(identifier.value).replace(
         /^ecli/u,
