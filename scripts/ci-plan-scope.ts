@@ -1782,6 +1782,7 @@ export const OUTPUT_RULES = {
             "packages/chat-limits/*",
             "packages/country-codes/*",
             "packages/errors/*",
+            "packages/http-wire/*",
             "packages/infosoud/*",
             "packages/money/*",
             "packages/permissions/*",
