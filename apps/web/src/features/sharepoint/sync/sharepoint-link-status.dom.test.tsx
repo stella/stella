@@ -78,6 +78,7 @@ const mount = (stored: Stored, currentFileName: string | null = FILE_NAME) => {
             lastUsedAt: null,
             createdAt: "2026-10-01T09:00:00Z",
           },
+          enabledCapabilities: ["files.read", "files.readwrite"],
           sync: SHAREPOINT_SYNC_AVAILABILITY.available,
         });
       }

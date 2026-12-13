@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Pirmiausia atidarykite Mano OneDrive arba dokumentų biblioteką.",
       "saved": "Išsaugota SharePoint arba OneDrive ir susieta su šiuo dokumentu.",
-      "title": "Išsaugoti SharePoint arba OneDrive"
+      "title": "Išsaugoti SharePoint arba OneDrive",
+      "writeNotGranted": "Norėdami išsaugoti čia, iš naujo prijunkite savo Microsoft paskyrą ir leiskite programai stella išsaugoti failus."
     },
     "sync": {
       "consent": "stella fone jūsų Microsoft paskyra skaito nuolat atnaujinamus failus, net kai jūsų nėra.",

@@ -17,6 +17,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { workspaceMemberOptions } from "@/components/member-combobox";
 import {
   SHAREPOINT_ACCESS,
+  SHAREPOINT_FILE_GRANT,
   type SharepointAccess,
   sharepointConnectionState,
 } from "@/features/sharepoint/sharepoint-access.logic";
@@ -337,7 +338,7 @@ const LinkActions = ({
         sync.mutate(document);
         return;
       case SHAREPOINT_LINK_ACTION.reconnect:
-        connect.mutate();
+        connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.read });
         return;
       case SHAREPOINT_LINK_ACTION.unlink:
         unlink.mutate(document);

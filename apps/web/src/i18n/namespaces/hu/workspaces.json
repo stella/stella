@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Előbb nyissa meg a Saját OneDrive-ot vagy egy dokumentumtárat.",
       "saved": "Mentve a SharePointba vagy a OneDrive-ra, és összekapcsolva ezzel a dokumentummal.",
-      "title": "Mentés a SharePointba vagy a OneDrive-ra"
+      "title": "Mentés a SharePointba vagy a OneDrive-ra",
+      "writeNotGranted": "Az ide történő mentéshez csatlakoztassa újra Microsoft-fiókját, és engedélyezze a stella alkalmazásnak a fájlok mentését."
     },
     "sync": {
       "consent": "A stella a háttérben, az Ön Microsoft-fiókjával olvassa a naprakészen tartott fájlokat, akkor is, amikor Ön nincs jelen.",

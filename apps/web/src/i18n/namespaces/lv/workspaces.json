@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Vispirms atveriet Mans OneDrive vai dokumentu bibliotēku.",
       "saved": "Saglabāts pakalpojumā SharePoint vai OneDrive un saistīts ar šo dokumentu.",
-      "title": "Saglabāt pakalpojumā SharePoint vai OneDrive"
+      "title": "Saglabāt pakalpojumā SharePoint vai OneDrive",
+      "writeNotGranted": "Lai saglabātu šeit, atkārtoti pievienojiet savu Microsoft kontu un atļaujiet lietotnei stella saglabāt failus."
     },
     "sync": {
       "consent": "stella fonā ar jūsu Microsoft kontu nolasa failus, kas tiek uzturēti aktuāli, arī tad, kad neesat klāt.",

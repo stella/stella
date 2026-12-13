@@ -41,6 +41,10 @@ import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { detached } from "@/lib/detached";
 import { APIError, RETRY_AFTER_MS_DETAIL } from "@/lib/errors/api";
 
+import {
+  SHAREPOINT_FILE_GRANT,
+  type SharepointFileGrant,
+} from "./sharepoint-access.logic";
 import { useSharepointConnect, useSharepointViewer } from "./sharepoint-hooks";
 import {
   openSharepointDrive,
@@ -84,31 +88,48 @@ export const PanelMessage = ({ children }: { children: ReactNode }) => (
   </DialogPanel>
 );
 
-/** Connect or reconnect, where a lost or missing grant stops browsing. */
+/**
+ * Connect or reconnect, where a lost or missing grant stops browsing, or a
+ * grant without file writing stops saving.
+ */
 export const ConnectAction = ({
   refusal,
+  capabilities,
 }: {
-  refusal: Extract<
-    SharepointBrowseRefusal,
-    { type: "not-connected" | "reconnect-required" }
-  >;
+  refusal:
+    | Extract<
+        SharepointBrowseRefusal,
+        { type: "not-connected" | "reconnect-required" }
+      >
+    | { type: "write-not-granted" };
+  capabilities: SharepointFileGrant;
 }) => {
   const t = useTranslations();
   const connect = useSharepointConnect();
-  const reconnect = refusal.type === "reconnect-required";
+  const message = (() => {
+    switch (refusal.type) {
+      case "not-connected":
+        return t("sharepoint.picker.notConnected");
+      case "reconnect-required":
+        return t("sharepoint.picker.reconnectRequired");
+      case "write-not-granted":
+        return t("sharepoint.save.writeNotGranted");
+      default:
+        refusal satisfies never;
+        return panic("Unknown SharePoint connect refusal");
+    }
+  })();
   return (
     <div className="flex flex-col items-start gap-3 py-6 text-sm">
-      <p className="text-pretty">
-        {reconnect
-          ? t("sharepoint.picker.reconnectRequired")
-          : t("sharepoint.picker.notConnected")}
-      </p>
+      <p className="text-pretty">{message}</p>
       <Button
         loading={connect.isPending}
-        onClick={() => connect.mutate()}
+        onClick={() => connect.mutate({ capabilities })}
         size="sm"
       >
-        {reconnect ? t("common.reconnect") : t("common.connect")}
+        {refusal.type === "not-connected"
+          ? t("common.connect")
+          : t("common.reconnect")}
       </Button>
     </div>
   );
@@ -250,7 +271,14 @@ const ListFailure = ({
   switch (refusal.type) {
     case "not-connected":
     case "reconnect-required":
-      return <ConnectAction refusal={refusal} />;
+      // A reconnect keeps the grant to save files where the member gave it;
+      // the save dialog asks for that grant again when it is missing.
+      return (
+        <ConnectAction
+          capabilities={SHAREPOINT_FILE_GRANT.read}
+          refusal={refusal}
+        />
+      );
     case "throttled":
     case "other":
       return (

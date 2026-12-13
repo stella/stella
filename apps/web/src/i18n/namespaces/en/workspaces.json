@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Open My OneDrive or a document library first.",
       "saved": "Saved to SharePoint or OneDrive and linked to this document.",
-      "title": "Save to SharePoint or OneDrive"
+      "title": "Save to SharePoint or OneDrive",
+      "writeNotGranted": "To save here, reconnect your Microsoft account and allow stella to save files."
     },
     "sync": {
       "consent": "stella reads files kept up to date in the background with your Microsoft account, also while you are away.",

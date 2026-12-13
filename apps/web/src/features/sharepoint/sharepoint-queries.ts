@@ -77,6 +77,7 @@ export const sharepointAccessOptions = ({
         return {
           type: SHAREPOINT_ACCESS.enabled,
           connection: response.data.connection,
+          enabledCapabilities: response.data.enabledCapabilities,
           sync: response.data.sync,
         };
       },

@@ -6578,6 +6578,7 @@
   "sharepoint.save.openFolderFirst": "Open My OneDrive or a document library first.",
   "sharepoint.save.saved": "Saved to SharePoint or OneDrive and linked to this document.",
   "sharepoint.save.title": "Save to SharePoint or OneDrive",
+  "sharepoint.save.writeNotGranted": "To save here, reconnect your Microsoft account and allow stella to save files.",
   "sharepoint.sync.consent": "stella reads files kept up to date in the background with your Microsoft account, also while you are away.",
   "sharepoint.sync.keepUpToDate": "Keep up to date",
   "sharepoint.title": "SharePoint and OneDrive",

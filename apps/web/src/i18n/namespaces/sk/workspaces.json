@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Najprv otvorte Môj OneDrive alebo knižnicu dokumentov.",
       "saved": "Uložené do SharePointu alebo OneDrivu a prepojené s týmto dokumentom.",
-      "title": "Uložiť do SharePointu alebo OneDrivu"
+      "title": "Uložiť do SharePointu alebo OneDrivu",
+      "writeNotGranted": "Ak chcete ukladať sem, znova pripojte svoj účet Microsoft a povoľte aplikácii stella ukladať súbory."
     },
     "sync": {
       "consent": "Aplikácia stella číta súbory udržiavané aktuálne na pozadí pomocou vášho účtu Microsoft, aj keď ste preč.",

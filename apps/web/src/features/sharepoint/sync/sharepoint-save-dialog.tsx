@@ -36,8 +36,10 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
   SHAREPOINT_ACCESS,
+  SHAREPOINT_FILE_GRANT,
   SHAREPOINT_WRITE_ACCESS,
   sharepointWriteAccess,
+  sharepointWriteAllowed,
 } from "@/features/sharepoint/sharepoint-access.logic";
 import {
   ConnectAction,
@@ -214,26 +216,42 @@ const SaveDialogBody = (props: SaveDialogBodyProps) => {
         </PanelMessage>
       );
     }
+    if (!sharepointWriteAllowed(access.items.enabledCapabilities)) {
+      return (
+        <PanelMessage>
+          <p className="text-sm text-pretty">
+            {t("errors.apiCodes.sharepointWriteNotGranted")}
+          </p>
+        </PanelMessage>
+      );
+    }
     const write = sharepointWriteAccess(access.items.connection);
     switch (write) {
       case SHAREPOINT_WRITE_ACCESS.notConnected:
         return (
           <PanelMessage>
-            <ConnectAction refusal={{ type: "not-connected" }} />
+            <ConnectAction
+              capabilities={SHAREPOINT_FILE_GRANT.write}
+              refusal={{ type: "not-connected" }}
+            />
           </PanelMessage>
         );
       case SHAREPOINT_WRITE_ACCESS.reconnectRequired:
         return (
           <PanelMessage>
-            <ConnectAction refusal={{ type: "reconnect-required" }} />
+            <ConnectAction
+              capabilities={SHAREPOINT_FILE_GRANT.write}
+              refusal={{ type: "reconnect-required" }}
+            />
           </PanelMessage>
         );
       case SHAREPOINT_WRITE_ACCESS.notGranted:
         return (
           <PanelMessage>
-            <p className="text-sm text-pretty">
-              {t("errors.apiCodes.sharepointWriteNotGranted")}
-            </p>
+            <ConnectAction
+              capabilities={SHAREPOINT_FILE_GRANT.write}
+              refusal={{ type: "write-not-granted" }}
+            />
           </PanelMessage>
         );
       case SHAREPOINT_WRITE_ACCESS.granted:

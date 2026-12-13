@@ -58,6 +58,7 @@ import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_CONNECTION_STATE,
+  SHAREPOINT_FILE_GRANT,
   sharepointConnectionState,
 } from "./sharepoint-access.logic";
 import {
@@ -198,13 +199,19 @@ const SharepointImportDialogBody = ({
       case SHAREPOINT_CONNECTION_STATE.notConnected:
         return (
           <PanelMessage>
-            <ConnectAction refusal={{ type: "not-connected" }} />
+            <ConnectAction
+              capabilities={SHAREPOINT_FILE_GRANT.read}
+              refusal={{ type: "not-connected" }}
+            />
           </PanelMessage>
         );
       case SHAREPOINT_CONNECTION_STATE.reconnectRequired:
         return (
           <PanelMessage>
-            <ConnectAction refusal={{ type: "reconnect-required" }} />
+            <ConnectAction
+              capabilities={SHAREPOINT_FILE_GRANT.read}
+              refusal={{ type: "reconnect-required" }}
+            />
           </PanelMessage>
         );
       case SHAREPOINT_CONNECTION_STATE.connected:

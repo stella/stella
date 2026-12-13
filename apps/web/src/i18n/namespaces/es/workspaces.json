@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Abre primero Mi OneDrive o una biblioteca de documentos.",
       "saved": "Guardado en SharePoint u OneDrive y vinculado a este documento.",
-      "title": "Guardar en SharePoint u OneDrive"
+      "title": "Guardar en SharePoint u OneDrive",
+      "writeNotGranted": "Para guardar aquí, vuelve a conectar tu cuenta de Microsoft y permite que stella guarde archivos."
     },
     "sync": {
       "consent": "stella lee en segundo plano, con tu cuenta de Microsoft, los archivos que se mantienen actualizados, también cuando no estás.",

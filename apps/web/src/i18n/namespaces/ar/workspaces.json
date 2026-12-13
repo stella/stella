@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "افتح OneDrive الخاص بي أو مكتبة مستندات أولًا.",
       "saved": "حُفظ في SharePoint أو OneDrive ورُبط بهذا المستند.",
-      "title": "الحفظ في SharePoint أو OneDrive"
+      "title": "الحفظ في SharePoint أو OneDrive",
+      "writeNotGranted": "للحفظ هنا، أعد ربط حساب Microsoft الخاص بك واسمح لـ stella بحفظ الملفات."
     },
     "sync": {
       "consent": "تقرأ stella في الخلفية الملفات التي تُبقى محدّثة باستخدام حساب Microsoft الخاص بك، حتى أثناء غيابك.",

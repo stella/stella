@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Najpierw otwórz Mój OneDrive lub bibliotekę dokumentów.",
       "saved": "Zapisano w SharePoint lub OneDrive i połączono z tym dokumentem.",
-      "title": "Zapisz w SharePoint lub OneDrive"
+      "title": "Zapisz w SharePoint lub OneDrive",
+      "writeNotGranted": "Aby zapisać tutaj, połącz ponownie swoje konto Microsoft i zezwól aplikacji stella na zapisywanie plików."
     },
     "sync": {
       "consent": "stella odczytuje w tle pliki aktualizowane na bieżąco za pomocą Twojego konta Microsoft, także podczas Twojej nieobecności.",

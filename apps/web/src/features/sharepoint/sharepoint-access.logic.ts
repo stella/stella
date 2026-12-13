@@ -26,6 +26,8 @@ export type SharepointAccess =
   | {
       type: typeof SHAREPOINT_ACCESS.enabled;
       connection: SharepointConnection | null;
+      /** What the organization lets its members grant. */
+      enabledCapabilities: readonly Microsoft365Capability[];
       /** Whether this deployment keeps linked files up to date. */
       sync: SharepointSyncAvailability;
     };
@@ -92,6 +94,23 @@ export const sharepointConnectionState = (
 
 const FILE_WRITE_CAPABILITY =
   "files.readwrite" satisfies Microsoft365Capability;
+
+/**
+ * What a member asks Microsoft for: reading files, or also saving them. A
+ * reconnect keeps what the member granted before.
+ */
+export const SHAREPOINT_FILE_GRANT = {
+  read: ["files.read"],
+  write: ["files.read", FILE_WRITE_CAPABILITY],
+} as const satisfies Record<string, readonly Microsoft365Capability[]>;
+
+export type SharepointFileGrant =
+  (typeof SHAREPOINT_FILE_GRANT)[keyof typeof SHAREPOINT_FILE_GRANT];
+
+/** Whether the organization lets its members save files to SharePoint. */
+export const sharepointWriteAllowed = (
+  enabledCapabilities: readonly Microsoft365Capability[],
+) => enabledCapabilities.includes(FILE_WRITE_CAPABILITY);
 
 /** Whether the member's own Microsoft grant writes files, or what is missing. */
 export const SHAREPOINT_WRITE_ACCESS = {

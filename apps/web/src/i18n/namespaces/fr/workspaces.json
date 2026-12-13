@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Ouvrez d’abord Mon OneDrive ou une bibliothèque de documents.",
       "saved": "Enregistré dans SharePoint ou OneDrive et lié à ce document.",
-      "title": "Enregistrer dans SharePoint ou OneDrive"
+      "title": "Enregistrer dans SharePoint ou OneDrive",
+      "writeNotGranted": "Pour enregistrer ici, reconnectez votre compte Microsoft et autorisez stella à enregistrer des fichiers."
     },
     "sync": {
       "consent": "stella lit en arrière-plan, avec votre compte Microsoft, les fichiers maintenus à jour, y compris en votre absence.",

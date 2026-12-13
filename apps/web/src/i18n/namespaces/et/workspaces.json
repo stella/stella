@@ -445,7 +445,8 @@
       },
       "openFolderFirst": "Avage kõigepealt Minu OneDrive või dokumenditeek.",
       "saved": "Salvestatud SharePointi või OneDrive'i ja seotud selle dokumendiga.",
-      "title": "Salvesta SharePointi või OneDrive'i"
+      "title": "Salvesta SharePointi või OneDrive'i",
+      "writeNotGranted": "Siia salvestamiseks ühendage oma Microsofti konto uuesti ja lubage rakendusel stella faile salvestada."
     },
     "sync": {
       "consent": "stella loeb ajakohasena hoitavaid faile taustal teie Microsofti kontoga, ka siis, kui te eemal olete.",

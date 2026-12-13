@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -64,16 +64,23 @@ const TAKEN = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
-type Grant = "read" | "readwrite";
+/** The member's own grant; null when they have not connected. */
+type Grant = "read" | "readwrite" | null;
+
+const AUTHORIZE_URL = "https://login.microsoftonline.com/organizations/oauth2";
 
 const mount = ({
   grant = "readwrite",
+  writeAllowed = true,
   refusal = null,
 }: {
   grant?: Grant;
+  /** Whether the organization lets members save files. */
+  writeAllowed?: boolean;
   refusal?: { status: number; code: string } | null;
 }) => {
   const creates: { pathname: string; body: unknown }[] = [];
+  const connects: unknown[] = [];
   const openChanges: boolean[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -81,21 +88,34 @@ const mount = ({
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
-          connection: {
-            id: "connection",
-            status: "connected",
-            scope: "Files.ReadWrite.All",
-            capabilities:
-              grant === "readwrite"
-                ? ["files.read", "files.readwrite"]
-                : ["files.read"],
-            accountLabel: "lawyer@example.test",
-            expiresAt: null,
-            lastUsedAt: null,
-            createdAt: "2026-10-01T09:00:00Z",
-          },
+          connection:
+            grant === null
+              ? null
+              : {
+                  id: "connection",
+                  status: "connected",
+                  scope: "Files.ReadWrite.All",
+                  capabilities:
+                    grant === "readwrite"
+                      ? ["files.read", "files.readwrite"]
+                      : ["files.read"],
+                  accountLabel: "lawyer@example.test",
+                  expiresAt: null,
+                  lastUsedAt: null,
+                  createdAt: "2026-10-01T09:00:00Z",
+                },
+          enabledCapabilities: writeAllowed
+            ? ["files.read", "files.readwrite"]
+            : ["files.read"],
           sync: SHAREPOINT_SYNC_AVAILABILITY.available,
         });
+      }
+      if (
+        request.method === "POST" &&
+        pathname.endsWith("/sharepoint/connect")
+      ) {
+        connects.push(await request.json());
+        return Response.json({ authorizeUrl: AUTHORIZE_URL });
       }
       if (pathname.endsWith("/sharepoint/sites")) {
         return Response.json({ items: [], nextCursor: null });
@@ -181,7 +201,7 @@ const mount = ({
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { creates, openChanges, queryClient };
+  return { creates, connects, openChanges, queryClient };
 };
 
 const save = messages.sharepoint.save;
@@ -291,15 +311,55 @@ test("a name SharePoint would refuse is caught before saving", async () => {
   expect(server.creates).toEqual([]);
 });
 
-test("a member who granted reading only is told why nothing can be saved", async () => {
-  mount({ grant: "read" });
+test("a member who granted reading only reconnects to allow saving files", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    const server = mount({ grant: "read" });
+
+    expect(await screen.findByText(save.writeNotGranted)).toBeDefined();
+    expect(
+      screen.queryByRole("button", {
+        name: messages.sharepoint.picker.myOneDrive,
+      }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.reconnect }),
+    );
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AUTHORIZE_URL));
+    expect(server.connects).toEqual([
+      { capabilities: ["files.read", "files.readwrite"] },
+    ]);
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("a member not connected yet connects with the grant to save files", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    const server = mount({ grant: null });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.connect }),
+    );
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AUTHORIZE_URL));
+    expect(server.connects).toEqual([
+      { capabilities: ["files.read", "files.readwrite"] },
+    ]);
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("where the organization does not let members save files, nothing is offered", async () => {
+  mount({ grant: "read", writeAllowed: false });
 
   expect(
     await screen.findByText(messages.errors.apiCodes.sharepointWriteNotGranted),
   ).toBeDefined();
-  expect(
-    screen.queryByRole("button", {
-      name: messages.sharepoint.picker.myOneDrive,
-    }),
-  ).toBeNull();
+  for (const name of [messages.common.connect, messages.common.reconnect]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
 });
