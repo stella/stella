@@ -540,15 +540,26 @@ export const IntelligenceLibraryView = ({
           <TabsFace
             activeIndex={activeIndex}
             size="sm"
-            tabs={typeOptions.map((option) => ({
-              key: option.key,
-              label: (
-                <LibraryTabLabel
-                  label={option.label}
-                  quietLabel={option.count}
-                />
-              ),
-            }))}
+            tabs={[
+              ...typeOptions.map((option) => ({
+                key: option.key,
+                label: (
+                  <LibraryTabLabel
+                    label={option.label}
+                    quietLabel={option.count}
+                  />
+                ),
+              })),
+              {
+                key: "books",
+                label: (
+                  <LibraryTabLabel
+                    label={t("internalLibrary.title")}
+                    quietLabel={null}
+                  />
+                ),
+              },
+            ]}
           />
         }
         create={
@@ -646,6 +657,12 @@ export const IntelligenceLibraryView = ({
                   />
                 </TabsTab>
               ))}
+              <TabsTab render={<Link to="/knowledge/library" />} value="books">
+                <LibraryTabLabel
+                  label={t("internalLibrary.title")}
+                  quietLabel={null}
+                />
+              </TabsTab>
             </TabsList>
           </Tabs>
         }
@@ -683,6 +700,12 @@ export const IntelligenceLibraryView = ({
                   {option.key === tab && <CheckIcon className="ms-auto" />}
                 </MenuItem>
               ))}
+              <MenuLinkItem render={<Link to="/knowledge/library" />}>
+                <LibraryTabLabel
+                  label={t("internalLibrary.title")}
+                  quietLabel={null}
+                />
+              </MenuLinkItem>
             </MenuPopup>
           </Menu>
         }
