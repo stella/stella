@@ -491,6 +491,7 @@
       "gcis": "البحث عن الشركات التايوانية برقم 統一編號 (tongbian، المعرّف الضريبي) أو اسم الشركة عبر واجهة API للبيانات المفتوحة في بوابة Commerce Industrial Services التابعة لوزارة الشؤون الاقتصادية (MoEA).",
       "infosoud": "البحث عن القضايا أمام المحاكم التشيكية وتقويم الجلسات من infosoud.gov.cz. ابحث برقم القضية أو المحكمة أو الطرف لمعرفة مواعيد الجلسات وحالة القضية.",
       "krs": "البحث عن الشركات البولندية برقم KRS عبر واجهة API المفتوحة لسجل Krajowy Rejestr Sądowy (KRS) التابع لوزارة العدل. يشمل Rejestr Przedsiębiorców (الشركات التجارية) وRejestr Stowarzyszeń (الجمعيات والمؤسسات).",
+      "normattiva": "التشريعات الإيطالية الموحدة من واجهة API الرسمية للبيانات المفتوحة لـ Normattiva: البحث، ونص المادة الساري في تاريخ محدد، وأنواع التشريعات.",
       "orsr": "البحث عن الشركات السلوفاكية برقم IČO أو اسم الشركة عبر واجهة JSON API لسجل Obchodný register Slovenskej republiky الذي تديره وزارة العدل.",
       "prh": "البحث عن الشركات الفنلندية برقم Y-tunnus أو اسم الشركة عبر واجهة API المفتوحة AvoinData v3 من Patentti- ja rekisterihallitus (PRH).",
       "rechercheEntreprises": "البحث عن الشركات الفرنسية برقم SIREN أو SIRET أو اسم الشركة عبر واجهة API المفتوحة recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab، Licence Ouverte 2.0).",

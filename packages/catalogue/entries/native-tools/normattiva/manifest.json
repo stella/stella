@@ -1,0 +1,18 @@
+{
+  "$schema": "../../../schema.json",
+  "kind": "native-tool",
+  "slug": "normattiva",
+  "displayName": "Normattiva",
+  "description": "Italian consolidated legislation from the official Normattiva open-data API: search, article text as in force on a chosen date, and act types.",
+  "author": "stella",
+  "authorUrl": "https://github.com/stella",
+  "license": "Apache-2.0",
+  "cost": "free",
+  "setup": "none",
+  "homepage": "https://www.normattiva.it",
+  "tags": ["regulatory"],
+  "jurisdictions": ["IT"],
+  "backendSlug": "normattiva",
+  "url": "https://www.normattiva.it",
+  "documentationUrl": "https://dati.normattiva.it"
+}

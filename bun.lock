@@ -127,6 +127,7 @@
         "@stll/mcp-kit": "workspace:^",
         "@stll/mojibake": "workspace:*",
         "@stll/money": "workspace:*",
+        "@stll/normattiva": "workspace:*",
         "@stll/parameter-store": "workspace:*",
         "@stll/permissions": "workspace:*",
         "@stll/png-encode": "workspace:*",
@@ -1634,6 +1635,20 @@
         "bun-types": "catalog:",
         "fast-check": "catalog:",
         "tsdown": "catalog:",
+      },
+    },
+    "packages/normattiva": {
+      "name": "@stll/normattiva",
+      "version": "0.0.0",
+      "dependencies": {
+        "@stll/agent-input": "workspace:*",
+        "better-result": "catalog:",
+      },
+      "devDependencies": {
+        "@stll/property-testing": "workspace:*",
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+        "fast-check": "catalog:",
       },
     },
     "packages/parameter-store": {
@@ -3904,6 +3919,8 @@
     "@stll/mojibake": ["@stll/mojibake@workspace:packages/mojibake"],
 
     "@stll/money": ["@stll/money@workspace:packages/money"],
+
+    "@stll/normattiva": ["@stll/normattiva@workspace:packages/normattiva"],
 
     "@stll/outlook": ["@stll/outlook@workspace:apps/outlook"],
 

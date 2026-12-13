@@ -1,0 +1,78 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ricerca/avanzata",
+    "body": {
+      "annoProvvedimento": 1988,
+      "numeroProvvedimento": 447,
+      "orderType": "recente",
+      "paginazione": {
+        "paginaCorrente": 1,
+        "numeroElementiPerPagina": 1
+      }
+    }
+  },
+  "status": 200,
+  "body": {
+    "listaAtti": [
+      {
+        "numeroAtto": "447",
+        "numeroAttoAlfanumerico": "447",
+        "dataGU": "1988-10-24",
+        "numeroGU": "250",
+        "codiceRedazionale": "088G0492",
+        "titoloAtto": "[Approvazione del codice di procedura penale.\r ]",
+        "giornoProvvedimento": "22",
+        "meseProvvedimento": "9",
+        "meseProvvedimentoIta": "settembre",
+        "meseProvvedimentoEng": "September",
+        "annoProvvedimento": "1988",
+        "numeroProvvedimento": "447",
+        "denominazioneAtto": "DECRETO DEL PRESIDENTE DELLA REPUBBLICA",
+        "numeroSupplemento": "92",
+        "tipoSupplemento": "SO",
+        "suffissoArticoloSelezionato": 1,
+        "subArt1ArticoloSelezionato": 0,
+        "hlTitoli": null,
+        "hlArticoli": null,
+        "annoDataGU": "1988",
+        "dataGUStr": "24-10-1988",
+        "tipoSupplementoIt": " - Suppl. Ordinario n. 92",
+        "tipoSupplementoEn": " - Ordinary Suppl. n. 92",
+        "dataEmanazione": "1988-09-22T00:00:00Z",
+        "descrizioneAtto": "DECRETO DEL PRESIDENTE DELLA REPUBBLICA 22 settembre 1988, n. 447",
+        "dataUltimaModifica": null,
+        "ultimiAttiModificanti": null
+      }
+    ],
+    "facetMap": {
+      "anno_provvedimento": [
+        {
+          "codice": "1988",
+          "valore": 1,
+          "descrizione": "1988"
+        }
+      ],
+      "codice_tipo_provvedimento": [
+        {
+          "codice": "PPR",
+          "valore": 1,
+          "descrizione": "DECRETO DEL PRESIDENTE DELLA REPUBBLICA"
+        }
+      ],
+      "descrizione_emettitore": [
+        {
+          "codice": "---",
+          "valore": 1,
+          "descrizione": "STATO"
+        }
+      ]
+    },
+    "numeroPagine": 1,
+    "numeroAttiTrovati": 1,
+    "paginaCorrente": 1,
+    "numeroElementiPerPagina": 0,
+    "message": null,
+    "numeroFileRicerca": 0
+  }
+}

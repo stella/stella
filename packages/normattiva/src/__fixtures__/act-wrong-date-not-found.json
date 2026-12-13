@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/atto/dettaglio-atto-urn",
+    "body": {
+      "urn": "urn:nir:stato:decreto.legislativo:2002-10-10;231~art5"
+    }
+  },
+  "status": 404,
+  "body": {
+    "message": "atto non trovato",
+    "code": "404"
+  }
+}

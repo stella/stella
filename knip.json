@@ -235,6 +235,9 @@
     "packages/mojibake": {
       "entry": ["src/**/*.test.ts", "scripts/*.ts"]
     },
+    "packages/normattiva": {
+      "entry": ["src/**/*.test.ts"]
+    },
     "packages/parameter-store": {
       "entry": ["src/read-parameter.ts", "src/**/*.test.ts"]
     },

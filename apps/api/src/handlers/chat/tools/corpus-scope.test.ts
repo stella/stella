@@ -14,6 +14,7 @@ import {
 } from "@/api/handlers/chat/tools/corpus-scope";
 import { createCourtProceedingTools } from "@/api/handlers/chat/tools/court-proceeding-tools";
 import { isChatScriptRead } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
+import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import { READ_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { restrictChatToolsToSourceScope } from "@/api/handlers/chat/tools/source-scope";
@@ -457,10 +458,11 @@ describe("public sources under corpus chips", () => {
     ).toBe(true);
   });
 
-  it("gives every native BOE, BORME and InfoSoud tool a jurisdiction", () => {
+  it("gives every native BOE, BORME, InfoSoud and Normattiva tool a jurisdiction", () => {
     for (const name of Object.keys({
       ...createBoeTools(),
       ...createCourtProceedingTools("unobserved"),
+      ...createNormattivaTools(),
     })) {
       expect(Object.hasOwn(PUBLIC_SOURCE_JURISDICTIONS, name)).toBe(true);
     }

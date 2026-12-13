@@ -293,6 +293,9 @@ describe("restrictChatToolsToSourceScope", () => {
         "lookup_court_proceeding",
         "lookup_any",
         "mcp__legal-search__find",
+        "normattiva_get_act",
+        "normattiva_list_act_types",
+        "normattiva_search_legislation",
         "search_boe_legislation",
       ].toSorted(),
     );
