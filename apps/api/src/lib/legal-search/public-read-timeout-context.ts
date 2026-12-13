@@ -31,7 +31,10 @@ type PublicReadContext = {
 
 const publicReadTimeout = new AsyncLocalStorage<PublicReadContext>();
 
-const combinedPublicReadSignal = (...signals: (AbortSignal | undefined)[]) => {
+/** Undefined when there is nothing to combine. */
+export const combinedPublicReadSignal = (
+  ...signals: (AbortSignal | undefined)[]
+) => {
   const active = signals.filter(
     (candidate): candidate is AbortSignal => candidate !== undefined,
   );

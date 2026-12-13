@@ -882,6 +882,14 @@ test.each(entrypoints)(
   },
 );
 
+test("AWS request signing reaches no runtime configuration", () => {
+  const imports = reachable.get(`${api}lib/aws/sigv4.ts`);
+  if (!imports) {
+    panic("No entrypoint reaches AWS request signing");
+  }
+  expect([...runtimeEnv].filter((file) => imports.has(file))).toEqual([]);
+});
+
 test.each([
   [
     "default",

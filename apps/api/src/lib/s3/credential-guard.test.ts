@@ -1,6 +1,13 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { TimeoutError } from "@stll/concurrency/with-timeout";
+
+import {
+  runWithPublicReadScope,
+  withPublicReadIo,
+} from "@/api/lib/legal-search/public-read-timeout-context";
+import { resolveS3Credentials } from "@/api/lib/s3";
 import {
   createS3CredentialGuard,
   isExpiredCredentialsError,
@@ -238,6 +245,208 @@ describe("createS3CredentialGuard", () => {
     // later operation for the life of the process.
     await guard.refreshStale();
     expect(attempts).toBe(2);
+  });
+});
+
+describe("a rebuild shared by public reads", () => {
+  /** A guard over a local credential endpoint that answers when it is told to. */
+  const startHeldEndpoint = () => {
+    const asked = Promise.withResolvers<undefined>();
+    const answer = Promise.withResolvers<Response>();
+    let requests = 0;
+    let accessKeyId: string | undefined;
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async () => {
+        requests += 1;
+        asked.resolve(undefined);
+        return await answer.promise;
+      },
+    });
+    const guard = createS3CredentialGuard({
+      isStale: () => accessKeyId === undefined,
+      refresh: async (_options, signal) => {
+        const credentials = await resolveS3Credentials({
+          provider: "aws-runtime",
+          runtimeEnv: { AWS_CONTAINER_CREDENTIALS_FULL_URI: server.url.href },
+          signal,
+        });
+        accessKeyId = credentials?.accessKeyId;
+      },
+    });
+    return {
+      asked: asked.promise,
+      answer: () =>
+        answer.resolve(
+          Response.json({
+            AccessKeyId: "role-access-key",
+            SecretAccessKey: "role-secret-key",
+            Token: "role-session-token",
+          }),
+        ),
+      guard,
+      /** One object read, which reports the credentials its client holds. */
+      read: async (signal: AbortSignal) =>
+        await runWithPublicReadScope(
+          { budgetMs: 60_000, signal },
+          async () =>
+            await withPublicReadIo(
+              "object-storage",
+              async () =>
+                await guard.run(async () => await Promise.resolve(accessKeyId)),
+            ),
+        ),
+      get accessKeyId() {
+        return accessKeyId;
+      },
+      get requests() {
+        return requests;
+      },
+      [Symbol.dispose]: () => {
+        void server.stop(true);
+      },
+    };
+  };
+
+  test.each(["starter", "waiter"] as const)(
+    "outlives the %s that ends early and serves the other",
+    async (ended) => {
+      using endpoint = startHeldEndpoint();
+      const starter = new AbortController();
+      const waiter = new AbortController();
+      const reads = { starter: endpoint.read(starter.signal) };
+      await endpoint.asked;
+      const both = { ...reads, waiter: endpoint.read(waiter.signal) };
+      const reason = new DOMException("fixture budget spent", "TimeoutError");
+
+      (ended === "starter" ? starter : waiter).abort(reason);
+
+      // The endpoint has not answered yet, so the read that ended neither
+      // waited for it nor left it registered as I/O of its own scope.
+      const left = await both[ended];
+      expect(left.isErr() && left.error).toBe(reason);
+      expect(endpoint.accessKeyId).toBeUndefined();
+
+      endpoint.answer();
+      expect(await both[ended === "starter" ? "waiter" : "starter"]).toEqual(
+        Result.ok("role-access-key"),
+      );
+      expect(endpoint.requests).toBe(1);
+    },
+  );
+
+  test("serves an operation that joins after its only reader has ended", async () => {
+    using endpoint = startHeldEndpoint();
+    const reader = new AbortController();
+    const reason = new DOMException("client went away", "AbortError");
+    const read = endpoint.read(reader.signal);
+    await endpoint.asked;
+
+    reader.abort(reason);
+    const left = await read;
+    expect(left.isErr() && left.error).toBe(reason);
+
+    const later = endpoint.guard.run(
+      async () => await Promise.resolve(endpoint.accessKeyId),
+    );
+    endpoint.answer();
+    expect(await later).toBe("role-access-key");
+    expect(endpoint.requests).toBe(1);
+  });
+
+  test("is not started for a read that has already ended", async () => {
+    using endpoint = startHeldEndpoint();
+    const reason = new DOMException("client went away", "AbortError");
+
+    const left = await endpoint.read(AbortSignal.abort(reason));
+
+    expect(left.isErr() && left.error).toBe(reason);
+    expect(endpoint.requests).toBe(0);
+  });
+
+  test("fails unobserved once its only reader has ended", async () => {
+    const unhandled: unknown[] = [];
+    const observe = (error: unknown) => {
+      unhandled.push(error);
+    };
+    process.on("unhandledRejection", observe);
+    const started = Promise.withResolvers<undefined>();
+    const refresh = Promise.withResolvers<undefined>();
+    let builds = 0;
+    const guard = createS3CredentialGuard({
+      isStale: () => true,
+      refresh: async () => {
+        builds += 1;
+        started.resolve(undefined);
+        await refresh.promise;
+      },
+    });
+    const reader = new AbortController();
+    const read = runWithPublicReadScope(
+      { budgetMs: 60_000, signal: reader.signal },
+      async () => await guard.refreshStale(),
+    );
+    await started.promise;
+    reader.abort(new DOMException("client went away", "AbortError"));
+    expect((await read).isErr()).toBe(true);
+
+    refresh.reject(new TypeError("credential endpoint unreachable"));
+    // Unhandled rejections are reported once the microtasks have drained.
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    process.off("unhandledRejection", observe);
+
+    expect(unhandled).toEqual([]);
+    // Nor is the failure kept: the next operation resolves again.
+    expect(
+      (await Result.tryPromise(async () => await guard.refreshStale())).isErr(),
+    ).toBe(true);
+    expect(builds).toBe(2);
+  });
+
+  test("ends at its own deadline and lets the next operation start over", async () => {
+    let fireDeadline: (() => void) | undefined;
+    const started = Promise.withResolvers<undefined>();
+    const ended: unknown[] = [];
+    let builds = 0;
+    const guard = createS3CredentialGuard({
+      isStale: () => true,
+      refresh: async (_options, signal) => {
+        builds += 1;
+        if (builds > 1) {
+          return;
+        }
+        started.resolve(undefined);
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => {
+            ended.push(signal.reason);
+            resolve();
+          });
+        });
+      },
+      scheduleTimeout: (callback) => {
+        fireDeadline = callback;
+        return () => {
+          fireDeadline = undefined;
+        };
+      },
+    });
+    const waiting = Result.tryPromise({
+      try: async () => await guard.refreshStale(),
+      catch: (cause) => cause,
+    });
+    await started.promise;
+
+    fireDeadline?.();
+
+    const outcome = await waiting;
+    expect(outcome.isErr() && outcome.error).toBeInstanceOf(TimeoutError);
+    expect(ended).toEqual([outcome.isErr() && outcome.error]);
+    await guard.refreshStale();
+    expect(builds).toBe(2);
+    expect(fireDeadline).toBeUndefined();
   });
 });
 

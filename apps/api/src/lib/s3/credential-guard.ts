@@ -12,9 +12,22 @@
  */
 import { Result } from "better-result";
 
+import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+
 import { errorTag } from "@/api/lib/errors/utils";
+import {
+  getPublicReadSignal,
+  runOutsidePublicReadScope,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+import { withTimeout } from "@/api/lib/with-timeout";
+
+/**
+ * All the time one shared refresh has. Above the few short requests a
+ * resolution makes, so it only ends one that no longer gets anywhere.
+ */
+const SHARED_REFRESH_TIMEOUT_MS = 10_000;
 
 /**
  * Codes S3, STS and both SDKs report for a request signed with credentials
@@ -72,8 +85,16 @@ export type S3CredentialRefreshOptions = {
 export type S3CredentialLifecycle = {
   /** Whether the built clients' credentials have passed their horizon. */
   isStale: (options?: S3CredentialRefreshOptions) => boolean;
-  /** Rebuild the clients from a fresh credential resolution. */
-  refresh: (options?: S3CredentialRefreshOptions) => Promise<void>;
+  /**
+   * Rebuild the clients from a fresh credential resolution. `signal` ends it:
+   * the caller's own when there are `options`, else the shared deadline.
+   */
+  refresh: (
+    options: S3CredentialRefreshOptions | undefined,
+    signal: AbortSignal,
+  ) => Promise<void>;
+  /** Starts the shared deadline; tests fire it at a chosen point. */
+  scheduleTimeout?: WithTimeoutScheduler;
 };
 
 export type S3CredentialGuard = {
@@ -99,11 +120,33 @@ export type S3CredentialGuard = {
 export const createS3CredentialGuard = ({
   isStale,
   refresh,
+  scheduleTimeout,
 }: S3CredentialLifecycle): S3CredentialGuard => {
   // Credential resolution reaches the network and the rebuilt clients are
   // process-wide, so concurrent operations share the one rebuild in flight. A
   // failed rebuild is not cached: the next operation resolves again.
   let inFlight: Promise<void> | null = null;
+
+  // The rebuild serves every operation waiting on it, so it belongs to none of
+  // them: it starts outside the public read that happened to need it first,
+  // whose budget would otherwise end it and whose scope would wait for it.
+  const startSharedRefresh = async (): Promise<void> => {
+    try {
+      await runOutsidePublicReadScope(
+        async () =>
+          await withTimeout(
+            async (deadline) => await refresh(undefined, deadline),
+            {
+              label: "S3 credential refresh",
+              timeoutMs: SHARED_REFRESH_TIMEOUT_MS,
+              scheduleTimeout,
+            },
+          ),
+      );
+    } finally {
+      inFlight = null;
+    }
+  };
 
   // Every rebuild in this module goes through here, the staleness one and the
   // forced one alike. Credentials rotate for the whole process at once, so a
@@ -121,14 +164,23 @@ export const createS3CredentialGuard = ({
     signal?.throwIfAborted();
     // A caller-owned deadline cannot cancel another request's shared refresh.
     if (signal !== undefined) {
-      await refresh(options);
+      await refresh(options, signal);
       signal.throwIfAborted();
       return;
     }
-    inFlight ??= refresh().finally(() => {
-      inFlight = null;
+    const readSignal = getPublicReadSignal();
+    readSignal?.throwIfAborted();
+    inFlight ??= startSharedRefresh();
+    const shared = inFlight;
+    // A public read waits no longer than its own budget. The race stays
+    // subscribed to the rebuild it leaves, so a later failure of that rebuild
+    // is observed even when every waiter is gone. The rebuild has a deadline
+    // of its own, so this one adds none.
+    await withTimeout(async () => await shared, {
+      label: "S3 credential refresh",
+      signal: readSignal,
+      timeoutMs: 0,
     });
-    await inFlight;
   };
 
   const refreshStale = async (
