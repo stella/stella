@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
-import { usePDFStore } from "@/lib/pdf/pdf-context";
+import { usePDFStoreApi } from "@/lib/pdf/pdf-context";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 
 type UsePDFExternalPageSyncArgs = {
@@ -16,17 +16,25 @@ export const usePDFExternalPageSync = ({
   document,
   lastReportedPageRef,
 }: UsePDFExternalPageSyncArgs) => {
-  const setScrollTo = usePDFStore((s) => s.setScrollTo);
+  const store = usePDFStoreApi();
 
   useLayoutSyncEffect(() => {
     if (
-      page !== undefined &&
-      Number.isInteger(page) &&
-      page >= 1 &&
-      page <= document.pageCount &&
-      page !== lastReportedPageRef.current
+      page === undefined ||
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > document.pageCount
     ) {
-      setScrollTo({ pageId: document.getPageIdForNumber(page) });
+      return;
     }
-  }, [page, document, setScrollTo, lastReportedPageRef]);
+    const targetPageId = document.getPageIdForNumber(page);
+    const { scrollTo, setScrollTo } = store.getState();
+    const replacesPendingPlainJump =
+      scrollTo !== null &&
+      scrollTo.target === undefined &&
+      scrollTo.pageId !== targetPageId;
+    if (page !== lastReportedPageRef.current || replacesPendingPlainJump) {
+      setScrollTo({ pageId: targetPageId });
+    }
+  }, [page, document, store, lastReportedPageRef]);
 };

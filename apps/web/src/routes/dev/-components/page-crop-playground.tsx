@@ -85,6 +85,10 @@ export const PageCropPlayground = () => {
           if (isDisposed()) {
             return undefined;
           }
+          if (pagesResult.isErr()) {
+            document = undefined;
+            await destroyPDFDocument(loaded);
+          }
           const pageInfos = pagesResult.unwrap(
             "The generated crop fixture pages must load",
           );

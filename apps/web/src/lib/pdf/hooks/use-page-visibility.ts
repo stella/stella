@@ -49,6 +49,7 @@ export const usePageVisibility = ({
     layout: PDFLayout | null;
     geometry: Geometry;
     scale: number;
+    scaleOffset: number;
     top: number;
   } | null>(null);
   const lastReportedPageRef = useRef<number | null>(null);
@@ -95,12 +96,11 @@ export const usePageVisibility = ({
       (old.layout !== layout || old.scale !== scale) &&
       old.top > 0
     ) {
-      // Zoom about the viewport centre. Measurements and pane resizes
-      // preserve the first visible line even if the browser clamped scrollTop.
+      // Zoom about the viewport centre (including resets back to offset 0).
+      // Measurements and pane resizes preserve the first visible line even if
+      // the browser clamped scrollTop.
       const pivot =
-        old.scale !== scale && state.scaleOffset !== 0
-          ? viewport.clientHeight / 2
-          : 0;
+        old.scaleOffset !== state.scaleOffset ? viewport.clientHeight / 2 : 0;
       const offset = old.top + pivot - inset;
       const anchor = old.geometry.pageAt(offset);
       const fraction =
@@ -123,6 +123,7 @@ export const usePageVisibility = ({
         layout,
         geometry,
         scale,
+        scaleOffset: current.scaleOffset,
         top: viewport.scrollTop,
       };
       const top = viewport.scrollTop - inset;

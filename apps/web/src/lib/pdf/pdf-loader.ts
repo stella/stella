@@ -363,9 +363,7 @@ const createPageCache = ({
     });
     pageRequests.set(pageId, pending);
     const result = await pending;
-    if (result.isOk()) {
-      pageRequests.delete(pageId);
-    }
+    pageRequests.delete(pageId);
     return result;
   };
 

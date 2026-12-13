@@ -2,6 +2,8 @@ import { useRef } from "react";
 
 import { useShallow } from "zustand/react/shallow";
 
+import { useExternalSyncEffect } from "@stll/ui/effects";
+
 import type { BoundingBox } from "@/lib/api-contract";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
@@ -44,6 +46,23 @@ export const PageCitation = ({
     // oxlint-disable-next-line react/refs -- reset gated on scrollTo consumption; scrolledRef is read/written only in the commit-phase ref callback below, never for rendered output
     scrolledRef.current = null;
   }
+
+  // When extraction completed with no bounding boxes on this page, consume a
+  // pending justification scroll target so manual scrolling resumes normally.
+  const emptyCitationId =
+    justification !== null && boundingBoxes?.length === 0
+      ? justification.id
+      : null;
+  useExternalSyncEffect(() => {
+    if (
+      emptyCitationId !== null &&
+      scrollTo?.pageId === pageId &&
+      scrollTo.target?.kind === "justification" &&
+      scrollTo.target.id === emptyCitationId
+    ) {
+      setScrollTo(null);
+    }
+  }, [emptyCitationId, pageId, scrollTo, setScrollTo]);
 
   if (!justification || !boundingBoxes || boundingBoxes.length === 0) {
     return null;
