@@ -11,7 +11,6 @@ CREATE TABLE "library_collections" (
 	"created_by" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "library_collections_not_self_parent_check" CHECK ("library_collections"."parent_id" IS NULL OR "library_collections"."parent_id" <> "library_collections"."id"),
 	CONSTRAINT "library_collections_color_check" CHECK ("library_collections"."color" IS NULL OR "library_collections"."color" IN ('slate', 'blue', 'emerald', 'amber', 'rose', 'violet', 'teal', 'orange'))
 );
 --> statement-breakpoint
@@ -36,7 +35,7 @@ CREATE UNIQUE INDEX "library_collections_org_id_uidx" ON "library_collections" U
 --> statement-breakpoint
 CREATE INDEX "library_collections_org_parent_idx" ON "library_collections" USING btree ("organization_id","parent_id");
 --> statement-breakpoint
-ALTER TABLE "library_collections" ADD CONSTRAINT "library_collections_org_parent_fk" FOREIGN KEY ("organization_id","parent_id") REFERENCES "public"."library_collections"("organization_id","id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "library_collections" ADD CONSTRAINT "library_collections_parent_id_library_collections_id_fk" FOREIGN KEY ("parent_id") REFERENCES "public"."library_collections"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint
 ALTER TABLE "library_collection_works" ADD CONSTRAINT "library_collection_works_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;
 --> statement-breakpoint

@@ -1,3 +1,5 @@
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+
 import {
   LIBRARY_ACT_CONTEXT_BASES,
   LIBRARY_CITATION_EVIDENCES,
@@ -726,7 +728,10 @@ export const libraryCollections = p.pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     /** Optional parent collection for Zotero-style nested subcollections. */
-    parentId: safeUuid<"libraryCollection">("parent_id"),
+    parentId: safeUuid<"libraryCollection">("parent_id").references(
+      (): AnyPgColumn => libraryCollections.id,
+      { onDelete: "cascade" },
+    ),
     /** Display name of the collection. */
     name: p.varchar({ length: 120 }).notNull(),
     /** Optional curated color token for visual grouping. */
@@ -745,17 +750,6 @@ export const libraryCollections = p.pgTable(
     p
       .index("library_collections_org_parent_idx")
       .on(table.organizationId, table.parentId),
-    p
-      .foreignKey({
-        name: "library_collections_org_parent_fk",
-        columns: [table.organizationId, table.parentId],
-        foreignColumns: [table.organizationId, table.id],
-      })
-      .onDelete("cascade"),
-    p.check(
-      "library_collections_not_self_parent_check",
-      sql`${table.parentId} IS NULL OR ${table.parentId} <> ${table.id}`,
-    ),
     p.check(
       "library_collections_color_check",
       sql`${table.color} IS NULL OR ${table.color} IN (${sqlEnumList(LIBRARY_COLLECTION_COLORS)})`,
