@@ -215,7 +215,9 @@ const blankMargins = (text: string): string => {
     if (digits === undefined) {
       continue;
     }
-    const number = Number(digits);
+    const number = parseIntegerToken(digits, {
+      sign: "unsigned",
+    }).unwrapOr(Number.NaN);
     if (number !== previous + 1 && !(number === 1 && previous > 1)) {
       run.length = 0;
     }
