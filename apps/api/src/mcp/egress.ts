@@ -544,8 +544,7 @@ const finalizeCompatFetch = async ({
     projectionPayload(COMPAT_FETCH_OUTPUT_SCHEMA, {
       id: plan.id,
       title: plan.title,
-      ...(plan.subject.kind === "decision" &&
-        plan.reference && { reference: plan.reference }),
+      ...(plan.reference && { reference: plan.reference }),
       text: textWindow.text,
       url: plan.url,
       ...(plan.source_url === undefined ? {} : { source_url: plan.source_url }),

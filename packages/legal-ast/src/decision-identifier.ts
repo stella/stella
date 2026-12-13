@@ -1,3 +1,6 @@
+// parser-output-unchanged: the publisher record type is new; no existing adapter emits it and the other types keep their values.
+// parser-output-unchanged: [case-law-citations] only the publisher record type is exempt from self-citation; no existing decision carries it.
+// parser-output-unchanged: [case-law-reviews] review extraction reads no publisher record reference.
 // parser-output-unchanged: moving the existing docket-list parser leaves these identifier schemas and normalizers unchanged.
 // parser-output-unchanged: a reference number may be a primary reference only where an adapter emits one as its primary (pl-uokik, bumped); other adapters' primaries and identifiers are unchanged.
 // parser-output-unchanged: [case-law-reviews] adds a printed primary reference type and a POL decision number test; reviews read only CZE dockets.
