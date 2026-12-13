@@ -1166,7 +1166,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
           "slotWait",
           async () => await slots.acquire(),
         );
-        // db-await-in-loop: one shard per pass: proofs due before more work is reserved, batched per census; one stop check, which sweeps only every few shards
+        // Proofs due come before more work is reserved; the stop check sweeps only every few shards.
         const stop = await timer.during("settle", async () => {
           await this.#proveDue();
           return await this.#stopBeforeShard(stopReservingAtMs);
