@@ -81,7 +81,8 @@ const config = {
     "first, and link is null when the document was unlinked meanwhile. When " +
     "the file changed in SharePoint, its content becomes the document's " +
     "current version once nobody edits the document, the refused version " +
-    "stays in the history and a sync conflict records both for a decision. " +
+    "stays in the history and a sync conflict records both for a decision, " +
+    "unless a member already decided that version's conflict. " +
     "Only a synced link is pushed; refused while the matter is archived.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -113,8 +114,8 @@ const remoteChangedError = (pulled: boolean) =>
     message:
       "The SharePoint file changed since the last sync; nothing was written to it",
     hint: pulled
-      ? "SharePoint's file is now the document's current version and this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve."
-      : "A later check makes SharePoint's file the document's current version once nobody edits the document; this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve.",
+      ? "SharePoint's file is now the document's current version and this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve, unless a member already decided this version's conflict."
+      : "A later check makes SharePoint's file the document's current version once nobody edits the document; this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve, unless a member already decided this version's conflict.",
   });
 
 const refusalError = (refusal: SharepointWriteRefusal) =>

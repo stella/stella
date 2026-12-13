@@ -473,6 +473,29 @@ const conflictsOf = async (entityId: SafeId<"entity">) =>
     .from(sharepointSyncConflicts)
     .where(eq(sharepointSyncConflicts.entityId, entityId));
 
+/** A member closes the document's only conflict, leaving the document as it is. */
+const dismissConflictOf = async (entityId: SafeId<"entity">) => {
+  const conflict = (
+    await testDb
+      .select({ id: sharepointSyncConflicts.id })
+      .from(sharepointSyncConflicts)
+      .where(eq(sharepointSyncConflicts.entityId, entityId))
+  ).at(0);
+  await resolveSharepointConflict.handler(
+    createTestHandlerContext<
+      Parameters<typeof resolveSharepointConflict.handler>[0]
+    >({
+      ...callAsA1(entityId),
+      params: {
+        workspaceId: ids.wsA1,
+        entityId,
+        conflictId: conflict?.id ?? panic("The push opened no conflict"),
+      },
+      body: { resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed },
+    }),
+  );
+};
+
 /** The document's live versions, oldest first. */
 const versionIdsOf = async (entityId: SafeId<"entity">) =>
   (
@@ -931,25 +954,7 @@ describe("pushing a document to its file", () => {
     await openCollabRoom(fixture, entityId);
     graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
     refusalOf(await push(entityId));
-    const waiting = (
-      await testDb
-        .select({ id: sharepointSyncConflicts.id })
-        .from(sharepointSyncConflicts)
-        .where(eq(sharepointSyncConflicts.entityId, entityId))
-    ).at(0);
-    await resolveSharepointConflict.handler(
-      createTestHandlerContext<
-        Parameters<typeof resolveSharepointConflict.handler>[0]
-      >({
-        ...callAsA1(entityId),
-        params: {
-          workspaceId: ids.wsA1,
-          entityId,
-          conflictId: waiting?.id ?? panic("The push opened no conflict"),
-        },
-        body: { resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed },
-      }),
-    );
+    await dismissConflictOf(entityId);
     await testDb
       .update(folioCollabRooms)
       .set({ lastActivityAt: new Date(0) })
@@ -1333,6 +1338,85 @@ describe("pushing a document to its file", () => {
         resolution: null,
       },
     ]);
+    expect(graph.writes()).toBe(0);
+  });
+
+  test("a version whose conflict was decided gets no second one while the file stays locked; a new version gets its own", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: decidedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    await dismissConflictOf(entityId);
+    events = [];
+
+    expect(refusalOf(await push(entityId)).body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+    });
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: decidedVersionId,
+        status: "resolved",
+        resolution: "dismissed",
+      },
+    ]);
+    expect(operations()).not.toContain("sharepoint_sync_conflict_recorded");
+
+    await writeLocalVersion(fixture, entityId);
+    const { versionId: newVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    refusalOf(await push(entityId));
+    const conflicts = await conflictsOf(entityId);
+    expect(conflicts).toHaveLength(2);
+    expect(conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          localVersionId: decidedVersionId,
+          status: "resolved",
+        }),
+        expect.objectContaining({
+          localVersionId: newVersionId,
+          reason: "remote_locked",
+          status: "open",
+        }),
+      ]),
+    );
+  });
+
+  test("a version whose conflict was decided is not asked about again when its file changed meanwhile", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: decidedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    await dismissConflictOf(entityId);
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    events = [];
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    expect(await versionIdsOf(entityId)).toHaveLength(2);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: decidedVersionId,
+        remoteVersionId: null,
+        status: "resolved",
+        resolution: "dismissed",
+      },
+    ]);
+    expect(operations()).not.toContain("sharepoint_sync_conflict_recorded");
     expect(graph.writes()).toBe(0);
   });
 

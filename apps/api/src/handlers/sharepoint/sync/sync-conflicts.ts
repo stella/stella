@@ -91,6 +91,34 @@ const conflictAuditEvent = ({
 // parameter would stop it matching the index under a generic plan.
 const OPEN = sql`${sharepointSyncConflicts.status} = 'open'`;
 
+type VersionConflictOptions = {
+  workspaceId: SafeId<"workspace">;
+  linkId: SafeId<"sharepointFileLink">;
+  localVersionId: SafeId<"entityVersion">;
+};
+
+/**
+ * Whether the version already has a conflict on the link, open or decided:
+ * a version is named once, and a decision is not asked again.
+ */
+const hasConflict = async (
+  tx: Transaction,
+  { workspaceId, linkId, localVersionId }: VersionConflictOptions,
+) =>
+  (
+    await tx
+      .select({ id: sharepointSyncConflicts.id })
+      .from(sharepointSyncConflicts)
+      .where(
+        and(
+          eq(sharepointSyncConflicts.linkId, linkId),
+          eq(sharepointSyncConflicts.workspaceId, workspaceId),
+          eq(sharepointSyncConflicts.localVersionId, localVersionId),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
 type RefusedVersionOptions = {
   recorder: ConflictRecorder;
   link: ConflictLink;
@@ -101,33 +129,41 @@ type RefusedVersionOptions = {
 
 /**
  * Records that SharePoint did not take `localVersionId`. A version refused
- * again keeps its open record; a locked file that has since changed turns
- * that record into a changed-file one.
+ * again keeps its open record, and one a member decided gets no new record;
+ * a locked file that has since changed turns an open record into a
+ * changed-file one.
  */
 export const recordRefusedVersion = async (
   tx: Transaction,
   { recorder, link, localVersionId, userId, reason }: RefusedVersionOptions,
 ): Promise<void> => {
-  const inserted = await tx
-    .insert(sharepointSyncConflicts)
-    .values({
-      id: createSafeId<"sharepointSyncConflict">(),
-      organizationId: recorder.organizationId,
-      workspaceId: recorder.workspaceId,
-      linkId: link.id,
-      entityId: link.entityId,
-      localVersionId,
-      userId,
-      reason,
-    })
-    .onConflictDoNothing({
-      target: [
-        sharepointSyncConflicts.linkId,
-        sharepointSyncConflicts.localVersionId,
-      ],
-      where: OPEN,
-    })
-    .returning({ id: sharepointSyncConflicts.id });
+  const recorded = await hasConflict(tx, {
+    workspaceId: recorder.workspaceId,
+    linkId: link.id,
+    localVersionId,
+  });
+  const inserted = recorded
+    ? []
+    : await tx
+        .insert(sharepointSyncConflicts)
+        .values({
+          id: createSafeId<"sharepointSyncConflict">(),
+          organizationId: recorder.organizationId,
+          workspaceId: recorder.workspaceId,
+          linkId: link.id,
+          entityId: link.entityId,
+          localVersionId,
+          userId,
+          reason,
+        })
+        .onConflictDoNothing({
+          target: [
+            sharepointSyncConflicts.linkId,
+            sharepointSyncConflicts.localVersionId,
+          ],
+          where: OPEN,
+        })
+        .returning({ id: sharepointSyncConflicts.id });
   const changed =
     inserted.length > 0 ||
     reason !== SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged
@@ -207,19 +243,11 @@ export const recordPulledOver = async (
     });
   const recorded =
     localVersionId === link.syncedVersionId ||
-    (
-      await tx
-        .select({ id: sharepointSyncConflicts.id })
-        .from(sharepointSyncConflicts)
-        .where(
-          and(
-            eq(sharepointSyncConflicts.linkId, link.id),
-            eq(sharepointSyncConflicts.workspaceId, recorder.workspaceId),
-            eq(sharepointSyncConflicts.localVersionId, localVersionId),
-          ),
-        )
-        .limit(1)
-    ).length > 0;
+    (await hasConflict(tx, {
+      workspaceId: recorder.workspaceId,
+      linkId: link.id,
+      localVersionId,
+    }));
   const opened = recorded
     ? []
     : await tx
