@@ -165,11 +165,7 @@ fn check_due(last_check: u64, now: u64) -> bool {
 }
 
 fn last_check_path() -> Option<std::path::PathBuf> {
-  dirs::data_dir().map(|root| {
-    root
-      .join(crate::config::APP_DATA_DIR_NAME)
-      .join("updater-last-check")
-  })
+  crate::app_data::path(crate::app_data::AppDataRoot::UpdaterLastCheck)
 }
 
 fn record_check(now: u64) {

@@ -170,7 +170,7 @@ fn display_name(folder: &Path, path: &str) -> String {
 /// name, as named and as resolved.
 fn stella_folders() -> Vec<PathBuf> {
   [
-    dirs::data_dir(),
+    crate::app_data::system_data_dir(),
     dirs::data_local_dir(),
     dirs::config_dir(),
     dirs::cache_dir(),

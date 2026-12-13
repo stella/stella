@@ -34,7 +34,6 @@ use tauri_plugin_global_shortcut::{
 
 use crate::{
   clipboard_shortcut::ShortcutKeys,
-  config::APP_DATA_DIR_NAME,
   device_preference::DevicePreference,
   dictation_app_settings::{self, AppSetting, RecentApp},
   dictation_citations::CitationForm,
@@ -820,12 +819,8 @@ pub(crate) fn available(app: &AppHandle) -> bool {
 }
 
 fn model_path() -> Option<PathBuf> {
-  dirs::data_dir().map(|data_dir| {
-    data_dir
-      .join(APP_DATA_DIR_NAME)
-      .join("dictation")
-      .join(MODEL_FILE_NAME)
-  })
+  crate::app_data::path(crate::app_data::AppDataRoot::Dictation)
+    .map(|dir| dir.join(MODEL_FILE_NAME))
 }
 
 /// The model file, once a complete download sits at its path. Its digest was

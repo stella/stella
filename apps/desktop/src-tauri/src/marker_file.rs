@@ -4,8 +4,6 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use crate::config::APP_DATA_DIR_NAME;
-
 fn is_regular_marker(path: &Path) -> bool {
   fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
 }
@@ -20,8 +18,7 @@ pub struct MarkerFile {
 impl MarkerFile {
   pub fn in_app_data(file_name: &str) -> Self {
     Self {
-      path: dirs::data_dir()
-        .map(|data_dir| data_dir.join(APP_DATA_DIR_NAME).join(file_name)),
+      path: crate::app_data::root_dir().map(|data_dir| data_dir.join(file_name)),
     }
   }
 

@@ -63,6 +63,7 @@ disallowed-methods = [
   { path = "tauri_plugin_dialog::FileDialogBuilder::save_file", reason = "pick and write save dialog destinations through local_store" },
   { path = "tauri_plugin_dialog::FileDialogBuilder::blocking_save_file", reason = "pick and write save dialog destinations through local_store" },
 
+  { path = "dirs::data_dir", reason = "allocate app-data paths through app_data so every root declares a storage policy" },
   { path = "tauri::webview::WebviewWindowBuilder::new", reason = "use app_window::builder so every window stays on the app origin" },
   { path = "tauri::webview::WebviewWindowBuilder::from_config", reason = "use app_window::builder so every window stays on the app origin" },
   { path = "tauri::webview::WebviewBuilder::new", reason = "use app_window::builder so every window stays on the app origin" },

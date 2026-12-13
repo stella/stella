@@ -92,7 +92,7 @@ fn roots() -> &'static [Root] {
     };
     let mut roots = Vec::new();
     for base in [
-      dirs::data_dir(),
+      crate::app_data::system_data_dir(),
       dirs::data_local_dir(),
       dirs::cache_dir(),
       dirs::state_dir(),
