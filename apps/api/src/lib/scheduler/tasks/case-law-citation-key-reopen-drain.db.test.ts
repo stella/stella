@@ -238,3 +238,52 @@ test("quarantine at minimum page size stops the run before claiming a peer", asy
     },
   ]);
 });
+
+test("a run canceled while it claims starts no page and hands the claim back", async () => {
+  await installIndex();
+  const canceled = new AbortController();
+  const steps: string[] = [];
+  const job =
+    (await db.select().from(schedulerJobs)).at(0) ??
+    panic("Missing key reopen scheduler fixture");
+  // The claim's own transaction is the last thing the run did before the abort.
+  const claiming = asTestRaw<SchedulerDb>({
+    transaction: async (work: Parameters<SchedulerDb["transaction"]>[0]) => {
+      const result = await db.transaction(work);
+      canceled.abort();
+      return result;
+    },
+  });
+  const task = createCaseLawCitationKeyReopenDrainTask({
+    createRuntime: () =>
+      asTestRaw<ReturnType<typeof createScriptBackfillRuntime>>({
+        seed: async () => {},
+        close: async () => {},
+        step: async () => {
+          steps.push("page");
+          return panic("No page may start after the run is canceled");
+        },
+      }),
+  });
+  const outcome = await task({
+    db: claiming,
+    job,
+    dueAt: DueSlot.of(job),
+    payload: null,
+    runId: createSafeId<"schedulerJobRun">(),
+    scheduleContinuation: () => {},
+    signal: canceled.signal,
+    logger,
+  });
+  expect(outcome?.isErr()).toBe(true);
+  expect(steps).toEqual([]);
+  expect(await queue()).toEqual([
+    {
+      match_key: "31cdo/7/2020",
+      claim_version: 2,
+      attempts: 0,
+      last_failure: null,
+      due: true,
+    },
+  ]);
+});

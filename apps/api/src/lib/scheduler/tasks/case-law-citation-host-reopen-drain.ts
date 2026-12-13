@@ -175,6 +175,12 @@ export const createCitationReopenDrainTask =
               await withAggregateTransaction(db, async (tx) => {
                 await drain.release(tx, claim);
               });
+            // The claim can outlast the run. Canceling is not the event's
+            // failure: it goes back without an attempt counted.
+            if (boundedSignal.aborted) {
+              await handBack();
+              boundedSignal.throwIfAborted();
+            }
             const paged = await Result.tryPromise({
               try: async () =>
                 await runtime.step(async ({ tx, size }) => {
