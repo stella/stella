@@ -18,7 +18,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
-const { useRef, useState } = await import("react");
+const { useCallback, useMemo, useRef, useState } = await import("react");
 const { useTable } = await import("@tanstack/react-table");
 const { QueryClient, QueryClientProvider, onlineManager } =
   await import("@tanstack/react-query");
@@ -178,6 +178,9 @@ const TableFixture = ({ contentMode }: { contentMode: TableContentMode }) => {
             expandedCell?.entityId === row.id ? expandedCell.columnId : null
           }
           hasExpandedTableCell={expandedCell !== null}
+          isEditing={false}
+          isExpanded={row.getIsExpanded()}
+          isSelected={table.state.rowSelection[row.id] === true}
           lastSelectedIndex={lastSelectedIndex}
           measureElement={() => undefined}
           onToggleExpandedCell={(entityId, columnId) => {
@@ -188,7 +191,6 @@ const TableFixture = ({ contentMode }: { contentMode: TableContentMode }) => {
             );
           }}
           workspaceId={WORKSPACE_ID}
-          editingEntityId={null}
           onRename={() => undefined}
           onStartEditing={() => undefined}
           onStopEditing={() => undefined}
@@ -316,4 +318,184 @@ describe("a dialog opened from a table cell's menu", () => {
       ).toBeTruthy();
     },
   );
+
+  test("toggling selection or rename on one row skips unaffected sibling rows", async () => {
+    const rowCount = 6;
+    const rows: TableTreeNode[] = Array.from({ length: rowCount }, (_, i) => ({
+      ...documentRow,
+      id: `entity-${i}`,
+      entityId: toSafeId<"entity">(`entity-${i}`),
+    }));
+    const cellRenders = new Map<string, number>();
+    const countedColumns = columns.map((column) =>
+      column.id === FILE_PROPERTY_ID
+        ? {
+            ...column,
+            cell: (ctx: { row: { id: string } }) => {
+              const id = ctx.row.id;
+              cellRenders.set(id, (cellRenders.get(id) ?? 0) + 1);
+              return <button type="button">{FILE_NAME}</button>;
+            },
+          }
+        : column,
+    );
+
+    const MultiRowFixture = () => {
+      const [rowSelection, onRowSelectionChange] = useState<RowSelectionState>(
+        {},
+      );
+      const [editingEntityId, setEditingEntityId] = useState<string | null>(
+        null,
+      );
+      const lastSelectedIndex = useRef<number | null>(null);
+      const noop = useCallback(() => undefined, []);
+      const table = useTable({
+        features: workspaceTableFeatures,
+        data: rows,
+        columns: countedColumns,
+        getRowId: ({ entityId }) => entityId,
+        state: { rowSelection },
+        onRowSelectionChange,
+      });
+      const visibleLeafColumns = table.getVisibleLeafColumns();
+      const renderColumns = useMemo(
+        () => visibleLeafColumns,
+        [visibleLeafColumns],
+      );
+      const columnMetadata = getWorkspaceGridColumnMetadata({
+        renderColumns,
+        addPropertyColumn: null,
+      });
+      return (
+        <div>
+          <button
+            data-testid="toggle-row-0"
+            type="button"
+            onClick={() => {
+              onRowSelectionChange((prev): RowSelectionState => ({
+                ...prev,
+                "entity-0": true,
+              }));
+            }}
+          />
+          <button
+            data-testid="edit-row-0"
+            type="button"
+            onClick={() => {
+              setEditingEntityId("entity-0");
+            }}
+          />
+          <div role="grid" aria-colcount={columnMetadata.columnCount}>
+            {table.getRowModel().rows.map((row, index) => (
+              <DraggableRow
+                key={row.id}
+                row={row}
+                index={index}
+                rowLabel={String(index + 1)}
+                renderColumns={renderColumns}
+                addPropertyColumn={null}
+                table={table}
+                contentMode="fit-content"
+                expandedCellId={null}
+                hasExpandedTableCell={false}
+                isEditing={editingEntityId === row.original.entityId}
+                isExpanded={row.getIsExpanded()}
+                isSelected={table.state.rowSelection[row.id] === true}
+                lastSelectedIndex={lastSelectedIndex}
+                measureElement={noop}
+                onToggleExpandedCell={noop}
+                workspaceId={WORKSPACE_ID}
+                onRename={noop}
+                onStartEditing={setEditingEntityId}
+                onStopEditing={noop}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    };
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(propertiesOptions(WORKSPACE_ID).queryKey, []);
+    client.setQueryData(roleOptions.queryKey, "owner");
+    clients.push(client);
+    const capabilities = resolveActionCapabilities({
+      role: "owner",
+      ai: true,
+      deepl: true,
+      ocr: DOCUMENT_OCR_AVAILABILITY.unconfigured,
+      desktop: "none",
+      settings: undefined,
+    });
+    const root = router.createRootRoute({ component: router.Outlet });
+    const protectedRoute = router.createRoute({
+      getParentRoute: () => root,
+      id: "_protected",
+      beforeLoad: () => ({ user: { activeOrganizationId: "organization" } }),
+      component: () => (
+        <ChatEditorProvider>
+          <ActionCapabilitiesProvider value={capabilities}>
+            <MultiRowFixture />
+          </ActionCapabilitiesProvider>
+        </ChatEditorProvider>
+      ),
+    });
+    const appRouter = router.createRouter({
+      routeTree: root.addChildren([protectedRoute]),
+      history: router.createMemoryHistory({ initialEntries: ["/"] }),
+      isServer: false,
+    });
+    await appRouter.load();
+    const view = render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <QueryClientProvider client={client}>
+          <FormattingProvider locale="en" timeZone="UTC">
+            <AuthenticatedUserProvider
+              user={{
+                activeOrganizationId: "organization",
+                id: "user",
+                email: "test@example.test",
+                name: "Row menu tester",
+                image: null,
+                preferredName: null,
+                timezoneId: "UTC",
+                wordEditShortcut: null,
+              }}
+            >
+              <router.RouterProvider router={appRouter} />
+            </AuthenticatedUserProvider>
+          </FormattingProvider>
+        </QueryClientProvider>
+      </IntlProvider>,
+    );
+
+    await waitFor(() => {
+      expect(cellRenders.get("entity-0")).toBeGreaterThanOrEqual(1);
+    });
+    expect(cellRenders.get("entity-1")).toBeGreaterThanOrEqual(1);
+
+    cellRenders.clear();
+    fireEvent.click(view.getByTestId("toggle-row-0"));
+    await waitFor(() => {
+      const selectedRow = view.container.querySelector(
+        '[role="row"][data-index="0"]',
+      );
+      expect(selectedRow?.getAttribute("aria-selected")).toBe("true");
+    });
+    expect(cellRenders.get("entity-0")).toBe(1);
+    for (let i = 1; i < rowCount; i += 1) {
+      expect(cellRenders.get(`entity-${i}`) ?? 0).toBe(0);
+    }
+
+    cellRenders.clear();
+    fireEvent.click(view.getByTestId("edit-row-0"));
+    await waitFor(() => {
+      expect(cellRenders.get("entity-0")).toBe(1);
+    });
+    for (let i = 1; i < rowCount; i += 1) {
+      expect(cellRenders.get(`entity-${i}`) ?? 0).toBe(0);
+    }
+  });
 });

@@ -34,6 +34,10 @@ export type TableRowRenderInput<TRow extends TableRowData = TableTreeNode> = {
   addPropertyColumn: TableColumn<TRow> | null;
   table: WorkspaceTable<TRow>;
   contentMode: TableContentMode;
+  /** Whether this row is currently selected. */
+  isSelected: boolean;
+  /** Whether this row (when expandable) is currently expanded. */
+  isExpanded: boolean;
   /** The column expanded on this row, when one is. */
   expandedCellId: string | null;
   /** Whether any row has an expanded cell, so the rest recede. */
