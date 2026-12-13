@@ -50,7 +50,7 @@ const splitSchema = v.object({
   delete_opstamp: v.number(),
   time_range: v.object({ start: v.number(), end: v.number() }),
 });
-export type EngineSplit = v.InferOutput<typeof splitSchema>;
+type EngineSplit = v.InferOutput<typeof splitSchema>;
 const splitListSchema = v.object({ splits: v.array(splitSchema) });
 
 export const publishedEngineSplits = async (
@@ -132,7 +132,7 @@ export const usCopyOf = (
   ...fields,
 });
 
-export const usDocumentsOf = (copy: UsCopy) =>
+const usDocumentsOf = (copy: UsCopy) =>
   buildCaseLawProjectionDocuments({
     manifest: US_MANIFEST,
     revision: copy.revision,

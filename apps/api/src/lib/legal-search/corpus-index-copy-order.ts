@@ -21,7 +21,7 @@ import { panic } from "better-result";
  */
 
 /** What a passage stores about the copy it belongs to. */
-export type CorpusCopyPassage = {
+type CorpusCopyPassage = {
   document_id: string;
   chunk_id: string;
   projection_revision: string;

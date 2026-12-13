@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
+import * as v from "valibot";
 
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
@@ -302,6 +303,17 @@ const rankingSignalFields = (
   };
 };
 
+/**
+ * An epoch is claimed before a decision is projected, so 0 is a caller that
+ * skipped it; past the safe range JSON would write another number.
+ */
+const COPY_EPOCH = v.pipe(
+  v.bigint(),
+  v.toNumber(),
+  v.safeInteger(),
+  v.minValue(1),
+);
+
 /** The epoch a copy is ordered by, or nothing where unmapped. */
 const copyEpoch = (
   manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
@@ -311,13 +323,11 @@ const copyEpoch = (
   if (field === null) {
     return {};
   }
-  // An epoch is claimed before a decision is projected, so 0 is a caller that
-  // skipped it; past the safe range JSON would write another number.
-  const epoch = Number(projectionEpoch);
-  if (epoch < 1 || !Number.isSafeInteger(epoch)) {
+  const epoch = v.safeParse(COPY_EPOCH, projectionEpoch);
+  if (!epoch.success) {
     return panic(`Projection epoch out of range: ${String(projectionEpoch)}`);
   }
-  return { [field]: epoch };
+  return { [field]: epoch.output };
 };
 
 /**

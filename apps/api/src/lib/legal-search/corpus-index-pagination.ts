@@ -1193,16 +1193,12 @@ const resolveCorpusSearchCursor = ({
 };
 
 const scanFieldsWith = (
-  scanFields: readonly string[] | undefined,
   hitSplitFields: CorpusIndexHitSplitFields | null,
-): readonly string[] | undefined =>
+  scanFields: readonly string[] = [],
+): readonly string[] =>
   hitSplitFields === null
     ? scanFields
-    : [
-        ...(scanFields ?? []),
-        hitSplitFields.timestamp,
-        hitSplitFields.passageKind,
-      ];
+    : [...scanFields, hitSplitFields.timestamp, hitSplitFields.passageKind];
 
 type ScannedCopyDay =
   { type: "read"; value: CorpusIndexTimeRange | null } | { type: "malformed" };
@@ -1654,7 +1650,7 @@ const readWindowPage = async <TContext>({
       transport: scanTransport,
       startOffset,
       maxHits,
-      scanFields: scanFieldsWith(scanFields, hitSplitFields),
+      scanFields: scanFieldsWith(hitSplitFields, scanFields),
     });
     indexMs += performance.now() - roundStartedAt;
 
@@ -2008,7 +2004,7 @@ const readBm25SearchPage = async <TContext>(
     query: options.rankedScan?.query ?? query,
     from: 0,
     size: CORPUS_BM25_PASSAGE_LIMIT + 1,
-    scanFields: scanFieldsWith(scanFields, hitSplitFields),
+    scanFields: scanFieldsWith(hitSplitFields, scanFields),
   });
   const indexMs = performance.now() - startedAt;
   const topScore = bm25TopScore(round.hits);

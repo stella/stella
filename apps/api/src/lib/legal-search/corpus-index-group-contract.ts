@@ -716,7 +716,7 @@ export const corpusIndexGroupConfig = (
   corpusIndexConfigWithId(contract.indexConfig, contract.indexId);
 
 /** Whether documents may be written to an index, and why not. */
-export type CorpusIndexWriteAdmission =
+type CorpusIndexWriteAdmission =
   | { type: "admitted" }
   /** The engine answered, and the index is not its contract's. */
   | { type: "refused"; reason: string }
