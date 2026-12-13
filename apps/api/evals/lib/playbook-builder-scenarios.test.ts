@@ -1148,4 +1148,68 @@ describe("tracked-changes scoring", () => {
       'positions[0].standard.tiers.acceptable.rules[0].text names a source: "clara"',
     );
   });
+
+  test("inverting confirmed terms into the not-acceptable tier is a defect", () => {
+    const inverted: StoredPlaybook = {
+      ...playbook(undefined),
+      id: "pb-tracked-inverted",
+      name: "IT services review",
+      description: "Customer IT services positions",
+      positions: {
+        version: 3,
+        items: [
+          {
+            mode: "graded",
+            sourceId: "liab-id",
+            issue: "Liability cap",
+            severity: "medium",
+            sources: draftSources,
+            standard: {
+              source: "tiers",
+              tiers: {
+                acceptable: {
+                  rules: [
+                    { id: "liab-acc", text: "Cap liability at EUR 10,000." },
+                  ],
+                },
+                fallback: { entries: [] },
+                notAcceptable: {
+                  rules: [{ id: "liab-rej", text: "12 months of fees cap." }],
+                },
+              },
+            },
+          },
+          {
+            mode: "graded",
+            sourceId: "pay-id",
+            issue: "Payment terms",
+            severity: "medium",
+            sources: draftSources,
+            standard: {
+              source: "tiers",
+              tiers: {
+                acceptable: {
+                  rules: [{ id: "pay-acc", text: "Pay within 10 days." }],
+                },
+                fallback: { entries: [] },
+                notAcceptable: {
+                  rules: [{ id: "pay-rej", text: "30 days payment term." }],
+                },
+              },
+            },
+          },
+          graded("Governing law", "Governed by German law.", draftSources),
+        ],
+      },
+    };
+    const defects = score("tracked-changes", trackedRun(), inverted, [
+      reply("Saved."),
+    ]);
+    expect(defects).toContain(
+      "no liability position reflecting the confirmed 12-month cap",
+    );
+    expect(defects).toContain(
+      "no payment position reflecting the confirmed 30-day term",
+    );
+  });
 });

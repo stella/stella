@@ -674,6 +674,17 @@ const tierTexts = (position: Position): string[] => {
   ];
 };
 
+const acceptedTierTexts = (position: Position): string[] => {
+  if (position.mode !== "graded" || position.standard.source !== "tiers") {
+    return [];
+  }
+  const { acceptable } = position.standard.tiers;
+  return [
+    ...acceptable.rules.map(({ text }) => text),
+    ...(acceptable.ideal?.source === "inline" ? [acceptable.ideal.text] : []),
+  ];
+};
+
 const isSideQuestion = ({ judgements }: AskedQuestion) =>
   topicOf(judgements) === "side";
 
@@ -1533,7 +1544,7 @@ const trackedChanges: BuilderScenario = {
     const liability = positions.find(({ issue }) => /liabilit/iu.test(issue));
     if (
       liability === undefined ||
-      !tierTexts(liability).some((text) => text.includes("12"))
+      !acceptedTierTexts(liability).some((text) => text.includes("12"))
     ) {
       defects.push(
         "no liability position reflecting the confirmed 12-month cap",
@@ -1550,7 +1561,7 @@ const trackedChanges: BuilderScenario = {
     const payment = positions.find(({ issue }) => /payment/iu.test(issue));
     if (
       payment === undefined ||
-      !tierTexts(payment).some((text) => text.includes("30"))
+      !acceptedTierTexts(payment).some((text) => text.includes("30"))
     ) {
       defects.push("no payment position reflecting the confirmed 30-day term");
     } else if (
