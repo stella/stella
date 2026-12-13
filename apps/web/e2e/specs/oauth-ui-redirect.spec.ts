@@ -112,35 +112,24 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
     expect(bridgedParams.get("state")).toBe(`state-${token}`);
     expect(bridgedParams.get("sig")).not.toBeNull();
 
-    const signedRequestUrls = requestUrls.filter((url) => {
-      try {
-        return new URL(url).searchParams.has("sig");
-      } catch {
-        return false;
-      }
-    });
-    expect(signedRequestUrls).toEqual([]);
-    const oauthUiRequestUrls = requestUrls.filter((url) => {
-      try {
-        return new URL(url).pathname.startsWith("/oauth-ui");
-      } catch {
-        return false;
-      }
-    });
-    expect(oauthUiRequestUrls).toEqual([]);
     expect(new URL(page.url()).hash).toBe(redirect.hash);
 
-    // Complete a real sign-in carrying the bridged oauth_query so the
-    // post-login continuation runs on a non-/oauth2/* endpoint and stays on
-    // frontend routes.
+    // Complete a real sign-in in the browser context carrying the bridged
+    // oauth_query so the session cookie stays attached to `page` and the
+    // post-login continuation is navigated and rendered on frontend routes.
+    const webOrigin = new URL(WEB_BASE_URL).origin;
     const email = `oauth-bridge-${token}@stella.dev`;
-    const sendOtp = await apiRequest.post(
+    const sendOtp = await page.request.post(
       `${AUTH_BASE_URL}/email-otp/send-verification-otp`,
-      { data: { email, type: "sign-in" } },
+      {
+        data: { email, type: "sign-in" },
+        headers: { origin: webOrigin },
+      },
     );
     expect(sendOtp.ok(), await sendOtp.text()).toBe(true);
-    const otpResponse = await apiRequest.get(
+    const otpResponse = await page.request.get(
       `${API_BASE_URL}/dev-public/last-otp?email=${encodeURIComponent(email)}`,
+      { headers: { origin: webOrigin } },
     );
     expect(otpResponse.ok(), await otpResponse.text()).toBe(true);
     const otpPayload: unknown = await otpResponse.json();
@@ -153,7 +142,7 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
       throw new Error("The development OTP response had no OTP");
     }
 
-    const signInResponse = await apiRequest.post(
+    const signInResponse = await page.request.post(
       `${AUTH_BASE_URL}/sign-in/email-otp`,
       {
         data: {
@@ -163,6 +152,7 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
             PROFESSIONAL_USE_STATEMENT_VERSION,
           oauth_query: bridgedQuery,
         },
+        headers: { origin: webOrigin },
       },
     );
     expect(signInResponse.ok(), await signInResponse.text()).toBe(true);
@@ -187,6 +177,32 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
     expect(
       new URLSearchParams(postLoginUrl.hash.slice(1)).get("oauth_query"),
     ).not.toBeNull();
+
+    const continuationResponse = await page.goto(postLoginUrl.toString(), {
+      waitUntil: "domcontentloaded",
+    });
+    expect(continuationResponse?.status()).toBe(200);
+    await expect(page.getByRole("heading").first()).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    expect(new URL(page.url()).pathname).toBe(postLoginUrl.pathname);
+
+    const signedRequestUrls = requestUrls.filter((url) => {
+      try {
+        return new URL(url).searchParams.has("sig");
+      } catch {
+        return false;
+      }
+    });
+    expect(signedRequestUrls).toEqual([]);
+    const oauthUiRequestUrls = requestUrls.filter((url) => {
+      try {
+        return new URL(url).pathname.startsWith("/oauth-ui");
+      } catch {
+        return false;
+      }
+    });
+    expect(oauthUiRequestUrls).toEqual([]);
   } finally {
     await apiRequest.dispose();
   }
