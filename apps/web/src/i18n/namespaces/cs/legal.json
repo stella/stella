@@ -491,6 +491,7 @@
       "gcis": "Vyhledávání tchajwanských společností podle 統一編號 (tongbian, daňové identifikační číslo) nebo názvu v otevřeném datovém rozhraní portálu Commerce Industrial Services ministerstva hospodářství (MoEA).",
       "infosoud": "Vyhledávání českých soudních řízení a kalendář jednání z infosoud.gov.cz. Podle spisové značky, soudu nebo účastníka zjistíte termíny jednání a stav řízení.",
       "krs": "Vyhledávání polských subjektů podle čísla KRS v otevřeném rozhraní Krajowy Rejestr Sądowy (KRS) ministerstva spravedlnosti. Zahrnuje Rejestr Przedsiębiorców (podnikatelé) i Rejestr Stowarzyszeń (spolky a nadace).",
+      "normattiva": "Italské konsolidované právní předpisy z oficiálního rozhraní otevřených dat Normattiva: vyhledávání, znění článku účinné k vybranému datu a typy předpisů.",
       "orsr": "Vyhledávání slovenských subjektů podle IČO nebo názvu v rozhraní JSON Obchodného registra Slovenskej republiky, které provozuje ministerstvo spravedlnosti.",
       "prh": "Vyhledávání finských subjektů podle Y-tunnus nebo názvu v otevřeném rozhraní AvoinData v3 úřadu Patentti- ja rekisterihallitus (PRH).",
       "rechercheEntreprises": "Vyhledávání francouzských subjektů podle SIREN, SIRET nebo názvu v otevřeném rozhraní recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",

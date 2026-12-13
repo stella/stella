@@ -106,6 +106,15 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
     category: "research",
     label: "lookup_court_proceeding",
   },
+  normattiva_get_act: { category: "research", label: "normattiva_get_act" },
+  normattiva_list_act_types: {
+    category: "research",
+    label: "normattiva_list_act_types",
+  },
+  normattiva_search_legislation: {
+    category: "research",
+    label: "normattiva_search_legislation",
+  },
   link_matter_contact: { category: "mutation", label: "link_matter_contact" },
   list_connectable_connectors: {
     category: "research",
@@ -512,6 +521,9 @@ const RESEARCH_TOOL_READ_AREA = {
   find_text: "openDocument",
   get_document_outline: "openDocument",
   lookup_court_proceeding: "registers",
+  normattiva_get_act: "legislation",
+  normattiva_list_act_types: "legislation",
+  normattiva_search_legislation: "legislation",
   list_connectable_connectors: null,
   list_stories: "openDocument",
   list_templates: "other",

@@ -1178,6 +1178,10 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Native chat tool boundary for counterparty checks.",
   },
   {
+    path: "apps/api/src/handlers/chat/tools/normattiva-tools.ts",
+    reason: "Native chat tool boundary for Normattiva requests.",
+  },
+  {
     path: "apps/api/src/handlers/chat/tools/template-tools.ts",
     reason: "Native chat tool boundary for template lookups.",
   },

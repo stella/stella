@@ -60,6 +60,7 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import {
   createPastChatTools,
@@ -368,6 +369,7 @@ type BoeTools = ReturnType<typeof createBoeTools>;
 type BrowserControlTools = ReturnType<typeof createBrowserControlTool>;
 type BrowserSiteNotesTools = ReturnType<typeof createBrowserSiteNotesTools>;
 type CourtProceedingTools = ReturnType<typeof createCourtProceedingTools>;
+type NormattivaTools = ReturnType<typeof createNormattivaTools>;
 /**
  * `suggest_changes` is one tool name with two registrations: the manual,
  * client-executed queue variant and the automatic, server-executed apply
@@ -440,6 +442,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   BrowserControlTools &
   BrowserSiteNotesTools &
   CourtProceedingTools &
+  NormattivaTools &
   WorkspaceTools &
   SuggestChangesTools &
   FolioAgentDocTools &
@@ -1089,6 +1092,9 @@ const nativeSourceTools = ({
           { sourceScope: sourceScopes.length === 0 ? "unscoped" : "case-law" },
         )
       : {},
+  normattivaTools: disabledNativeToolSlugs?.includes("normattiva")
+    ? {}
+    : createNormattivaTools(),
 });
 
 /**
@@ -1376,12 +1382,14 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     thirdPartyBoundary.type === "raw"
       ? createCounterpartyCheckTools({ scopedDb, organizationId })
       : {};
-  const { boeTools, courtProceedingTools } = nativeSourceTools({
-    disabledNativeToolSlugs,
-    organizationId,
-    sourceScopes,
-    thirdPartyBoundary,
-  });
+  const { boeTools, courtProceedingTools, normattivaTools } = nativeSourceTools(
+    {
+      disabledNativeToolSlugs,
+      organizationId,
+      sourceScopes,
+      thirdPartyBoundary,
+    },
+  );
   const { browserControlTools, browserSiteNotesTools } = browserToolsForTurn({
     browserExtension: personal.browserExtension,
     forValidation,
@@ -1722,6 +1730,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...browserControlTools,
       ...browserSiteNotesTools,
       ...courtProceedingTools,
+      ...normattivaTools,
       ...workspaceTools,
       ...templateTools,
       ...templateAuthoringTools,

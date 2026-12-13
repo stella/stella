@@ -491,6 +491,7 @@
       "gcis": "Tajvani cégek keresése 統一編號 (tongbian, adóazonosító) vagy cégnév alapján a gazdasági minisztérium (MoEA) Commerce Industrial Services portáljának nyílt adatos API-ján.",
       "infosoud": "Cseh bírósági ügyek keresése és tárgyalási naptár az infosoud.gov.cz oldalról. Ügyszám, bíróság vagy fél alapján lekérheti a tárgyalási időpontokat és az ügy állását.",
       "krs": "Lengyel cégek keresése KRS-szám alapján az igazságügyi minisztérium Krajowy Rejestr Sądowy (KRS) nyílt API-ján. Kiterjed a Rejestr Przedsiębiorców (kereskedelmi társaságok) és a Rejestr Stowarzyszeń (egyesületek és alapítványok) nyilvántartásra.",
+      "normattiva": "Olasz egységes szerkezetű jogszabályok a Normattiva hivatalos nyílt adatos API-jából: keresés, a cikk adott napon hatályos szövege és jogszabálytípusok.",
       "orsr": "Szlovák cégek keresése IČO vagy cégnév alapján az igazságügyi minisztérium által működtetett Obchodný register Slovenskej republiky JSON API-ján.",
       "prh": "Finn cégek keresése Y-tunnus vagy cégnév alapján a Patentti- ja rekisterihallitus (PRH) AvoinData v3 nyílt API-ján.",
       "rechercheEntreprises": "Francia cégek keresése SIREN, SIRET vagy cégnév alapján a recherche-entreprises.api.gouv.fr nyílt API-n (data.gouv.fr / Etalab, Licence Ouverte 2.0).",

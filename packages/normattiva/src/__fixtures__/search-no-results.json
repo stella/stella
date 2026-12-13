@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ricerca/semplice",
+    "body": {
+      "testoRicerca": "zzzqqqxxyy",
+      "orderType": "recente",
+      "paginazione": {
+        "paginaCorrente": 1,
+        "numeroElementiPerPagina": 25
+      }
+    }
+  },
+  "status": 200,
+  "body": {
+    "listaAtti": [],
+    "numeroPagine": 0,
+    "numeroAttiTrovati": 0,
+    "paginaCorrente": 1,
+    "numeroElementiPerPagina": 0,
+    "message": null,
+    "numeroFileRicerca": 0
+  }
+}

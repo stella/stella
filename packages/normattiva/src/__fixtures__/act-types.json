@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/tipologiche/denominazione-atto"
+  },
+  "status": 200,
+  "body": [
+    {
+      "label": "COS",
+      "value": "COSTITUZIONE"
+    },
+    {
+      "label": "PDL",
+      "value": "DECRETO-LEGGE"
+    },
+    {
+      "label": "PLL",
+      "value": "DECRETO LEGISLATIVO"
+    },
+    {
+      "label": "PLE",
+      "value": "LEGGE"
+    },
+    {
+      "label": "PRD",
+      "value": "REGIO DECRETO"
+    }
+  ]
+}

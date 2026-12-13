@@ -491,6 +491,7 @@
       "gcis": "Wyszukiwanie tajwańskich firm po 統一編號 (tongbian, identyfikator podatkowy) lub nazwie w otwartym API portalu Commerce Industrial Services Ministerstwa Gospodarki (MoEA).",
       "infosoud": "Wyszukiwanie czeskich spraw sądowych i kalendarz rozpraw z infosoud.gov.cz. Szukaj po sygnaturze, sądzie lub stronie, aby poznać terminy rozpraw i stan sprawy.",
       "krs": "Wyszukiwanie polskich firm po numerze KRS w otwartym API Krajowego Rejestru Sądowego (KRS) Ministerstwa Sprawiedliwości. Obejmuje Rejestr Przedsiębiorców oraz Rejestr Stowarzyszeń (stowarzyszenia i fundacje).",
+      "normattiva": "Włoskie skonsolidowane akty prawne z oficjalnego API otwartych danych Normattiva: wyszukiwanie, tekst artykułu obowiązujący w wybranym dniu oraz rodzaje aktów.",
       "orsr": "Wyszukiwanie słowackich firm po numerze IČO lub nazwie w API JSON Obchodný register Slovenskej republiky prowadzonym przez Ministerstwo Sprawiedliwości.",
       "prh": "Wyszukiwanie fińskich firm po Y-tunnus lub nazwie w otwartym API AvoinData v3 urzędu Patentti- ja rekisterihallitus (PRH).",
       "rechercheEntreprises": "Wyszukiwanie francuskich firm po SIREN, SIRET lub nazwie w otwartym API recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",

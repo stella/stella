@@ -190,6 +190,7 @@
     "@stll/mcp-kit": "workspace:^",
     "@stll/mojibake": "workspace:*",
     "@stll/money": "workspace:*",
+    "@stll/normattiva": "workspace:*",
     "@stll/parameter-store": "workspace:*",
     "@stll/permissions": "workspace:*",
     "@stll/png-encode": "workspace:*",

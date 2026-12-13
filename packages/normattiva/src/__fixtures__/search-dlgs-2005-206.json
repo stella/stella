@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/ricerca/avanzata",
+    "body": {
+      "numeroProvvedimento": 206,
+      "annoProvvedimento": 2005,
+      "orderType": "recente",
+      "paginazione": {
+        "paginaCorrente": 1,
+        "numeroElementiPerPagina": 25
+      }
+    }
+  },
+  "status": 200,
+  "body": {
+    "listaAtti": [
+      {
+        "numeroAtto": "206",
+        "numeroAttoAlfanumerico": "206",
+        "dataGU": "2005-10-08",
+        "numeroGU": "235",
+        "codiceRedazionale": "005G0232",
+        "titoloAtto": "[Codice  del  consumo,  a  norma dell'articolo 7 della legge 29 luglio\r 2003, n. 229.\r ]",
+        "giornoProvvedimento": "6",
+        "meseProvvedimento": "9",
+        "meseProvvedimentoIta": "settembre",
+        "meseProvvedimentoEng": "September",
+        "annoProvvedimento": "2005",
+        "numeroProvvedimento": "206",
+        "denominazioneAtto": "DECRETO LEGISLATIVO",
+        "numeroSupplemento": "162",
+        "tipoSupplemento": "SO",
+        "suffissoArticoloSelezionato": 1,
+        "subArt1ArticoloSelezionato": 0,
+        "hlTitoli": null,
+        "hlArticoli": null,
+        "annoDataGU": "2005",
+        "dataGUStr": "08-10-2005",
+        "tipoSupplementoIt": " - Suppl. Ordinario n. 162",
+        "tipoSupplementoEn": " - Ordinary Suppl. n. 162",
+        "dataEmanazione": "2005-09-06T00:00:00Z",
+        "descrizioneAtto": "DECRETO LEGISLATIVO 6 settembre 2005, n. 206",
+        "dataUltimaModifica": null,
+        "ultimiAttiModificanti": null
+      }
+    ],
+    "numeroPagine": 1,
+    "numeroAttiTrovati": 1,
+    "paginaCorrente": 1,
+    "numeroElementiPerPagina": 0,
+    "message": null,
+    "numeroFileRicerca": 0
+  }
+}

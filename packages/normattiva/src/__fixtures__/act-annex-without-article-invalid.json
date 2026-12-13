@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/atto/dettaglio-atto-urn",
+    "body": {
+      "urn": "urn:nir:stato:regio.decreto:1942-03-16;262:2"
+    }
+  },
+  "status": 400,
+  "body": {
+    "message": "urn assente o non valido, il formato minimo deve essere urn:nir:<emettitore>:<tipo atto>:<data provvedimento YYYY-MM-DD>;<numero provvedimento>",
+    "code": "1003"
+  }
+}
