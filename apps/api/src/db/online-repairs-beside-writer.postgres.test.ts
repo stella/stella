@@ -12,6 +12,7 @@ import { systemClock } from "@stll/test-kit";
 
 import {
   bilingualTranslationRows,
+  caseLawBulkLoadExceptions,
   caseLawCitationResolutionCensus,
   caseLawCorpusPackRefs,
   caseLawDecisionIdentifiers,
@@ -1821,6 +1822,20 @@ const SEEDS = {
       packKey: "legal-corpus/packs/jurisdiction=CZE/ruling.stlpack",
       location: `pack:legal-corpus/packs/jurisdiction=CZE/ruling.stlpack@0+16#${"a".repeat(64)}`,
     },
+  ),
+  case_law_bulk_load_exceptions_kind_values: typedNoRowSeed(
+    caseLawBulkLoadExceptions,
+    "case_law_bulk_load_exceptions_kind_values",
+    {
+      sourceId: toSafeId(ID),
+      runId: "fixture-run",
+      shardId: "fixture-shard",
+      lineFile: "decisions",
+      line: 0,
+      sourceDocumentId: "fixture-document",
+      kind: "field-overlong",
+    },
+    { ingestion: true },
   ),
   case_law_index_jobs_erasure_reason_values: typedNoRowSeed(
     caseLawIndexJobs,

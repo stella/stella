@@ -1,17 +1,13 @@
-// parser-output-unchanged: registers the existing Drizzle-derived citation storage bounds checker for @stll/case-law-ingestion-core; parsed output is unchanged.
-import { panic, Result, TaggedError } from "better-result";
+// parser-output-unchanged: the character count and column width moved to lib/db/column-width with the same behavior.
+// parser-output-unchanged: [case-law-citations] the character count and column width moved to lib/db/column-width with the same behavior.
+// parser-output-unchanged: [case-law-reviews] the character count and column width moved to lib/db/column-width with the same behavior.
+import { Result, TaggedError } from "better-result";
 import { getColumns } from "drizzle-orm";
 
 import { registerCitationStorageBoundsChecker } from "@stll/case-law-ingestion-core/citation-storage-bounds-hook";
 
 import { caseLawCitations, caseLawDecisions } from "@/api/db/schema";
-
-const columnWidth = (length: number | undefined) => {
-  if (length === undefined || length <= 0) {
-    return panic("Citation storage requires an explicit column width");
-  }
-  return length;
-};
+import { characterCount, columnWidth } from "@/api/lib/db/column-width";
 
 // The schema imports citation domain values. Defer column reads until a
 // parser or writer runs, after the schema's declarations have initialized.
@@ -51,7 +47,7 @@ export class CitationStorageFieldError extends TaggedError(
 export const fitsCitationStorageField = (
   field: keyof typeof CITATION_STORAGE_WIDTHS,
   value: string,
-) => Array.from(value).length <= CITATION_STORAGE_WIDTHS[field];
+) => characterCount(value) <= CITATION_STORAGE_WIDTHS[field];
 
 /** A key is either exact and searchable, or absent; never a truncated identity. */
 export const boundedCitationKey = (value: string): string | null =>
@@ -68,7 +64,7 @@ export const assertCitationStorageField = <T extends string | null | undefined>(
       new CitationStorageFieldError({
         message: `Citation field ${field} exceeds its storage width`,
         field,
-        length: Array.from(value).length,
+        length: characterCount(value),
         maximum,
       }),
     );

@@ -1,18 +1,8 @@
-import { panic } from "better-result";
 import { getColumns } from "drizzle-orm";
 
 import { caseLawDecisionJudges } from "@/api/db/schema";
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
-
-/** PostgreSQL counts a varchar's width in characters, not UTF-16 units. */
-const characterCount = (value: string): number => Array.from(value).length;
-
-const fitsColumn = (
-  column: { length: number | undefined; name: string },
-  value: string,
-): boolean =>
-  characterCount(value) <=
-  (column.length ?? panic(`Column ${column.name} states no width`));
+import { characterCount, fitsColumn } from "@/api/lib/db/column-width";
 
 type JudgeNameStorage =
   | { type: "storable"; nameKey: string }

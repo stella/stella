@@ -214,25 +214,31 @@ test("a shard opens once with its quarantined records, and reopens where it stoo
   ).toEqual([expect.objectContaining({ shardId: key.shardId, nextRecord: 3 })]);
 });
 
-test("a quarantined record naming an id no decision row stores keeps its line, not the id", async () => {
-  const [first, ...rest] = quarantined;
-  const overlong = "9".repeat(257);
-  (
-    await open({
-      quarantined: [
-        { ...(first ?? expect.unreachable()), sourceDocumentId: overlong },
-        ...rest,
-      ],
-    })
-  ).unwrap("the shard opens");
-  expect(await exceptionRows()).toContainEqual({
-    lineFile: "quarantine",
-    line: 0,
-    sourceDocumentId: null,
-    kind: "quarantined",
-    quarantineStage: first?.stage ?? null,
-  });
-});
+test.each([
+  { id: "9".repeat(257), kept: false },
+  { id: "𝄞".repeat(256), kept: true },
+  { id: "𝄞".repeat(257), kept: false },
+])(
+  "a quarantined record keeps its line, and its id only as a decision row could store it (%#)",
+  async ({ id, kept }) => {
+    const [first, ...rest] = quarantined;
+    (
+      await open({
+        quarantined: [
+          { ...(first ?? expect.unreachable()), sourceDocumentId: id },
+          ...rest,
+        ],
+      })
+    ).unwrap("the shard opens");
+    expect(await exceptionRows()).toContainEqual({
+      lineFile: "quarantine",
+      line: 0,
+      sourceDocumentId: kept ? id : null,
+      kind: "quarantined",
+      quarantineStage: first?.stage ?? null,
+    });
+  },
+);
 
 test("a shard written again, or admitted under another part, is refused rather than resumed", async () => {
   (await open()).unwrap("the shard opens");

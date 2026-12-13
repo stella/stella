@@ -25,6 +25,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
   type BulkChunkRecord,
+  type BulkPrecheck,
   precheckBulkChunkTx,
 } from "@/api/handlers/case-law/ingestion/bulk-load/precheck";
 import {
@@ -496,6 +497,36 @@ const declinedExceptions = (
   );
 };
 
+/** Where a run's events go: their fields never hold a record's text. */
+export type BulkLoadLog = (
+  event: string,
+  fields: Record<string, unknown>,
+) => void;
+
+/**
+ * Name each bound a set-aside record's text exceeds. Called before the chunk
+ * commits, so the ledger never holds such a record the log does not explain;
+ * a chunk tried again names it again, under the same line.
+ */
+const logOverlongRecords = (
+  log: BulkLoadLog,
+  shardId: string,
+  exceptions: BulkPrecheck["exceptions"],
+): void => {
+  for (const exception of exceptions) {
+    if (exception.kind !== "field-overlong") {
+      continue;
+    }
+    for (const overflow of exception.overflows) {
+      log("case_law.bulk_load.record_overlong", {
+        shardId,
+        line: exception.line,
+        ...overflow,
+      });
+    }
+  }
+};
+
 type LoadBulkChunkOptions = {
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
@@ -504,6 +535,7 @@ type LoadBulkChunkOptions = {
   jurisdiction: string;
   chunk: PreparedBulkChunk;
   mode: CorpusStorageMode;
+  log: BulkLoadLog;
   signal?: AbortSignal;
   clock?: () => number;
 };
@@ -537,6 +569,7 @@ export const loadBulkChunk = async ({
   jurisdiction,
   chunk,
   mode,
+  log,
   signal,
   clock = () => performance.now(),
 }: LoadBulkChunkOptions): Promise<
@@ -626,6 +659,7 @@ export const loadBulkChunk = async ({
           if (inside.isErr()) {
             return abortTransaction(inside.error);
           }
+          logOverlongRecords(log, key.shardId, inside.value.exceptions);
           const writing = inside.value.loadable.map(({ line }) => {
             const decision =
               byLine.get(line) ?? panic("A loadable line is the chunk's");

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, getColumns, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -39,6 +39,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
 import { toSafeId } from "@/api/lib/branded-types";
+import { columnWidth } from "@/api/lib/db/column-width";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -339,6 +340,117 @@ test("a run killed after a committed chunk resumes from the ledger, loads every 
     });
     expect(rewritten.tagged).toEqual([]);
   }
+});
+
+test("a record its columns cannot hold is set aside once, its part loads, and a resumed run does not read it again", async () => {
+  const width = columnWidth(getColumns(caseLawDecisions).sourceUrl.length);
+  const sourceUrl = `https://www.courtlistener.com/${"a".repeat(width)}`;
+  const admitted = planned.flatMap((decision) =>
+    decision.type === "admitted" ? [decision] : [],
+  );
+  const [first, taken, ...rest] = admitted;
+  if (first === undefined || taken === undefined) {
+    expect.unreachable();
+  }
+  const overlong = taken.record.sourceDocumentId;
+  const written = await writeTestPart({
+    shards: [
+      [
+        first,
+        {
+          ...taken,
+          record: {
+            ...taken.record,
+            row: { ...taken.record.row, sourceUrl },
+          },
+        },
+        ...rest,
+      ],
+    ],
+  });
+  const reads = {
+    objects: written.store,
+    readExtractManifest: written.readExtractManifest,
+  };
+  let preparing: string[] = [];
+  const prepare: typeof prepareBulkChunk = async (chunk) => {
+    preparing.push(
+      ...chunk.records.map(({ record }) => record.sourceDocumentId),
+    );
+    return await prepareBulkChunk(chunk);
+  };
+  // The task dies once the chunk holding the record committed.
+  const dying: BulkLoadWriteDoor = async (work) => {
+    const value = await work(scopedDb, new AbortController().signal, lane);
+    if ((await storedDocuments()).length > 0) {
+      throw new Error("The task was stopped");
+    }
+    return { type: "ran", value };
+  };
+  const killed = runOptions({ ...reads, prepare, write: dying });
+  expect(String(await rejectionOf(runBulkLoadPart(killed)))).toContain(
+    "A bulk load chunk failed",
+  );
+  expect(preparing).toContain(overlong);
+  // Named before the commit, so the stopped task's log has it; never its text.
+  expect(
+    killed.logs.filter(
+      ({ event }) => event === "case_law.bulk_load.record_overlong",
+    ),
+  ).toEqual([
+    {
+      event: "case_law.bulk_load.record_overlong",
+      fields: {
+        shardId: `${TEST_PART}-00000`,
+        line: 1,
+        bound: "case_law_decisions.source_url",
+        unit: "characters",
+        size: sourceUrl.length,
+        maximum: width,
+      },
+    },
+  ]);
+
+  preparing = [];
+  const resumed = runOptions({ ...reads, prepare });
+  expect((await runBulkLoadPart(resumed)).type).toBe("loaded");
+  expect(preparing.length).toBeGreaterThan(0);
+  expect(preparing).not.toContain(overlong);
+  expect(
+    resumed.logs.filter(
+      ({ event }) => event === "case_law.bulk_load.record_overlong",
+    ),
+  ).toEqual([]);
+  expect(await storedDocuments()).toEqual(
+    plannedDocuments().filter((id) => id !== overlong),
+  );
+  expect(
+    await db
+      .select({
+        line: caseLawBulkLoadExceptions.line,
+        sourceDocumentId: caseLawBulkLoadExceptions.sourceDocumentId,
+        kind: caseLawBulkLoadExceptions.kind,
+      })
+      .from(caseLawBulkLoadExceptions),
+  ).toEqual([{ line: 1, sourceDocumentId: overlong, kind: "field-overlong" }]);
+  expect(await ledger()).toEqual([
+    {
+      shardId: `${TEST_PART}-00000`,
+      nextRecord: admitted.length,
+      inserted: admitted.length - 1,
+      loaded: true,
+      marked: true,
+    },
+  ]);
+  // A dry run counts it with the kinds a load would set aside.
+  await clearLoads();
+  const survey = await runBulkLoadPart(runOptions({ ...reads, dryRun: true }));
+  expect(survey).toMatchObject({
+    survey: {
+      loadable: admitted.length - 1,
+      exceptions: { "field-overlong": 1 },
+    },
+  });
 });
 
 test("finalization resumes after expiry and refuses a different output location", async () => {

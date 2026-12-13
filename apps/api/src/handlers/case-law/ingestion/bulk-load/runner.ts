@@ -10,6 +10,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/admission";
 import type {
   BulkChunkInput,
+  BulkLoadLog,
   LoadedBulkChunk,
   PreparedBulkChunk,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
@@ -213,7 +214,7 @@ export type BulkLoadRunOptions = {
   chunking: BulkLoadChunking;
   /** Admission, part completeness and the pre-check survey; writes nothing. */
   dryRun: boolean;
-  log: (event: string, fields: Record<string, unknown>) => void;
+  log: BulkLoadLog;
   signal?: AbortSignal;
 };
 
@@ -571,6 +572,7 @@ const attemptChunk = async (
               jurisdiction: context.jurisdiction,
               chunk: prepared.value,
               mode: context.mode,
+              log: context.log,
               signal,
             }),
           catch: (cause: unknown) => cause,
