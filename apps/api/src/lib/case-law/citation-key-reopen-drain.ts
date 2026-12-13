@@ -166,8 +166,12 @@ export const inCitationPageOrder = async <T>(
   const page = await read();
   // A read that fails takes the settings with its transaction.
   await tx.execute(sql`
-    SELECT set_config(name, reset_val, true) FROM pg_settings
-     WHERE name IN ('enable_sort', 'enable_incremental_sort')
+    SELECT set_config('enable_sort', (
+             SELECT reset_val FROM pg_settings WHERE name = 'enable_sort'
+           ), true),
+           set_config('enable_incremental_sort', (
+             SELECT reset_val FROM pg_settings WHERE name = 'enable_incremental_sort'
+           ), true)
   `);
   return page;
 };
