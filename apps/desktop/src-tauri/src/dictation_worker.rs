@@ -97,18 +97,6 @@ pub fn write_request(
   output.flush()
 }
 
-pub fn write_prewarm(output: &mut impl Write, model_path: &Path) -> io::Result<()> {
-  write_request(
-    output,
-    model_path,
-    &[],
-    Run {
-      prewarm: true,
-      ..Run::default()
-    },
-  )
-}
-
 pub fn read_response(input: &mut impl BufRead) -> io::Result<Reply> {
   let mut line = String::new();
   if input.read_line(&mut line)? == 0 {
@@ -219,7 +207,7 @@ mod engine {
         return (None, None);
       };
       if run.prewarm {
-        const PREWARM_SILENCE: [f32; 4_800] = [0.0; 4_800];
+        static PREWARM_SILENCE: [f32; 4_800] = [0.0; 4_800];
         let warmed = loaded
           .session
           .run(&PREWARM_SILENCE, &RunOptions::default())
@@ -464,7 +452,16 @@ mod tests {
   #[test]
   fn prewarm_request_carries_empty_audio_and_prewarm_flag() {
     let mut input = Vec::new();
-    write_prewarm(&mut input, Path::new("/model.gguf")).unwrap();
+    write_request(
+      &mut input,
+      Path::new("/model.gguf"),
+      &[],
+      Run {
+        prewarm: true,
+        ..Run::default()
+      },
+    )
+    .unwrap();
     let mut output = Vec::new();
     let mut saw = Vec::new();
 

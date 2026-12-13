@@ -1350,14 +1350,17 @@ fn transcribe(
 
 /// Whether a worker is absent or has been idle long enough that its weights
 /// should be paged back in when a dictation begins.
-fn needs_prewarm(last_used: Option<Instant>, now: Instant) -> bool {
-  last_used.is_none_or(|used| now.saturating_duration_since(used) >= PREWARM_IDLE)
+fn needs_prewarm(idle: Option<Duration>) -> bool {
+  idle.is_none_or(|elapsed| elapsed >= PREWARM_IDLE)
 }
 
 /// Pre-warms a cold or idle worker while recording runs. Errors are non-fatal
 /// because the first real transcription request will retry or fall back.
 fn prewarm_worker(worker: &mut Option<Worker>, model: &Path, now: Instant) {
-  if !needs_prewarm(worker.as_ref().map(|current| current.last_used), now) {
+  let idle = worker
+    .as_ref()
+    .map(|current| now.saturating_duration_since(current.last_used));
+  if !needs_prewarm(idle) {
     return;
   }
   let _ = transcribe(
@@ -2981,13 +2984,9 @@ mod tests {
 
   #[test]
   fn prewarm_runs_when_worker_is_cold_or_idle_past_threshold() {
-    let now = Instant::now();
-    assert!(needs_prewarm(None, now));
-    assert!(!needs_prewarm(Some(now), now));
-    assert!(!needs_prewarm(
-      Some(now),
-      now + PREWARM_IDLE - Duration::from_secs(1)
-    ));
-    assert!(needs_prewarm(Some(now), now + PREWARM_IDLE));
+    assert!(needs_prewarm(None));
+    assert!(!needs_prewarm(Some(Duration::ZERO)));
+    assert!(!needs_prewarm(Some(PREWARM_IDLE - Duration::from_secs(1))));
+    assert!(needs_prewarm(Some(PREWARM_IDLE)));
   }
 }
