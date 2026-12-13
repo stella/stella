@@ -105,7 +105,6 @@ export const LibraryWorkInspector = ({
             {readableEdition ? (
               <div className="flex items-center gap-2">
                 <Button
-                  nativeButton={false}
                   render={
                     <Link
                       params={{

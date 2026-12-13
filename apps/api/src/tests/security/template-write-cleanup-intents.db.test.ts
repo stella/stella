@@ -41,7 +41,7 @@ let migratedPolicyExpression: string;
 
 const migrationPath = nodePath.resolve(
   import.meta.dir,
-  "../../../drizzle/20261120170000_report_export_cleanup_intents/migration.sql",
+  "../../../drizzle/20261213145016_library_source_files_and_parts/migration.sql",
 );
 
 const insertPolicy = getTableConfig(bufferObjectCleanupIntents).policies.find(
@@ -176,12 +176,18 @@ beforeAll(async () => {
   );
   schemaPolicyExpression = await readInsertPolicyExpression();
   const migration = readFileSync(migrationPath, "utf-8");
-  for (const source of migration.split("--> statement-breakpoint")) {
-    const statement = source.trim();
-    if (statement.length > 0) {
-      await testDb.execute(sql.raw(statement));
-    }
+  const policyStatement = migration
+    .split("--> statement-breakpoint")
+    .map((source) => source.trim())
+    .find((statement) =>
+      statement.includes('ALTER POLICY "buffer_object_cleanup_insert"'),
+    );
+  if (policyStatement === undefined) {
+    panic(
+      `Migration ${migrationPath} is missing ALTER POLICY "buffer_object_cleanup_insert"`,
+    );
   }
+  await testDb.execute(sql.raw(policyStatement));
   migratedPolicyExpression = await readInsertPolicyExpression();
 }, 120_000);
 

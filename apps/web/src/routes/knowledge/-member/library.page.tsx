@@ -1110,21 +1110,25 @@ const isWorkProcessing = (work: LibraryInspectorWork) =>
     return rev.parseStatus !== "ready" || rev.citationStatus !== "ready";
   });
 
-type FilterAndSortWorksOptions = {
-  works: readonly LibraryInspectorWork[];
+type FilterAndSortWorksOptions<
+  TWork extends LibraryInspectorWork & { updatedAt: string | Date },
+> = {
+  works: readonly TWork[];
   activeTab: LibraryTab;
   jurisdictionFilter: string;
   searchQuery: string;
   sortBy: LibrarySort;
 };
 
-const filterAndSortWorks = ({
+const filterAndSortWorks = <
+  TWork extends LibraryInspectorWork & { updatedAt: string | Date },
+>({
   works,
   activeTab,
   jurisdictionFilter,
   searchQuery,
   sortBy,
-}: FilterAndSortWorksOptions) => {
+}: FilterAndSortWorksOptions<TWork>) => {
   const queryMatcher = createSearchQueryMatcher(searchQuery);
   return works
     .filter((work) => {

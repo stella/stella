@@ -239,6 +239,7 @@ const loadExistingRevisionPartInputs = async ({
     catch: (cause) =>
       new HandlerError({
         status: 500,
+        code: "upstream_unavailable",
         message: "Failed to load previously imported parts for append.",
         cause,
       }),

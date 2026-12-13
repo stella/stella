@@ -11,7 +11,7 @@ import { LibraryReaderPage } from "@/routes/knowledge/-member/library-reader.pag
 import { LibraryReaderPending } from "@/routes/knowledge/-member/library-reader.pending";
 
 const libraryReaderSearchSchema = v.object({
-  section: v.optional(v.fallback(v.string(), undefined)),
+  section: v.fallback(v.optional(v.string()), undefined),
 });
 
 export const Route = createFileRoute("/knowledge/library_/$workId/$editionId")({
