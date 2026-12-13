@@ -1390,6 +1390,34 @@ export const outboundRequests = {
   resolvedStream: executeResolvedAddressStreamRequest,
 } as const;
 
+type SafeAwsServiceFetchBytesOptions = Parameters<
+  typeof executeOutboundBytesRequest
+>[0];
+
+/**
+ * Sends a signed request to an AWS regional HTTPS endpoint (`*.amazonaws.com`)
+ * through the canonical SSRF-checked, byte-bounded outbound transport.
+ */
+export const safeAwsServiceFetchBytes = async (
+  options: SafeAwsServiceFetchBytesOptions,
+) => {
+  const parsed = Result.try(() =>
+    typeof options.url === "string" ? new URL(options.url) : options.url,
+  );
+  if (
+    parsed.isErr() ||
+    parsed.value.protocol !== "https:" ||
+    !parsed.value.hostname.endsWith(".amazonaws.com")
+  ) {
+    return Result.err(
+      new SafeOutboundFetchError({
+        message: "AWS service requests require an https://*.amazonaws.com URL",
+      }),
+    );
+  }
+  return await executeOutboundBytesRequest(options);
+};
+
 /**
  * Resolves DNS TXT records through the API's registered DNS owner so callers
  * outside this module do not import `node:dns/promises` directly.

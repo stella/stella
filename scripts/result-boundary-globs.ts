@@ -75,6 +75,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/case-law-adapters/src/pl-kio-response-budget.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts",
   "apps/api/src/lib/auth/**/*.ts",
+  "apps/api/src/lib/aws/**/*.ts",
   "apps/api/src/handlers/organizations/**/*.ts",
   "apps/api/src/handlers/account-exports/**/*.ts",
   "apps/api/src/handlers/agent-auth/**/*.ts",

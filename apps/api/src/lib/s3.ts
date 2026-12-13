@@ -33,6 +33,7 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import { registerAwsRuntimeCredentialResolver } from "@/api/lib/aws/sigv4";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorSystemFields, safeErrorCode } from "@/api/lib/errors/utils";
 import { withPublicReadIo } from "@/api/lib/legal-search/public-read-timeout-context";
@@ -405,13 +406,13 @@ const staticCredentialsFromEnv = (): OptionalS3Credentials | null =>
   );
 
 type ResolveAwsRuntimeCredentialsOptions = {
-  fetchImpl: Fetcher;
+  fetchImpl?: Fetcher;
   runtimeEnv: CredentialRuntimeEnv;
   signal?: AbortSignal;
 };
 
 const resolveAwsRuntimeCredentials = async ({
-  fetchImpl,
+  fetchImpl = fetch,
   runtimeEnv,
   signal,
 }: ResolveAwsRuntimeCredentialsOptions): Promise<S3Credentials | null> => {
@@ -449,6 +450,8 @@ const resolveAwsRuntimeCredentials = async ({
 
   return null;
 };
+
+registerAwsRuntimeCredentialResolver(resolveAwsRuntimeCredentials);
 
 export const resolveS3Credentials = async ({
   endpoint = envBase.S3_ENDPOINT,

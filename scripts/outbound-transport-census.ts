@@ -288,12 +288,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:nodemailer"],
   },
   {
-    path: "apps/api/src/lib/db/ebs-balance-reader.ts",
-    class: "vendor-sdk",
-    reason: "Reads storage balance metrics from the configured AWS account.",
-    transports: ["module:@aws-sdk/client-cloudwatch"],
-  },
-  {
     path: "apps/api/src/lib/chat/openrouter-credential.ts",
     class: "vendor-sdk",
     reason: "Obtains federated credentials and exchanges them with OpenRouter.",
@@ -415,12 +409,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "package-owned-client",
     reason: "Uses a registry package validator while checking image fixtures.",
     transports: ["module:@stll/business-registries/ares"],
-  },
-  {
-    path: "apps/api/src/lib/visual-preview.ts",
-    class: "vendor-sdk",
-    reason: "Invokes the configured AWS visual preview function.",
-    transports: ["module:@aws-sdk/client-lambda"],
   },
   {
     path: "apps/api/src/lib/observability/operator-endpoint-fetch.ts",
