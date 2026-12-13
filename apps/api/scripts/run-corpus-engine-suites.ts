@@ -575,53 +575,72 @@ const startCorpusMetastore = async ({
   }
 };
 
-const dataMount = (dataVolume: string): string[] => [
-  "--mount",
-  `type=volume,source=${dockerVolumeName(dataVolume)},target=/quickwit/qwdata`,
-];
-
-/** What a suite's node is started with beside its name, port and image. */
-const corpusEngineNodeArguments = ({
-  engine,
-}: Pick<CorpusEngineSuite, "engine">): string[] => {
+/**
+ * The command that starts a suite's node. Each form is written out whole: the
+ * host mount guard accepts only run options it can read from the command.
+ */
+const corpusEngineNodeCommand = (
+  { containerName, engine }: CorpusEngineSuite,
+  image: string,
+): string[] => {
   switch (engine.type) {
     case CORPUS_ENGINE_METASTORE.file:
-      return dataMount(engine.dataVolume);
-    case CORPUS_ENGINE_METASTORE.postgres:
       return [
-        "--network",
-        engine.network,
-        "--env",
-        `QW_METASTORE_URI=postgres://postgres@${engine.metastoreContainerName}:5432/${METASTORE_DATABASE}`,
-        ...(engine.dataVolume === null
-          ? []
-          : [
-              "--env",
-              `QW_NODE_ID=${HANDOVER_NODE_ID}`,
-              ...dataMount(engine.dataVolume),
-            ]),
+        "docker",
+        "run",
+        "--detach",
+        "--name",
+        dockerContainerName(containerName),
+        "--publish",
+        "127.0.0.1::7280",
+        "--mount",
+        `type=volume,source=${dockerVolumeName(engine.dataVolume)},target=/quickwit/qwdata`,
+        dockerImageRef(image),
+        "run",
       ];
+    case CORPUS_ENGINE_METASTORE.postgres: {
+      const metastoreUri = `QW_METASTORE_URI=postgres://postgres@${engine.metastoreContainerName}:5432/${METASTORE_DATABASE}`;
+      return engine.dataVolume === null
+        ? [
+            "docker",
+            "run",
+            "--detach",
+            "--name",
+            dockerContainerName(containerName),
+            "--publish",
+            "127.0.0.1::7280",
+            "--network",
+            engine.network,
+            "--env",
+            metastoreUri,
+            dockerImageRef(image),
+            "run",
+          ]
+        : [
+            "docker",
+            "run",
+            "--detach",
+            "--name",
+            dockerContainerName(containerName),
+            "--publish",
+            "127.0.0.1::7280",
+            "--network",
+            engine.network,
+            "--env",
+            metastoreUri,
+            "--env",
+            `QW_NODE_ID=${HANDOVER_NODE_ID}`,
+            "--mount",
+            `type=volume,source=${dockerVolumeName(engine.dataVolume)},target=/quickwit/qwdata`,
+            dockerImageRef(image),
+            "run",
+          ];
+    }
     default:
       engine satisfies never;
       return panic(`Unhandled corpus engine: ${String(engine)}`);
   }
 };
-
-const corpusEngineNodeCommand = (
-  suite: CorpusEngineSuite,
-  image: string,
-): string[] => [
-  "docker",
-  "run",
-  "--detach",
-  "--name",
-  dockerContainerName(suite.containerName),
-  "--publish",
-  "127.0.0.1::7280",
-  ...corpusEngineNodeArguments(suite),
-  dockerImageRef(image),
-  "run",
-];
 
 /** Every command that removes what a suite started, in order. */
 const corpusEngineTeardown = (suite: CorpusEngineSuite): string[][] => {
