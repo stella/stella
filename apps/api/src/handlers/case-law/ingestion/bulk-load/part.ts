@@ -78,6 +78,7 @@ export type AdmittedBulkShard = {
   manifest: BulkShardManifest;
   /** SHA-256 of the manifest's bytes as admitted: a shard read later must match. */
   manifestSha256: string;
+  manifestVersionId: string | null;
   versions?: BulkShardVersions;
 };
 
@@ -262,6 +263,7 @@ export const readBulkLoadPart = async ({
           ...(pins && { versions: pins }),
           manifest: manifest.output,
           manifestSha256: inventory.manifestSha256,
+          manifestVersionId: pins?.manifest ?? null,
         });
         continue;
       }
@@ -281,6 +283,7 @@ export const readBulkLoadPart = async ({
       ...(pins && { versions: pins }),
       manifest: manifest.value,
       manifestSha256: sha256Hex(file.bytes),
+      manifestVersionId: file.versionId,
     });
   }
   const refusal = bulkPartRefusal({
@@ -447,7 +450,7 @@ export const pinBulkShard = async ({
       ? await objects.headVersion(key)
       : (await objects.read(key))?.versionId;
   };
-  const manifest = await version(BULK_SHARD_FILES.MANIFEST);
+  const manifest = shard.manifestVersionId;
   const decisions = await version(BULK_SHARD_FILES.DECISIONS);
   const members = await version(BULK_SHARD_FILES.MEMBERS);
   const quarantine = await version(BULK_SHARD_FILES.QUARANTINE);

@@ -545,6 +545,22 @@ test.each([null, "", "  ", "null"])(
   },
 );
 
+test("preflight reuses the admitted manifest version", async () => {
+  const heads: string[] = [];
+  const run = runOptions({
+    objects: {
+      ...part.store,
+      headVersion: async (key) => {
+        heads.push(key);
+        return await Promise.resolve("original");
+      },
+    },
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(heads).toHaveLength(6);
+  expect(heads.some((key) => key.endsWith("shard.json"))).toBe(false);
+});
+
 const pauseFirstShard = async () => {
   let writes = 0;
   const run = runOptions({
