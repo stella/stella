@@ -114,101 +114,104 @@ legislation_work_names.created_at      timestamptz  default,not null  legislatio
 Public statute sitemap index, replaced as one snapshot by the scheduler.
 
 ```text
-statute_sitemap_shards.country  varchar  not null  legislation.ts:707
-statute_sitemap_shards.bucket   varchar  not null  legislation.ts:708
-statute_sitemap_shards.total    integer  not null  legislation.ts:709
-statute_sitemap_shards.lastmod  varchar  not null  legislation.ts:710
+statute_sitemap_shards.country      varchar      not null  legislation.ts:707
+statute_sitemap_shards.bucket       varchar      not null  legislation.ts:708
+statute_sitemap_shards.total        integer      not null  legislation.ts:709
+statute_sitemap_shards.lastmod      varchar      not null  legislation.ts:710
+statute_sitemap_shards.body         text         null      legislation.ts:712  The shard read's items as one JSON array, or null: read live.
+statute_sitemap_shards.body_format  varchar      null      legislation.ts:714  The statement the body was built by (`statuteSitemapBodyFormat`).
+statute_sitemap_shards.rendered_at  timestamptz  null      legislation.ts:716  When the refresh that built the body started.
 ```
 
-## legislation_facet_counts · `legislationFacetCounts` · legislation.ts:733 · rls
+## legislation_facet_counts · `legislationFacetCounts` · legislation.ts:739 · rls
 
 Works per kind of act, per jurisdiction and source, replaced as one snapshot by the scheduler.
 
 ```text
-legislation_facet_counts.country        varchar   not null     legislation.ts:736
-legislation_facet_counts.source_id      safeUuid  fk,not null  legislation.ts:737
-legislation_facet_counts.document_type  varchar   not null     legislation.ts:740
-legislation_facet_counts.works          integer   not null     legislation.ts:741
+legislation_facet_counts.country        varchar   not null     legislation.ts:742
+legislation_facet_counts.source_id      safeUuid  fk,not null  legislation.ts:743
+legislation_facet_counts.document_type  varchar   not null     legislation.ts:746
+legislation_facet_counts.works          integer   not null     legislation.ts:747
 ```
 
-## legislation_facet_refreshes · `legislationFacetRefreshes` · legislation.ts:774 · rls
+## legislation_facet_refreshes · `legislationFacetRefreshes` · legislation.ts:780 · rls
 
 When the statute facet snapshot last completed: one row, no source data.
 
 ```text
-legislation_facet_refreshes.singleton     boolean      pk,default,not null  legislation.ts:777
-legislation_facet_refreshes.refreshed_at  timestamptz  not null             legislation.ts:778
+legislation_facet_refreshes.singleton     boolean      pk,default,not null  legislation.ts:783
+legislation_facet_refreshes.refreshed_at  timestamptz  not null             legislation.ts:784
 ```
 
-## legislation_work_changes · `legislationWorkChanges` · legislation.ts:798 · rls
+## legislation_work_changes · `legislationWorkChanges` · legislation.ts:804 · rls
 
 Works whose versions changed, one row per affected `(country, eli)`.
 
 ```text
-legislation_work_changes.id          bigint       pk,generated,not null  legislation.ts:801
-legislation_work_changes.country     varchar      not null               legislation.ts:805
-legislation_work_changes.eli         varchar      not null               legislation.ts:806
-legislation_work_changes.changed_at  timestamptz  default,not null       legislation.ts:807
+legislation_work_changes.id          bigint       pk,generated,not null  legislation.ts:807
+legislation_work_changes.country     varchar      not null               legislation.ts:811
+legislation_work_changes.eli         varchar      not null               legislation.ts:812
+legislation_work_changes.changed_at  timestamptz  default,not null       legislation.ts:813
 ```
 
-## legislation_search_documents · `legislationSearchDocuments` · legislation.ts:822 · rls
+## legislation_search_documents · `legislationSearchDocuments` · legislation.ts:828 · rls
 
 ```text
-legislation_search_documents.document_id      safeUuid     pk,fk,not null    legislation.ts:825
-legislation_search_documents.title            text         default,not null  legislation.ts:828
-legislation_search_documents.searchable_text  text         default,not null  legislation.ts:829
-legislation_search_documents.language         varchar      null              legislation.ts:830
-legislation_search_documents.regconfig        varchar      default,not null  legislation.ts:831
-legislation_search_documents.tsv              tsvector     null              legislation.ts:832
-legislation_search_documents.updated_at       timestamptz  default,not null  legislation.ts:833
-legislation_search_documents.retry_after      timestamptz  null              legislation.ts:834
+legislation_search_documents.document_id      safeUuid     pk,fk,not null    legislation.ts:831
+legislation_search_documents.title            text         default,not null  legislation.ts:834
+legislation_search_documents.searchable_text  text         default,not null  legislation.ts:835
+legislation_search_documents.language         varchar      null              legislation.ts:836
+legislation_search_documents.regconfig        varchar      default,not null  legislation.ts:837
+legislation_search_documents.tsv              tsvector     null              legislation.ts:838
+legislation_search_documents.updated_at       timestamptz  default,not null  legislation.ts:839
+legislation_search_documents.retry_after      timestamptz  null              legislation.ts:840
 ```
 
-## legislation_index_jobs · `legislationIndexJobs` · legislation.ts:847 · rls
+## legislation_index_jobs · `legislationIndexJobs` · legislation.ts:853 · rls
 
 ```text
-legislation_index_jobs.id             pUuid        pk,not null       legislation.ts:850
-legislation_index_jobs.document_id    safeUuid     fk,null           legislation.ts:851
-legislation_index_jobs.generation     varchar      not null          legislation.ts:855
-legislation_index_jobs.operation      varchar      not null          legislation.ts:856
-legislation_index_jobs.status         varchar      not null          legislation.ts:860
-legislation_index_jobs.content_hash   varchar      null              legislation.ts:861
-legislation_index_jobs.error_message  varchar      null              legislation.ts:862
-legislation_index_jobs.detail         varchar      null              legislation.ts:864  Why a succeeded operation was performed; see the case-law twin.
-legislation_index_jobs.created_at     timestamptz  default,not null  legislation.ts:865
+legislation_index_jobs.id             pUuid        pk,not null       legislation.ts:856
+legislation_index_jobs.document_id    safeUuid     fk,null           legislation.ts:857
+legislation_index_jobs.generation     varchar      not null          legislation.ts:861
+legislation_index_jobs.operation      varchar      not null          legislation.ts:862
+legislation_index_jobs.status         varchar      not null          legislation.ts:866
+legislation_index_jobs.content_hash   varchar      null              legislation.ts:867
+legislation_index_jobs.error_message  varchar      null              legislation.ts:868
+legislation_index_jobs.detail         varchar      null              legislation.ts:870  Why a succeeded operation was performed; see the case-law twin.
+legislation_index_jobs.created_at     timestamptz  default,not null  legislation.ts:871
 ```
 
-## legislation_amendment_snapshots · `legislationAmendmentSnapshots` · legislation.ts:891 · rls
+## legislation_amendment_snapshots · `legislationAmendmentSnapshots` · legislation.ts:897 · rls
 
 Latest publisher observation of incoming amendments for one target Work.
 
 ```text
-legislation_amendment_snapshots.source_id          safeUuid     fk,not null  legislation.ts:894
-legislation_amendment_snapshots.target_eli         varchar      not null     legislation.ts:895
-legislation_amendment_snapshots.language           varchar      not null     legislation.ts:896
-legislation_amendment_snapshots.observed_at        timestamptz  not null     legislation.ts:897
-legislation_amendment_snapshots.coverage           jsonb        not null     legislation.ts:898
-legislation_amendment_snapshots.channel_snapshots  jsonb        null         legislation.ts:900  Independent channel watermarks; omitted by writers predating channels.
+legislation_amendment_snapshots.source_id          safeUuid     fk,not null  legislation.ts:900
+legislation_amendment_snapshots.target_eli         varchar      not null     legislation.ts:901
+legislation_amendment_snapshots.language           varchar      not null     legislation.ts:902
+legislation_amendment_snapshots.observed_at        timestamptz  not null     legislation.ts:903
+legislation_amendment_snapshots.coverage           jsonb        not null     legislation.ts:904
+legislation_amendment_snapshots.channel_snapshots  jsonb        null         legislation.ts:906  Independent channel watermarks; omitted by writers predating channels.
 ```
 
-## legislation_amendments · `legislationAmendments` · legislation.ts:921 · rls
+## legislation_amendments · `legislationAmendments` · legislation.ts:927 · rls
 
 Publisher-stated provision effects, independent of consolidation windows.
 
 ```text
-legislation_amendments.source_id              safeUuid  fk,not null  legislation.ts:924
-legislation_amendments.target_eli             varchar   not null     legislation.ts:927
-legislation_amendments.language               varchar   not null     legislation.ts:928
-legislation_amendments.publisher_id           varchar   not null     legislation.ts:929
-legislation_amendments.amending_eli           varchar   not null     legislation.ts:930
-legislation_amendments.amending_title         text      null         legislation.ts:931
-legislation_amendments.amending_anchor        text      null         legislation.ts:932
-legislation_amendments.affected_anchor        text      not null     legislation.ts:933
-legislation_amendments.change_kind            text      not null     legislation.ts:934
-legislation_amendments.effective_type         text      not null     legislation.ts:937
-legislation_amendments.effective_date         date      null         legislation.ts:940
-legislation_amendments.effective_text         text      null         legislation.ts:941
-legislation_amendments.effect_details         jsonb     null         legislation.ts:943  Resolved publisher effect; compatibility date columns contain actual dates only.
-legislation_amendments.observations           jsonb     null         legislation.ts:946  Latest source contributions, retained separately by publisher channel.
-legislation_amendments.publisher_instruction  text      null         legislation.ts:947
+legislation_amendments.source_id              safeUuid  fk,not null  legislation.ts:930
+legislation_amendments.target_eli             varchar   not null     legislation.ts:933
+legislation_amendments.language               varchar   not null     legislation.ts:934
+legislation_amendments.publisher_id           varchar   not null     legislation.ts:935
+legislation_amendments.amending_eli           varchar   not null     legislation.ts:936
+legislation_amendments.amending_title         text      null         legislation.ts:937
+legislation_amendments.amending_anchor        text      null         legislation.ts:938
+legislation_amendments.affected_anchor        text      not null     legislation.ts:939
+legislation_amendments.change_kind            text      not null     legislation.ts:940
+legislation_amendments.effective_type         text      not null     legislation.ts:943
+legislation_amendments.effective_date         date      null         legislation.ts:946
+legislation_amendments.effective_text         text      null         legislation.ts:947
+legislation_amendments.effect_details         jsonb     null         legislation.ts:949  Resolved publisher effect; compatibility date columns contain actual dates only.
+legislation_amendments.observations           jsonb     null         legislation.ts:952  Latest source contributions, retained separately by publisher channel.
+legislation_amendments.publisher_instruction  text      null         legislation.ts:953
 ```

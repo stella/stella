@@ -13,6 +13,7 @@ import {
 import {
   listStatuteSitemapShardsHandler,
   listStatuteSitemapStatutesHandler,
+  statuteSitemapShardQuery,
 } from "@/api/handlers/legislation/sitemap";
 import { createSafeId } from "@/api/lib/branded-types";
 import { refreshStatuteSitemapShards } from "@/api/lib/legal-search/statute-sitemap-shard-refresh";
@@ -20,6 +21,7 @@ import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -49,10 +51,11 @@ const allBuckets = Array.from({ length: BUCKET_COUNT }, (_, bucket) =>
   String(bucket).padStart(2, "0"),
 );
 
-const listStatutes = async (country: string, bucket?: string) => {
+const listStatutes = async (country: string) => {
   const page = await listStatuteSitemapStatutesHandler(
-    bucket === undefined ? { country } : { country, bucket },
+    { country },
     legislationDb,
+    { admitLiveRead: admitEveryLiveRead },
   );
   if (!("items" in page)) {
     return panic("Expected a statute sitemap shard page.");
@@ -204,6 +207,7 @@ beforeAll(
           await fn(tx as unknown as LegislationReadTransaction),
       );
     legislationDb = readDb;
+    await refreshStatuteSitemapShards(refreshDb);
   },
   { timeout: 120_000 },
 );
@@ -241,7 +245,16 @@ test("a shard omits statutes with no slug and sources that withhold redistributi
 // shares, so a Work cannot straddle two shards even when its slug changed.
 test("the buckets partition a jurisdiction's Works exactly once", async () => {
   const bucketed = await Promise.all(
-    allBuckets.map(async (bucket) => await listStatutes("cze", bucket)),
+    allBuckets.map(
+      async (bucket) =>
+        await legislationDb(
+          async (tx) =>
+            await statuteSitemapShardQuery({
+              query: { country: "cze", bucket },
+              tx,
+            }),
+        ),
+    ),
   );
   const bucketedSlugs = bucketed.flat().map((item) => item.slug);
   const allSlugs = (await listStatutes("cze")).map((item) => item.slug);
@@ -250,7 +263,20 @@ test("the buckets partition a jurisdiction's Works exactly once", async () => {
   expect(new Set(bucketedSlugs).size).toBe(bucketedSlugs.length);
 });
 
+test("a shard the index does not list is not found", async () => {
+  expect(
+    await listStatuteSitemapStatutesHandler(
+      { country: "cze", bucket: "00" },
+      legislationDb,
+      {
+        admitLiveRead: () => panic("An unlisted shard must not be read live"),
+      },
+    ),
+  ).toMatchObject({ code: 404 });
+});
+
 test("the shard index lists one all-bucket shard per jurisdiction", async () => {
+  await db.delete(statuteSitemapShards).where(sql`true`);
   expect(await listStatuteSitemapShardsHandler(legislationDb)).toMatchObject({
     items: [],
   });
@@ -291,6 +317,7 @@ test("a pending public jurisdiction reports unavailability before reading its st
   const response = await listStatuteSitemapStatutesHandler(
     { country: "pol" },
     () => panic("A pending country must not read the statute database"),
+    { admitLiveRead: admitEveryLiveRead },
   );
   expect(response).toMatchObject({
     code: PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
