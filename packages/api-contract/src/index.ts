@@ -1,5 +1,6 @@
-import { STELLA_API_VERSION_PREFIX } from "./api-version";
 import type { FilePartDescriptor } from "./file-parts";
+
+export { buildVersionedApiUrl, MCP_APP_SANDBOX_PATH } from "./api-version";
 
 /** Version of the public REST request and response contract. */
 export const STELLA_REST_API_CONTRACT_VERSION = 4 as const;
@@ -998,7 +999,6 @@ export const EMAIL_TEXT_ATTACHMENT_CHARSET_LABELS = {
   [EMAIL_TEXT_ATTACHMENT_CHARSET.xMacCyrillic]: ["x-mac-cyrillic"],
   [EMAIL_TEXT_ATTACHMENT_CHARSET.xUserDefined]: ["x-user-defined"],
 } as const satisfies Record<EmailTextAttachmentCharset, readonly string[]>;
-export const MCP_APP_SANDBOX_PATH = "/mcp-app-sandbox" as const;
 export const MCP_APP_FRAME_TITLE_HASH_PARAM = "frame-title" as const;
 export const MCP_APP_FRAME_TITLE_MAX_CHARS = 200;
 export const MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui" as const;
@@ -1052,12 +1052,6 @@ export const isBoundedBase64Content = (
     (value.length - paddingLength) % 4 !== 1
   );
 };
-
-export const buildVersionedApiUrl = (
-  origin: string,
-  path: `/${string}`,
-): string =>
-  `${origin.endsWith("/") ? origin.slice(0, -1) : origin}${STELLA_API_VERSION_PREFIX}${path}`;
 
 export {
   decisionParagraphFragment,

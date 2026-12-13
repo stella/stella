@@ -12,7 +12,7 @@ import { useTranslations } from "use-intl";
 import {
   REALTIME_EVENT_TYPE,
   type WorkspaceRealtimeEvent,
-} from "@stll/api-contract";
+} from "@stll/api-contract/realtime-events";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";

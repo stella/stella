@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
-import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
+import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract/billing";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";

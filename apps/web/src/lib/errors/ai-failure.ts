@@ -1,5 +1,5 @@
-import { AI_ERROR_KINDS, AI_FAILURE_CODES } from "@stll/api-contract";
-import type { AIErrorKind, AIFailureCode } from "@stll/api-contract";
+import { AI_ERROR_KINDS, AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+import type { AIErrorKind, AIFailureCode } from "@stll/api-contract/ai-errors";
 
 import type { TranslationKey } from "@/i18n/types";
 

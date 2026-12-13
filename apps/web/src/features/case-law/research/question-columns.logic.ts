@@ -1,15 +1,15 @@
 import { panic } from "better-result";
 
-import {
-  answerNeedsRun,
-  CASE_LAW_RESEARCH_RUN_DECISIONS_MAX,
-  CASE_LAW_RESEARCH_SUGGEST_SAMPLES_MAX,
-} from "@stll/api-contract";
+import { answerNeedsRun } from "@stll/api-contract/case-law-research";
 import type {
   CaseLawResearchAnswerFailureReason,
   CaseLawResearchAnswerState,
   CaseLawResearchAnswerType,
-} from "@stll/api-contract";
+} from "@stll/api-contract/case-law-research";
+import {
+  CASE_LAW_RESEARCH_RUN_DECISIONS_MAX,
+  CASE_LAW_RESEARCH_SUGGEST_SAMPLES_MAX,
+} from "@stll/api-contract/limits";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { PermissionInput } from "@stll/permissions";
 

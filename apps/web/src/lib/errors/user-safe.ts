@@ -1,7 +1,7 @@
 import { UnhandledException } from "better-result";
 
-import { isAIFailureCode } from "@stll/api-contract";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
+import { isAIFailureCode } from "@stll/api-contract/ai-errors";
 
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {

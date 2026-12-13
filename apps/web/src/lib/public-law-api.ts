@@ -1,6 +1,6 @@
 import { TaggedError } from "better-result";
 
-import { parseApiErrorValue } from "@stll/api-contract";
+import { parseApiErrorValue } from "@stll/api-contract/error";
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
 import { isConnectionFailure } from "@stll/fetch";
 

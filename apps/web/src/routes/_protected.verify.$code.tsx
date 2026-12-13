@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { isVerificationCode } from "@stll/api-contract";
+import { isVerificationCode } from "@stll/api-contract/document-reference";
 
 import { toFileTab } from "@/components/inspector/open-entities.logic";
 import { api } from "@/lib/api";
