@@ -32,6 +32,7 @@ import entry30 from "./statement.caseLaw.quoteRecord";
 import entry31 from "./statement.caseLaw.servableCandidateRevisions";
 import entry32 from "./statement.documents.searchHits";
 import entry33 from "./statement.legislation.candidateRows";
+import entry34 from "./statement.legislation.sitemapSnapshot";
 
 export default {
   "request.caseLaw.browseCalendar": entry0,
@@ -68,4 +69,5 @@ export default {
   "statement.caseLaw.servableCandidateRevisions": entry31,
   "statement.documents.searchHits": entry32,
   "statement.legislation.candidateRows": entry33,
+  "statement.legislation.sitemapSnapshot": entry34,
 } as const;

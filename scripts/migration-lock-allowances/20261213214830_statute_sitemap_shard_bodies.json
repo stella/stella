@@ -1,0 +1,3 @@
+{
+  "add-column": "statute_sitemap_shards gains three nullable columns without a default, a catalog-only change that rewrites no row of a table of at most a few hundred, under 1s lock_timeout and 5s statement_timeout."
+}

@@ -45,6 +45,7 @@ import {
 } from "@/api/handlers/legislation/facets";
 import { buildListStatutesQuery } from "@/api/handlers/legislation/list";
 import {
+  listedStatuteShardQuery,
   statuteSitemapIndexQuery,
   statuteSitemapShardQuery,
 } from "@/api/handlers/legislation/sitemap";
@@ -493,6 +494,23 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "legislation",
     contract: planContracts["legislation.sitemap-shard-read"],
+  },
+  {
+    // The served read: one shard row with its body, never the statutes.
+    id: "legislation.sitemap-shard-body-read",
+    class: "point",
+    role: "public-law-reader",
+    build: (tx) =>
+      listedStatuteShardQuery(tx, {
+        bucket: QUERY_PLAN_SAMPLE.legislation.bucket,
+        country: QUERY_PLAN_SAMPLE.legislation.country.toUpperCase(),
+      }),
+    seed: "legislation",
+    heapFetchMitigation: {
+      type: "snapshot",
+      relation: "statute_sitemap_shards",
+    },
+    contract: planContracts["legislation.sitemap-shard-body-read"],
   },
   {
     id: "legislation.sitemap-index-read",

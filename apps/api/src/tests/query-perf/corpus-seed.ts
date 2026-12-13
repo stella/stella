@@ -22,6 +22,7 @@ import {
   caseLawSitemapChanges,
   caseLawSources,
   corpusIndexGenerations,
+  STATUTE_SITEMAP_BUCKET_COUNT,
 } from "@/api/db/schema";
 import type { TransactionOf } from "@/api/db/scoped";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
@@ -186,6 +187,8 @@ const LEGISLATION_WORKS = 20_000;
 const LEGISLATION_VERSIONS_PER_WORK = 5;
 /** One page of candidates, as the corpus index returns them. */
 export const LEGISLATION_CANDIDATE_COUNT = 300;
+/** More Works than one shard lists, so the sitemap splits them by bucket. */
+export const LEGISLATION_SITEMAP_SHARDS = STATUTE_SITEMAP_BUCKET_COUNT;
 
 /** Rows per seed statement, inside the fixture connection's statement timeout. */
 const SEED_CHUNK_ROWS = 20_000;
@@ -393,11 +396,12 @@ const seedLegislationChunk = async (
   await database.execute(
     sql.raw(`
       INSERT INTO legislation_documents
-        (id, source_id, eli, title, country, language, status,
+        (id, source_id, eli, title, slug, country, language, status,
          version_valid_from, version_valid_to, created_at, updated_at)
       SELECT ${uuidOf("00a2", "n")}, '${LEGISLATION_SOURCE_ID}',
         'https://legislation.example.test/eli/cz/act/' || ((n - 1) / ${versions} + 1),
-        'Fixture act ' || ((n - 1) / ${versions} + 1), 'CZE', 'cs', 'current',
+        'Fixture act ' || ((n - 1) / ${versions} + 1),
+        'fixture-act-' || ((n - 1) / ${versions} + 1), 'CZE', 'cs', 'current',
         DATE '2001-01-01' + (((n - 1) % ${versions}) * 730),
         CASE WHEN (n - 1) % ${versions} = ${versions - 1} THEN NULL
           ELSE DATE '2001-01-01' + (((n - 1) % ${versions}) * 730 + 729) END,

@@ -718,6 +718,12 @@ export const statuteSitemapShards = p.pgTable(
     bucket: p.varchar({ length: 3 }).notNull(),
     total: p.integer().notNull(),
     lastmod: p.varchar({ length: 10 }).notNull(),
+    /** The shard read's items as one JSON array, or null: read live. */
+    body: p.text(),
+    /** The statement the body was built by (`statuteSitemapBodyFormat`). */
+    bodyFormat: p.varchar("body_format", { length: 32 }),
+    /** When the refresh that built the body started. */
+    renderedAt: timestamptz("rendered_at"),
   },
   (t) => [
     p.primaryKey({

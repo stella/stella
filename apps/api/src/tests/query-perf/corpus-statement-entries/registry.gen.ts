@@ -5,6 +5,7 @@ import entry3 from "./statement.caseLaw.euCompletionPage";
 import entry4 from "./statement.caseLaw.quoteRecord";
 import entry5 from "./statement.caseLaw.servableCandidateRevisions";
 import entry6 from "./statement.legislation.candidateRows";
+import entry7 from "./statement.legislation.sitemapSnapshot";
 
 export default {
   "statement.caseLaw.backgroundReplayProbe": entry0,
@@ -14,4 +15,5 @@ export default {
   "statement.caseLaw.quoteRecord": entry4,
   "statement.caseLaw.servableCandidateRevisions": entry5,
   "statement.legislation.candidateRows": entry6,
+  "statement.legislation.sitemapSnapshot": entry7,
 } as const;

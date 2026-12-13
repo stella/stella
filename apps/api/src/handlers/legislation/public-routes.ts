@@ -69,6 +69,7 @@ import {
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withPublicCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
+import { liveReadAdmissionOf } from "@/api/lib/rate-limit/public-corpus-live-read";
 import { safePublicHandlerErrorOrStatusTextResponseSchema } from "@/api/lib/search/public-error-response";
 
 const listStatutes = createSafeBoundedPublicHandler(
@@ -366,13 +367,14 @@ const listStatuteSitemapStatutes = createSafeBoundedPublicHandler(
     cache: { kind: "none" },
     query: sitemapShardStatutesQuerySchema,
   },
-  async function* ({ query }) {
+  async function* ({ query, request }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
           await listStatuteSitemapStatutesHandler(
             query,
             legislationPublicReadDb,
+            { admitLiveRead: liveReadAdmissionOf(request) },
           ),
       ),
     );

@@ -50,7 +50,10 @@ import {
 import { readCaseLawCourtActivityQuery } from "@/api/handlers/case-law/decisions/status-courts";
 import { readNonRedistributableLegislationSourceIdsQuery } from "@/api/handlers/legislation/non-redistributable-sources";
 import { rehydrateLegislationCandidates } from "@/api/handlers/legislation/search";
-import { listStatuteSitemapShardsHandler } from "@/api/handlers/legislation/sitemap";
+import {
+  listStatuteSitemapShardsHandler,
+  listStatuteSitemapStatutesHandler,
+} from "@/api/handlers/legislation/sitemap";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -1053,6 +1056,15 @@ describe("public-law reader role", () => {
     expect(await listStatuteSitemapShardsHandler(legislationDb)).toMatchObject({
       items: [],
     });
+    // The read looks the shard's body up as the reader; a shard the index does
+    // not list is not served.
+    expect(
+      await listStatuteSitemapStatutesHandler(
+        { country: "cze" },
+        legislationDb,
+        { admitLiveRead: admitEveryLiveRead },
+      ),
+    ).toMatchObject({ code: 404 });
 
     const result = await rehydrateLegislationCandidates({
       body: { query: "reader role census" },
