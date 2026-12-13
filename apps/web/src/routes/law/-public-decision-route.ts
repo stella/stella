@@ -1,18 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import {
-  createPublicCaseLawDecisionHead,
-  loadPublicCaseLawDecisionRoute,
-} from "@/routes/law/-case-detail.logic";
-import type {
-  PublicDecisionRouteData,
-  PublicDecisionRouteParams,
-  PublicDecisionSearch,
-} from "@/routes/law/-case-detail.logic";
+import type { PublicDecisionSearch } from "@/routes/law/-case-detail-search";
+import { loadPublicCaseLawDecisionRoute } from "@/routes/law/-case-detail.logic";
+import type { PublicDecisionRouteParams } from "@/routes/law/-case-detail.logic";
 
-// Loader and head shared by the decision routes with and without a language
-// segment; each route file keeps its own `createFileRoute` call so route
-// generation still sees it.
+// Loader shared by the decision routes with and without a language segment;
+// each route file keeps its own `createFileRoute` call so route generation
+// still sees it.
 
 type PublicDecisionLoaderContext = {
   context: { queryClient: QueryClient };
@@ -33,22 +27,3 @@ export const loadPublicDecisionRoute = async ({
     queryClient,
     search: deps,
   });
-
-type PublicDecisionHeadContext = {
-  loaderData?: PublicDecisionRouteData | undefined;
-  params: PublicDecisionRouteParams;
-};
-
-export const publicDecisionHead = async ({
-  loaderData,
-  params,
-}: PublicDecisionHeadContext) => {
-  if (!loaderData?.decision.caseNumber) {
-    return { meta: [] };
-  }
-
-  return await createPublicCaseLawDecisionHead({
-    decision: loaderData.decision,
-    params,
-  });
-};

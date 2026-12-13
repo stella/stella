@@ -5,8 +5,10 @@ import { statuteListSortIsBounded } from "@stll/api-contract/statute-list-sort";
 import {
   publicLawPageIndex,
   publicLawPageNumber,
+  publicLawPageSearchValue,
   publicLawPageSize,
   publicLawPagesToWalk,
+  reachablePublicLawPage,
 } from "@/components/public-law-table/public-law-pagination.logic";
 import { createStatuteFilters } from "@/features/statutes/open-statute-match";
 import {
@@ -26,6 +28,7 @@ import {
   ensureRouteInfiniteQueryData,
   prefetchRouteQuery,
 } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /**
  * What the list asks the corpus for: the entry, narrowed by the filters, in
@@ -127,4 +130,39 @@ export const loadPublicStatutesIndex = async ({
   });
 
   return { statutes: shownStatutes(pages, search.page) };
+};
+
+export const resolveReachableStatutesIndexPage = async ({
+  country,
+  queryClient,
+  search,
+}: {
+  country: string;
+  queryClient: QueryClient;
+  search: StatutesIndexSearch;
+}): Promise<number | undefined> => {
+  if (readStatuteIntent(country, search.q).type === "text") {
+    return search.page;
+  }
+  const options = statutesInfiniteOptions(
+    createStatuteListFilters(country, search),
+    publicLawPageSize(search.pageSize),
+  );
+  const walked = queryClient.getQueryData(options.queryKey)?.pages.length ?? 0;
+  const wanted = publicLawPageNumber(search.page);
+  let reached = walked;
+  if (wanted > 1 && wanted > walked) {
+    const chain = await ensureRouteInfiniteQueryData(
+      queryClient,
+      resourceQueryOptions(
+        {
+          ...options,
+          pages: publicLawPagesToWalk(wanted, walked),
+        },
+        { type: "independent" },
+      ),
+    );
+    reached = chain.pages.length;
+  }
+  return publicLawPageSearchValue(reachablePublicLawPage(wanted, reached));
 };

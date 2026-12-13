@@ -1416,7 +1416,7 @@
     "reason": "Existing KIND_VALUES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/law/-case-detail.logic.ts::optionalPublicDecisionSearchQuerySchema::maxLength:512::1",
+    "id": "apps/web/src/routes/law/-case-detail-search.ts::optionalPublicDecisionSearchQuerySchema::maxLength:512::1",
     "reason": "Existing optionalPublicDecisionSearchQuerySchema UI validation or presentation bound; contract migration pending."
   },
   {
