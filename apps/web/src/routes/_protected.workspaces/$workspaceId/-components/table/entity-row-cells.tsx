@@ -135,322 +135,6 @@ export type DraggableRowProps = TableRowRenderInput & {
   onStopEditing: () => void;
 };
 
-const DraggableRowImpl = ({
-  row,
-  index,
-  rowLabel,
-  renderColumns,
-  addPropertyColumn,
-  table,
-  workspaceId,
-  contentMode,
-  isEditing,
-  isExpanded,
-  isSelected: selected,
-  expandedCellId,
-  hasExpandedTableCell,
-  lastSelectedIndex,
-  measureElement,
-  onRename,
-  onStartEditing,
-  onStopEditing,
-  onToggleExpandedCell,
-}: DraggableRowProps) => {
-  const rowRef = useRef<HTMLDivElement>(null);
-  // Stable ref callback so React doesn't re-run TanStack Virtual's
-  // measureElement on every render.
-  const setRowRef = (element: HTMLDivElement | null) => {
-    rowRef.current = element;
-    measureElement(element);
-  };
-  const [bulkEntities, setBulkEntities] = useState<TableTreeNode[] | undefined>(
-    undefined,
-  );
-  const [contextOpen, setContextOpen] = useState(false);
-  const [contextAnchor, setContextAnchor] = useState<VirtualAnchor | null>(
-    null,
-  );
-  const [contextPropertyId, setContextPropertyId] = useState<PropertyId | null>(
-    null,
-  );
-  const entity = row.original;
-  const isFolder = entity.kind === "folder";
-  const isTask = entity.kind === "task";
-  const isFocusedExpansionRow = expandedCellId !== null;
-  const isMutedByExpandedCell = hasExpandedTableCell && !isFocusedExpansionRow;
-  const visibleCells = getOrderedCells(row.getVisibleCells(), renderColumns);
-  const addPropertyCell = addPropertyColumn
-    ? row
-        .getVisibleCells()
-        .find((cell) => cell.column.id === addPropertyColumn.id)
-    : undefined;
-  const name = getEntityName(entity);
-  const file = getFirstFile(entity);
-  const { activeEntityId, activeRow } = useInspectorTabsStore(
-    useShallow((state) => {
-      const tab = inspectorTabForEntity(state, entity.entityId);
-      return {
-        activeEntityId: tab?.type === "pdf" ? tab.entityId : null,
-        activeRow:
-          tab?.type === "task" ||
-          (tab?.type === "pdf" && cellProperty(entity, tab) === null),
-      };
-    }),
-  );
-
-  useInspectorFlash(entity.entityId, rowRef, (rowElement, tab) => {
-    const property = cellProperty(entity, tab);
-    if (property === null) {
-      return rowElement;
-    }
-    const cellIndex = visibleCells.findIndex(
-      (cell) => cell.column.id === property,
-    );
-    return cellIndex === -1 ? null : rowElement.children.item(cellIndex);
-  });
-
-  const { isDropTarget, pendingDrop } = useVersionOrNewFileDrop({
-    entity,
-    workspaceId,
-    rowRef,
-  });
-
-  const getBulkSelectedEntities = () => {
-    const selectedRows = table.getSelectedRowModel().rows;
-    if (!row_getIsSelected(row) || selectedRows.length <= 1) {
-      return undefined;
-    }
-    return selectedRows.map((selectedRow) => selectedRow.original);
-  };
-
-  const openContextMenu = (
-    e: React.MouseEvent,
-    propertyId: PropertyId | null,
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setBulkEntities(getBulkSelectedEntities());
-    setContextPropertyId(propertyId);
-    setContextAnchor({
-      getBoundingClientRect: () => new DOMRect(e.clientX, e.clientY, 0, 0),
-    });
-    // Defer to the next frame so the trailing pointerup from the
-    // right-click doesn't immediately count as an outside-click and
-    // dismiss the menu that the contextmenu just opened.
-    requestAnimationFrame(() => setContextOpen(true));
-  };
-
-  const handleContextMenu = (e: React.MouseEvent) => openContextMenu(e, null);
-
-  const handleCellContextMenu = (e: React.MouseEvent, column: TableColumn) => {
-    const target = getCellContextMenuTarget(column);
-    if (target.type === "native") {
-      // Keep the browser's menu, and keep the row from opening its own.
-      e.stopPropagation();
-      return;
-    }
-    openContextMenu(e, target.propertyId);
-  };
-
-  const handleRowClick = (e: React.MouseEvent) => {
-    if (!isTask || shouldIgnoreRowExpansionClick(e.target)) {
-      return;
-    }
-
-    useInspectorTabsStore.getState().openTask({
-      taskId: entity.entityId,
-      workspaceId,
-      label: name,
-    });
-  };
-
-  const toggleExpandedCell = (columnId: string, mode?: "toggle" | "open") => {
-    onToggleExpandedCell(entity.entityId, columnId, mode);
-  };
-
-  const handleCellClick = (
-    event: React.MouseEvent,
-    columnId: string,
-    canExpandCell: boolean,
-  ) => {
-    if (!canExpandCell || shouldIgnoreRowExpansionClick(event.target)) {
-      return;
-    }
-
-    event.stopPropagation();
-    toggleExpandedCell(
-      columnId,
-      event.target instanceof Element &&
-        event.target.closest("[data-open-expanded-cell]")
-        ? "open"
-        : "toggle",
-    );
-  };
-
-  const selectCellContent = (
-    <SelectRowContent
-      firstLine={FIRST_LINE}
-      index={index}
-      label={rowLabel}
-      lastSelectedIndex={lastSelectedIndex}
-      row={row}
-      table={table}
-    />
-  );
-
-  const rowActions = (
-    <span className="sr-only pointer-coarse:not-sr-only pointer-coarse:-my-2 pointer-coarse:shrink-0">
-      <RowActions
-        anchor={contextAnchor}
-        entity={entity}
-        ocrSource={
-          getOcrSource({
-            fields: entity.fields,
-            propertyId: contextPropertyId,
-          }) ?? undefined
-        }
-        onOpenChange={(open) => {
-          if (open) {
-            setBulkEntities(getBulkSelectedEntities());
-          }
-          setContextOpen(open);
-          if (!open) {
-            setContextAnchor(null);
-            setContextPropertyId(null);
-            setBulkEntities(undefined);
-          }
-        }}
-        onRename={isFolder ? () => onStartEditing(entity.entityId) : undefined}
-        open={contextOpen}
-        selectedEntities={contextOpen ? bulkEntities : undefined}
-        cellMetadataTarget={
-          contextPropertyId
-            ? {
-                propertyId: contextPropertyId,
-                metadata: entity.cellMetadata[contextPropertyId],
-              }
-            : null
-        }
-        triggerClassName="size-11 min-h-11 min-w-11 opacity-0! transition-opacity group-hover/row:opacity-100! pointer-coarse:opacity-100! focus-visible:opacity-100!"
-        workspaceId={workspaceId}
-      />
-    </span>
-  );
-
-  useExternalSyncEffect(() => {
-    const el = rowRef.current;
-    if (!el) {
-      return undefined;
-    }
-
-    return draggable({
-      element: el,
-      getInitialData: () =>
-        withDragAnnouncementData(
-          {
-            type: ENTITY_DRAG_TYPE,
-            entityId: entity.entityId,
-            entityIds: [entity.entityId],
-            entities: [
-              {
-                entityId: entity.entityId,
-                name,
-                kind: entity.kind,
-                mimeType: file?.mimeType ?? null,
-                parentId: entity.parentId ?? null,
-              },
-            ],
-          },
-          name,
-        ),
-      onGenerateDragPreview: ({ nativeSetDragImage }) => {
-        setCustomNativeDragPreview({
-          nativeSetDragImage,
-          render: ({ container }) =>
-            renderDragPreview(container, {
-              name,
-              kind: entity.kind,
-              mimeType: file?.mimeType ?? null,
-            }),
-        });
-      },
-    });
-  }, [entity.entityId, entity.kind, entity.parentId, name, file?.mimeType]);
-
-  if (isFolder && visibleCells.length > 2) {
-    return (
-      <FolderTableRow
-        activeEntityId={activeEntityId}
-        addPropertyCell={addPropertyCell}
-        entity={entity}
-        isEditing={isEditing}
-        isExpanded={isExpanded}
-        isMutedByExpandedCell={isMutedByExpandedCell}
-        onRowContextMenu={handleContextMenu}
-        onRename={onRename}
-        onStartEditing={onStartEditing}
-        onStopEditing={onStopEditing}
-        index={index}
-        ref={setRowRef}
-        renderColumns={renderColumns}
-        row={row}
-        selectCellContent={selectCellContent}
-        rowActions={rowActions}
-        selected={selected}
-        visibleCells={visibleCells}
-      />
-    );
-  }
-
-  return (
-    <>
-      <WorkspaceGridRow
-        aria-rowindex={index + 2}
-        aria-selected={selected}
-        className={cn(
-          "transition-opacity duration-150",
-          contentMode === "tight" && TOOLBAR_ROW_HEIGHT,
-          isTask && "cursor-pointer",
-          isFocusedExpansionRow && "z-20",
-          isMutedByExpandedCell && "opacity-[0.92] hover:opacity-100",
-        )}
-        data-active={activeRow || undefined}
-        data-drop-target={isDropTarget || undefined}
-        data-index={index}
-        data-state={selected ? "selected" : undefined}
-        key={row.id}
-        onClick={containedEventHandler(handleRowClick)}
-        onContextMenu={containedEventHandler(handleContextMenu)}
-        ref={setRowRef}
-      >
-        <DataRowCells
-          expandedCellId={expandedCellId}
-          contentMode={contentMode}
-          hasExpandedCell={isFocusedExpansionRow}
-          onCellClick={handleCellClick}
-          onCellContextMenu={handleCellContextMenu}
-          selectCellContent={selectCellContent}
-          rowActions={rowActions}
-          selected={selected}
-          visibleCells={visibleCells}
-        />
-        <RowEndFillerCell
-          actions={rowActions}
-          addPropertyColumn={addPropertyColumn}
-          renderColumns={renderColumns}
-          selected={selected}
-        />
-        <AddPropertyCell
-          cell={addPropertyCell}
-          renderColumns={renderColumns}
-          selected={selected}
-        />
-      </WorkspaceGridRow>
-      {pendingDrop && <VersionOrNewFileDialog {...pendingDrop} />}
-    </>
-  );
-};
-
 const areDraggableRowPropsEqual = (
   prev: DraggableRowProps,
   next: DraggableRowProps,
@@ -476,7 +160,329 @@ const areDraggableRowPropsEqual = (
   prev.onStopEditing === next.onStopEditing &&
   prev.onToggleExpandedCell === next.onToggleExpandedCell;
 
-export const DraggableRow = memo(DraggableRowImpl, areDraggableRowPropsEqual);
+export const DraggableRow = memo(
+  ({
+    row,
+    index,
+    rowLabel,
+    renderColumns,
+    addPropertyColumn,
+    table,
+    workspaceId,
+    contentMode,
+    isEditing,
+    isExpanded,
+    isSelected: selected,
+    expandedCellId,
+    hasExpandedTableCell,
+    lastSelectedIndex,
+    measureElement,
+    onRename,
+    onStartEditing,
+    onStopEditing,
+    onToggleExpandedCell,
+  }: DraggableRowProps) => {
+    const rowRef = useRef<HTMLDivElement>(null);
+    // Stable ref callback so React doesn't re-run TanStack Virtual's
+    // measureElement on every render.
+    const setRowRef = (element: HTMLDivElement | null) => {
+      rowRef.current = element;
+      measureElement(element);
+    };
+    const [bulkEntities, setBulkEntities] = useState<
+      TableTreeNode[] | undefined
+    >(undefined);
+    const [contextOpen, setContextOpen] = useState(false);
+    const [contextAnchor, setContextAnchor] = useState<VirtualAnchor | null>(
+      null,
+    );
+    const [contextPropertyId, setContextPropertyId] =
+      useState<PropertyId | null>(null);
+    const entity = row.original;
+    const isFolder = entity.kind === "folder";
+    const isTask = entity.kind === "task";
+    const isFocusedExpansionRow = expandedCellId !== null;
+    const isMutedByExpandedCell =
+      hasExpandedTableCell && !isFocusedExpansionRow;
+    const visibleCells = getOrderedCells(row.getVisibleCells(), renderColumns);
+    const addPropertyCell = addPropertyColumn
+      ? row
+          .getVisibleCells()
+          .find((cell) => cell.column.id === addPropertyColumn.id)
+      : undefined;
+    const name = getEntityName(entity);
+    const file = getFirstFile(entity);
+    const { activeEntityId, activeRow } = useInspectorTabsStore(
+      useShallow((state) => {
+        const tab = inspectorTabForEntity(state, entity.entityId);
+        return {
+          activeEntityId: tab?.type === "pdf" ? tab.entityId : null,
+          activeRow:
+            tab?.type === "task" ||
+            (tab?.type === "pdf" && cellProperty(entity, tab) === null),
+        };
+      }),
+    );
+
+    useInspectorFlash(entity.entityId, rowRef, (rowElement, tab) => {
+      const property = cellProperty(entity, tab);
+      if (property === null) {
+        return rowElement;
+      }
+      const cellIndex = visibleCells.findIndex(
+        (cell) => cell.column.id === property,
+      );
+      return cellIndex === -1 ? null : rowElement.children.item(cellIndex);
+    });
+
+    const { isDropTarget, pendingDrop } = useVersionOrNewFileDrop({
+      entity,
+      workspaceId,
+      rowRef,
+    });
+
+    const getBulkSelectedEntities = () => {
+      const selectedRows = table.getSelectedRowModel().rows;
+      if (!row_getIsSelected(row) || selectedRows.length <= 1) {
+        return undefined;
+      }
+      return selectedRows.map((selectedRow) => selectedRow.original);
+    };
+
+    const openContextMenu = (
+      e: React.MouseEvent,
+      propertyId: PropertyId | null,
+    ) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setBulkEntities(getBulkSelectedEntities());
+      setContextPropertyId(propertyId);
+      setContextAnchor({
+        getBoundingClientRect: () => new DOMRect(e.clientX, e.clientY, 0, 0),
+      });
+      // Defer to the next frame so the trailing pointerup from the
+      // right-click doesn't immediately count as an outside-click and
+      // dismiss the menu that the contextmenu just opened.
+      requestAnimationFrame(() => setContextOpen(true));
+    };
+
+    const handleContextMenu = (e: React.MouseEvent) => openContextMenu(e, null);
+
+    const handleCellContextMenu = (
+      e: React.MouseEvent,
+      column: TableColumn,
+    ) => {
+      const target = getCellContextMenuTarget(column);
+      if (target.type === "native") {
+        // Keep the browser's menu, and keep the row from opening its own.
+        e.stopPropagation();
+        return;
+      }
+      openContextMenu(e, target.propertyId);
+    };
+
+    const handleRowClick = (e: React.MouseEvent) => {
+      if (!isTask || shouldIgnoreRowExpansionClick(e.target)) {
+        return;
+      }
+
+      useInspectorTabsStore.getState().openTask({
+        taskId: entity.entityId,
+        workspaceId,
+        label: name,
+      });
+    };
+
+    const toggleExpandedCell = (columnId: string, mode?: "toggle" | "open") => {
+      onToggleExpandedCell(entity.entityId, columnId, mode);
+    };
+
+    const handleCellClick = (
+      event: React.MouseEvent,
+      columnId: string,
+      canExpandCell: boolean,
+    ) => {
+      if (!canExpandCell || shouldIgnoreRowExpansionClick(event.target)) {
+        return;
+      }
+
+      event.stopPropagation();
+      toggleExpandedCell(
+        columnId,
+        event.target instanceof Element &&
+          event.target.closest("[data-open-expanded-cell]")
+          ? "open"
+          : "toggle",
+      );
+    };
+
+    const selectCellContent = (
+      <SelectRowContent
+        firstLine={FIRST_LINE}
+        index={index}
+        label={rowLabel}
+        lastSelectedIndex={lastSelectedIndex}
+        row={row}
+        table={table}
+      />
+    );
+
+    const rowActions = (
+      <span className="sr-only pointer-coarse:not-sr-only pointer-coarse:-my-2 pointer-coarse:shrink-0">
+        <RowActions
+          anchor={contextAnchor}
+          entity={entity}
+          ocrSource={
+            getOcrSource({
+              fields: entity.fields,
+              propertyId: contextPropertyId,
+            }) ?? undefined
+          }
+          onOpenChange={(open) => {
+            if (open) {
+              setBulkEntities(getBulkSelectedEntities());
+            }
+            setContextOpen(open);
+            if (!open) {
+              setContextAnchor(null);
+              setContextPropertyId(null);
+              setBulkEntities(undefined);
+            }
+          }}
+          onRename={
+            isFolder ? () => onStartEditing(entity.entityId) : undefined
+          }
+          open={contextOpen}
+          selectedEntities={contextOpen ? bulkEntities : undefined}
+          cellMetadataTarget={
+            contextPropertyId
+              ? {
+                  propertyId: contextPropertyId,
+                  metadata: entity.cellMetadata[contextPropertyId],
+                }
+              : null
+          }
+          triggerClassName="size-11 min-h-11 min-w-11 opacity-0! transition-opacity group-hover/row:opacity-100! pointer-coarse:opacity-100! focus-visible:opacity-100!"
+          workspaceId={workspaceId}
+        />
+      </span>
+    );
+
+    useExternalSyncEffect(() => {
+      const el = rowRef.current;
+      if (!el) {
+        return undefined;
+      }
+
+      return draggable({
+        element: el,
+        getInitialData: () =>
+          withDragAnnouncementData(
+            {
+              type: ENTITY_DRAG_TYPE,
+              entityId: entity.entityId,
+              entityIds: [entity.entityId],
+              entities: [
+                {
+                  entityId: entity.entityId,
+                  name,
+                  kind: entity.kind,
+                  mimeType: file?.mimeType ?? null,
+                  parentId: entity.parentId ?? null,
+                },
+              ],
+            },
+            name,
+          ),
+        onGenerateDragPreview: ({ nativeSetDragImage }) => {
+          setCustomNativeDragPreview({
+            nativeSetDragImage,
+            render: ({ container }) =>
+              renderDragPreview(container, {
+                name,
+                kind: entity.kind,
+                mimeType: file?.mimeType ?? null,
+              }),
+          });
+        },
+      });
+    }, [entity.entityId, entity.kind, entity.parentId, name, file?.mimeType]);
+
+    if (isFolder && visibleCells.length > 2) {
+      return (
+        <FolderTableRow
+          activeEntityId={activeEntityId}
+          addPropertyCell={addPropertyCell}
+          entity={entity}
+          isEditing={isEditing}
+          isExpanded={isExpanded}
+          isMutedByExpandedCell={isMutedByExpandedCell}
+          onRowContextMenu={handleContextMenu}
+          onRename={onRename}
+          onStartEditing={onStartEditing}
+          onStopEditing={onStopEditing}
+          index={index}
+          ref={setRowRef}
+          renderColumns={renderColumns}
+          row={row}
+          selectCellContent={selectCellContent}
+          rowActions={rowActions}
+          selected={selected}
+          visibleCells={visibleCells}
+        />
+      );
+    }
+
+    return (
+      <>
+        <WorkspaceGridRow
+          aria-rowindex={index + 2}
+          aria-selected={selected}
+          className={cn(
+            "transition-opacity duration-150",
+            contentMode === "tight" && TOOLBAR_ROW_HEIGHT,
+            isTask && "cursor-pointer",
+            isFocusedExpansionRow && "z-20",
+            isMutedByExpandedCell && "opacity-[0.92] hover:opacity-100",
+          )}
+          data-active={activeRow || undefined}
+          data-drop-target={isDropTarget || undefined}
+          data-index={index}
+          data-state={selected ? "selected" : undefined}
+          key={row.id}
+          onClick={containedEventHandler(handleRowClick)}
+          onContextMenu={containedEventHandler(handleContextMenu)}
+          ref={setRowRef}
+        >
+          <DataRowCells
+            expandedCellId={expandedCellId}
+            contentMode={contentMode}
+            hasExpandedCell={isFocusedExpansionRow}
+            onCellClick={handleCellClick}
+            onCellContextMenu={handleCellContextMenu}
+            selectCellContent={selectCellContent}
+            rowActions={rowActions}
+            selected={selected}
+            visibleCells={visibleCells}
+          />
+          <RowEndFillerCell
+            actions={rowActions}
+            addPropertyColumn={addPropertyColumn}
+            renderColumns={renderColumns}
+            selected={selected}
+          />
+          <AddPropertyCell
+            cell={addPropertyCell}
+            renderColumns={renderColumns}
+            selected={selected}
+          />
+        </WorkspaceGridRow>
+        {pendingDrop && <VersionOrNewFileDialog {...pendingDrop} />}
+      </>
+    );
+  },
+  areDraggableRowPropsEqual,
+);
 
 type FolderTableRowProps = {
   activeEntityId: string | null;
