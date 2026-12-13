@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] only publisher record references are exempt from self-citation; no existing decision carries one.
+// parser-output-unchanged: [case-law-reviews] the added publisher record type has no effect on review extraction.
 // parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
 // parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
 // parser-output-unchanged: [case-law-reviews] a competition authority decision number is cited as a reference number; reviews read only CZE dockets.

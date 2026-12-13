@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] only publisher record references are kept out of exact matching; no existing decision carries one.
 // parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 // parser-output-unchanged: [case-law-citations] a file is narrowed by kind only for hits that carry one or a citation that states one, and the ingestion read passes neither.
 import { panic } from "better-result";
