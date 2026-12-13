@@ -1148,6 +1148,10 @@ export const createChatRuntime = ({
       }
       providerDiagnostic = undefined;
       localRunLimitResetsAt = null;
+      // The page's own request extends what it shows; only a rejoin replays
+      // a turn from its start. Its closing snapshot states the answer as
+      // the stream words it, which the stored copy need not match.
+      replayFloor = undefined;
       if (!isBrowserExtensionBridgeMounted()) {
         getAnalytics().captureError(
           new BrowserBridgeUnmountedError({
