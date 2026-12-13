@@ -47,6 +47,7 @@ import {
   type RouteNetworkMetrics,
   summarizeCapture,
 } from "../helpers/network";
+import { criticalDepthChainOf } from "../helpers/network-rounds";
 import { deleteTestOrganization } from "../helpers/organization";
 import { declarePublicKnowledgeSmoke } from "../helpers/public-knowledge-smoke";
 import { measurePublicLawGeometry } from "../helpers/public-law-loading-geometry";
@@ -617,14 +618,20 @@ const declareRouteSmokeGroup = ({
       const depthChains = Object.fromEntries(
         [...networkResults.entries()]
           .toSorted(([a], [b]) => a.localeCompare(b))
-          .map(([route, metrics]) => [
-            route,
-            {
-              depth: metrics.depth,
-              depthChain: metrics.depthChain,
-              requestCount: metrics.requests.length,
-            },
-          ]),
+          .map(([route, metrics]) => {
+            const criticalDepthChain = criticalDepthChainOf(metrics.depthChain);
+            return [
+              route,
+              {
+                depth: metrics.depth,
+                depthChain: metrics.depthChain,
+                criticalDepth: criticalDepthChain.length,
+                criticalDepthChain,
+                backgroundOnlyRounds: metrics.depth - criticalDepthChain.length,
+                requestCount: metrics.requests.length,
+              },
+            ];
+          }),
       );
       await test.info().attach("observed-network-depth-chains", {
         body: JSON.stringify(depthChains, null, 2),
