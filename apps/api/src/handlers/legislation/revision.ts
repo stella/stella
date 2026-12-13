@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/legal-search/corpus-sanitize";
 import {
   corpusContentHash,
+  reclaimCorpusUpload,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusWriteOutcome } from "@/api/lib/legal-search/corpus-storage";
@@ -140,6 +141,7 @@ export const legislationSourceHash = (
 
 export type LegislationCorpusDependencies = {
   mode: CorpusStorageMode;
+  reclaim?: typeof reclaimCorpusUpload;
   write: typeof writeCorpusDocument;
 };
 
@@ -147,6 +149,7 @@ export type LegislationCorpusDependencies = {
 export const legislationCorpusDependencies =
   (): LegislationCorpusDependencies => ({
     mode: corpusStorageMode(),
+    reclaim: reclaimCorpusUpload,
     write: writeCorpusDocument,
   });
 

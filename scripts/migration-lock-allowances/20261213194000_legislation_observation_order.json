@@ -1,0 +1,3 @@
+{
+  "add-column": "Both observation counters use a constant bigint default of zero. PostgreSQL adds them without rewriting existing source or document rows. ACCESS EXCLUSIVE protects the catalog changes under a 1s lock timeout and a 5s statement timeout."
+}

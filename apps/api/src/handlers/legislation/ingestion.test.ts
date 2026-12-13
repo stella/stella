@@ -9,7 +9,6 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import {
   legislationSourceHash,
-  processLegislationDocument,
   runLegislationIngestion,
 } from "@/api/handlers/legislation/ingestion";
 import type { ProcessLegislationResult } from "@/api/handlers/legislation/ingestion";
@@ -28,7 +27,9 @@ import type {
 import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
 import * as failureObservation from "@/api/lib/observability/observe-failure";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // Validates the legislation ingestion entry: store + upsert + source-hash
@@ -134,7 +135,7 @@ test("ingesting a legislation document inserts a row with its fields", async () 
   // Its own ELI: the suite shares one database, so a test that asserts an
   // insert cannot key on a row the upsert tests below also write.
   const result = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       { ...docInput("the obligations of the parties"), eli: "SK/2020/39" },
       scopedDb,
     ),
@@ -159,13 +160,13 @@ test("ingesting a legislation document inserts a row with its fields", async () 
 
 test("re-ingesting identical content is skipped (source-hash dedup)", async () => {
   const first = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       docInput("a stable consolidated text"),
       scopedDb,
     ),
   );
   const again = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       docInput("a stable consolidated text"),
       scopedDb,
     ),
@@ -177,10 +178,16 @@ test("re-ingesting identical content is skipped (source-hash dedup)", async () =
 
 test("changed content updates the same row (new consolidation text)", async () => {
   const first = stored(
-    await processLegislationDocument(docInput("original wording"), scopedDb),
+    await processSingleLegislationDocument(
+      docInput("original wording"),
+      scopedDb,
+    ),
   );
   const updated = stored(
-    await processLegislationDocument(docInput("amended wording"), scopedDb),
+    await processSingleLegislationDocument(
+      docInput("amended wording"),
+      scopedDb,
+    ),
   );
   expect(updated.id).toBe(first.id);
   expect(updated.skipped).toBe(false);
@@ -189,13 +196,13 @@ test("changed content updates the same row (new consolidation text)", async () =
 
 test("metadata-only change updates the row (same text, new status)", async () => {
   const first = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       docInput("text that does not change"),
       scopedDb,
     ),
   );
   const updated = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       {
         ...docInput("text that does not change"),
         status: "repealed",
@@ -229,7 +236,10 @@ test("a publisher's last day in force is stored as the corpus's exclusive close"
     },
   });
   const first = stored(
-    await processLegislationDocument(consolidation("2025-05-31"), scopedDb),
+    await processSingleLegislationDocument(
+      consolidation("2025-05-31"),
+      scopedDb,
+    ),
   );
   const [row] = await db
     .select({
@@ -246,7 +256,10 @@ test("a publisher's last day in force is stored as the corpus's exclusive close"
   // The stored close is in the dedup hash: a publisher that moves the last
   // day refreshes the row rather than dedup-skipping on the same text.
   const moved = stored(
-    await processLegislationDocument(consolidation("2025-06-01"), scopedDb),
+    await processSingleLegislationDocument(
+      consolidation("2025-06-01"),
+      scopedDb,
+    ),
   );
   expect(moved.id).toBe(first.id);
   expect(moved.skipped).toBe(false);
@@ -266,13 +279,13 @@ test("a version whose window does not meet its neighbour's is reported at ingest
     // Two windows that meet edge to edge: nothing to report, in either order
     // of arrival.
     stored(
-      await processLegislationDocument(
+      await processSingleLegislationDocument(
         consolidation("2020-01-01", { type: "exclusive", on: "2021-01-01" }),
         scopedDb,
       ),
     );
     stored(
-      await processLegislationDocument(
+      await processSingleLegislationDocument(
         consolidation("2021-01-01", { type: "exclusive", on: "2022-01-01" }),
         scopedDb,
       ),
@@ -283,7 +296,7 @@ test("a version whose window does not meet its neighbour's is reported at ingest
     // inclusive end date passed through as the exclusive bound. Declaring it
     // `exclusive` is the connector's mistake, and this is where it surfaces.
     stored(
-      await processLegislationDocument(
+      await processSingleLegislationDocument(
         consolidation("2022-01-02", { type: "open" }),
         scopedDb,
       ),
@@ -309,12 +322,12 @@ test("a changed observation fingerprint alone refreshes the row", async () => {
     ...docInput("wording a later parser will read differently"),
     eli: "SK/2020/41",
   };
-  const first = stored(await processLegislationDocument(base, scopedDb));
+  const first = stored(await processSingleLegislationDocument(base, scopedDb));
   // Everything the parser produced is identical; only the publisher's own
   // payload moved. Without rawHash in the dedup hash this is a permanent
   // skip, and the row can never be refreshed once the parser catches up.
   const refreshed = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       { ...base, rawHash: `${base.rawHash}-v2` },
       scopedDb,
     ),
@@ -434,7 +447,7 @@ test("the publisher's payload round-trips onto the row", async () => {
     '<html lang="sk"><body><div class="paragraf" id="paragraf-1">§ 1</div></body></html>';
   const raw = recordingRawWriter();
   const result = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       {
         ...docInput("the consolidated wording"),
         eli: "SK/2020/42",
@@ -468,12 +481,12 @@ test("a later observation without a payload keeps the stored one", async () => {
   const raw = recordingRawWriter();
   const base = { ...docInput("first wording"), eli: "SK/2020/43", sourceRaw };
   const first = stored(
-    await processLegislationDocument(base, scopedDb, {
+    await processSingleLegislationDocument(base, scopedDb, {
       writeSourceRaw: raw.write,
     }),
   );
   const refreshed = stored(
-    await processLegislationDocument(
+    await processSingleLegislationDocument(
       { ...docInput("second wording"), eli: "SK/2020/43" },
       scopedDb,
       { writeSourceRaw: raw.write },
@@ -493,7 +506,7 @@ test("a later observation without a payload keeps the stored one", async () => {
 test("a failed payload write stores no row at all", async () => {
   const failing: WriteRawSourcePayload = async () =>
     await Promise.reject(new Error("object storage unavailable"));
-  const result = await processLegislationDocument(
+  const result = await processSingleLegislationDocument(
     {
       ...docInput("wording whose payload cannot be stored"),
       eli: "SK/2020/44",
@@ -735,7 +748,7 @@ test("a decided country refusal advances past A, B and C without revisiting the 
     sourceId: countryRefusalSourceId,
     expression: { publisherId: "test-runner:work:SVK/country/B" },
   };
-  const existingB = await processLegislationDocument(b, scopedDb);
+  const existingB = await processSingleLegislationDocument(b, scopedDb);
   expect(existingB.type).toBe("stored");
   const before = await db
     .select()
@@ -880,7 +893,7 @@ test("a real raw-object failure on B still visits C and holds its page for retry
     ...runnerDocument("SVK/object/D", `${PUBLISHER_ORIGIN}/object/D`),
     sourceId: sourceIdForFailure,
   };
-  await processLegislationDocument(refusedInput, scopedDb);
+  await processSingleLegislationDocument(refusedInput, scopedDb);
   const result = await runLegislationIngestion({
     adapter: runnerAdapter({
       documents: [
@@ -923,4 +936,74 @@ test("a real raw-object failure on B still visits C and holds its page for retry
         .where(eq(legislationSources.id, sourceIdForFailure))
     ).at(0)?.cursor,
   ).toBe("object-page-1");
+});
+
+test("an identical listing adds newly available raw bytes in one confirmation", async () => {
+  const base = { ...docInput("§ 2"), eli: "SK/2020/152" };
+  const first = stored(await processSingleLegislationDocument(base, scopedDb));
+  const raw = recordingRawWriter();
+  const result = stored(
+    await processSingleLegislationDocument(
+      { ...base, sourceRaw: base.fulltext },
+      scopedDb,
+      { writeSourceRaw: raw.write },
+    ),
+  );
+  expect(result).toMatchObject({ id: first.id, skipped: true });
+  expect(raw.calls).toHaveLength(1);
+  const [row] = await db
+    .select({ key: legislationDocuments.sourceRawS3Key })
+    .from(legislationDocuments)
+    .where(eq(legislationDocuments.id, first.id));
+  expect(row?.key).toBe(`legislation/raw/${sourceId}/${base.rawHash}`);
+});
+
+test("each page takes one order before fetch and shares it across documents", async () => {
+  const id = createSafeId<"legislationSource">();
+  await db
+    .insert(legislationSources)
+    .values({ id, adapterKey: "page-order", name: "Zbierka zákonov" });
+  const documents = ["153", "154", "155"].map((number) =>
+    runnerDocument(`SVK/act/${number}`, `${PUBLISHER_ORIGIN}/act/${number}`),
+  );
+  const orders: bigint[] = [];
+  const measured = drizzle({
+    client: client ?? panic("Missing client"),
+    logger: {
+      logQuery: (query) => {
+        if (/^update "legislation_documents"/iu.test(query)) {
+          updates += 1;
+        }
+      },
+    },
+  });
+  let updates = 0;
+  await runLegislationIngestion({
+    adapter: {
+      ...runnerAdapter({ documents, nextCursor: null }),
+      fetchPage: async (cursor) => {
+        const [row] = await db
+          .select({ order: legislationSources.observationOrder })
+          .from(legislationSources)
+          .where(eq(legislationSources.id, id));
+        orders.push(row?.order ?? panic("Missing source"));
+        updates = 0;
+        return Result.ok({
+          documents,
+          nextCursor: cursor === null ? "second" : null,
+        });
+      },
+    },
+    source: { id, syncCursor: null },
+    scopedDb: transactionScopedDb(measured),
+    signal: new AbortController().signal,
+  });
+  expect(orders).toEqual([1n, 2n]);
+  expect(updates).toBe(documents.length);
+  expect(
+    await db
+      .select({ order: legislationDocuments.sourceObservationOrder })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.sourceId, id)),
+  ).toEqual(documents.map(() => ({ order: 2n })));
 });

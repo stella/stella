@@ -2,6 +2,9 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -11,6 +14,7 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import {
+  allocateLegislationObservation,
   type LegislationCorpusDependencies,
   processLegislationDocument,
 } from "@/api/handlers/legislation/ingestion";
@@ -26,6 +30,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -79,7 +84,9 @@ const version = (act: string, text = `§ 1 Act ${act}`) =>
   }) satisfies LegislationDocumentInput;
 
 const store = async (input: LegislationDocumentInput) => {
-  const result = await processLegislationDocument(input, scopedDb, { corpus });
+  const result = await processSingleLegislationDocument(input, scopedDb, {
+    corpus,
+  });
   return result.type === "stored"
     ? result
     : panic(`expected a stored version, got ${result.type}`);
@@ -156,12 +163,14 @@ test("a withdrawal erases the projection in its own transaction, replays as a no
   const [withdrawn] = await withdrawLegislationVersions(
     [withdrawalOf(input, listed)],
     scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
   );
   const tombstone = await stateOf(stored.id);
   // The census re-sends what it decided; the row has moved on since.
   const [replayed] = await withdrawLegislationVersions(
     [withdrawalOf(input, listed)],
     scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
   );
   const afterReplay = await stateOf(stored.id);
   const relisted = await store({ ...input, origin: "live" });
@@ -215,6 +224,7 @@ test("a withdrawal decided before a newer observation writes nothing, whatever t
     const [stale] = await withdrawLegislationVersions(
       [withdrawalOf(input, observed)],
       scopedDb,
+      await allocateLegislationObservation(SOURCE_ID, scopedDb),
     );
 
     // The fixture reaches both halves of the compare-and-set.
@@ -257,6 +267,7 @@ test("a version removed after its lookup is missing, and the rest of the batch s
   const outcomes = await withdrawLegislationVersions(
     [withdrawalOf(removed, removedState), withdrawalOf(kept, keptState)],
     removing,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
   );
 
   expect(outcomes).toEqual([
@@ -282,6 +293,7 @@ test("a withdrawal recorded without its projection is erased by the next one", a
   const [replayed] = await withdrawLegislationVersions(
     [withdrawalOf(input, unsynced)],
     scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
   );
 
   expect(unsynced.action).toBe("upsert");
@@ -308,6 +320,7 @@ test("a withdrawal names its version by id only, in bounded batches", async () =
       },
     ],
     scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
   );
   const oversized = Array.from(
     { length: LEGISLATION_WITHDRAWAL_BATCH_LIMIT + 1 },
@@ -321,6 +334,7 @@ test("a withdrawal names its version by id only, in bounded batches", async () =
   const rejection: unknown = await withdrawLegislationVersions(
     oversized,
     scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
   ).then(
     () => null,
     (error: unknown) => error,
@@ -331,3 +345,154 @@ test("a withdrawal names its version by id only, in bounded batches", async () =
   });
   expect(await stateOf(stored.id)).toEqual(listed);
 });
+
+test.each(["live", "withdrawal"] as const)(
+  "a newer census wins when %s commits first",
+  async (first) => {
+    const input = version(first === "live" ? "2021/151" : "2021/152");
+    const { id } = await store(input);
+    const target = withdrawalOf(input, await stateOf(id));
+    const live = await allocateLegislationObservation(SOURCE_ID, scopedDb);
+    const census = await allocateLegislationObservation(SOURCE_ID, scopedDb);
+    const list = async () =>
+      await processLegislationDocument({ ...input, origin: "live" }, scopedDb, {
+        observation: live,
+        corpus,
+      });
+    if (first === "live") {
+      await list();
+    }
+    expect(
+      await withdrawLegislationVersions([target], scopedDb, census),
+    ).toEqual([{ type: "withdrawn", id }]);
+    if (first === "withdrawal") {
+      await list();
+    }
+    expect(await stateOf(id)).toMatchObject({
+      disposition: "withdrawn",
+      action: "erase",
+    });
+    const older = await allocateLegislationObservation(SOURCE_ID, scopedDb);
+    await store({ ...input, origin: "live" });
+    const current = await stateOf(id);
+    expect(
+      await withdrawLegislationVersions(
+        [withdrawalOf(input, current)],
+        scopedDb,
+        older,
+      ),
+    ).toEqual([expect.objectContaining({ type: "stale" })]);
+    expect(await stateOf(id)).toEqual(current);
+  },
+);
+
+const pageProperty =
+  "interleaved statute pages retain the newest successful observation per version";
+test(
+  pageProperty,
+  async () => {
+    let run = 0;
+    await assertProperty(
+      pageProperty,
+      fc.asyncProperty(
+        fc.array(
+          fc.tuple(
+            fc.shuffledSubarray([0, 1, 2], { minLength: 3 }),
+            fc.array(fc.constantFrom("live", "withdraw", "fail"), {
+              minLength: 3,
+              maxLength: 3,
+            }),
+          ),
+          { minLength: 5, maxLength: 8 },
+        ),
+        async (schedules) => {
+          run += 1;
+          const inputs = schedules.map((_, index) =>
+            version(`2024/${run * 100 + index}`),
+          );
+          const allocate = async () =>
+            await allocateLegislationObservation(SOURCE_ID, scopedDb);
+          const initial = await allocate();
+          const documents = [];
+          for (const input of inputs) {
+            const result = await processLegislationDocument(input, scopedDb, {
+              observation: initial,
+              corpus,
+            });
+            if (result.type !== "stored") {
+              panic("Missing initial version");
+            }
+            documents.push({ input, id: result.id });
+          }
+          const pages = [await allocate(), await allocate(), await allocate()];
+          for (const [index, [schedule, actions]] of schedules.entries()) {
+            const { input, id } =
+              documents.at(index) ?? panic("Missing document");
+            for (const writer of schedule) {
+              const observation = pages.at(writer) ?? panic("Missing page");
+              const action = actions.at(writer);
+              if (action === "withdraw") {
+                await withdrawLegislationVersions(
+                  [withdrawalOf(input, await stateOf(id))],
+                  scopedDb,
+                  observation,
+                );
+              } else {
+                const result = await processLegislationDocument(
+                  {
+                    ...input,
+                    origin: "live",
+                    fulltext: `§ 1 Znění ${writer}`,
+                    rawHash: `raw-${writer}`,
+                  },
+                  scopedDb,
+                  {
+                    observation,
+                    corpus:
+                      action === "fail"
+                        ? {
+                            ...corpus,
+                            write: async () => {
+                              throw new Error("Upload interrupted");
+                            },
+                          }
+                        : corpus,
+                  },
+                );
+                expect(result.type).toBe(
+                  action === "fail" ? "corpus-write-failed" : "stored",
+                );
+              }
+            }
+            const winner = actions.findLastIndex((action) => action !== "fail");
+            const withdrawn =
+              winner !== -1 && actions.at(winner) === "withdraw";
+            const [row] = await db
+              .select({
+                order: legislationDocuments.sourceObservationOrder,
+                text: legislationDocuments.fulltext,
+              })
+              .from(legislationDocuments)
+              .where(eq(legislationDocuments.id, id));
+            expect(row?.order).toBe(initial.order + BigInt(winner + 1));
+            if (!withdrawn) {
+              expect(row?.text).toBe(
+                winner === -1 ? input.fulltext : `§ 1 Znění ${winner}`,
+              );
+            }
+            expect((await stateOf(id)).action).toBe(
+              withdrawn ? "erase" : "upsert",
+            );
+          }
+          const [source] = await db
+            .select({ order: legislationSources.observationOrder })
+            .from(legislationSources)
+            .where(eq(legislationSources.id, SOURCE_ID));
+          expect(source?.order).toBe(initial.order + 3n);
+        },
+      ),
+      { numRuns: 6, seed: 20_261_213 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);

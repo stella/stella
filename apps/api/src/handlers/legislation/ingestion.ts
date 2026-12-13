@@ -673,6 +673,35 @@ const writeDecidedVersionTx = async (
   ]);
 };
 
+type ConfirmLegislationObservationOptions = {
+  documentId: SafeId<"legislationDocument">;
+  order: bigint;
+  publisherExpressionId?: string | null;
+  sourceRaw?: StoredSourceRaw | undefined;
+};
+
+/** A newer identical observation fences delayed uploads without changing publication time. */
+export const confirmLegislationObservationTx = async (
+  tx: Transaction,
+  {
+    documentId,
+    order,
+    publisherExpressionId,
+    sourceRaw,
+  }: ConfirmLegislationObservationOptions,
+) => {
+  // audit: skip — confirmation of a locked public version
+  await tx
+    .update(legislationDocuments)
+    .set({
+      sourceObservationOrder: order,
+      publisherExpressionId,
+      ...sourceRaw,
+      updatedAt: sql`${legislationDocuments.updatedAt}`,
+    })
+    .where(eq(legislationDocuments.id, documentId));
+};
+
 type CommitLegislationVersionOptions = {
   documentId: SafeId<"legislationDocument">;
   order: bigint;
@@ -743,16 +772,12 @@ const commitLegislationVersion = async ({
       canSkipStoredVersion(row, decided) &&
       samePointers(row, pointers)
     ) {
-      // A newer identical observation also fences a delayed changed upload.
-      // audit: skip — ingestion ordering only, preserve the publication timestamp
-      await tx
-        .update(legislationDocuments)
-        .set({
-          publisherExpressionId: publisherId ?? row.publisherExpressionId,
-          sourceObservationOrder: order,
-          updatedAt: sql`${legislationDocuments.updatedAt}`,
-        })
-        .where(eq(legislationDocuments.id, documentId));
+      await confirmLegislationObservationTx(tx, {
+        documentId,
+        order,
+        publisherExpressionId: publisherId ?? row.publisherExpressionId,
+        sourceRaw: input.sourceRaw === undefined ? undefined : sourceRaw,
+      });
       if (projectionLock !== null) {
         await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
           lock: projectionLock,
@@ -935,12 +960,12 @@ type ProcessLegislationDocumentOptions = {
   writeSourceRaw?: WriteRawSourcePayload | undefined;
 };
 
-const observeVersion = async (
-  revision: LegislationRevision,
+/** Reserve one order before fetching a page or census batch. */
+export const allocateLegislationObservation = async (
+  sourceId: SafeId<"legislationSource">,
   scopedDb: ScopedDb,
 ) =>
   await scopedDb(async (tx) => {
-    const input = revision.input;
     // audit: skip — the source counter orders observations before external I/O
     const [source] = await tx
       .update(legislationSources)
@@ -948,29 +973,21 @@ const observeVersion = async (
         observationOrder: sql`${legislationSources.observationOrder} + 1`,
         updatedAt: sql`${legislationSources.updatedAt}`,
       })
-      .where(eq(legislationSources.id, input.sourceId))
+      .where(eq(legislationSources.id, sourceId))
       .returning({
+        sourceId: legislationSources.id,
         identityMode: legislationSources.identityMode,
         order: legislationSources.observationOrder,
       });
     if (!source) {
       return panic("Legislation source disappeared before observation");
     }
-    if (
-      source.identityMode === LEGISLATION_IDENTITY_MODES.publisher &&
-      input.expression === undefined
-    ) {
-      panic("Publisher-identity legislation source requires an expression id");
-    }
-    if (
-      input.identifiers?.some((identifier) => identifier !== input.eli) &&
-      source.identityMode !== LEGISLATION_IDENTITY_MODES.publisher
-    ) {
-      panic("Legislation work aliases require a publisher-identity source");
-    }
-    const existing = await findStoredVersionTx(tx, revision, false);
-    return { existing, order: source.order };
+    return source;
   });
+
+export type LegislationObservation = Awaited<
+  ReturnType<typeof allocateLegislationObservation>
+>;
 
 /**
  * Store + upsert one legislation document. Deduplicates by a source hash
@@ -987,11 +1004,30 @@ export const processLegislationDocument = async (
   {
     corpus: {
       mode: corpusMode,
+      reclaim,
       write: writeCorpus,
     } = legislationCorpusDependencies(),
     writeSourceRaw = writeRawSourcePayload,
-  }: ProcessLegislationDocumentOptions = {},
+    observation,
+  }: ProcessLegislationDocumentOptions & {
+    observation: LegislationObservation;
+  },
 ): Promise<ProcessLegislationResult> => {
+  if (observation.sourceId !== input.sourceId) {
+    panic("Legislation observation belongs to another source");
+  }
+  if (
+    observation.identityMode === LEGISLATION_IDENTITY_MODES.publisher &&
+    input.expression === undefined
+  ) {
+    panic("Publisher-identity legislation source requires an expression id");
+  }
+  if (
+    input.identifiers?.some((identifier) => identifier !== input.eli) &&
+    observation.identityMode !== LEGISLATION_IDENTITY_MODES.publisher
+  ) {
+    panic("Legislation work aliases require a publisher-identity source");
+  }
   const revision = new LegislationRevision({
     ...input,
     country: input.country.trim().toUpperCase(),
@@ -1013,8 +1049,9 @@ export const processLegislationDocument = async (
   }
   const window = revision.window;
   const stated = statedClassification(revisionInput);
-  const observation = await observeVersion(revision, scopedDb);
-  let existing = observation.existing;
+  let existing = await scopedDb(
+    async (tx) => await findStoredVersionTx(tx, revision, false),
+  );
   if (existing !== undefined && countryDiffers(existing, revisionInput)) {
     const refusal = await scopedDb(async (tx) => {
       await declareWriterContract(tx);
@@ -1080,6 +1117,30 @@ export const processLegislationDocument = async (
       projection: uploaded.value,
       scopedDb,
     });
+    // Only a definitive loss of a fresh UUID proves exclusive ownership.
+    // Existing identities can share keys, and a commit error can be ambiguous.
+    if (existing === undefined && written.id !== documentId && reclaim) {
+      const outcome = uploaded.value.outcome;
+      if (outcome?.type === "written") {
+        const released = await Result.tryPromise(
+          async () =>
+            await reclaim({
+              keys: outcome.written,
+              releasablePackKeys: new Set(),
+            }),
+        );
+        if (released.isErr()) {
+          captureError(
+            released.error,
+            handlerErrorContext("legislation.processLegislationDocument", {
+              documentId,
+              sourceId: revisionInput.sourceId,
+              step: "processLegislationDocument.reclaim",
+            }),
+          );
+        }
+      }
+    }
     if (written.type === "country-refresh-refused") {
       return written;
     }
@@ -1192,11 +1253,16 @@ export const runLegislationIngestion = async ({
     if (pageIndex > 0 && adapter.minRequestIntervalMs > 0) {
       await Bun.sleep(adapter.minRequestIntervalMs);
     }
-    return await adapter.fetchPage(
+    const observation = await allocateLegislationObservation(
+      source.id,
+      scopedDb,
+    );
+    const pageResult = await adapter.fetchPage(
       pageCursor,
       source.config ?? {},
       AbortSignal.any([deadline.signal, AbortSignal.timeout(pageTimeoutMs)]),
     );
+    return { observation, pageResult };
   };
 
   for (let page = 0; page < pageLimit; page += 1) {
@@ -1209,7 +1275,7 @@ export const runLegislationIngestion = async ({
     if (!canStartCyclePage(deadline, nextPageMs)) {
       break;
     }
-    const pageResult = await fetchPagePaced(page, cursor);
+    const { observation, pageResult } = await fetchPagePaced(page, cursor);
     if (Result.isError(pageResult)) {
       // Hold the cursor: the page this cursor names was never read, so
       // advancing past it would skip whatever it held, permanently.
@@ -1252,7 +1318,7 @@ export const runLegislationIngestion = async ({
       const result = await processLegislationDocument(
         checked.document,
         scopedDb,
-        { corpus, writeSourceRaw },
+        { corpus, writeSourceRaw, observation },
       );
       if (result.type === "country-refresh-refused") {
         countryRefreshRefused += 1;

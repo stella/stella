@@ -14,10 +14,7 @@ import {
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
-import {
-  type LegislationCorpusDependencies,
-  processLegislationDocument,
-} from "@/api/handlers/legislation/ingestion";
+import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -27,8 +24,10 @@ import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frame
 import {
   planCorpusDocumentWrite,
   readCorpusText,
+  reclaimCorpusUpload,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -98,9 +97,13 @@ afterAll(async () => {
 });
 
 test("a settled legislation write advances desired state and replay is a fixed point", async () => {
-  const first = await processLegislationDocument(input("current"), scopedDb, {
-    corpus,
-  });
+  const first = await processSingleLegislationDocument(
+    input("current"),
+    scopedDb,
+    {
+      corpus,
+    },
+  );
   if (first.type !== "stored") {
     throw new Error(`expected stored legislation, got ${first.type}`);
   }
@@ -115,7 +118,7 @@ test("a settled legislation write advances desired state and replay is a fixed p
   ).at(0);
 
   const refreshedInput = input("repealed");
-  await processLegislationDocument(refreshedInput, scopedDb, { corpus });
+  await processSingleLegislationDocument(refreshedInput, scopedDb, { corpus });
   const refreshedState = (
     await db
       .select({
@@ -127,7 +130,7 @@ test("a settled legislation write advances desired state and replay is a fixed p
       .where(eq(corpusIndexProjectionStates.entityId, first.id))
   ).at(0);
 
-  await processLegislationDocument(refreshedInput, scopedDb, { corpus });
+  await processSingleLegislationDocument(refreshedInput, scopedDb, { corpus });
   const replay = (
     await db
       .select({
@@ -147,7 +150,7 @@ test("a settled legislation write advances desired state and replay is a fixed p
 });
 
 test("a failed upload leaves the previous projection intact until retry", async () => {
-  const first = await processLegislationDocument(
+  const first = await processSingleLegislationDocument(
     { ...input("current"), eli: "eli/cz/sb/2012/90" },
     scopedDb,
     { corpus },
@@ -167,7 +170,7 @@ test("a failed upload leaves the previous projection intact until retry", async 
     fulltext: "§ 1 Nové znění.",
     rawHash: "publisher-changed",
   };
-  const failed = await processLegislationDocument(changed, scopedDb, {
+  const failed = await processSingleLegislationDocument(changed, scopedDb, {
     corpus: failingCorpus,
   });
   const retained = (
@@ -180,7 +183,7 @@ test("a failed upload leaves the previous projection intact until retry", async 
       .where(eq(corpusIndexProjectionStates.entityId, first.id))
   ).at(0);
 
-  const retried = await processLegislationDocument(changed, scopedDb, {
+  const retried = await processSingleLegislationDocument(changed, scopedDb, {
     corpus,
   });
   const restored = (
@@ -235,7 +238,7 @@ const corpusWritingAfter = (
 
 test("a changed body is never read through the previous body's corpus pointers", async () => {
   const eli = "eli/cz/sb/2012/91";
-  const first = await processLegislationDocument(
+  const first = await processSingleLegislationDocument(
     { ...input("current"), eli },
     scopedDb,
     { corpus },
@@ -255,7 +258,7 @@ test("a changed body is never read through the previous body's corpus pointers",
     rawHash: "publisher-new-wording",
   };
   const inFlight: Awaited<ReturnType<typeof bodyState>>[] = [];
-  await processLegislationDocument(changed, scopedDb, {
+  await processSingleLegislationDocument(changed, scopedDb, {
     corpus: corpusWritingAfter(async () => {
       inFlight.push(await bodyState(first.id));
     }),
@@ -272,7 +275,7 @@ test("a changed body is never read through the previous body's corpus pointers",
 
 test("a metadata-only refresh keeps serving its unchanged body from the corpus", async () => {
   const eli = "eli/cz/sb/2012/92";
-  const first = await processLegislationDocument(
+  const first = await processSingleLegislationDocument(
     { ...input("current"), eli },
     scopedDb,
     { corpus },
@@ -283,7 +286,7 @@ test("a metadata-only refresh keeps serving its unchanged body from the corpus",
   const settled = await bodyState(first.id);
 
   const inFlight: Awaited<ReturnType<typeof bodyState>>[] = [];
-  await processLegislationDocument(
+  await processSingleLegislationDocument(
     {
       ...input("current"),
       eli,
@@ -338,7 +341,9 @@ test("a replay keeps a withdrawn version's stored kind, so its payload revision 
   const live = { ...input("current"), eli: "eli/cz/sb/2012/92" };
   const replay = { ...live, origin: "stored-raw-replay" } as const;
 
-  const first = await processLegislationDocument(live, scopedDb, { corpus });
+  const first = await processSingleLegislationDocument(live, scopedDb, {
+    corpus,
+  });
   if (first.type !== "stored") {
     throw new Error(`expected stored legislation, got ${first.type}`);
   }
@@ -355,11 +360,15 @@ test("a replay keeps a withdrawn version's stored kind, so its payload revision 
     .where(eq(legislationDocuments.id, first.id));
   const withdrawn = await withdrawalState(first.id);
 
-  await processLegislationDocument(replay, scopedDb, { corpus });
+  await processSingleLegislationDocument(replay, scopedDb, { corpus });
   const afterReplay = await withdrawalState(first.id);
-  const replayedAgain = await processLegislationDocument(replay, scopedDb, {
-    corpus,
-  });
+  const replayedAgain = await processSingleLegislationDocument(
+    replay,
+    scopedDb,
+    {
+      corpus,
+    },
+  );
   const afterSecondReplay = await withdrawalState(first.id);
 
   expect(afterReplay).toMatchObject({
@@ -380,7 +389,9 @@ test("a withdrawn version erases, a replay of its stored payload keeps it withdr
   } as const;
   const replay = { ...live, origin: "stored-raw-replay" } as const;
 
-  const first = await processLegislationDocument(live, scopedDb, { corpus });
+  const first = await processSingleLegislationDocument(live, scopedDb, {
+    corpus,
+  });
   if (first.type !== "stored") {
     throw new Error(`expected stored legislation, got ${first.type}`);
   }
@@ -394,19 +405,23 @@ test("a withdrawn version erases, a replay of its stored payload keeps it withdr
     })
     .where(eq(legislationDocuments.id, first.id));
 
-  const replayed = await processLegislationDocument(replay, scopedDb, {
+  const replayed = await processSingleLegislationDocument(replay, scopedDb, {
     corpus,
   });
   const afterReplay = await withdrawalState(first.id);
-  const replayedAgain = await processLegislationDocument(replay, scopedDb, {
-    corpus,
-  });
+  const replayedAgain = await processSingleLegislationDocument(
+    replay,
+    scopedDb,
+    {
+      corpus,
+    },
+  );
   const afterSecondReplay = await withdrawalState(first.id);
-  const relisted = await processLegislationDocument(live, scopedDb, {
+  const relisted = await processSingleLegislationDocument(live, scopedDb, {
     corpus,
   });
   const restored = await withdrawalState(first.id);
-  const relistedAgain = await processLegislationDocument(live, scopedDb, {
+  const relistedAgain = await processSingleLegislationDocument(live, scopedDb, {
     corpus,
   });
 
@@ -489,7 +504,16 @@ const objectStore = () => {
     ).toBe(expected.fulltext);
     return row;
   };
-  return { write, check };
+  const reclaimed: string[] = [];
+  const reclaim: typeof reclaimCorpusUpload = async (options) =>
+    await reclaimCorpusUpload({
+      ...options,
+      deleteObject: async (key) => {
+        objects.delete(key);
+        reclaimed.push(key);
+      },
+    });
+  return { write, check, reclaim, reclaimed };
 };
 
 test.each([
@@ -505,19 +529,20 @@ test.each([
     const base = edition(eli, 0);
     const original =
       initial === "existing"
-        ? await processLegislationDocument(base, scopedDb, {
+        ? await processSingleLegislationDocument(base, scopedDb, {
             corpus: { ...corpus, write: store.write },
           })
         : undefined;
     const pending = (version: number) => {
       const started = Promise.withResolvers<undefined>();
       const finish = Promise.withResolvers<undefined>();
-      const result = processLegislationDocument(
+      const result = processSingleLegislationDocument(
         edition(eli, version),
         scopedDb,
         {
           corpus: {
             ...corpus,
+            reclaim: store.reclaim,
             write: async (payload) => {
               const uploaded = await store.write(payload);
               started.resolve(undefined);
@@ -557,6 +582,7 @@ test.each([
       id: published.id,
     });
     const final = await store.check(published.id, edition(eli, 2));
+    expect(store.reclaimed).toHaveLength(initial === "absent" ? 3 : 0);
     const startingEpoch = initial === "existing" ? 1n : 0n;
     expect(final.epoch).toBe(startingEpoch + (first === "older" ? 2n : 1n));
   },
@@ -581,9 +607,13 @@ test(
           const eli = `eli/cz/sb/2012/${createSafeId<"legislationDocument">()}`;
           const store = objectStore();
           let expected = edition(eli, 0);
-          const first = await processLegislationDocument(expected, scopedDb, {
-            corpus: { ...corpus, write: store.write },
-          });
+          const first = await processSingleLegislationDocument(
+            expected,
+            scopedDb,
+            {
+              corpus: { ...corpus, write: store.write },
+            },
+          );
           if (first.type !== "stored") {
             panic("Missing initial edition");
           }
@@ -604,7 +634,7 @@ test(
                 return result;
               });
             };
-            const attempt = processLegislationDocument(
+            const attempt = processSingleLegislationDocument(
               { ...next, sourceRaw: next.rawHash },
               database,
               {

@@ -19,7 +19,6 @@ import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import {
   LEGISLATION_WRITER_CONTRACT,
-  processLegislationDocument,
   runLegislationIngestion,
 } from "@/api/handlers/legislation/ingestion";
 import type {
@@ -37,6 +36,7 @@ import type {
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -109,7 +109,9 @@ const store = async (
   input: LegislationDocumentInput,
   writer: ScopedDb = scopedDb,
 ): Promise<Extract<ProcessLegislationResult, { type: "stored" }>> => {
-  const result = await processLegislationDocument(input, writer, { corpus });
+  const result = await processSingleLegislationDocument(input, writer, {
+    corpus,
+  });
   if (result.type !== "stored") {
     return panic(`expected a stored version, got ${result.type}`);
   }
@@ -178,14 +180,21 @@ const claimsOf = async (documentId: string): Promise<number> => {
 const lockstepWriters = () => {
   const ready = Promise.withResolvers<undefined>();
   let observations = 0;
-  const writer = (): ScopedDb => async (fn) => {
-    const result = await scopedDb(fn);
-    observations += 1;
-    if (observations === 2) {
-      ready.resolve(undefined);
-    }
-    await ready.promise;
-    return result;
+  const writer = (): ScopedDb => {
+    let calls = 0;
+    return async (fn) => {
+      const result = await scopedDb(fn);
+      calls += 1;
+      if (calls !== 2) {
+        return result;
+      }
+      observations += 1;
+      if (observations === 2) {
+        ready.resolve(undefined);
+      }
+      await ready.promise;
+      return result;
+    };
   };
   return [writer(), writer()] as const;
 };
@@ -591,7 +600,7 @@ describe("legislation writer identity", () => {
         .where(eq(legislationDocuments.id, original.id));
       let rawWrites = 0;
       expect(
-        await processLegislationDocument(
+        await processSingleLegislationDocument(
           {
             ...version({
               act,
@@ -658,7 +667,7 @@ describe("legislation writer identity", () => {
       const original = await store(input);
       let repaired: (typeof legislationDocuments.$inferSelect)[] = [];
       expect(
-        await processLegislationDocument(
+        await processSingleLegislationDocument(
           {
             ...input,
             expression: {
@@ -838,7 +847,7 @@ describe("legislation writer identity", () => {
     expect(secondNoted?.metadata?.["countryDisagreement"]).toEqual(
       countryNoteContaining(second.expression?.publisherId ?? null, "SVK"),
     );
-    const repeated = await processLegislationDocument(
+    const repeated = await processSingleLegislationDocument(
       { ...first, country: "SVK" },
       scopedDb,
       { corpus },
@@ -883,7 +892,7 @@ describe("legislation writer identity", () => {
     };
     const original = await store(input);
     const observe = async (index: number) =>
-      await processLegislationDocument(
+      await processSingleLegislationDocument(
         {
           ...input,
           country: "SVK",
@@ -2028,7 +2037,7 @@ describe("legislation writer identity", () => {
     const interleaved: ScopedDb = async (fn) => {
       const result = await scopedDb(fn);
       calls += 1;
-      if (calls === 1) {
+      if (calls === 2) {
         await db
           .update(legislationDocuments)
           .set({

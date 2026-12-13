@@ -1,12 +1,16 @@
 import { panic } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import type { LEGISLATION_WINDOW_DISPOSITION_BASES } from "@stll/api-contract/legislation-expression";
 
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { legislationDocuments } from "@/api/db/schema";
-import { declareWriterContract } from "@/api/handlers/legislation/ingestion";
+import {
+  confirmLegislationObservationTx,
+  declareWriterContract,
+  type LegislationObservation,
+} from "@/api/handlers/legislation/ingestion";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockActiveCorpusProjectionSourceByIdTx,
@@ -45,8 +49,7 @@ export type LegislationWithdrawal = {
    * The withdrawal applies only while the row still carries both, so it
    * cannot overwrite a write that changed the row after that read: a changed
    * payload or window moves the revision, and a changed field of any other
-   * kind moves the hash. A re-observation that changed nothing writes nothing
-   * and cannot be told apart; the census's own listing has to exclude it.
+   * kind moves the hash. Observation order also covers identical listings.
    */
   observedPayloadRevision: bigint;
   observedSourceHash: string | null;
@@ -102,7 +105,7 @@ export const withdrawalTargetQuery = (
 const withdrawTarget = async (
   tx: Transaction,
   id: SafeId<"legislationDocument">,
-  withdrawal: LegislationWithdrawal,
+  withdrawal: LegislationWithdrawal & { order: bigint },
 ): Promise<LegislationWithdrawalOutcome> => {
   await declareWriterContract(tx);
   const subject = { family: "legislation", entityId: id } as const;
@@ -116,6 +119,7 @@ const withdrawTarget = async (
   const row = (
     await tx
       .select({
+        sourceObservationOrder: legislationDocuments.sourceObservationOrder,
         payloadRevision: legislationDocuments.payloadRevision,
         sourceHash: legislationDocuments.sourceHash,
         windowDisposition: legislationDocuments.windowDisposition,
@@ -132,9 +136,11 @@ const withdrawTarget = async (
     row.windowDisposition === "withdrawn" &&
     row.windowDispositionBasis === withdrawal.basis;
   if (
-    !replayed &&
-    (row.payloadRevision !== withdrawal.observedPayloadRevision ||
-      row.sourceHash !== withdrawal.observedSourceHash)
+    row.sourceObservationOrder > withdrawal.order ||
+    (!replayed &&
+      (row.sourceObservationOrder === withdrawal.order ||
+        row.payloadRevision !== withdrawal.observedPayloadRevision ||
+        row.sourceHash !== withdrawal.observedSourceHash))
   ) {
     return {
       type: "stale",
@@ -143,32 +149,22 @@ const withdrawTarget = async (
       sourceHash: row.sourceHash,
     };
   }
-  if (!replayed) {
-    // The window stays as stated: a withdrawal says the publisher stopped
-    // listing the version, not that its dates changed.
-    // audit: skip — background corpus census; tombstones a public version the publisher no longer lists
-    const written = await tx
+  if (replayed && row.sourceObservationOrder < withdrawal.order) {
+    await confirmLegislationObservationTx(tx, {
+      documentId: id,
+      order: withdrawal.order,
+    });
+  } else if (!replayed) {
+    // The row lock protects the census comparison through this write.
+    // audit: skip — background corpus census for a public version
+    await tx
       .update(legislationDocuments)
       .set({
+        sourceObservationOrder: withdrawal.order,
         windowDisposition: "withdrawn",
         windowDispositionBasis: withdrawal.basis,
       })
-      .where(
-        and(
-          eq(legislationDocuments.id, id),
-          eq(
-            legislationDocuments.payloadRevision,
-            withdrawal.observedPayloadRevision,
-          ),
-          sql`${legislationDocuments.sourceHash} IS NOT DISTINCT FROM ${withdrawal.observedSourceHash}`,
-        ),
-      )
-      .returning({ id: legislationDocuments.id });
-    if (written.length !== 1) {
-      return panic("locked legislation version refused its withdrawal", {
-        id,
-      });
-    }
+      .where(eq(legislationDocuments.id, id));
   }
   // Also on a replayed withdrawal: one recorded without its projection is
   // erased by the next.
@@ -190,6 +186,7 @@ const withdrawTarget = async (
 export const withdrawLegislationVersions = async (
   withdrawals: readonly LegislationWithdrawal[],
   scopedDb: ScopedDb,
+  observation: LegislationObservation,
 ): Promise<LegislationWithdrawalOutcome[]> => {
   if (withdrawals.length > LEGISLATION_WITHDRAWAL_BATCH_LIMIT) {
     return panic("too many legislation withdrawals in one batch", {
@@ -197,11 +194,15 @@ export const withdrawLegislationVersions = async (
       limit: LEGISLATION_WITHDRAWAL_BATCH_LIMIT,
     });
   }
+  if (withdrawals.some(({ sourceId }) => sourceId !== observation.sourceId)) {
+    return panic("Legislation withdrawal belongs to another source");
+  }
   const outcomes: LegislationWithdrawalOutcome[] = [];
   const affectedWorks = new Map<string, LegislationVersionWork>();
   for (const raw of withdrawals) {
     const withdrawal = {
       ...raw,
+      order: observation.order,
       eli: stripDangerousChars(raw.eli),
       publisherId: stripDangerousChars(raw.publisherId),
     };

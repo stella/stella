@@ -20,8 +20,8 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import {
+  allocateLegislationObservation,
   declareWriterContract,
-  processLegislationDocument,
 } from "@/api/handlers/legislation/ingestion";
 import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import {
@@ -51,6 +51,7 @@ import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -205,7 +206,7 @@ const consolidation = ({
 const storeAll = async (inputs: readonly LegislationDocumentInput[]) => {
   const ids: SafeId<"legislationDocument">[] = [];
   for (const input of inputs) {
-    const result = await processLegislationDocument(input, scopedDb, {
+    const result = await processSingleLegislationDocument(input, scopedDb, {
       corpus,
     });
     if (result.type !== "stored") {
@@ -787,7 +788,7 @@ test.each(["missing", "stale"] as const)(
     const auditsBefore = await projectionAuditRows();
     await rejectProjectionAudits();
     try {
-      const failed = await processLegislationDocument(input, scopedDb, {
+      const failed = await processSingleLegislationDocument(input, scopedDb, {
         corpus,
       });
       expect(failed).toMatchObject({ type: "stored", id, skipped: true });
@@ -803,7 +804,7 @@ test.each(["missing", "stale"] as const)(
     } finally {
       await allowProjectionAudits();
     }
-    const replay = await processLegislationDocument(input, scopedDb, {
+    const replay = await processSingleLegislationDocument(input, scopedDb, {
       corpus,
     });
     expect(replay).toMatchObject({ type: "stored", id, skipped: true });
@@ -812,7 +813,9 @@ test.each(["missing", "stale"] as const)(
     expect(repaired).toHaveLength(auditsBefore.length + 1);
     expect(repaired.at(-1)?.counts).toEqual({ summaries: 1 });
     const freshSummaries = await summaries(eli);
-    const fresh = await processLegislationDocument(input, scopedDb, { corpus });
+    const fresh = await processSingleLegislationDocument(input, scopedDb, {
+      corpus,
+    });
     expect(fresh).toMatchObject({ type: "stored", id, skipped: true });
     expect(await summaries(eli)).toEqual(freshSummaries);
     expect(await projectionAuditRows()).toEqual(repaired);
@@ -869,7 +872,11 @@ test.each(["commit", "retry"] as const)(
       await rejectProjectionAudits();
       try {
         expect(
-          await withdrawLegislationVersions([withdrawal], scopedDb),
+          await withdrawLegislationVersions(
+            [withdrawal],
+            scopedDb,
+            await allocateLegislationObservation(sourceId, scopedDb),
+          ),
         ).toEqual([{ type: "withdrawn", id: middleId }]);
         expect(await summaries(eli)).toEqual(before);
         expect(await projectionAuditRows()).toEqual(auditsBefore);
@@ -885,7 +892,11 @@ test.each(["commit", "retry"] as const)(
       }
     }
     expect(
-      await withdrawLegislationVersions([withdrawal, withdrawal], scopedDb),
+      await withdrawLegislationVersions(
+        [withdrawal, withdrawal],
+        scopedDb,
+        await allocateLegislationObservation(sourceId, scopedDb),
+      ),
     ).toEqual([
       { type: outcome === "commit" ? "withdrawn" : "unchanged", id: middleId },
       { type: "unchanged", id: middleId },
@@ -895,9 +906,13 @@ test.each(["commit", "retry"] as const)(
       words: { inserted: 9, deleted: 1 },
     });
     const repaired = await projectionAuditRows();
-    expect(await withdrawLegislationVersions([withdrawal], scopedDb)).toEqual([
-      { type: "unchanged", id: middleId },
-    ]);
+    expect(
+      await withdrawLegislationVersions(
+        [withdrawal],
+        scopedDb,
+        await allocateLegislationObservation(sourceId, scopedDb),
+      ),
+    ).toEqual([{ type: "unchanged", id: middleId }]);
     expect(await projectionAuditRows()).toEqual(repaired);
   },
 );
@@ -919,7 +934,7 @@ test("re-dating a version beyond its successor repairs the former successor", as
     panic("Redating fixture has three versions");
   }
   expect(await countsOf(eli)).toEqual(["first", ONE_WORD, ONE_PROVISION_ADDED]);
-  const moved = await processLegislationDocument(
+  const moved = await processSingleLegislationDocument(
     {
       ...middleInput,
       effectiveDate: "2023-01-01",
@@ -1039,7 +1054,11 @@ test("a replayed withdrawal batch reads each affected history once", async () =>
     panic("Withdrawal read-budget fixture has three versions");
   }
   const withdrawal = await withdrawalFor(input, id);
-  await withdrawLegislationVersions([withdrawal], scopedDb);
+  await withdrawLegislationVersions(
+    [withdrawal],
+    scopedDb,
+    await allocateLegislationObservation(sourceId, scopedDb),
+  );
   let historyReads = 0;
   const measured = drizzle({
     client,
@@ -1058,6 +1077,7 @@ test("a replayed withdrawal batch reads each affected history once", async () =>
     const outcomes = await withdrawLegislationVersions(
       Array.from({ length: count }, () => withdrawal),
       measuredDb,
+      await allocateLegislationObservation(sourceId, scopedDb),
     );
     expect(outcomes).toEqual(
       Array.from({ length: count }, () => ({ type: "unchanged", id })),
