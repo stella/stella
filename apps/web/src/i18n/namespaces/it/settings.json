@@ -596,7 +596,7 @@
         "description": "Gestisci la lista di esclusione del team con i termini che la pipeline di anonimizzazione maschera sempre e importa una lista iniziale da CSV, TXT o JSON",
         "emptyState": "Ancora nessun termine a livello di team. Aggiungine uno qui sopra o importa una lista.",
         "entriesHeading": "Termini del team ({count})",
-        "importHint": "CSV (canonico,etichetta,varianti), TXT (uno per riga) o JSON",
+        "importHint": "CSV (canonical,label,variants), TXT (uno per riga) o JSON",
         "importParseError": "Impossibile leggere il file. Usa CSV, TXT o JSON.",
         "importSuccessToast": "{count, plural, one {Importato # termine.} many {Importati # termini.} other {Importati # termini.}}",
         "labelPickerAriaLabel": "Etichetta della corrispondenza",
