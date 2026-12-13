@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -13,11 +14,13 @@ import path from "node:path";
 
 import { isCanonicalFailureCancellation } from "./ci-cancellation-contract";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+import { definitelyFalse, hasStatusCheckFunction } from "./github-expression";
 import {
   NETWORK_DEPTH_METHOD,
   prepareComparisonBaseline,
   validateBaselineFile,
 } from "./network-baseline-scope";
+import { flattenWorkflowSteps } from "./workflow-steps";
 
 const githubExpression = (value: string) => ["$", "{{ ", value, " }}"].join("");
 
@@ -230,6 +233,9 @@ describe("network baseline scope", () => {
   }, 60_000);
 });
 
+// Older than every fixture commit, so one page settles the whole history.
+const RUN_CREATED_AT = "2020-01-01T00:00:00Z";
+
 // Recorder and publisher share a read-only, main-only authority boundary.
 type WorkflowJob = {
   if?: string;
@@ -261,6 +267,77 @@ const workflowSource = (file: string): string =>
     path.join(import.meta.dirname, "..", ".github", "workflows", file),
     "utf-8",
   );
+
+const PREPARE_BASELINE_ACTION = "./.github/actions/prepare-network-baseline";
+
+/** A step's text field; a literal `if: true` has no status function either. */
+const stepText = (
+  step: Record<string, unknown> | undefined,
+  field: "id" | "if" | "name" | "run",
+): string => {
+  const value = step?.[field];
+  return typeof value === "string" ? value : "";
+};
+
+/** A step that reads the budget the preparation writes. */
+const readsPreparedBaseline = (step: Record<string, unknown>): boolean => {
+  const env = step["env"];
+  return (
+    (isRecord(env) && env["E2E_EXECUTION_PROFILE"] === "network-baseline") ||
+    /test:e2e -- route-smoke\.spec\.ts|\.network-baseline-context\.json/u.test(
+      stepText(step, "run"),
+    )
+  );
+};
+
+type PreparedBaselineProblemsOptions = {
+  job: string;
+  steps: Record<string, unknown>[];
+};
+
+/** Readers of the prepared budget that can run although it was not prepared. */
+const preparedBaselineProblems = ({
+  job,
+  steps,
+}: PreparedBaselineProblemsOptions): string[] => {
+  const prepare = steps.findIndex(
+    (step) => step["uses"] === PREPARE_BASELINE_ACTION,
+  );
+  const readers = steps.flatMap((step, index) =>
+    readsPreparedBaseline(step) ? [{ step, index }] : [],
+  );
+  if (prepare === -1) {
+    return readers.map(
+      ({ step }) =>
+        `${job}: "${stepText(step, "name")}" has no baseline preparation`,
+    );
+  }
+  if (readers.length === 0) {
+    return [`${job}: no step is known to read the prepared baseline`];
+  }
+  const id = stepText(steps[prepare], "id");
+  return readers.flatMap(({ step, index }) => {
+    const condition = stepText(step, "if");
+    // GitHub adds success() to a condition without a status function.
+    const guarded =
+      condition === "" ||
+      !hasStatusCheckFunction(condition) ||
+      definitelyFalse(condition, {
+        values: { [`steps.${id}.outcome`]: "failure" },
+        status: {
+          always: true,
+          cancelled: false,
+          failure: true,
+          success: false,
+        },
+      });
+    return index > prepare && guarded
+      ? []
+      : [
+          `${job}: "${stepText(step, "name")}" runs after a failed baseline preparation`,
+        ];
+  });
+};
 
 const readWorkflowJobs = (file: string): Record<string, WorkflowJob> => {
   const parsed: unknown = Bun.YAML.parse(workflowSource(file));
@@ -433,6 +510,71 @@ describe("network baseline workflows", () => {
     expect(publication).toBeGreaterThan(validation);
     expect(source).not.toContain("signed-commit");
     expect(source).not.toContain("secrets.");
+  });
+
+  test("no step reads a baseline whose preparation failed", () => {
+    const directory = path.join(import.meta.dirname, "../.github/workflows");
+    const users: string[] = [];
+    const problems = readdirSync(directory)
+      .filter((file) => /\.ya?ml$/u.test(file))
+      .flatMap((file) =>
+        Object.entries(readWorkflowJobs(file)).flatMap(([name, { steps }]) => {
+          const job = `${file}:${name}`;
+          const flattened = flattenWorkflowSteps(steps);
+          if (
+            flattened.some((step) => step["uses"] === PREPARE_BASELINE_ACTION)
+          ) {
+            users.push(job);
+          }
+          return preparedBaselineProblems({ job, steps: flattened });
+        }),
+      );
+    expect(problems).toEqual([]);
+    expect(users.toSorted()).toEqual([
+      "ci.yml:ci-checks-rest",
+      "ci.yml:e2e-production-shard",
+      "ci.yml:route-smoke",
+      "network-baseline-record.yml:record",
+      "route-scale-nightly.yml:measure",
+    ]);
+  });
+
+  test("a comparison that ignores its preparation is reported", () => {
+    const prepare = { id: "budget", uses: PREPARE_BASELINE_ACTION };
+    const compare = (condition?: string) => ({
+      name: "Compare",
+      run: "bun --filter @stll/web test:e2e -- route-smoke.spec.ts",
+      ...(condition === undefined ? {} : { if: condition }),
+    });
+    const problems = (...steps: Record<string, unknown>[]) =>
+      preparedBaselineProblems({ job: "job", steps });
+    const bound = githubExpression(
+      "!cancelled() && steps.budget.outcome == 'success'",
+    );
+    expect(problems(prepare, compare())).toEqual([]);
+    expect(problems(prepare, compare("matrix.shard == 1"))).toEqual([]);
+    expect(problems(prepare, compare(bound))).toEqual([]);
+    for (const condition of [
+      "always()",
+      githubExpression("!cancelled() && steps.stack.outcome == 'success'"),
+      githubExpression("!cancelled() || steps.budget.outcome == 'success'"),
+      githubExpression("!cancelled() && steps.budget.outcome != 'skipped'"),
+    ]) {
+      expect(problems(prepare, compare(condition)), condition).toEqual([
+        'job: "Compare" runs after a failed baseline preparation',
+      ]);
+    }
+    // Without an id the condition cannot name the preparation.
+    expect(
+      problems({ uses: PREPARE_BASELINE_ACTION }, compare(bound)),
+    ).toHaveLength(1);
+    expect(problems(compare(bound), prepare)).toHaveLength(1);
+    expect(problems(compare())).toEqual([
+      'job: "Compare" has no baseline preparation',
+    ]);
+    expect(problems(prepare, { name: "Other", run: "true" })).toEqual([
+      "job: no step is known to read the prepared baseline",
+    ]);
   });
 
   test("both comparison jobs load the merge-base budget before measuring", () => {
@@ -782,8 +924,7 @@ describe("merge-base preparation integration", () => {
       const gh = path.join(directory, "bin/gh");
       writeFileSync(
         gh,
-        // A paginated (--slurp) request receives its pages as one array.
-        '#!/usr/bin/env bash\nresponse=\'{"total_count":0,"artifacts":[],"workflow_runs":[]}\'\n[[ " $* " != *" --slurp "* ]] || response="[$response]"\nprintf \'%s\\n\' "$response"\n',
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' \'{"total_count":0,"artifacts":[],"workflow_runs":[]}\'\n',
       );
       chmodSync(gh, 0o755);
       const summary = path.join(directory, "summary");
@@ -935,7 +1076,9 @@ case "$*" in
   *actions/artifacts/3/zip*) cat "$TEST_ZIP_NEW" ;;
   *actions/artifacts/*/zip*) cat "$TEST_ZIP" ;;
   *actions/artifacts*) printf '%s\\n' "$TEST_ARTIFACTS" ;;
-  *actions/workflows/*) printf '[%s]\\n' "$TEST_RUNS" ;;
+  *actions/workflows/*)
+    while [[ "$1" != --jq ]]; do shift; done
+    jq -c "$2" <<< "$TEST_RUNS" ;;
   *actions/runs/*) printf '%s\\n' "$TEST_RUN" ;;
   *) exit 1 ;;
 esac
@@ -1033,7 +1176,12 @@ esac
         }),
         TEST_RUNS: JSON.stringify({
           workflow_runs: [
-            { event: "push", head_sha: firstBase, conclusion: "success" },
+            {
+              event: "push",
+              head_sha: firstBase,
+              conclusion: "success",
+              created_at: RUN_CREATED_AT,
+            },
           ],
         }),
         TEST_RUN: JSON.stringify({
@@ -1162,6 +1310,7 @@ esac
               event: "push",
               head_sha,
               conclusion: "success",
+              created_at: RUN_CREATED_AT,
             })),
           }),
         };
@@ -1275,7 +1424,9 @@ case "$*" in
   *status=*) echo "the API status filter is unreliable; select by conclusion" >&2; exit 1 ;;
   *actions/artifacts/*/zip*) cat "$TEST_ZIP" ;;
   *actions/artifacts*) printf '%s\\n' "$TEST_ARTIFACTS" ;;
-  *actions/workflows/*) printf '[%s]\\n' "$TEST_RUNS" ;;
+  *actions/workflows/*)
+    while [[ "$1" != --jq ]]; do shift; done
+    jq -c "$2" <<< "$TEST_RUNS" ;;
   *actions/runs/*) printf '%s\\n' "$TEST_RUN" ;;
   *) exit 1 ;;
 esac
@@ -1320,7 +1471,12 @@ esac
             }),
             TEST_RUNS: JSON.stringify({
               workflow_runs: [
-                { event: "push", head_sha: source, conclusion: "success" },
+                {
+                  event: "push",
+                  head_sha: source,
+                  conclusion: "success",
+                  created_at: RUN_CREATED_AT,
+                },
               ],
             }),
             TEST_RUN: JSON.stringify({
