@@ -16,6 +16,7 @@ import {
   usCodeAnchor,
   usCodeReference,
   usCodeWorkIdentifier,
+  usSectionIdentity,
 } from "./us-code-citations";
 
 const USC_SPELLINGS = [
@@ -62,6 +63,15 @@ const cfrSection = fc
   );
 
 const generated = fc.oneof(
+  fc
+    .record({
+      title: fc.constantFrom(36, 54),
+      spelling: fc.constantFrom(...USC_SPELLINGS),
+      marker: fc.constantFrom(...MARKERS),
+      section: fc.integer({ min: 100_000, max: 999_999 }).map(String),
+      path,
+    })
+    .map((parts) => ({ ...parts, code: "U.S.C." })),
   fc
     .record({
       title: fc.integer({ min: 1, max: 54 }),
@@ -143,6 +153,155 @@ const hostileText = fc.oneof(
     )
     .map(([token, count]) => `42 U.S.C. § 1${token.repeat(count)}`),
 );
+
+const ECFR = "https://www.ecfr.gov/current";
+const concurrent = [
+  "/us/usc/t5/s3598",
+  "/us/usc/t5/s5757",
+  "/us/usc/t10/s130g",
+  "/us/usc/t28/s1932",
+  "/us/usc/t38/s1167",
+  "/us/usc/t40/s3318",
+];
+
+const publisherSections = [
+  "/us/usc/t28/s1915A",
+  "/us/usc/t8/s1440–1",
+  "/us/usc/t42/s300ff–101",
+  "/us/usc/t16/s1a–10",
+  "/us/usc/t16/s8–1",
+  "/us/usc/t36/s100101",
+  "/us/usc/t54/s100301",
+  `${ECFR}/title-8/section-1.1`,
+  `${ECFR}/title-29/section-2584.8477(e)-1`,
+  ...concurrent.flatMap((address) => [address, `${address}/other`]),
+];
+
+test("only concurrent pages share a printed section identity", () => {
+  const seen = new Set<string>();
+  const shared: string[] = [];
+  for (const address of publisherSections) {
+    const result = usSectionIdentity(address);
+    expect(result.type).toBe(address.endsWith("/other") ? "shared" : "section");
+    if (result.type === "section" || result.type === "shared") {
+      const { eli, work } = result;
+      if (seen.has(eli)) {
+        shared.push(eli);
+      }
+      seen.add(eli);
+      expect(usSectionIdentity(eli)).toEqual({ type: "section", eli, work });
+      expect(
+        locateUsCodeCitations(usCodeWorkIdentifier(work)).map((c) => c.work),
+      ).toEqual([work]);
+    }
+  }
+  expect(shared).toEqual(concurrent);
+});
+
+test("non-section addresses never supply a section key", () => {
+  expect(usSectionIdentity("/us/usc/t5/s4306...4308")).toEqual({
+    type: "range",
+  });
+  for (const address of [
+    "/us/usc/t18a/pl/96/456/s9A",
+    `${ECFR}/title-12/part-14/appendix-Appendix%20A%20to%20Part%2014`,
+  ]) {
+    expect(usSectionIdentity(address)).toEqual({ type: "appendix" });
+  }
+  for (const address of [
+    "/us/usc/t55/s1",
+    "/us/usc/t5/s4306...",
+    "/us/usc/t5/s1...2...3",
+    "/us/usc/t5/s1/extra",
+    "/us/usc/t5/s1 /us/usc/t5/s2",
+    "/us/usc/t5/s1234567",
+    "/us/usc/t15/s168111",
+    "/us/usc/t42/s1981-1983",
+    `${ECFR}/title-8/section-103.20-103.36`,
+    `${ECFR}/title-12/section-1222.%2027`,
+    `${ECFR}/title-51/section-1.1`,
+  ]) {
+    expect(usSectionIdentity(address)).toMatchObject({
+      type: "refused",
+      reason: expect.any(String),
+    });
+  }
+});
+
+test("publisher spelling and printed citations converge on one section", () => {
+  assertProperty(
+    "publisher spelling and printed citations converge on one section",
+    fc.property(generated, ({ code, section, title }) => {
+      const address =
+        code === "U.S.C."
+          ? `/us/usc/t${String(title)}/s${section.toUpperCase().replaceAll("-", "–")}`
+          : `${ECFR}/title-${String(title)}/section-${section}`;
+      const identity = usSectionIdentity(address);
+      expect(identity.type).toBe("section");
+      if (identity.type === "section") {
+        expect(usSectionIdentity(identity.eli)).toEqual(identity);
+        const [citation] = locateUsCodeCitations(
+          usCodeWorkIdentifier(identity.work),
+        );
+        expect(citation?.work).toEqual(identity.work);
+        expect(identity.work.section).toBe(section);
+      }
+    }),
+  );
+});
+
+test("line numbers around section signs leave the cited work and path intact", () => {
+  assertProperty(
+    "line numbers around section signs leave the cited work and path intact",
+    fc.property(
+      generated,
+      fc.integer({ min: 1, max: 99 }),
+      ({ code, title, spelling, section, path: labels }, line) => {
+        const prefix = `${String(title)} ${spelling}`;
+        const suffix = `§ ${section}${labels.map((label) => `(${label})`).join("")}`;
+        for (const text of [
+          `${prefix}\n${suffix}`,
+          `${prefix}\n${String(line)} ${suffix}`,
+          `${prefix}\r\n  ${String(line)}\t${suffix}`,
+          `${prefix} §\n${String(line)} ${suffix.slice(2)}`,
+          `${prefix} §\n${suffix.slice(2)}`,
+          `${prefix}\n${String(line)} || ${suffix}`,
+          `${prefix}\n${String(line)}\n\n${suffix}`,
+        ]) {
+          expect(locateUsCodeCitations(text)).toEqual([
+            {
+              work: { code: code === "U.S.C." ? "usc" : "cfr", title, section },
+              path: labels,
+              openEnded: false,
+              start: 0,
+              end: text.length,
+            },
+          ]);
+        }
+      },
+    ),
+  );
+});
+
+test("numbered interruptions and ordinary wrapped sections stay distinct", () => {
+  for (const text of [
+    "28 U.S.C. §\n27\n\n1 The motion was granted.",
+    "28 U.S.C.\n8 The district court held\n9 otherwise.",
+    "28 U.S.C. §\n19 ||",
+    "15 U.S.C. § 168111",
+  ]) {
+    expect(locateUsCodeCitations(text)).toEqual([]);
+  }
+  for (const text of [
+    "9 U.S.C. §\n\n4.",
+    "9 U.S.C.\n4 applies.",
+    "9 U.S.C. §\n4\nprovides",
+  ]) {
+    expect(locateUsCodeCitations(text).map(({ work }) => work.section)).toEqual(
+      ["4"],
+    );
+  }
+});
 
 describe("US code citation properties", () => {
   test(

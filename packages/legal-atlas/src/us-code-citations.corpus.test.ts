@@ -9,8 +9,11 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { sha256Hex } from "@stll/sha256/node";
+
 import {
   locateUsCodeCitations,
+  US_CODE_READER_REVISION,
   usCodeWorkIdentifier,
 } from "./us-code-citations";
 
@@ -50,6 +53,34 @@ const golden = v.parse(
     ).text(),
   ),
 );
+
+const revisionCases = [
+  "28 U.S.C.\n19 § 1391(a)(1)",
+  "28 U.S.C. §\n19 1391(a)(1)",
+  "28 U.S.C.\n19(a)",
+  "28 U.S.C.\n8 || § 1915A(b)",
+  "28 U.S.C. §\n27\n\n1 The motion was granted.",
+  "9 U.S.C. §\n\n4.",
+  "15 U.S.C. § 168111",
+  "15 U.S.C. § 80a-35(b)",
+  "36 U.S.C. § 100101 and section 100301 of title 54, United States Code",
+  "42 U.S.C. §§ 300ff–101, 300ff–111",
+  "16 U.S.C. § 8–1",
+  "26 C.F.R. § 1.401(k)-1(a)(1) and (2)",
+  "42 U.S.C. § 2000e–2 et seq.",
+];
+
+const readerDigests = {
+  1: "bba44e2ca2fcf53e8ac4302fd890abdc1a086ff7347bd061d5a7ff371aa11780",
+};
+
+test("the reader revision pins full citation output including offsets", () => {
+  const inputs = [...revisionCases, ...snippets.map(({ text }) => text)];
+  const output = inputs.map((text) => locateUsCodeCitations(text));
+  expect(sha256Hex(JSON.stringify(output))).toBe(
+    readerDigests[US_CODE_READER_REVISION],
+  );
+});
 
 const readSnippet = (text: string) =>
   locateUsCodeCitations(text).map((citation) => [
