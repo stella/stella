@@ -49,11 +49,13 @@ export type LibraryInspectorWork = {
 export const LibraryWorkInspector = ({
   work,
   canCreate,
+  showJurisdiction = false,
   onClose,
   onUploadEdition,
 }: {
   work: LibraryInspectorWork;
   canCreate: boolean;
+  showJurisdiction?: boolean;
   onClose: () => void;
   onUploadEdition: (work: LibraryInspectorWork) => void;
 }) => {
@@ -86,7 +88,9 @@ export const LibraryWorkInspector = ({
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-1.5">
                 <Badge>{formatWorkKindLabel(work.workKind)}</Badge>
-                {work.jurisdiction ? <Badge>{work.jurisdiction}</Badge> : null}
+                {showJurisdiction && work.jurisdiction ? (
+                  <Badge>{work.jurisdiction}</Badge>
+                ) : null}
               </div>
               <h2 className="pt-0.5 text-sm leading-snug font-semibold">
                 {work.title}

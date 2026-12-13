@@ -428,6 +428,7 @@ const UploadEditionDialog = ({
 const LibraryWorkRow = ({
   work,
   isSelected,
+  showJurisdiction,
   canCreate,
   canDelete,
   onSelectInspect,
@@ -438,6 +439,7 @@ const LibraryWorkRow = ({
 }: {
   work: LibraryInspectorWork;
   isSelected: boolean;
+  showJurisdiction: boolean;
   canCreate: boolean;
   canDelete: boolean;
   onSelectInspect: () => void;
@@ -545,9 +547,11 @@ const LibraryWorkRow = ({
               {publicationYear !== null ? String(publicationYear) : ""}
             </span>
 
-            <span className="text-muted-foreground text-2xs hidden w-9 text-center font-medium sm:inline">
-              {work.jurisdiction ?? ""}
-            </span>
+            {showJurisdiction ? (
+              <span className="text-muted-foreground text-2xs hidden w-9 text-center font-medium sm:inline">
+                {work.jurisdiction ?? ""}
+              </span>
+            ) : null}
           </div>
         </span>
       </Button>
@@ -604,6 +608,7 @@ const LibraryCatalogueList = ({
   worksView,
   canCreate,
   canDelete,
+  showJurisdiction,
   selectedWorkId,
   onOpenImportPicker,
   onOpenCreate,
@@ -618,6 +623,7 @@ const LibraryCatalogueList = ({
   worksView: ReturnType<typeof queryView>;
   canCreate: boolean;
   canDelete: boolean;
+  showJurisdiction: boolean;
   selectedWorkId: string | null;
   onOpenImportPicker: () => void;
   onOpenCreate: () => void;
@@ -731,6 +737,7 @@ const LibraryCatalogueList = ({
           onOpenReader={() => onOpenReader(work)}
           onSelectInspect={() => onSelectInspect(work.id)}
           onUploadEdition={() => onUploadEdition(work)}
+          showJurisdiction={showJurisdiction}
           work={work}
         />
       ))}
@@ -1192,6 +1199,7 @@ const MemberLibraryPage = () => {
             onSelectInspect={(workId) => setSelectedWorkId(workId)}
             onUploadEdition={(work) => setUploadTarget(work)}
             selectedWorkId={selectedWorkId}
+            showJurisdiction={jurisdictions.length > 1}
             worksView={worksView}
           />
         </ScrollArea>
@@ -1202,6 +1210,7 @@ const MemberLibraryPage = () => {
           canCreate={canCreate}
           onClose={() => setSelectedWorkId(null)}
           onUploadEdition={(work) => setUploadTarget(work)}
+          showJurisdiction={jurisdictions.length > 1}
           work={selectedWork}
         />
       ) : null}

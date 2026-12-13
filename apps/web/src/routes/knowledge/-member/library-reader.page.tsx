@@ -34,13 +34,12 @@ import {
   ChevronRightIcon,
   CopyFromMenuIcon,
   GlobeIcon,
+  InfoIcon,
   ListTreeIcon,
   LockIcon,
   Maximize2Icon,
   MessageSquareTextIcon,
   Minimize2Icon,
-  PanelLeftIcon,
-  PanelRightIcon,
   SearchIcon,
   SparklesIcon,
 } from "@stll/ui/icons";
@@ -734,7 +733,7 @@ const LibraryReaderHeader = ({
           size="icon-xs"
           variant={showLeftRail ? "secondary" : "ghost"}
         >
-          <PanelLeftIcon className="size-3.5" />
+          <ListTreeIcon className="size-3.5" />
         </Button>
         <Button
           aria-label={t("internalLibrary.findAction")}
@@ -775,7 +774,7 @@ const LibraryReaderHeader = ({
           size="icon-xs"
           variant={showInspector ? "secondary" : "ghost"}
         >
-          <PanelRightIcon className="size-3.5" />
+          <InfoIcon className="size-3.5" />
         </Button>
       </div>
 
