@@ -2375,12 +2375,19 @@ pub(crate) mod tests {
     // Sweep with `now` 25 hours ahead of `aged_dir` and 1 hour ahead of `fresh_dir`
     // by first running with `now` far in the future for `aged_dir`, then testing
     // boundary behavior: `now + 25h` removes both, whereas `now + 1h` removes neither.
-    let now = std::time::SystemTime::now();
-    sweep_harness_home_scratch(&config_root, now + Duration::from_secs(60 * 60));
+    let created_at = std::fs::metadata(&aged_dir)
+      .unwrap()
+      .modified()
+      .unwrap()
+      .max(std::fs::metadata(&fresh_dir).unwrap().modified().unwrap());
+    sweep_harness_home_scratch(&config_root, created_at + Duration::from_secs(60 * 60));
     assert!(aged_dir.is_dir(), "entries younger than 24h stay");
     assert!(fresh_dir.is_dir(), "entries younger than 24h stay");
 
-    sweep_harness_home_scratch(&config_root, now + Duration::from_secs(25 * 60 * 60));
+    sweep_harness_home_scratch(
+      &config_root,
+      created_at + Duration::from_secs(25 * 60 * 60),
+    );
     assert!(!aged_dir.exists(), "aged scratch dir is swept");
     assert!(!fresh_dir.exists(), "aged scratch dir is swept");
     assert!(
