@@ -48,6 +48,10 @@ const OUTBOUND_REQUEST_CALLERS = new Map([
     "apps/api/src/lib/legal-search/public-read-timeout-context.ts",
   ],
   ["outboundRequests", "apps/api/src/lib/auth/authorized-outbound-fetch.ts"],
+  [
+    "fetchRuntimeCredentialEndpoint",
+    "apps/api/src/lib/aws/runtime-credentials.ts",
+  ],
 ]);
 
 const ALTERNATE_READERS = new Set([
@@ -443,7 +447,7 @@ export default eslintCompatPlugin({
           missingOwner:
             "The registered {{transport}} transport must invoke its canonical withPublicReadIo() scope.",
           confinedRequest:
-            "Raw outbound request primitives may only be used by their canonical scope or permit facade.",
+            "Raw outbound request primitives may only be used by their canonical scope, permit facade or credential reader.",
           wrongOwner:
             "This transport owner must use its registered {{transport}} kind.",
         },

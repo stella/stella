@@ -85,7 +85,7 @@ const readCredentialEndpoint = async ({
 > => {
   const read = await Result.tryPromise({
     try: async () => {
-      const response = await fetchRuntimeCredentialEndpoint(
+      const answer = await fetchRuntimeCredentialEndpoint(
         url,
         {
           ...(headers === undefined ? {} : { headers }),
@@ -95,6 +95,15 @@ const readCredentialEndpoint = async ({
         },
         fetcher,
       );
+      if (answer.isErr()) {
+        return Result.err(
+          new AwsCredentialEndpointError({
+            message: "Credential endpoint could not be asked",
+            cause: answer.error,
+          }),
+        );
+      }
+      const response = answer.value;
       if (!response.ok) {
         await response.body?.cancel();
         return Result.err(
@@ -125,8 +134,10 @@ const readCredentialEndpoint = async ({
  * when it is not configured or the configuration is unusable.
  *
  * A URL here means a task role is intended and reachable, which is what makes
- * an IMDS fallback a widening rather than a retry. A malformed URI returns null
- * and keeps its long-standing "ignore and carry on" behaviour.
+ * an IMDS fallback a widening rather than a retry. That holds for an address
+ * the request then refuses, so its protocol and host are not judged here. A
+ * malformed URI returns null and keeps its long-standing "ignore and carry on"
+ * behaviour.
  */
 const containerCredentialsUrl = (runtimeEnv: AwsRuntimeEnv): string | null => {
   const relativeUri = runtimeEnv["AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"];
@@ -143,14 +154,7 @@ const containerCredentialsUrl = (runtimeEnv: AwsRuntimeEnv): string | null => {
     return null;
   }
 
-  const parsedUrl = URL.parse(fullUri);
-  if (
-    parsedUrl === null ||
-    (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:")
-  ) {
-    return null;
-  }
-  return parsedUrl.toString();
+  return URL.parse(fullUri)?.href ?? null;
 };
 
 type ContainerCredentialsUnavailable = {
@@ -198,7 +202,17 @@ const readContainerCredentials = async ({
         cause: token.error,
       });
     }
-    headers["Authorization"] = token.value.trim();
+    const authorization = token.value.trim();
+    if (authorization === "") {
+      return Result.err({
+        type: "container-unavailable",
+        reason: "token-unreadable",
+        cause: new AwsCredentialEndpointError({
+          message: "Credential authorization token file is empty",
+        }),
+      });
+    }
+    headers["Authorization"] = authorization;
   }
 
   const document = await readCredentialEndpoint({

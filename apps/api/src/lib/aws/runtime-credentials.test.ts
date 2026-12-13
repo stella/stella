@@ -90,6 +90,99 @@ describe("container credentials", () => {
   });
 
   test.each([
+    ["empty", ""],
+    ["blank", " \n\t\n"],
+  ])("takes an %s token file for an unreadable one", async (_name, content) => {
+    const directory = await mkdtemp(path.join(tmpdir(), "stella-role-"));
+    const tokenFile = path.join(directory, "token");
+    await Bun.write(tokenFile, content);
+    const { fetcher, urls } = recordingFetcher();
+
+    const outcome = await resolveAwsRuntimeCredentials({
+      fetcher,
+      runtimeEnv: {
+        AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/v2/credentials/task",
+        AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: tokenFile,
+      },
+    });
+    await rm(directory, { recursive: true });
+
+    expect(outcome).toMatchObject({
+      type: "container-unavailable",
+      reason: "token-unreadable",
+    });
+    expect(urls).toEqual([]);
+  });
+
+  test.each([
+    "http://credentials.example/role",
+    "http://169.254.170.2.credentials.example/role",
+    "http://169.254.170.2@credentials.example/role",
+    "http://localhost.credentials.example/role",
+    "http://127.0.0.10/role",
+    "http://[fd00:ec2::230]/role",
+    "ftp://169.254.170.2/role",
+    "file:///role",
+  ])("asks neither %s nor the instance endpoint", async (url) => {
+    const { fetcher, urls } = recordingFetcher();
+
+    const outcome = await resolveAwsRuntimeCredentials({
+      fetcher,
+      runtimeEnv: { AWS_CONTAINER_CREDENTIALS_FULL_URI: url },
+    });
+
+    expect(outcome).toMatchObject({
+      type: "container-unavailable",
+      reason: "endpoint-failed",
+    });
+    expect(urls).toEqual([]);
+  });
+
+  test.each([
+    "https://credentials.example/role",
+    "http://169.254.170.23/v1/credentials",
+    "http://[fd00:ec2::23]/v1/credentials",
+    "http://[::1]:4000/role",
+    "http://LOCALHOST:4000/role",
+  ])("accepts the endpoint %s", async (url) => {
+    const urls: string[] = [];
+
+    const outcome = await resolveAwsRuntimeCredentials({
+      fetcher: async (input) => {
+        urls.push(urlOf(input));
+        return await Promise.resolve(Response.json(credentialDocument));
+      },
+      runtimeEnv: { AWS_CONTAINER_CREDENTIALS_FULL_URI: url },
+    });
+
+    expect(outcome).toEqual(loaded);
+    expect(urls).toEqual([new URL(url).href]);
+  });
+
+  test("does not follow a redirect", async () => {
+    const asked: string[] = [];
+    using endpoint = serveCredentials((request) => {
+      const { pathname } = new URL(request.url);
+      asked.push(pathname);
+      return pathname === "/elsewhere"
+        ? Response.json(credentialDocument)
+        : Response.redirect("/elsewhere", 302);
+    });
+
+    const outcome = await resolveAwsRuntimeCredentials({
+      runtimeEnv: {
+        AWS_CONTAINER_CREDENTIALS_FULL_URI: new URL("/role", endpoint.url).href,
+      },
+    });
+
+    expect(outcome).toMatchObject({
+      type: "container-unavailable",
+      reason: "endpoint-failed",
+    });
+    expect(asked).toEqual(["/role"]);
+  });
+
+  test.each([
     ["a refusal", () => new Response("denied", { status: 403 })],
     ["a document that is not JSON", () => new Response("role-secret-key")],
     ["an incomplete document", () => Response.json({ AccessKeyId: "a" })],

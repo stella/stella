@@ -285,3 +285,35 @@ test("raw outbound requests are confined to the permit facade", async () => {
     );
   }
 });
+
+test("the credential endpoint request is confined to the runtime credential reader", async () => {
+  const code = [
+    'import { fetchRuntimeCredentialEndpoint as request } from "@/api/lib/safe-outbound-fetch";',
+    "await request(url, init);",
+    'import * as outbound from "@/api/lib/safe-outbound-fetch";',
+    "await outbound.fetchRuntimeCredentialEndpoint(url, init);",
+    "const alias = outbound.fetchRuntimeCredentialEndpoint;",
+    "export const forwarded = request;",
+    'export { fetchRuntimeCredentialEndpoint as relay } from "@/api/lib/safe-outbound-fetch";',
+  ].join("\n");
+  const confined = [1, 2, 4, 5, 6, 7];
+  const expected = [
+    ["apps/api/src/handlers/documents/read.ts", confined],
+    ["apps/api/src/lib/aws/sigv4.ts", confined],
+    ["apps/api/src/lib/auth/authorized-outbound-fetch.ts", confined],
+    ["apps/api/src/lib/aws/runtime-credentials.ts", [6, 7]],
+  ] as const;
+  const results = await Promise.all(
+    expected.map(async ([caller]) => [
+      caller,
+      await lintSingleRule("require-owned-public-read-transport", code, {
+        plugin: "public-law-read-boundary",
+        sourcePath: caller,
+        cwd: "scratch",
+      }),
+    ]),
+  );
+  expect(results).toEqual(
+    expected.map(([caller, lines]) => [caller, [...lines]]),
+  );
+});

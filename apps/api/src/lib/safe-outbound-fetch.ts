@@ -1384,19 +1384,63 @@ export const fetchPublicReadRequest = async ({
 };
 
 /**
+ * Hosts that answer credential requests without TLS: the instance, ECS and EKS
+ * metadata endpoints, and an agent on this machine. Spelled as `URL.hostname`
+ * prints them, because that is what they are compared with.
+ */
+const PLAINTEXT_CREDENTIAL_HOSTS: ReadonlySet<string> = new Set([
+  "169.254.169.254",
+  "169.254.170.2",
+  "169.254.170.23",
+  "[fd00:ec2::23]",
+  "127.0.0.1",
+  "[::1]",
+  "localhost",
+]);
+
+const isRuntimeCredentialUrl = (url: string): boolean => {
+  const parsed = URL.parse(url);
+  if (parsed === null) {
+    return false;
+  }
+  return (
+    parsed.protocol === "https:" ||
+    (parsed.protocol === "http:" &&
+      PLAINTEXT_CREDENTIAL_HOSTS.has(parsed.hostname))
+  );
+};
+
+/**
  * Asks the credential endpoint of the runtime this process runs on. The
- * address is link-local, which the validated requests below refuse, so this
- * one is for `lib/aws/runtime-credentials` alone.
+ * address is usually link-local, which the validated requests below refuse, so
+ * this one has its own list of hosts and follows no redirect away from them.
+ * Only `lib/aws/runtime-credentials` may import it
+ * (`require-owned-public-read-transport`).
  */
 export const fetchRuntimeCredentialEndpoint = async (
   url: string,
   init: FetchWithTimeoutInit,
   fetcher?: Fetcher,
-): Promise<Response> => {
+): Promise<Result<Response, SafeOutboundFetchError>> => {
+  if (!isRuntimeCredentialUrl(url)) {
+    return Result.err(
+      new SafeOutboundFetchError({
+        message: "Credential endpoint address is not allowed",
+      }),
+    );
+  }
   const request =
     fetcher === undefined ? fetchWithTimeout : createFetchWithTimeout(fetcher);
-  // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- url comes only from the AWS metadata endpoints or the operator's AWS_CONTAINER_CREDENTIALS_FULL_URI, never request input
-  return await request(url, init);
+  return await Result.tryPromise({
+    try: async () =>
+      // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- the address was checked above: https, or a fixed credential host
+      await request(url, { ...init, redirect: "error" }),
+    catch: (cause) =>
+      new SafeOutboundFetchError({
+        message: "Credential endpoint request failed",
+        cause,
+      }),
+  });
 };
 
 export const outboundRequests = {
