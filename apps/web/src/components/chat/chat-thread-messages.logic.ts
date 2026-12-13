@@ -246,22 +246,38 @@ export const EMPTY_RESTORATION_PAIRS: readonly ChatAnonRestoration[] =
  * single assistant message so the rehype plugin builds one pattern
  * per stream.
  */
+const anonRestorationsCache = new WeakMap<
+  PersistedChatMessage,
+  readonly ChatAnonRestoration[]
+>();
+
 export const collectAnonRestorations = (
   message: PersistedChatMessage,
 ): readonly ChatAnonRestoration[] => {
-  const seen = new Map<string, string>();
+  const cached = anonRestorationsCache.get(message);
+  if (cached !== undefined) {
+    return cached;
+  }
   const restorationPairs = message.metadata?.anonRestorations?.pairs;
-  if (restorationPairs) {
-    for (const pair of restorationPairs) {
-      if (!seen.has(pair.placeholder)) {
-        seen.set(pair.placeholder, pair.original);
-      }
+  if (!restorationPairs || restorationPairs.length === 0) {
+    anonRestorationsCache.set(message, EMPTY_RESTORATION_PAIRS);
+    return EMPTY_RESTORATION_PAIRS;
+  }
+  const seen = new Map<string, string>();
+  for (const pair of restorationPairs) {
+    if (!seen.has(pair.placeholder)) {
+      seen.set(pair.placeholder, pair.original);
     }
   }
-  return [...seen.entries()].map(([placeholder, original]) => ({
-    placeholder,
-    original,
-  }));
+  const result =
+    seen.size === 0
+      ? EMPTY_RESTORATION_PAIRS
+      : [...seen.entries()].map(([placeholder, original]) => ({
+          placeholder,
+          original,
+        }));
+  anonRestorationsCache.set(message, result);
+  return result;
 };
 
 /**

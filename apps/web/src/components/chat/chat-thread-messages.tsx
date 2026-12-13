@@ -556,6 +556,201 @@ const placeLiveTurnStatus = ({
 /** A page that names no one: the thread is shared with nobody. */
 const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
 
+type ChatMessageNodeProps = {
+  activeFileName: ChatThreadMessagesProps["activeFileName"];
+  activeOrganizationId: string;
+  askUserEditAndRerun: ChatThreadMessagesProps["onAskUserEditAndRerun"];
+  assistantTextDensity: NonNullable<
+    ChatThreadMessagesProps["assistantTextDensity"]
+  >;
+  attributionPerson: ChatThreadPerson | null;
+  attributionOfEdit: boolean;
+  author: ChatThreadPerson | null;
+  authorName: string | null | undefined;
+  canFork: boolean;
+  canRetry: boolean;
+  contextMatterIds: readonly string[] | undefined;
+  continuePaused: ChatThreadMessagesProps["onContinuePausedTurn"];
+  disabled: boolean;
+  exportArtifact: ReturnType<typeof findCreateDocumentArtifactForMessage>;
+  followUps: ChatThreadMessagesProps["followUps"];
+  isAwaitingUser: boolean;
+  isGenerating: boolean;
+  isLatestAssistantMessage: boolean;
+  message: ChatUIMessage;
+  onAnswerEdited: ChatThreadMessagesProps["onAnswerEdited"];
+  onAskUserEditingChange: ChatThreadMessagesProps["onAskUserEditingChange"];
+  onAskUserSubmit: ChatThreadMessagesProps["onAskUserSubmit"];
+  onCreateDocumentResolve: ChatThreadMessagesProps["onCreateDocumentResolve"];
+  onOpenCreateDocumentDraft: ChatThreadMessagesProps["onOpenCreateDocumentDraft"];
+  onOpenCreatedDocument: ChatThreadMessagesProps["onOpenCreatedDocument"];
+  onOpenPlaybook: ChatThreadMessagesProps["onOpenPlaybook"];
+  onResend: ChatThreadMessagesProps["onResend"];
+  readOnly: boolean;
+  restorationPairs: readonly ChatAnonRestoration[];
+  revisionThreadId: string | undefined;
+  rewriteNote: ChatMessageRewriteMark | null;
+  shouldShowToolCalls: boolean;
+  streamdownComponents: ChatThreadMessagesProps["streamdownComponents"];
+  threadRef: ChatThreadMessagesProps["threadRef"];
+  turnRunning: boolean;
+  userMessageEdit: UserMessageEditActions | undefined;
+  workspaceId: ChatThreadMessagesProps["workspaceId"];
+};
+
+const ChatMessageNodeImpl = ({
+  activeFileName,
+  activeOrganizationId,
+  askUserEditAndRerun,
+  assistantTextDensity,
+  attributionPerson,
+  attributionOfEdit,
+  author,
+  authorName,
+  canFork,
+  canRetry,
+  contextMatterIds,
+  continuePaused,
+  disabled,
+  exportArtifact,
+  followUps,
+  isAwaitingUser,
+  isGenerating,
+  isLatestAssistantMessage,
+  message,
+  onAnswerEdited,
+  onAskUserEditingChange,
+  onAskUserSubmit,
+  onCreateDocumentResolve,
+  onOpenCreateDocumentDraft,
+  onOpenCreatedDocument,
+  onOpenPlaybook,
+  onResend,
+  readOnly,
+  restorationPairs,
+  revisionThreadId,
+  rewriteNote,
+  shouldShowToolCalls,
+  streamdownComponents,
+  threadRef,
+  turnRunning,
+  userMessageEdit,
+  workspaceId,
+}: ChatMessageNodeProps) => {
+  const attribution =
+    attributionPerson === null
+      ? null
+      : { person: attributionPerson, ofEdit: attributionOfEdit };
+  return (
+    <ChatRenderErrorBoundary
+      fallback={<MessageRenderFallback message={message} />}
+      resetOn={message.parts}
+      surface="chat-message"
+    >
+      <Message from={message.role} data-chat-message-id={message.id}>
+        <ChatMessageActionsScope
+          canExport={hasNonBlankTextPart(message)}
+          canFork={canFork}
+          contextMatterIds={contextMatterIds}
+          exportArtifact={exportArtifact}
+          localFilesUndone={message.metadata?.localFilesUndone !== undefined}
+          message={message}
+          threadRef={messageActionsThreadRef(message, threadRef)}
+        >
+          <MessageContent
+            className={cn(showsFullWidthResource(message) && "w-full")}
+          >
+            <MessageBodyRender
+              render={() => {
+                const policy = CHAT_MESSAGE_RENDER_POLICY[message.role];
+                switch (policy) {
+                  case "activity":
+                    return renderActivityMessage(message.parts);
+                  case "assistant":
+                    return (
+                      <ChatAnswerDecisionProvider
+                        message={message}
+                        isAwaitingUser={isAwaitingUser}
+                      >
+                        <AssistantMessageParts
+                          activeFileName={activeFileName}
+                          activeOrganizationId={activeOrganizationId}
+                          assistantTextDensity={assistantTextDensity}
+                          isAwaitingUser={isAwaitingUser}
+                          isGenerating={isGenerating}
+                          isLatestAssistantMessage={isLatestAssistantMessage}
+                          message={message}
+                          onAskUserEditAndRerun={askUserEditAndRerun}
+                          onAskUserEditingChange={onAskUserEditingChange}
+                          onAskUserSubmit={onAskUserSubmit}
+                          onCreateDocumentResolve={onCreateDocumentResolve}
+                          onOpenCreateDocumentDraft={onOpenCreateDocumentDraft}
+                          onOpenCreatedDocument={onOpenCreatedDocument}
+                          onOpenPlaybook={onOpenPlaybook}
+                          readOnly={readOnly}
+                          turnStatus={turnRunning ? "running" : "finished"}
+                          shouldShowToolCalls={shouldShowToolCalls}
+                          streamdownComponents={streamdownComponents}
+                          workspaceId={workspaceId}
+                          threadRef={threadRef}
+                        />
+                        <AnswerFooter
+                          density={assistantTextDensity}
+                          followUps={followUps}
+                          message={message}
+                          latestMessageId={
+                            isLatestAssistantMessage ? message.id : null
+                          }
+                          onContinue={continuePaused}
+                        >
+                          <AnswerFooterMeta
+                            attribution={attribution}
+                            canFork={canFork}
+                            canRetry={canRetry}
+                            disabled={disabled}
+                            message={message}
+                            onAnswerEdited={onAnswerEdited}
+                            onResend={onResend}
+                            revisionThreadId={revisionThreadId}
+                            threadRef={threadRef}
+                            turnRunning={turnRunning}
+                            workspaceId={workspaceId}
+                          />
+                        </AnswerFooter>
+                      </ChatAnswerDecisionProvider>
+                    );
+                  case "text":
+                    return (
+                      <UserMessageBody
+                        actions={userMessageEdit}
+                        author={author}
+                        authorName={authorName}
+                        isGenerating={isGenerating}
+                        message={message}
+                        restorationPairs={restorationPairs}
+                        rewriteNote={rewriteNote}
+                        threadRef={threadRef}
+                      />
+                    );
+                  default:
+                    policy satisfies never;
+                    return panic("Unhandled chat message render policy");
+                }
+              }}
+            />
+          </MessageContent>
+        </ChatMessageActionsScope>
+      </Message>
+    </ChatRenderErrorBoundary>
+  );
+};
+
+/**
+ * Per-message memo boundary so settled turns skip re-rendering on every
+ * streamed chunk appended to the active turn.
+ */
+const ChatMessageNode = memo(ChatMessageNodeImpl);
+
 export const ChatThreadMessages = ({
   activitySession,
   activeFileName,
@@ -652,129 +847,66 @@ export const ChatThreadMessages = ({
     const canFork = answerCanFork({ generationActive, message, messages });
     const author = authorOf(message);
     const turnAction = turnActionFor(message);
-    const askUserEditAndRerun = turnAction(onAskUserEditAndRerun);
-    const turnRunning = activeTurnMessageIds.has(message.id);
+    const attribution =
+      CHAT_MESSAGE_RENDER_POLICY[message.role] === "assistant"
+        ? rewrites.attributionOf(author, index)
+        : null;
+    const isTextMessage = CHAT_MESSAGE_RENDER_POLICY[message.role] === "text";
     return (
-      <ChatRenderErrorBoundary
-        fallback={<MessageRenderFallback message={message} />}
+      <ChatMessageNode
+        activeFileName={activeFileName}
+        activeOrganizationId={activeOrganizationId}
+        askUserEditAndRerun={turnAction(onAskUserEditAndRerun)}
+        assistantTextDensity={assistantTextDensity}
+        attributionOfEdit={attribution?.ofEdit ?? false}
+        attributionPerson={attribution?.person ?? null}
+        author={author}
+        authorName={isTextMessage ? rewrites.othersName(author) : undefined}
+        canFork={canFork}
+        canRetry={
+          CHAT_MESSAGE_RENDER_POLICY[message.role] === "assistant" &&
+          canRetryAssistantMessage({
+            error,
+            isGenerating: generationActive,
+            messageId: message.id,
+            messages,
+          })
+        }
+        contextMatterIds={branchSource?.contextMatterIds}
+        continuePaused={turnAction(continuePaused)}
+        disabled={generationActive || !!awaitedAssistantMessageId}
+        exportArtifact={
+          canFork ? findCreateDocumentArtifactForMessage(messages, index) : null
+        }
+        followUps={followUps}
+        isAwaitingUser={awaitedAssistantMessageId === message.id}
+        isGenerating={generationActive}
+        isLatestAssistantMessage={message.id === retryableAssistantMessageId}
         key={message.id}
-        resetOn={message.parts}
-        surface="chat-message"
-      >
-        <Message from={message.role} data-chat-message-id={message.id}>
-          <ChatMessageActionsScope
-            canExport={hasNonBlankTextPart(message)}
-            canFork={canFork}
-            contextMatterIds={branchSource?.contextMatterIds}
-            exportArtifact={
-              canFork
-                ? findCreateDocumentArtifactForMessage(messages, index)
-                : null
-            }
-            localFilesUndone={message.metadata?.localFilesUndone !== undefined}
-            message={message}
-            threadRef={messageActionsThreadRef(message, threadRef)}
-          >
-            <MessageContent
-              className={cn(showsFullWidthResource(message) && "w-full")}
-            >
-              <MessageBodyRender
-                render={() => {
-                  const policy = CHAT_MESSAGE_RENDER_POLICY[message.role];
-                  switch (policy) {
-                    case "activity":
-                      return renderActivityMessage(message.parts);
-                    case "assistant":
-                      return (
-                        <ChatAnswerDecisionProvider
-                          message={message}
-                          isAwaitingUser={
-                            awaitedAssistantMessageId === message.id
-                          }
-                        >
-                          <AssistantMessageParts
-                            activeFileName={activeFileName}
-                            activeOrganizationId={activeOrganizationId}
-                            assistantTextDensity={assistantTextDensity}
-                            isAwaitingUser={
-                              awaitedAssistantMessageId === message.id
-                            }
-                            isGenerating={generationActive}
-                            isLatestAssistantMessage={
-                              message.id === retryableAssistantMessageId
-                            }
-                            message={message}
-                            onAskUserEditAndRerun={askUserEditAndRerun}
-                            onAskUserEditingChange={onAskUserEditingChange}
-                            onAskUserSubmit={onAskUserSubmit}
-                            onCreateDocumentResolve={onCreateDocumentResolve}
-                            onOpenCreateDocumentDraft={
-                              onOpenCreateDocumentDraft
-                            }
-                            onOpenCreatedDocument={onOpenCreatedDocument}
-                            onOpenPlaybook={onOpenPlaybook}
-                            readOnly={readOnly}
-                            turnStatus={turnRunning ? "running" : "finished"}
-                            shouldShowToolCalls={shouldShowToolCalls}
-                            streamdownComponents={streamdownComponents}
-                            workspaceId={workspaceId}
-                            threadRef={threadRef}
-                          />
-                          <AnswerFooter
-                            density={assistantTextDensity}
-                            followUps={followUps}
-                            message={message}
-                            latestMessageId={retryableAssistantMessageId}
-                            onContinue={turnAction(continuePaused)}
-                          >
-                            <AnswerFooterMeta
-                              attribution={rewrites.attributionOf(
-                                author,
-                                index,
-                              )}
-                              canFork={canFork}
-                              canRetry={canRetryAssistantMessage({
-                                error,
-                                isGenerating: generationActive,
-                                messageId: message.id,
-                                messages,
-                              })}
-                              disabled={
-                                generationActive || !!awaitedAssistantMessageId
-                              }
-                              message={message}
-                              onAnswerEdited={turnAction(onAnswerEdited)}
-                              onResend={rewriteAction(onResend)}
-                              revisionThreadId={turnAction(threadRef?.threadId)}
-                              threadRef={threadRef}
-                              turnRunning={turnRunning}
-                              workspaceId={workspaceId}
-                            />
-                          </AnswerFooter>
-                        </ChatAnswerDecisionProvider>
-                      );
-                    case "text":
-                      return (
-                        <UserMessageBody
-                          actions={rewriteAction(userMessageEdit)}
-                          author={author}
-                          rewrites={rewrites}
-                          index={index}
-                          isGenerating={generationActive}
-                          message={message}
-                          messages={messages}
-                        />
-                      );
-                    default:
-                      policy satisfies never;
-                      return panic("Unhandled chat message render policy");
-                  }
-                }}
-              />
-            </MessageContent>
-          </ChatMessageActionsScope>
-        </Message>
-      </ChatRenderErrorBoundary>
+        message={message}
+        onAnswerEdited={turnAction(onAnswerEdited)}
+        onAskUserEditingChange={onAskUserEditingChange}
+        onAskUserSubmit={onAskUserSubmit}
+        onCreateDocumentResolve={onCreateDocumentResolve}
+        onOpenCreateDocumentDraft={onOpenCreateDocumentDraft}
+        onOpenCreatedDocument={onOpenCreatedDocument}
+        onOpenPlaybook={onOpenPlaybook}
+        onResend={rewriteAction(onResend)}
+        readOnly={readOnly}
+        restorationPairs={
+          isTextMessage
+            ? getFollowingAssistantRestorations(messages, index)
+            : EMPTY_RESTORATION_PAIRS
+        }
+        revisionThreadId={turnAction(threadRef?.threadId)}
+        rewriteNote={isTextMessage ? rewrites.noteOf(message) : null}
+        shouldShowToolCalls={shouldShowToolCalls}
+        streamdownComponents={streamdownComponents}
+        threadRef={threadRef}
+        turnRunning={activeTurnMessageIds.has(message.id)}
+        userMessageEdit={rewriteAction(userMessageEdit)}
+        workspaceId={workspaceId}
+      />
     );
   };
 
@@ -834,16 +966,21 @@ export const ChatThreadMessages = ({
               </ConsultDisclosureScope>
             );
           }
+          const headerAuthor = authorOf(turn.header);
           return (
             <ConsultDisclosureScope key={turn.header.id}>
               <StickyUserTurn
-                headerIndex={turn.index}
+                authorName={rewrites.othersName(headerAuthor)}
                 headerMessage={turn.header}
                 isGenerating={generationActive}
-                messages={messages}
+                restorationPairs={getFollowingAssistantRestorations(
+                  messages,
+                  turn.index,
+                )}
+                rewriteNote={rewrites.noteOf(turn.header)}
                 scrollRef={scrollRef}
-                rewrites={rewrites}
-                sender={authorOf(turn.header)}
+                sender={headerAuthor}
+                threadRef={threadRef}
                 userMessageEdit={rewriteAction(userMessageEdit)}
               >
                 {body}
@@ -873,15 +1010,16 @@ export const ChatThreadMessages = ({
 };
 
 type StickyUserTurnProps = {
-  headerIndex: number;
+  authorName: string | null | undefined;
   headerMessage: PersistedChatMessage;
   isGenerating: boolean;
-  messages: readonly PersistedChatMessage[];
+  restorationPairs: readonly ChatAnonRestoration[];
+  rewriteNote: ChatMessageRewriteMark | null;
   scrollRef: RefObject<HTMLDivElement | null> | null;
   userMessageEdit: UserMessageEditActions | undefined;
   /** Who sent the message in a shared thread; null in a private one. */
   sender: ChatThreadPerson | null;
-  rewrites: TranscriptRewrites;
+  threadRef: ChatThreadRef | undefined;
   children: ReactNode;
 };
 
@@ -913,20 +1051,21 @@ const publishStickyUserHeaderLayout = (
  * turn's header takes over.
  */
 const StickyUserTurn = ({
-  headerIndex,
+  authorName,
   headerMessage,
   isGenerating,
-  messages,
+  restorationPairs,
+  rewriteNote,
   scrollRef,
   sender,
-  rewrites,
+  threadRef,
   userMessageEdit,
   children,
 }: StickyUserTurnProps) => {
   const t = useTranslations();
   const messageEdit = useUserMessageEdit({
     actions: userMessageEdit,
-    authorName: rewrites.othersName(sender),
+    authorName,
     isGenerating,
     message: headerMessage,
   });
@@ -938,10 +1077,6 @@ const StickyUserTurn = ({
   // An open edit stays in flow at full size: pinned, the editor would cover
   // the answer it is being edited above.
   const isPinned = isStuck && !messageEdit.editing;
-  const restorationPairs = getFollowingAssistantRestorations(
-    messages,
-    headerIndex,
-  );
   const fileParts = userAttachmentParts(headerMessage.parts);
   // A file-only turn (attachments, no visible text) would pin as an empty
   // bubble once stuck, because the full attachments row hides while stuck and
@@ -1118,8 +1253,9 @@ const StickyUserTurn = ({
           />
           <TranscriptRewriteNote
             className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
-            message={headerMessage}
-            rewrites={rewrites}
+            messageId={headerMessage.id}
+            note={rewriteNote}
+            threadRef={threadRef}
           />
           <Message
             className={cn(
@@ -2505,8 +2641,7 @@ type AssistantPartRenderEntry =
 
 type TextMessagePartsProps = {
   message: ChatUIMessage;
-  messages: ChatUIMessage[];
-  index: number;
+  restorationPairs: readonly ChatAnonRestoration[];
 };
 
 /**
@@ -2516,25 +2651,30 @@ type TextMessagePartsProps = {
 const UserMessageBody = ({
   actions,
   author,
+  authorName,
   isGenerating,
-  rewrites,
+  rewriteNote,
+  threadRef,
   ...parts
 }: TextMessagePartsProps & {
   actions: UserMessageEditActions | undefined;
   author: ChatThreadPerson | null;
+  authorName: string | null | undefined;
   isGenerating: boolean;
-  rewrites: TranscriptRewrites;
+  rewriteNote: ChatMessageRewriteMark | null;
+  threadRef: ChatThreadRef | undefined;
 }) => (
   <>
     <ChatMessageSender className="mb-1 self-end" person={author} />
     <TranscriptRewriteNote
       className="mb-1 self-end"
-      message={parts.message}
-      rewrites={rewrites}
+      messageId={parts.message.id}
+      note={rewriteNote}
+      threadRef={threadRef}
     />
     <EditableUserMessage
       actions={actions}
-      authorName={rewrites.othersName(author)}
+      authorName={authorName}
       isGenerating={isGenerating}
       message={parts.message}
     >
@@ -2632,8 +2772,6 @@ const AnswerFooterMeta = ({
  * rewrite by someone other than its author, the rewrite actions any writer
  * may take, whom an answer answers, and whose message an edit changes.
  */
-type TranscriptRewrites = ReturnType<typeof transcriptRewrites>;
-
 const transcriptRewrites = ({
   authorOf,
   authorship,
@@ -2674,24 +2812,24 @@ const transcriptRewrites = ({
 /** A message's note of a rewrite by someone other than its author. */
 const TranscriptRewriteNote = ({
   className,
-  message,
-  rewrites,
+  messageId,
+  note,
+  threadRef,
 }: {
   className: string;
-  message: { id: string; role: string };
-  rewrites: TranscriptRewrites;
-}) => {
-  const note = rewrites.noteOf(message);
-  return note === null || rewrites.threadRef === undefined ? null : (
+  messageId: string;
+  note: ChatMessageRewriteMark | null;
+  threadRef: ChatThreadRef | undefined;
+}) =>
+  note === null || threadRef === undefined ? null : (
     <MessageRewriteNote
       className={className}
-      messageId={message.id}
+      messageId={messageId}
       note={note}
       renderMessage={keptMessageRenderer}
-      threadRef={rewrites.threadRef}
+      threadRef={threadRef}
     />
   );
-};
 
 /**
  * The rewrite note of the member's message an answer follows: the nearest
@@ -2716,8 +2854,7 @@ const questionNoteOf = (
 
 const TextMessageParts = ({
   message,
-  messages,
-  index,
+  restorationPairs,
 }: TextMessagePartsProps) => (
   <>
     <MessageAttachments parts={userAttachmentParts(message.parts)} />
@@ -2726,7 +2863,7 @@ const TextMessageParts = ({
         <UserMessageText
           // oxlint-disable-next-line react/no-array-index-key -- message.parts is append-only during streaming (never reordered/removed); index only disambiguates parts within this single message.
           key={`${message.id}-user-text-${partIndex}`}
-          restorationPairs={getFollowingAssistantRestorations(messages, index)}
+          restorationPairs={restorationPairs}
           text={normalizeUserMessageTextForDisplay(part.content)}
         />
       ) : null,
