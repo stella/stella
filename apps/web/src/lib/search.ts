@@ -139,6 +139,21 @@ const searchKeys = {
         limit: params.limit,
       },
     ] as const,
+  aggregations: (params: SearchAggregationsParams) =>
+    [
+      ...searchKeys.owner(params),
+      "aggregations",
+      {
+        query: normalizeSearchQuery(params.query),
+        workspaceIds: params.workspaceIds,
+        types: params.types,
+        kinds: params.kinds,
+        editedByUserIds: params.editedByUserIds,
+        mimeTypes: params.mimeTypes,
+        updatedFrom: params.updatedFrom,
+        updatedTo: params.updatedTo,
+      },
+    ] as const,
   caseLawSection: (params: CaseLawSectionParams) =>
     [
       ...searchKeys.owner(params),
@@ -213,38 +228,75 @@ const belongsToSearchOwner = (
       part.userId === owner.userId,
   ) ?? false;
 
+export type SearchAggregationsParams = Omit<SearchParams, "limit">;
+
 export const searchInfiniteOptions = (params: SearchParams) =>
   resourceQueryOptions(
     infiniteQueryOptions({
       queryKey: searchKeys.query(params),
-      queryFn: async ({ signal, pageParam }) => {
-        const query = normalizeSearchQuery(params.query);
-        const response = await api.search.post(
-          {
-            query,
-            workspaceIds: params.workspaceIds.map((id) =>
-              toSafeId<"workspace">(id),
-            ),
-            kinds: params.kinds,
-            types: params.types,
-            editedByUserIds: params.editedByUserIds,
-            mimeTypes: params.mimeTypes,
-            ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
-            ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
-            ...(pageParam ? { cursor: pageParam } : {}),
-            ...(params.limit !== undefined ? { limit: params.limit } : {}),
-          },
-          { fetch: { signal } },
-        );
+      queryFn: async ({ signal, pageParam }) =>
+        await invokeAppOnlyWrite("search.hits.list", async () => {
+          const query = normalizeSearchQuery(params.query);
+          const response = await api.search.hits.post(
+            {
+              query,
+              workspaceIds: params.workspaceIds.map((id) =>
+                toSafeId<"workspace">(id),
+              ),
+              kinds: params.kinds,
+              types: params.types,
+              editedByUserIds: params.editedByUserIds,
+              mimeTypes: params.mimeTypes,
+              ...(params.updatedFrom
+                ? { updatedFrom: params.updatedFrom }
+                : {}),
+              ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
+              ...(params.limit !== undefined ? { limit: params.limit } : {}),
+            },
+            { fetch: { signal } },
+          );
 
-        return unwrapApiResponse(response);
-      },
+          return unwrapApiResponse(response);
+        }),
       initialPageParam: stringCursorSeed(),
       getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
       placeholderData: (previousData, previousQuery) =>
         belongsToSearchOwner(previousQuery?.queryKey, params)
           ? previousData
           : undefined,
+      enabled: params.enabled,
+    }),
+    { type: "independent" },
+  );
+
+export const searchAggregationsOptions = (params: SearchAggregationsParams) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: searchKeys.aggregations(params),
+      queryFn: async ({ signal }) =>
+        await invokeAppOnlyWrite("search.aggregations.list", async () => {
+          const query = normalizeSearchQuery(params.query);
+          const response = await api.search.aggregations.post(
+            {
+              query,
+              workspaceIds: params.workspaceIds.map((id) =>
+                toSafeId<"workspace">(id),
+              ),
+              kinds: params.kinds,
+              types: params.types,
+              editedByUserIds: params.editedByUserIds,
+              mimeTypes: params.mimeTypes,
+              ...(params.updatedFrom
+                ? { updatedFrom: params.updatedFrom }
+                : {}),
+              ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
+            },
+            { fetch: { signal } },
+          );
+
+          return unwrapApiResponse(response);
+        }),
       enabled: params.enabled,
     }),
     { type: "independent" },

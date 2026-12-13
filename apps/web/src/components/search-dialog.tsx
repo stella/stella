@@ -65,6 +65,7 @@ import {
   isLegalCitationSearch,
   legalCitationSearchOptions,
 } from "@/components/legal-citation-search";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { SavedSearches } from "@/components/saved-searches";
 import {
@@ -164,6 +165,10 @@ import {
   useStorageOwner,
 } from "@/lib/account/use-owner-scoped-state";
 import { useAnalytics } from "@/lib/analytics/provider";
+import {
+  searchTiming,
+  useSearchResultsTiming,
+} from "@/lib/analytics/search-timing";
 import { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -186,6 +191,7 @@ import { toSafeId } from "@/lib/safe-id";
 import {
   hasSearchQueryOrSelectiveFilter,
   recentFilePreviewFieldOptions,
+  searchAggregationsOptions,
   searchInfiniteOptions,
 } from "@/lib/search";
 import type { SearchAISummaryParams } from "@/lib/search";
@@ -727,6 +733,76 @@ const isChatCoveragePartial = (
     ({ chatCoverage }) => chatCoverage === GLOBAL_SEARCH_CHAT_COVERAGE.PARTIAL,
   ) === true;
 
+type SearchDialogFacetBucket = ComponentProps<
+  typeof SearchableFacetGroup
+>["defaultBuckets"][number];
+
+type SearchDialogAggregationsData = {
+  facets: {
+    type: readonly SearchDialogFacetBucket[];
+    mimeType: readonly SearchDialogFacetBucket[];
+    editor: readonly SearchDialogFacetBucket[];
+    workspace: readonly SearchDialogFacetBucket[];
+  };
+  totalCount: number;
+};
+
+const resolveGlobalSearchAggregationsState = ({
+  hasActiveSearch,
+  isBlockingSearchError,
+  hasStaleCitationHits,
+  isPlaceholderData,
+  aggregationsData,
+  isAggregationsError,
+}: {
+  hasActiveSearch: boolean;
+  isBlockingSearchError: boolean;
+  hasStaleCitationHits: boolean;
+  isPlaceholderData: boolean;
+  aggregationsData: SearchDialogAggregationsData | undefined;
+  isAggregationsError: boolean;
+}) => {
+  const active =
+    hasActiveSearch && !isBlockingSearchError && !hasStaleCitationHits;
+  const aggregations =
+    active && !isPlaceholderData ? aggregationsData : undefined;
+  const facets = aggregations?.facets;
+  return {
+    aggregationsPending:
+      active && aggregations === undefined && !isAggregationsError,
+    typeBuckets: facets ? facets.type : EMPTY_FACET_BUCKETS,
+    mimeTypeBuckets: facets ? facets.mimeType : EMPTY_FACET_BUCKETS,
+    editorBuckets: facets ? facets.editor : EMPTY_FACET_BUCKETS,
+    workspaceBuckets: facets ? facets.workspace : EMPTY_FACET_BUCKETS,
+    totalCount: aggregations?.totalCount ?? null,
+  };
+};
+
+const isGlobalHitsReadyForTiming = ({
+  open,
+  hasActiveSearch,
+  searchScope,
+  matterSearchQuery,
+  hasFirstPage,
+  isPlaceholderData,
+  query,
+}: {
+  open: boolean;
+  hasActiveSearch: boolean;
+  searchScope: SearchScope;
+  matterSearchQuery: string;
+  hasFirstPage: boolean;
+  isPlaceholderData: boolean;
+  query: string;
+}) =>
+  open &&
+  hasActiveSearch &&
+  searchScope !== "registries" &&
+  matterSearchQuery.length > 0 &&
+  hasFirstPage &&
+  !isPlaceholderData &&
+  query.trim() === matterSearchQuery;
+
 export const SearchDialog = ({
   open,
   onOpenChange,
@@ -952,6 +1028,19 @@ export const SearchDialog = ({
     debouncedQuery,
     locale: apiLocale,
   });
+  const sharedSearchParams = {
+    enabled: hasActiveSearch,
+    organizationId: searchRecentsScope.organizationId,
+    userId: searchRecentsScope.userId,
+    query: matterSearchQuery,
+    workspaceIds: filters.workspaceIds,
+    kinds: filters.kinds,
+    types: activeSearchTypes,
+    editedByUserIds: filters.editedByUserIds,
+    mimeTypes: filters.mimeTypes,
+    updatedFrom,
+    updatedTo,
+  };
   const {
     data,
     error: searchError,
@@ -964,21 +1053,12 @@ export const SearchDialog = ({
     isFetchNextPageError,
     isPlaceholderData,
     refetch: refetchSearch,
-  } = useInfiniteQuery(
-    searchInfiniteOptions({
-      enabled: hasActiveSearch,
-      organizationId: searchRecentsScope.organizationId,
-      userId: searchRecentsScope.userId,
-      query: matterSearchQuery,
-      workspaceIds: filters.workspaceIds,
-      kinds: filters.kinds,
-      types: activeSearchTypes,
-      editedByUserIds: filters.editedByUserIds,
-      mimeTypes: filters.mimeTypes,
-      updatedFrom,
-      updatedTo,
-    }),
+  } = useInfiniteQuery(searchInfiniteOptions(sharedSearchParams));
+  const aggregationsQuery = useQuery(
+    searchAggregationsOptions(sharedSearchParams),
   );
+  const aggregationsView = queryView(aggregationsQuery);
+  useQueryViewError(aggregationsView, "SearchDialog:aggregations");
 
   const isBlockingSearchError = isSearchError && !isFetchNextPageError;
   const {
@@ -1052,22 +1132,44 @@ export const SearchDialog = ({
   const displayedRecentFile =
     showPreview && !hasVisibleSearch ? recentPreviewFile : null;
 
-  // Counts and facets are computed only on the first page (see backend);
-  // ignore them entirely while the query is empty so a cleared input
-  // doesn't leave stale numbers in the sidebar.
+  // Facets and total count arrive from the parallel aggregations request so
+  // ranked hits paint immediately; ignore them while the query is empty or
+  // blocked so a cleared input doesn't leave stale numbers in the sidebar.
   const firstPage =
     hasActiveSearch && !isBlockingSearchError && !hasStaleCitationHits
       ? data?.pages.at(0)
       : undefined;
-  const facets = firstPage?.facets;
-  const typeBuckets = facets ? facets.type : EMPTY_FACET_BUCKETS;
-  const mimeTypeBuckets = facets ? facets.mimeType : EMPTY_FACET_BUCKETS;
-  const editorBuckets = facets ? facets.editor : EMPTY_FACET_BUCKETS;
-  const workspaceBuckets = facets ? facets.workspace : EMPTY_FACET_BUCKETS;
-  const totalCount = firstPage?.totalCount ?? 0;
+  const {
+    aggregationsPending,
+    typeBuckets,
+    mimeTypeBuckets,
+    editorBuckets,
+    workspaceBuckets,
+    totalCount,
+  } = resolveGlobalSearchAggregationsState({
+    hasActiveSearch,
+    isBlockingSearchError,
+    hasStaleCitationHits,
+    isPlaceholderData,
+    aggregationsData: aggregationsQuery.data,
+    isAggregationsError: aggregationsQuery.isError,
+  });
   const chatCoveragePartial = isChatCoveragePartial(
     firstPage !== undefined,
     data,
+  );
+  useSearchResultsTiming(
+    "global",
+    matterSearchQuery,
+    isGlobalHitsReadyForTiming({
+      open,
+      hasActiveSearch,
+      searchScope,
+      matterSearchQuery,
+      hasFirstPage: firstPage !== undefined,
+      isPlaceholderData,
+      query,
+    }),
   );
   const filterTypesKey = filters.types.join("|");
   const filterKindsKey = filters.kinds.join("|");
@@ -1876,6 +1978,9 @@ export const SearchDialog = ({
                 }
                 setQuery(value);
                 setRecentPreviewFile(null);
+                if (searchScope !== "registries") {
+                  searchTiming.requested("global", value);
+                }
                 debouncedSetQuery(value);
                 summarizeSearchMutation.reset();
               }}
@@ -2033,7 +2138,11 @@ export const SearchDialog = ({
                   )}
                 >
                   <ScrollArea axis="vertical">
+                    {hasActiveSearch && (
+                      <QueryViewFeedback view={aggregationsView} />
+                    )}
                     <SearchFacetsBody
+                      aggregationsPending={aggregationsPending}
                       editorBuckets={editorBuckets}
                       facetSearchParams={facetSearchParams}
                       filters={filters}
@@ -2260,6 +2369,7 @@ export const SearchDialog = ({
 };
 
 type SearchFacetsBodyProps = {
+  aggregationsPending: boolean;
   editorBuckets: ComponentProps<typeof SearchableFacetGroup>["defaultBuckets"];
   facetSearchParams: ComponentProps<
     typeof SearchableFacetGroup
@@ -2279,6 +2389,7 @@ type SearchFacetsBodyProps = {
 };
 
 const SearchFacetsBody = ({
+  aggregationsPending,
   editorBuckets,
   facetSearchParams,
   filters,
@@ -2349,7 +2460,15 @@ const SearchFacetsBody = ({
         <>
           {typeBuckets.length + filters.types.length > 0 && (
             <FacetGroup
-              buckets={selectedTypeBuckets}
+              buckets={
+                aggregationsPending
+                  ? selectedTypeBuckets.map((bucket) =>
+                      typeBuckets.some((item) => item.value === bucket.value)
+                        ? bucket
+                        : { ...bucket, countLabel: "" },
+                    )
+                  : selectedTypeBuckets
+              }
               onChange={(value) => {
                 if (isSearchKindOption(value)) {
                   toggleFilter("types", value);
@@ -2360,6 +2479,7 @@ const SearchFacetsBody = ({
             />
           )}
           <SearchableFacetGroup
+            aggregationsPending={aggregationsPending}
             defaultBuckets={mimeTypeBuckets}
             facet="mimeType"
             formatLabel={(bucket) => formatMimeTypeLabel(bucket.value)}
@@ -2369,6 +2489,7 @@ const SearchFacetsBody = ({
             title={t("search.mimeType")}
           />
           <SearchableFacetGroup
+            aggregationsPending={aggregationsPending}
             defaultBuckets={editorBuckets}
             facet="editor"
             onChange={(value) => toggleFilter("editedByUserIds", value)}
@@ -2377,6 +2498,7 @@ const SearchFacetsBody = ({
             title={t("search.editedBy")}
           />
           <SearchableFacetGroup
+            aggregationsPending={aggregationsPending}
             defaultBuckets={workspaceBuckets}
             facet="workspace"
             onChange={(value) => toggleFilter("workspaceIds", value)}
@@ -2731,7 +2853,7 @@ type SearchHitResultsProps = {
     visible: boolean;
   };
   chatCoveragePartial: boolean;
-  totalCount: number;
+  totalCount: number | null;
   virtual: {
     items: VirtualItem[];
     measureElement: (element: Element | null) => void;
@@ -2754,8 +2876,10 @@ const SearchHitResults = ({
   const t = useTranslations();
   return (
     <div className="px-2 py-2">
-      <p className="text-muted-foreground px-2 pb-2 text-xs">
-        {t("search.resultCount", { count: totalCount })}
+      <p className="text-muted-foreground min-h-6 px-2 pb-2 text-xs">
+        {totalCount !== null
+          ? t("search.resultCount", { count: totalCount })
+          : "\u00A0"}
         {chatCoveragePartial ? ` · ${t("search.chatCoveragePartial")}` : null}
       </p>
       {summary.visible && (

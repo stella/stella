@@ -84,7 +84,9 @@ import type {
   ChatGlobalSearchHit,
   ContactGlobalSearchHit,
   FacetBucket,
+  GlobalSearchAggregationsResult,
   GlobalSearchHit,
+  GlobalSearchHitsResult,
   GlobalSearchResult,
   GlobalSearchResultType,
   MatterGlobalSearchHit,
@@ -654,6 +656,13 @@ const buildSearchFilterFragments = ({
   };
 };
 
+type GlobalSearchMode = "full" | "hits" | "aggregations";
+
+export type GlobalSearchAggregationsQuery = Omit<
+  GlobalSearchQuery,
+  "cursor" | "limit"
+>;
+
 const readGlobalSearch = async (
   {
     query,
@@ -671,6 +680,7 @@ const readGlobalSearch = async (
     limit,
   }: GlobalSearchQuery,
   database: SearchReadTransaction,
+  mode: GlobalSearchMode = "full",
 ): Promise<Result<GlobalSearchResult, ArtefactProvenanceDecodeError>> => {
   const parsedCursor = parseGlobalSearchCursor(cursor);
   const pagination = (() => {
@@ -696,6 +706,9 @@ const readGlobalSearch = async (
     }
   })();
   const { isFirstPage, searchCursor, seen } = pagination;
+  const includeHits = mode !== "aggregations";
+  const includeAggregations =
+    mode === "aggregations" || (mode === "full" && isFirstPage);
   const pageLimit = Math.min(limit, GLOBAL_SEARCH_RESULT_LIMIT - seen);
   const fetchLimit = pageLimit + 1;
   // Counts and facets are computed only on the first page. Subsequent
@@ -756,9 +769,11 @@ const readGlobalSearch = async (
     selectedWorkspaceIds,
   });
 
-  const entityPromise = rowsWhen(hasSelectedEntityType(selected), () =>
-    database.execute(
-      sql`
+  const entityPromise = rowsWhen(
+    includeHits && hasSelectedEntityType(selected),
+    () =>
+      database.execute(
+        sql`
       SELECT
         sd.entity_id AS id,
         sd.workspace_id,
@@ -801,12 +816,12 @@ const readGlobalSearch = async (
       ORDER BY ${searchOrderBy({ id: sql`sd.entity_id`, updatedAt: sql`sd.updated_at` })}
       LIMIT ${fetchLimit}
     `,
-      "objects",
-    ),
+        "objects",
+      ),
   );
 
   const matterPromise = rowsWhen(
-    !restrictToEntities && shouldSearchType(selected, "matter"),
+    includeHits && !restrictToEntities && shouldSearchType(selected, "matter"),
     () =>
       database.execute(
         sql`
@@ -846,7 +861,8 @@ const readGlobalSearch = async (
   );
 
   const contactPromise = rowsWhen(
-    !restrictToEntities &&
+    includeHits &&
+      !restrictToEntities &&
       accessibleWorkspaceIds.length > 0 &&
       shouldSearchType(selected, "contact"),
     () =>
@@ -892,7 +908,7 @@ const readGlobalSearch = async (
     ? sql`ms.created_at, ms.message_id`
     : sql`ms.created_at DESC, ms.message_id DESC`;
   const chatPromise = readChatLeg(
-    !restrictToEntities && shouldSearchType(selected, "chat"),
+    includeHits && !restrictToEntities && shouldSearchType(selected, "chat"),
     async () => {
       const readPage = async (
         pageCursor: GlobalSearchCursor | null,
@@ -969,7 +985,7 @@ const readGlobalSearch = async (
   const hasAlternativeFacetPredicate =
     hasSearchQuery || updatedFrom !== undefined;
   const countPromises = [
-    countWhen(isFirstPage && hasSelectedEntityType(selected), () =>
+    countWhen(includeAggregations && hasSelectedEntityType(selected), () =>
       database.execute(
         sql`
         SELECT count(*)::int AS total
@@ -990,7 +1006,7 @@ const readGlobalSearch = async (
       ),
     ),
     countWhen(
-      isFirstPage &&
+      includeAggregations &&
         !restrictToEntities &&
         shouldSearchType(selected, "matter"),
       () =>
@@ -1007,7 +1023,7 @@ const readGlobalSearch = async (
         ),
     ),
     countWhen(
-      isFirstPage &&
+      includeAggregations &&
         !restrictToEntities &&
         accessibleWorkspaceIds.length > 0 &&
         shouldSearchType(selected, "contact"),
@@ -1025,7 +1041,9 @@ const readGlobalSearch = async (
         ),
     ),
     countWhen(
-      isFirstPage && !restrictToEntities && shouldSearchType(selected, "chat"),
+      includeAggregations &&
+        !restrictToEntities &&
+        shouldSearchType(selected, "chat"),
       () =>
         database.execute(
           sql`
@@ -1045,7 +1063,7 @@ const readGlobalSearch = async (
   ] as const;
 
   const entityTypeFacetPromise = rowsWhen(
-    isFirstPage && hasSelectedEntityType(selected),
+    includeAggregations && hasSelectedEntityType(selected),
     () =>
       database.execute(
         sql`
@@ -1076,7 +1094,7 @@ const readGlobalSearch = async (
   const shouldCountAlternativeTypeFacet = (
     type: GlobalSearchResultType,
   ): boolean =>
-    isFirstPage &&
+    includeAggregations &&
     !restrictToEntities &&
     selected.permitted.has(type) &&
     !shouldSearchType(selected, type) &&
@@ -1166,7 +1184,7 @@ const readGlobalSearch = async (
       : emptyWorkspaceFacetQuery;
 
   const workspaceFacetPromise = rowsWhen(
-    isFirstPage &&
+    includeAggregations &&
       (hasSelectedEntityType(selected) || shouldSearchType(selected, "matter")),
     () =>
       database.execute(
@@ -1189,7 +1207,7 @@ const readGlobalSearch = async (
   // shows the others as toggleable options. The inner join leaves out
   // documents whose editor profile the caller cannot see.
   const editorFacetPromise = rowsWhen(
-    isFirstPage && hasSelectedEntityType(selected),
+    includeAggregations && hasSelectedEntityType(selected),
     () =>
       database.execute(
         sql`
@@ -1216,7 +1234,7 @@ const readGlobalSearch = async (
 
   // Mime facet drops its own filter for the same reason.
   const mimeTypeFacetPromise = rowsWhen(
-    isFirstPage && hasSelectedEntityType(selected),
+    includeAggregations && hasSelectedEntityType(selected),
     () =>
       database.execute(
         sql`
@@ -1361,7 +1379,45 @@ export const searchGlobal = async (
   query: GlobalSearchQuery,
   { scopedDb }: SearchGlobalReaders,
 ): Promise<Result<GlobalSearchResult, ArtefactProvenanceDecodeError>> =>
-  await scopedDb(async (tx) => await readGlobalSearch(query, tx));
+  await scopedDb(async (tx) => await readGlobalSearch(query, tx, "full"));
+
+/**
+ * Ranked hits and pagination only, skipping facet and total-count queries.
+ * Used by the web search dialog's critical path and AI search callers.
+ */
+export const searchGlobalHits = async (
+  query: GlobalSearchQuery,
+  { scopedDb }: SearchGlobalReaders,
+): Promise<Result<GlobalSearchHitsResult, ArtefactProvenanceDecodeError>> =>
+  await scopedDb(async (tx) => {
+    const result = await readGlobalSearch(query, tx, "hits");
+    if (result.isErr()) {
+      return result;
+    }
+    return Result.ok({
+      hits: result.value.hits,
+      nextCursor: result.value.nextCursor,
+      chatCoverage: result.value.chatCoverage,
+    });
+  });
+
+/**
+ * Facet buckets and total count only, skipping ranked hit queries.
+ * Paired with `searchGlobalHits` so first-page hits render before facets settle.
+ */
+export const searchGlobalAggregations = async (
+  query: GlobalSearchAggregationsQuery,
+  { scopedDb }: SearchGlobalReaders,
+): Promise<GlobalSearchAggregationsResult> =>
+  await scopedDb(async (tx) => {
+    const result = (
+      await readGlobalSearch({ ...query, limit: 1 }, tx, "aggregations")
+    ).unwrap("Global search aggregations do not decode chat hits");
+    return {
+      facets: result.facets,
+      totalCount: result.totalCount,
+    };
+  });
 
 // ---------------------------------------------------------------------------
 // Per-facet bucket search — used when a user types in a facet's search box

@@ -194,6 +194,7 @@ const FACET_SEARCH_DEBOUNCE_MS = 250;
 const FACET_SEARCH_LIMIT = 20;
 
 type SearchableFacetGroupProps = {
+  aggregationsPending?: boolean;
   facet: SearchableFacet;
   title: string;
   defaultBuckets: readonly FacetBucket[];
@@ -204,6 +205,7 @@ type SearchableFacetGroupProps = {
 };
 
 export const SearchableFacetGroup = ({
+  aggregationsPending = false,
   facet,
   title,
   defaultBuckets,
@@ -265,6 +267,7 @@ export const SearchableFacetGroup = ({
             value: id,
             label: labelsByValue.get(id) ?? selectedLabels[id] ?? id,
             count: 0,
+            ...(aggregationsPending ? { countLabel: "" } : {}),
           },
         ],
   );

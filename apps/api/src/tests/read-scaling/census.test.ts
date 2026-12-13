@@ -75,6 +75,10 @@ import { emailReadingScalingScenario } from "./email-reading";
 import { fileContentScalingScenario } from "./file-content";
 import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
+import {
+  globalSearchAggregationsScalingScenario,
+  globalSearchHitsScalingScenario,
+} from "./global-search-split";
 import { graphToolsScalingScenarios } from "./graph-tools";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
 import { invoiceSendScalingScenarios } from "./invoice-sends";
@@ -142,6 +146,8 @@ import { zipArchiveScalingScenario } from "./zip-archive";
 
 const repoRoot = path.resolve(import.meta.dir, "../../../../..");
 const measuredApiScenarios = [
+  globalSearchHitsScalingScenario,
+  globalSearchAggregationsScalingScenario,
   savedSearchReadScalingScenario,
   ...dataExportReadScalingScenarios,
   ...skillExportScalingScenarios,

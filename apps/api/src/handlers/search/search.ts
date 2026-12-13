@@ -1,3 +1,4 @@
+import type { Result } from "better-result";
 import * as v from "valibot";
 
 import { isEntityKind } from "@stll/api-contract";
@@ -8,12 +9,17 @@ import type { DocumentProcessingStatus } from "@/api/db/schema";
 import { searchProvenanceAnswer } from "@/api/handlers/search/provenance-error";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { getCurrentVersionProcessingStatuses } from "@/api/lib/entities/document-processing-status";
 import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { searchFilterFields } from "@/api/lib/search/filter-schema";
-import { searchGlobal } from "@/api/lib/search/index-global";
+import {
+  searchGlobal,
+  searchGlobalAggregations,
+  searchGlobalHits,
+} from "@/api/lib/search/index-global";
 import { parseGlobalSearchCursor } from "@/api/lib/search/pagination";
 import { getSearchPreviewLocatorCandidates } from "@/api/lib/search/query";
 import type {
@@ -24,10 +30,14 @@ import { VISIBLE_WORKSPACE_FILTER } from "@/api/lib/workspaces/visible-workspace
 
 const isoDateTime = apiDateTimeSchema;
 
-export const searchBodySchema = v.object({
+export const searchAggregationsBodySchema = v.object({
   ...searchFilterFields,
   updatedFrom: v.optional(isoDateTime),
   updatedTo: v.optional(isoDateTime),
+});
+
+export const searchBodySchema = v.object({
+  ...searchAggregationsBodySchema.entries,
   cursor: v.optional(paginationCursorSchema()),
   limit: v.optional(
     v.pipe(
@@ -40,6 +50,9 @@ export const searchBodySchema = v.object({
   ),
 });
 
+type SearchAggregationsBodySchema = v.InferOutput<
+  typeof searchAggregationsBodySchema
+>;
 type SearchBodySchema = v.InferOutput<typeof searchBodySchema>;
 
 const isEntitySearchHit = (
@@ -145,15 +158,51 @@ type SearchHandlerProps = {
   search?: typeof searchGlobal;
 };
 
-export const searchHandler = async ({
+const enrichGlobalSearchHits = async ({
+  scopedDb,
+  hits: rawHits,
+}: {
+  scopedDb: ScopedDb;
+  hits: readonly GlobalSearchHit[];
+}): Promise<GlobalSearchHit[]> => {
+  const entityHits = rawHits.filter(isEntitySearchHit);
+  const processingStatuses =
+    entityHits.length === 0
+      ? new Map<string, DocumentProcessingStatus>()
+      : await scopedDb(
+          async (tx) =>
+            await getCurrentVersionProcessingStatuses(
+              tx,
+              entityHits.map((hit) => hit.resource.id),
+            ),
+        );
+
+  return rawHits.map((hit) =>
+    isEntitySearchHit(hit)
+      ? {
+          ...hit,
+          processingStatus: processingStatuses.get(hit.resource.id) ?? null,
+        }
+      : hit,
+  );
+};
+
+const executeGlobalSearch = async <
+  TResult extends { hits: GlobalSearchHit[] },
+>({
   scopedDb,
   organizationId,
   userId,
   accessibleWorkspaceIds,
   grantedScopes,
   body,
-  search = searchGlobal,
-}: SearchHandlerProps) => {
+  runSearch,
+}: Omit<SearchHandlerProps, "search"> & {
+  runSearch: (
+    query: Parameters<typeof searchGlobal>[0],
+    readers: { scopedDb: ScopedDb },
+  ) => Promise<Result<TResult, ArtefactProvenanceDecodeError>>;
+}) => {
   if (!hasSearchQueryOrSelectiveFilter(body)) {
     return status(400, {
       message: "Provide a search query or at least one filter",
@@ -176,7 +225,7 @@ export const searchHandler = async ({
 
   const types = body.types.length > 0 ? body.types : body.kinds;
 
-  const searched = await search(
+  const searched = await runSearch(
     {
       query: body.query,
       organizationId,
@@ -199,30 +248,91 @@ export const searchHandler = async ({
     return searchProvenanceAnswer(searched.error);
   }
   const result = searched.value;
-  const entityHits = result.hits.filter(isEntitySearchHit);
-  const processingStatuses =
-    entityHits.length === 0
-      ? new Map<string, DocumentProcessingStatus>()
-      : await scopedDb(
-          async (tx) =>
-            await getCurrentVersionProcessingStatuses(
-              tx,
-              entityHits.map((hit) => hit.resource.id),
-            ),
-        );
-
-  const hits: GlobalSearchHit[] = result.hits.map((hit) =>
-    isEntitySearchHit(hit)
-      ? {
-          ...hit,
-          processingStatus: processingStatuses.get(hit.resource.id) ?? null,
-        }
-      : hit,
-  );
+  const hits = await enrichGlobalSearchHits({
+    scopedDb,
+    hits: result.hits,
+  });
 
   return {
     ...result,
     hits,
     previewLocatorCandidates: getSearchPreviewLocatorCandidates(body.query),
   };
+};
+
+export const searchHandler = async ({
+  search = searchGlobal,
+  ...rest
+}: SearchHandlerProps) =>
+  await executeGlobalSearch({
+    ...rest,
+    runSearch: search,
+  });
+
+type SearchHitsHandlerProps = Omit<SearchHandlerProps, "search"> & {
+  search?: typeof searchGlobalHits;
+};
+
+export const searchHitsHandler = async ({
+  search = searchGlobalHits,
+  ...rest
+}: SearchHitsHandlerProps) =>
+  await executeGlobalSearch({
+    ...rest,
+    runSearch: search,
+  });
+
+type SearchAggregationsHandlerProps = {
+  scopedDb: ScopedDb;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  accessibleWorkspaceIds: SafeId<"workspace">[];
+  grantedScopes: readonly string[] | undefined;
+  body: SearchAggregationsBodySchema;
+  search?: typeof searchGlobalAggregations;
+};
+
+export const searchAggregationsHandler = async ({
+  scopedDb,
+  organizationId,
+  userId,
+  accessibleWorkspaceIds,
+  grantedScopes,
+  body,
+  search = searchGlobalAggregations,
+}: SearchAggregationsHandlerProps) => {
+  if (!hasSearchQueryOrSelectiveFilter(body)) {
+    return status(400, {
+      message: "Provide a search query or at least one filter",
+    });
+  }
+
+  const resolved = await resolveSelectedWorkspaceIds({
+    scopedDb,
+    organizationId,
+    accessibleWorkspaceIds,
+    requestedWorkspaceIds: body.workspaceIds,
+  });
+  if (resolved.kind === "error") {
+    return resolved.response;
+  }
+
+  const types = body.types.length > 0 ? body.types : body.kinds;
+
+  return await search(
+    {
+      query: body.query,
+      organizationId,
+      userId,
+      accessibleWorkspaceIds,
+      selectedWorkspaceIds: resolved.ids,
+      types,
+      grantedScopes,
+      editedByUserIds: body.editedByUserIds,
+      mimeTypes: body.mimeTypes,
+      updatedFrom: body.updatedFrom,
+      updatedTo: body.updatedTo,
+    },
+    { scopedDb },
+  );
 };

@@ -67,7 +67,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { searchFilterFields } from "@/api/lib/search/filter-schema";
 import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
-import { searchGlobal } from "@/api/lib/search/index-global";
+import { searchGlobalHits } from "@/api/lib/search/index-global";
 import {
   buildSearchTsQuery,
   validateStellaSearchQuery,
@@ -766,13 +766,13 @@ export const createSearchSummaryChatThread = async ({
   organizationId,
   safeDb,
   scopedDb,
-  search = searchGlobal,
+  search = searchGlobalHits,
   upsertSearchDocument = upsertChatThreadSearchDocument,
   userId,
   recordAuditEvent,
 }: SearchSummaryChatContext & {
   body: SearchSummaryChatBody;
-  search?: typeof searchGlobal;
+  search?: typeof searchGlobalHits;
   upsertSearchDocument?: typeof upsertChatThreadSearchDocument;
 }) => {
   const resolved = await resolveSelectedWorkspaceIds({
@@ -965,7 +965,7 @@ type SummaryContextsOptions = {
   >;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
-  search?: typeof searchGlobal;
+  search?: typeof searchGlobalHits;
   selectedWorkspaceIds: readonly SafeId<"workspace">[];
   scopedDb: ScopedDb;
 };
@@ -980,7 +980,7 @@ const searchSummaryContexts = async ({
   filters,
   organizationId,
   userId,
-  search = searchGlobal,
+  search = searchGlobalHits,
   selectedWorkspaceIds,
   scopedDb,
 }: SummaryContextsOptions): Promise<
@@ -1046,7 +1046,7 @@ export const loadMatterSearchContexts = async ({
   scopedDb,
   userId,
   workspaceId,
-  search = searchGlobal,
+  search = searchGlobalHits,
 }: {
   accessibleWorkspaceIds: SafeId<"workspace">[];
   grantedScopes: readonly string[] | undefined;
@@ -1055,7 +1055,7 @@ export const loadMatterSearchContexts = async ({
   scopedDb: ScopedDb;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
-  search?: typeof searchGlobal;
+  search?: typeof searchGlobalHits;
 }): Promise<Result<MatterSearchContext[], HandlerError>> =>
   (
     await searchSummaryContexts({

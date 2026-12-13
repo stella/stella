@@ -1050,6 +1050,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/search/aggregations": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/search/hits": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/search-history": {
     type: "non-replay",
     reason: "current-state",

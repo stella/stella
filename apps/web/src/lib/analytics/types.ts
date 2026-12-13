@@ -114,7 +114,7 @@ type FollowupSelectedProperties = FollowupProperties & {
 
 export type DocumentTimingSurface = "full-view" | "inspector";
 
-export type SearchTimingSurface = "case-law" | "legislation";
+export type SearchTimingSurface = "case-law" | "legislation" | "global";
 
 export type ChatTimingSurface = FollowupSurface | "template-studio";
 
