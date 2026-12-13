@@ -8,6 +8,7 @@ import {
   createChatRuntime,
   resetChatRequestStateForTests,
 } from "@/features/chat/chat-runtime";
+import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -112,30 +113,27 @@ const continuation = (runId: string) => [
     toolName: ASK_USER_TOOL_NAME,
     type: "TOOL_CALL_END",
   },
-  {
-    messages: [
-      question,
-      {
-        id: ANSWER_ID,
-        parts: [
-          {
-            content: "I’ll look in [Nordwind](#stella-workspace-ref=mat_1).",
-            type: "text",
-          },
-          { ...askCall(FIRST_CALL_ID), output: ASK_ANSWER, state: "complete" },
-          {
-            content: JSON.stringify(ASK_ANSWER),
-            state: "complete",
-            toolCallId: FIRST_CALL_ID,
-            type: "tool-result",
-          },
-          askCall(NEXT_CALL_ID),
-        ],
-        role: "assistant",
-      },
-    ],
-    type: "MESSAGES_SNAPSHOT",
-  },
+  buildWireSnapshot([
+    question,
+    {
+      id: ANSWER_ID,
+      parts: [
+        {
+          content: "I’ll look in [Nordwind](#stella-workspace-ref=mat_1).",
+          type: "text",
+        },
+        { ...askCall(FIRST_CALL_ID), output: ASK_ANSWER, state: "complete" },
+        {
+          content: JSON.stringify(ASK_ANSWER),
+          state: "complete",
+          toolCallId: FIRST_CALL_ID,
+          type: "tool-result",
+        },
+        askCall(NEXT_CALL_ID),
+      ],
+      role: "assistant",
+    },
+  ]),
   {
     finishReason: "tool_calls",
     outcome: {
