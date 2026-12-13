@@ -5,6 +5,7 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   statuteFacetsOptions,
@@ -62,7 +63,11 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <h1 className="sr-only">{t("statutes.title")}</h1>
-      <Suspense fallback={null}>
+      <QuerySuspenseBoundary
+        area="statutes-index-error-search"
+        errorFallback={() => null}
+        suspenseFallback={null}
+      >
         <LazyStatuteSearch
           country={params.country}
           maxLength={STATUTE_MAX_QUERY_LENGTH}
@@ -78,7 +83,7 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
           }
           query={query}
         />
-      </Suspense>
+      </QuerySuspenseBoundary>
       <QueryViewFeedback view={facetsView} />
       <Suspense fallback={null}>
         <StatuteFilterPopover

@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 
+import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   activeCaseLawFilterCount,
@@ -109,7 +110,11 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <h1 className="sr-only">{t("common.caseLaw")}</h1>
-      <Suspense fallback={null}>
+      <QuerySuspenseBoundary
+        area="case-law-index-error-search"
+        errorFallback={() => null}
+        suspenseFallback={null}
+      >
         <LazyCaseLawErrorSearch
           country={country ?? ""}
           maxLength={SEARCH_QUERY_MAX_LENGTH}
@@ -119,7 +124,7 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
           query={query}
           searchLabel={t("caseLaw.searchLabel")}
         />
-      </Suspense>
+      </QuerySuspenseBoundary>
       <QueryViewFeedback view={facetsView} />
       <Suspense fallback={null}>
         <LazyDecisionFilterPopover
