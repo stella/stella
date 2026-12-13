@@ -142,3 +142,31 @@ export const bindAuthQueryOwner = ({
     },
   });
 };
+
+/** Record ownership of an already-seeded bootstrap query (such as
+ *  `rootKeys.role`) when it came from another request that resolved the same
+ *  owner's authorization, so the session cache guard retains it only for that
+ *  owner. */
+export const markAuthBootstrapQueryOwner = ({
+  queryClient,
+  queryKey,
+  owner,
+}: {
+  queryClient: QueryClient;
+  queryKey: QueryKey;
+  owner: ReturnType<typeof captureSessionQueryOwner>;
+}): boolean => {
+  if (
+    owner === undefined ||
+    !isCurrentSessionQueryOwner(queryClient, owner) ||
+    owner.organizationId === null
+  ) {
+    return false;
+  }
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true });
+  if (query === undefined) {
+    return false;
+  }
+  cacheOwners.set(query, owner);
+  return true;
+};

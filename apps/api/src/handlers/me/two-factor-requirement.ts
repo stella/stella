@@ -51,6 +51,7 @@ const readTwoFactorRequirement = createSafeSessionHandler(
       ...(access.professionalUse === undefined
         ? {}
         : { professionalUse: professionalUseResponse(access.professionalUse) }),
+      ...(access.role === undefined ? {} : { role: access.role }),
     });
   },
 );
