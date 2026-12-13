@@ -37,7 +37,7 @@ import { corpusIndexBrowseFacets } from "@/api/lib/legal-search/corpus-index-fac
 import { courtPartitionsForCourtFilter } from "@/api/lib/legal-search/corpus-index-group-contract";
 import { readServingCorpusIndexTargetTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import {
-  corpusIndexStoredTimestampField,
+  corpusIndexHitSplitFields,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -521,7 +521,7 @@ const searchResult = async (
     snippetFields: ["text"],
     projectionRevisionField: requireCorpusIndexManifest(family, generation)
       .projection.projectionRevisionField,
-    copyTimestampField: corpusIndexStoredTimestampField(
+    hitSplitFields: corpusIndexHitSplitFields(
       requireCorpusIndexManifest(family, generation),
     ),
     extractId: (hit) => {

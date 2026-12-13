@@ -27,14 +27,13 @@ import {
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
-  type COPY_ORDER_FIELDS,
+  type COPY_EPOCH_FIELD,
   type DECISION_TERMS_FIELD,
   type DECISION_TERMS_PARTIAL_FIELD,
   type PASSAGE_KIND_FIELD,
   type PASSAGE_KINDS,
   type PROJECTION_GENERATION_FIELD,
   PROVISION_KEYS_FIELD,
-  UNBATCHED_COPY,
   UNDATED_DECISION_TIMESTAMP,
 } from "@/api/lib/legal-search/corpus-index-config";
 import {
@@ -43,7 +42,7 @@ import {
   requireCourtPartitionIdentity,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
-  corpusIndexCopyOrder,
+  corpusIndexCopyEpochField,
   type CorpusIndexDecisionTerms,
   corpusIndexDecisionTerms,
   corpusIndexGenerationField,
@@ -84,7 +83,7 @@ type CaseLawProjectionDocument = SharedProjectionDocument & {
   [PROJECTION_GENERATION_FIELD]?: string;
   chunk_id?: string;
   anchor_id?: string;
-  case_number: string;
+  case_number?: string;
   court: string;
   court_partition?: string;
   provision_keys?: readonly string[];
@@ -99,13 +98,8 @@ type CaseLawProjectionDocument = SharedProjectionDocument & {
   [DECISION_TERMS_FIELD]?: string;
   [DECISION_TERMS_PARTIAL_FIELD]?: true;
   [PASSAGE_KIND_FIELD]?: (typeof PASSAGE_KINDS)[keyof typeof PASSAGE_KINDS];
-} & RankingSignalFields &
-  CopyOrderFields;
-
-/** What a generation that orders a decision's copies writes on every passage. */
-type CopyOrderFields = Partial<
-  Record<(typeof COPY_ORDER_FIELDS)[keyof typeof COPY_ORDER_FIELDS], number>
->;
+  [COPY_EPOCH_FIELD]?: number;
+} & RankingSignalFields;
 
 /** What a generation carrying ranking signals writes on every passage. */
 type RankingSignalFields = {
@@ -308,13 +302,13 @@ const rankingSignalFields = (
   };
 };
 
-/** A copy's place among its decision's copies, or nothing where unmapped. */
-const copyOrderFields = (
+/** The epoch a copy is ordered by, or nothing where unmapped. */
+const copyEpoch = (
   manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
   projectionEpoch: bigint,
-): CopyOrderFields => {
-  const fields = corpusIndexCopyOrder(manifest);
-  if (fields === null) {
+): Pick<CaseLawProjectionDocument, typeof COPY_EPOCH_FIELD> => {
+  const field = corpusIndexCopyEpochField(manifest);
+  if (field === null) {
     return {};
   }
   // An epoch is claimed before a decision is projected, so 0 is a caller that
@@ -323,11 +317,7 @@ const copyOrderFields = (
   if (epoch < 1 || !Number.isSafeInteger(epoch)) {
     return panic(`Projection epoch out of range: ${String(projectionEpoch)}`);
   }
-  return {
-    [fields.epoch]: epoch,
-    [fields.batchSeq]: UNBATCHED_COPY.batchSeq,
-    [fields.attempt]: UNBATCHED_COPY.attempt,
-  };
+  return { [field]: epoch };
 };
 
 /**
@@ -514,6 +504,17 @@ const caseLawProjectionStemming = (
     : { fields, language: declared.value };
 };
 
+type MappedFields = ReadonlySet<string>;
+
+/** The decision's identifiers, those of them the generation maps. */
+const identifierFields = (
+  mapped: MappedFields,
+  { caseNumber, ecli }: BuildCaseLawOptions["input"],
+): Pick<CaseLawProjectionDocument, "case_number" | "ecli"> => ({
+  ...(mapped.has("case_number") ? { case_number: caseNumber } : {}),
+  ...(ecli === null || !mapped.has("ecli") ? {} : { ecli }),
+});
+
 /** A case-law decision's documents and how its terms were written. */
 export const buildCaseLawProjection = ({
   manifest,
@@ -529,20 +530,25 @@ export const buildCaseLawProjection = ({
     return panic("Case-law projection decision date is not canonical");
   }
   const generationField = corpusIndexGenerationField(manifest);
+  // The mapping is strict: a field it lacks would drop the document.
+  const mapped: MappedFields = new Set(
+    manifest.engine.indexConfig.doc_mapping.field_mappings.map(
+      ({ name }) => name,
+    ),
+  );
   const shared = {
     ...sharedFields(input, revision),
     ...(generationField === null
       ? {}
       : { [generationField]: manifest.generation }),
     ...groupContractFields(manifest, input),
-    ...copyOrderFields(manifest, projectionEpoch),
-    case_number: input.caseNumber,
+    ...copyEpoch(manifest, projectionEpoch),
+    ...identifierFields(mapped, input),
     court: input.court,
     decision_date_ts: input.decisionDate ?? UNDATED_DECISION_TIMESTAMP,
     ...(input.decisionDate === null
       ? {}
       : { decision_date: input.decisionDate }),
-    ...(input.ecli === null ? {} : { ecli: input.ecli }),
   };
   const title = caseLawProjectionTitle(input);
   const decisionYear =
@@ -559,10 +565,7 @@ export const buildCaseLawProjection = ({
       : stemCorpusText(publisher.summary.value, stemmed.language);
   const chunks = chunkDocument({ ast, fallbackText: payload.text });
   const signals = rankingSignalFields(manifest, input, chunks.length);
-  const passageIdentity =
-    manifest.engine.indexConfig.doc_mapping.field_mappings.some(
-      ({ name }) => name === "chunk_id",
-    );
+  const passageIdentity = mapped.has("chunk_id");
   const passageKind = corpusIndexPassageKind(manifest);
   const decisionTerms = decisionTermsCollector(
     corpusIndexDecisionTerms(manifest),

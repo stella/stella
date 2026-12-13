@@ -5,7 +5,8 @@ import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import {
   CORPUS_INDEX_MANIFESTS,
-  corpusIndexStoredTimestampField,
+  type CorpusIndexHitSplitFields,
+  corpusIndexHitSplitFields,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { readCorpusIndexSearchPage } from "@/api/lib/legal-search/corpus-index-pagination";
 import { corpusAppliedProjection } from "@/api/lib/legal-search/corpus-index-revision-clause";
@@ -27,6 +28,7 @@ type Passage = {
   chunk_id: string;
   projection_revision: string;
   [DECISION_TIMESTAMP_FIELD]: string;
+  passage_kind: "opening" | "body";
   text: string;
 };
 
@@ -40,6 +42,7 @@ const passage = (
   chunk_id: `${documentId}:${String(chunk)}`,
   projection_revision: testRevisionOf(copy),
   [DECISION_TIMESTAMP_FIELD]: `${day}T00:00:00Z`,
+  passage_kind: chunk === 0 ? "opening" : "body",
   text: `${documentId} ${copy} passage ${String(chunk)}`,
 });
 
@@ -77,14 +80,14 @@ type ExcerptRequest = {
 };
 
 type ReadFixtureOptions = {
-  copyTimestampField: string | null;
+  hitSplitFields: CorpusIndexHitSplitFields | null;
   scan: "native" | "scored" | "bm25" | "decisions";
   passages?: readonly Record<string, unknown>[];
 };
 
 /** An engine that filters excerpts on the named copy and the sent range. */
 const readFixture = async ({
-  copyTimestampField,
+  hitSplitFields,
   scan,
   passages = PASSAGES,
 }: ReadFixtureOptions) => {
@@ -155,7 +158,7 @@ const readFixture = async ({
     order: RELEVANCE_ORDER,
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
-    copyTimestampField,
+    hitSplitFields,
     extractId: (hit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: (snippet) => {
@@ -190,17 +193,20 @@ const readFixture = async ({
   return { page, excerptRequests, hitDispositions };
 };
 
-const STORED_FIELD =
-  corpusIndexStoredTimestampField(MANIFEST) ??
-  panic("case_law_v13 stores its timestamp");
+const SPLIT_FIELDS =
+  corpusIndexHitSplitFields(MANIFEST) ??
+  panic("case_law_v13 stores its timestamp and passage kind");
 
-test("only a generation that stores its timestamp names it", () => {
+test("only a generation that stores its timestamp and passage kind names them", () => {
   expect(
     Object.values(CORPUS_INDEX_MANIFESTS)
-      .filter((manifest) => corpusIndexStoredTimestampField(manifest) !== null)
+      .filter((manifest) => corpusIndexHitSplitFields(manifest) !== null)
       .map(({ generation }) => generation),
   ).toEqual(["case_law_v13"]);
-  expect(STORED_FIELD).toBe(DECISION_TIMESTAMP_FIELD);
+  expect(SPLIT_FIELDS).toEqual({
+    timestamp: DECISION_TIMESTAMP_FIELD,
+    passageKind: "passage_kind",
+  });
 });
 
 describe.each(["native", "scored", "bm25", "decisions"] as const)(
@@ -208,10 +214,10 @@ describe.each(["native", "scored", "bm25", "decisions"] as const)(
   (scan) => {
     test("are read one copy at a time, within the applied copy's own day", async () => {
       const bounded = await readFixture({
-        copyTimestampField: STORED_FIELD,
+        hitSplitFields: SPLIT_FIELDS,
         scan,
       });
-      const unbounded = await readFixture({ copyTimestampField: null, scan });
+      const unbounded = await readFixture({ hitSplitFields: null, scan });
 
       expect(bounded.page.snippetById).toEqual(unbounded.page.snippetById);
       expect(bounded.page.snippetById.size).toBe(DOCUMENT_IDS.length);
@@ -228,11 +234,19 @@ describe.each(["native", "scored", "bm25", "decisions"] as const)(
         expect(own.map(({ range }) => range)).toEqual([
           { start, end: start + DAY_SECONDS },
         ]);
+        // A scanned passage is read among its own kind. A decision ranking
+        // scans opening passages and cuts its excerpts from any passage.
+        expect(own.map(({ query }) => query.includes("passage_kind"))).toEqual([
+          scan !== "decisions",
+        ]);
       }
       // A generation that stores no timestamp sends what it sent before.
       expect(
         unbounded.excerptRequests.every(
-          ({ range }) => range.start === undefined && range.end === undefined,
+          ({ query, range }) =>
+            range.start === undefined &&
+            range.end === undefined &&
+            !query.includes("passage_kind"),
         ),
       ).toBe(true);
     });
@@ -240,7 +254,7 @@ describe.each(["native", "scored", "bm25", "decisions"] as const)(
     test("fall back to no bounds where a hit carries no timestamp, and drop a hit whose timestamp is unreadable", async () => {
       const { [DECISION_TIMESTAMP_FIELD]: _day, ...leap } = PASSAGES[5];
       const { page, excerptRequests, hitDispositions } = await readFixture({
-        copyTimestampField: STORED_FIELD,
+        hitSplitFields: SPLIT_FIELDS,
         scan,
         passages: [
           { ...PASSAGES[4], [DECISION_TIMESTAMP_FIELD]: "not a date" },

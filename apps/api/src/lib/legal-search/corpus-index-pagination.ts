@@ -32,6 +32,7 @@ import {
   corpusIndexBudgetExpiry,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexHitSplitFields } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CorpusAppliedProjection,
   type CorpusProjectionRevision,
@@ -342,12 +343,12 @@ type CorpusIndexSearchPageInput<TContext> = {
   /** The manifest's indexed revision field, including on legacy mappings. */
   projectionRevisionField: CorpusProjectionRevisionField;
   /**
-   * The engine's timestamp field, where the generation stores it on every
-   * passage. Each excerpt is then read within its own copy's day, so the
-   * engine opens the splits holding that day and not every one the index
-   * has. Null where the generation does not store it.
+   * The stored fields by which a hit names its splits. Each excerpt is then
+   * read within its own copy's day, and one of a scanned passage within its
+   * kind too, so the engine opens the splits that can hold it and not every
+   * one the index has. Null where the generation does not store them.
    */
-  copyTimestampField: string | null;
+  hitSplitFields: CorpusIndexHitSplitFields | null;
   extractId: (hit: CorpusIndexHit) => string | null;
   /**
    * Stored fields the scored transport reads beside the scan's own, for a
@@ -568,12 +569,22 @@ const readAnchorId = (hit: CorpusIndexHit): string | null => {
  * indexed unit; both are raw-tokenised, so a quoted value is an exact term
  * lookup rather than a text match. Read from the hit rather than from the
  * generation's configuration, so a layout the index actually serves decides
- * it.
+ * it. The passage's kind narrows the splits asked, where the generation read
+ * tags them by it; a read spanning generations never names the field, which
+ * the others do not map.
  */
-const passageClause = (hit: CorpusIndexHit): string | null => {
+const passageClause = (
+  hit: CorpusIndexHit,
+  hitSplitFields: CorpusIndexHitSplitFields | null,
+): string | null => {
   const chunkId = hit["chunk_id"];
   if (typeof chunkId === "string" && chunkId.length > 0) {
-    return `chunk_id:${quoteCorpusValue(chunkId)}`;
+    const passage = `chunk_id:${quoteCorpusValue(chunkId)}`;
+    const kind =
+      hitSplitFields === null ? undefined : hit[hitSplitFields.passageKind];
+    return hitSplitFields !== null && typeof kind === "string"
+      ? `(${passage} AND ${hitSplitFields.passageKind}:${quoteCorpusValue(kind)})`
+      : passage;
   }
   const documentId = hit["document_id"];
   return typeof documentId === "string" && documentId.length > 0
@@ -1183,11 +1194,15 @@ const resolveCorpusSearchCursor = ({
 
 const scanFieldsWith = (
   scanFields: readonly string[] | undefined,
-  copyTimestampField: string | null,
+  hitSplitFields: CorpusIndexHitSplitFields | null,
 ): readonly string[] | undefined =>
-  copyTimestampField === null
+  hitSplitFields === null
     ? scanFields
-    : [...(scanFields ?? []), copyTimestampField];
+    : [
+        ...(scanFields ?? []),
+        hitSplitFields.timestamp,
+        hitSplitFields.passageKind,
+      ];
 
 type ScannedCopyDay =
   { type: "read"; value: CorpusIndexTimeRange | null } | { type: "malformed" };
@@ -1195,10 +1210,10 @@ type ScannedCopyDay =
 /** A read spanning indexes also reaches mappings that store no timestamp. */
 const scannedCopyDay = (
   hit: CorpusIndexHit,
-  copyTimestampField: string | null,
+  hitSplitFields: CorpusIndexHitSplitFields | null,
 ): ScannedCopyDay => {
   const timestamp =
-    copyTimestampField === null ? undefined : hit[copyTimestampField];
+    hitSplitFields === null ? undefined : hit[hitSplitFields.timestamp];
   if (timestamp === undefined || timestamp === null) {
     return { type: "read", value: null };
   }
@@ -1388,7 +1403,7 @@ type RecordScannedHitsOptions = {
   hits: readonly CorpusIndexHit[];
   extractId: (hit: CorpusIndexHit) => string | null;
   projectionRevisionField: CorpusProjectionRevisionField;
-  copyTimestampField: string | null;
+  hitSplitFields: CorpusIndexHitSplitFields | null;
   /** Where the scan's order puts the hit at `index`. */
   placeOf: (
     index: number,
@@ -1401,7 +1416,7 @@ const recordScannedHits = ({
   hits,
   extractId,
   projectionRevisionField,
-  copyTimestampField,
+  hitSplitFields,
   placeOf,
 }: RecordScannedHitsOptions): { malformed: number; lastId: string | null } => {
   let malformed = 0;
@@ -1414,14 +1429,14 @@ const recordScannedHits = ({
         break;
       case "valid": {
         const { id } = disposition;
-        const day = scannedCopyDay(hit, copyTimestampField);
+        const day = scannedCopyDay(hit, hitSplitFields);
         if (
           day.type === "malformed" ||
           !passages.record({
             id,
             revision: hit[projectionRevisionField],
             ...placeOf(index),
-            clause: passageClause(hit),
+            clause: passageClause(hit, hitSplitFields),
             fields: hit,
             day: day.value,
           })
@@ -1566,7 +1581,7 @@ const readWindowPage = async <TContext>({
   rankCandidates,
   unseenScoreUpperBound,
   scanFields,
-  copyTimestampField,
+  hitSplitFields,
   rankedScan,
   admitLazily = true,
 }: WindowPageInput<TContext>): Promise<ScanPage<TContext>> => {
@@ -1639,7 +1654,7 @@ const readWindowPage = async <TContext>({
       transport: scanTransport,
       startOffset,
       maxHits,
-      scanFields: scanFieldsWith(scanFields, copyTimestampField),
+      scanFields: scanFieldsWith(scanFields, hitSplitFields),
     });
     indexMs += performance.now() - roundStartedAt;
 
@@ -1657,7 +1672,7 @@ const readWindowPage = async <TContext>({
       hits,
       extractId,
       projectionRevisionField,
-      copyTimestampField,
+      hitSplitFields,
       placeOf: (index) => ({
         score: corpusIndexLexicalScore(windowOffset + index),
         position: windowOffset + index,
@@ -1975,7 +1990,7 @@ const readBm25SearchPage = async <TContext>(
     extractSnippet,
     rankCandidates,
     scanFields,
-    copyTimestampField,
+    hitSplitFields,
   } = options;
   if (
     order.type !== "relevance" ||
@@ -1993,7 +2008,7 @@ const readBm25SearchPage = async <TContext>(
     query: options.rankedScan?.query ?? query,
     from: 0,
     size: CORPUS_BM25_PASSAGE_LIMIT + 1,
-    scanFields: scanFieldsWith(scanFields, copyTimestampField),
+    scanFields: scanFieldsWith(scanFields, hitSplitFields),
   });
   const indexMs = performance.now() - startedAt;
   const topScore = bm25TopScore(round.hits);
@@ -2030,7 +2045,7 @@ const readBm25SearchPage = async <TContext>(
     hits: hits.map(({ fields }) => fields),
     extractId,
     projectionRevisionField,
-    copyTimestampField,
+    hitSplitFields,
     placeOf: (position) => {
       const score = hits.at(position)?.score;
       if (topScore === null || score === undefined) {

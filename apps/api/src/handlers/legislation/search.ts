@@ -53,7 +53,7 @@ import type {
   ServingCorpusIndexGeneration,
 } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
-  corpusIndexStoredTimestampField,
+  corpusIndexHitSplitFields,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -1482,7 +1482,7 @@ const corpusIndexSearch = async ({
         "legislation",
         generation,
       ).projection.projectionRevisionField,
-      copyTimestampField: corpusIndexStoredTimestampField(
+      hitSplitFields: corpusIndexHitSplitFields(
         requireCorpusIndexManifest("legislation", generation),
       ),
       extractId: extractCorpusDocumentId,

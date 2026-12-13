@@ -249,7 +249,7 @@ const readPage = async (
     parsedCursor,
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
-    copyTimestampField: null,
+    hitSplitFields: null,
     extractId: (hit: CorpusIndexHit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: (snippet) => {
@@ -435,7 +435,7 @@ describe("a page settles within one scan round", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -571,7 +571,7 @@ describe("the scan is bounded by engine round trips", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -743,7 +743,7 @@ describe("a passage flood does not strand the reader", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -854,7 +854,7 @@ describe("residual filters preserve progress past empty scan windows", () => {
       parsedCursor,
       snippetFields: [],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -1040,7 +1040,7 @@ describe("split legislation stays one hit across cursor pages", () => {
         parsedCursor,
         snippetFields: [],
         projectionRevisionField: "projection_revision",
-        copyTimestampField: null,
+        hitSplitFields: null,
         extractId: (hit: CorpusIndexHit) =>
           typeof hit["document_id"] === "string" ? hit["document_id"] : null,
         extractSnippet: () => null,
@@ -1112,7 +1112,7 @@ describe("ranker-folded candidates stay folded across pages", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -2028,7 +2028,7 @@ describe("folded acts stay folded across capped windows", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -2242,7 +2242,7 @@ describe("a page addressed by offset", () => {
       skip,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -2703,7 +2703,7 @@ describe("copies Postgres does not record as applied never surface", () => {
           parsedCursor,
           snippetFields: ["text"],
           projectionRevisionField: "projection_revision",
-          copyTimestampField: null,
+          hitSplitFields: null,
           extractId: (hit: CorpusIndexHit) =>
             typeof hit["document_id"] === "string" ? hit["document_id"] : null,
           extractSnippet: () => null,
@@ -2845,7 +2845,7 @@ describe("copies Postgres does not record as applied never surface", () => {
       parsedCursor: null,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
-      copyTimestampField: null,
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,

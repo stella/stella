@@ -552,27 +552,12 @@ export const PASSAGE_KIND_FIELD = "passage_kind";
 export const PASSAGE_KINDS = { opening: "opening", body: "body" } as const;
 
 /**
- * The index fields ordering a decision's copies. A later change delivered in
- * batches accepts copies by them, and an index never gains a field after it is
- * created, so a generation carries them from its first document.
- *
- * - `epoch`: the decision's projection epoch the copy was written at.
- * - `batch_seq`: the batch that delivered the copy.
- * - `attempt`: which attempt of that batch did.
+ * The index field ordering a decision's copies: its projection epoch when the
+ * copy was built. Content that changed, and a decision that came back after
+ * an erasure, always has a higher one. Copies of one epoch hold one content
+ * and differ by projection revision alone (`corpus-index-copy-order.ts`).
  */
-export const COPY_ORDER_FIELDS = {
-  epoch: "epoch",
-  batchSeq: "batch_seq",
-  attempt: "attempt",
-} as const;
-
-/**
- * The batch values of a copy a projection intent delivered: no batch did.
- * The attempt names the batch's, not the intent's, so it stays 1 for every
- * such copy; which of two copies at one epoch is applied is their projection
- * revision's answer.
- */
-export const UNBATCHED_COPY = { batchSeq: 0, attempt: 1 } as const;
+export const COPY_EPOCH_FIELD = "epoch";
 
 /**
  * The index field carrying a decision's classification: the subject-index

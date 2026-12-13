@@ -53,7 +53,7 @@ import {
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   canonicalCorpusIndexMaturationPeriod,
-  COPY_ORDER_FIELDS,
+  COPY_EPOCH_FIELD,
   CORPUS_FINAL_INDEX_CONFIG_VERSION,
   CORPUS_FINAL_INDEX_DOCSTORE_DEFAULT,
   CORPUS_FINAL_INDEX_DOCSTORE_V7,
@@ -423,8 +423,8 @@ type CaseLawPassageKindContract = {
  * partial, so it never serves the family.
  *
  * Beyond v11 each document names its passage kind, which is the generation's
- * one partition and one tag, and the order of its copy. Which copies a reader
- * accepts by that order is never part of this manifest: the manifest is
+ * one partition and one tag, and the epoch of its copy. Which copies a reader
+ * accepts by that epoch is never part of this manifest: the manifest is
  * hashed into every fingerprint, so a rule stated here could only change with
  * a rebuild.
  */
@@ -433,7 +433,7 @@ type CaseLawV13Manifest = CaseLawManifestBase & {
   projection: Omit<CaseLawV11Manifest["projection"], "builderVersion"> & {
     builderVersion: "case-law-passages-v7";
     passageKind: CaseLawPassageKindContract;
-    copyOrder: typeof COPY_ORDER_FIELDS;
+    copyEpochField: typeof COPY_EPOCH_FIELD;
   };
 };
 
@@ -677,6 +677,9 @@ const indexConfig = ({
     retention: null,
   }) satisfies Omit<CorpusIndexConfig, "index_id">;
 
+const CASE_NUMBER_FIELD = "case_number";
+const ECLI_FIELD = "ecli";
+
 const caseLawFields = (): CorpusIndexFieldMapping[] => [
   ...commonFields(),
   {
@@ -687,7 +690,7 @@ const caseLawFields = (): CorpusIndexFieldMapping[] => [
     fast: false,
     fieldnorms: false,
   },
-  rawField("case_number", { stored: false, fast: false }),
+  rawField(CASE_NUMBER_FIELD, { stored: false, fast: false }),
   rawField("court", { stored: false, fast: true }),
   dateField("decision_date"),
   // Quickwit 0.9 supports only fixed, not calendar, date-histogram
@@ -699,7 +702,7 @@ const caseLawFields = (): CorpusIndexFieldMapping[] => [
     ...dateField(DECISION_TIMESTAMP_FIELD),
     fast_precision: "seconds",
   },
-  rawField("ecli", { stored: false, fast: false }),
+  rawField(ECLI_FIELD, { stored: false, fast: false }),
 ];
 
 const CASE_LAW_TAG_FIELDS = [
@@ -1009,12 +1012,12 @@ const CASE_LAW_INDEXES_CREATED_WITH_V12 = {
 } as const satisfies CaseLawManifestRoute;
 
 /**
- * A number that orders a decision's copies: fast, because the engine answers a
- * range over fast fields only; indexed for an exact term; and stored, so a hit
- * names the copy it comes from.
+ * The epoch that orders a decision's copies: fast, because the engine answers
+ * a range over fast fields only; indexed for an exact term; and stored, so a
+ * hit names the copy it comes from.
  */
-const copyOrderField = (name: string): CorpusIndexFieldMapping => ({
-  name,
+const copyEpochField = (): CorpusIndexFieldMapping => ({
+  name: COPY_EPOCH_FIELD,
   type: "u64",
   indexed: true,
   stored: true,
@@ -1025,25 +1028,30 @@ const copyOrderField = (name: string): CorpusIndexFieldMapping => ({
 
 /**
  * v11's fields, the origin marker a flipped reader filters an attached
- * generation on, the passage kind and the copy order. The anchor leaves the
- * columnar store: every reader takes it from the stored hit. The timestamp is
- * stored, so a hit names the day its own copy was written under and an
- * excerpt read can keep to the splits holding that day.
+ * generation on, the passage kind and the copy's epoch. The docket number and
+ * the ECLI leave: no query names either field, the title holds the docket and
+ * Postgres answers an identifier. The anchor leaves the columnar store: every
+ * reader takes it from the stored hit. The timestamp and the kind are stored,
+ * so a hit names its copy's day and its own kind, and an excerpt read can keep
+ * to the splits holding both.
  */
 const caseLawV13Fields = (): CorpusIndexFieldMapping[] => [
-  ...caseLawV11Fields().map((field) => {
+  ...caseLawV11Fields().flatMap((field) => {
     switch (field.name) {
+      case CASE_NUMBER_FIELD:
+      case ECLI_FIELD:
+        return [];
       case "anchor_id":
-        return { ...field, fast: false };
+        return [{ ...field, fast: false }];
       case DECISION_TIMESTAMP_FIELD:
-        return { ...field, stored: true };
+        return [{ ...field, stored: true }];
       default:
-        return field;
+        return [field];
     }
   }),
   rawField(PROJECTION_GENERATION_FIELD, { stored: false, fast: false }),
-  rawField(PASSAGE_KIND_FIELD, { stored: false, fast: false }),
-  ...Object.values(COPY_ORDER_FIELDS).map(copyOrderField),
+  rawField(PASSAGE_KIND_FIELD, { stored: true, fast: false }),
+  copyEpochField(),
 ];
 
 const CASE_LAW_V13_INDEX_CONFIG = deepFreeze(
@@ -1367,7 +1375,7 @@ export const CORPUS_INDEX_MANIFESTS = deepFreeze({
         openingPassages: "own_splits",
       },
       passageKind: { field: PASSAGE_KIND_FIELD, values: PASSAGE_KINDS },
-      copyOrder: COPY_ORDER_FIELDS,
+      copyEpochField: COPY_EPOCH_FIELD,
     },
     route: CASE_LAW_INDEXES_CREATED_WITH_V13,
   },
@@ -1637,14 +1645,29 @@ export const corpusIndexDecisionTerms = (
   }
 };
 
-/** The index's timestamp field where every hit carries it, or null. */
-export const corpusIndexStoredTimestampField = (
+/** The stored fields by which a hit names the splits that can hold its copy. */
+export type CorpusIndexHitSplitFields = {
+  /** The engine's timestamp field: the day of the hit's copy. */
+  timestamp: string;
+  /** A tag: the splits of the other kind cannot hold the hit's passage. */
+  passageKind: string;
+};
+
+/** Where every hit of a generation names its splits, or null. */
+export const corpusIndexHitSplitFields = (
   manifest: CorpusIndexManifest,
-): string | null => {
+): CorpusIndexHitSplitFields | null => {
   const { field_mappings: fields, timestamp_field: timestampField } =
     manifest.engine.indexConfig.doc_mapping;
-  return fields.some(({ name, stored }) => name === timestampField && stored)
-    ? (timestampField ?? null)
+  const stored = new Set(
+    fields.filter((field) => field.stored).map(({ name }) => name),
+  );
+  const passageKind = corpusIndexPassageKind(manifest);
+  return timestampField !== null &&
+    passageKind !== null &&
+    stored.has(timestampField) &&
+    stored.has(passageKind.field)
+    ? { timestamp: timestampField, passageKind: passageKind.field }
     : null;
 };
 
@@ -1673,10 +1696,10 @@ export const corpusIndexPassageKind = (
   }
 };
 
-/** The fields a generation orders a decision's copies by, or null. */
-export const corpusIndexCopyOrder = (
+/** The field a generation orders a decision's copies by, or null. */
+export const corpusIndexCopyEpochField = (
   manifest: CorpusIndexManifest,
-): typeof COPY_ORDER_FIELDS | null => {
+): typeof COPY_EPOCH_FIELD | null => {
   switch (manifest.generation) {
     case "case_law_v5":
     case "case_law_v6":
@@ -1688,7 +1711,7 @@ export const corpusIndexCopyOrder = (
     case "case_law_v12":
       return null;
     case "case_law_v13":
-      return manifest.projection.copyOrder;
+      return manifest.projection.copyEpochField;
     case "legislation_v2":
     case "legislation_v3":
       return null;

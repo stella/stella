@@ -22,7 +22,7 @@ import { corpusIndexGroupContractForJurisdiction } from "@/api/lib/legal-search/
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexConfigFromManifest,
-  corpusIndexCopyOrder,
+  corpusIndexCopyEpochField,
   corpusIndexDecisionTerms,
   corpusIndexGenerationField,
   corpusIndexIdFromManifest,
@@ -65,7 +65,7 @@ const EXPECTED_DIGESTS = {
   case_law_v12:
     "e5823ae6f0db6d8640b79a1363c1b53d53220f57d81f2104e38b5c56ac0feb95",
   case_law_v13:
-    "742c63da7eabaa160b69849a7b02e494d684ed221f455c24cf816a6d45e8ccbb",
+    "445eb064327a5b3cc47aee989a378bfe8ce9b428df305182cf6acd3244150fe6",
   legislation_v2:
     "dc252d8635081d8037e7f9b1aca6713181a27390e8eb6dda54139ae6a1e68583",
   legislation_v3:
@@ -1357,6 +1357,13 @@ test("only case_law_v10 and later write ranking signals, each a stored field not
       ),
     );
     for (const [name, field] of v8) {
+      if (
+        manifest.generation === "case_law_v13" &&
+        (name === "case_number" || name === "ecli")
+      ) {
+        expect([name, fields.has(name)]).toEqual([name, false]);
+        continue;
+      }
       const stored = ["court", "jurisdiction", "projection_revision"].includes(
         name,
       );
@@ -1384,8 +1391,8 @@ test("only case_law_v10 and later write ranking signals, each a stored field not
         Object.keys(CASE_LAW_RANKING_SIGNAL_FIELDS).length +
         // v11 adds the decision's terms and their mark; v12 and v13 also the
         // partial generation's origin marker; v13 the passage kind and the
-        // three copy order fields.
-        { case_law_v10: 0, case_law_v11: 2, case_law_v12: 3, case_law_v13: 7 }[
+        // copy's epoch, less the two identifiers.
+        { case_law_v10: 0, case_law_v11: 2, case_law_v12: 3, case_law_v13: 3 }[
           manifest.generation
         ],
     );
@@ -1543,22 +1550,21 @@ test("case_law_v13 is v11 for United States decisions, split and tagged by passa
   // opening query skip the splits of body passages.
   expect(v13Key).toBe("passage_kind");
   expect<readonly string[]>(v13Tags).toEqual(["passage_kind"]);
-  // v11's mapping in order, the anchor out of the columnar store and the
-  // timestamp on every hit, then what only v13 carries.
+  // v11's mapping in order without the two fields no query names, the anchor
+  // out of the columnar store and the timestamp on every hit, then what only
+  // v13 carries.
+  const kept = v11Fields.filter(
+    ({ name }) => name !== "case_number" && name !== "ecli",
+  );
+  expect(kept).toHaveLength(v11Fields.length - 2);
   const changed = new Map([
     ["anchor_id", { fast: false }],
     [DECISION_TIMESTAMP_FIELD, { stored: true }],
   ]);
-  expect<unknown[]>(v13Fields.slice(0, v11Fields.length)).toEqual(
-    v11Fields.map((field) => ({ ...field, ...changed.get(field.name) })),
+  expect<unknown[]>(v13Fields.slice(0, kept.length)).toEqual(
+    kept.map((field) => ({ ...field, ...changed.get(field.name) })),
   );
-  const copyOrderField = {
-    type: "u64",
-    indexed: true,
-    stored: true,
-    fast: true,
-  };
-  expect(v13Fields.slice(v11Fields.length)).toEqual([
+  expect(v13Fields.slice(kept.length)).toEqual([
     expect.objectContaining({
       name: PROJECTION_GENERATION_FIELD,
       tokenizer: "raw",
@@ -1568,17 +1574,22 @@ test("case_law_v13 is v11 for United States decisions, split and tagged by passa
       type: "text",
       tokenizer: "raw",
       indexed: true,
+      stored: true,
     }),
-    expect.objectContaining({ name: "epoch", ...copyOrderField }),
-    expect.objectContaining({ name: "batch_seq", ...copyOrderField }),
-    expect.objectContaining({ name: "attempt", ...copyOrderField }),
+    expect.objectContaining({
+      name: "epoch",
+      type: "u64",
+      indexed: true,
+      stored: true,
+      fast: true,
+    }),
   ]);
   const { doc_mapping: _v11DocMapping, ...v11Settings } =
     v11.engine.indexConfig;
   const { doc_mapping: _v13DocMapping, ...v13Settings } =
     v13.engine.indexConfig;
   expect(v13Settings).toEqual(v11Settings);
-  const { builderVersion, passageKind, copyOrder, ...v13Projection } =
+  const { builderVersion, passageKind, copyEpochField, ...v13Projection } =
     v13.projection;
   const { builderVersion: _v11BuilderVersion, ...v11Projection } =
     v11.projection;
@@ -1588,11 +1599,7 @@ test("case_law_v13 is v11 for United States decisions, split and tagged by passa
     field: "passage_kind",
     values: { opening: "opening", body: "body" },
   });
-  expect(copyOrder).toEqual({
-    epoch: "epoch",
-    batchSeq: "batch_seq",
-    attempt: "attempt",
-  });
+  expect(copyEpochField).toBe("epoch");
   // Built by an engine build of its own.
   expect([v11.engine.binaryVersion, v13.engine.binaryVersion]).toEqual([
     "0.9.0",
@@ -1616,7 +1623,7 @@ test("case_law_v13 is v11 for United States decisions, split and tagged by passa
 test("every mapped passage kind is the raw text the engine can tag and partition by", () => {
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
     const passageKind = corpusIndexPassageKind(manifest);
-    const copyOrder = corpusIndexCopyOrder(manifest);
+    const copyEpochField = corpusIndexCopyEpochField(manifest);
     const fields = new Map(
       manifest.engine.indexConfig.doc_mapping.field_mappings.map((field) => [
         field.name,
@@ -1627,14 +1634,10 @@ test("every mapped passage kind is the raw text the engine can tag and partition
       manifest.generation,
       fields.has("passage_kind"),
       fields.has("epoch"),
-      fields.has("batch_seq"),
-      fields.has("attempt"),
     ]).toEqual([
       manifest.generation,
       passageKind !== null,
-      copyOrder !== null,
-      copyOrder !== null,
-      copyOrder !== null,
+      copyEpochField !== null,
     ]);
     for (const tag of manifest.engine.indexConfig.doc_mapping.tag_fields) {
       expect([manifest.generation, tag, fields.get(tag)]).toEqual([

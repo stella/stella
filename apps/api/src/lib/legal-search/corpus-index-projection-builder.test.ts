@@ -1567,8 +1567,10 @@ const US_DECISION = {
   courtId: "scotus",
 } as const satisfies CaseLawProjectionInput;
 
-test("a generation writes a passage kind and a copy order exactly where its mapping holds them", () => {
-  const written = ["passage_kind", "epoch", "batch_seq", "attempt"];
+test("a generation writes a passage kind, a copy epoch and an identifier exactly where its mapping holds them", () => {
+  const ownOfV13 = ["passage_kind", "epoch"];
+  const leftOutOfV13 = ["case_number", "ecli"];
+  const written = [...ownOfV13, ...leftOutOfV13];
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
     if (manifest.family !== "case_law") {
       continue;
@@ -1577,11 +1579,11 @@ test("a generation writes a passage kind and a copy order exactly where its mapp
     const expected = written.filter((name) => mapped.has(name));
     expect([manifest.generation, expected]).toEqual([
       manifest.generation,
-      manifest.generation === "case_law_v13" ? written : [],
+      manifest.generation === "case_law_v13" ? ownOfV13 : leftOutOfV13,
     ]);
     const documents = buildCaseLawProjectionDocuments({
       manifest,
-      input: US_DECISION,
+      input: { ...US_DECISION, ecli: "ECLI:EU:C:2019:801" },
       payload: TWO_PASSAGES,
       revision: REVISION,
       projectionEpoch: 7n,
@@ -1598,7 +1600,7 @@ test("case_law_v13 names every passage's kind and the decision's own epoch", () 
   const mapped = manifestFields("case_law_v13");
   const documents = buildCaseLawProjectionDocuments({
     manifest,
-    input: US_DECISION,
+    input: { ...US_DECISION, ecli: "ECLI:EU:C:2019:801" },
     payload: TWO_PASSAGES,
     revision: REVISION,
     projectionEpoch: 41n,
@@ -1608,7 +1610,7 @@ test("case_law_v13 names every passage's kind and the decision's own epoch", () 
     documents.map(({ is_opening }) => (is_opening ? "opening" : "body")),
   );
   for (const document of documents) {
-    expect(document).toMatchObject({ epoch: 41, batch_seq: 0, attempt: 1 });
+    expect(document.epoch).toBe(41);
     expect(document.court_partition).toBeUndefined();
     // The mapping is strict: a field it lacks would drop the document.
     expect(Object.keys(document).filter((name) => !mapped.has(name))).toEqual(
@@ -1633,14 +1635,18 @@ test("case_law_v13 writes what v11 writes for the decision, beside its own field
     manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
   });
   expect(v13).toEqual(
-    v11.map(({ court_partition: _courtPartition, ...document }) => ({
-      ...document,
-      [PROJECTION_GENERATION_FIELD]: "case_law_v13",
-      passage_kind: document.is_opening ? "opening" : "body",
-      epoch: 3,
-      batch_seq: 0,
-      attempt: 1,
-    })),
+    v11.map(
+      ({
+        court_partition: _courtPartition,
+        case_number: _caseNumber,
+        ...document
+      }) => ({
+        ...document,
+        [PROJECTION_GENERATION_FIELD]: "case_law_v13",
+        passage_kind: document.is_opening ? "opening" : "body",
+        epoch: 3,
+      }),
+    ),
   );
 });
 
