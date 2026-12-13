@@ -8,9 +8,9 @@ const OWNER_ONLY = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowne
 /**
  * The audit trail of work no member performed and no organization owns:
  * public corpus maintenance, retention sweeps and other scheduler runs. One
- * row per run that changed something, with counts, never one row per touched
- * record. `audit_logs` cannot hold these, because its rows belong to an
- * organization.
+ * row per committed transaction of a run that changed something, with counts,
+ * never one row per touched record.
+ * `audit_logs` cannot hold these, because its rows belong to an organization.
  *
  * Append-only: no role may update a row. The application role may only
  * insert; the table owner reads, and deletes rows past retention through

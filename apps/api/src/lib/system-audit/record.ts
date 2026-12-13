@@ -56,10 +56,12 @@ export type SystemAuditConnection =
   | { execute: (query: SQL) => PromiseLike<unknown> };
 
 /**
- * Record what one system run changed: one `system_audit_runs` row per run,
- * with counts, and nothing when every count is zero. The require-audit-on-
- * mutation rule accepts a function that calls this, and every module that
- * `SYSTEM_AUDIT_MODULES` attributes to the actor.
+ * Record what a system run changed: one `system_audit_runs` row per committed
+ * transaction of a run, with counts, and nothing when every count is zero. A
+ * run that pages records each page with the page's own changes, so stopping
+ * between pages loses no count. The require-audit-on-mutation rule accepts a
+ * function that calls this, and every module that `SYSTEM_AUDIT_MODULES`
+ * attributes to the actor.
  */
 export const recordSystemAudit = async <A extends SystemRunActor>(
   db: SystemAuditConnection,
