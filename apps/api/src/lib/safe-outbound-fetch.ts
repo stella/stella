@@ -1383,6 +1383,22 @@ export const fetchPublicReadRequest = async ({
   return await request(input, { ...init, signal });
 };
 
+/**
+ * Asks the credential endpoint of the runtime this process runs on. The
+ * address is link-local, which the validated requests below refuse, so this
+ * one is for `lib/aws/runtime-credentials` alone.
+ */
+export const fetchRuntimeCredentialEndpoint = async (
+  url: string,
+  init: FetchWithTimeoutInit,
+  fetcher?: Fetcher,
+): Promise<Response> => {
+  const request =
+    fetcher === undefined ? fetchWithTimeout : createFetchWithTimeout(fetcher);
+  // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- url comes only from the AWS metadata endpoints or the operator's AWS_CONTAINER_CREDENTIALS_FULL_URI, never request input
+  return await request(url, init);
+};
+
 export const outboundRequests = {
   bytes: executeOutboundBytesRequest,
   stream: executeOutboundStreamRequest,

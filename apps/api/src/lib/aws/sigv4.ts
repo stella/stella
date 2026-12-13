@@ -1,9 +1,10 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { type AwsRuntimeEnv, readAwsRuntimeEnv } from "@/api/env-aws";
+import { resolveAwsRuntimeCredentials } from "@/api/lib/aws/runtime-credentials";
 import { safeAwsServiceFetchBytes } from "@/api/lib/safe-outbound-fetch";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
 
@@ -13,22 +14,13 @@ type AwsCredentials = {
   sessionToken?: string;
 };
 
-type AwsRuntimeCredentialResolver = (options: {
-  runtimeEnv: AwsRuntimeEnv;
-  signal?: AbortSignal;
-}) => Promise<AwsCredentials | null>;
-
-let runtimeCredentialResolver: AwsRuntimeCredentialResolver | undefined;
-
-/** Registers the runtime (ECS/IMDS) credential provider without coupling SigV4 to S3 env-base. */
-export const registerAwsRuntimeCredentialResolver = (
-  resolver: AwsRuntimeCredentialResolver,
-): void => {
-  runtimeCredentialResolver = resolver;
-};
-
 export class AwsRequestError extends TaggedError("AwsRequestError")<{
-  code: "missing-credentials" | "missing-region" | "transport" | "http-error";
+  code:
+    | "missing-credentials"
+    | "credentials-unavailable"
+    | "missing-region"
+    | "transport"
+    | "http-error";
   status?: number;
   message: string;
   cause?: unknown;
@@ -232,48 +224,41 @@ export const resolveAwsDefaultCredentials = async ({
     });
   }
 
-  const resolver = runtimeCredentialResolver;
-  if (resolver === undefined) {
-    return Result.err(
-      new AwsRequestError({
-        code: "missing-credentials",
-        message: "AWS credentials are not configured",
-      }),
-    );
-  }
-
   const runtime = await Result.tryPromise({
-    try: async (): Promise<AwsCredentials | null> =>
-      await resolver({
-        runtimeEnv,
-        ...(signal === undefined ? {} : { signal }),
-      }),
+    try: async () => await resolveAwsRuntimeCredentials({ runtimeEnv, signal }),
     catch: (cause) =>
       new AwsRequestError({
-        code: "missing-credentials",
-        message: "Failed to resolve AWS runtime credentials",
+        code: "credentials-unavailable",
+        message: "AWS runtime credentials could not be read",
         cause,
       }),
   });
   if (runtime.isErr()) {
     return runtime;
   }
-  if (runtime.value === null) {
-    return Result.err(
-      new AwsRequestError({
-        code: "missing-credentials",
-        message: "AWS credentials are not configured",
-      }),
-    );
+  const outcome = runtime.value;
+  switch (outcome.type) {
+    case "loaded":
+      return Result.ok(outcome.credentials);
+    case "container-unavailable":
+      return Result.err(
+        new AwsRequestError({
+          code: "credentials-unavailable",
+          message: `AWS container credentials could not be read: ${outcome.reason}`,
+          cause: outcome.cause,
+        }),
+      );
+    case "not-found":
+      return Result.err(
+        new AwsRequestError({
+          code: "missing-credentials",
+          message: "AWS credentials are not configured",
+        }),
+      );
+    default:
+      outcome satisfies never;
+      return panic("Unhandled runtime credentials outcome");
   }
-  return Result.ok({
-    accessKeyId: runtime.value.accessKeyId,
-    secretAccessKey: runtime.value.secretAccessKey,
-    ...(runtime.value.sessionToken === undefined ||
-    runtime.value.sessionToken === ""
-      ? {}
-      : { sessionToken: runtime.value.sessionToken }),
-  });
 };
 
 export const resolveAwsRegion = (

@@ -719,6 +719,7 @@ export const TAGGED_FAILURE_REASON = {
   unsupported_format: "publisher_resource_limit",
   upstream_unavailable: "upstream_unavailable",
   AwsRequestError: "upstream_unavailable",
+  AwsCredentialEndpointError: "upstream_unavailable",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

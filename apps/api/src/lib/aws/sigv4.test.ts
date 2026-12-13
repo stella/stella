@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import {
   resolveAwsDefaultCredentials,
@@ -135,5 +136,54 @@ describe("resolveAwsRegion and resolveAwsDefaultCredentials", () => {
         sessionToken: "TOKENEXAMPLE",
       });
     }
+  });
+
+  // Standalone entrypoints reach request signing without the object-storage
+  // module, so signing on its own has to find the role's credentials.
+  test("resolves container credentials in a process that loads only request signing", async () => {
+    using endpoint = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () =>
+        Response.json({
+          AccessKeyId: "container-access-key",
+          SecretAccessKey: "container-secret-key",
+          Token: "container-session-token",
+        }),
+    });
+    const child = Bun.spawn({
+      cmd: [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        `
+          const { resolveAwsDefaultCredentials } = await import("./src/lib/aws/sigv4.ts");
+          const resolved = await resolveAwsDefaultCredentials();
+          console.log(JSON.stringify(resolved.isOk() ? resolved.value : resolved.error.code));
+        `,
+      ],
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      // No server setting: reading one at import would end the child here.
+      env: {
+        PATH: process.env["PATH"],
+        AWS_CONTAINER_CREDENTIALS_FULL_URI: new URL("/role", endpoint.url).href,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, exit] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    expect({ stdout: stdout.trim(), stderr, exit }).toEqual({
+      stdout: JSON.stringify({
+        accessKeyId: "container-access-key",
+        secretAccessKey: "container-secret-key",
+        sessionToken: "container-session-token",
+      }),
+      stderr: "",
+      exit: 0,
+    });
   });
 });

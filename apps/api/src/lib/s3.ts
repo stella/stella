@@ -14,7 +14,6 @@ import {
 } from "@aws-sdk/client-s3";
 import { panic, Result, TaggedError } from "better-result";
 import { S3Client } from "bun";
-import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -33,7 +32,7 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
-import { registerAwsRuntimeCredentialResolver } from "@/api/lib/aws/sigv4";
+import { resolveAwsRuntimeCredentials } from "@/api/lib/aws/runtime-credentials";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorSystemFields, safeErrorCode } from "@/api/lib/errors/utils";
 import { withPublicReadIo } from "@/api/lib/legal-search/public-read-timeout-context";
@@ -60,12 +59,6 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
 
-type S3Credentials = {
-  accessKeyId: string;
-  secretAccessKey: string;
-  sessionToken: string;
-};
-
 class S3ObjectReadError extends TaggedError("S3ObjectReadError")<{
   message: string;
   cause?: unknown;
@@ -79,271 +72,6 @@ type Fetcher = (
   init?: Parameters<typeof fetch>[1],
 ) => ReturnType<typeof fetch>;
 type S3CredentialsProvider = "auto" | "env" | "aws-runtime" | "none";
-
-const ECS_CREDENTIALS_BASE_URL = "http://169.254.170.2";
-
-const isCredentialsShape = (
-  value: unknown,
-): value is {
-  AccessKeyId: string;
-  SecretAccessKey: string;
-  Token: string;
-} =>
-  typeof value === "object" &&
-  value !== null &&
-  "AccessKeyId" in value &&
-  "SecretAccessKey" in value &&
-  "Token" in value &&
-  typeof value.AccessKeyId === "string" &&
-  typeof value.SecretAccessKey === "string" &&
-  typeof value.Token === "string";
-
-type CredentialResponseOptions<T> = {
-  url: string;
-  fetchImpl: Fetcher;
-  consume: (bytes: Uint8Array) => T | Promise<T>;
-  signal?: AbortSignal | undefined;
-  headers?: Record<string, string> | undefined;
-  method?: string;
-};
-
-const readCredentialResponse = async <T>({
-  url,
-  fetchImpl,
-  consume,
-  signal,
-  headers,
-  method,
-}: CredentialResponseOptions<T>): Promise<Result<T, unknown>> => {
-  const fetched = await Result.tryPromise({
-    try: async () =>
-      await withPublicReadIo(
-        "object-storage",
-        async (io) =>
-          await io.fetch(
-            // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- url comes only from this module's AWS metadata endpoints or the operator's AWS_CONTAINER_CREDENTIALS_FULL_URI, never request input
-            url,
-            {
-              ...(headers === undefined ? {} : { headers }),
-              ...(method === undefined ? {} : { method }),
-              signal,
-              timeout: { type: "headers", ms: 2000 },
-            },
-            async (response) => {
-              if (!response.ok) {
-                return Result.err(
-                  new S3ObjectReadError({
-                    message: "Credential endpoint did not answer successfully",
-                    status: response.status,
-                  }),
-                );
-              }
-              const bytes = await readBodyWithIdleDeadline(response, {
-                idleMs: 2000,
-                signal,
-              });
-              return Result.ok(await consume(bytes));
-            },
-            fetchImpl,
-          ),
-      ),
-    catch: (error: unknown) => error,
-  });
-  return Result.isError(fetched) ? fetched : fetched.value;
-};
-
-const fetchCredentialJson = async (
-  url: string,
-  {
-    fetchImpl,
-    headers,
-    signal,
-  }: {
-    signal?: AbortSignal;
-    fetchImpl: Fetcher;
-    headers?: Record<string, string>;
-  },
-): Promise<S3Credentials | null> => {
-  // An unreachable or malformed endpoint means this credential source is not
-  // available here; the caller falls through to the next one.
-  signal?.throwIfAborted();
-  const fetched = await readCredentialResponse({
-    url,
-    fetchImpl,
-    headers,
-    signal,
-    consume: (bytes) => {
-      const creds: unknown = JSON.parse(new TextDecoder().decode(bytes));
-      if (!isCredentialsShape(creds)) {
-        return null;
-      }
-      return {
-        accessKeyId: creds.AccessKeyId,
-        secretAccessKey: creds.SecretAccessKey,
-        sessionToken: creds.Token,
-      };
-    },
-  });
-  signal?.throwIfAborted();
-  return fetched.unwrapOr(null);
-};
-
-/**
- * The container credential endpoint this runtime is configured to use, or null
- * when it is not configured or the configuration is unusable.
- *
- * A URL here means a task role is intended and reachable, which is what makes
- * an IMDS fallback a widening rather than a retry. A malformed URI returns null
- * and keeps its long-standing "ignore and carry on" behaviour.
- */
-const containerCredentialsUrl = (
-  runtimeEnv: CredentialRuntimeEnv,
-): string | null => {
-  const relativeUri = runtimeEnv["AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"];
-  const fullUri = runtimeEnv["AWS_CONTAINER_CREDENTIALS_FULL_URI"];
-
-  if (relativeUri) {
-    if (!relativeUri.startsWith("/")) {
-      return null;
-    }
-    return `${ECS_CREDENTIALS_BASE_URL}${relativeUri}`;
-  }
-
-  if (!fullUri) {
-    return null;
-  }
-
-  const parsedUrl = URL.parse(fullUri);
-  if (
-    parsedUrl === null ||
-    (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:")
-  ) {
-    return null;
-  }
-  return parsedUrl.toString();
-};
-
-const fetchEcsCredentials = async ({
-  fetchImpl = fetch,
-  runtimeEnv = process.env,
-  signal,
-}: {
-  signal?: AbortSignal;
-  fetchImpl?: Fetcher;
-  runtimeEnv?: CredentialRuntimeEnv;
-} = {}): Promise<
-  | { status: "loaded"; credentials: S3Credentials }
-  | { status: "unconfigured" }
-  | { status: "unavailable" }
-> => {
-  signal?.throwIfAborted();
-  const url = containerCredentialsUrl(runtimeEnv);
-  if (!url) {
-    return { status: "unconfigured" };
-  }
-
-  const headers: Record<string, string> = {};
-  const authorizationToken = runtimeEnv["AWS_CONTAINER_AUTHORIZATION_TOKEN"];
-  const authorizationTokenFile =
-    runtimeEnv["AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"];
-
-  if (authorizationToken) {
-    headers["Authorization"] = authorizationToken;
-  } else if (authorizationTokenFile) {
-    // The token file is configured, so an unreadable one is a
-    // misconfiguration, not an optional read. Sending the credential request
-    // without the header can only fail at the endpoint, several layers away
-    // from the cause; report it here and let the caller fall through to the
-    // next credential source.
-    const token = await Result.tryPromise(async () =>
-      signal === undefined
-        ? await Bun.file(authorizationTokenFile).text()
-        : await readFile(authorizationTokenFile, {
-            encoding: "utf-8",
-            signal,
-          }),
-    );
-    signal?.throwIfAborted();
-    if (token.isErr()) {
-      logger.warn(
-        "s3.container_credentials_token_unreadable",
-        errorSystemFields(
-          classifyFailure(token.error, "credentials_token_unreadable"),
-        ),
-      );
-      return { status: "unavailable" };
-    }
-    headers["Authorization"] = token.value.trim();
-  }
-
-  const credentials = await fetchCredentialJson(url, {
-    fetchImpl,
-    headers,
-    ...(signal === undefined ? {} : { signal }),
-  });
-  return credentials === null
-    ? { status: "unavailable" }
-    : { status: "loaded", credentials };
-};
-
-/**
- * Fetch temporary credentials from EC2 Instance Metadata
- * Service (IMDSv2). Bun's S3Client resolves credentials
- * from constructor options or AWS_* env vars but does NOT
- * query IMDS directly.
- *
- * Returns null when not running on EC2 (local dev).
- */
-const fetchImdsCredentials = async ({
-  fetchImpl = fetch,
-  signal,
-}: {
-  signal?: AbortSignal;
-  fetchImpl?: Fetcher;
-} = {}): Promise<S3Credentials | null> => {
-  // Off EC2 the metadata endpoint does not answer; that is the local-dev case,
-  // not a failure.
-  signal?.throwIfAborted();
-  const token = await readCredentialResponse({
-    url: "http://169.254.169.254/latest/api/token",
-    fetchImpl,
-    method: "PUT",
-    headers: { "X-aws-ec2-metadata-token-ttl-seconds": "300" },
-    signal,
-    consume: (bytes) => new TextDecoder().decode(bytes),
-  });
-  const fetched = await token.andThenAsync(async (imdsToken) => {
-    const role = await readCredentialResponse({
-      url: "http://169.254.169.254/latest/meta-data/iam/security-credentials/",
-      fetchImpl,
-      headers: { "X-aws-ec2-metadata-token": imdsToken },
-      signal,
-      consume: (bytes) => new TextDecoder().decode(bytes).trim(),
-    });
-    return await role.andThenAsync(async (roleName) => {
-      const credentials = await readCredentialResponse({
-        url: `http://169.254.169.254/latest/meta-data/iam/security-credentials/${roleName}`,
-        fetchImpl,
-        headers: { "X-aws-ec2-metadata-token": imdsToken },
-        signal,
-        consume: (bytes): unknown =>
-          JSON.parse(new TextDecoder().decode(bytes)),
-      });
-      return credentials.map((creds) => {
-        if (!isCredentialsShape(creds)) {
-          return null;
-        }
-        return {
-          accessKeyId: creds.AccessKeyId,
-          secretAccessKey: creds.SecretAccessKey,
-          sessionToken: creds.Token,
-        };
-      });
-    });
-  });
-  signal?.throwIfAborted();
-  return fetched.unwrapOr(null);
-};
 
 // Set only by `configureS3ForTesting`; production always uses the env.
 let _endpointOverride: string | null = null;
@@ -405,53 +133,55 @@ const staticCredentialsFromEnv = (): OptionalS3Credentials | null =>
     envBase.S3_SECRET_ACCESS_KEY,
   );
 
-type ResolveAwsRuntimeCredentialsOptions = {
-  fetchImpl?: Fetcher;
+type ResolveRuntimeRoleCredentialsOptions = {
+  fetchImpl: Fetcher;
   runtimeEnv: CredentialRuntimeEnv;
   signal?: AbortSignal;
 };
 
-const resolveAwsRuntimeCredentials = async ({
-  fetchImpl = fetch,
+/** The runtime role's credentials, or null with the reason logged. */
+const resolveRuntimeRoleCredentials = async ({
+  fetchImpl,
   runtimeEnv,
   signal,
-}: ResolveAwsRuntimeCredentialsOptions): Promise<S3Credentials | null> => {
-  signal?.throwIfAborted();
-  const ecsOutcome = await fetchEcsCredentials({
-    fetchImpl,
-    runtimeEnv,
-    ...(signal === undefined ? {} : { signal }),
-  });
-  if (ecsOutcome.status === "loaded") {
-    return ecsOutcome.credentials;
+}: ResolveRuntimeRoleCredentialsOptions): Promise<OptionalS3Credentials | null> => {
+  // A public read settles after its credential requests, and its budget ends
+  // them as the caller's signal does: with the abort reason, so that a read
+  // cut short is never taken for a runtime without credentials.
+  const outcome = await withPublicReadIo(
+    "object-storage",
+    async (io) =>
+      await resolveAwsRuntimeCredentials({
+        runtimeEnv,
+        fetcher: fetchImpl,
+        signal: AbortSignal.any(
+          [signal, io.signal].filter((candidate) => candidate !== undefined),
+        ),
+      }),
+  );
+  switch (outcome.type) {
+    case "loaded":
+      return outcome.credentials;
+    case "not-found":
+      return null;
+    case "container-unavailable":
+      if (outcome.reason === "token-unreadable") {
+        logger.warn(
+          "s3.container_credentials_token_unreadable",
+          errorSystemFields(
+            classifyFailure(outcome.cause, "credentials_token_unreadable"),
+          ),
+        );
+      }
+      logger.warn("s3.container_credentials_unavailable", {
+        "fallback.suppressed": "imds",
+      });
+      return null;
+    default:
+      outcome satisfies never;
+      return panic("Unhandled runtime credentials outcome");
   }
-
-  // A task configured for container credentials does not fall through to the
-  // instance role. IMDS answers with the EC2 instance's role, which on ECS is
-  // the host's and is routinely broader than the task's, so treating an
-  // unreadable token file or a failed container request as "try the next
-  // source" would quietly widen the credentials the process runs under. No
-  // container configuration means no such boundary to cross, and IMDS is then
-  // the ordinary next source.
-  if (containerCredentialsUrl(runtimeEnv)) {
-    logger.warn("s3.container_credentials_unavailable", {
-      "fallback.suppressed": "imds",
-    });
-    return null;
-  }
-
-  const imdsCredentials = await fetchImdsCredentials({
-    fetchImpl,
-    ...(signal === undefined ? {} : { signal }),
-  });
-  if (imdsCredentials) {
-    return imdsCredentials;
-  }
-
-  return null;
 };
-
-registerAwsRuntimeCredentialResolver(resolveAwsRuntimeCredentials);
 
 export const resolveS3Credentials = async ({
   endpoint = envBase.S3_ENDPOINT,
@@ -471,7 +201,7 @@ export const resolveS3Credentials = async ({
   }
 
   if (provider === "aws-runtime") {
-    return await resolveAwsRuntimeCredentials({
+    return await resolveRuntimeRoleCredentials({
       fetchImpl,
       runtimeEnv,
       ...(signal === undefined ? {} : { signal }),
@@ -481,7 +211,7 @@ export const resolveS3Credentials = async ({
   if (!isAwsS3Endpoint(endpoint)) {
     return (
       staticCredentials ??
-      (await resolveAwsRuntimeCredentials({
+      (await resolveRuntimeRoleCredentials({
         fetchImpl,
         runtimeEnv,
         ...(signal === undefined ? {} : { signal }),
@@ -489,7 +219,7 @@ export const resolveS3Credentials = async ({
     );
   }
 
-  const awsRuntimeCredentials = await resolveAwsRuntimeCredentials({
+  const awsRuntimeCredentials = await resolveRuntimeRoleCredentials({
     fetchImpl,
     runtimeEnv,
     ...(signal === undefined ? {} : { signal }),
