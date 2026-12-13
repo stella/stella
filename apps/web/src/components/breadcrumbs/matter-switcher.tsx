@@ -185,11 +185,6 @@ export const MatterSwitcher = ({
                     value={sibling.id}
                   >
                     <MatterOptionLabel matter={sibling} />
-                    {sibling.reference === null ? null : (
-                      <bdi className="text-muted-foreground shrink-0 text-xs">
-                        {sibling.reference}
-                      </bdi>
-                    )}
                     {isCurrent ? <CheckIcon className="ms-auto" /> : null}
                   </CommandItem>
                 );

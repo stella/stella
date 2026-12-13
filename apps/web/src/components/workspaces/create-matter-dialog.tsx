@@ -386,9 +386,6 @@ const CreateMatterDialogBody = ({
                   key={workspace.id}
                 >
                   <MatterOptionLabel matter={workspace} />
-                  <span className="text-muted-foreground text-xs">
-                    {workspace.reference}
-                  </span>
                 </li>
               ))}
             </ul>
