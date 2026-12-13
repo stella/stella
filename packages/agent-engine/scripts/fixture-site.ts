@@ -1,10 +1,4 @@
-import { panic } from "better-result";
-import { createPublicKey } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
-import { sha256Base64 } from "@stll/sha256/node";
+import { createLoopbackCertificate } from "@stll/property-testing/loopback-certificate";
 
 import { FIXTURE_CANARIES, FIXTURE_CITATION } from "./fake-browser";
 
@@ -133,54 +127,9 @@ const fixtureHtml = (url: URL, signedIn: boolean): string | null => {
   }
 };
 
-/** A self-signed certificate for the site's name, and the hash the browser is told to accept. */
-const certificate = () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "stella-fixture-tls-"));
-  const key = path.join(dir, "key.pem");
-  const cert = path.join(dir, "cert.pem");
-  const made = Bun.spawnSync(
-    [
-      "openssl",
-      "req",
-      "-x509",
-      "-newkey",
-      "rsa:2048",
-      "-nodes",
-      "-keyout",
-      key,
-      "-out",
-      cert,
-      "-days",
-      "2",
-      "-subj",
-      `/CN=${FIXTURE_SITE_HOST}`,
-      "-addext",
-      `subjectAltName=DNS:${FIXTURE_SITE_HOST}`,
-    ],
-    { stderr: "ignore", stdout: "ignore" },
-  );
-  if (made.exitCode !== 0) {
-    rmSync(dir, { force: true, recursive: true });
-    return panic("openssl could not make the fixture certificate");
-  }
-  const pems = {
-    cert: readFileSync(cert, "utf-8"),
-    key: readFileSync(key, "utf-8"),
-  };
-  rmSync(dir, { force: true, recursive: true });
-  const spki = createPublicKey(pems.cert).export({
-    format: "der",
-    type: "spki",
-  });
-  return {
-    ...pems,
-    spki: sha256Base64(spki),
-  };
-};
-
 /** The site, served over HTTPS on a loopback port. */
 export const startFixtureSite = () => {
-  const tls = certificate();
+  const tls = createLoopbackCertificate(FIXTURE_SITE_HOST);
   const account = { signedIn: false, signedInViews: 0 };
   const server = Bun.serve({
     fetch: (request) => {

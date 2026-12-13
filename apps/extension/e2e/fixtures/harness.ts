@@ -7,7 +7,9 @@ import {
 } from "@playwright/test";
 import { panic } from "better-result";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -21,6 +23,7 @@ import {
   type BrowserObservedTab,
   parseBrowserControlResult,
 } from "@stll/api-contract/browser-control";
+import { createLoopbackCertificate } from "@stll/property-testing/loopback-certificate";
 
 // The e2e build is the only one that trusts the loopback stella page.
 export const builtExtensionPath = path.join(
@@ -119,16 +122,45 @@ type ExtensionHarness = {
 };
 
 /**
+ * A public-looking host answered by a real server. Playwright's `route`
+ * answers only the first request of a redirect chain; a page whose redirects
+ * a test follows is served from here instead.
+ */
+type HttpsSite = { answer: RequestListener; host: string };
+
+/** The site on a loopback port, and the flags that lead Chrome to it. */
+const startHttpsSite = async ({ answer, host }: HttpsSite) => {
+  const { cert, key, spki } = createLoopbackCertificate(host);
+  const server = createHttpsServer({ cert, key }, answer);
+  const port = await listen(server);
+  return {
+    args: [
+      `--ignore-certificate-errors-spki-list=${spki}`,
+      // The site stands for a public one: a frame on another public site may
+      // load from it, which Chrome refuses for a loopback address.
+      `--ip-address-space-overrides=127.0.0.1:${port}=public`,
+    ],
+    hostRule: `MAP ${host} 127.0.0.1:${port}`,
+    server,
+  };
+};
+
+/**
  * Launches Chromium with the granted extension and a loopback stella page
- * that records every extension message it receives.
+ * that records every extension message it receives. `httpsSite` is the only
+ * name Chrome can resolve, and a page that fails to load stays failed.
  */
 export const launchExtensionHarness = async ({
   colorScheme = "light",
+  httpsSite,
   serveLoopback,
 }: {
   colorScheme?: "dark" | "light";
+  httpsSite?: HttpsSite;
   serveLoopback?: (url: string) => string | undefined;
 } = {}): Promise<ExtensionHarness> => {
+  const site =
+    httpsSite === undefined ? null : await startHttpsSite(httpsSite);
   const server = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(serveLoopback?.(request.url ?? "/") ?? STELLA_PAGE);
@@ -155,6 +187,13 @@ export const launchExtensionHarness = async ({
     args: [
       `--disable-extensions-except=${extensionPath}`,
       `--load-extension=${extensionPath}`,
+      `--host-resolver-rules=${[
+        ...(site === null ? [] : [site.hostRule]),
+        "MAP * ~NOTFOUND",
+        "EXCLUDE 127.0.0.1",
+      ].join(", ")}`,
+      "--disable-auto-reload",
+      ...(site?.args ?? []),
     ],
     channel: "chromium",
     colorScheme,
@@ -163,6 +202,9 @@ export const launchExtensionHarness = async ({
   const close = async () => {
     await context.close();
     await closeServer(server);
+    if (site !== null) {
+      await closeServer(site.server);
+    }
     await rm(profilePath, { force: true, recursive: true });
     await rm(downloadPath, { force: true, recursive: true });
     await rm(extensionPath, { force: true, recursive: true });
