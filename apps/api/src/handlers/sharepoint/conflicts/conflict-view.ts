@@ -212,8 +212,9 @@ const awaitingPullError = () =>
   new HandlerError({
     status: 409,
     code: SHAREPOINT_REFUSAL_CODE.conflictAwaitingPull,
-    message: "SharePoint's file is not a version of the document yet",
-    hint: "Push the document again with sharepoint.links.push once the file is closed in SharePoint, or let the next check bring SharePoint's file in; then decide.",
+    message:
+      "SharePoint's file is not a version of the document yet, so there is nothing to compare",
+    hint: "Keep both with resolution kept_both or close the conflict with resolution dismissed now; or compare once the next check brings SharePoint's file in.",
   });
 
 const versionDeletedError = () =>
@@ -237,23 +238,27 @@ const notComparableError = () =>
 const comparable = (file: VersionFile) =>
   file.content.mimeType === DOCX_MIME_TYPE && !file.content.encrypted;
 
-/** Why the decision cannot be taken on an open conflict now; null when it can. */
+/**
+ * Why the decision cannot be taken on an open conflict now; null when it
+ * can. Only a comparison needs SharePoint's file in the document, so no
+ * conflict is ever left without a decision.
+ */
 export const decisionRefusal = (
   { localVersionId, remoteVersionId }: SyncConflict,
   files: ConflictFiles,
   decision: SharepointSyncConflictDecision,
 ): HandlerError | null => {
-  if (remoteVersionId === null) {
-    return awaitingPullError();
-  }
   const local = files.get(localVersionId);
-  const remote = files.get(remoteVersionId);
   switch (decision) {
     case SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed:
       return null;
     case SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth:
       return local === undefined ? versionDeletedError() : null;
-    case SHAREPOINT_SYNC_CONFLICT_DECISION.compared:
+    case SHAREPOINT_SYNC_CONFLICT_DECISION.compared: {
+      if (remoteVersionId === null) {
+        return awaitingPullError();
+      }
+      const remote = files.get(remoteVersionId);
       if (local === undefined || remote === undefined) {
         return versionDeletedError();
       }
@@ -262,6 +267,7 @@ export const decisionRefusal = (
         comparable(remote)
         ? null
         : notComparableError();
+    }
     default:
       decision satisfies never;
       return panic("Unhandled SharePoint sync conflict decision");

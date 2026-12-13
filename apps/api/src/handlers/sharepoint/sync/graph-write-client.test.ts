@@ -13,8 +13,10 @@ import { assertProperty } from "@stll/property-testing";
 import {
   type SharepointWriteRefusal,
   UPLOAD_COMMIT_WINDOW_MS,
+  UPLOAD_FAILURE,
   UPLOAD_FRAGMENT_BYTES,
   uploadDriveItemContent,
+  type UploadFailure,
   writeRefusalError,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
 import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
@@ -62,9 +64,12 @@ const write = async (
   );
 
 const refusalOf = (
-  result: Result<unknown, SharepointWriteRefusal>,
+  result: Result<unknown, UploadFailure>,
 ): SharepointWriteRefusalKind | "written" =>
-  Result.isError(result) ? result.error.kind : "written";
+  Result.isError(result) ? result.error.refusal.kind : "written";
+
+const failureOf = (result: Result<unknown, UploadFailure>) =>
+  Result.isError(result) ? result.error.type : "written";
 
 const uploadHostRequests = (graph: FakeGraph) =>
   graph.requests.filter(
@@ -138,6 +143,7 @@ describe("writing a linked file to SharePoint", () => {
     const result = await write(graph, fileOf(1019));
 
     expect(refusalOf(result)).toBe(SHAREPOINT_WRITE_REFUSAL.remoteChanged);
+    expect(failureOf(result)).toBe(UPLOAD_FAILURE.refused);
     expect(uploadHostRequests(graph)).toEqual([]);
     expect(graph.item(DRIVE_ID, ITEM_ID)).toEqual(before);
   });
@@ -200,8 +206,11 @@ describe("writing a linked file to SharePoint", () => {
     const result = await write(graph, fileOf(1019));
 
     expect(Result.isError(result) && result.error).toEqual({
-      kind: SHAREPOINT_WRITE_REFUSAL.throttled,
-      retryAfterMs: 90_000,
+      type: UPLOAD_FAILURE.refused,
+      refusal: {
+        kind: SHAREPOINT_WRITE_REFUSAL.throttled,
+        retryAfterMs: 90_000,
+      },
     });
   });
 
@@ -223,6 +232,8 @@ describe("writing a linked file to SharePoint", () => {
       const result = await write(graph, fileOf(1019));
 
       expect(refusalOf(result)).toBe(kind);
+      // Graph answered the commit: the refusal is definite.
+      expect(failureOf(result)).toBe(UPLOAD_FAILURE.refused);
       expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(ORIGINAL.eTag);
       expect(graph.openSessions()).toBe(0);
     });
@@ -315,15 +326,53 @@ describe("writing a linked file to SharePoint", () => {
     expect(cancels(graph)).toEqual([]);
   });
 
-  test("a lost answer to the committing fragment reads as a changed file, because the write landed", async () => {
+  test("a lost answer to the committing fragment fails unconfirmed, because the write landed", async () => {
     const graph = driveWith();
     const bytes = fileOf(1019);
     graph.failFragments({ type: "lose_answer" });
 
     const result = await write(graph, bytes);
 
-    expect(refusalOf(result)).toBe(SHAREPOINT_WRITE_REFUSAL.remoteChanged);
+    // The session started again meets the write's own tag.
+    expect(Result.isError(result) && result.error).toEqual({
+      type: UPLOAD_FAILURE.unconfirmed,
+      refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged },
+    });
     expect(sameBytes(graph.item(DRIVE_ID, ITEM_ID).bytes, bytes)).toBe(true);
+  });
+
+  test("a lost answer to a fragment that cannot commit leaves the refusal definite", async () => {
+    const graph = driveWith();
+    graph.failFragments({ type: "lose_answer" });
+    let changed = false;
+    const changeAfterFirstFragment: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        try {
+          return await graph.fetch(input, init);
+        } finally {
+          if (init?.method === "PUT" && !changed) {
+            changed = true;
+            graph.put(DRIVE_ID, ITEM_ID, EDITED_ELSEWHERE);
+          }
+        }
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const result = await write(
+      graph,
+      fileOf(UPLOAD_FRAGMENT_BYTES + 1),
+      changeAfterFirstFragment,
+    );
+
+    expect(Result.isError(result) && result.error).toEqual({
+      type: UPLOAD_FAILURE.refused,
+      refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged },
+    });
+    expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(EDITED_ELSEWHERE.eTag);
   });
 
   test("an upload URL off Microsoft's file hosts is refused, and nothing is sent to it", async () => {
@@ -462,11 +511,8 @@ describe("writing a linked file to SharePoint", () => {
             expect(result.value.eTag).toBe(stored.eTag);
           } else if (graph.writes() > 0) {
             // A commit whose answer was lost leaves the write behind, whole,
-            // under a refusal that does not claim nothing was written.
-            expect(
-              result.error.kind === SHAREPOINT_WRITE_REFUSAL.remoteChanged ||
-                result.error.kind === SHAREPOINT_WRITE_REFUSAL.upstream,
-            ).toBe(true);
+            // and the failure does not claim nothing was written.
+            expect(result.error.type).toBe(UPLOAD_FAILURE.unconfirmed);
             expect(sameBytes(stored.bytes, bytes)).toBe(true);
           } else {
             expect(sameBytes(stored.bytes, before)).toBe(true);

@@ -9,6 +9,7 @@ import VisionKit
 /// into one PDF to share or upload.
 public class DocumentScannerModule: Module {
   private var session: ScanSession?
+  private var photoSession: PhotoSession?
 
   public func definition() -> ModuleDefinition {
     Name("DocumentScanner")
@@ -17,6 +18,52 @@ public class DocumentScannerModule: Module {
     Function("isSupported") {
       VNDocumentCameraViewController.isSupported
     }
+
+    Function("canTakePhoto") {
+      UIImagePickerController.isSourceTypeAvailable(.camera)
+    }
+
+    // Captures a single photo with the system camera into the review folder.
+    AsyncFunction("capturePhoto") { (review: String, promise: Promise) in
+      guard let folder = ScanFiles.folder(of: review) else {
+        promise.reject("ERR_SCANNER_FAILED", "The photo has no review to go to.")
+        return
+      }
+      guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+        promise.reject("ERR_SCANNER_UNSUPPORTED", "This device has no camera.")
+        return
+      }
+      guard self.session == nil && self.photoSession == nil else {
+        promise.reject("ERR_SCANNER_BUSY", "A camera session is already open.")
+        return
+      }
+      guard let presenter = self.appContext?.utilities?.currentViewController() else {
+        promise.reject("ERR_SCANNER_NO_SCREEN", "There is no screen to take a photo from.")
+        return
+      }
+      let picker = UIImagePickerController()
+      picker.sourceType = .camera
+      picker.cameraCaptureMode = .photo
+      let session = PhotoSession { [weak self] image in
+        picker.dismiss(animated: true)
+        self?.photoSession = nil
+        guard let image else {
+          promise.resolve(nil)
+          return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+          switch ScanFiles.write([image], into: folder) {
+          case .success(let pages):
+            promise.resolve(pages.first?.record)
+          case .failure(let failure):
+            promise.reject("ERR_SCANNER_FAILED", failure.reason)
+          }
+        }
+      }
+      picker.delegate = session
+      self.photoSession = session
+      presenter.present(picker, animated: true)
+    }.runOnQueue(.main)
 
     // A review's pages go into its own folder (`review` names it), so one
     // review's discard leaves another's files alone.
@@ -351,5 +398,26 @@ private final class ScanSession: NSObject, VNDocumentCameraViewControllerDelegat
     didFailWithError error: Error
   ) {
     finish(.failed(error.localizedDescription))
+  }
+}
+
+/// One open camera photo capture: reports the captured image or nil on cancel.
+private final class PhotoSession: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+  private let finish: (UIImage?) -> Void
+
+  init(finish: @escaping (UIImage?) -> Void) {
+    self.finish = finish
+  }
+
+  func imagePickerController(
+    _ picker: UIImagePickerController,
+    didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+  ) {
+    let image = (info[.editedImage] ?? info[.originalImage]) as? UIImage
+    finish(image)
+  }
+
+  func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+    finish(nil)
   }
 }

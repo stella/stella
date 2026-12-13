@@ -1,12 +1,12 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 import type { QueryFunctionContext } from "@tanstack/react-query";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { organizationSettingsKeys } from "@/queries/organization-settings-keys.logic";
 import type {
   OptionalOrganizationSettingsCaller,

@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { authClient, listAuthSessions } from "@/lib/auth-client";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 // Avoid a duplicate fetch when Suspense remounts the observer while keeping
 // cross-device session changes visible on the next near-immediate focus/mount.

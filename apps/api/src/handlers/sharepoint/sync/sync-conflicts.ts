@@ -1,11 +1,11 @@
 /**
  * Owns the record of document versions SharePoint did not take. A refused
- * push opens one; the pull that brings SharePoint's file over it names that
- * file's version; a later push of the work, or a member's decision, resolves
- * it. Each write runs in the transaction of the push, pull or decision it
+ * push opens one; the pull that brings SharePoint's file over it, or a later
+ * push of another version, names SharePoint's version; a later push of the
+ * same version, or a member's decision, resolves it. Each write runs in the transaction of the push, pull or decision it
  * records, so a conflict never outlives or precedes its cause.
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   SHAREPOINT_SYNC_CONFLICT_REASON,
@@ -91,6 +91,34 @@ const conflictAuditEvent = ({
 // parameter would stop it matching the index under a generic plan.
 const OPEN = sql`${sharepointSyncConflicts.status} = 'open'`;
 
+type VersionConflictOptions = {
+  workspaceId: SafeId<"workspace">;
+  linkId: SafeId<"sharepointFileLink">;
+  localVersionId: SafeId<"entityVersion">;
+};
+
+/**
+ * Whether the version already has a conflict on the link, open or decided:
+ * a version is named once, and a decision is not asked again.
+ */
+const hasConflict = async (
+  tx: Transaction,
+  { workspaceId, linkId, localVersionId }: VersionConflictOptions,
+) =>
+  (
+    await tx
+      .select({ id: sharepointSyncConflicts.id })
+      .from(sharepointSyncConflicts)
+      .where(
+        and(
+          eq(sharepointSyncConflicts.linkId, linkId),
+          eq(sharepointSyncConflicts.workspaceId, workspaceId),
+          eq(sharepointSyncConflicts.localVersionId, localVersionId),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
 type RefusedVersionOptions = {
   recorder: ConflictRecorder;
   link: ConflictLink;
@@ -101,33 +129,41 @@ type RefusedVersionOptions = {
 
 /**
  * Records that SharePoint did not take `localVersionId`. A version refused
- * again keeps its open record; a locked file that has since changed turns
- * that record into a changed-file one.
+ * again keeps its open record, and one a member decided gets no new record;
+ * a locked file that has since changed turns an open record into a
+ * changed-file one.
  */
 export const recordRefusedVersion = async (
   tx: Transaction,
   { recorder, link, localVersionId, userId, reason }: RefusedVersionOptions,
 ): Promise<void> => {
-  const inserted = await tx
-    .insert(sharepointSyncConflicts)
-    .values({
-      id: createSafeId<"sharepointSyncConflict">(),
-      organizationId: recorder.organizationId,
-      workspaceId: recorder.workspaceId,
-      linkId: link.id,
-      entityId: link.entityId,
-      localVersionId,
-      userId,
-      reason,
-    })
-    .onConflictDoNothing({
-      target: [
-        sharepointSyncConflicts.linkId,
-        sharepointSyncConflicts.localVersionId,
-      ],
-      where: OPEN,
-    })
-    .returning({ id: sharepointSyncConflicts.id });
+  const recorded = await hasConflict(tx, {
+    workspaceId: recorder.workspaceId,
+    linkId: link.id,
+    localVersionId,
+  });
+  const inserted = recorded
+    ? []
+    : await tx
+        .insert(sharepointSyncConflicts)
+        .values({
+          id: createSafeId<"sharepointSyncConflict">(),
+          organizationId: recorder.organizationId,
+          workspaceId: recorder.workspaceId,
+          linkId: link.id,
+          entityId: link.entityId,
+          localVersionId,
+          userId,
+          reason,
+        })
+        .onConflictDoNothing({
+          target: [
+            sharepointSyncConflicts.linkId,
+            sharepointSyncConflicts.localVersionId,
+          ],
+          where: OPEN,
+        })
+        .returning({ id: sharepointSyncConflicts.id });
   const changed =
     inserted.length > 0 ||
     reason !== SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged
@@ -180,8 +216,10 @@ type PulledOverOptions = {
 /**
  * Records a pull that replaced document versions SharePoint never took:
  * every open conflict still waiting names SharePoint's version, and a
- * replaced current version never pushed gets its own conflict. Both versions
- * stay in the document's history.
+ * replaced current version never pushed gets its own conflict unless it has
+ * one already. A member may decide a conflict before SharePoint's version
+ * arrives, and is not asked about that version again. Both versions stay in
+ * the document's history.
  */
 export const recordPulledOver = async (
   tx: Transaction,
@@ -203,32 +241,38 @@ export const recordPulledOver = async (
       id: sharepointSyncConflicts.id,
       localVersionId: sharepointSyncConflicts.localVersionId,
     });
-  const opened =
-    localVersionId === link.syncedVersionId
-      ? []
-      : await tx
-          .insert(sharepointSyncConflicts)
-          .values({
-            id: createSafeId<"sharepointSyncConflict">(),
-            organizationId: recorder.organizationId,
-            workspaceId: recorder.workspaceId,
-            linkId: link.id,
-            entityId: link.entityId,
-            localVersionId,
-            remoteVersionId,
-            reason: remoteChanged,
-          })
-          .onConflictDoNothing({
-            target: [
-              sharepointSyncConflicts.linkId,
-              sharepointSyncConflicts.localVersionId,
-            ],
-            where: OPEN,
-          })
-          .returning({
-            id: sharepointSyncConflicts.id,
-            localVersionId: sharepointSyncConflicts.localVersionId,
-          });
+  const recorded =
+    localVersionId === link.syncedVersionId ||
+    (await hasConflict(tx, {
+      workspaceId: recorder.workspaceId,
+      linkId: link.id,
+      localVersionId,
+    }));
+  const opened = recorded
+    ? []
+    : await tx
+        .insert(sharepointSyncConflicts)
+        .values({
+          id: createSafeId<"sharepointSyncConflict">(),
+          organizationId: recorder.organizationId,
+          workspaceId: recorder.workspaceId,
+          linkId: link.id,
+          entityId: link.entityId,
+          localVersionId,
+          remoteVersionId,
+          reason: remoteChanged,
+        })
+        .onConflictDoNothing({
+          target: [
+            sharepointSyncConflicts.linkId,
+            sharepointSyncConflicts.localVersionId,
+          ],
+          where: OPEN,
+        })
+        .returning({
+          id: sharepointSyncConflicts.id,
+          localVersionId: sharepointSyncConflicts.localVersionId,
+        });
   await recorder.recordAuditEvent(
     tx,
     [...named, ...opened].map((conflict) =>
@@ -247,16 +291,28 @@ export const recordPulledOver = async (
   );
 };
 
+type PushedOptions = {
+  recorder: ConflictRecorder;
+  link: ConflictLink;
+  /** The version SharePoint took. */
+  pushedVersionId: SafeId<"entityVersion">;
+};
+
 /**
- * A push that landed leaves nothing to decide about the conflicts still
- * waiting for SharePoint's version: the file took the work instead.
+ * Records a push that landed. The pushed version's own conflict is settled.
+ * Any other conflict still waiting now has the pushed version as SharePoint's
+ * file: nothing shows that it holds the waiting version's work (a restore of
+ * an older version does not), so a member decides it.
  */
 export const resolvePushedConflicts = async (
   tx: Transaction,
-  { recorder, link }: { recorder: ConflictRecorder; link: ConflictLink },
+  { recorder, link, pushedVersionId }: PushedOptions,
 ): Promise<void> => {
   const waiting = await tx
-    .select({ id: sharepointSyncConflicts.id })
+    .select({
+      id: sharepointSyncConflicts.id,
+      localVersionId: sharepointSyncConflicts.localVersionId,
+    })
     .from(sharepointSyncConflicts)
     .where(
       and(
@@ -266,11 +322,59 @@ export const resolvePushedConflicts = async (
         OPEN,
       ),
     );
+  const remoteChanged = SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged;
+  const others = waiting.filter(
+    ({ localVersionId }) => localVersionId !== pushedVersionId,
+  );
+  if (others.length > 0) {
+    // A conflict decided since the read keeps its decision and records
+    // nothing: only the rows this update changed are audited.
+    const named = await tx
+      .update(sharepointSyncConflicts)
+      .set({
+        remoteVersionId: pushedVersionId,
+        reason: remoteChanged,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(sharepointSyncConflicts.linkId, link.id),
+          eq(sharepointSyncConflicts.workspaceId, recorder.workspaceId),
+          inArray(
+            sharepointSyncConflicts.id,
+            others.map(({ id }) => id),
+          ),
+          OPEN,
+        ),
+      )
+      .returning({
+        id: sharepointSyncConflicts.id,
+        localVersionId: sharepointSyncConflicts.localVersionId,
+      });
+    await recorder.recordAuditEvent(
+      tx,
+      named.map((conflict) =>
+        conflictAuditEvent({
+          workspaceId: recorder.workspaceId,
+          link,
+          conflictId: conflict.id,
+          metadata: {
+            operation: "sharepoint_sync_conflict_recorded",
+            reason: remoteChanged,
+            localVersionId: conflict.localVersionId,
+            remoteVersionId: pushedVersionId,
+          },
+        }),
+      ),
+    );
+  }
   const resolution = SHAREPOINT_SYNC_CONFLICT_RESOLUTION.pushed;
   await transitionBatch({
     tx,
     spec: TRANSITIONS.sharepointSyncConflicts,
-    ids: waiting.map(({ id }) => id),
+    ids: waiting
+      .filter(({ localVersionId }) => localVersionId === pushedVersionId)
+      .map(({ id }) => id),
     options: {
       from: [SHAREPOINT_SYNC_CONFLICT_STATUS.open],
       to: SHAREPOINT_SYNC_CONFLICT_STATUS.resolved,

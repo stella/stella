@@ -65,7 +65,7 @@ MCP-compatible tools that extend the agent.
 **Web app.** Matters, documents, Word .docx editing, review, research, chat and
 knowledge tools in one workspace.
 
-**Desktop app.** Opens Office documents from stella in your local apps and saves edits back, and keeps a clipboard history that stays on your device.
+**Desktop app.** Opens Office documents from stella in your local apps and saves edits back, keeps a local clipboard history, and provides system-wide dictation and audio file transcription (dictation design inspired by [Hex](https://github.com/anomalyco/hex)).
 
 **[stella MCP server](apps/api/src/mcp/README.md).** A central gateway to
 access and control stella data, including matters, documents and case law.

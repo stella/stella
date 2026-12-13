@@ -1,7 +1,8 @@
 import { use, useState } from "react";
 
 import { Result } from "better-result";
-import { RefreshControl, SectionList, View } from "react-native";
+import { Platform, RefreshControl, SectionList, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTimeZone, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -103,6 +104,7 @@ const ThreadTimeline = ({
   source: AccessTokenSource;
 }) => {
   const t = useTranslations("chat");
+  const { bottom } = useSafeAreaInsets();
   const colors = useAppColors();
   const { end } = useSession();
   const timeZone = useTimeZone() ?? "UTC";
@@ -170,6 +172,11 @@ const ThreadTimeline = ({
   return (
     <SectionList
       {...emptyListProps(sections.length === 0)}
+      contentContainerStyle={
+        Platform.OS === "android" && bottom > 0
+          ? { paddingBottom: bottom }
+          : undefined
+      }
       // The header is the platform's translucent bar; the list scrolls under it.
       contentInsetAdjustmentBehavior="automatic"
       // A chat found by a search opens on the first tap, the keyboard up.

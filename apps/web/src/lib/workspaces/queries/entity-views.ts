@@ -17,10 +17,10 @@ import { stringCursorSeed } from "@/lib/infinite-query";
 import { localISODate } from "@/lib/local-iso-date";
 import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayout } from "@/lib/types";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { toWorkspaceEntity } from "@/lib/workspaces/queries/entities";
 import { entityViewLayoutsKey } from "@/lib/workspaces/queries/entity-view-layouts-key.logic";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const entityViewKeys = {
   all: (organizationId: string, userId: string) =>

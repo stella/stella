@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# samm} other {# sammu}}",
     "stop": "Peata",
     "submitAnswers": "Esita vastused",
+    "takePhoto": "Tee foto",
     "threadLoadFailed": "Seda vestlust ei õnnestunud laadida.",
     "threadTitle": "Vestlus",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Täistekst ei ole selles eelvaates saadaval."
   },
+  "devicePrivacy": {
+    "appLock": "Lukusta biomeetria või pääsukoodiga",
+    "appLockHint": "Nõuab autentimist, kui naasete rakendusse stella pärast sellest lahkumist.",
+    "lockedHint": "Jätkamiseks autentige end.",
+    "lockedTitle": "stella on lukustatud",
+    "privacyBlur": "Hägusta rakenduste vahetajas",
+    "privacyBlurHint": "Peidab teie toimikud ja vestlused multitegumtöö eelvaadetes.",
+    "sectionTitle": "Seadme privaatsus",
+    "unlock": "Ava lukustus",
+    "unlockReason": "Jätkamiseks avage rakendus stella."
+  },
   "document": {
     "appearance": {
       "dark": "Välimus: tume",
@@ -647,6 +659,11 @@
     "loadFailed": "Kirjet ei õnnestunud laadida.",
     "reference": "Viitenumber",
     "type": "Tüüp"
+  },
+  "errors": {
+    "reload": "Laadi uuesti",
+    "unexpectedHint": "stella rakenduses tekkis ootamatu viga. Jätkamiseks laadige ekraan uuesti.",
+    "unexpectedTitle": "Seda ekraani ei saanud kuvada"
   },
   "fileParts": {
     "archiveUnreadable": "Arhiivi ei õnnestunud lugeda.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Tšehhi või slovaki keeles dikteeritud viited kirjutatakse nagu õigusaktides: „paragraf dva odstavec jedna písmeno a“ asemel tuleb „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Paranda tehisintellektiga",
     "dictationCleanupHint": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“. Ainult tekst, mitte heli, läheb stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei talleta.",
+    "dictationEnabled": "Dikteerimine selles seadmes",
+    "dictationEnabledHint": "Näitab selles seadmes sõnumiväljal mikrofoni nuppu.",
     "dictationLearnedDelete": "Kustuta, mida stella õppis",
     "dictationLearnedEmpty": "Veel pole midagi õpitud.",
     "dictationLearnedFix": "{from} → {to}",

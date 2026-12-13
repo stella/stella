@@ -5,9 +5,9 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { ConditionNode } from "@/lib/types";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { normalizeVisibleFieldIds } from "@/lib/workspaces/queries/entities.logic";
 import type { ViewSort } from "@/lib/workspaces/queries/entities.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type CalendarTasksKey = {
   workspaceId: string;

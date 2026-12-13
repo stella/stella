@@ -21,7 +21,9 @@ const REALTIME_MODULE = "apps/web/src/lib/workspace-realtime.ts";
 const CONTRACT_MODULE = REALTIME_MODULE;
 const API_CONTRACT_MODULE = "packages/api-contract/src/resource-ref.ts";
 const HELPER_MODULE = "@/lib/workspace-realtime";
+const READER_HELPER_MODULE = "@/lib/workspaces/resource-query-options";
 const API_CONTRACT_IMPORT = "@stll/api-contract";
+const RESOURCE_REF_IMPORT = "@stll/api-contract/resource-ref";
 const MUTATION_HELPER = "resourceMutation";
 const MUTATION_HOOK_HELPER = "useResourceMutation";
 const READER_HELPER = "resourceQueryOptions";
@@ -434,7 +436,13 @@ const canonicalCall = (
   module: ModuleIndex,
   call: ts.CallExpression,
   exportName: string,
-): boolean => importedFrom(module, call.expression, exportName, HELPER_MODULE);
+): boolean =>
+  importedFrom(
+    module,
+    call.expression,
+    exportName,
+    exportName === READER_HELPER ? READER_HELPER_MODULE : HELPER_MODULE,
+  );
 
 const resourceTypeNames = (text: string): Set<string> => {
   const source = ts.createSourceFile(
@@ -513,12 +521,18 @@ const isValidResourceList = (
     }
     return (
       names.has(value.name.text) &&
-      importedFrom(
+      (importedFrom(
         module,
         value.expression,
         "RESOURCE_TYPE",
         API_CONTRACT_IMPORT,
-      )
+      ) ||
+        importedFrom(
+          module,
+          value.expression,
+          "RESOURCE_TYPE",
+          RESOURCE_REF_IMPORT,
+        ))
     );
   });
 };
@@ -723,11 +737,19 @@ const parseMutationContract = (
       !ts.isPropertyAccessExpression(item) ||
       !ts.isIdentifier(item.expression) ||
       !names.has(item.name.text) ||
-      !importedFrom(
-        module,
-        item.expression,
-        "RESOURCE_TYPE",
-        API_CONTRACT_IMPORT,
+      !(
+        importedFrom(
+          module,
+          item.expression,
+          "RESOURCE_TYPE",
+          API_CONTRACT_IMPORT,
+        ) ||
+        importedFrom(
+          module,
+          item.expression,
+          "RESOURCE_TYPE",
+          RESOURCE_REF_IMPORT,
+        )
       )
     ) {
       return undefined;
@@ -2828,6 +2850,9 @@ const invalidReaderHelperFindings = (
 ): Finding[] => {
   const findings: Finding[] = [];
   for (const module of modules.values()) {
+    if (module.file === REALTIME_MODULE) {
+      continue;
+    }
     const visit = (node: ts.Node) => {
       if (
         ts.isCallExpression(node) &&

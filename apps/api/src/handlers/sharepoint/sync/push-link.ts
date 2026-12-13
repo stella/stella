@@ -44,6 +44,7 @@ import {
 import {
   type SharepointWriteRefusal,
   UPLOAD_COMMIT_WINDOW_MS,
+  UPLOAD_FAILURE,
   uploadDriveItemContent,
   type UploadedDriveItem,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -81,6 +82,44 @@ const STORED_READ_WINDOW_MS = 2 * 60_000;
  * comes before it, so an attempt older than this has an outcome to read.
  */
 const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
+
+/** Whether an attempt started at `startedAt` may still be uploading. */
+const withinPushLease = (startedAt: Date, now: Date) =>
+  startedAt.getTime() > now.getTime() - PUSH_LEASE_MS;
+
+type PushInFlightOptions = {
+  workspaceId: SafeId<"workspace">;
+  linkId: SafeId<"sharepointFileLink">;
+  now: Date;
+};
+
+/**
+ * Whether a push owns the link: its claim has taken the link's generation
+ * and it may still be uploading, so SharePoint's file is about to change.
+ * Read after the link, it covers every claim the reader's generation
+ * includes; a later claim moves the generation past the reader's fence.
+ */
+export const isPushInFlight = async (
+  tx: Transaction,
+  { workspaceId, linkId, now }: PushInFlightOptions,
+): Promise<boolean> => {
+  const started = await tx
+    .select({ updatedAt: sharepointPushAttempts.updatedAt })
+    .from(sharepointPushAttempts)
+    .where(
+      and(
+        eq(sharepointPushAttempts.linkId, linkId),
+        eq(sharepointPushAttempts.workspaceId, workspaceId),
+        eq(
+          sharepointPushAttempts.status,
+          SHAREPOINT_PUSH_ATTEMPT_STATUS.started,
+        ),
+      ),
+    )
+    .limit(1);
+  const open = started.at(0);
+  return open !== undefined && withinPushLease(open.updatedAt, now);
+};
 
 /** The link as the push read it; every write is fenced on `generation`. */
 export type PushableLink = {
@@ -305,7 +344,7 @@ const claimPush = async ({
       .limit(1);
     const open = started.at(0);
     if (open !== undefined) {
-      return open.updatedAt.getTime() > now.getTime() - PUSH_LEASE_MS
+      return withinPushLease(open.updatedAt, now)
         ? { type: CLAIM.busy }
         : { type: CLAIM.unresolved, attempt: open };
     }
@@ -524,7 +563,11 @@ const settlePushed = async ({
     if (moved.type !== "transitioned") {
       return SUPERSEDED;
     }
-    await resolvePushedConflicts(tx, { recorder: writer, link });
+    await resolvePushedConflicts(tx, {
+      recorder: writer,
+      link,
+      pushedVersionId: versionId,
+    });
     return { type: PUSH_OUTCOME.pushed };
   }, defaultDatabaseRetry);
 
@@ -1096,12 +1139,12 @@ const pushOnce = async ({
     }
     return settled;
   }
-  const refusal = written.error;
-  switch (refusal.kind) {
-    // A lost commit answer most often reads as one of these two; the file
-    // says whether the bytes landed.
-    case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
-    case SHAREPOINT_WRITE_REFUSAL.upstream:
+  const failure = written.error;
+  const { refusal } = failure;
+  switch (failure.type) {
+    // The bytes may have landed whatever refused the write after; the file
+    // says whether they did.
+    case UPLOAD_FAILURE.unconfirmed:
       return (
         await resolveUnknownOutcome({
           accessToken,
@@ -1118,15 +1161,11 @@ const pushOnce = async ({
           recognise,
         })
       ).map(({ outcome }) => outcome);
-    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
-    case SHAREPOINT_WRITE_REFUSAL.throttled:
-    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
-    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
-    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
-    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    // None of the bytes landed: a file that moved on is someone else's.
+    case UPLOAD_FAILURE.refused:
       return await settleRefused({ ...settle, refusal });
     default:
-      refusal satisfies never;
-      return panic("Unhandled SharePoint write refusal");
+      failure.type satisfies never;
+      return panic("Unhandled SharePoint upload failure");
   }
 };

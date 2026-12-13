@@ -2,7 +2,14 @@ import { Suspense, use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import { useRouter } from "expo-router";
-import { RefreshControl, SectionList, StyleSheet, View } from "react-native";
+import {
+  Platform,
+  RefreshControl,
+  SectionList,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -110,6 +117,7 @@ const LoadedEntities = ({
   workspaceId: string;
 }) => {
   const t = useTranslations("matter");
+  const { bottom } = useSafeAreaInsets();
   const colors = useAppColors();
   const router = useRouter();
   const current = use(load);
@@ -184,7 +192,14 @@ const LoadedEntities = ({
     <SectionList
       // An empty matter holds only its card, which fits: nothing to bounce.
       alwaysBounceVertical={current.entities.length > 0}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={
+        Platform.OS === "android"
+          ? [
+              styles.content,
+              { paddingBottom: styles.content.paddingBottom + bottom },
+            ]
+          : styles.content
+      }
       contentInsetAdjustmentBehavior="automatic"
       keyExtractor={(tree) => tree.entity.entityId}
       ListEmptyComponent={

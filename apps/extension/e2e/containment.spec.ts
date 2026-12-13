@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { RequestListener } from "node:http";
 
 import { BROWSER_CONTROL_ERROR_CODE } from "@stll/api-contract/browser-control";
 
@@ -612,28 +613,37 @@ const BINARY_BODY = Buffer.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 255, 254, 0]);
 /**
  * Responses the tab's network rules let through but Chrome still saves:
  * `text/plain` with a binary body, and no `Content-Type` at all. One more
- * reaches the first through a server redirect. The user's site serves a
- * page whose frame on another host loads a file from a third host, sent as
- * an attachment with no referrer, as file viewers do.
+ * reaches the first through a server redirect.
  */
-const routeNavigationDownloads = async ({ context }: Harness) => {
-  await context.route(`${PAYLOAD_ORIGIN}/**`, async (route) => {
-    const { pathname, search } = new URL(route.request().url());
-    if (pathname === "/redirect") {
-      await route.fulfill({
-        headers: { location: `${PAYLOAD_ORIGIN}/plain.bin?via=redirect` },
-        status: 302,
+const answerPayload: RequestListener = (request, response) => {
+  const { pathname } = new URL(request.url ?? "/", PAYLOAD_ORIGIN);
+  switch (pathname) {
+    case "/redirect":
+      response.writeHead(302, {
+        location: `${PAYLOAD_ORIGIN}/plain.bin?via=redirect`,
       });
+      response.end();
       return;
-    }
-    await (pathname === "/untyped.bin"
-      ? route.fulfill({ body: BINARY_BODY })
-      : route.fulfill({
-          body: BINARY_BODY,
-          contentType: "text/plain",
-          headers: { "x-variant": search },
-        }));
-  });
+    case "/plain.bin":
+      response.writeHead(200, { "content-type": "text/plain" });
+      response.end(BINARY_BODY);
+      return;
+    case "/untyped.bin":
+      response.writeHead(200);
+      response.end(BINARY_BODY);
+      return;
+    default:
+      response.writeHead(404);
+      response.end();
+  }
+};
+
+/**
+ * The user's site serves a page whose frame on another host loads a file
+ * from a third host, sent as an attachment with no referrer, as file viewers
+ * do.
+ */
+const routeUserDownloads = async ({ context }: Harness) => {
   await context.route(`${USER_SITE_ORIGIN}/**`, async (route) => {
     await route.fulfill({
       body: `<!doctype html><html><head><title>Files</title></head><body>
@@ -696,9 +706,14 @@ const downloadsByUrl = async ({ worker }: Harness) =>
 test("downloads are traced to the tab that navigated to them", async () => {
   // timeout: it launches Chrome with the extension and lets four downloads settle.
   test.setTimeout(120_000);
-  const harness = await launchExtensionHarness();
+  const harness = await launchExtensionHarness({
+    httpsSite: {
+      answer: answerPayload,
+      host: new URL(PAYLOAD_ORIGIN).hostname,
+    },
+  });
   await routeFixtures(harness);
-  await routeNavigationDownloads(harness);
+  await routeUserDownloads(harness);
   try {
     await harness.pair(CONTROLLER_ID);
     const { send } = createCommandSender(harness.stella, CONTROLLER_ID);

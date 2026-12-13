@@ -24,6 +24,7 @@ const GLASS_SIZE = 36;
 export const ComposerAttachMenu = ({
   onAttachFile,
   onScan,
+  onTakePhoto,
 }: ComposerAttachMenuProps) => {
   const ui = useUiColors();
   const t = useTranslations("chat");
@@ -50,6 +51,13 @@ export const ComposerAttachMenu = ({
             onPress={onAttachFile}
             systemImage="doc"
           />
+          {onTakePhoto === undefined ? null : (
+            <Button
+              label={t("takePhoto")}
+              onPress={onTakePhoto}
+              systemImage="camera"
+            />
+          )}
           {onScan === undefined ? null : (
             <Button
               label={t("scanDocument")}

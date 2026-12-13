@@ -167,7 +167,29 @@ describe("document open timing", () => {
     expect(captured).toHaveLength(1);
   });
 
-  test("forgets opens no editor finished once they are stale", () => {
+  test("pairs a click with its first PDF page render as pdf-open", () => {
+    const { analytics, captured } = recorder();
+    const clock = manualClock();
+    const timing = createDocumentOpenTiming(() => analytics, clock.now);
+
+    timing.requested("field_pdf_secret", "inspector");
+    clock.advance(420);
+    timing.pdfReady("field_pdf_secret", "full-view");
+    timing.pdfReady("field_other", "inspector");
+    expect(captured).toEqual([]);
+
+    timing.pdfReady("field_pdf_secret", "inspector");
+    // Subsequent pages rendered in the same PDF do not emit another timing.
+    timing.pdfReady("field_pdf_secret", "inspector");
+
+    expect(captured).toEqual([
+      { action: "pdf-open", durationBucketMs: 500, surface: "inspector" },
+    ]);
+    expect(Object.keys(captured[0] ?? {}).toSorted()).toEqual(TIMING_KEYS);
+    expect(JSON.stringify(captured)).not.toContain("field_pdf_secret");
+  });
+
+  test("forgets opens no viewer finished once they are stale", () => {
     const { analytics, captured } = recorder();
     const clock = manualClock();
     const timing = createDocumentOpenTiming(() => analytics, clock.now);

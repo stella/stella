@@ -40,8 +40,8 @@ import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** How long typing settles before the switcher asks the server again. */
 const SEARCH_DEBOUNCE_MS = 200;

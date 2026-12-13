@@ -623,6 +623,7 @@
       "sharepointFileTooLarge": "Ten plik jest zbyt duży, aby go zaimportować.",
       "sharepointInvalidCursor": "Lista zmieniła się podczas przeglądania. Otwórz folder ponownie.",
       "sharepointLinkChanged": "Powiązanie tego dokumentu z plikiem właśnie się zmieniło. Spróbuj ponownie.",
+      "sharepointLocalVersionUnsynced": "Ten dokument zawiera zmiany, których jeszcze nie ma w SharePoint ani OneDrive. Nic nie zostało zapisane.",
       "sharepointNoFileContent": "Ten dokument nie zawiera pliku, który można zapisać w SharePoint lub OneDrive. Dodaj do niego plik i spróbuj ponownie.",
       "sharepointNotAFile": "Można importować tylko pliki, a nie foldery ani notesy.",
       "sharepointNotConnected": "Połącz swoje konto Microsoft, aby korzystać z SharePoint i OneDrive.",

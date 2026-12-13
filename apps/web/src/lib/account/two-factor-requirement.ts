@@ -1,11 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 
 import { api } from "@/lib/api";
 import { BOOT_QUERY_RETRY } from "@/lib/auth-queries";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /**
  * Whether the active organization asks this account to set up two-factor

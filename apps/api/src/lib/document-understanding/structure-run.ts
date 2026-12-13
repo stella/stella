@@ -2,7 +2,8 @@
  * The work of a `structure` processing run: record the structure of a file
  * whose processing already happened (or never will, for an encrypted or
  * unsupported file). It reads the source file only when nothing it already
- * stores can describe it, and never when the record is current.
+ * stores can describe it, and never when the record is current or the parser
+ * has already refused the file.
  */
 
 import { Result } from "better-result";
@@ -23,14 +24,21 @@ import {
 import { ocrResultStructure } from "@/api/lib/document-understanding/ocr-structure";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
 import type { DocumentStructureTarget } from "@/api/lib/document-understanding/record-structure";
+import { withRunSource } from "@/api/lib/document-understanding/run-source";
 import {
   extractsMarkdownText,
   hasDocumentStructureReader,
 } from "@/api/lib/document-understanding/structure-protocol";
-import type { ExtractionWorkerError } from "@/api/lib/errors/tagged-errors";
-import { readStoredFile } from "@/api/lib/file-scan/stored-file";
-import { createFileKey } from "@/api/lib/files/utils";
+import { isSourceUnparseable } from "@/api/lib/document-understanding/text-reading";
+import {
+  EXTRACTION_WORKER_ERROR_CODE,
+  type ExtractionWorkerError,
+} from "@/api/lib/errors/tagged-errors";
+import { createFileKey } from "@/api/lib/file-key";
+import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import { LIMITS } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   readDocumentStructureResult,
   resolveExtractionMimeType,
@@ -40,6 +48,11 @@ import {
   requiresDurableNativeExtraction,
 } from "@/api/lib/search/process-extraction";
 import { withTimeout } from "@/api/lib/with-timeout";
+
+const STRUCTURE_PARSER_SINK = failureSink({
+  event: "document_structure.parser_failed",
+  expected: [],
+});
 
 type StructureRun = Pick<
   typeof documentProcessingRuns.$inferSelect,
@@ -70,13 +83,13 @@ const storedOcrPagesSchema = v.object({
 });
 
 export type StructureRunDependencies = {
-  readSource: typeof readStoredFile;
+  readSource: typeof readTenantStoredFile;
   readStructure: typeof readDocumentStructureResult;
   recordStructure: typeof recordDocumentStructure;
 };
 
 const DEFAULT_DEPENDENCIES: StructureRunDependencies = {
-  readSource: readStoredFile,
+  readSource: readTenantStoredFile,
   readStructure: readDocumentStructureResult,
   recordStructure: recordDocumentStructure,
 };
@@ -212,22 +225,43 @@ export const executeStructureRun = async ({
     });
     return Result.ok("recorded");
   }
+  if (await isSourceUnparseable(database, run)) {
+    await dependencies.recordStructure(database, {
+      source: text === null ? "none" : "native",
+      structure: composeDocumentStructure({
+        format: extraction.extractionMimeType,
+        maxChars: LIMITS.extractedContentMaxChars,
+        reading: null,
+        text,
+        textIsMarkdown: extractsMarkdownText(extraction.extractionMimeType),
+      }),
+      target,
+    });
+    return Result.ok("recorded");
+  }
   lifecycleSignal.throwIfAborted();
   const stored = await withTimeout(
     async (signal) =>
-      await dependencies.readSource({
-        key: createFileKey({
-          organizationId: run.organizationId,
-          workspaceId: run.workspaceId,
-          fileId: extraction.fileId,
-          mimeType: extraction.storageMimeType,
-        }),
-        mimeType: extraction.extractionMimeType,
-        signal,
-        ...(extraction.fileId === fileField.pdfFileId
-          ? { maxBytes: LIMITS.fileDerivativePdfMaxBytes }
-          : {}),
-      }),
+      await withRunSource(
+        async () =>
+          await dependencies.readSource({
+            key: createFileKey({
+              organizationId: run.organizationId,
+              workspaceId: run.workspaceId,
+              fileId: extraction.fileId,
+              mimeType: extraction.storageMimeType,
+            }),
+            mimeType: extraction.extractionMimeType,
+            scope: {
+              organizationId: run.organizationId,
+              workspaceId: run.workspaceId,
+            },
+            signal,
+            ...(extraction.fileId === fileField.pdfFileId
+              ? { maxBytes: LIMITS.fileDerivativePdfMaxBytes }
+              : {}),
+          }),
+      ),
     {
       label: "structure source read",
       signal: lifecycleSignal,
@@ -240,8 +274,17 @@ export const executeStructureRun = async ({
     signal: lifecycleSignal,
     timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
   });
+  // The parser read these bytes and refused them, and would again: the record
+  // is built from the text alone, and says the file is unreadable when there
+  // is none. Any other worker failure says nothing about the file.
   if (reading.isErr()) {
-    return Result.err(reading.error);
+    if (reading.error.code !== EXTRACTION_WORKER_ERROR_CODE.parser) {
+      return Result.err(reading.error);
+    }
+    observeFailure(reading.error, {
+      sink: STRUCTURE_PARSER_SINK,
+      ctx: { entityId: run.entityId, workspaceId: run.workspaceId },
+    });
   }
   lifecycleSignal.throwIfAborted();
   await dependencies.recordStructure(database, {
@@ -249,7 +292,7 @@ export const executeStructureRun = async ({
     structure: composeDocumentStructure({
       format: extraction.extractionMimeType,
       maxChars: LIMITS.extractedContentMaxChars,
-      reading: reading.value,
+      reading: reading.isErr() ? null : reading.value,
       text,
       textIsMarkdown: extractsMarkdownText(extraction.extractionMimeType),
     }),

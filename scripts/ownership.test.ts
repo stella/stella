@@ -578,7 +578,7 @@ describe("stored-reader ownership coverage", () => {
       expect(names?.toSorted()).toEqual(
         exportedNames
           .filter((name) =>
-            /^(?:readTenantS3ArrayBuffer|getS3ObjectWithSignal|readS3Object\w*|readS3ArrayBuffer)$/u.test(
+            /^(?:openTenantS3ObjectStream|readTenantS3ArrayBuffer|getS3ObjectWithSignal|readS3Object\w*|readS3ArrayBuffer)$/u.test(
               name,
             ),
           )

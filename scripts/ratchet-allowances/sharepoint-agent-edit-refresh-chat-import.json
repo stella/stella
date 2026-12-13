@@ -1,0 +1,5 @@
+{
+  "metric": "cross-handler-imports",
+  "delta": 1,
+  "reason": "A chat turn that offers automatic edits of a synced document first runs the SharePoint slice's file check, which needs the slice's link, session and Graph modules; chat has no composition root that could pass it in without threading it through the shared chat wiring."
+}

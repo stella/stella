@@ -384,6 +384,9 @@ export const TAGGED_FAILURE_REASON = {
   LegislationFacetsError: "tagged_failure",
   LegislationShelfError: "tagged_failure",
   LinkRecallPayloadError: "tagged_failure",
+  // SharePoint or the document's state refused an automatic edit; the chat
+  // tool and the bilingual run answer it to the user.
+  LinkedWriteRefusedError: "conflict",
   ListReplacementError: "tagged_failure",
   ListVerificationAccessRevokedError: "tagged_failure",
   LocalModuleLoadError: "tagged_failure",
@@ -535,8 +538,10 @@ export const TAGGED_FAILURE_REASON = {
   S3Error: "tagged_failure",
   S3MultipartResponseError: "tagged_failure",
   S3ObjectBudgetError: "tagged_failure",
-  S3ObjectMissingError: "tagged_failure",
+  S3ObjectMissingError: "storage_object_missing",
   S3ObjectReadError: "tagged_failure",
+  S3ObjectRefusedError: "storage_access_denied",
+  S3ObjectTooLargeError: "tagged_failure",
   S3PresignError: "tagged_failure",
   SSEBroadcastError: "tagged_failure",
   SafeOutboundFetchError: "tagged_failure",
@@ -717,6 +722,7 @@ export const TAGGED_FAILURE_REASON = {
   unsupported_format: "publisher_resource_limit",
   upstream_unavailable: "upstream_unavailable",
   AwsRequestError: "upstream_unavailable",
+  AwsCredentialEndpointError: "upstream_unavailable",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

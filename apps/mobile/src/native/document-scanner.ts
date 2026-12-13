@@ -33,8 +33,11 @@ export type BuiltPdf = {
 
 type DocumentScannerModule = {
   readonly isSupported: () => boolean;
+  readonly canTakePhoto: () => boolean;
   /** Null when the person closed the camera without saving. */
   readonly scan: (review: string) => Promise<readonly ScannedPage[] | null>;
+  /** Null when the person cancelled the camera without taking a photo. */
+  readonly capturePhoto: (review: string) => Promise<ScannedPage | null>;
   readonly buildPdf: (
     review: string,
     name: string,
@@ -49,6 +52,23 @@ const scanner =
 
 /** Whether this device can scan: it has the document camera, and the build has the scanner. */
 export const canScan = (): boolean => scanner?.isSupported() ?? false;
+
+/** Whether this device can take a photo directly into a message. */
+export const canTakePhoto = (): boolean => scanner?.canTakePhoto() ?? false;
+
+/** Opens the system camera to capture a single photo into `review`'s temp folder. */
+export const capturePhoto = async (
+  review: string,
+): Promise<Result<ScannedPage | null, DocumentScannerError>> => {
+  const native = scanner;
+  return native === null
+    ? Result.ok(null)
+    : await Result.tryPromise({
+        try: async () => await native.capturePhoto(review),
+        catch: (cause) =>
+          new DocumentScannerError({ message: "The photo failed", cause }),
+      });
+};
 
 /**
  * Opens the system document camera. It finds each page's edges and

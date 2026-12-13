@@ -64,7 +64,11 @@ export const xmlEncoding = (bytes: Uint8Array) => {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) {
     return "utf-16be";
   }
-  const prefix = Buffer.from(bytes.subarray(0, 512)).toString("latin1");
+  const prefix = Buffer.from(
+    bytes.buffer,
+    bytes.byteOffset,
+    Math.min(512, bytes.byteLength),
+  ).toString("latin1");
   if (!/^<\?xml\s/u.test(prefix)) {
     return "utf-8";
   }

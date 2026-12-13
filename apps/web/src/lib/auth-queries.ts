@@ -5,8 +5,8 @@ import {
 } from "@tanstack/react-query";
 import { Result } from "better-result";
 
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { memberHasPermissions } from "@stll/permissions";
 import type { PermissionInput } from "@stll/permissions";
 
@@ -19,7 +19,7 @@ import { STALE_TIME } from "@/lib/consts";
 import type { toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 

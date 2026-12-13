@@ -5,7 +5,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** The API's largest page: a week of one person's entries usually fits in one. */
 const MY_TIME_ENTRIES_PAGE_SIZE = 200;

@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, zero {# soļu} one {# solis} other {# soļi}}",
     "stop": "Apturēt",
     "submitAnswers": "Iesniegt atbildes",
+    "takePhoto": "Uzņemt fotoattēlu",
     "threadLoadFailed": "Šo sarunu neizdevās ielādēt.",
     "threadTitle": "Saruna",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Pilns teksts šajā priekšskatījumā nav pieejams."
   },
+  "devicePrivacy": {
+    "appLock": "Bloķēt ar biometriju vai piekļuves kodu",
+    "appLockHint": "Pieprasa autentifikāciju, atgriežoties lietotnē stella pēc tās atstāšanas.",
+    "lockedHint": "Autentificējieties, lai turpinātu.",
+    "lockedTitle": "Lietotne stella ir bloķēta",
+    "privacyBlur": "Aizmiglot lietotņu pārslēdzējā",
+    "privacyBlurHint": "Slēpj jūsu lietas un tērzēšanas vairākuzdevumu priekšskatījumos.",
+    "sectionTitle": "Ierīces privātums",
+    "unlock": "Atbloķēt",
+    "unlockReason": "Atbloķējiet lietotni stella, lai turpinātu."
+  },
   "document": {
     "appearance": {
       "dark": "Izskats: tumšs",
@@ -647,6 +659,11 @@
     "loadFailed": "Šo ierakstu neizdevās ielādēt.",
     "reference": "Numurs",
     "type": "Veids"
+  },
+  "errors": {
+    "reload": "Pārlādēt",
+    "unexpectedHint": "Lietotnē stella radās neparedzēta problēma. Lai turpinātu, pārlādējiet ekrānu.",
+    "unexpectedTitle": "Neizdevās parādīt šo ekrānu"
   },
   "fileParts": {
     "archiveUnreadable": "Arhīvu neizdevās nolasīt.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Čehiski vai slovakiski diktētas atsauces tiek rakstītas kā tiesību aktos: “paragraf dva odstavec jedna písmeno a” kļūst par “§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Labot ar AI",
     "dictationCleanupHint": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda”. Tikai teksts, nevis audio, caur stella nonāk pie jūsu organizācijas AI pakalpojumu sniedzēja; stella to neglabā.",
+    "dictationEnabled": "Diktēšana šajā ierīcē",
+    "dictationEnabledHint": "Parāda mikrofona pogu ziņojuma laukā šajā ierīcē.",
     "dictationLearnedDelete": "Dzēst stella apgūto",
     "dictationLearnedEmpty": "Vēl nekas nav apgūts.",
     "dictationLearnedFix": "{from} → {to}",

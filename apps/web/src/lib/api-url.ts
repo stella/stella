@@ -1,4 +1,7 @@
-import { buildVersionedApiUrl, MCP_APP_SANDBOX_PATH } from "@stll/api-contract";
+import {
+  buildVersionedApiUrl,
+  MCP_APP_SANDBOX_PATH,
+} from "@stll/api-contract/api-version";
 import { VISUAL_SANDBOX_PATH } from "@stll/api-contract/visual-sandbox";
 
 import {

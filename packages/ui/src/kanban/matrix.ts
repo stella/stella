@@ -142,16 +142,6 @@ export const orderKanbanCellsByColumns = <TRow>({
 const cellKey = ({ column, lane }: KanbanBoardCoordinate): string =>
   `${getKanbanBoardColumnIdentity(column)}|${getKanbanBoardLaneIdentity(lane)}`;
 
-const groupContainsValue = (
-  groups: readonly KanbanGroup[],
-  value: string | null,
-): boolean => groups.some((group) => group.value === value);
-
-const normalizeGroupValue = (
-  groups: readonly KanbanGroup[],
-  value: string | null,
-): string | null => (groupContainsValue(groups, value) ? value : null);
-
 const getRenderableGroups = <TRow, TProperty, TGroupId extends string>(
   grouping: KanbanGrouping<TRow, TProperty, TGroupId>,
   uncategorizedLabel: BuildKanbanBoardMatrixParams<
@@ -239,47 +229,35 @@ export const buildKanbanBoardMatrix = <
     }
   }
 
+  const columnByValue = new Map<
+    string | null,
+    { group: KanbanGroup; type: "group" }
+  >();
+  for (const column of columns) {
+    if (column.type === "group") {
+      columnByValue.set(column.group.value, column);
+    }
+  }
+  const laneByValue = new Map<
+    string | null,
+    { group: KanbanGroup; type: "group" }
+  >();
+  for (const candidate of lanes) {
+    if (candidate.type === "group") {
+      laneByValue.set(candidate.group.value, candidate);
+    }
+  }
+  const noneLane = { type: "none" as const };
+
   for (const row of scopedRows) {
-    const columnValue = normalizeGroupValue(
-      columns
-        .filter(
-          (column): column is { group: KanbanGroup; type: "group" } =>
-            column.type === "group",
-        )
-        .map((column) => column.group),
-      resolveGroupValue({ grouping: group, row }),
-    );
-    const lane = !hasRenderableSubgroup
-      ? { type: "none" as const }
-      : {
-          group: {
-            value: normalizeGroupValue(
-              lanes
-                .filter(
-                  (
-                    candidate,
-                  ): candidate is { group: KanbanGroup; type: "group" } =>
-                    candidate.type === "group",
-                )
-                .map((candidate) => candidate.group),
-              resolveGroupValue({ grouping: subgroup, row }),
-            ),
-            label: "",
-          },
-          type: "group" as const,
-        };
-    const column = columns.find(
-      (candidate) =>
-        candidate.type === "group" && candidate.group.value === columnValue,
-    );
-    const resolvedLane =
-      lane.type === "none"
-        ? lane
-        : lanes.find(
-            (candidate): candidate is { group: KanbanGroup; type: "group" } =>
-              candidate.type === "group" &&
-              candidate.group.value === lane.group.value,
-          );
+    const rawColumnValue = resolveGroupValue({ grouping: group, row });
+    const column = columnByValue.get(rawColumnValue) ?? columnByValue.get(null);
+    const resolvedLane = !hasRenderableSubgroup
+      ? noneLane
+      : (() => {
+          const rawLaneValue = resolveGroupValue({ grouping: subgroup, row });
+          return laneByValue.get(rawLaneValue) ?? laneByValue.get(null);
+        })();
 
     if (column === undefined || resolvedLane === undefined) {
       return panic("Kanban matrix cannot place a row in a declared cell");

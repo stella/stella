@@ -349,6 +349,20 @@ export type WriteFieldValueProps = {
   flushSearchRepairs?: boolean;
 };
 
+const scheduleEntitySearchRepairFlush = (entityId: SafeId<"entity">): void => {
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushEntitySearchRepairs([entityId]).catch(
+          createErrorCapture(
+            handlerErrorContext("writeFieldValue.flushEntitySearchRepairs"),
+          ),
+        ),
+      "write-field.flush-entity-search-repairs",
+    );
+  });
+};
+
 /**
  * Sets one cell for a member: checks the member's authority, takes the entity
  * row lock and then the cell lock (the order `update-cell-metadata.ts` uses),
@@ -375,51 +389,38 @@ export const writeFieldValue = async function* ({
     return Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
   }
 
-  const property = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.properties.findFirst({
-        columns: { id: true, content: true },
-        where: {
-          id: { eq: propertyId },
-          workspaceId: { eq: workspaceId },
-        },
-      }),
-    ),
-  );
-
-  if (!property) {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        message: "Property not found in workspace",
-      }),
-    );
-  }
-
-  if (requestedType !== undefined && property.content.type !== requestedType) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "Property content type mismatch",
-      }),
-    );
-  }
-
-  if (
-    content?.type === "date" &&
-    content.value !== null &&
-    !isCalendarDate(content.value)
-  ) {
-    return Result.err(
-      new HandlerError({ status: 400, message: "Invalid calendar date" }),
-    );
-  }
-
   const storedContent =
     content === null || isEmptyContent(content) ? null : content;
 
   const writeResult = yield* Result.await(
     safeDb(async (tx) => {
+      const property = await tx.query.properties.findFirst({
+        columns: { id: true, content: true },
+        where: {
+          id: { eq: propertyId },
+          workspaceId: { eq: workspaceId },
+        },
+      });
+
+      if (!property) {
+        return { status: "property-not-found" as const };
+      }
+
+      if (
+        requestedType !== undefined &&
+        property.content.type !== requestedType
+      ) {
+        return { status: "property-type-mismatch" as const };
+      }
+
+      if (
+        content?.type === "date" &&
+        content.value !== null &&
+        !isCalendarDate(content.value)
+      ) {
+        return { status: "invalid-calendar-date" as const };
+      }
+
       // Lock acquisition order (entity row → advisory cell lock)
       // must match update-cell-metadata.ts. Reversing here would
       // deadlock against a concurrent manual-flag update on the
@@ -537,49 +538,60 @@ export const writeFieldValue = async function* ({
     }),
   );
 
-  if (writeResult.status === "entity-not-found") {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        message: "Entity not found in workspace",
-      }),
-    );
-  }
-  if (writeResult.status === "entity-without-version") {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        message: "Entity has no current version",
-      }),
-    );
-  }
-  if (writeResult.status === "cell-changed") {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        code: API_VERSION_CONFLICT_ERROR_CODE,
-        message: "The cell changed after it was read",
-      }),
-    );
-  }
-  if (writeResult.status === "entity-read-only") {
-    return Result.err(
-      new HandlerError({ status: 409, message: "Entity is read-only" }),
-    );
+  switch (writeResult.status) {
+    case "ok":
+      break;
+    case "property-not-found":
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          message: "Property not found in workspace",
+        }),
+      );
+    case "property-type-mismatch":
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          message: "Property content type mismatch",
+        }),
+      );
+    case "invalid-calendar-date":
+      return Result.err(
+        new HandlerError({ status: 400, message: "Invalid calendar date" }),
+      );
+    case "entity-not-found":
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          message: "Entity not found in workspace",
+        }),
+      );
+    case "entity-without-version":
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          message: "Entity has no current version",
+        }),
+      );
+    case "cell-changed":
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: API_VERSION_CONFLICT_ERROR_CODE,
+          message: "The cell changed after it was read",
+        }),
+      );
+    case "entity-read-only":
+      return Result.err(
+        new HandlerError({ status: 409, message: "Entity is read-only" }),
+      );
+    default:
+      writeResult satisfies never;
+      return panic(`Unhandled write-field status: ${String(writeResult)}`);
   }
 
   if (flushSearchRepairs) {
-    afterCommit(() => {
-      detached(
-        async () =>
-          flushEntitySearchRepairs([entityId]).catch(
-            createErrorCapture(
-              handlerErrorContext("writeFieldValue.flushEntitySearchRepairs"),
-            ),
-          ),
-        "write-field.flush-entity-search-repairs",
-      );
-    });
+    scheduleEntitySearchRepairFlush(entityId);
   }
   return Result.ok({});
 };

@@ -1,0 +1,6 @@
+{
+  "id": "document-worker-storage-boundary",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-20T00:00:00.000Z",
+  "check": ["bun", "test", "scripts/document-worker-storage-boundary.test.ts"]
+}

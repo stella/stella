@@ -9,6 +9,7 @@ import {
 } from "@/components/ai-suggestions/document-review-queries";
 import { readDocxDocument } from "@/components/docx/docx-document-cache";
 import { DOCUMENT_PANE_SEARCH_VALUES } from "@/components/inspector/document-pane";
+import { fileChatThreadOptions } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -28,6 +29,7 @@ import { routePresentation } from "@/routes/-route-presentation";
 
 import { DocumentPage } from "./-$viewId.document.page";
 import { DocumentPagePending } from "./-$viewId.document.pending";
+import { preloadDocxEditor } from "./-preload-docx-editor";
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -156,6 +158,13 @@ export const Route = createFileRoute(
       field?.content.type === "file" &&
       field.content.mimeType === DOCX_MIME_TYPE;
     if (isDocxField) {
+      // Pre-warm the lazy Folio/ProseMirror editor and AI overlay chunks while
+      // file bytes and suggestions are in flight on navigation. Skip link-hover
+      // preloads so a stale deploy cannot trigger Vite's global reload recovery
+      // before the user actually clicks.
+      if (cause !== "preload") {
+        preloadDocxEditor();
+      }
       detached(
         prefetchRouteQuery(
           context.queryClient,
@@ -228,6 +237,38 @@ export const Route = createFileRoute(
             getAnalytics().captureError(error, {
               fingerprintKey:
                 "workspaces.workspaceId.viewId.document.loader:failure-6",
+              scope: {
+                type: "request",
+                method: "GET",
+                routeTemplate:
+                  "/_protected/workspaces/$workspaceId/$viewId/document",
+              },
+            });
+          },
+        ),
+        "document.prefetch",
+      );
+      // Every document-route file viewer mounts FileViewerWithAI with an
+      // active overlay; start the read-only thread binding here alongside file
+      // bytes and properties instead of waiting for the viewer and lazy
+      // overlay chunk to mount.
+      detached(
+        prefetchRouteQuery(
+          context.queryClient,
+          fileChatThreadOptions({
+            activeOrganizationId: context.user.activeOrganizationId,
+            key: {
+              entityId: deps.entity,
+              fieldId: deps.field,
+              userId: context.user.id,
+              workspaceId: params.workspaceId,
+            },
+            hasDocxEditSurface: isDocxField,
+          }),
+          (error: unknown) => {
+            getAnalytics().captureError(error, {
+              fingerprintKey:
+                "workspaces.workspaceId.viewId.document.loader:failure-9",
               scope: {
                 type: "request",
                 method: "GET",

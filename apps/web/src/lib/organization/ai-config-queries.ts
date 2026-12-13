@@ -1,14 +1,14 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import type { OrganizationAIProvider } from "@stll/ai-catalog";
-import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import type { QueryOptionsInput } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type OrganizationAIConfigKey = {
   organizationId: string;

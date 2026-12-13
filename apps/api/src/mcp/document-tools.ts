@@ -49,6 +49,7 @@ import {
   DOCUMENT_PROCESSING_KIND,
   DOCUMENT_PROCESSING_REQUIRED_STATUS,
 } from "@/api/lib/document-processing-contract";
+import { isDocumentProcessingRetryScheduled } from "@/api/lib/document-processing-queue-policy";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import {
   createEntityFromBufferOnce,
@@ -656,7 +657,8 @@ type DocumentContentState =
       runId: SafeId<"documentProcessingRun">;
       sourceVersionId: SafeId<"entityVersion">;
       errorCode: typeof DOCUMENT_PROCESSING_FAILURE_CODE;
-      retryable: true;
+      /** Whether another attempt is scheduled. */
+      retryable: boolean;
     }
   | {
       status: "unsupported";
@@ -677,7 +679,8 @@ type DocumentSearchIndexState =
       runId: SafeId<"documentProcessingRun">;
       sourceVersionId: SafeId<"entityVersion">;
       errorCode: "search_index_failed";
-      retryable: true;
+      /** Whether another attempt is scheduled. */
+      retryable: boolean;
     }
   | {
       status: "unsupported";
@@ -781,11 +784,13 @@ const loadDocumentProcessingStates = async ({
               workspaceId: { eq: workspaceId },
             },
             columns: {
+              attemptCount: true,
               errorCode: true,
               fieldId: true,
               finishedAt: true,
               id: true,
               kind: true,
+              nextAttemptAt: true,
               sourceFileId: true,
               sourceSha256Hex: true,
               status: true,
@@ -899,7 +904,7 @@ const loadDocumentProcessingStates = async ({
         runId: nativeRun.id,
         sourceVersionId: current.currentVersionId,
         errorCode: DOCUMENT_PROCESSING_FAILURE_CODE,
-        retryable: true,
+        retryable: isDocumentProcessingRetryScheduled(nativeRun),
       };
     }
     if (!sourceFile.encrypted && sourceFile.mimeType === DOCX_MIME_TYPE) {
@@ -928,7 +933,7 @@ const loadDocumentProcessingStates = async ({
         runId: ocrRun.id,
         sourceVersionId: current.currentVersionId,
         errorCode: DOCUMENT_PROCESSING_FAILURE_CODE,
-        retryable: true,
+        retryable: isDocumentProcessingRetryScheduled(ocrRun),
       };
     }
     if (ocrRun?.status === "queued" || ocrRun?.status === "running") {
@@ -1002,7 +1007,7 @@ const loadDocumentProcessingStates = async ({
         runId: nativeRun.id,
         sourceVersionId: current.currentVersionId,
         errorCode: DOCUMENT_PROCESSING_FAILURE_CODE,
-        retryable: true,
+        retryable: isDocumentProcessingRetryScheduled(nativeRun),
       };
     }
     if (sourceFile.encrypted) {
@@ -1037,7 +1042,7 @@ const loadDocumentProcessingStates = async ({
         runId: searchFailure.id,
         sourceVersionId: current.currentVersionId,
         errorCode: "search_index_failed",
-        retryable: true,
+        retryable: isDocumentProcessingRetryScheduled(searchFailure),
       };
     }
     const sourceRunCompleted = completedIndexRun !== undefined;
@@ -1615,6 +1620,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "document-too-large": {
     code: "validation_error",
     message: "The file exceeds the document size limit.",
+  },
+  "external-link-changed": {
+    code: "conflict",
+    message:
+      "The document's SharePoint link changed while the version was saved.",
+    hint: RETRY_HINT,
+    retryable: true,
   },
   "edit-session-open": {
     code: "conflict",

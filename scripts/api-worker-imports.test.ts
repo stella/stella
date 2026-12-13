@@ -388,11 +388,18 @@ test("the startup failure probe targets an absent module", () => {
   expect(existsSync(path.join(root, missing))).toBe(false);
 });
 test("every launch resolves", () => {
-  expect(launches).toContainEqual({
-    site: `${api}lib/ocr-local/recognize-local.ts:120`,
-    worker: `${api}lib/ocr-local/ocr-local-worker.ts`,
-    configuration: "unverified",
-  });
+  // By file: the launch's line moves with every edit above it.
+  const ocrLaunches = launches
+    .filter(({ site }) =>
+      site.startsWith(`${api}lib/ocr-local/recognize-local.ts:`),
+    )
+    .map(({ configuration, worker }) => ({ configuration, worker }));
+  expect(ocrLaunches).toEqual([
+    {
+      worker: `${api}lib/ocr-local/ocr-local-worker.ts`,
+      configuration: "unverified",
+    },
+  ]);
   expect(forwarded).toContain(`${api}lib/files/pdf-worker.ts`);
   expect(forwarded).toContain(`${api}lib/__fixtures__/echo-worker.ts`);
   for (const [site, { reason, modules }] of dynamic) {
@@ -874,6 +881,14 @@ test.each(entrypoints)(
     expect([...runtimeEnv].filter((file) => imports.has(file))).toEqual([]);
   },
 );
+
+test("AWS request signing reaches no runtime configuration", () => {
+  const imports = reachable.get(`${api}lib/aws/sigv4.ts`);
+  if (!imports) {
+    panic("No entrypoint reaches AWS request signing");
+  }
+  expect([...runtimeEnv].filter((file) => imports.has(file))).toEqual([]);
+});
 
 test.each([
   [

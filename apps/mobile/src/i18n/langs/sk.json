@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# krokov}}",
     "stop": "Zastaviť",
     "submitAnswers": "Odoslať odpovede",
+    "takePhoto": "Odfotiť",
     "threadLoadFailed": "Túto konverzáciu sa nepodarilo načítať.",
     "threadTitle": "Konverzácia",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Úplný text nie je v tomto náhľade k dispozícii."
   },
+  "devicePrivacy": {
+    "appLock": "Zamykať biometriou alebo kódom",
+    "appLockHint": "Vyžaduje overenie pri návrate do aplikácie stella po jej opustení.",
+    "lockedHint": "Overte sa na pokračovanie.",
+    "lockedTitle": "Aplikácia stella je zamknutá",
+    "privacyBlur": "Rozmazať v prepínači aplikácií",
+    "privacyBlurHint": "Skryje vaše spisy a chaty v náhľadoch prepínača aplikácií.",
+    "sectionTitle": "Súkromie zariadenia",
+    "unlock": "Odomknúť",
+    "unlockReason": "Odomknite aplikáciu stella na pokračovanie."
+  },
   "document": {
     "appearance": {
       "dark": "Vzhľad: tmavý",
@@ -647,6 +659,11 @@
     "loadFailed": "Položku sa nepodarilo načítať.",
     "reference": "Spisová značka",
     "type": "Typ"
+  },
+  "errors": {
+    "reload": "Načítať znova",
+    "unexpectedHint": "Aplikácia stella narazila na neočakávanú chybu. Pokračujte opätovným načítaním obrazovky.",
+    "unexpectedTitle": "Obrazovku sa nepodarilo zobraziť"
   },
   "fileParts": {
     "archiveUnreadable": "Archív sa nepodarilo prečítať.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Citácie nadiktované po česky alebo po slovensky sa zapíšu ako v predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
     "dictationCleanup": "Upraviť pomocou AI",
     "dictationCleanupHint": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“. Len text, nie zvuk, ide cez aplikáciu stella k poskytovateľovi AI vašej organizácie; stella ho neukladá.",
+    "dictationEnabled": "Diktovanie na tomto zariadení",
+    "dictationEnabledHint": "Zobrazí tlačidlo mikrofónu v poli pre správu na tomto zariadení.",
     "dictationLearnedDelete": "Vymazať, čo sa stella naučila",
     "dictationLearnedEmpty": "Zatiaľ žiadne naučené opravy.",
     "dictationLearnedFix": "{from} → {to}",

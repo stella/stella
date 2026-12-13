@@ -3,11 +3,17 @@ import { useRef, useState } from "react";
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { getDocumentAsync } from "expo-document-picker";
+import { Image } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { epochMilliseconds } from "@/connection/clock";
 import { fetchWithTimeout } from "@/connection/http";
-import { buildPdf, discardScans, scanPages } from "@/native/document-scanner";
+import {
+  buildPdf,
+  capturePhoto,
+  discardScans,
+  scanPages,
+} from "@/native/document-scanner";
 import {
   admitPickedFiles,
   CHAT_FILE_PICKER_TYPES,
@@ -62,6 +68,15 @@ export const useChatAttachments = () => {
     if (typeof outcome === "string") {
       update(latest.current.filter(({ id }) => id !== attachment.id));
       setNotice(outcome);
+      return;
+    }
+    if (
+      outcome.state.status === "ready" &&
+      outcome.mimeType.startsWith("image/") &&
+      !(await isDecodableImage(outcome.state.dataUrl))
+    ) {
+      update(latest.current.filter(({ id }) => id !== attachment.id));
+      setNotice("unsupported");
       return;
     }
     update(
@@ -151,11 +166,38 @@ export const useChatAttachments = () => {
     })();
   };
 
+  const takePhoto = () => {
+    void (async () => {
+      const review = randomUUID();
+      const captured = await capturePhoto(review);
+      if (Result.isError(captured)) {
+        discardScans(review);
+        setNotice("scan-failed");
+        return;
+      }
+      if (captured.value === null) {
+        discardScans(review);
+        return;
+      }
+      const name = `photo-${epochMilliseconds()}.jpg`;
+      await add([
+        {
+          uri: captured.value.uri,
+          name,
+          mimeType: "image/jpeg",
+          size: captured.value.size,
+        },
+      ]);
+      discardScans(review);
+    })();
+  };
+
   return {
     attachments,
     notice,
     pickDocument,
     scanDocument,
+    takePhoto,
     /** Files handed over another way, such as a share from another app; settles once each is read. */
     addFiles: add,
     /** A share that could not be read. */
@@ -206,4 +248,36 @@ async function readDataUrl(uri: string): Promise<string | undefined> {
     });
   });
   return Result.isOk(read) ? read.value : undefined;
+}
+
+const IMAGE_DECODE_TIMEOUT_MS = 5000;
+
+/**
+ * Verifies an image data URL decodes to non-zero dimensions so truncated
+ * images whose header still parses are rejected before attaching.
+ */
+async function isDecodableImage(dataUrl: string): Promise<boolean> {
+  return await new Promise<boolean>((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => {
+      done(true);
+    }, IMAGE_DECODE_TIMEOUT_MS);
+    Image.getSize(
+      dataUrl,
+      (width, height) => {
+        done(width > 0 && height > 0);
+      },
+      () => {
+        done(false);
+      },
+    );
+  });
 }

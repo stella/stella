@@ -14,6 +14,7 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { PermissionInput } from "@stll/permissions";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -53,7 +54,13 @@ import {
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
 import { applyAiEditsToDocx } from "@/api/lib/docx-authoring/apply-ai-edits";
+import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import {
+  type LinkedWriteGate,
+  type LinkedWriteRefusal,
+  LinkedWriteRefusedError,
+} from "@/api/lib/entity-versions/linked-write";
 import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import { errorTag } from "@/api/lib/errors/utils";
@@ -62,7 +69,9 @@ import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   MEMBER_RUN_AUTHORITY_REVOKED,
   processClaimedMemberRun,
@@ -244,102 +253,105 @@ export const reconcileQueuedBilingualRuns = async ({
   return await reconcileQueuedRuns({ queue, readPage, runJob });
 };
 
-export const initBilingualRunWorker = ({ db }: BullMqWorkerContext) => {
-  const worker = new BullMqWorker<BilingualRunJobData>(
-    QUEUE_NAME,
-    async (job) => {
-      const actor = brandActor(job.data);
-      // The run's period action was drawn when it was queued; the job takes
-      // a background slot. The run bounds its own time.
-      await runBackgroundJob({
-        actionKind: "bilingual.background",
-        organizationId: actor.organizationId,
-        userId: actor.userId,
-        organizationStateDb: actor.writeDb,
-        job,
-        signal: new AbortController().signal,
-        run: async (_signal, admission) =>
-          await processBilingualRun(actor, admission),
-      });
-    },
-    {
-      errorLog: { event: "bilingual_run.worker_error" },
-      connection: createBullMqConnection({
-        storeClass: "durable-coordination",
-      }),
-      concurrency: WORKER_CONCURRENCY,
-    },
-  );
-
-  worker.on("failed", (job, error) => {
-    if (job) {
-      detached(
-        async () =>
-          setRunFailed(brandActor(job.data), "internal").catch(
-            (markError: unknown) => {
-              captureError(
-                markError,
-                handlerErrorContext(
-                  "bilingual.initBilingualRunWorker.markError",
-                  {
-                    runId: job.data.runId,
-                    workspaceId: job.data.workspaceId,
-                  },
-                ),
-              );
-            },
-          ),
-        "bilingual-run.set-run-failed",
-      );
-    }
-    const runId = job ? job.data.runId : "";
-    const workspaceId = job ? job.data.workspaceId : "";
-    captureError(
-      error,
-      handlerErrorContext("bilingual.initBilingualRunWorker", {
-        runId,
-        workspaceId,
-      }),
-    );
-    logger.error("bilingual_run.failed", {
-      runId,
-      "error.type": errorTag(error),
-      workspaceId,
-    });
-  });
-
-  const closeReconcile = startNonOverlappingInterval({
-    intervalMs: ORPHAN_RECONCILE_INTERVAL_MS,
-    run: async () => {
-      const recovered = await reconcileStuckBilingualRuns(db);
-      if (recovered > 0) {
-        logger.warn("bilingual_run.recovered_stuck", {
-          count: String(recovered),
+/** The composition root supplies the write gate automatic edits pass. */
+export const createBilingualRunWorker =
+  (linkedWrites: LinkedWriteGate) =>
+  ({ db }: BullMqWorkerContext) => {
+    const worker = new BullMqWorker<BilingualRunJobData>(
+      QUEUE_NAME,
+      async (job) => {
+        const actor = brandActor(job.data);
+        // The run's period action was drawn when it was queued; the job takes
+        // a background slot. The run bounds its own time.
+        await runBackgroundJob({
+          actionKind: "bilingual.background",
+          organizationId: actor.organizationId,
+          userId: actor.userId,
+          organizationStateDb: actor.writeDb,
+          job,
+          signal: new AbortController().signal,
+          run: async (_signal, admission) =>
+            await processBilingualRun(actor, admission, linkedWrites),
         });
+      },
+      {
+        errorLog: { event: "bilingual_run.worker_error" },
+        connection: createBullMqConnection({
+          storeClass: "durable-coordination",
+        }),
+        concurrency: WORKER_CONCURRENCY,
+      },
+    );
+
+    worker.on("failed", (job, error) => {
+      if (job) {
+        detached(
+          async () =>
+            setRunFailed(brandActor(job.data), "internal").catch(
+              (markError: unknown) => {
+                captureError(
+                  markError,
+                  handlerErrorContext(
+                    "bilingual.initBilingualRunWorker.markError",
+                    {
+                      runId: job.data.runId,
+                      workspaceId: job.data.workspaceId,
+                    },
+                  ),
+                );
+              },
+            ),
+          "bilingual-run.set-run-failed",
+        );
       }
-    },
-    onError: (error) => {
+      const runId = job ? job.data.runId : "";
+      const workspaceId = job ? job.data.workspaceId : "";
       captureError(
         error,
-        handlerErrorContext("bilingual.closeReconcile", {
-          operation: "bilingual_run.reconcile",
+        handlerErrorContext("bilingual.initBilingualRunWorker", {
+          runId,
+          workspaceId,
         }),
       );
-    },
-  });
+      logger.error("bilingual_run.failed", {
+        runId,
+        "error.type": errorTag(error),
+        workspaceId,
+      });
+    });
 
-  logger.info("bilingual_run.worker_started", {
-    concurrency: String(WORKER_CONCURRENCY),
-  });
+    const closeReconcile = startNonOverlappingInterval({
+      intervalMs: ORPHAN_RECONCILE_INTERVAL_MS,
+      run: async () => {
+        const recovered = await reconcileStuckBilingualRuns(db);
+        if (recovered > 0) {
+          logger.warn("bilingual_run.recovered_stuck", {
+            count: String(recovered),
+          });
+        }
+      },
+      onError: (error) => {
+        captureError(
+          error,
+          handlerErrorContext("bilingual.closeReconcile", {
+            operation: "bilingual_run.reconcile",
+          }),
+        );
+      },
+    });
 
-  return {
-    queues: [QUEUE_NAME] as const,
-    close: async () => {
-      await closeReconcile();
-      await worker.close();
-    },
+    logger.info("bilingual_run.worker_started", {
+      concurrency: String(WORKER_CONCURRENCY),
+    });
+
+    return {
+      queues: [QUEUE_NAME] as const,
+      close: async () => {
+        await closeReconcile();
+        await worker.close();
+      },
+    };
   };
-};
 
 // ----------------------------------------------------------------------------
 // Execution
@@ -436,11 +448,13 @@ const claimRun = async (
 export const processBilingualRun = async (
   actor: RunActor,
   admission: ModelDispatchAdmission,
+  linkedWrites: LinkedWriteGate,
 ): Promise<void> => {
   await processClaimedMemberRun({
     actor,
     claim: claimRun,
-    execute: async (run) => await executeRun({ actor, admission, run }),
+    execute: async (run) =>
+      await executeRun({ actor, admission, linkedWrites, run }),
     internalErrorCode: "internal",
     setFailed: setRunFailed,
   });
@@ -475,15 +489,101 @@ const loadRows = async (actor: RunActor): Promise<StoredRow[]> => {
 const needsTranslation = (row: StoredRow): boolean =>
   row.disposition !== BILINGUAL_ROW_DISPOSITION.KEEP;
 
+/** The check of a synced document's SharePoint file before the run failed. */
+const SHAREPOINT_REFRESH_FAILED = failureSink({
+  event: "bilingual.run.sharepoint_refresh_failed",
+  expected: [],
+});
+
+/** SharePoint did not take the translated document for an unclassified reason. */
+const SHAREPOINT_WRITE_FAILED = failureSink({
+  event: "bilingual.run.sharepoint_write_failed",
+  expected: [],
+});
+
+/** The run's writes: audited as the run, authorized as its member. */
+const runWriter = (actor: RunActor) => ({
+  safeDb: actor.writeSafeDb,
+  authority: {
+    type: "current-member",
+    authorize: async (tx: Transaction) => {
+      await requireRunAuthority(actor, tx);
+    },
+  } satisfies BufferWriteAuthority,
+  organizationId: actor.organizationId,
+  workspaceId: actor.workspaceId,
+  userId: actor.userId,
+  recordAuditEvent: createAuditRecorder({
+    execution: {
+      performer: {
+        type: "service",
+        id: `bilingual-run:${actor.runId}`,
+        name: "Bilingual translation",
+      },
+      trigger: {
+        type: "user_dispatch",
+        userId: actor.userId,
+        source: "action",
+      },
+      runId: actor.runId,
+    },
+    organizationId: actor.organizationId,
+    workspaceId: actor.workspaceId,
+    userId: actor.userId,
+    request: new Request("http://bilingual-run.internal/"),
+    server: null,
+  }),
+});
+
+/**
+ * How a refusal of the translated document ends the run: a document that
+ * moved on asks for a new run, the rest leave this one failed.
+ */
+const LINKED_WRITE_RUN_ERRORS = {
+  "current-version-changed": "document_changed",
+  "document-too-large": "apply_failed",
+  "edit-session-open": "apply_failed",
+  "entity-read-only": "apply_failed",
+  "workspace-not-active": "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.remoteChanged]: "document_changed",
+  [SHAREPOINT_REFUSAL_CODE.linkChanged]: "document_changed",
+  [SHAREPOINT_REFUSAL_CODE.localVersionUnsynced]: "document_changed",
+  [SHAREPOINT_REFUSAL_CODE.remoteLocked]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.writeNotGranted]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.remoteDeleted]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.accessDenied]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.quotaExceeded]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.reconnectRequired]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.notConnected]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.syncUnavailable]: "apply_failed",
+  [SHAREPOINT_REFUSAL_CODE.throttled]: "apply_failed",
+} as const satisfies Record<LinkedWriteRefusal["code"], BilingualRunErrorCode>;
+
 const executeRun = async ({
   actor,
   admission,
+  linkedWrites,
   run,
 }: {
   actor: RunActor;
   admission: ModelDispatchAdmission;
+  linkedWrites: LinkedWriteGate;
   run: ClaimedRun;
 }): Promise<BilingualRunErrorCode | null> => {
+  const writer = runWriter(actor);
+  // A synced document takes SharePoint's newer file first, so the run sees
+  // it changed before paying for a translation SharePoint would refuse.
+  const refreshed = await linkedWrites.refresh({
+    writer,
+    entityId: run.entityId,
+    now: new Date(),
+  });
+  if (Result.isError(refreshed)) {
+    observeFailure(refreshed.error, {
+      sink: SHAREPOINT_REFRESH_FAILED,
+      ctx: { runId: actor.runId, workspaceId: actor.workspaceId },
+    });
+  }
   const loaded = await loadEntityVersionDocxBuffer({
     safeDb: actor.inputSafeDb,
     organizationId: actor.organizationId,
@@ -708,32 +808,32 @@ const executeRun = async ({
   }
 
   await authorizeModelDispatch(actor);
+  const cleared = await linkedWrites.clear({
+    writer,
+    entityId: run.entityId,
+    expectedCurrentVersionId: run.entityVersionId,
+    filePropertyId: loaded.value.filePropertyId,
+    bytes: new Uint8Array(applied.value.buffer),
+    now: new Date(),
+  });
+  if (Result.isError(cleared)) {
+    const { error } = cleared;
+    if (LinkedWriteRefusedError.is(error)) {
+      return LINKED_WRITE_RUN_ERRORS[error.refusal.code];
+    }
+    observeFailure(error, {
+      sink: SHAREPOINT_WRITE_FAILED,
+      ctx: { runId: actor.runId, workspaceId: actor.workspaceId },
+    });
+    return "apply_failed";
+  }
   const written = await createEntityVersionFromBuffer({
-    safeDb: actor.writeSafeDb,
+    safeDb: writer.safeDb,
     organizationId: actor.organizationId,
     workspaceId: actor.workspaceId,
     entityId: run.entityId,
     userId: actor.userId,
-    recordAuditEvent: createAuditRecorder({
-      execution: {
-        performer: {
-          type: "service",
-          id: `bilingual-run:${actor.runId}`,
-          name: "Bilingual translation",
-        },
-        trigger: {
-          type: "user_dispatch",
-          userId: actor.userId,
-          source: "action",
-        },
-        runId: actor.runId,
-      },
-      organizationId: actor.organizationId,
-      workspaceId: actor.workspaceId,
-      userId: actor.userId,
-      request: new Request("http://bilingual-run.internal/"),
-      server: null,
-    }),
+    recordAuditEvent: writer.recordAuditEvent,
     buffer: applied.value.buffer,
     fileName: loaded.value.fileName,
     mimeType: DOCX_MIME_TYPE,
@@ -744,14 +844,10 @@ const executeRun = async ({
       expectedCurrentVersionId: run.entityVersionId,
       filePropertyId: loaded.value.filePropertyId,
       replacedFileFieldId: run.fileFieldId,
+      linkedWrite: cleared.value,
     },
     scanWarnings: getScanWarnings(scanResult.value) ?? undefined,
-    authority: {
-      type: "current-member",
-      authorize: async (tx) => {
-        await requireRunAuthority(actor, tx);
-      },
-    },
+    authority: writer.authority,
     afterWrite: async (tx, writtenOutput) => {
       // audit: skip — completion bookkeeping committed atomically with the
       // audited version, preventing a completed file with a stuck run.

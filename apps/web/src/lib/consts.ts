@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { desktopEditFileTypeForMimeType } from "@stll/api-contract";
+import { desktopEditFileTypeForMimeType } from "@stll/api-contract/desktop-edit-file-types";
 import {
   DOCX_MIME_TYPE,
   MARKDOWN_MIME_TYPE,

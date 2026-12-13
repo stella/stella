@@ -692,18 +692,24 @@ const toChatAnonResult = (
     "redactedText" | "redactionMap" | "entityCount"
   >,
 ): ChatAnonResult => {
+  const labelByKey = new Map<string, string>();
+  for (const entity of resolvedEntities) {
+    const key = `${entity.text}\0${normalizeEntityLabelForPlaceholder(entity.label)}`;
+    if (!labelByKey.has(key)) {
+      labelByKey.set(key, entity.label);
+    }
+  }
   const pairs: ChatAnonPair[] = [...redaction.redactionMap.entries()].map(
     ([placeholder, original]) => {
       const placeholderLabel = parsePlaceholderLabel(placeholder);
-      const matchingEntity = resolvedEntities.find(
-        (entity) =>
-          entity.text === original &&
-          normalizeEntityLabelForPlaceholder(entity.label) === placeholderLabel,
-      );
+      const label =
+        placeholderLabel === null
+          ? "misc"
+          : (labelByKey.get(`${original}\0${placeholderLabel}`) ?? "misc");
       return {
         placeholder,
         original,
-        label: matchingEntity?.label ?? "misc",
+        label,
       };
     },
   );
@@ -759,13 +765,19 @@ const applyExcludedCanonicals = ({
       values: forcedSensitiveValues,
     });
 
+  const forcedOriginals = new Set<string>();
+  if (forcedSensitiveValues.size > 0) {
+    for (const entity of resolvedEntities) {
+      if (isForcedEntity(entity)) {
+        forcedOriginals.add(entity.text);
+      }
+    }
+  }
+
   const revertMap = new Map<string, string>();
   for (const [placeholder, original] of redaction.redactionMap) {
     const isExcluded = excludedSet.has(normalizeForExclusion(original));
-    const hasForcedOccurrence = resolvedEntities.some(
-      (entity) => entity.text === original && isForcedEntity(entity),
-    );
-    if (isExcluded && !hasForcedOccurrence) {
+    if (isExcluded && !forcedOriginals.has(original)) {
       revertMap.set(placeholder, original);
     }
   }
