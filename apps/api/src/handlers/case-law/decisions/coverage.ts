@@ -54,10 +54,7 @@ import {
   sourceFailureRunsOf,
 } from "@/api/handlers/case-law/ingestion/adapter-park";
 import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
-import {
-  caseLawSourceHealthSchema,
-  coverageSnapshotSchema,
-} from "@/api/handlers/case-law/public-response-schemas";
+import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -85,7 +82,10 @@ import {
   type CaseLawCoveragePart,
   orderedCoverageParts,
 } from "@/api/lib/case-law/coverage-parts";
-import type { CaseLawCountryHealth } from "@/api/lib/case-law/coverage-verdict-contract";
+import {
+  type CaseLawCountryHealth,
+  caseLawSourceHealthSchema,
+} from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   type PopulationCountsFreshness,
   populationCountsFreshness,
@@ -168,7 +168,7 @@ type CaseLawCoverageSource = {
   name: string;
   /** Where the publisher offers it, for attribution. */
   publicHomeUrl: string;
-  health: CaseLawSourceHealth & { storedCount?: "stale" | undefined };
+  health: CaseLawSourceHealth;
   /**
    * What the publisher can still add: `live`, or one fixed `snapshot` and the
    * day it was taken, which is how current such a source can ever be.
