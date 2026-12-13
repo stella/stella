@@ -1,8 +1,10 @@
 /**
  * An in-memory Microsoft Graph that answers a drive item read, conditional
- * on `If-None-Match`, the item's content, and a content write through an
- * upload session guarded by `If-Match`. Install its `fetch` with
- * `withTestFetch`. Anything else it is sent fails the test.
+ * on `If-None-Match`, the item's content, a content write through an upload
+ * session guarded by `If-Match`, and in a folder a read of a child by name
+ * and a new file through an upload session that fails on a taken name.
+ * Install its `fetch` with `withTestFetch`. Anything else it is sent fails
+ * the test.
  */
 import { panic } from "better-result";
 
@@ -23,7 +25,14 @@ type FakeItem = {
   size: number;
   /** `deleted` answers 404, `denied` answers 403. */
   state: "present" | "deleted" | "denied";
+  kind: "file" | "folder";
+  name: string;
+  /** The folder holding the item; null when no folder was named. */
+  parentId: string | null;
 };
+
+/** The drive's root folder, as Graph's path syntax names it. */
+const ROOT_ID = "root";
 
 /** An answer that replaces the item's, such as a throttling refusal. */
 export type FakeGraphRefusal = { status: number; retryAfter?: string };
@@ -44,6 +53,8 @@ export const FAKE_GRAPH_REQUEST = {
   fragment: "fragment",
   uploadStatus: "upload_status",
   uploadCancel: "upload_cancel",
+  child: "child",
+  createSession: "create_session",
 } as const;
 
 type FakeGraphRequest =
@@ -73,18 +84,39 @@ type FakeGraphRequest =
         | typeof FAKE_GRAPH_REQUEST.uploadCancel;
       sessionId: string;
       authorization: string | null;
+    }
+  | {
+      kind: typeof FAKE_GRAPH_REQUEST.child;
+      driveId: string;
+      parentId: string;
+      name: string;
+      authorization: string | null;
+    }
+  | {
+      kind: typeof FAKE_GRAPH_REQUEST.createSession;
+      driveId: string;
+      parentId: string;
+      name: string;
+      conflictBehavior: string | null;
+      authorization: string | null;
     };
+
+/** What a session's bytes become: an item's content, or a new file. */
+type FakeUploadTarget =
+  | { type: "existing"; itemId: string; ifMatch: string | null }
+  | { type: "new"; parentId: string; name: string };
 
 type FakeUploadSession = {
   driveId: string;
-  itemId: string;
-  ifMatch: string | null;
+  target: FakeUploadTarget;
   received: Uint8Array[];
   receivedBytes: number;
 };
 
 const GRAPH_ITEM_PATH =
-  /^\/v1\.0\/drives\/([^/]+)\/items\/([^/]+?)(\/content|\/createUploadSession)?$/u;
+  /^\/v1\.0\/drives\/([^/]+)\/items\/([^/:]+?)(\/content|\/createUploadSession)?$/u;
+const GRAPH_CHILD_PATH =
+  /^\/v1\.0\/drives\/([^/]+)\/(?:items\/([^/:]+)|root):\/([^/:]+):(\/createUploadSession)?$/u;
 const UPLOAD_PATH = /^\/upload\/([^/]+)$/u;
 const CONTENT_RANGE = /^bytes (\d+)-(\d+)\/(\d+)$/u;
 const DEFAULT_UPLOAD_ORIGIN = "https://contoso.sharepoint.com";
@@ -113,6 +145,26 @@ const bodyBytes = (body: RequestInit["body"]): Uint8Array =>
   body instanceof Uint8Array
     ? body
     : panic("The fake Graph takes fragment bodies as bytes");
+
+/** The conflict behavior a session request names, if it names one. */
+const conflictBehaviorOf = (body: RequestInit["body"]): string | null => {
+  if (typeof body !== "string") {
+    return null;
+  }
+  const parsed: unknown = JSON.parse(body);
+  if (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "item" in parsed &&
+    typeof parsed.item === "object" &&
+    parsed.item !== null &&
+    "@microsoft.graph.conflictBehavior" in parsed.item
+  ) {
+    const behavior = parsed.item["@microsoft.graph.conflictBehavior"];
+    return typeof behavior === "string" ? behavior : null;
+  }
+  return null;
+};
 
 const itemRequestKind = (suffix: string | undefined) => {
   switch (suffix) {
@@ -147,6 +199,7 @@ export const createFakeGraph = () => {
   let uploadOrigin = DEFAULT_UPLOAD_ORIGIN;
   let sessionsOpened = 0;
   let writes = 0;
+  let created = 0;
   const requests: FakeGraphRequest[] = [];
 
   const refuse = ({ status, retryAfter }: FakeGraphRefusal) =>
@@ -157,14 +210,35 @@ export const createFakeGraph = () => {
 
   const itemBody = (driveId: string, itemId: string, item: FakeItem) => ({
     id: itemId,
-    name: `${itemId}.${item.fileType.extension}`,
+    name: item.name,
     size: item.size,
-    webUrl: `https://contoso.sharepoint.com/${itemId}.${item.fileType.extension}`,
+    webUrl: `https://contoso.sharepoint.com/${encodeURIComponent(item.name)}`,
     eTag: item.eTag,
     ...(item.cTag === null ? {} : { cTag: item.cTag }),
-    file: { mimeType: item.fileType.mimeType },
-    parentReference: { driveId },
+    ...(item.kind === "folder"
+      ? { folder: { childCount: 0 } }
+      : { file: { mimeType: item.fileType.mimeType } }),
+    parentReference: {
+      driveId,
+      ...(item.parentId === null ? {} : { id: item.parentId }),
+    },
   });
+
+  /** The live item named `name` in the folder, with its id. */
+  const childOf = (driveId: string, parentId: string, name: string) => {
+    for (const [key, item] of items) {
+      const [itemDriveId, itemId] = key.split("\n");
+      if (
+        itemDriveId === driveId &&
+        item.parentId === parentId &&
+        item.name === name &&
+        item.state !== "deleted"
+      ) {
+        return { itemId: itemId ?? "", item };
+      }
+    }
+    return null;
+  };
 
   const sessionStatus = (session: FakeUploadSession, status: number) =>
     Response.json(
@@ -175,22 +249,57 @@ export const createFakeGraph = () => {
       { status },
     );
 
+  /** The commit's answer, after the action `afterNextCommit` set runs. */
+  const committed = (driveId: string, itemId: string, item: FakeItem) => {
+    // The answer names the write's own tags, whatever happens to the item next.
+    const answered = Response.json(itemBody(driveId, itemId, item), {
+      status: 201,
+    });
+    const then = afterCommit;
+    afterCommit = null;
+    then?.();
+    return answered;
+  };
+
   /**
    * The session's bytes become the item's content if the item still carries
-   * the session's tag: Graph checks `If-Match` again when it commits.
+   * the session's tag: Graph checks `If-Match` again when it commits. A new
+   * file is created unless the folder came to hold one of its name.
    */
   const commit = (sessionId: string, session: FakeUploadSession) => {
     sessions.delete(sessionId);
-    const key = keyOf(session.driveId, session.itemId);
+    const { driveId, target } = session;
+    const sent = concat(session.received, session.receivedBytes);
+    if (target.type === "new") {
+      if (childOf(driveId, target.parentId, target.name) !== null) {
+        return new Response(null, { status: 409 });
+      }
+      writes += 1;
+      created += 1;
+      const itemId = `created-${created}`;
+      const file: FakeItem = {
+        eTag: `"{${itemId}},write-${writes}"`,
+        cTag: `"c:{${itemId}},write-${writes}"`,
+        bytes: sent,
+        fileType: FAKE_GRAPH_TEXT_FILE,
+        size: sent.byteLength,
+        state: "present",
+        kind: "file",
+        name: target.name,
+        parentId: target.parentId,
+      };
+      items.set(keyOf(driveId, itemId), file);
+      return committed(driveId, itemId, file);
+    }
+    const key = keyOf(driveId, target.itemId);
     const item = items.get(key);
     if (item?.state !== "present") {
       return new Response(null, { status: 404 });
     }
-    if (ifMatchFails(session.ifMatch, item)) {
+    if (ifMatchFails(target.ifMatch, item)) {
       return new Response(null, { status: 412 });
     }
     writes += 1;
-    const sent = concat(session.received, session.receivedBytes);
     const bytes = rewritten.has(key)
       ? concat(
           [sent, STORED_SUFFIX],
@@ -198,23 +307,91 @@ export const createFakeGraph = () => {
         )
       : sent;
     const written: FakeItem = {
-      eTag: `"{${session.itemId}},write-${writes}"`,
-      cTag: `"c:{${session.itemId}},write-${writes}"`,
+      ...item,
+      eTag: `"{${target.itemId}},write-${writes}"`,
+      cTag: `"c:{${target.itemId}},write-${writes}"`,
       bytes,
-      fileType: item.fileType,
       size: bytes.byteLength,
-      state: "present",
     };
     items.set(key, written);
-    // The answer names the write's own tags, whatever happens to the item next.
-    const answered = Response.json(
-      itemBody(session.driveId, session.itemId, written),
-      { status: 201 },
-    );
-    const then = afterCommit;
-    afterCommit = null;
-    then?.();
-    return answered;
+    return committed(driveId, target.itemId, written);
+  };
+
+  const openSession = (driveId: string, target: FakeUploadTarget) => {
+    sessionsOpened += 1;
+    const sessionId = `session-${sessionsOpened}`;
+    sessions.set(sessionId, {
+      driveId,
+      target,
+      received: [],
+      receivedBytes: 0,
+    });
+    return Response.json({
+      uploadUrl: `${uploadOrigin}/upload/${sessionId}`,
+      expirationDateTime: "2099-01-01T00:00:00Z",
+      nextExpectedRanges: ["0-"],
+    });
+  };
+
+  /** A request addressed by a folder and a name: a read or a new file. */
+  const answerChild = (
+    match: RegExpExecArray,
+    method: string,
+    headers: Headers,
+    body: RequestInit["body"],
+  ): Response => {
+    const driveId = decodeURIComponent(match[1] ?? "");
+    const parentId =
+      match[2] === undefined ? ROOT_ID : decodeURIComponent(match[2]);
+    const name = decodeURIComponent(match[3] ?? "");
+    const authorization = headers.get("authorization");
+    const creates = match[4] !== undefined;
+    if (creates) {
+      if (method !== "POST") {
+        return panic("The fake Graph opens upload sessions on POST");
+      }
+      requests.push({
+        kind: FAKE_GRAPH_REQUEST.createSession,
+        driveId,
+        parentId,
+        name,
+        conflictBehavior: conflictBehaviorOf(body),
+        authorization,
+      });
+    } else {
+      requests.push({
+        kind: FAKE_GRAPH_REQUEST.child,
+        driveId,
+        parentId,
+        name,
+        authorization,
+      });
+    }
+    if (refusal !== null) {
+      return refuse(refusal);
+    }
+    const parentRefusal = itemRefusals.get(keyOf(driveId, parentId));
+    if (parentRefusal !== undefined) {
+      return refuse(parentRefusal);
+    }
+    const parent = items.get(keyOf(driveId, parentId));
+    if (parentId !== ROOT_ID) {
+      if (parent === undefined || parent.state === "deleted") {
+        return new Response(null, { status: 404 });
+      }
+      if (parent.state === "denied") {
+        return new Response(null, { status: 403 });
+      }
+    }
+    const child = childOf(driveId, parentId, name);
+    if (!creates) {
+      return child === null
+        ? new Response(null, { status: 404 })
+        : Response.json(itemBody(driveId, child.itemId, child.item));
+    }
+    return child === null
+      ? openSession(driveId, { type: "new", parentId, name })
+      : new Response(null, { status: 409 });
   };
 
   const answerUpload = (
@@ -265,7 +442,10 @@ export const createFakeGraph = () => {
     if (fault?.type === "refuse") {
       return refuse(fault);
     }
-    if (locked.has(keyOf(session.driveId, session.itemId))) {
+    if (
+      session.target.type === "existing" &&
+      locked.has(keyOf(session.driveId, session.target.itemId))
+    ) {
       return new Response(null, { status: 423 });
     }
     const range = CONTENT_RANGE.exec(contentRange ?? "");
@@ -292,7 +472,12 @@ export const createFakeGraph = () => {
     url: URL,
     method: string,
     headers: Headers,
+    body: RequestInit["body"],
   ): Response => {
+    const child = GRAPH_CHILD_PATH.exec(url.pathname);
+    if (child !== null) {
+      return answerChild(child, method, headers, body);
+    }
     const match = GRAPH_ITEM_PATH.exec(url.pathname);
     if (match === null) {
       return panic(`The fake Graph does not serve ${url.toString()}`);
@@ -334,7 +519,9 @@ export const createFakeGraph = () => {
         if (
           locked.has(key) &&
           [...sessions.values()].some(
-            (open) => keyOf(open.driveId, open.itemId) === key,
+            (open) =>
+              open.target.type === "existing" &&
+              keyOf(open.driveId, open.target.itemId) === key,
           )
         ) {
           return Response.json(
@@ -342,20 +529,7 @@ export const createFakeGraph = () => {
             { status: 409 },
           );
         }
-        sessionsOpened += 1;
-        const sessionId = `session-${sessionsOpened}`;
-        sessions.set(sessionId, {
-          driveId,
-          itemId,
-          ifMatch,
-          received: [],
-          receivedBytes: 0,
-        });
-        return Response.json({
-          uploadUrl: `${uploadOrigin}/upload/${sessionId}`,
-          expirationDateTime: "2099-01-01T00:00:00Z",
-          nextExpectedRanges: ["0-"],
-        });
+        return openSession(driveId, { type: "existing", itemId, ifMatch });
       }
       case FAKE_GRAPH_REQUEST.content: {
         const contentRefusal = contentRefusals.get(key);
@@ -380,7 +554,7 @@ export const createFakeGraph = () => {
     body: RequestInit["body"],
   ): Response | "drop" => {
     if (url.hostname === "graph.microsoft.com") {
-      return answerGraph(url, method, headers);
+      return answerGraph(url, method, headers, body);
     }
     const upload = UPLOAD_PATH.exec(url.pathname);
     if (url.origin === uploadOrigin && upload !== null) {
@@ -426,7 +600,8 @@ export const createFakeGraph = () => {
     requests,
     /**
      * Puts the item in the drive, or changes it. Its bytes follow its cTag
-     * unless given; it is a text file unless given another type.
+     * unless given; it is a text file unless given another type, named
+     * after its id and type unless given a name.
      */
     put: (
       driveId: string,
@@ -437,12 +612,16 @@ export const createFakeGraph = () => {
         bytes = fakeGraphBytes(cTag),
         size = bytes.byteLength,
         fileType = FAKE_GRAPH_TEXT_FILE,
+        name = `${itemId}.${fileType.extension}`,
+        parentId = null,
       }: {
         eTag: string;
         cTag: string | null;
         bytes?: Uint8Array;
         size?: number;
         fileType?: FakeGraphFileType;
+        name?: string;
+        parentId?: string | null;
       },
     ) => {
       items.set(keyOf(driveId, itemId), {
@@ -452,8 +631,28 @@ export const createFakeGraph = () => {
         fileType,
         size,
         state: "present",
+        kind: "file",
+        name,
+        parentId,
       });
     },
+    /** Puts a folder in the drive; the root needs none. */
+    putFolder: (driveId: string, folderId: string, name = folderId) => {
+      items.set(keyOf(driveId, folderId), {
+        eTag: `"{${folderId}},folder"`,
+        cTag: null,
+        bytes: new Uint8Array(),
+        fileType: FAKE_GRAPH_TEXT_FILE,
+        size: 0,
+        state: "present",
+        kind: "folder",
+        name,
+        parentId: ROOT_ID,
+      });
+    },
+    /** The live file named `name` in the folder, if there is one. */
+    child: (driveId: string, parentId: string, name: string) =>
+      childOf(driveId, parentId, name),
     /** Uploads committed so far. */
     writes: () => writes,
     /** The item as SharePoint holds it now. */

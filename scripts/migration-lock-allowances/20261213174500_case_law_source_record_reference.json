@@ -1,0 +1,3 @@
+{
+  "add-constraint": "Both checks are replaced NOT VALID by a superset of the values they accept, so no row is scanned; under 1s lock_timeout and 5s statement_timeout."
+}

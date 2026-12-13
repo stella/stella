@@ -2,6 +2,8 @@
  * Writes a linked file's content back to SharePoint through a Graph upload
  * session guarded by `If-Match`: Graph refuses the session while the item
  * carries another tag, so a write never lands over a change it has not seen.
+ * A new file is created through a session that fails on a name the folder
+ * already holds, so it never replaces a file either.
  *
  * The session's upload URL is pre-authenticated. It is followed only to a
  * Microsoft file host, and fragment requests carry no bearer token, so the
@@ -20,6 +22,7 @@ import { Temporal } from "@stll/time";
 
 import {
   BACKGROUND_RETRY_AFTER_MAX_MS,
+  driveChildPathOf,
   driveItemPathOf,
   fetchSharepointFileHost,
   isSharepointFileHostUrl,
@@ -81,16 +84,32 @@ export const UPLOAD_FAILURE = {
   unconfirmed: "unconfirmed",
 } as const;
 
+/** A refusal a replacing write and a new file share. */
+type SharedRefusal = Exclude<
+  SharepointWriteRefusal,
+  { kind: typeof SHAREPOINT_WRITE_REFUSAL.remoteChanged }
+>;
+
+/**
+ * Why a new file was not created. A refused creation leaves the folder as it
+ * was. `remote_unavailable` and `access_denied` name the folder.
+ */
+export type SharepointCreateRefusal =
+  | SharedRefusal
+  /** The folder holds an item of that name. */
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.nameTaken };
+
+type UploadRefusal = SharepointWriteRefusal | SharepointCreateRefusal;
+
 /** How a write that returned no commit ended. */
-export type UploadFailure = {
+export type UploadFailure<
+  TRefusal extends UploadRefusal = SharepointWriteRefusal,
+> = {
   type: (typeof UPLOAD_FAILURE)[keyof typeof UPLOAD_FAILURE];
-  refusal: SharepointWriteRefusal;
+  refusal: TRefusal;
 };
 
-const upstream = (
-  message: string,
-  cause?: unknown,
-): SharepointWriteRefusal => ({
+const upstream = (message: string, cause?: unknown): SharedRefusal => ({
   kind: SHAREPOINT_WRITE_REFUSAL.upstream,
   message,
   cause,
@@ -167,8 +186,56 @@ export const writeRefusalError = (
   }
 };
 
+/**
+ * The client answer for a new file SharePoint did not create. A refusal of
+ * the folder names the folder; the rest answer as a write's.
+ */
+export const createRefusalError = (
+  refusal: SharepointCreateRefusal,
+): HandlerError<403 | 404 | 409 | 429 | 502> => {
+  switch (refusal.kind) {
+    case SHAREPOINT_WRITE_REFUSAL.nameTaken:
+      return new HandlerError({
+        status: 409,
+        code: SHAREPOINT_REFUSAL_CODE.nameTaken,
+        message:
+          "The SharePoint folder already holds an item of that name; nothing was written",
+        hint: "Choose another file name or folder.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
+      return new HandlerError({
+        status: 403,
+        code: SHAREPOINT_REFUSAL_CODE.destinationDenied,
+        message: "Microsoft denied adding files to this SharePoint folder",
+        hint: "Choose a folder you may add files to, or ask its owner for access.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
+      return new HandlerError({
+        status: 404,
+        code: SHAREPOINT_REFUSAL_CODE.notFound,
+        message: "The SharePoint folder was deleted, moved or unshared",
+        hint: "Choose the folder again.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
+    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
+    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case SHAREPOINT_WRITE_REFUSAL.throttled:
+    case SHAREPOINT_WRITE_REFUSAL.upstream:
+      return writeRefusalError(refusal);
+    default:
+      refusal satisfies never;
+      return panic("Unhandled SharePoint create refusal");
+  }
+};
+
 /** The refusal Graph's own host answers with, before any fragment. */
-const sessionRefusal = (response: Response): SharepointWriteRefusal => {
+const sessionRefusal = <TRefusal extends UploadRefusal>(
+  response: Response,
+  target: UploadTarget<TRefusal>,
+): TRefusal | SharedRefusal => {
+  if (response.status === target.sessionConflictStatus) {
+    return target.conflict;
+  }
   switch (response.status) {
     case 401:
       return { kind: SHAREPOINT_WRITE_REFUSAL.reconnectRequired };
@@ -177,8 +244,6 @@ const sessionRefusal = (response: Response): SharepointWriteRefusal => {
     case 404:
     case 410:
       return { kind: SHAREPOINT_WRITE_REFUSAL.remoteUnavailable };
-    case 412:
-      return { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged };
     case 423:
       return { kind: SHAREPOINT_WRITE_REFUSAL.remoteLocked };
     case 507:
@@ -193,7 +258,7 @@ const sessionRefusal = (response: Response): SharepointWriteRefusal => {
   }
 };
 
-const throttled = (response: Response): SharepointWriteRefusal => ({
+const throttled = (response: Response): SharedRefusal => ({
   kind: SHAREPOINT_WRITE_REFUSAL.throttled,
   // The wait is recorded on the link, not slept on, so a long one is kept.
   retryAfterMs: parseRetryAfterMs(
@@ -205,6 +270,29 @@ const throttled = (response: Response): SharepointWriteRefusal => ({
 /** The item as the committing request left it. */
 export type UploadedDriveItem = { eTag: string; cTag: string | null };
 
+/** A file the committing request created. */
+export type CreatedDriveItem = UploadedDriveItem & {
+  id: string;
+  webUrl: string;
+};
+
+/** The committed item as Graph answered for it. */
+type CommittedItem = UploadedDriveItem & { id: string; webUrl: string | null };
+
+/** Where an upload session's bytes go, and how Graph refuses them. */
+type UploadTarget<TRefusal extends UploadRefusal> = {
+  /** Path below the Graph base URL the session opens on. */
+  sessionPath: string;
+  sessionHeaders: Record<string, string>;
+  conflictBehavior: "replace" | "fail";
+  /** Graph's status for a failed condition when the session opens. */
+  sessionConflictStatus: 409 | 412;
+  /** The refusal for a failed condition, at the opening or the commit. */
+  conflict: TRefusal;
+  /** The item the commit must name; null when the commit creates it. */
+  itemId: string | null;
+};
+
 const uploadSessionSchema = v.looseObject({ uploadUrl: v.string() });
 const sessionStatusSchema = v.looseObject({
   nextExpectedRanges: v.array(v.string()),
@@ -213,11 +301,12 @@ const committedItemSchema = v.looseObject({
   id: v.string(),
   eTag: v.string(),
   cTag: v.optional(v.string()),
+  webUrl: v.optional(v.string()),
 });
 
 const readJson = async (
   response: Response,
-): Promise<Result<unknown, SharepointWriteRefusal>> =>
+): Promise<Result<unknown, SharedRefusal>> =>
   await Result.tryPromise({
     try: async (): Promise<unknown> =>
       await readBodyJsonWithIdleDeadline(response, {
@@ -242,25 +331,25 @@ type UploadContentOptions = {
   ifMatch: string;
 };
 
-/** Opens an upload session for the item's next content. */
-const createUploadSession = async ({
-  accessToken,
-  driveId,
-  itemId,
-  ifMatch,
-}: UploadContentOptions): Promise<Result<URL, SharepointWriteRefusal>> => {
+/** Opens an upload session for the target's bytes. */
+const createUploadSession = async <TRefusal extends UploadRefusal>(
+  accessToken: AccessToken,
+  target: UploadTarget<TRefusal>,
+): Promise<Result<URL, TRefusal | SharedRefusal>> => {
   const response = await sendGraphPost({
     accessToken,
-    path: `${driveItemPathOf({ driveId, itemId })}/createUploadSession`,
-    headers: { "If-Match": ifMatch },
-    json: { item: { "@microsoft.graph.conflictBehavior": "replace" } },
+    path: `${target.sessionPath}/createUploadSession`,
+    headers: target.sessionHeaders,
+    json: {
+      item: { "@microsoft.graph.conflictBehavior": target.conflictBehavior },
+    },
   });
   if (Result.isError(response)) {
     return Result.err(upstream(response.error.message, response.error));
   }
   if (!response.value.ok) {
     await discard(response.value);
-    return Result.err(sessionRefusal(response.value));
+    return Result.err(sessionRefusal(response.value, target));
   }
   const body = await readJson(response.value);
   if (Result.isError(body)) {
@@ -286,12 +375,15 @@ const FRAGMENT_ANSWER = {
   refused: "refused",
 } as const;
 
-type FragmentAnswer =
+type FragmentAnswer<TRefusal> =
   | { type: typeof FRAGMENT_ANSWER.accepted; nextOffset: number }
-  | { type: typeof FRAGMENT_ANSWER.committed; item: UploadedDriveItem }
+  | { type: typeof FRAGMENT_ANSWER.committed; item: CommittedItem }
   | { type: typeof FRAGMENT_ANSWER.sessionGone }
   | { type: typeof FRAGMENT_ANSWER.retry }
-  | { type: typeof FRAGMENT_ANSWER.refused; refusal: SharepointWriteRefusal };
+  | {
+      type: typeof FRAGMENT_ANSWER.refused;
+      refusal: TRefusal | SharedRefusal;
+    };
 
 /** The first byte the session still expects, from `nextExpectedRanges`. */
 const nextOffsetOf = (body: unknown, total: number): number | null => {
@@ -305,18 +397,18 @@ const nextOffsetOf = (body: unknown, total: number): number | null => {
   return offset !== null && offset < total ? offset : null;
 };
 
-type UploadHostAnswer = {
+type UploadHostAnswer<TRefusal extends UploadRefusal> = {
   response: Response;
-  itemId: string;
+  target: UploadTarget<TRefusal>;
   total: number;
 };
 
 /** What a fragment or status answer from the upload host means. */
-const readUploadHostAnswer = async ({
+const readUploadHostAnswer = async <TRefusal extends UploadRefusal>({
   response,
-  itemId,
+  target,
   total,
-}: UploadHostAnswer): Promise<FragmentAnswer> => {
+}: UploadHostAnswer<TRefusal>): Promise<FragmentAnswer<TRefusal>> => {
   switch (response.status) {
     case 200:
     case 201:
@@ -339,26 +431,27 @@ const readUploadHostAnswer = async ({
       // A commit answer the write cannot use still means the bytes may have
       // landed: the session's status says what arrived.
       const item = v.safeParse(committedItemSchema, body.value);
-      if (!item.success || item.output.id !== itemId) {
+      if (
+        !item.success ||
+        (target.itemId !== null && item.output.id !== target.itemId)
+      ) {
         return { type: FRAGMENT_ANSWER.retry };
       }
+      const { id, eTag, cTag, webUrl } = item.output;
       return {
         type: FRAGMENT_ANSWER.committed,
-        item: { eTag: item.output.eTag, cTag: item.output.cTag ?? null },
+        item: { id, eTag, cTag: cTag ?? null, webUrl: webUrl ?? null },
       };
     }
     case 404:
       await discard(response);
       return { type: FRAGMENT_ANSWER.sessionGone };
-    // The upload host's answer when the item changed while the bytes were on
-    // their way.
+    // The upload host's answer when the item changed, or a file of the name
+    // appeared, while the bytes were on their way.
     case 409:
     case 412:
       await discard(response);
-      return {
-        type: FRAGMENT_ANSWER.refused,
-        refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged },
-      };
+      return { type: FRAGMENT_ANSWER.refused, refusal: target.conflict };
     case 423:
       await discard(response);
       return {
@@ -390,27 +483,30 @@ const readUploadHostAnswer = async ({
   }
 };
 
-type UploadHostRequest = {
+type UploadHostRequest<TRefusal extends UploadRefusal> = {
   uploadUrl: URL;
-  itemId: string;
+  target: UploadTarget<TRefusal>;
   bytes: Uint8Array;
   /** Absent for a status read. */
   fragment: { start: number; end: number } | null;
 };
 
-type SendFragmentsOptions = Omit<UploadHostRequest, "fragment"> & {
+type SendFragmentsOptions<TRefusal extends UploadRefusal> = Omit<
+  UploadHostRequest<TRefusal>,
+  "fragment"
+> & {
   /** Epoch milliseconds after which no fragment is sent. */
   deadline: number;
   /** How the write's failure reads before this session. */
   failure: UploadFailure["type"];
 };
 
-const sendToUploadHost = async ({
+const sendToUploadHost = async <TRefusal extends UploadRefusal>({
   uploadUrl,
-  itemId,
+  target,
   bytes,
   fragment,
-}: UploadHostRequest): Promise<FragmentAnswer> => {
+}: UploadHostRequest<TRefusal>): Promise<FragmentAnswer<TRefusal>> => {
   const sent = await fetchSharepointFileHost(
     uploadUrl,
     fragment === null
@@ -428,7 +524,7 @@ const sendToUploadHost = async ({
     ? { type: FRAGMENT_ANSWER.retry }
     : await readUploadHostAnswer({
         response: sent.value,
-        itemId,
+        target,
         total: bytes.byteLength,
       });
 };
@@ -457,11 +553,14 @@ const SESSION_END = {
   refused: "refused",
 } as const;
 
-type SessionEnd =
-  | { type: typeof SESSION_END.committed; item: UploadedDriveItem }
+type SessionEnd<TRefusal extends UploadRefusal> =
+  | { type: typeof SESSION_END.committed; item: CommittedItem }
   /** `failure`: how the write's failure reads after this session. */
   | { type: typeof SESSION_END.gone; failure: UploadFailure["type"] }
-  | { type: typeof SESSION_END.refused; failure: UploadFailure };
+  | {
+      type: typeof SESSION_END.refused;
+      failure: UploadFailure<TRefusal | SharedRefusal>;
+    };
 
 /**
  * Sends the bytes through one session. A lost or unusable answer is followed
@@ -470,15 +569,17 @@ type SessionEnd =
  * lost or unusable, the write stays unconfirmed: that fragment may have
  * committed, even after its answer timed out.
  */
-const sendFragments = async ({
+const sendFragments = async <TRefusal extends UploadRefusal>({
   uploadUrl,
-  itemId,
+  target,
   bytes,
   deadline,
   failure: before,
-}: SendFragmentsOptions): Promise<SessionEnd> => {
+}: SendFragmentsOptions<TRefusal>): Promise<SessionEnd<TRefusal>> => {
   let failure = before;
-  const refused = (refusal: SharepointWriteRefusal): SessionEnd => ({
+  const refused = (
+    refusal: TRefusal | SharedRefusal,
+  ): SessionEnd<TRefusal> => ({
     type: SESSION_END.refused,
     failure: { type: failure, refusal },
   });
@@ -495,7 +596,7 @@ const sendFragments = async ({
     const end = Math.min(offset + UPLOAD_FRAGMENT_BYTES, bytes.byteLength);
     const answer = await sendToUploadHost({
       uploadUrl,
-      itemId,
+      target,
       bytes,
       fragment: { start: offset, end },
     });
@@ -504,7 +605,7 @@ const sendFragments = async ({
     }
     const next =
       answer.type === FRAGMENT_ANSWER.retry
-        ? await sendToUploadHost({ uploadUrl, itemId, bytes, fragment: null })
+        ? await sendToUploadHost({ uploadUrl, target, bytes, fragment: null })
         : answer;
     switch (next.type) {
       case FRAGMENT_ANSWER.committed:
@@ -529,34 +630,47 @@ const sendFragments = async ({
   return refused(upstream("The SharePoint upload stopped making progress"));
 };
 
+type UploadOptions<TRefusal extends UploadRefusal> = {
+  accessToken: AccessToken;
+  target: UploadTarget<TRefusal>;
+  /** The whole file; at least one byte. */
+  bytes: Uint8Array;
+};
+
 /**
- * Replaces the item's content with `bytes` if it still carries `ifMatch`,
- * and returns the tags the commit gave it. The write lands whole or not at
- * all. A lost or unusable answer can hide a commit: the session is gone either way, and
- * the session started again is refused, as `remote_changed` unless Graph
- * refuses it sooner for another reason (throttling, a lock), or the write
- * gives up as `upstream`. Such a failure is `unconfirmed`; a `refused` one
- * proves none of the bytes landed. A session that ends refused is
- * cancelled, so it does not stand in the way of the next write. No commit
- * comes later than `UPLOAD_COMMIT_WINDOW_MS` after the call.
+ * Sends `bytes` to the target through a session, started again once if
+ * Graph forgets it. A lost or unusable answer can hide a commit: the session
+ * is gone either way, and the session started again is refused, as the
+ * target's conflict unless Graph refuses it sooner for another reason
+ * (throttling, a lock), or the write gives up as `upstream`. Such a failure is
+ * `unconfirmed`; a `refused` one proves none of the bytes landed. A session
+ * that ends refused is cancelled, so it does not stand in the way of the
+ * next write. No commit comes later than `UPLOAD_COMMIT_WINDOW_MS` after the
+ * call.
  */
-export const uploadDriveItemContent = async (
-  options: UploadContentOptions,
-): Promise<Result<UploadedDriveItem, UploadFailure>> => {
-  if (options.bytes.byteLength === 0) {
+const upload = async <TRefusal extends UploadRefusal>({
+  accessToken,
+  target,
+  bytes,
+}: UploadOptions<TRefusal>): Promise<
+  Result<CommittedItem, UploadFailure<TRefusal | SharedRefusal>>
+> => {
+  if (bytes.byteLength === 0) {
     return panic("An upload session cannot carry an empty file");
   }
   const deadline = Temporal.Now.instant().epochMilliseconds + UPLOAD_BUDGET_MS;
   let failure: UploadFailure["type"] = UPLOAD_FAILURE.refused;
   for (let start = 0; start < SESSION_STARTS; start += 1) {
-    const uploadUrl = await createUploadSession(options);
+    const uploadUrl = await createUploadSession(accessToken, target);
     if (Result.isError(uploadUrl)) {
       return Result.err({ type: failure, refusal: uploadUrl.error });
     }
-    const end = await sendFragments({
+    // Annotated: `failure` is reassigned from `end` below, so inferring
+    // `end` from a call that reads `failure` would be circular.
+    const end: SessionEnd<TRefusal> = await sendFragments({
       uploadUrl: uploadUrl.value,
-      itemId: options.itemId,
-      bytes: options.bytes,
+      target,
+      bytes,
       deadline,
       failure,
     });
@@ -580,3 +694,83 @@ export const uploadDriveItemContent = async (
     refusal: upstream("Microsoft Graph dropped the upload session twice"),
   });
 };
+
+/**
+ * Replaces the item's content with `bytes` if it still carries `ifMatch`,
+ * and returns the tags the commit gave it. The write lands whole or not at
+ * all; after a lost answer the session started again is refused as
+ * `remote_changed` unless Graph refuses it sooner (see `upload`).
+ */
+export const uploadDriveItemContent = async ({
+  accessToken,
+  driveId,
+  itemId,
+  bytes,
+  ifMatch,
+}: UploadContentOptions): Promise<Result<UploadedDriveItem, UploadFailure>> => {
+  const uploaded = await upload({
+    accessToken,
+    bytes,
+    target: {
+      sessionPath: driveItemPathOf({ driveId, itemId }),
+      sessionHeaders: { "If-Match": ifMatch },
+      conflictBehavior: "replace",
+      sessionConflictStatus: 412,
+      conflict: { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged },
+      itemId,
+    },
+  });
+  return uploaded.map(({ eTag, cTag }) => ({ eTag, cTag }));
+};
+
+type CreateFileOptions = {
+  accessToken: AccessToken;
+  driveId: string;
+  /** A folder's item id, or `SHAREPOINT_ROOT_ITEM_ID`. */
+  parentItemId: string;
+  /** A name `checkSharepointFileName` accepts. */
+  fileName: string;
+  /** The whole file; at least one byte. */
+  bytes: Uint8Array;
+};
+
+/**
+ * Creates `fileName` in the folder with `bytes`, unless the folder holds an
+ * item of that name. The file is created whole or not at all; after a lost
+ * answer the session started again is refused as `name_taken` unless Graph
+ * refuses it sooner (see `upload`). An `unconfirmed` failure may hide this
+ * write's file: only the file now in the folder can tell.
+ */
+export const createDriveItemWithContent = async ({
+  accessToken,
+  driveId,
+  parentItemId,
+  fileName,
+  bytes,
+}: CreateFileOptions): Promise<
+  Result<CreatedDriveItem, UploadFailure<SharepointCreateRefusal>>
+> =>
+  (
+    await upload({
+      accessToken,
+      bytes,
+      target: {
+        sessionPath: driveChildPathOf({ driveId, parentItemId, fileName }),
+        sessionHeaders: {},
+        conflictBehavior: "fail",
+        sessionConflictStatus: 409,
+        conflict: { kind: SHAREPOINT_WRITE_REFUSAL.nameTaken },
+        itemId: null,
+      },
+    })
+  ).andThen(({ webUrl, ...item }) =>
+    webUrl === null
+      ? // The file landed; the caller finds it by its name.
+        Result.err({
+          type: UPLOAD_FAILURE.unconfirmed,
+          refusal: upstream(
+            "Microsoft Graph created the file without its address",
+          ),
+        })
+      : Result.ok({ ...item, webUrl }),
+  );

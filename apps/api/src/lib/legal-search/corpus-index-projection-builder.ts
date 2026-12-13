@@ -521,7 +521,9 @@ const identifierFields = (
   mapped: MappedFields,
   { caseNumber, ecli }: BuildCaseLawOptions["input"],
 ): Pick<CaseLawProjectionDocument, "case_number" | "ecli"> => ({
-  ...(mapped.has("case_number") ? { case_number: caseNumber } : {}),
+  ...(caseNumber === null || !mapped.has("case_number")
+    ? {}
+    : { case_number: caseNumber }),
   ...(ecli === null || !mapped.has("ecli") ? {} : { ecli }),
 });
 

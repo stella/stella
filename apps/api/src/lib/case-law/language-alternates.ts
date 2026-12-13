@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { pickCaseLawLanguageVersion } from "@stll/api-contract/case-law-reading-languages";
+import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type {
@@ -25,6 +26,7 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
  */
 export type PublicDecisionLanguageAlternate = {
   caseNumber: string;
+  caseNumberType: DecisionPrimaryReferenceType;
   country: string;
   court: string;
   decisionDate: string | null;
@@ -73,6 +75,7 @@ export const readPublicDecisionLanguageAlternatesQuery =
         .select({
           id: publishedCaseLawDecisions.id,
           caseNumber: publishedCaseLawDecisions.caseNumber,
+          caseNumberType: publishedCaseLawDecisions.caseNumberType,
           slug: publishedCaseLawDecisions.slug,
           country: publishedCaseLawDecisions.country,
           court: publishedCaseLawDecisions.court,
@@ -104,6 +107,7 @@ export const readPublicDecisionLanguageAlternatesQuery =
         .select({
           id: versions.id,
           caseNumber: versions.caseNumber,
+          caseNumberType: versions.caseNumberType,
           slug: versions.slug,
           country: versions.country,
           court: versions.court,
@@ -122,6 +126,7 @@ export const readPublicDecisionLanguageAlternatesQuery =
         .select({
           id: capped.id,
           caseNumber: capped.caseNumber,
+          caseNumberType: capped.caseNumberType,
           slug: capped.slug,
           country: capped.country,
           court: capped.court,
@@ -328,6 +333,7 @@ export const listPublicDecisionLanguageAlternates = async ({
     .select({
       id: publishedCaseLawDecisions.id,
       caseNumber: publishedCaseLawDecisions.caseNumber,
+      caseNumberType: publishedCaseLawDecisions.caseNumberType,
       slug: publishedCaseLawDecisions.slug,
       country: publishedCaseLawDecisions.country,
       court: publishedCaseLawDecisions.court,
@@ -359,6 +365,7 @@ export const listPublicDecisionLanguageAlternates = async ({
     .select({
       id: versions.id,
       caseNumber: versions.caseNumber,
+      caseNumberType: versions.caseNumberType,
       slug: versions.slug,
       country: versions.country,
       court: versions.court,

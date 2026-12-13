@@ -37,6 +37,7 @@ const MENU_ESTIMATED_HEIGHT_PX = 200;
 const MENU_MIN_WIDTH_PX = 416;
 
 type SelectionCopyMenuProps = {
+  modes?: readonly ReaderCopyMode[];
   /** The bar the menu opens from, for placement and the focus return. */
   barRef: RefObject<HTMLDivElement | null>;
   /** The bar's Copy, which also confirms the reader's own copy. */
@@ -58,6 +59,7 @@ type SelectionCopyMenuProps = {
  * choices quote survives the click.
  */
 export const SelectionCopyMenu = ({
+  modes = READER_COPY_MODES,
   barRef,
   copy,
   doc,
@@ -142,7 +144,7 @@ export const SelectionCopyMenu = ({
               }
               previewWidth="remaining"
             >
-              {READER_COPY_MODES.map((copyMode) => (
+              {modes.map((copyMode) => (
                 <Button
                   className="block w-full"
                   focusRing="inside"

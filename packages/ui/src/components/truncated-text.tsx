@@ -7,12 +7,16 @@ import { useRender } from "@base-ui/react/use-render";
 
 import { containedEventHandler } from "../hooks/use-contained-handler";
 import { cn } from "../lib/utils";
-import { Popover, PopoverPopup } from "./popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 import {
   TRUNCATED_TEXT_LINES_CLASS,
   type TruncatedTextLines,
 } from "./truncated-text-face";
+
+const LazyTruncatedTextPopover = React.lazy(async () => {
+  const mod = await import("./truncated-text-popover");
+  return { default: mod.TruncatedTextPopover };
+});
 
 /**
  * Text that ends in an ellipsis when it does not fit, and shows the whole of
@@ -110,18 +114,16 @@ const TruncatedText = ({
         <TooltipPopup side={side}>{content}</TooltipPopup>
       </Tooltip>
       {surface === "popover" ? (
-        <Popover
-          onOpenChange={(open) => {
-            if (!open) {
+        <React.Suspense fallback={null}>
+          <LazyTruncatedTextPopover
+            anchor={ref}
+            content={content}
+            onClose={() => {
               setSurface(null);
-            }
-          }}
-          open
-        >
-          <PopoverPopup anchor={ref} side={side} tooltipStyle>
-            {content}
-          </PopoverPopup>
-        </Popover>
+            }}
+            side={side}
+          />
+        </React.Suspense>
       ) : null}
     </>
   );

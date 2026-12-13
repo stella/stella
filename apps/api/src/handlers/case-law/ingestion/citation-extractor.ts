@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] only publisher record references are exempt from self-citation; no existing decision carries one.
+// parser-output-unchanged: [case-law-reviews] the added publisher record type has no effect on review extraction.
 // parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
 // parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
 // parser-output-unchanged: [case-law-reviews] a competition authority decision number is cited as a reference number; reviews read only CZE dockets.
@@ -45,6 +47,7 @@ import {
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
+  isCitableDecisionIdentifier,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
@@ -1861,6 +1864,7 @@ export const normalizeDecisionIdentifier = (
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.CASE_NUMBER:
       return bareCitationKey(identifier.value);
+    case DECISION_IDENTIFIER_TYPES.SOURCE_RECORD:
     case DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.ECLI:
     case DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION:
@@ -1885,6 +1889,8 @@ export const normalizeDecisionIdentifierValue = (
   value: string,
 ): string => {
   switch (type) {
+    case DECISION_IDENTIFIER_TYPES.SOURCE_RECORD:
+      return value;
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER:
       return normalizeDecisionIdentifier({ type, value });
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
@@ -1960,8 +1966,9 @@ export const isSelfCitation = (
 ): boolean =>
   identifiers.some(
     (identifier) =>
+      isCitableDecisionIdentifier(identifier.type) &&
       normalizeDecisionIdentifierValue(identifier.type, citationText) ===
-      normalizeDecisionIdentifier(identifier),
+        normalizeDecisionIdentifier(identifier),
   );
 
 export const decisionIdentifierTypeOfCitation = (

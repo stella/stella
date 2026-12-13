@@ -15,17 +15,14 @@ import {
 } from "@stll/api-contract/sharepoint";
 
 import {
-  SHAREPOINT_CONNECTION_STATE,
-  sharepointConnectionState,
+  SHAREPOINT_WRITE_ACCESS,
+  sharepointWriteAccess,
 } from "@/features/sharepoint/sharepoint-access.logic";
 import type {
   SharepointConnection,
   SharepointLink,
 } from "@/features/sharepoint/sharepoint-queries";
 import type { TranslationKey } from "@/i18n/types";
-
-const FILE_WRITE_CAPABILITY =
-  "files.readwrite" satisfies Microsoft365Capability;
 
 export const SHAREPOINT_PUSH_PLAN = {
   push: "push",
@@ -54,10 +51,7 @@ export const sharepointPushPlan = ({
   linkMode: SharepointFileLinkMode | null;
 }): SharepointPushPlan =>
   sync === SHAREPOINT_SYNC_AVAILABILITY.available &&
-  connection !== null &&
-  sharepointConnectionState(connection) ===
-    SHAREPOINT_CONNECTION_STATE.connected &&
-  connection.capabilities.includes(FILE_WRITE_CAPABILITY) &&
+  sharepointWriteAccess(connection) === SHAREPOINT_WRITE_ACCESS.granted &&
   linkMode === SHAREPOINT_FILE_LINK_MODE.synced
     ? SHAREPOINT_PUSH_PLAN.push
     : SHAREPOINT_PUSH_PLAN.skip;
@@ -141,6 +135,17 @@ const CHOICE_ORDER = [
   SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
   SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
 ] as const satisfies readonly SharepointSyncConflictDecision[];
+
+/** Where keeping both versions also puts the copy. */
+export const SHAREPOINT_KEPT_COPY = {
+  /** A new document in the matter only. */
+  matter: "matter",
+  /** Also a new file in the SharePoint folder holding the original. */
+  besideOriginal: "beside_original",
+} as const;
+
+export type SharepointKeptCopy =
+  (typeof SHAREPOINT_KEPT_COPY)[keyof typeof SHAREPOINT_KEPT_COPY];
 
 type SharepointConflictPrompt = {
   messageKey: TranslationKey;

@@ -13,6 +13,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
+import type { SharepointFileGrant } from "./sharepoint-access.logic";
 import {
   sharepointAccessOptions,
   sharepointKeys,
@@ -55,9 +56,17 @@ export const useSharepointConnect = () => {
       reason:
         "Mints a Microsoft consent URL and leaves the page; the connection is read again when Microsoft returns.",
     },
-    mutationFn: async () =>
+    mutationFn: async ({
+      capabilities,
+    }: {
+      capabilities: SharepointFileGrant;
+    }) =>
       await invokeAppOnlyWrite("sharepoint.connect", async () =>
-        unwrapApiResponse(await api.sharepoint.connect.post()),
+        unwrapApiResponse(
+          await api.sharepoint.connect.post({
+            capabilities: [...capabilities],
+          }),
+        ),
       ),
     onSuccess: ({ authorizeUrl }) => {
       window.location.assign(authorizeUrl);

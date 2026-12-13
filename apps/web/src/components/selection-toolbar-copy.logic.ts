@@ -23,7 +23,7 @@ export type SelectionCopyText = {
 };
 
 type SelectionCopyTextOptions = {
-  citation: SelectionCitation;
+  citation: SelectionCitation | null;
   /** The marks the quoted words take; the source's convention, not the UI's. */
   marks: QuotationMarks;
   mode: ReaderCopyMode;
@@ -41,6 +41,9 @@ export const selectionCopyText = ({
   mode,
   quote,
 }: SelectionCopyTextOptions): SelectionCopyText => {
+  if (citation === null) {
+    return copyTextFromSegments([{ text: quote, emphasis: true }], false);
+  }
   const quoted = quoteIn(marks, quote);
   switch (mode) {
     case "quoteWithCitation": {

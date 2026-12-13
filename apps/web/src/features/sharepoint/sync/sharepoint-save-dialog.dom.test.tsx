@@ -1,0 +1,365 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_ITEM_KIND,
+  SHAREPOINT_LINK_DESTINATION,
+  SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_AVAILABILITY,
+} from "@stll/api-contract/sharepoint";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+GlobalRegistrator.register({
+  url: "http://localhost:3000/workspaces/matter-fixture",
+});
+const originalFetch = globalThis.fetch;
+const { act, cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { SharepointSaveDialog } = await import("./sharepoint-save-dialog");
+const { SHAREPOINT_LINK_READ, sharepointLinkOptions } =
+  await import("../sharepoint-queries");
+
+// Unmounting inside act lets the tooltip popups opened by the clicks settle.
+afterEach(async () => {
+  await act(async () => cleanup());
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const WORKSPACE_ID = "matter-fixture";
+const ENTITY_ID = "019a0000-0000-7000-8000-000000000003";
+const FILE_NAME = "Engagement letter.docx";
+const DRIVE = { id: "b!onedrive", name: "OneDrive", driveType: "business" };
+const PLEADINGS = {
+  id: "01PLEADINGS",
+  driveId: DRIVE.id,
+  name: "Pleadings",
+  kind: SHAREPOINT_ITEM_KIND.folder,
+  size: null,
+  mimeType: null,
+  lastModifiedAt: "2026-10-01T09:00:00Z",
+  webUrl: null,
+  eTag: null,
+};
+const TAKEN = {
+  ...PLEADINGS,
+  id: "01TAKEN",
+  name: FILE_NAME,
+  kind: SHAREPOINT_ITEM_KIND.file,
+  size: 2048,
+  mimeType:
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+
+/** The member's own grant; null when they have not connected. */
+type Grant = "read" | "readwrite" | null;
+
+const AUTHORIZE_URL = "https://login.microsoftonline.com/organizations/oauth2";
+
+const mount = ({
+  grant = "readwrite",
+  writeAllowed = true,
+  refusal = null,
+}: {
+  grant?: Grant;
+  /** Whether the organization lets members save files. */
+  writeAllowed?: boolean;
+  refusal?: { status: number; code: string } | null;
+}) => {
+  const creates: { pathname: string; body: unknown }[] = [];
+  const connects: unknown[] = [];
+  const openChanges: boolean[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/sharepoint/connection")) {
+        return Response.json({
+          connection:
+            grant === null
+              ? null
+              : {
+                  id: "connection",
+                  status: "connected",
+                  scope: "Files.ReadWrite.All",
+                  capabilities:
+                    grant === "readwrite"
+                      ? ["files.read", "files.readwrite"]
+                      : ["files.read"],
+                  accountLabel: "lawyer@example.test",
+                  expiresAt: null,
+                  lastUsedAt: null,
+                  createdAt: "2026-10-01T09:00:00Z",
+                },
+          enabledCapabilities: writeAllowed
+            ? ["files.read", "files.readwrite"]
+            : ["files.read"],
+          sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+        });
+      }
+      if (
+        request.method === "POST" &&
+        pathname.endsWith("/sharepoint/connect")
+      ) {
+        connects.push(await request.json());
+        return Response.json({ authorizeUrl: AUTHORIZE_URL });
+      }
+      if (pathname.endsWith("/sharepoint/sites")) {
+        return Response.json({ items: [], nextCursor: null });
+      }
+      if (pathname.endsWith("/sharepoint/drives")) {
+        return Response.json({ items: [DRIVE], nextCursor: null, limit: 100 });
+      }
+      if (
+        pathname.includes("/sharepoint/drives/") &&
+        pathname.endsWith("/children")
+      ) {
+        return Response.json({
+          items: pathname.includes("/items/root/") ? [PLEADINGS] : [TAKEN],
+          nextCursor: null,
+          limit: 100,
+        });
+      }
+      if (
+        request.method === "POST" &&
+        pathname.endsWith(`/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}`)
+      ) {
+        creates.push({ pathname, body: await request.json() });
+        if (refusal !== null) {
+          return Response.json(
+            { code: refusal.code, message: "Refused" },
+            { status: refusal.status },
+          );
+        }
+        return Response.json({
+          link: {
+            entityId: ENTITY_ID,
+            driveId: DRIVE.id,
+            itemId: "01NEW",
+            webUrl:
+              "https://contoso-my.sharepoint.com/Engagement%20letter.docx",
+            mode: SHAREPOINT_FILE_LINK_MODE.synced,
+            syncUserId: "user",
+            status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+            seenAt: "2026-12-01T09:00:00Z",
+            observedAt: "2026-12-01T09:00:00Z",
+            failureCode: null,
+          },
+        });
+      }
+      return Response.json(
+        { message: `Unexpected request: ${request.method} ${pathname}` },
+        { status: 500 },
+      );
+    },
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <TooltipProvider>
+            <AuthenticatedUserProvider
+              user={{
+                activeOrganizationId: "organization-fixture",
+                email: "lawyer@example.test",
+                id: "user",
+                image: null,
+                name: "Lawyer",
+                preferredName: null,
+                timezoneId: "Europe/Prague",
+                wordEditShortcut: null,
+              }}
+            >
+              <SharepointSaveDialog
+                entityId={ENTITY_ID}
+                fileName={FILE_NAME}
+                onOpenChange={(next) => {
+                  openChanges.push(next);
+                }}
+                open
+                workspaceId={WORKSPACE_ID}
+              />
+            </AuthenticatedUserProvider>
+          </TooltipProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return { creates, connects, openChanges, queryClient };
+};
+
+const save = messages.sharepoint.save;
+
+/** Opens My OneDrive, its drive and the Pleadings folder, then chooses it. */
+const choosePleadings = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.sharepoint.picker.myOneDrive,
+    }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: DRIVE.name }));
+  fireEvent.click(await screen.findByRole("button", { name: PLEADINGS.name }));
+  // The folder's files are listed, so a taken name shows before saving.
+  expect(await screen.findByText(FILE_NAME)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: save.chooseFolder }));
+};
+
+test("saves the document as a new file in the chosen folder and links it", async () => {
+  const server = mount({});
+  const linkKey = sharepointLinkOptions({
+    workspaceId: WORKSPACE_ID,
+    entityId: ENTITY_ID,
+  }).queryKey;
+  server.queryClient.setQueryData(linkKey, {
+    type: SHAREPOINT_LINK_READ.notLinked,
+  });
+
+  // Nothing is chosen until a folder is open.
+  const choose = await screen.findByRole("button", { name: save.chooseFolder });
+  expect(choose.getAttribute("aria-disabled")).toBe("true");
+
+  await choosePleadings();
+
+  expect(
+    await screen.findByText(
+      (_content, element) =>
+        element?.tagName === "P" &&
+        element.textContent ===
+          `Save the current version as a new file in ${PLEADINGS.name}?`,
+    ),
+  ).toBeDefined();
+  const name = screen.getByRole("textbox", { name: save.fileName });
+  expect(name).toHaveProperty("value", FILE_NAME);
+  fireEvent.change(name, {
+    target: { value: "Engagement letter (signed).docx" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+
+  await waitFor(() => expect(server.openChanges).toEqual([false]));
+  expect(server.creates).toEqual([
+    {
+      pathname: `/v1/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}`,
+      body: {
+        destination: {
+          type: SHAREPOINT_LINK_DESTINATION.folder,
+          driveId: DRIVE.id,
+          parentItemId: PLEADINGS.id,
+        },
+        fileName: "Engagement letter (signed).docx",
+      },
+    },
+  ]);
+  await waitFor(() =>
+    expect(server.queryClient.getQueryState(linkKey)?.isInvalidated).toBe(true),
+  );
+});
+
+test("a name the folder already holds stays on the field and keeps the dialog open", async () => {
+  const server = mount({
+    refusal: { status: 409, code: SHAREPOINT_REFUSAL_CODE.nameTaken },
+  });
+
+  await choosePleadings();
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.save }),
+  );
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    messages.errors.apiCodes.sharepointNameTaken,
+  );
+  expect(server.creates).toHaveLength(1);
+  expect(server.openChanges).toEqual([]);
+
+  // A new name clears the refusal.
+  await act(async () => {
+    fireEvent.change(screen.getByRole("textbox", { name: save.fileName }), {
+      target: { value: "Engagement letter (2).docx" },
+    });
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a name SharePoint would refuse is caught before saving", async () => {
+  const server = mount({});
+
+  await choosePleadings();
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: save.fileName }),
+    { target: { value: "Letter." } },
+  );
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    save.nameProblem.trailingDot,
+  );
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  expect(server.creates).toEqual([]);
+});
+
+test("a member who granted reading only reconnects to allow saving files", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    const server = mount({ grant: "read" });
+
+    expect(await screen.findByText(save.writeNotGranted)).toBeDefined();
+    expect(
+      screen.queryByRole("button", {
+        name: messages.sharepoint.picker.myOneDrive,
+      }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.reconnect }),
+    );
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AUTHORIZE_URL));
+    expect(server.connects).toEqual([
+      { capabilities: ["files.read", "files.readwrite"] },
+    ]);
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("a member not connected yet connects with the grant to save files", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  try {
+    const server = mount({ grant: null });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.common.connect }),
+    );
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AUTHORIZE_URL));
+    expect(server.connects).toEqual([
+      { capabilities: ["files.read", "files.readwrite"] },
+    ]);
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("where the organization does not let members save files, nothing is offered", async () => {
+  mount({ grant: "read", writeAllowed: false });
+
+  expect(
+    await screen.findByText(messages.errors.apiCodes.sharepointWriteNotGranted),
+  ).toBeDefined();
+  for (const name of [messages.common.connect, messages.common.reconnect]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
+});

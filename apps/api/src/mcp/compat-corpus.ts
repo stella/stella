@@ -22,6 +22,10 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import { documentHydrationFor } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import {
+  type DecisionReference,
+  projectDecisionReference,
+} from "@/api/lib/chat/case-law-result-projections";
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
   corpusCountryQuotas,
@@ -278,10 +282,8 @@ const searchDecisions = async ({
       page.results.push({
         kind: "corpus",
         id: encodeCompatId({ kind: "decision", decisionId: hit.decisionId }),
-        title: caseLawDecisionHeading({
-          caseNumber: hit.caseNumber,
-          court: hit.court,
-        }),
+        title: caseLawDecisionHeading(hit),
+        reference: projectDecisionReference(hit),
         url: links.url,
         ...(links.source_url === undefined
           ? {}
@@ -594,6 +596,7 @@ export type CompatCorpusRead =
       type: "read";
       text: string;
       title: string;
+      reference?: DecisionReference;
       url: string;
       source_url?: string;
     }
@@ -660,10 +663,8 @@ export const readCompatDecision = async ({
         blocks: parseCachedDecisionAst(decision.documentAst)?.blocks ?? null,
         fulltext: decision.fulltext,
       }) ?? "",
-    title: caseLawDecisionHeading({
-      caseNumber: decision.caseNumber,
-      court: decision.court,
-    }),
+    title: caseLawDecisionHeading(decision),
+    reference: projectDecisionReference(decision),
     url,
     ...(source_url === undefined ? {} : { source_url }),
   };

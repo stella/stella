@@ -98,11 +98,21 @@ export const caseNumberTypeProjection = v.optional(
   v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
 );
 
+export const DECISION_REFERENCE = v.strictObject({
+  caseNumber: v.string(),
+  caseNumberType: v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
+});
+export type DecisionReference = v.InferOutput<typeof DECISION_REFERENCE>;
+export const projectDecisionReference = ({
+  caseNumber,
+  caseNumberType,
+}: DecisionReference) => ({ caseNumber, caseNumberType });
+
 const caseLawSearchIdentityFields = {
   // The primary link can be absent when neither reader nor publisher is available.
   url: v.nullable(publicUrl()),
   source_url: v.optional(publicUrl()),
-  caseNumber: v.string(),
+  ...DECISION_REFERENCE.entries,
   citationCount: v.number(),
   // `ln(1 + weighted citations)`, the score the ranking blends in.
   citationAuthority: v.number(),
@@ -262,7 +272,7 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
           decisions: v.array(
             v.strictObject({
               decisionId: passthroughId(),
-              caseNumber: v.string(),
+              ...DECISION_REFERENCE.entries,
               decisionDate: v.nullable(v.string()),
             }),
           ),

@@ -213,8 +213,7 @@ describe("the primary reference", () => {
         [neutral, "neutral-citation"],
       ] as const;
       const expected =
-        precedence.find(([stated]) => stated)?.[1] ??
-        "missing-primary-reference";
+        precedence.find(([stated]) => stated)?.[1] ?? "source-record";
       expect(
         Result.isOk(planned)
           ? planned.value.caseNumberType
@@ -224,15 +223,17 @@ describe("the primary reference", () => {
     expect(combinations).toHaveLength(8);
   });
 
-  test("a record stating no reporter tuple, docket or neutral citation names no reference", () => {
-    const rejection = rejectionOf(
-      courtListenerRecord({
-        docket: docketRow({ docket_number: "  " }),
-        citations: [],
-      }),
-    );
-
-    expect(rejection.reason).toBe("missing-primary-reference");
+  test("a cluster without a printed reference uses its publisher label", () => {
+    const record = courtListenerRecord({
+      docket: docketRow({ docket_number: "  " }),
+      citations: [],
+    });
+    const planned = plan(record);
+    const value = `CourtListener #${record.cluster.id}`;
+    expect(planned.sourceDocumentId).toBe(record.cluster.id);
+    expect(planned.caseNumberType).toBe("source-record");
+    expect(planned.caseNumber).toBe(value);
+    expect(planned.identifiers).toEqual([{ type: "source-record", value }]);
   });
 });
 

@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_DESTINATION,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
   SHAREPOINT_SYNC_CONFLICT_DECISION,
@@ -44,6 +45,8 @@ afterAll(async () => {
 const WORKSPACE_ID = "matter-fixture";
 const ENTITY_ID = "entity-letter";
 const CONFLICT_ID = "conflict-1";
+const KEPT_ID = "entity-letter-copy";
+const KEPT_FILE_NAME = "Engagement letter.docx";
 
 const conflict = (
   overrides: Partial<{
@@ -72,10 +75,15 @@ const mount = ({
   open = conflict(),
   resolveRefusal = null,
   resolveResult = SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
+  copyRefusal = null,
+  writeGrant = true,
 }: {
   open?: ReturnType<typeof conflict> | null;
   resolveRefusal?: { status: number; code: string } | null;
   resolveResult?: (typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT)[keyof typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT];
+  copyRefusal?: { status: number; code: string } | null;
+  /** Whether the member's Microsoft grant writes files. */
+  writeGrant?: boolean;
 }) => {
   const writes: Recorded[] = [];
   const openChanges: boolean[] = [];
@@ -83,6 +91,23 @@ const mount = ({
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/sharepoint/connection")) {
+        return Response.json({
+          connection: {
+            id: "connection",
+            status: "connected",
+            scope: "Files.ReadWrite.All",
+            capabilities: writeGrant
+              ? ["files.read", "files.readwrite"]
+              : ["files.read"],
+            accountLabel: "lawyer@example.test",
+            expiresAt: null,
+            lastUsedAt: null,
+            createdAt: "2026-10-01T09:00:00Z",
+          },
+          sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+        });
+      }
       if (
         request.method === "GET" &&
         pathname.endsWith(`/sharepoint/conflicts/${WORKSPACE_ID}/${ENTITY_ID}`)
@@ -90,7 +115,16 @@ const mount = ({
         return Response.json({ conflicts: open === null ? [] : [open] });
       }
       if (request.method === "POST") {
-        writes.push({ pathname, body: await request.json() });
+        const body: unknown = await request.json();
+        writes.push({ pathname, body });
+        if (pathname.endsWith(`/sharepoint/links/${WORKSPACE_ID}/${KEPT_ID}`)) {
+          return copyRefusal === null
+            ? Response.json({ link: { entityId: KEPT_ID } })
+            : Response.json(
+                { code: copyRefusal.code, message: "Refused" },
+                { status: copyRefusal.status },
+              );
+        }
         if (pathname.endsWith("/compare")) {
           return Response.json({
             results: [
@@ -112,10 +146,17 @@ const mount = ({
               { status: resolveRefusal.status },
             );
           }
+          const keptBoth =
+            typeof body === "object" &&
+            body !== null &&
+            "resolution" in body &&
+            body.resolution === SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth;
           return Response.json({
             result: resolveResult,
             conflict: { ...open, status: "resolved", decisions: [] },
-            keptDocument: null,
+            keptDocument: keptBoth
+              ? { entityId: KEPT_ID, fileName: KEPT_FILE_NAME }
+              : null,
           });
         }
       }
@@ -133,14 +174,27 @@ const mount = ({
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <TooltipProvider>
-            <SharepointConflictDialog
-              entityId={ENTITY_ID}
-              onOpenChange={(next) => {
-                openChanges.push(next);
+            <AuthenticatedUserProvider
+              user={{
+                activeOrganizationId: "organization-fixture",
+                email: "lawyer@example.test",
+                id: "user",
+                image: null,
+                name: "Lawyer",
+                preferredName: null,
+                timezoneId: "Europe/Prague",
+                wordEditShortcut: null,
               }}
-              open
-              workspaceId={WORKSPACE_ID}
-            />
+            >
+              <SharepointConflictDialog
+                entityId={ENTITY_ID}
+                onOpenChange={(next) => {
+                  openChanges.push(next);
+                }}
+                open
+                workspaceId={WORKSPACE_ID}
+              />
+            </AuthenticatedUserProvider>
           </TooltipProvider>
         </FormattingProvider>
       </IntlProvider>
@@ -160,10 +214,76 @@ test("keeping both records the decision and closes the dialog", async () => {
   await waitFor(() => expect(server.openChanges).toEqual([false]));
   expect(server.writes).toEqual([
     {
-      pathname: `/v1/sharepoint/conflicts/${WORKSPACE_ID}/${ENTITY_ID}/${CONFLICT_ID}/resolve`,
+      pathname: RESOLVE_PATH,
       body: { resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth },
     },
   ]);
+});
+
+/** A member clicks the label; the box answers once React flushed. */
+const tickCopyBeside = async () => {
+  const box = await screen.findByRole("checkbox", {
+    name: copy.saveCopyBeside,
+  });
+  await act(async () => {
+    fireEvent.click(box.closest("label") ?? box);
+    await Promise.resolve();
+  });
+  expect(box.getAttribute("aria-checked")).toBe("true");
+};
+
+const RESOLVE_PATH = `/v1/sharepoint/conflicts/${WORKSPACE_ID}/${ENTITY_ID}/${CONFLICT_ID}/resolve`;
+const COPY_LINK_PATH = `/v1/sharepoint/links/${WORKSPACE_ID}/${KEPT_ID}`;
+
+test("keeping both can also save the copy beside the original file", async () => {
+  const server = mount({});
+
+  await tickCopyBeside();
+  fireEvent.click(screen.getByRole("button", { name: copy.keepBoth }));
+
+  await waitFor(() => expect(server.openChanges).toEqual([false]));
+  expect(server.writes).toEqual([
+    {
+      pathname: RESOLVE_PATH,
+      body: { resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth },
+    },
+    {
+      pathname: COPY_LINK_PATH,
+      body: {
+        destination: {
+          type: SHAREPOINT_LINK_DESTINATION.besideLinkedDocument,
+          entityId: ENTITY_ID,
+        },
+        fileName: "Engagement letter (2).docx",
+      },
+    },
+  ]);
+});
+
+test("a copy SharePoint refuses leaves the decision recorded", async () => {
+  const server = mount({
+    copyRefusal: { status: 409, code: SHAREPOINT_REFUSAL_CODE.nameTaken },
+  });
+
+  await tickCopyBeside();
+  fireEvent.click(screen.getByRole("button", { name: copy.keepBoth }));
+
+  await waitFor(() => expect(server.openChanges).toEqual([false]));
+  expect(server.writes.map(({ pathname }) => pathname)).toEqual([
+    RESOLVE_PATH,
+    COPY_LINK_PATH,
+  ]);
+});
+
+test("without the file write grant, keeping both offers no SharePoint copy", async () => {
+  mount({ writeGrant: false });
+
+  expect(
+    await screen.findByRole("button", { name: copy.keepBoth }),
+  ).toBeDefined();
+  expect(
+    screen.queryByRole("checkbox", { name: copy.saveCopyBeside }),
+  ).toBeNull();
 });
 
 test("comparing saves SharePoint's version against the refused one before deciding", async () => {

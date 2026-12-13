@@ -194,6 +194,24 @@ test("a dropped maintenance grant is restored", async () => {
   );
 });
 
+test("a table granted fewer columns than its reference columns is granted them again", async () => {
+  const table = "legal_list_item_sources";
+  const effective = await readEffectiveEntityFeatureGateDefinitions();
+  const grants = new Map(effective.grants);
+  grants.set(
+    table,
+    `GRANT SELECT ("id"), UPDATE ("entity_feature_gate") ON public."${table}" TO stella_entity_gate`,
+  );
+  const statements = entityFeatureGateTableSql(tables, descriptors, {
+    ...effective,
+    grants,
+  }).join("\n");
+  expect(statements).toContain(`ON public."${table}" TO stella_entity_gate;`);
+  // Only the grant is issued again: the table is gated already.
+  expect(statements).not.toContain("CREATE TRIGGER");
+  expect(statements).not.toContain("entity_feature_gate_states_check");
+});
+
 // The gate migration created the row-gate routines as the gate role, and
 // only a routine's owner may replace it or change its privileges.
 // One test per piece state; each piece is judged and repaired on its own.

@@ -369,14 +369,21 @@ const tablePieces = (
       trigger(tableName, name, timing),
     ),
   );
+  // A table whose reference columns changed is granted them again; GRANT
+  // adds to the columns already granted.
   const grant = piece(
     `grant:${tableName}`,
-    effective.grants.has(tableName) ? "present" : "absent",
+    effective.grants.get(tableName)?.replace(/;\s*$/u, "") ===
+      grantStatement(descriptor).replace(/;$/u, "")
+      ? "present"
+      : "absent",
     () => [grantStatement(descriptor)],
   );
   const own = [...policies, ...triggers, grant];
   // The gate checks are idempotent DO blocks a table being gated needs once.
-  const gating = own.some(({ state }) => state === "absent");
+  const gating = [...policies, ...triggers].some(
+    ({ state }) => state === "absent",
+  );
   return [
     piece(`checks:${tableName}`, gating ? "absent" : "present", () =>
       checkStatements(descriptor),

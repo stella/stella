@@ -56,6 +56,8 @@ const PLAYBOOK_DEFINITIONS_ORG_STARTER_ID_UIDX =
 const PROPERTIES_WS_DOCUMENT_TYPE_CLASSIFIER_UNQ =
   "properties_ws_document_type_classifier_unq";
 const SESSION_PRIOR_TOKEN_HASH_IDX = "session_priorTokenHash_idx";
+const SHAREPOINT_PUSH_ATTEMPTS_STARTED_CREATE_UIDX =
+  "sharepoint_push_attempts_started_create_uidx";
 const STYLE_SETS_ID_ORG_UIDX = "style_sets_id_org_uidx";
 const TEMPLATES_ORG_PACK_TEMPLATE_UIDX = "templates_org_pack_template_uidx";
 const TIME_ENTRIES_ONE_ACTIVE_TIMER_PER_USER_IDX =
@@ -123,6 +125,7 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   PLAYBOOK_DEFINITIONS_ORG_STARTER_ID_UIDX,
   PROPERTIES_WS_DOCUMENT_TYPE_CLASSIFIER_UNQ,
   SESSION_PRIOR_TOKEN_HASH_IDX,
+  SHAREPOINT_PUSH_ATTEMPTS_STARTED_CREATE_UIDX,
   STYLE_SETS_ID_ORG_UIDX,
   TEMPLATES_ORG_PACK_TEMPLATE_UIDX,
   TIME_ENTRIES_ONE_ACTIVE_TIMER_PER_USER_IDX,
@@ -412,6 +415,24 @@ export const LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES = [
   introducedBy: OnlineStepIntroduction;
 })[];
 
+/**
+ * One started save of a document as a new SharePoint file at a time: the
+ * claim a concurrent save conflicts with.
+ */
+export const SHAREPOINT_CREATE_ATTEMPT_UNIQUE_INDEXES = [
+  {
+    introducedBy: "20261213163027_sharepoint_push_attempt_create",
+    createSql: `CREATE UNIQUE INDEX CONCURRENTLY "sharepoint_push_attempts_started_create_uidx" ON public."sharepoint_push_attempts" USING btree ("workspace_id", "entity_id") WHERE "kind" = 'create' AND "status" = 'started'`,
+    definitionBody:
+      "ON public.sharepoint_push_attempts USING btree (workspace_id, entity_id) WHERE ((kind = 'create'::text) AND (status = 'started'::text))",
+    isUnique: true,
+    name: "sharepoint_push_attempts_started_create_uidx",
+    tableName: "sharepoint_push_attempts",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
 export type ExecutableOnlineUniqueIndexName =
   (typeof EXECUTABLE_ONLINE_UNIQUE_INDEX_NAMES)[keyof typeof EXECUTABLE_ONLINE_UNIQUE_INDEX_NAMES];
 
@@ -613,6 +634,7 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...LEGISLATION_UNIQUE_INDEXES,
   ...FALLBACK_DECISION_UNIQUE_INDEXES,
   ...LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES,
+  ...SHAREPOINT_CREATE_ATTEMPT_UNIQUE_INDEXES,
   ...REWRITTEN_MIGRATION_INDEXES.filter(({ isUnique }) => isUnique),
 ];
 

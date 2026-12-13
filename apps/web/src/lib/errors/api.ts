@@ -1,7 +1,7 @@
 import { isTaggedError, panic, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
+import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
@@ -428,6 +428,13 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointConflictNotComparable",
   [SHAREPOINT_REFUSAL_CODE.localVersionUnsynced]:
     "errors.apiCodes.sharepointLocalVersionUnsynced",
+  [SHAREPOINT_REFUSAL_CODE.alreadyLinked]:
+    "errors.apiCodes.sharepointAlreadyLinked",
+  [SHAREPOINT_REFUSAL_CODE.invalidFileName]:
+    "errors.apiCodes.sharepointInvalidFileName",
+  [SHAREPOINT_REFUSAL_CODE.nameTaken]: "errors.apiCodes.sharepointNameTaken",
+  [SHAREPOINT_REFUSAL_CODE.destinationDenied]:
+    "errors.apiCodes.sharepointDestinationDenied",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**
