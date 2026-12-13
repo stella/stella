@@ -10,11 +10,14 @@ import type {
   BulkShardManifest,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import {
+  BULK_EVIDENCE_VERSION,
   BULK_NAME,
   BULK_SHARD_FILES,
   BULK_SHARD_MANIFEST,
   bulkPartRefusal,
+  bulkShardDigest,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { readBulkLedger } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import {
   readBulkPartClaim,
   readBulkShard,
@@ -335,7 +338,7 @@ export const readBulkLoadPart = async ({
       `Part ${extract}/${part}'s shards hold ${decisions + quarantined} records of the ${expected.value} clusters its extract part holds${missingOrdinalsNote(shards, expected.value)}`,
     );
   }
-  return Result.ok({
+  return await admitLedger(objects, {
     extract,
     part,
     claim: claim.value,
@@ -344,6 +347,30 @@ export const readBulkLoadPart = async ({
     decisions,
     quarantined,
   });
+};
+
+const admitLedger = async (
+  objects: BulkPartObjects,
+  candidate: AdmittedBulkPart,
+) => {
+  const { claim, sourceKey, decisions, quarantined, shards } = candidate;
+  const pin = claim.ledger;
+  const file = pin && (await objects.read(pin.key, pin.versionId));
+  if (!file || file.versionId !== pin.versionId) {
+    return refused("The pinned durable ledger is unavailable");
+  }
+  const ledger = Result.try(() => readBulkLedger(claim, file.bytes));
+  if (
+    ledger.isErr() ||
+    ledger.value.sourceKey !== sourceKey ||
+    ledger.value.accepted !== decisions ||
+    ledger.value.leftOut !== quarantined ||
+    ledger.value.shardsSha256 !==
+      bulkShardDigest(shards.map(({ manifest }) => manifest))
+  ) {
+    return refused("The durable ledger does not cover these shards");
+  }
+  return Result.ok(candidate);
 };
 
 /**
@@ -429,7 +456,7 @@ const missingOrdinalsNote = (
 };
 
 export const validBulkVersion = (id: string | null | undefined): id is string =>
-  !!id && id.trim() !== "" && id.trim() !== "null";
+  v.is(BULK_EVIDENCE_VERSION, id);
 
 // Resolve the entire part before writing its first decision. S3 needs only
 // headers here. The verified GETs must return these same versions at open.

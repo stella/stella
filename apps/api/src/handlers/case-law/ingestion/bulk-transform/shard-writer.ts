@@ -9,7 +9,6 @@ import type {
   BulkDecisionRecord,
   BulkPackMember,
   BulkPartClaim,
-  BulkQuarantineRecord,
   BulkRawMember,
   BulkShardManifest,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
@@ -112,9 +111,9 @@ export const openBulkShard = (identity: ShardIdentity) => {
       }
       case "quarantined": {
         const { raw, ...rest } = planned.record;
-        const record: BulkQuarantineRecord = {
+        const record = {
           ...rest,
-          raw: raw === null ? null : await placeRaw(raw),
+          raw: await placeRaw(raw),
         };
         quarantined.push(
           JSON.stringify(v.parse(BULK_QUARANTINE_RECORD, record)),

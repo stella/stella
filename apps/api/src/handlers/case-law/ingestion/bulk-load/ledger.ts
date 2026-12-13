@@ -153,9 +153,8 @@ export const openBulkLoadShardTx = async (
     location,
     manifest: shard.manifest,
     versions,
-    pack: quarantined.some(({ raw }) => raw !== null)
-      ? ("shared" as const)
-      : ("disposable" as const),
+    pack:
+      quarantined.length > 0 ? ("shared" as const) : ("disposable" as const),
   };
   if (key.shardId !== shard.shardId) {
     return panic(`Ledger key ${key.shardId} opens shard ${shard.shardId}`);
@@ -195,14 +194,12 @@ export const openBulkLoadShardTx = async (
           line,
           // An id no decision row could store matches none; the line and
           // the message still name the record.
-          sourceDocumentId:
-            record.sourceDocumentId !== null &&
-            fitsColumn(
-              caseLawBulkLoadExceptions.sourceDocumentId,
-              record.sourceDocumentId,
-            )
-              ? record.sourceDocumentId
-              : null,
+          sourceDocumentId: fitsColumn(
+            caseLawBulkLoadExceptions.sourceDocumentId,
+            record.sourceDocumentId,
+          )
+            ? record.sourceDocumentId
+            : null,
           kind: "quarantined" as const,
           quarantineStage: record.stage,
           quarantineReason: record.reason,

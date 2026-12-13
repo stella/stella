@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { sha256Hex } from "@stll/sha256/bun";
+
 import {
   courtListenerRawHash,
   encodeCourtListenerRaw,
@@ -11,11 +13,21 @@ import {
 import { recordedClusters } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
 import {
   BULK_DECISION_RECORD,
+  BULK_EVIDENCE,
+  BULK_PART_CLAIM,
+  BULK_QUARANTINE_RECORD,
   BULK_SHARD_FILES,
+  BULK_SHARD_MANIFEST,
   BULK_TRANSFORM_CONTRACT_VERSION,
   bulkPartRefusal,
+  bulkShardDigest,
+  evidenceRoot,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
+import {
+  readBulkLedger,
+  sealBulkPart,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import {
   bulkPackMemberBytes,
   bulkRawMemberBytes,
@@ -183,7 +195,8 @@ test("an empty raw envelope travels and decodes as the empty bytes it is", async
       sourceKey: "us-courtlistener",
       sourceDocumentId: "1",
       stage: "observe",
-      reason: "Example",
+      reason: "PlainTextError",
+      court: { type: "unknown", cause: "missing-docket" },
       message: "an empty envelope",
       raw: {
         contentType: "text/plain",
@@ -205,20 +218,20 @@ test("a refused record keeps the cluster id its refusal read", async () => {
     sourceId: SOURCE_ID,
     record: { ...recorded, version: 0 },
   });
-  const unnamed = await planCourtListenerBulkDecision({
-    sourceId: SOURCE_ID,
-    record: {},
+  expect(
+    JSON.parse(new TextDecoder().decode(named.record.raw.member.bytes)),
+  ).toEqual({ ...recorded, version: 0 });
+  expect(named).toMatchObject({
+    type: "quarantined",
+    record: { stage: "map", sourceDocumentId: recorded.cluster.id },
   });
   expect(
-    [named, unnamed].map((planned) =>
-      planned.type === "quarantined"
-        ? [planned.record.stage, planned.record.sourceDocumentId]
-        : expect.unreachable("the record is refused"),
+    String(
+      await refusal(
+        planCourtListenerBulkDecision({ sourceId: SOURCE_ID, record: {} }),
+      ),
     ),
-  ).toEqual([
-    ["map", recorded.cluster.id],
-    ["map", null],
-  ]);
+  ).toContain("unnamed cluster");
 });
 
 test("a decision naming an id its row does not store is refused", async () => {
@@ -304,6 +317,12 @@ const CLAIM = {
   contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
   runId: "run-1",
   input: PART_INPUT,
+  ledger: {
+    key: `${evidenceRoot({ input: PART_INPUT, runId: "run-1" })}ledger.json`,
+    versionId: "test",
+    sha256: "a".repeat(64),
+    shardsSha256: "b".repeat(64),
+  },
   holder: "task-1",
   state: "done",
   leaseMs: 1_200_000,
@@ -391,4 +410,217 @@ test("a part loads only when its claim is done and every shard is the claim's", 
     otherInput: `shard ${SHARD_ID} was not written by run run-1 from the claimed input`,
     fixture: `shard ${SHARD_ID} was not written by run run-1 from the claimed input`,
   });
+});
+
+const partFixture = async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "bulk-ledger-"));
+  roots.push(root);
+  const { ledger: _pin, ...rest } = CLAIM;
+  const claim = { ...rest, state: "running" as const };
+  const shardId = `${PART_INPUT.part}-00000`;
+  const shard = openBulkShard({
+    input: PART_INPUT,
+    runId: claim.runId,
+    shardId,
+    sourceKey: "us-courtlistener",
+    parserVersion: 0,
+    sourceFingerprintVersion: 0,
+    stellaSha: "test",
+  });
+  const decision = await planCourtListenerBulkDecision({
+    sourceId: SOURCE_ID,
+    record: recordedClusters()[0] ?? expect.unreachable(),
+  });
+  if (decision.type !== "admitted") {
+    return expect.unreachable();
+  }
+  await shard.add(decision);
+  const held = {
+    contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
+    sourceKey: "us-courtlistener",
+    sourceDocumentId: "123",
+    court: { type: "known", id: "scotus" },
+    stage: "map",
+    reason: "requires-assets",
+    message: "image",
+    raw: decision.record.raw,
+  } as const;
+  await shard.add({ type: "quarantined", record: held });
+  const manifest = await shard.write(root);
+  const files = new Map<string, Uint8Array>();
+  const source = async (name: string) =>
+    await readFile(path.join(root, shardId, name));
+  const options = {
+    claim,
+    nonce: "next",
+    extractIds: [decision.record.sourceDocumentId, "123"],
+    shards: [source],
+    read: async (key: string, version: string) => {
+      expect(version).toBe("kept");
+      return await Promise.resolve(files.get(key) ?? null);
+    },
+    store: async (key: string, bytes: Uint8Array) => {
+      files.set(key, bytes);
+      return await Promise.resolve("kept");
+    },
+  };
+  return { options, files, manifest, held, source };
+};
+
+test("a completed part pins the ledger and its raw outside temporary transform output", async () => {
+  const { options, files, manifest, source } = await partFixture();
+  const previous = {
+    ...options.claim,
+    contractVersion: 1,
+    state: "done",
+    runId: "old",
+  };
+  for (const old of [
+    previous,
+    { ...manifest, contractVersion: 1, runId: "old" },
+  ]) {
+    expect(v.is(BULK_EVIDENCE, old)).toBe(true);
+    expect(v.is(BULK_PART_CLAIM, old)).toBe(false);
+    expect(v.is(BULK_SHARD_MANIFEST, old)).toBe(false);
+    const replayOf = new TextEncoder().encode(JSON.stringify(old));
+    const done = await sealBulkPart({ ...options, replayOf });
+    const ledger = done.ledger ?? expect.unreachable();
+    expect(done).toMatchObject({
+      state: "done",
+      seq: options.claim.seq + 1,
+      nonce: options.nonce,
+    });
+    expect(ledger.shardsSha256).toBe(bulkShardDigest([manifest]));
+    expect(files.size).toBe(3);
+    for (const key of files.keys()) {
+      expect(key.startsWith("case-law/us/left-out/")).toBe(true);
+      expect(key).not.toContain("operator-output/us-case-law/transform/");
+    }
+    const bytes = files.get(ledger.key) ?? expect.unreachable();
+    const corrupted = new TextEncoder().encode(
+      JSON.stringify({ ...readBulkLedger(done, bytes), histogram: [] }),
+    );
+    expect(() =>
+      readBulkLedger(
+        { ...done, ledger: { ...ledger, sha256: sha256Hex(corrupted) } },
+        corrupted,
+      ),
+    ).toThrow("reconcile");
+    expect(sha256Hex(bytes)).toBe(ledger.sha256);
+    const { members, quarantined } = await readBulkShard(source);
+    const member = quarantined.at(0)?.raw.member ?? expect.unreachable();
+    const key = `${evidenceRoot(done)}raw/123/${member.sha256}.zst`;
+    expect(files.get(key)).toEqual(
+      members.subarray(member.offset, member.offset + member.length),
+    );
+    expect(readBulkLedger(done, bytes)).toMatchObject({
+      accepted: 1,
+      leftOut: 1,
+      extractCount: 2,
+      histogram: [
+        {
+          court: "scotus",
+          counts: { "requires-assets": 1, "incomplete-cluster": 0 },
+        },
+      ],
+      rows: [
+        {
+          sourceDocumentId: "123",
+          raw: { key, versionId: "kept", sha256: member.sha256 },
+        },
+      ],
+    });
+    expect(
+      v.is(BULK_PART_CLAIM, {
+        ...done,
+        ledger: {
+          ...ledger,
+          key: "operator-output/us-case-law/transform/ledger.json",
+        },
+      }),
+    ).toBe(false);
+  }
+});
+
+test("reconciliation checks IDs, multiplicity and missing records independently of totals", async () => {
+  const { options, files } = await partFixture();
+  const id = options.extractIds.at(0) ?? expect.unreachable();
+  for (const extractIds of [
+    [id, "124"],
+    [id, id],
+    [id, "123", "124"],
+    [id, ""],
+    ["123"],
+  ]) {
+    expect(
+      await refusal(sealBulkPart({ ...options, extractIds })),
+    ).toBeDefined();
+    expect([...files.keys()].some((key) => key.endsWith("ledger.json"))).toBe(
+      false,
+    );
+  }
+});
+
+test("left-out records require a stage-specific reason, canonical ID and accounted court", async () => {
+  const { source } = await partFixture();
+  const row =
+    (await readBulkShard(source)).quarantined.at(0) ?? expect.unreachable();
+  expect(v.is(BULK_QUARANTINE_RECORD, row)).toBe(true);
+  for (const change of [
+    { raw: null },
+    { stage: "plan" },
+    { reason: "unexpected-error" },
+    { reason: "free-text" },
+    { sourceDocumentId: null },
+    { sourceDocumentId: "01" },
+    { court: null },
+    { court: { type: "unknown" } },
+    { court: { type: "unknown", cause: "other" } },
+  ]) {
+    expect(v.is(BULK_QUARANTINE_RECORD, { ...row, ...change })).toBe(false);
+  }
+  expect(
+    v.is(BULK_QUARANTINE_RECORD, {
+      ...row,
+      court: { type: "unknown", cause: "unresolved-court" },
+    }),
+  ).toBe(true);
+});
+
+test("a stray shard leaves no evidence", async () => {
+  const { options, files } = await partFixture();
+  for (const claim of [
+    { ...options.claim, runId: "another" },
+    { ...options.claim, input: { ...options.claim.input, edition: "other" } },
+  ]) {
+    expect(
+      String(await refusal(sealBulkPart({ ...options, claim }))),
+    ).toContain("pinned part");
+    expect(files.size).toBe(0);
+  }
+});
+
+test("each evidence version must return its original bytes before completion", async () => {
+  const { options } = await partFixture();
+  const replayOf = new TextEncoder().encode(
+    JSON.stringify({
+      ...options.claim,
+      contractVersion: 1,
+      state: "done",
+      runId: "old",
+    }),
+  );
+  for (const suffix of [".zst", "parent.json", "ledger.json"]) {
+    for (const changed of [null, new Uint8Array()]) {
+      const result = await refusal(
+        sealBulkPart({
+          ...options,
+          replayOf,
+          read: async (key, version) =>
+            key.endsWith(suffix) ? changed : await options.read(key, version),
+        }),
+      );
+      expect(String(result)).toContain("read-back failed");
+    }
+  }
 });

@@ -1,7 +1,9 @@
 import * as v from "valibot";
 
 import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
+import { COURTLISTENER_REJECTION_REASON } from "@stll/case-law-parsers/courtlistener/rejection";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   decisionDocketColumnsSchema,
@@ -33,7 +35,7 @@ type PublisherIdentifiedRowColumns = Extract<
  * is written last, so a reader that lists shards by manifest never reads a
  * half-written one.
  */
-export const BULK_TRANSFORM_CONTRACT_VERSION = 1;
+export const BULK_TRANSFORM_CONTRACT_VERSION = 2;
 
 /** The files of one shard, by their names inside the shard. */
 export const BULK_SHARD_FILES = {
@@ -262,37 +264,82 @@ export const BULK_DECISION_RECORD = v.pipe(
 );
 export type BulkDecisionRecord = v.InferOutput<typeof BULK_DECISION_RECORD>;
 
-/** A record the transform could not admit, kept with the reason it gave. */
-export const BULK_QUARANTINE_RECORD = v.strictObject({
-  contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
-  sourceKey: v.string(),
-  /** The publisher's id, when the record names one the transform could read. */
-  sourceDocumentId: v.nullable(v.string()),
-  /**
-   * The step that refused it: `assemble` when the source's joined rows never
-   * became a record, `map` when the record did not map to an observation,
-   * the others in the planner.
-   */
-  stage: v.picklist([
-    "assemble",
-    "map",
-    "observe",
-    "identity",
-    "plan",
-    "payload",
-  ]),
-  /** The refusing error's tag, never a new string. */
-  reason: v.string(),
-  message: v.string(),
-  raw: v.nullable(
-    v.strictObject({ contentType: v.string(), member: BULK_RAW_MEMBER }),
-  ),
+const STATED = v.pipe(v.string(), v.regex(/\S/u));
+export const BULK_COURT = v.variant("type", [
+  v.strictObject({
+    type: v.literal("known"),
+    id: v.pipe(v.string(), v.regex(/^[a-z0-9_-]+$/iu)),
+  }),
+  v.strictObject({
+    type: v.literal("unknown"),
+    cause: v.picklist([
+      "missing-docket",
+      "unresolved-court",
+      "conflicting-join",
+    ]),
+  }),
+]);
+export type BulkCourt = v.InferOutput<typeof BULK_COURT>;
+
+export const BULK_REASONS = {
+  assemble: [
+    "incomplete-cluster",
+    "invalid-record",
+    "schema-drift",
+    "over-limit",
+  ],
+  map: [
+    ...Object.values(COURTLISTENER_REJECTION_REASON),
+    "outside-jurisdiction",
+    "testing",
+    "BulkDecisionWithoutRawEnvelope",
+  ],
+  observe: [
+    "StoredCorpusValidationError",
+    "DecisionCourtIdentityError",
+    "court_unrecognized",
+    "PlainTextError",
+    "BulkDecisionWithoutRawEnvelope",
+  ],
+  identity: ["BulkDecisionWithoutPublisherId"],
+  plan: [
+    "CitationScopesRejectedError",
+    "UsCitationBundleOverflowError",
+    "UsCitationOccurrenceOverflowError",
+    "UsCitationWorkBudgetError",
+    "PlainTextError",
+    "UnpersistableDecisionFieldError",
+  ],
+  payload: ["StoredCorpusValidationError"],
+} as const;
+export const BULK_CLUSTER_ID = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/u));
+const refusalRecord = <T extends v.ObjectEntries>(fields: T) => {
+  const branch = <S extends keyof typeof BULK_REASONS>(stage: S) =>
+    v.strictObject({
+      contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
+      sourceKey: STATED,
+      sourceDocumentId: BULK_CLUSTER_ID,
+      court: BULK_COURT,
+      message: v.string(),
+      stage: v.literal(stage),
+      reason: v.picklist(BULK_REASONS[stage]),
+      ...fields,
+    });
+  return v.variant("stage", [
+    branch("assemble"),
+    branch("map"),
+    branch("observe"),
+    branch("identity"),
+    branch("plan"),
+    branch("payload"),
+  ]);
+};
+export const BULK_QUARANTINE_RECORD = refusalRecord({
+  raw: v.strictObject({ contentType: v.string(), member: BULK_RAW_MEMBER }),
 });
 export type BulkQuarantineRecord = v.InferOutput<typeof BULK_QUARANTINE_RECORD>;
 
 const SHARD_FILE = v.strictObject({ sha256: SHA256, bytes: COUNT });
-
-const STATED = v.pipe(v.string(), v.minLength(1));
 
 /** An extract's name: one key segment, dots allowed (release tags name extracts). */
 const EXTRACT_NAME = v.pipe(
@@ -360,7 +407,7 @@ const BULK_PART_LEASE_MAX_MS = 6 * 60 * 60 * 1000;
  * the one its `input` names. Every write carries a fresh `nonce` and the next
  * `seq`, so no two writes share bytes or an ETag.
  */
-export const BULK_PART_CLAIM = v.strictObject({
+const claimFields = {
   contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
   runId: BULK_NAME,
   input: BULK_PART_INPUT,
@@ -374,16 +421,111 @@ export const BULK_PART_CLAIM = v.strictObject({
   ),
   seq: v.pipe(COUNT, v.safeInteger()),
   nonce: STATED,
+};
+
+// Version one identifies the frozen input for replay. It never authorizes a load.
+export const BULK_EVIDENCE = v.union([
+  v.strictObject({
+    ...claimFields,
+    contractVersion: v.literal(1),
+    state: v.literal("done"),
+  }),
+  v.strictObject({
+    ...BULK_SHARD_MANIFEST.entries,
+    contractVersion: v.literal(1),
+    input: BULK_PART_INPUT,
+  }),
+]);
+export const BULK_EVIDENCE_VERSION = v.pipe(
+  STATED,
+  v.check((id) => id.trim() !== "null"),
+);
+const evidenceFields = {
+  key: STATED,
+  versionId: BULK_EVIDENCE_VERSION,
+  sha256: SHA256,
+};
+const ledgerPin = v.strictObject({ ...evidenceFields, shardsSha256: SHA256 });
+export const BULK_LEFT_OUT_ROW = refusalRecord({
+  shardId: BULK_NAME,
+  raw: v.strictObject({
+    ...evidenceFields,
+    contentType: v.string(),
+    decodedBytes: COUNT,
+    contentHash: SHA256,
+  }),
 });
+export const BULK_LEFT_OUT_LEDGER = v.strictObject({
+  contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
+  input: BULK_PART_INPUT,
+  runId: BULK_NAME,
+  sourceKey: STATED,
+  shardsSha256: SHA256,
+  replayOf: v.nullable(v.strictObject(evidenceFields)),
+  extractCount: COUNT,
+  accepted: COUNT,
+  leftOut: COUNT,
+  histogram: v.array(
+    v.strictObject({ court: STATED, counts: v.record(v.string(), COUNT) }),
+  ),
+  rows: v.array(BULK_LEFT_OUT_ROW),
+});
+export const evidenceRoot = ({
+  input,
+  runId,
+}: {
+  input: BulkPartInput;
+  runId: string;
+}) =>
+  `case-law/us/left-out/${input.extract}/${input.part}/${runId}/${input.manifestSha256}/`;
+export const BULK_PART_CLAIM = v.pipe(
+  v.strictObject({ ...claimFields, ledger: v.optional(ledgerPin) }),
+  v.check(
+    (claim) =>
+      claim.state === "done"
+        ? claim.ledger?.key === `${evidenceRoot(claim)}ledger.json`
+        : claim.ledger === undefined,
+    "Only a complete part pins a durable ledger",
+  ),
+);
+export const bulkShardDigest = (manifests: readonly BulkShardManifest[]) =>
+  sha256Hex(
+    new TextEncoder().encode(
+      JSON.stringify(
+        manifests.map(
+          ({ shardId, sourceKey, files, decisions, quarantined }) => [
+            shardId,
+            sourceKey,
+            decisions,
+            quarantined,
+            ...Object.values(BULK_SHARD_FILES)
+              .filter((name) => name !== BULK_SHARD_FILES.MANIFEST)
+              .map((name) => files[name].sha256),
+          ],
+        ),
+      ),
+    ),
+  );
 export type BulkPartClaim = v.InferOutput<typeof BULK_PART_CLAIM>;
 
-const sameInput = (left: BulkPartInput, right: BulkPartInput): boolean =>
+export const sameBulkInput = (
+  left: BulkPartInput,
+  right: BulkPartInput,
+): boolean =>
   left.extract === right.extract &&
   left.part === right.part &&
   left.manifestVersionId === right.manifestVersionId &&
   left.manifestSha256 === right.manifestSha256 &&
   left.receiptSha256 === right.receiptSha256 &&
   left.edition === right.edition;
+
+export const matchesBulkClaim = (
+  manifest: BulkShardManifest,
+  claim: BulkPartClaim,
+) =>
+  manifest.runId === claim.runId &&
+  manifest.input.kind === "scope-extract-part" &&
+  sameBulkInput(manifest.input, claim.input);
 
 /**
  * Why a part may not be loaded, or null when it may. Shards make themselves
@@ -412,10 +554,7 @@ export const bulkPartRefusal = ({
     return "the part has no shards";
   }
   const stray = manifests.find(
-    (manifest) =>
-      manifest.runId !== claim.runId ||
-      manifest.input.kind !== "scope-extract-part" ||
-      !sameInput(manifest.input, claim.input),
+    (manifest) => !matchesBulkClaim(manifest, claim),
   );
   return stray === undefined
     ? null

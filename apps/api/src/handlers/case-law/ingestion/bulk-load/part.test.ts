@@ -1,7 +1,10 @@
 import { beforeAll, expect, test } from "bun:test";
 
+import { sha256Hex } from "@stll/sha256/bun";
+
 import type { BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import {
+  bulkPartClaimKey,
   bulkShardFileKey,
   readAdmittedBulkShard,
   readBulkLoadPart,
@@ -20,7 +23,10 @@ import {
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import { BULK_SHARD_FILES } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { readBulkLedger } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
+import { readBulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
+import { encodeBulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
 import { toSafeId } from "@/api/lib/branded-types";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -318,3 +324,72 @@ test("a shard is read only as the manifest its part admitted", async () => {
     "does not match its manifest",
   );
 });
+
+test("the ledger binds shard contents even when counts agree", async () => {
+  const { objects, store } = await writeTestPart({ shards });
+  const swapped = await writeTestPart({
+    shards: shards.map((records, index) =>
+      index === 2
+        ? [...records.slice(0, -1), quarantinedCluster("9001235")]
+        : records,
+    ),
+  });
+  const manifest = bulkShardFileKey(
+    TEST_OUTPUT_PREFIX,
+    TEST_RUN,
+    `${TEST_PART}-00002`,
+    BULK_SHARD_FILES.MANIFEST,
+  );
+  objects.set(manifest, swapped.objects.get(manifest) ?? expect.unreachable());
+  expect(await refusalOf(store)).toContain("durable ledger");
+});
+
+test.each(["missing", "changed", "version", "part", "run"])(
+  "admission refuses a mismatched pinned ledger (%s)",
+  async (mode) => {
+    const { objects, store } = await writeTestPart({ shards });
+    const key = bulkPartClaimKey(TEST_OUTPUT_PREFIX, TEST_EXTRACT, TEST_PART);
+    const claim = readBulkPartClaim(objects.get(key) ?? expect.unreachable());
+    const pin = claim.ledger ?? expect.unreachable();
+    const original = objects.get(pin.key) ?? expect.unreachable();
+    const ledger = readBulkLedger(claim, original);
+    if (mode === "missing") {
+      objects.delete(pin.key);
+    }
+    if (mode === "changed") {
+      objects.set(pin.key, new Uint8Array([...original, 32]));
+    }
+    if (mode === "part" || mode === "run") {
+      if (mode === "part") {
+        ledger.input.part = "other";
+      } else {
+        ledger.runId = "other";
+      }
+      const bytes = new TextEncoder().encode(JSON.stringify(ledger));
+      objects.set(pin.key, bytes);
+      objects.set(
+        key,
+        encodeBulkPartClaim({
+          ...claim,
+          ledger: { ...pin, sha256: sha256Hex(bytes) },
+        }),
+      );
+    }
+    const versions: (string | undefined)[] = [];
+    expect(
+      await refusalOf({
+        ...store,
+        read: async (name, version) => {
+          if (name === pin.key) {
+            versions.push(version);
+            if (mode === "version") {
+              return { bytes: original, versionId: "other" };
+            }
+          }
+          return await store.read(name, version);
+        },
+      }),
+    ).toContain("durable ledger");
+    expect(versions).toEqual([pin.versionId]);
+  },
+);

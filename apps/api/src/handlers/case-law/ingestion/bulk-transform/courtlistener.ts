@@ -1,8 +1,41 @@
+import { panic } from "better-result";
+import * as v from "valibot";
+
+import { resolveUsCourt } from "@stll/api-contract/us-courts";
+import { COURTLISTENER_REJECTION_REASON } from "@stll/case-law-parsers/courtlistener/rejection";
+
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
-import { BULK_TRANSFORM_CONTRACT_VERSION } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import {
+  BULK_TRANSFORM_CONTRACT_VERSION,
+  type BulkCourt,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
 import { planBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
 import type { SafeId } from "@/api/lib/branded-types";
+
+const courtOf = (record: unknown): BulkCourt => {
+  const parsed = v.safeParse(
+    v.object({
+      docket: v.object({ court_id: v.string() }),
+      court: v.optional(v.object({ id: v.string() })),
+    }),
+    record,
+  );
+  if (!parsed.success) {
+    return { type: "unknown", cause: "missing-docket" };
+  }
+  const {
+    court,
+    docket: { court_id: id },
+  } = parsed.output;
+  if (court && court.id !== id) {
+    return { type: "unknown", cause: "conflicting-join" };
+  }
+  const result = resolveUsCourt(id);
+  return result.type === "rejected" && result.reason === "unknown"
+    ? { type: "unknown", cause: "unresolved-court" }
+    : { type: "known", id };
+};
 
 /** Plan one CourtListener record, mapped as the online import maps it. */
 export const planCourtListenerBulkDecision = async ({
@@ -12,25 +45,43 @@ export const planCourtListenerBulkDecision = async ({
   sourceId: SafeId<"caseLawSource">;
   record: unknown;
 }): Promise<PlannedBulkDecision> => {
+  const refusalRaw = () => ({
+    contentType: "application/json",
+    member: {
+      kind: "raw" as const,
+      bytes: new TextEncoder().encode(JSON.stringify(record)),
+    },
+  });
+  const court = courtOf(record);
   const mapped = courtListenerImport.mapRecord(record);
   if (mapped.isErr()) {
+    const resolution = court.type === "known" ? resolveUsCourt(court.id) : null;
+    const excluded =
+      resolution?.type === "rejected" &&
+      resolution.reason !== "unknown" &&
+      mapped.error.reason === COURTLISTENER_REJECTION_REASON.COURT_REJECTED;
     return {
       type: "quarantined",
       record: {
         contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
         sourceKey: courtListenerImport.key,
         // The cluster id the refusal read, so the quarantine names its record.
-        sourceDocumentId: mapped.error.clusterId,
+        sourceDocumentId:
+          mapped.error.clusterId ??
+          panic("Cannot account for an unnamed cluster"),
+        court,
         stage: "map",
-        reason: mapped.error._tag,
+        reason: excluded ? resolution.reason : mapped.error.reason,
         message: mapped.error.message,
-        raw: null,
+        raw: refusalRaw(),
       },
     };
   }
   return await planBulkDecision({
     adapterKey: courtListenerImport.key,
     sourceId,
+    court,
     result: mapped.value,
+    refusalRaw,
   });
 };
