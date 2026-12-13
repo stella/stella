@@ -228,6 +228,11 @@ export type ExtractPdfLinesOptions = {
    *   with no space glyph, is read as a space.
    */
   readonly supremeCourt?: { readonly docket: string } | undefined;
+  /**
+   * Drop repeated headers, footers, and page numbers via
+   * `withoutRepeatedFurniture` without altering paragraph or footnote reading.
+   */
+  readonly stripRepeatedFurniture?: boolean | undefined;
 };
 
 /**
@@ -1212,9 +1217,16 @@ export const extractPdfLines = async (
   options: ExtractPdfLinesOptions = {},
 ): Promise<PdfLine[]> => {
   const textPages = await readPdfTextPages(pdfBytes);
-  const { supremeCourt } = options;
+  const { stripRepeatedFurniture, supremeCourt } = options;
   if (supremeCourt === undefined) {
-    return textPages.flatMap(({ lines }) =>
+    const pageLines =
+      stripRepeatedFurniture === true
+        ? withoutRepeatedFurniture(
+            textPages,
+            bodyFontSizeOf(textPages.flatMap(({ lines }) => lines)),
+          )
+        : textPages.map(({ lines }) => lines);
+    return pageLines.flatMap((lines) =>
       readPage(
         lines.map((line) => extractedLineOf(line)),
         paragraphStart,
