@@ -438,4 +438,49 @@ describe("signed-in route guard", () => {
       queryClient.clear();
     }
   });
+
+  test("preserves a newer roleOptions value instead of overwriting it with an older cached two-factor-requirement role", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const { twoFactorRequirementOptions } =
+      await import("@/lib/account/two-factor-requirement");
+    const olderAt = new Date("2099-01-01T00:00:00Z").getTime();
+    const newerAt = new Date("2099-01-01T00:01:00Z").getTime();
+    queryClient.setQueryData(
+      twoFactorRequirementOptions({
+        userId: MEMBER_SESSION.session.userId,
+        organizationId: MEMBER_SESSION.session.activeOrganizationId,
+      }).queryKey,
+      {
+        status: "not_required",
+        professionalUse: {
+          status: "accepted",
+          statementVersion: "fixture",
+          termsVersion: "fixture",
+          acceptedAt: SIGNED_AT.toISOString(),
+        },
+        role: "member",
+      },
+      { updatedAt: olderAt },
+    );
+    queryClient.setQueryData(roleOptions.queryKey, "owner", {
+      updatedAt: newerAt,
+    });
+    const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({}),
+    );
+    try {
+      await loadProtectedContext({
+        context: { queryClient },
+        location: { hash: "", pathname: "/workspaces", searchStr: "" },
+      });
+      expect(queryClient.getQueryData(roleOptions.queryKey)).toBe("owner");
+      expect(
+        queryClient.getQueryState(roleOptions.queryKey)?.dataUpdatedAt,
+      ).toBe(newerAt);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
 });

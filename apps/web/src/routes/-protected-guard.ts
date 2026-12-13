@@ -81,12 +81,13 @@ export const loadProtectedContext = async ({
   // present, avoiding separate `/v1/me/professional-use` and
   // `/api/auth/organization/get-active-member-role` round trips on cold loads.
   const authQueryOwner = captureSessionQueryOwner(context.queryClient);
+  const twoFactorQueryOptions = twoFactorRequirementOptions({
+    userId,
+    organizationId: activeOrganizationId,
+  });
   const twoFactorRequirement = await ensureRouteQueryData(
     context.queryClient,
-    twoFactorRequirementOptions({
-      userId,
-      organizationId: activeOrganizationId,
-    }),
+    twoFactorQueryOptions,
   );
   await requireProfessionalUseForSignedInRoute({
     authContext,
@@ -113,15 +114,29 @@ export const loadProtectedContext = async ({
     twoFactorRequirement.role !== undefined &&
     isCurrentSessionQueryOwner(context.queryClient, authQueryOwner)
   ) {
-    context.queryClient.setQueryData(
+    const sourceUpdatedAt =
+      context.queryClient.getQueryState(twoFactorQueryOptions.queryKey)
+        ?.dataUpdatedAt ?? 0;
+    const existingRoleState = context.queryClient.getQueryState(
       roleOptions.queryKey,
-      twoFactorRequirement.role,
     );
-    markAuthBootstrapQueryOwner({
-      queryClient: context.queryClient,
-      queryKey: roleOptions.queryKey,
-      owner: authQueryOwner,
-    });
+    const shouldSeedRole =
+      existingRoleState === undefined ||
+      existingRoleState.data === undefined ||
+      (sourceUpdatedAt > 0 &&
+        existingRoleState.dataUpdatedAt < sourceUpdatedAt);
+    if (shouldSeedRole) {
+      context.queryClient.setQueryData(
+        roleOptions.queryKey,
+        twoFactorRequirement.role,
+        sourceUpdatedAt > 0 ? { updatedAt: sourceUpdatedAt } : undefined,
+      );
+      markAuthBootstrapQueryOwner({
+        queryClient: context.queryClient,
+        queryKey: roleOptions.queryKey,
+        owner: authQueryOwner,
+      });
+    }
   }
 
   // Start optional shell data immediately. The loader settles the role before
