@@ -7,6 +7,10 @@ import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
 import packageJson from "../package.json" with { type: "json" };
 import { CORPUS_INDEX_CONFIG_VERSION } from "../src/lib/legal-search/corpus-index-config";
+import {
+  QUICKWIT_V09_RUNTIME,
+  QUICKWIT_V093_RUNTIME,
+} from "../src/lib/legal-search/corpus-index-engine-version";
 import { buildApiTestCommand } from "./api-test-command";
 import {
   dockerContainerName,
@@ -42,10 +46,32 @@ export const CORPUS_ENGINE_METASTORE = {
 type CorpusEngineMetastore =
   (typeof CORPUS_ENGINE_METASTORE)[keyof typeof CORPUS_ENGINE_METASTORE];
 
+/** The engine builds suites run against, by what the runtime constants name. */
+export const CORPUS_ENGINE_RUNTIMES = {
+  v09: QUICKWIT_V09_RUNTIME,
+  v093: QUICKWIT_V093_RUNTIME,
+} as const;
+
+type CorpusEngineBuild = keyof typeof CORPUS_ENGINE_RUNTIMES;
+
+/** The build every suite runs against unless it lists its own. */
+const DEFAULT_ENGINE_BUILD = "v09" satisfies CorpusEngineBuild;
+
+type CorpusEngineTestSuite = {
+  file: string;
+  metastore: CorpusEngineMetastore;
+  builds?: readonly CorpusEngineBuild[];
+};
+
 // Longest suite first; every file owns its engine, index storage and process.
 export const CORPUS_ENGINE_TEST_SUITES = [
   // First: each waits for a delete to settle against the engine, the
   // longest wait of any suite, so they start before the short ones.
+  {
+    file: "src/lib/legal-search/corpus-index-split-pruning.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.file,
+    builds: ["v09", "v093"],
+  },
   {
     file: "src/lib/legal-search/corpus-index-replacement-gap.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
@@ -118,10 +144,7 @@ export const CORPUS_ENGINE_TEST_SUITES = [
     file: "src/handlers/case-law/decisions/search-ranked.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
-] as const satisfies readonly {
-  file: string;
-  metastore: CorpusEngineMetastore;
-}[];
+] as const satisfies readonly CorpusEngineTestSuite[];
 
 export const CORPUS_ENGINE_TEST_FILES = CORPUS_ENGINE_TEST_SUITES.map(
   ({ file }) => file,
@@ -184,11 +207,21 @@ export const planCorpusEngineSuites = ({
   outputRoot,
   runId,
 }: PlanCorpusEngineSuitesOptions) =>
-  CORPUS_ENGINE_TEST_SUITES.map(({ file, metastore }, index) => {
+  CORPUS_ENGINE_TEST_SUITES.flatMap((suite: CorpusEngineTestSuite) =>
+    (suite.builds ?? [DEFAULT_ENGINE_BUILD]).map((build) => ({
+      ...suite,
+      build,
+    })),
+  ).map(({ file, metastore, build }, index) => {
     const containerName = `corpus-suite-${runId}-${index}`;
     const outputDir = path.join(outputRoot, containerName);
     return {
       file,
+      build,
+      label:
+        build === DEFAULT_ENGINE_BUILD
+          ? file
+          : `${file} [engine ${CORPUS_ENGINE_RUNTIMES[build].version}]`,
       kind: TEST_BATCH_KIND.regular,
       containerName,
       outputDir,
@@ -230,7 +263,7 @@ export const runCorpusEngineSuites = async ({
         ? result.error.message
         : `exit=${String(result.value.exitCode)}, signal=${String(result.value.signalCode ?? "none")}`;
       report(
-        `${exitCode === 0 ? "PASS" : "FAIL"} ${suite.file}: ${((performance.now() - started) / 1000).toFixed(1)}s (${detail})`,
+        `${exitCode === 0 ? "PASS" : "FAIL"} ${suite.label}: ${((performance.now() - started) / 1000).toFixed(1)}s (${detail})`,
       );
       return exitCode;
     },
@@ -238,7 +271,7 @@ export const runCorpusEngineSuites = async ({
   const failed = outcomes.filter(({ exitCode }) => exitCode !== 0);
   for (const { batch, exitCode } of failed) {
     report(
-      `Failed corpus engine suite: ${batch.file}${exitCode === null ? " (interrupted before starting)" : ""}`,
+      `Failed corpus engine suite: ${batch.label}${exitCode === null ? " (interrupted before starting)" : ""}`,
     );
   }
   return { outcomes, exitCode: signal.aborted || failed.length > 0 ? 1 : 0 };
@@ -585,6 +618,8 @@ export const executeCorpusSuite = async ({
       [CORPUS_ENGINE_GATE]: corpusRunner.gateValue,
       STELLA_RUN_POSTGRES_TESTS: undefined,
       STELLA_CORPUS_ENGINE_TEST_ENDPOINT: endpoint,
+      STELLA_CORPUS_ENGINE_TEST_COMMIT:
+        CORPUS_ENGINE_RUNTIMES[suite.build].commit,
       ...engineEnvironment,
       PGLITE_TEST_SNAPSHOT: undefined,
       TMPDIR: temporaryDir,
@@ -637,7 +672,7 @@ export const executeCorpusSuite = async ({
   }
   closeSync(log);
   process.stdout.write(
-    `\n##[group]${suite.file}\n${readFileSync(logPath, "utf-8")}\n##[endgroup]\n`,
+    `\n##[group]${suite.label}\n${readFileSync(logPath, "utf-8")}\n##[endgroup]\n`,
   );
   // Retain reports/logs, but do not accumulate engine indexes after teardown.
   if (teardown.at(0)?.isOk() === true) {
@@ -665,7 +700,7 @@ if (import.meta.main) {
     const apiRoot = path.resolve(import.meta.dir, "..");
     await assertCorpusEngineTestCoverage(apiRoot);
     // The workflow owns the pinned image; inspect its immutable local ID.
-    const image = await runCommand({
+    const templateImage = await runCommand({
       command: [
         "docker",
         "inspect",
@@ -676,6 +711,14 @@ if (import.meta.main) {
       cwd: apiRoot,
       signal: abort.signal,
     });
+    const images = {
+      v09: templateImage,
+      v093:
+        process.env["STELLA_CORPUS_ENGINE_V093_IMAGE"] ??
+        panic(
+          `STELLA_CORPUS_ENGINE_V093_IMAGE names the pulled ${QUICKWIT_V093_RUNTIME.image}`,
+        ),
+    } as const satisfies Record<CorpusEngineBuild, string>;
     // The workflow passes the Postgres image its service container already pulled.
     const metastoreImage =
       process.env["STELLA_CORPUS_METASTORE_IMAGE"] ??
@@ -693,7 +736,7 @@ if (import.meta.main) {
       execute: async (suite) =>
         await executeCorpusSuite({
           apiRoot,
-          image,
+          image: images[suite.build],
           metastoreImage,
           signal: abort.signal,
           suite,

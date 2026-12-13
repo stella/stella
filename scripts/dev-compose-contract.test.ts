@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import {
   QUICKWIT_V09_BUILD_VERSION,
   QUICKWIT_V09_RUNTIME,
+  QUICKWIT_V093_RUNTIME,
 } from "@/api/lib/legal-search/corpus-index-engine-version";
 
 import { serviceVolumeMountViolations } from "./check-railway-template-draft";
@@ -391,5 +392,18 @@ describe("local Quickwit generation", () => {
     }
     expect(image.source).toBe(composeImage);
     expect(image.source).toBe(QUICKWIT_V09_RUNTIME.image);
+
+    expect(stringField(recordField(engine, "env"), "QUICKWIT_V093_IMAGE")).toBe(
+      `\${{ needs.ci-plan.outputs.quickwit_v093 }}`,
+    );
+    expect(stringField(recordField(planner, "outputs"), "quickwit_v093")).toBe(
+      `\${{ steps.images.outputs.quickwit-v093 }}`,
+    );
+    expect(run).toContain(
+      '--pull-images "$QUICKWIT_IMAGE" "$QUICKWIT_V093_IMAGE"',
+    );
+    expect(images.find(({ name }) => name === "quickwit-v093")?.source).toBe(
+      QUICKWIT_V093_RUNTIME.image,
+    );
   });
 });

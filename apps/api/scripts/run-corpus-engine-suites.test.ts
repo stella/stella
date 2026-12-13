@@ -11,7 +11,9 @@ import {
   CORPUS_ENGINE_GATE,
   CORPUS_ENGINE_METASTORE,
   CORPUS_ENGINE_REPORT_CHECK,
+  CORPUS_ENGINE_RUNTIMES,
   CORPUS_ENGINE_TEST_FILES,
+  CORPUS_ENGINE_TEST_SUITES,
   executeCorpusSuite,
   planCorpusEngineSuites,
   runCorpusEngineSuites,
@@ -106,8 +108,13 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
             command.includes(dataVolume),
         ),
       ).toBe(true);
-      const child = commands.find(({ command }) =>
-        command.includes(suite.file),
+      // Two builds of one file run the same file: its report tells them apart.
+      const isTestRun = ({ command }: SuiteCommand) =>
+        command.includes(suite.file) &&
+        command.includes(`--reporter-outfile=${suite.junitPath}`);
+      const child = commands.find(isTestRun);
+      expect(child?.environment?.["STELLA_CORPUS_ENGINE_TEST_COMMIT"]).toBe(
+        CORPUS_ENGINE_RUNTIMES[suite.build].commit,
       );
       expect(child?.environment?.["STELLA_CORPUS_ENGINE_TEST_ENDPOINT"]).toBe(
         "http://127.0.0.1:12345",
@@ -123,13 +130,10 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
       expect(
         child?.environment?.["STELLA_CORPUS_METASTORE_TEST_URL"],
       ).toBeUndefined();
-      expect(child?.command).toContain(`--reporter-outfile=${suite.junitPath}`);
       const admission = commands.findIndex(({ command }) =>
         command.some((argument) => argument.endsWith("/ingest?commit=force")),
       );
-      const execution = commands.findIndex(({ command }) =>
-        command.includes(suite.file),
-      );
+      const execution = commands.findIndex(isTestRun);
       expect(admission).toBeGreaterThanOrEqual(0);
       expect(admission).toBeLessThan(execution);
     }
@@ -220,7 +224,7 @@ test("successful suites return zero and report every file's elapsed time", async
     },
   });
   expect(result.exitCode).toBe(0);
-  expect(result.outcomes).toHaveLength(CORPUS_ENGINE_TEST_FILES.length);
+  expect(result.outcomes).toHaveLength(suites().length);
   for (const file of CORPUS_ENGINE_TEST_FILES) {
     expect(
       messages.some(
@@ -276,6 +280,20 @@ test("all files run with at most three active suites and every failure is named"
   }
 });
 
+test("a suite that lists engine builds gets one run of its own per build", () => {
+  const planned = suites();
+  expect(new Set(planned.map(({ file }) => file))).toEqual(
+    new Set(CORPUS_ENGINE_TEST_FILES),
+  );
+  for (const { file, builds } of CORPUS_ENGINE_TEST_SUITES.filter(
+    (suite) => "builds" in suite,
+  )) {
+    const runs = planned.filter((suite) => suite.file === file);
+    expect(runs.map(({ build }) => build)).toEqual([...builds]);
+    expect(new Set(runs.map(({ label }) => label)).size).toBe(builds.length);
+  }
+});
+
 test("a genuinely signalled Bun child fails even when its exit code is null", async () => {
   const messages: string[] = [];
   const result = await runCorpusEngineSuites({
@@ -312,10 +330,10 @@ test("executor rejection is reported and does not omit other suites", async () =
     },
   });
   expect(result.exitCode).toBe(1);
-  expect(result.outcomes).toHaveLength(CORPUS_ENGINE_TEST_FILES.length);
+  expect(result.outcomes).toHaveLength(suites().length);
   expect(
     messages.filter((message) => message.includes("fixture execution failed")),
-  ).toHaveLength(CORPUS_ENGINE_TEST_FILES.length);
+  ).toHaveLength(suites().length);
 });
 
 test("cancellation stops pending launches and records interrupted files", async () => {
@@ -335,7 +353,7 @@ test("cancellation stops pending launches and records interrupted files", async 
   expect(started).toHaveLength(1);
   expect(
     result.outcomes.filter(({ exitCode }) => exitCode === null),
-  ).toHaveLength(CORPUS_ENGINE_TEST_FILES.length - 1);
+  ).toHaveLength(suites().length - 1);
 });
 
 test("each suite and each run own distinct output, data, report and container names", () => {
