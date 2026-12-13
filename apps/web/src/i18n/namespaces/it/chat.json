@@ -382,6 +382,7 @@
     "dictationDenied": "La dettatura richiede il microfono. Consentilo per questo sito nel browser.",
     "dictationFailed": "Non è stato possibile trascrivere la registrazione. Riprova.",
     "dictationFinish": "Dettatura terminata",
+    "dictationNoMicrophone": "Nessun microfono trovato. Collega un microfono e riprova.",
     "dictationSilent": "Non è stato rilevato alcun parlato.",
     "dictationTranscribing": "Trascrizione in corso…",
     "documentPassageCitation": "Apri il documento al passaggio citato",
