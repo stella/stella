@@ -148,6 +148,14 @@ describe("createRouteNavigationTiming", () => {
     paint.flush();
     hidden = false;
 
+    // Tab hidden mid-navigation, then visible again before resolve.
+    timing.start();
+    clock = 250;
+    timing.cancel();
+    clock = 400;
+    timing.resolved("/inbox");
+    paint.flush();
+
     // Abandoned (> 30s).
     timing.start();
     clock = 35_000;

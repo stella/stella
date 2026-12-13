@@ -149,12 +149,20 @@ export function getRouter() {
     return resolveCaughtRouteTemplate(router.state.matches);
   };
 
+  let hasResolvedInitialRoute = false;
   if (routeNavigationTiming !== undefined) {
     router.subscribe("onBeforeNavigate", ({ pathChanged }) => {
-      if (pathChanged) {
+      if (hasResolvedInitialRoute && pathChanged) {
         routeNavigationTiming.start();
       }
     });
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          routeNavigationTiming.cancel();
+        }
+      });
+    }
   }
 
   router.subscribe("onResolved", () => {
@@ -173,7 +181,11 @@ export function getRouter() {
     routeErrorLifecycle.routeResolved(path);
     setUserErrorRouteTemplate(path);
     analyticsValue.analytics.capturePageViewed({ path });
-    routeNavigationTiming?.resolved(path);
+    if (hasResolvedInitialRoute) {
+      routeNavigationTiming?.resolved(path);
+    } else {
+      hasResolvedInitialRoute = true;
+    }
   });
 
   setupRouterSsrQueryIntegration({
