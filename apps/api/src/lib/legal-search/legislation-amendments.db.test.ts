@@ -21,6 +21,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 import { isDeepStrictEqual } from "node:util";
 
+import { compareCodeUnit } from "@stll/collation";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
@@ -272,11 +273,16 @@ afterAll(async () => {
 
 type ChannelReports = Map<string, SanitizedLegislationAmendmentSnapshot>;
 
+const byChannelName = (
+  [left]: readonly [string, unknown],
+  [right]: readonly [string, unknown],
+) => compareCodeUnit(left, right);
+
 const modelCoverage = (
   reports: ChannelReports,
 ): LegislationAmendmentStoredCoverage => {
   const channels = [...reports]
-    .toSorted()
+    .toSorted(byChannelName)
     .map(([channel, { coverage }]) => ({ channel, coverage }));
   const first = channels.at(0) ?? panic("Missing channel report");
   if (channels.length === 1) {
@@ -304,7 +310,9 @@ const modelCoverage = (
 type Contributions = Map<string, LegislationAmendmentChannelObservation>;
 
 const projectedRow = (entries: Contributions) => {
-  const observations = [...entries].toSorted().map(([, item]) => item);
+  const observations = [...entries]
+    .toSorted(byChannelName)
+    .map(([, item]) => item);
   const active = observations.find((item) => item.status === "present");
   if (active?.status !== "present") {
     return panic("Missing positive evidence");
@@ -496,7 +504,7 @@ describe("publisher amendment snapshots", () => {
               await db.select().from(legislationAmendmentSnapshots)
             ).at(0);
             expect(stored?.channelSnapshots).toEqual(
-              [...latest].toSorted().map(([name, report]) => ({
+              [...latest].toSorted(byChannelName).map(([name, report]) => ({
                 channel: name,
                 status: "active",
                 observedAt: report.observedAt,
