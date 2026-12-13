@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
+import {
+  courtListenerClusterReference,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { CaseLawDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
@@ -35,6 +39,7 @@ import type {
   CaseLawProjectionInput,
   LegislationV2ProjectionInput,
 } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import { caseLawProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES,
@@ -1515,4 +1520,34 @@ test("an opening passage over the ceiling on its own is refused as too large, no
   expect(planned.isErr() ? planned.error.code : "ok").toBe(
     "revision_too_large",
   );
+});
+
+test("a publisher label appears in the title only, never the number field", () => {
+  const value = courtListenerClusterReference("123");
+  const type = DECISION_IDENTIFIER_TYPES.SOURCE_RECORD;
+  const input = caseLawProjectionInputFromCanonical({
+    ...CASE_LAW_INPUT,
+    documentId: toSafeId<"caseLawDecision">(CASE_LAW_INPUT.documentId),
+    sourceId: toSafeId<"caseLawSource">(CASE_LAW_INPUT.sourceId),
+    jurisdiction: "USA",
+    language: "en",
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+    caseNumber: value,
+    caseNumberType: type,
+    identifiers: [{ type, value }],
+    redactedAt: null,
+    retiredAt: null,
+    sourceDescriptor: null,
+  });
+  const documents = buildCaseLawProjectionDocuments({
+    manifest: CORPUS_INDEX_MANIFESTS.case_law_v5,
+    input,
+    payload: { text: "Opinion", ast: null },
+    revision: REVISION,
+  });
+  expect(documents.at(0)?.title).toContain(value);
+  for (const document of documents) {
+    expect(document).not.toHaveProperty("case_number");
+  }
 });

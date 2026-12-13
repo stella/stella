@@ -12,6 +12,7 @@ import {
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
 import {
+  courtListenerClusterReference,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
@@ -49,6 +50,7 @@ const responseWithText = (text: string): CaseLawSearchAnswer => {
       { length: LIMITS.caseLawLanguageAlternatesPerGroupMax + 1 },
       () => ({
         caseNumber: text,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: text,
         court: text,
         decisionDate: text,
@@ -115,6 +117,37 @@ const responseWithText = (text: string): CaseLawSearchAnswer => {
     warnings: [{ code: "function_words_optional", message: text, hint: text }],
   };
 };
+
+test("a search hit preserves each language version's reference type", () => {
+  const answer = responseWithText("12-345");
+  const decision = answer.hits.at(0) ?? panic("fixture has a hit");
+  const alternate =
+    decision.languageAlternates.at(0) ?? panic("fixture has an alternate");
+  const references = [
+    {
+      language: "fr",
+      caseNumber: courtListenerClusterReference("383875"),
+      caseNumberType: DECISION_IDENTIFIER_TYPES.SOURCE_RECORD,
+    },
+    {
+      language: "de",
+      caseNumber: "12-345",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    },
+  ];
+  const languageAlternates = references.map((reference) => ({
+    ...alternate,
+    ...reference,
+  }));
+  const response = v.parse(
+    searchDecisionsSuccessResponseSchema,
+    projectCaseLawSearchResponse({
+      ...answer,
+      hits: [{ ...decision, languageAlternates }],
+    }),
+  );
+  expect(response.hits.at(0)?.languageAlternates).toMatchObject(references);
+});
 
 test("case-law search envelopes bound Unicode and every nested collection", () => {
   assertProperty(

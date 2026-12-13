@@ -417,6 +417,7 @@ const finalizeCompatSearch = async ({
   const results = plan.results.map((hit) => ({
     id: hit.id,
     title: hit.title,
+    ...(hit.kind === "corpus" && hit.reference && { reference: hit.reference }),
     url: hit.url,
     ...(hit.kind === "corpus" && hit.source_url !== undefined
       ? { source_url: hit.source_url }
@@ -543,6 +544,7 @@ const finalizeCompatFetch = async ({
     projectionPayload(COMPAT_FETCH_OUTPUT_SCHEMA, {
       id: plan.id,
       title: plan.title,
+      ...(plan.reference && { reference: plan.reference }),
       text: textWindow.text,
       url: plan.url,
       ...(plan.source_url === undefined ? {} : { source_url: plan.source_url }),

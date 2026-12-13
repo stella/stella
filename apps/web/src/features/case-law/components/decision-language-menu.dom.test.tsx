@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/eu/cases" });
@@ -25,6 +26,7 @@ afterAll(async () => {
 
 const version = (language: string, id: string) => ({
   caseNumber: "T-33/03",
+  caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   country: "EU",
   court: "General Court",
   decisionDate: "2004-01-01",

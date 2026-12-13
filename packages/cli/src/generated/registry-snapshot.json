@@ -45,6 +45,10 @@
               },
               "source_url": {
                 "type": "string"
+              },
+              "reference": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": ["id", "title", "url"]
@@ -126,6 +130,25 @@
         },
         "source_url": {
           "type": "string"
+        },
+        "reference": {
+          "type": "object",
+          "properties": {
+            "caseNumber": {
+              "type": "string"
+            },
+            "caseNumberType": {
+              "examples": [
+                "case-number",
+                "authority-reference-number",
+                "neutral-citation",
+                "reporter-citation",
+                "source-record"
+              ],
+              "type": "string"
+            }
+          },
+          "required": ["caseNumber", "caseNumberType"]
         },
         "nextCursor": {
           "type": ["string", "null"]
@@ -735,6 +758,16 @@
               "caseNumber": {
                 "type": "string"
               },
+              "caseNumberType": {
+                "examples": [
+                  "case-number",
+                  "authority-reference-number",
+                  "neutral-citation",
+                  "reporter-citation",
+                  "source-record"
+                ],
+                "type": "string"
+              },
               "citationCount": {
                 "type": "number"
               },
@@ -860,6 +893,7 @@
             "required": [
               "url",
               "caseNumber",
+              "caseNumberType",
               "citationCount",
               "citationAuthority",
               "country",
@@ -2333,7 +2367,8 @@
                 "case-number",
                 "authority-reference-number",
                 "neutral-citation",
-                "reporter-citation"
+                "reporter-citation",
+                "source-record"
               ],
               "type": "string"
             },
@@ -2518,7 +2553,8 @@
                 "case-number",
                 "authority-reference-number",
                 "neutral-citation",
-                "reporter-citation"
+                "reporter-citation",
+                "source-record"
               ],
               "type": "string"
             },

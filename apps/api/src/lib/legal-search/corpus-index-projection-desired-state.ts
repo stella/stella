@@ -16,6 +16,7 @@ import {
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   type DecisionIdentifier,
   type DecisionPrimaryReferenceType,
+  isCitableDecisionIdentifier,
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
@@ -294,7 +295,7 @@ export const caseLawProjectionInputFromCanonical = ({
   jurisdiction,
   language,
   documentType,
-  caseNumber,
+  caseNumber: isCitableDecisionIdentifier(caseNumberType) ? caseNumber : null,
   ...caseLawProjectionIdentifiers({
     jurisdiction,
     caseNumber,

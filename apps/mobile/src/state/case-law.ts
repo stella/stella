@@ -234,7 +234,8 @@ const decisionSchema = v.object({
   decisionDate: v.nullish(v.string()),
   decisionType: v.nullish(v.string()),
   headnote: v.optional(v.unknown()),
-  caseNumberType: v.optional(
+  // Installed apps outlive the vocabulary: a type added later still opens.
+  caseNumberType: v.fallback(
     v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
     DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   ),

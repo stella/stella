@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { READER_ANSWER_SELECTOR } from "@stll/decision-reader/annotation-anchors";
+import { isCitableDecisionIdentifier } from "@stll/legal-ast/decision-identifier";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -539,7 +540,11 @@ export const AnnotationToolbar = ({
     askAboutReaderPassage({
       locator,
       prompt: t("legalReader.annotations.askPassagePrompt", {
-        citation: readerTargetCitation({ locator, spans, target }).inline,
+        citation:
+          readerTargetCitation({ locator, spans, target })?.inline ??
+          (target.type === "decision"
+            ? (target.name ?? target.court)
+            : target.title),
         quote,
       }),
       quote,
@@ -704,6 +709,10 @@ export const AnnotationToolbar = ({
     content = (
       <div className="flex flex-wrap items-center gap-1">
         <SelectionCopyMenu
+          {...(target.type === "decision" &&
+          !isCitableDecisionIdentifier(target.caseNumberType)
+            ? { modes: ["textOnly"] as const }
+            : {})}
           barRef={barRef}
           copy={selectionCopy}
           doc={doc}

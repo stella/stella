@@ -78,7 +78,7 @@ type CaseLawProjectionDocument = SharedProjectionDocument & {
   [PROJECTION_GENERATION_FIELD]?: string;
   chunk_id?: string;
   anchor_id?: string;
-  case_number: string;
+  case_number?: string;
   court: string;
   court_partition?: string;
   provision_keys?: readonly string[];
@@ -491,7 +491,7 @@ export const buildCaseLawProjection = ({
       ? {}
       : { [generationField]: manifest.generation }),
     ...groupContractFields(manifest, input),
-    case_number: input.caseNumber,
+    ...(input.caseNumber === null ? {} : { case_number: input.caseNumber }),
     court: input.court,
     decision_date_ts: input.decisionDate ?? UNDATED_DECISION_TIMESTAMP,
     ...(input.decisionDate === null

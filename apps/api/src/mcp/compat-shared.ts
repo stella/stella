@@ -211,6 +211,7 @@ export const compatCorpusFetchResponse = async <TData>({
         subject: { kind: compatId.kind },
         text: read.text,
         title: read.title,
+        ...(read.reference && { reference: read.reference }),
         url: read.url,
         ...(read.source_url === undefined
           ? {}
