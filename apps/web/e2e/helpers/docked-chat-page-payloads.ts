@@ -3,8 +3,24 @@ import { cents } from "@stll/money";
 
 import type { WebRoutes } from "../../src/generated/api-routes.gen";
 
+export const DOCKED_CHAT_LIBRARY_WORK_ID =
+  "019a0000-0000-7000-8000-000000000003";
+export const DOCKED_CHAT_LIBRARY_EDITION_ID =
+  "019a0000-0000-7000-8000-000000000004";
+export const DOCKED_CHAT_LIBRARY_SECTION_ID =
+  "019a0000-0000-7000-8000-000000000005";
+const DOCKED_CHAT_LIBRARY_REVISION_ID = "019a0000-0000-7000-8000-000000000006";
+
 type InvoiceDetailResponse =
   WebRoutes["v1"]["invoices"][":workspaceId"][":invoiceId"]["get"]["response"][200];
+type LibraryEditionDetailResponse =
+  WebRoutes["v1"]["library"]["editions"][":editionId"]["get"]["response"][200];
+type LibrarySectionDetailResponse =
+  WebRoutes["v1"]["library"]["editions"][":editionId"]["sections"][":sectionId"]["get"]["response"][200];
+type LibrarySectionAnnotationsResponse =
+  WebRoutes["v1"]["library"]["editions"][":editionId"]["sections"][":sectionId"]["annotations"]["get"]["response"][200];
+type LibrarySectionCitationsResponse =
+  WebRoutes["v1"]["library"]["editions"][":editionId"]["sections"][":sectionId"]["citations"]["get"]["response"][200];
 
 type DockedChatPageFixtureOptions = {
   workspaceId: string;
@@ -134,5 +150,134 @@ export const dockedChatPagePayloads = ({
     registry: "companies-house" as const,
     hit: null,
   };
-  return { invoice, report, correspondence, registryLookup };
+  const organizationId = toSafeId<"organization">(resourceId);
+  const workId = toSafeId<"libraryWork">(DOCKED_CHAT_LIBRARY_WORK_ID);
+  const editionId = toSafeId<"libraryEdition">(DOCKED_CHAT_LIBRARY_EDITION_ID);
+  const revisionId = toSafeId<"libraryRevision">(
+    DOCKED_CHAT_LIBRARY_REVISION_ID,
+  );
+  const sectionId = toSafeId<"librarySection">(DOCKED_CHAT_LIBRARY_SECTION_ID);
+  const libraryEdition = {
+    work: {
+      id: workId,
+      organizationId,
+      title: "Docked chat commentary fixture",
+      authors: ["Fixture Author"],
+      workKind: "commentary",
+      language: "en",
+      jurisdiction: "cz",
+      primaryActEli: null,
+      createdBy: "fixture-user",
+      updatedBy: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    edition: {
+      id: editionId,
+      organizationId,
+      workId,
+      editionLabel: "1st edition",
+      publicationYear: 2026,
+      publisher: null,
+      isbn: null,
+      primaryActEliOverride: null,
+      editorialCutoffDate: null,
+      sourceObjectKey: `${resourceId}/library/${editionId}/fixture.docx`,
+      scanState: "scanned",
+      sourceSha256Hex: "0".repeat(64),
+      sourceMime:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      sourceFilename: "fixture.docx",
+      sourceByteSize: 1024,
+      activeRevisionId: revisionId,
+      createdBy: "fixture-user",
+      updatedBy: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    revision: {
+      id: revisionId,
+      organizationId,
+      editionId,
+      revisionNumber: 1,
+      processorVersion: 1,
+      extractorVersion: 1,
+      parseStatus: "ready",
+      citationStatus: "ready",
+      completenessManifest: {
+        sourceFormat: "docx",
+        expectedUnits: 1,
+        extractedUnits: 1,
+        sectionCount: 1,
+        blockCount: 1,
+        footnoteCount: 0,
+        endnoteCount: 0,
+        truncated: false,
+        warnings: [],
+      },
+      toc: [
+        {
+          sectionId: DOCKED_CHAT_LIBRARY_SECTION_ID,
+          slug: "section-1",
+          title: "Section 1",
+          headingLevel: 1,
+          sectionIndex: 0,
+          children: [],
+        },
+      ],
+      errorCode: null,
+      errorMessage: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    sections: [
+      {
+        id: sectionId,
+        sectionIndex: 0,
+        slug: "section-1",
+        title: "Section 1",
+        headingLevel: 1,
+      },
+    ],
+    parts: [],
+  } satisfies LibraryEditionDetailResponse;
+  const librarySection = {
+    id: sectionId,
+    editionId,
+    revisionId,
+    sectionIndex: 0,
+    slug: "section-1",
+    title: "Section 1",
+    headingLevel: 1,
+    blocks: [
+      {
+        type: "paragraph",
+        anchorId: "p-1",
+        inlines: [{ type: "text", text: "Docked chat library fixture body." }],
+      },
+    ],
+    notes: [],
+    pageProvenance: [],
+    prevSection: null,
+    nextSection: null,
+  } satisfies LibrarySectionDetailResponse;
+  const librarySectionAnnotations = {
+    items: [],
+  } satisfies LibrarySectionAnnotationsResponse;
+  const librarySectionCitations = {
+    statutes: [],
+    decisions: [],
+    occurrences: [],
+    truncated: false,
+  } satisfies LibrarySectionCitationsResponse;
+  return {
+    invoice,
+    report,
+    correspondence,
+    registryLookup,
+    libraryEdition,
+    librarySection,
+    librarySectionAnnotations,
+    librarySectionCitations,
+  };
 };

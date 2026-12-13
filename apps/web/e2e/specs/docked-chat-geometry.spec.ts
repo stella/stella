@@ -207,7 +207,8 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
         if (
           isMainReader &&
           viewport.width === 390 &&
-          !host.template.startsWith("/law")
+          !host.template.startsWith("/law") &&
+          !host.template.startsWith("/knowledge/library")
         ) {
           const inspector = page.getByRole("dialog", {
             name: messages.inspector.title,

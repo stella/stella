@@ -9,6 +9,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { fileSchema } from "@/api/lib/custom-schema";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   type DerivedLibraryFileMetadata,
@@ -105,30 +106,34 @@ const inspectLibraryImport = createSafeRootHandler(
 
     const existingWorks = yield* Result.await(
       safeDb(async (tx) => {
-        const works = await tx
-          .select({
-            id: libraryWorks.id,
-            title: libraryWorks.title,
-            authors: libraryWorks.authors,
-            primaryActEli: libraryWorks.primaryActEli,
-          })
-          .from(libraryWorks)
-          .where(eq(libraryWorks.organizationId, organizationId))
-          .orderBy(desc(libraryWorks.updatedAt))
-          .limit(500);
+        const { rows: works } = await readCapped(
+          tx
+            .select({
+              id: libraryWorks.id,
+              title: libraryWorks.title,
+              authors: libraryWorks.authors,
+              primaryActEli: libraryWorks.primaryActEli,
+            })
+            .from(libraryWorks)
+            .where(eq(libraryWorks.organizationId, organizationId))
+            .orderBy(desc(libraryWorks.updatedAt)),
+          500,
+        );
 
-        const editions = await tx
-          .select({
-            id: libraryEditions.id,
-            workId: libraryEditions.workId,
-            editionLabel: libraryEditions.editionLabel,
-            isbn: libraryEditions.isbn,
-            sourceSha256Hex: libraryEditions.sourceSha256Hex,
-          })
-          .from(libraryEditions)
-          .where(eq(libraryEditions.organizationId, organizationId))
-          .orderBy(desc(libraryEditions.createdAt))
-          .limit(2000);
+        const { rows: editions } = await readCapped(
+          tx
+            .select({
+              id: libraryEditions.id,
+              workId: libraryEditions.workId,
+              editionLabel: libraryEditions.editionLabel,
+              isbn: libraryEditions.isbn,
+              sourceSha256Hex: libraryEditions.sourceSha256Hex,
+            })
+            .from(libraryEditions)
+            .where(eq(libraryEditions.organizationId, organizationId))
+            .orderBy(desc(libraryEditions.createdAt)),
+          2000,
+        );
 
         const editionsByWork = new Map<
           string,

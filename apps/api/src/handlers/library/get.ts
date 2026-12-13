@@ -12,6 +12,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import { libraryWorkParamsSchema } from "./schemas";
@@ -60,46 +61,52 @@ const getLibraryWork = createSafeRootHandler(
           return null;
         }
 
-        const editions = await tx
-          .select()
-          .from(libraryEditions)
-          .where(
-            and(
-              eq(libraryEditions.organizationId, organizationId),
-              eq(libraryEditions.workId, work.id),
-            ),
-          )
-          .orderBy(desc(libraryEditions.createdAt))
-          .limit(MAX_EDITIONS_PER_WORK);
+        const { rows: editions } = await readCapped(
+          tx
+            .select()
+            .from(libraryEditions)
+            .where(
+              and(
+                eq(libraryEditions.organizationId, organizationId),
+                eq(libraryEditions.workId, work.id),
+              ),
+            )
+            .orderBy(desc(libraryEditions.createdAt)),
+          MAX_EDITIONS_PER_WORK,
+        );
 
         if (editions.length === 0) {
           return { work, editions: [], revisions: [], jobs: [] };
         }
 
         const editionIds = editions.map((edition) => edition.id);
-        const revisions = await tx
-          .select()
-          .from(libraryRevisions)
-          .where(
-            and(
-              eq(libraryRevisions.organizationId, organizationId),
-              inArray(libraryRevisions.editionId, editionIds),
-            ),
-          )
-          .orderBy(desc(libraryRevisions.revisionNumber))
-          .limit(MAX_REVISIONS_PER_WORK);
+        const { rows: revisions } = await readCapped(
+          tx
+            .select()
+            .from(libraryRevisions)
+            .where(
+              and(
+                eq(libraryRevisions.organizationId, organizationId),
+                inArray(libraryRevisions.editionId, editionIds),
+              ),
+            )
+            .orderBy(desc(libraryRevisions.revisionNumber)),
+          MAX_REVISIONS_PER_WORK,
+        );
 
-        const jobs = await tx
-          .select()
-          .from(libraryIngestionJobs)
-          .where(
-            and(
-              eq(libraryIngestionJobs.organizationId, organizationId),
-              inArray(libraryIngestionJobs.editionId, editionIds),
-            ),
-          )
-          .orderBy(desc(libraryIngestionJobs.createdAt))
-          .limit(MAX_JOBS_PER_WORK);
+        const { rows: jobs } = await readCapped(
+          tx
+            .select()
+            .from(libraryIngestionJobs)
+            .where(
+              and(
+                eq(libraryIngestionJobs.organizationId, organizationId),
+                inArray(libraryIngestionJobs.editionId, editionIds),
+              ),
+            )
+            .orderBy(desc(libraryIngestionJobs.createdAt)),
+          MAX_JOBS_PER_WORK,
+        );
 
         return { work, editions, revisions, jobs };
       }),

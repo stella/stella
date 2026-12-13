@@ -37,6 +37,7 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { type FileKey, storedKeyForOrganization } from "@/api/lib/file-key";
 import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -364,38 +365,45 @@ const resolveImportTarget = async ({
     const existingParts: ExistingRevisionPart[] =
       baseRevisionId === null
         ? []
-        : await tx
-            .select({
-              sourceFileId: libraryRevisionParts.sourceFileId,
-              logicalPartId: libraryRevisionParts.logicalPartId,
-              ordinal: libraryRevisionParts.ordinal,
-              partLabel: libraryRevisionParts.partLabel,
-              volumeLabel: libraryRevisionParts.volumeLabel,
-              objectKey: librarySourceFiles.objectKey,
-              sha256Hex: librarySourceFiles.sha256Hex,
-              mime: librarySourceFiles.mime,
-              filename: librarySourceFiles.filename,
-            })
-            .from(libraryRevisionParts)
-            .innerJoin(
-              librarySourceFiles,
-              and(
-                eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
-                eq(
-                  librarySourceFiles.organizationId,
-                  libraryRevisionParts.organizationId,
-                ),
-              ),
+        : (
+            await readCapped(
+              tx
+                .select({
+                  sourceFileId: libraryRevisionParts.sourceFileId,
+                  logicalPartId: libraryRevisionParts.logicalPartId,
+                  ordinal: libraryRevisionParts.ordinal,
+                  partLabel: libraryRevisionParts.partLabel,
+                  volumeLabel: libraryRevisionParts.volumeLabel,
+                  objectKey: librarySourceFiles.objectKey,
+                  sha256Hex: librarySourceFiles.sha256Hex,
+                  mime: librarySourceFiles.mime,
+                  filename: librarySourceFiles.filename,
+                })
+                .from(libraryRevisionParts)
+                .innerJoin(
+                  librarySourceFiles,
+                  and(
+                    eq(
+                      librarySourceFiles.id,
+                      libraryRevisionParts.sourceFileId,
+                    ),
+                    eq(
+                      librarySourceFiles.organizationId,
+                      libraryRevisionParts.organizationId,
+                    ),
+                  ),
+                )
+                .where(
+                  and(
+                    eq(libraryRevisionParts.organizationId, organizationId),
+                    eq(libraryRevisionParts.editionId, row.id),
+                    eq(libraryRevisionParts.revisionId, baseRevisionId),
+                  ),
+                )
+                .orderBy(asc(libraryRevisionParts.ordinal)),
+              200,
             )
-            .where(
-              and(
-                eq(libraryRevisionParts.organizationId, organizationId),
-                eq(libraryRevisionParts.editionId, row.id),
-                eq(libraryRevisionParts.revisionId, baseRevisionId),
-              ),
-            )
-            .orderBy(asc(libraryRevisionParts.ordinal))
-            .limit(200);
+          ).rows;
     return {
       edition: row,
       nextRevisionNumber: (latestRev?.revisionNumber ?? 0) + 1,

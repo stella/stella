@@ -9,6 +9,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { escapeLike } from "@/api/lib/escape-like";
 import type {
   UnbackedProjectionKeys,
@@ -91,16 +92,14 @@ const listLibraryWorks = createSafeRootHandler(
             )
           : eq(libraryWorks.organizationId, organizationId);
 
-        const worksRows = await tx
-          .select()
-          .from(libraryWorks)
-          .where(whereClause)
-          .orderBy(desc(libraryWorks.updatedAt), desc(libraryWorks.id))
-          .limit(MAX_WORKS_PER_PAGE + 1);
-        return {
-          rows: worksRows.slice(0, MAX_WORKS_PER_PAGE),
-          truncated: worksRows.length > MAX_WORKS_PER_PAGE,
-        };
+        return readCapped(
+          tx
+            .select()
+            .from(libraryWorks)
+            .where(whereClause)
+            .orderBy(desc(libraryWorks.updatedAt), desc(libraryWorks.id)),
+          MAX_WORKS_PER_PAGE,
+        );
       }),
     );
 
@@ -112,34 +111,38 @@ const listLibraryWorks = createSafeRootHandler(
     const workIds = works.map((work) => work.id);
     const { editions, revisions } = yield* Result.await(
       safeDb(async (tx) => {
-        const editionRows = await tx
-          .select()
-          .from(libraryEditions)
-          .where(
-            and(
-              eq(libraryEditions.organizationId, organizationId),
-              inArray(libraryEditions.workId, workIds),
-            ),
-          )
-          .orderBy(desc(libraryEditions.createdAt))
-          .limit(MAX_EDITIONS_PER_PAGE);
+        const { rows: editionRows } = await readCapped(
+          tx
+            .select()
+            .from(libraryEditions)
+            .where(
+              and(
+                eq(libraryEditions.organizationId, organizationId),
+                inArray(libraryEditions.workId, workIds),
+              ),
+            )
+            .orderBy(desc(libraryEditions.createdAt)),
+          MAX_EDITIONS_PER_PAGE,
+        );
 
         if (editionRows.length === 0) {
           return { editions: editionRows, revisions: [] };
         }
 
         const editionIds = editionRows.map((edition) => edition.id);
-        const revisionRows = await tx
-          .select(REVISION_SUMMARY_COLUMNS)
-          .from(libraryRevisions)
-          .where(
-            and(
-              eq(libraryRevisions.organizationId, organizationId),
-              inArray(libraryRevisions.editionId, editionIds),
-            ),
-          )
-          .orderBy(desc(libraryRevisions.revisionNumber))
-          .limit(MAX_REVISIONS_PER_PAGE);
+        const { rows: revisionRows } = await readCapped(
+          tx
+            .select(REVISION_SUMMARY_COLUMNS)
+            .from(libraryRevisions)
+            .where(
+              and(
+                eq(libraryRevisions.organizationId, organizationId),
+                inArray(libraryRevisions.editionId, editionIds),
+              ),
+            )
+            .orderBy(desc(libraryRevisions.revisionNumber)),
+          MAX_REVISIONS_PER_PAGE,
+        );
 
         return { editions: editionRows, revisions: revisionRows };
       }),

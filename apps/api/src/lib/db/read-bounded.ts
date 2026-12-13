@@ -33,6 +33,29 @@ export const readBounded = async <TRow>(
   return { type: "complete", rows };
 };
 
+export type CappedReadResult<TRow> = {
+  /** Leading rows up to `cap`, in the order they were read. */
+  rows: TRow[];
+  /** True when the sentinel row arrived: more than `cap` rows exist. */
+  truncated: boolean;
+};
+
+/**
+ * Reads up to `cap` rows plus one sentinel row, returning the leading `cap`
+ * rows and `truncated: true` when more rows exist, for summaries that display
+ * leading rows and signal truncation rather than refusing the whole read.
+ */
+export const readCapped = async <TRow>(
+  query: BoundedReadQuery<TRow>,
+  cap: number,
+): Promise<CappedReadResult<TRow>> => {
+  const rows = await query.limit(boundedReadLimit(cap));
+  if (rows.length > cap) {
+    return { rows: rows.slice(0, cap), truncated: true };
+  }
+  return { rows, truncated: false };
+};
+
 type GroupedReadQuery<TLimited> = { limit: (limit: number) => TLimited };
 type GroupedReadOptions<TLimited, TRow> = {
   cap: number;
@@ -123,6 +146,7 @@ export const readCursorPage = async <TRow>(
 export const BOUNDED_READ_EXPORTS = {
   readBounded,
   readBoundedByGroup,
+  readCapped,
   readCappedByGroup,
   readCursorPage,
 } as const;
