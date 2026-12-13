@@ -790,6 +790,26 @@ test.each(["case-law.sitemap-month-count", "case-law.sitemap-shard-read"])(
   },
 );
 
+for (const id of [
+  "case-law.citation-key-reopen-contest",
+  "case-law.citation-host-reopen-page",
+  "case-law.citation-key-reopen-revive",
+] as const) {
+  test(`${id} starts at its cursor and stops at its limit`, async () => {
+    const entry =
+      QUERY_PLAN_REGISTRY.find((candidate) => candidate.id === id) ??
+      panic(`${id} has no query-plan entry`);
+    const scan = (await explainPhysical(entry.role, entry.build)).find(
+      ({ relation }) => relation === "case_law_citations",
+    );
+    // The cursor is an index condition and nothing is filtered: a filter
+    // would read past the page for rows it rejects.
+    expect(scan?.indexCond ?? "").toMatch(/ROW\(.+, id\) > ROW\(/u);
+    expect(scan?.filter ?? null).toBeNull();
+    expect(scan?.limitAbove).toBe(true);
+  });
+}
+
 test("a change-log prune page starts at its position inside the key and stops at its limit", async () => {
   const entry = QUERY_PLAN_REGISTRY.find(
     (candidate) => candidate.id === "corpus-change-log.prune-window",

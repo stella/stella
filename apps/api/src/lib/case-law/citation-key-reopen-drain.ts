@@ -17,6 +17,11 @@ import type { CitationHostReopenFailure } from "@/api/lib/case-law/citation-host
 import { coalescedGraphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import { CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS } from "@/api/lib/case-law/citation-key-reopen-transitions";
 import {
+  BEFORE_FIRST_CITATION,
+  citationPageSql,
+  inCitationPageOrder,
+} from "@/api/lib/case-law/citation-page-read";
+import {
   citationReopenBackoff,
   nextCitationReopen,
 } from "@/api/lib/case-law/citation-reopen-claim";
@@ -146,40 +151,6 @@ type KeyReopenQuery =
       size: number;
     };
 
-/** Sorts before every citation id: a page from its first citation. */
-const BEFORE_FIRST_CITATION = "00000000-0000-0000-0000-000000000000";
-
-/**
- * Read one citation page through its (key, id) index, whatever the statistics
- * say. An index on the key alone needs a sort, and a planner that expects few
- * rows takes it: it then reads every citation under the key for a page of any
- * size. With sorts off, the index in page order is the one plan left.
- */
-export const inCitationPageOrder = async <T>(
-  tx: Pick<Transaction, "execute">,
-  read: () => Promise<T>,
-): Promise<T> => {
-  await tx.execute(sql`
-    SELECT set_config('enable_sort', 'off', true),
-           set_config('enable_incremental_sort', 'off', true)
-  `);
-  const page = await read();
-  // A read that fails takes the settings with its transaction.
-  await tx.execute(sql`
-    SELECT set_config('enable_sort', (
-             SELECT reset_val FROM pg_settings WHERE name = 'enable_sort'
-           ), true),
-           set_config('enable_incremental_sort', (
-             SELECT reset_val FROM pg_settings WHERE name = 'enable_incremental_sort'
-           ), true)
-  `);
-  return page;
-};
-
-// A citation page is a range of its (key, id) index, ordered by both columns.
-// An equality on the key would leave `ORDER BY id` to the primary key too, and
-// a walk of that reads every later citation once the key's own rows run out.
-//
 // The match-key index orders null dates last. A tuple comparison with null
 // could lose every remaining undated holder, so seek each suffix separately.
 // A left join keeps uncited positions in the walk, including tombstones.
@@ -237,20 +208,21 @@ export const keyReopenQuery = (options: KeyReopenQuery): SQL => {
               value: sql`${targetId}::uuid`,
               among: sql``,
             };
-      const after = sql`${scan.cursorCitationId ?? BEFORE_FIRST_CITATION}::uuid`;
       const citingNotBefore = (bound: string | null) =>
         bound === null
           ? sql``
           : sql`AND (d.decision_date IS NULL OR d.decision_date >= ${bound}::date)`;
       const cue = sql`(d.country || ':' || p.cited_court_country)`;
       return sql`
-    WITH page AS MATERIALIZED (
-      SELECT id, citing_decision_id, cited_court_country, resolution_status,
-             resolution_attempted_at
-        FROM ${caseLawCitations}
-       WHERE (${axis}, id) > (${value}, ${after}) AND ${axis} <= ${value}
-         ${among}
-       ORDER BY ${axis}, id LIMIT ${size}
+    WITH page AS MATERIALIZED (${citationPageSql({
+      columns: sql`id, citing_decision_id, cited_court_country,
+             resolution_status, resolution_attempted_at`,
+      axis,
+      value,
+      after: sql`${scan.cursorCitationId ?? BEFORE_FIRST_CITATION}::uuid`,
+      among,
+      size,
+    })}
     )
     SELECT p.id::text AS id, (
       ${targetId === null ? sql`true` : sql`p.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}`}

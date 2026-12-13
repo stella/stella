@@ -19,10 +19,14 @@ import {
   claimNextKeyReopen,
   drainKeyReopenPage,
   HOLDER_SEEK_SIZE,
-  inCitationPageOrder,
   keyReopenQuery,
 } from "@/api/lib/case-law/citation-key-reopen-drain";
+import {
+  BEFORE_FIRST_CITATION,
+  inCitationPageOrder,
+} from "@/api/lib/case-law/citation-page-read";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
+import { hostReopenPageSql } from "@/api/lib/case-law/citation-resolution-transitions";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { isTimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -43,11 +47,15 @@ const PLAN_TEST_TIMEOUT_MS = 60_000;
 const PAGE_SIZE = 8;
 const HOT_ROWS = 128;
 // One holder draws a sixteenth of all citations, every one of them among the
-// oldest. At that share an equality on the holder ordered by id alone walks the
-// primary key, and its last page reads every younger citation.
+// oldest, so a page that leaves its range has the rest of the corpus to read.
 const CORPUS_ROWS = HOT_ROWS * 8;
 // Each row binds seven values, and one statement binds at most 65,535.
 const CITATION_INSERT_ROWS = 4096;
+
+const CITATION_PAGE_INDEXES = new Set([
+  "case_law_citations_cited_page_idx",
+  "case_law_citations_reopenable_match_key_page_idx",
+]);
 
 const plansOf = (value: unknown): Record<string, unknown>[] => {
   if (!isRecord(value)) {
@@ -92,6 +100,12 @@ const assertSeekPlan = (result: unknown, index: string, deep: boolean) => {
   }
   for (const seek of seeks) {
     expect(typeof seek["Index Cond"]).toBe("string");
+    if (CITATION_PAGE_INDEXES.has(index)) {
+      // The range orders the page by itself. An equality on the value would
+      // leave the order to the planner's estimate of the primary key.
+      expect(seek["Index Cond"]).toMatch(/ROW\(.+, id\) > ROW\(/u);
+      expect(seek["Filter"]).toBeUndefined();
+    }
     const visited = seek["Actual Rows"];
     if (typeof visited === "number") {
       expect(visited).toBeLessThanOrEqual(
@@ -219,7 +233,7 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
 
   // timeout: seed a skewed fixture and measure first and deep seeks under both plan modes.
   test(
-    "holder, contest and revive seeks use bounded index ranges on a skewed corpus",
+    "holder, contest, host and revive seeks use bounded index ranges on a skewed corpus",
     async () => {
       await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
         const { db } = openClient({
@@ -261,7 +275,12 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
               citationKey: citationFixtureKeyOf(
                 ordinal <= HOT_ROWS ? key : `${key}${ordinal}`,
               ),
-              resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+              // Half of the holder's links wait for the walk: a page that
+              // filtered on the status would read past them.
+              resolutionStatus:
+                ordinal <= HOT_ROWS && ordinal % 2 === 0
+                  ? CITATION_RESOLUTION_STATUS.PENDING
+                  : CITATION_RESOLUTION_STATUS.RESOLVED,
             })),
             ...ordinals.map((ordinal) => ({
               id: toSafeId<"caseLawCitation">(indexedId(CORPUS_ROWS + ordinal)),
@@ -344,6 +363,17 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
                   activatedAt,
                   cursorCitationId: cursor === null ? null : indexedId(cursor),
                 },
+              }),
+              "case_law_citations_cited_page_idx",
+            );
+            // The host drain pages the same index from the host's own cursor.
+            await measurePage(
+              hostReopenPageSql({
+                host: holder,
+                cursor: toSafeId<"caseLawCitation">(
+                  cursor === null ? BEFORE_FIRST_CITATION : indexedId(cursor),
+                ),
+                size: PAGE_SIZE,
               }),
               "case_law_citations_cited_page_idx",
             );
