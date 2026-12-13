@@ -745,11 +745,89 @@ const ChatMessageNodeImpl = ({
   );
 };
 
+const areTextMessagePropsEqual = (
+  prev: ChatMessageNodeProps,
+  next: ChatMessageNodeProps,
+): boolean =>
+  prev.author === next.author &&
+  prev.authorName === next.authorName &&
+  prev.contextMatterIds === next.contextMatterIds &&
+  prev.isGenerating === next.isGenerating &&
+  prev.restorationPairs === next.restorationPairs &&
+  prev.rewriteNote === next.rewriteNote &&
+  prev.threadRef === next.threadRef &&
+  prev.userMessageEdit === next.userMessageEdit;
+
+const areAssistantStatePropsEqual = (
+  prev: ChatMessageNodeProps,
+  next: ChatMessageNodeProps,
+): boolean =>
+  prev.activeFileName === next.activeFileName &&
+  prev.activeOrganizationId === next.activeOrganizationId &&
+  prev.assistantTextDensity === next.assistantTextDensity &&
+  prev.attributionOfEdit === next.attributionOfEdit &&
+  prev.attributionPerson === next.attributionPerson &&
+  prev.canFork === next.canFork &&
+  prev.canRetry === next.canRetry &&
+  prev.contextMatterIds === next.contextMatterIds &&
+  prev.disabled === next.disabled &&
+  prev.exportArtifact === next.exportArtifact &&
+  prev.followUps === next.followUps &&
+  prev.isAwaitingUser === next.isAwaitingUser &&
+  prev.isGenerating === next.isGenerating &&
+  prev.isLatestAssistantMessage === next.isLatestAssistantMessage &&
+  prev.readOnly === next.readOnly &&
+  prev.revisionThreadId === next.revisionThreadId &&
+  prev.shouldShowToolCalls === next.shouldShowToolCalls &&
+  prev.streamdownComponents === next.streamdownComponents &&
+  prev.threadRef === next.threadRef &&
+  prev.turnRunning === next.turnRunning &&
+  prev.workspaceId === next.workspaceId;
+
+const areAssistantHandlerPropsEqual = (
+  prev: ChatMessageNodeProps,
+  next: ChatMessageNodeProps,
+): boolean =>
+  prev.askUserEditAndRerun === next.askUserEditAndRerun &&
+  prev.continuePaused === next.continuePaused &&
+  prev.onAnswerEdited === next.onAnswerEdited &&
+  prev.onAskUserEditingChange === next.onAskUserEditingChange &&
+  prev.onAskUserSubmit === next.onAskUserSubmit &&
+  prev.onCreateDocumentResolve === next.onCreateDocumentResolve &&
+  prev.onOpenCreateDocumentDraft === next.onOpenCreateDocumentDraft &&
+  prev.onOpenCreatedDocument === next.onOpenCreatedDocument &&
+  prev.onOpenPlaybook === next.onOpenPlaybook &&
+  prev.onResend === next.onResend;
+
+const areChatMessageNodePropsEqual = (
+  prev: ChatMessageNodeProps,
+  next: ChatMessageNodeProps,
+): boolean => {
+  if (prev.message !== next.message) {
+    return false;
+  }
+  const policy = CHAT_MESSAGE_RENDER_POLICY[next.message.role];
+  switch (policy) {
+    case "activity":
+      return true;
+    case "text":
+      return areTextMessagePropsEqual(prev, next);
+    case "assistant":
+      return (
+        areAssistantStatePropsEqual(prev, next) &&
+        areAssistantHandlerPropsEqual(prev, next)
+      );
+    default:
+      policy satisfies never;
+      return panic("Unhandled chat message render policy");
+  }
+};
+
 /**
  * Per-message memo boundary so settled turns skip re-rendering on every
  * streamed chunk appended to the active turn.
  */
-const ChatMessageNode = memo(ChatMessageNodeImpl);
+const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
 
 export const ChatThreadMessages = ({
   activitySession,
