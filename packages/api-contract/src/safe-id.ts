@@ -95,6 +95,7 @@ export type SafeIdType =
   | "clauseVariant"
   | "clauseVersion"
   | "libraryWork"
+  | "libraryCollection"
   | "libraryEdition"
   | "librarySourceFile"
   | "libraryRevision"

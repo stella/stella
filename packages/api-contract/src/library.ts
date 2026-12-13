@@ -121,6 +121,34 @@ export const LIBRARY_SECTION_NOT_FOUND_CODE =
 /** Refusal code returned when an uploaded library source file is empty. */
 export const LIBRARY_SOURCE_EMPTY_CODE = "library_source_empty" as const;
 
+/** Refusal code returned when a library collection does not exist in the org. */
+export const LIBRARY_COLLECTION_NOT_FOUND_CODE =
+  "library_collection_not_found" as const;
+
+/** Refusal code returned when reparenting a collection would form a cycle. */
+export const LIBRARY_COLLECTION_CYCLE_CODE =
+  "library_collection_cycle" as const;
+
+/** Refusal code returned when nesting a collection exceeds the maximum depth. */
+export const LIBRARY_COLLECTION_DEPTH_EXCEEDED_CODE =
+  "library_collection_depth_exceeded" as const;
+
+export const LIBRARY_COLLECTION_NAME_MAX_LENGTH = 120;
+export const LIBRARY_COLLECTION_MAX_DEPTH = 4;
+
+/** Curated color tokens for Zotero-style library collections. */
+export const LIBRARY_COLLECTION_COLORS = [
+  "slate",
+  "blue",
+  "emerald",
+  "amber",
+  "rose",
+  "violet",
+  "teal",
+  "orange",
+] as const;
+export type LibraryCollectionColor = (typeof LIBRARY_COLLECTION_COLORS)[number];
+
 export const LIBRARY_WORK_TITLE_MAX_LENGTH = 512;
 export const LIBRARY_WORK_AUTHOR_MAX_LENGTH = 256;
 export const LIBRARY_WORK_AUTHORS_MAX_COUNT = 32;

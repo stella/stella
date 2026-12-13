@@ -8,6 +8,8 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const libraryKeys = {
   all: (organizationId: string) => ["library", organizationId] as const,
+  collections: (organizationId: string) =>
+    [...libraryKeys.all(organizationId), "collections"] as const,
   works: (organizationId: string, q?: string) =>
     [...libraryKeys.all(organizationId), "works", q ?? ""] as const,
   work: (organizationId: string, workId: string) =>
@@ -69,6 +71,19 @@ export const libraryKeys = {
       decisionId,
     ] as const,
 };
+
+export const libraryCollectionsOptions = (organizationId: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.collections(organizationId),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library.collections.get({ fetch: { signal } }),
+        ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const libraryWorksOptions = (organizationId: string, q?: string) =>
   resourceQueryOptions(

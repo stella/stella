@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, desc, eq, ilike, inArray } from "drizzle-orm";
 
 import {
+  libraryCollectionWorks,
   libraryEditions,
   libraryRevisions,
   libraryWorks,
@@ -109,8 +110,24 @@ const listLibraryWorks = createSafeRootHandler(
     }
 
     const workIds = works.map((work) => work.id);
-    const { editions, revisions } = yield* Result.await(
+    const { editions, revisions, memberships } = yield* Result.await(
       safeDb(async (tx) => {
+        const { rows: membershipRows } = await readCapped(
+          tx
+            .select({
+              workId: libraryCollectionWorks.workId,
+              collectionId: libraryCollectionWorks.collectionId,
+            })
+            .from(libraryCollectionWorks)
+            .where(
+              and(
+                eq(libraryCollectionWorks.organizationId, organizationId),
+                inArray(libraryCollectionWorks.workId, workIds),
+              ),
+            ),
+          MAX_REVISIONS_PER_PAGE,
+        );
+
         const { rows: editionRows } = await readCapped(
           tx
             .select()
@@ -126,7 +143,11 @@ const listLibraryWorks = createSafeRootHandler(
         );
 
         if (editionRows.length === 0) {
-          return { editions: editionRows, revisions: [] };
+          return {
+            editions: editionRows,
+            revisions: [],
+            memberships: membershipRows,
+          };
         }
 
         const editionIds = editionRows.map((edition) => edition.id);
@@ -144,9 +165,23 @@ const listLibraryWorks = createSafeRootHandler(
           MAX_REVISIONS_PER_PAGE,
         );
 
-        return { editions: editionRows, revisions: revisionRows };
+        return {
+          editions: editionRows,
+          revisions: revisionRows,
+          memberships: membershipRows,
+        };
       }),
     );
+
+    const collectionIdsByWork = new Map<
+      string,
+      (typeof memberships)[number]["collectionId"][]
+    >();
+    for (const membership of memberships) {
+      const bucket = arrayOrEmpty(collectionIdsByWork.get(membership.workId));
+      bucket.push(membership.collectionId);
+      collectionIdsByWork.set(membership.workId, bucket);
+    }
 
     const latestRevisionByEdition = new Map<
       string,
@@ -177,6 +212,7 @@ const listLibraryWorks = createSafeRootHandler(
       items: works.map((work) => ({
         ...work,
         editions: arrayOrEmpty(editionsByWork.get(work.id)),
+        collectionIds: arrayOrEmpty(collectionIdsByWork.get(work.id)),
       })),
       truncated,
     });

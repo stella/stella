@@ -1,5 +1,9 @@
 import getLibraryDecisionBacklinks from "@/api/handlers/library/backlinks/decisions/list";
 import getLibraryProvisionBacklinks from "@/api/handlers/library/backlinks/provisions/list";
+import createLibraryCollection from "@/api/handlers/library/collections/create";
+import deleteLibraryCollection from "@/api/handlers/library/collections/delete";
+import listLibraryCollections from "@/api/handlers/library/collections/list";
+import updateLibraryCollection from "@/api/handlers/library/collections/update";
 import createLibraryWork from "@/api/handlers/library/create";
 import deleteLibraryWork from "@/api/handlers/library/delete";
 import createLibrarySectionAnnotation from "@/api/handlers/library/editions/annotations/create";
@@ -17,6 +21,7 @@ import commitLibraryImport from "@/api/handlers/library/imports/create";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
 import listLibraryWorks from "@/api/handlers/library/list";
 import updateLibraryWork from "@/api/handlers/library/update";
+import setLibraryWorkCollections from "@/api/handlers/library/works/collections/update";
 import { routes } from "@/api/http/route";
 
 export const libraryRoute = routes(
@@ -26,6 +31,17 @@ export const libraryRoute = routes(
       GET: getLibraryWork,
       POST: updateLibraryWork,
       DELETE: deleteLibraryWork,
+    },
+    "/works/:workId/collections": {
+      PUT: setLibraryWorkCollections,
+    },
+    "/collections": {
+      GET: listLibraryCollections,
+      POST: createLibraryCollection,
+    },
+    "/collections/:collectionId": {
+      PATCH: updateLibraryCollection,
+      DELETE: deleteLibraryCollection,
     },
     "/works/:workId/editions": {
       POST: uploadLibraryEdition,

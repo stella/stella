@@ -762,20 +762,6 @@
       "pt-BR",
       "sk"
     ],
-    "internalLibrary.allBooks": [
-      "ar",
-      "cs",
-      "de",
-      "es",
-      "et",
-      "fr",
-      "hu",
-      "lt",
-      "lv",
-      "pl",
-      "pt-BR",
-      "sk"
-    ],
     "internalLibrary.allJurisdictions": [
       "ar",
       "cs",
@@ -915,6 +901,9 @@
       "pl",
       "pt-BR",
       "sk"
+    ],
+    "internalLibrary.collectionsHeading": [
+      "fr"
     ],
     "internalLibrary.commentariesTab": [
       "ar",

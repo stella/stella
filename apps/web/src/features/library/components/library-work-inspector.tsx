@@ -6,6 +6,7 @@ import { Button } from "@stll/ui/button";
 import {
   BookTextIcon,
   CalendarIcon,
+  CheckIcon,
   FileTextIcon,
   LibraryIcon,
   UploadIcon,
@@ -15,6 +16,11 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { StatusMark } from "@stll/ui/status-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import type { LibraryCollectionItem } from "@/features/library/components/library-collections-rail";
+import {
+  collectionColorTokens,
+  LibraryCollectionFolderIcon,
+} from "@/features/library/library-collection-style";
 import {
   formatStatuteEliChip,
   formatWorkKindLabel,
@@ -29,6 +35,7 @@ export type LibraryInspectorWork = {
   workKind: string;
   jurisdiction: string | null;
   primaryActEli: string | null;
+  collectionIds: string[];
   editions: {
     id: string;
     editionLabel: string;
@@ -48,16 +55,25 @@ export type LibraryInspectorWork = {
 
 export const LibraryWorkInspector = ({
   work,
+  collections,
   canCreate,
+  isUpdatingCollections = false,
   showJurisdiction = false,
   onClose,
   onUploadEdition,
+  onToggleCollection,
 }: {
   work: LibraryInspectorWork;
+  collections: readonly LibraryCollectionItem[];
   canCreate: boolean;
+  isUpdatingCollections?: boolean;
   showJurisdiction?: boolean;
   onClose: () => void;
   onUploadEdition: (work: LibraryInspectorWork) => void;
+  onToggleCollection: (
+    work: LibraryInspectorWork,
+    collectionId: string,
+  ) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -134,6 +150,50 @@ export const LibraryWorkInspector = ({
               <span className="text-muted-foreground text-2xs font-mono">
                 {work.primaryActEli}
               </span>
+            </div>
+          ) : null}
+
+          {collections.length > 0 ? (
+            <div className="flex flex-col gap-2 px-4 py-3">
+              <span className="text-muted-foreground text-xs font-medium">
+                {t("internalLibrary.collectionsHeading")}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {collections.map((col) => {
+                  const assigned = work.collectionIds.includes(col.id);
+                  const tokens = collectionColorTokens(col.color);
+                  return (
+                    <Button
+                      key={col.id}
+                      aria-pressed={assigned}
+                      disabled={!canCreate || isUpdatingCollections}
+                      disabledReason={t("internalLibrary.collectionsHeading")}
+                      onClick={() => onToggleCollection(work, col.id)}
+                      size="xs"
+                      style={assigned ? tokens.chipStyle : undefined}
+                      variant={assigned ? "secondary" : "outline"}
+                    >
+                      {assigned ? (
+                        <CheckIcon
+                          className="size-3"
+                          style={tokens.strokeStyle}
+                        />
+                      ) : (
+                        <LibraryCollectionFolderIcon
+                          className="size-3"
+                          color={col.color}
+                        />
+                      )}
+                      {col.name}
+                    </Button>
+                  );
+                })}
+              </div>
+              {work.collectionIds.length === 0 ? (
+                <span className="text-muted-foreground text-2xs">
+                  {t("internalLibrary.noCollectionsAssigned")}
+                </span>
+              ) : null}
             </div>
           ) : null}
 

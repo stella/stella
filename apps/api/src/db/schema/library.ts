@@ -5,6 +5,7 @@ import {
   LIBRARY_CITATION_RESOLUTION_STATUSES,
   LIBRARY_CITATION_STATUSES,
   LIBRARY_CITATION_TARGET_KINDS,
+  LIBRARY_COLLECTION_COLORS,
   LIBRARY_EDITORIAL_COVERAGE_SOURCES,
   LIBRARY_INGESTION_JOB_STATUSES,
   LIBRARY_INGESTION_STAGES,
@@ -712,7 +713,107 @@ export const libraryCitationOccurrences = p.pgTable(
   ],
 );
 
+/**
+ * Zotero-style organization-wide collection for grouping internal library works.
+ * Supports nested subcollections up to a bounded depth; deleting a collection
+ * removes memberships without deleting the underlying books.
+ */
+export const libraryCollections = p.pgTable(
+  "library_collections",
+  {
+    id: pUuid<"libraryCollection">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    /** Optional parent collection for Zotero-style nested subcollections. */
+    parentId: safeUuid<"libraryCollection">("parent_id"),
+    /** Display name of the collection. */
+    name: p.varchar({ length: 120 }).notNull(),
+    /** Optional curated color token for visual grouping. */
+    color: p.text("color", { enum: LIBRARY_COLLECTION_COLORS }),
+    createdBy: p
+      .text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p
+      .uniqueIndex("library_collections_org_id_uidx")
+      .on(table.organizationId, table.id),
+    p
+      .index("library_collections_org_parent_idx")
+      .on(table.organizationId, table.parentId),
+    p
+      .foreignKey({
+        name: "library_collections_org_parent_fk",
+        columns: [table.organizationId, table.parentId],
+        foreignColumns: [table.organizationId, table.id],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "library_collections_not_self_parent_check",
+      sql`${table.parentId} IS NULL OR ${table.parentId} <> ${table.id}`,
+    ),
+    p.check(
+      "library_collections_color_check",
+      sql`${table.color} IS NULL OR ${table.color} IN (${sqlEnumList(LIBRARY_COLLECTION_COLORS)})`,
+    ),
+    ...orgPolicies(),
+  ],
+);
+
+/**
+ * Many-to-many membership linking an internal library work to one or more
+ * collections. A book may appear in multiple collections simultaneously.
+ */
+export const libraryCollectionWorks = p.pgTable(
+  "library_collection_works",
+  {
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    collectionId: safeUuid<"libraryCollection">("collection_id").notNull(),
+    workId: safeUuid<"libraryWork">("work_id").notNull(),
+    addedBy: p
+      .text("added_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p.primaryKey({
+      name: "library_collection_works_pk",
+      columns: [table.collectionId, table.workId],
+    }),
+    p
+      .foreignKey({
+        name: "library_collection_works_org_collection_fk",
+        columns: [table.organizationId, table.collectionId],
+        foreignColumns: [
+          libraryCollections.organizationId,
+          libraryCollections.id,
+        ],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "library_collection_works_org_work_fk",
+        columns: [table.organizationId, table.workId],
+        foreignColumns: [libraryWorks.organizationId, libraryWorks.id],
+      })
+      .onDelete("cascade"),
+    p
+      .index("library_collection_works_org_work_idx")
+      .on(table.organizationId, table.workId),
+    ...orgPolicies(),
+  ],
+);
+
 export type LibraryWork = typeof libraryWorks.$inferSelect;
+export type LibraryCollection = typeof libraryCollections.$inferSelect;
+export type LibraryCollectionWork = typeof libraryCollectionWorks.$inferSelect;
 export type LibraryEdition = typeof libraryEditions.$inferSelect;
 export type LibraryRevision = typeof libraryRevisions.$inferSelect;
 export type LibraryIngestionJob = typeof libraryIngestionJobs.$inferSelect;
