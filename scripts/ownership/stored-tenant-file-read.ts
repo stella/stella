@@ -5,13 +5,13 @@ export default {
   capability: "Reading tenant-scoped stored file bytes",
   owner: ["apps/api/src/lib/file-scan/stored-file.ts"],
   summary:
-    "`readStoredFile` owns stored file reads for request delivery. Named " +
+    "`readTenantStoredFile` owns stored file reads confined to one workspace. Named " +
     "processing, maintenance, and transport-test consumers use the raw " +
     "readers for their specific operations.",
   enforcement: {
     kind: "import",
     specifiers: ["@/api/lib/s3-presign"],
-    names: ["readTenantS3ArrayBuffer"],
+    names: ["openTenantS3ObjectStream", "readTenantS3ArrayBuffer"],
     allowed: [
       {
         path: "apps/api/src/lib/file-delivery/owned-source.ts",
@@ -44,6 +44,15 @@ export default {
       {
         path: "apps/api/src/lib/ocr-local/recognize-local.ts",
         reason: "Loads tenant-scoped source bytes for local recognition.",
+      },
+      {
+        path: "apps/api/src/lib/files/mailbox-stream-text.ts",
+        reason: "Streams a tenant-scoped mailbox too large to hold whole.",
+      },
+      {
+        path: "apps/api/src/lib/files/reserved-object-evidence.ts",
+        reason:
+          "Compares a stored object with its unsettled write reservation; the bytes reach no parser.",
       },
       {
         path: "apps/api/src/lib/s3-presign.test.ts",

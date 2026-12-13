@@ -31,6 +31,11 @@ import {
   PREPUBLICATION_COPY_INTENT_LEASE_MS,
 } from "@/api/lib/files/object-cleanup-intent-fence";
 import {
+  ownerObjectEvidence,
+  type ReservedObjectEvidence,
+  tenantObjectEvidence,
+} from "@/api/lib/files/reserved-object-evidence";
+import {
   authorizeOperation,
   snapshotOperationInput,
 } from "@/api/lib/proofs/checked-transaction";
@@ -311,6 +316,7 @@ const lockOrganizationFileLedger = async ({
 export const reserveOrganizationFileBytes = async (
   { organizationId, objectKey, sizeBytes, contentSha256Hex }: FileUsageInput,
   db?: FileUsageDb,
+  evidence: ReservedObjectEvidence = ownerObjectEvidence,
 ): Promise<Result<FileUsageReservation, OrganizationFileUsageError>> => {
   if (!envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS) {
     return Result.ok({ status: "disabled" } as const);
@@ -439,6 +445,7 @@ export const reserveOrganizationFileBytes = async (
       const recovered = await recoverOrganizationFileReservations(
         [{ organizationId, objectKey }],
         db,
+        evidence,
       );
       if (Result.isError(recovered)) {
         return Result.err(recovered.error);
@@ -447,6 +454,7 @@ export const reserveOrganizationFileBytes = async (
         return await reserveOrganizationFileBytes(
           { organizationId, objectKey, sizeBytes, contentSha256Hex },
           db,
+          evidence,
         );
       }
       return Result.err(
@@ -502,9 +510,14 @@ export const authorizeOrganizationFileWrite = async <
 >(
   input: Input,
   db?: FileUsageDb,
+  evidence?: ReservedObjectEvidence,
 ) => {
   const operation = snapshotOperationInput(input);
-  const reservation = await reserveOrganizationFileBytes(operation, db);
+  const reservation = await reserveOrganizationFileBytes(
+    operation,
+    db,
+    evidence,
+  );
   if (Result.isError(reservation)) {
     return Result.err(reservation.error);
   }
@@ -649,15 +662,21 @@ export const runCheckedOrganizationFileCopy = async <
     : Result.ok(copied.value.value);
 };
 
-/** Reserve before external I/O and settle only after the provider confirms it. */
-export const writeOrganizationFile = async <T, Content>(
-  input: FileUsageInput & {
-    content: Content;
-    write: (checked: CheckedFileWrite<Content>) => Promise<T>;
-    db?: FileUsageDb;
-  },
+type OrganizationFileWriteInput<T, Content> = FileUsageInput & {
+  content: Content;
+  write: (checked: CheckedFileWrite<Content>) => Promise<T>;
+  db?: FileUsageDb;
+};
+
+const writeFileWithEvidence = async <T, Content>(
+  input: OrganizationFileWriteInput<T, Content>,
+  evidence: ReservedObjectEvidence,
 ): Promise<Result<T, OrganizationFileUsageError>> => {
-  const authorization = await authorizeOrganizationFileWrite(input, input.db);
+  const authorization = await authorizeOrganizationFileWrite(
+    input,
+    input.db,
+    evidence,
+  );
   if (Result.isError(authorization)) {
     return Result.err(authorization.error);
   }
@@ -665,6 +684,29 @@ export const writeOrganizationFile = async <T, Content>(
     async (operation) => await runCheckedOrganizationFileWrite(operation),
   );
 };
+
+/** Reserve before external I/O and settle only after the provider confirms it. */
+export const writeOrganizationFile = async <T, Content>(
+  input: OrganizationFileWriteInput<T, Content>,
+): Promise<Result<T, OrganizationFileUsageError>> =>
+  await writeFileWithEvidence(input, ownerObjectEvidence);
+
+/**
+ * {@link writeOrganizationFile} for a process that reaches storage only
+ * through sessions confined to a workspace: an unsettled earlier write is
+ * recovered through `workspaceId`'s session. An object that session cannot
+ * tell from an absent one leaves the reservation to the periodic sweep.
+ */
+export const writeTenantOrganizationFile = async <T, Content>({
+  workspaceId,
+  ...input
+}: OrganizationFileWriteInput<T, Content> & {
+  workspaceId: SafeId<"workspace">;
+}): Promise<Result<T, OrganizationFileUsageError>> =>
+  await writeFileWithEvidence(
+    input,
+    tenantObjectEvidence({ organizationId: input.organizationId, workspaceId }),
+  );
 
 export const copyOrganizationFile = async <T, E, Source>(
   input: FileUsageInput & {
@@ -1306,6 +1348,7 @@ const reserveOrganizationFilesBytesOnce = async (
 const recoverOrganizationFileReservations = async (
   inputs: readonly Pick<FileUsageInput, "organizationId" | "objectKey">[],
   db?: FileUsageDb,
+  evidence: ReservedObjectEvidence = ownerObjectEvidence,
 ): Promise<Result<boolean, OrganizationFileUsageError>> => {
   const rows = await Result.tryPromise({
     try: async () =>
@@ -1326,9 +1369,6 @@ const recoverOrganizationFileReservations = async (
   const inputByKey = new Map(inputs.map((input) => [input.objectKey, input]));
   const toCommit: FileUsageReservation[] = [];
   const toRelease: FileUsageReservation[] = [];
-  const { headObject } = await import("@/api/lib/s3-presign");
-  const { getS3ObjectWithSignal, isMissingS3ObjectError } =
-    await import("@/api/lib/s3");
   for (const object of rows.value) {
     if (
       inputByKey.get(object.objectKey)?.organizationId !==
@@ -1352,44 +1392,44 @@ const recoverOrganizationFileReservations = async (
       objectKey: object.objectKey,
       writeId: object.writeId,
     };
-    const head = await headObject(object.objectKey);
-    if (Result.isError(head)) {
-      if (!isMissingS3ObjectError(head.error.cause)) {
-        return Result.err(storageUnavailable(head.error));
-      }
+    const stored = await evidence.inspect(object.objectKey);
+    if (stored.status === "unavailable") {
+      return Result.err(storageUnavailable(stored.cause));
+    }
+    if (stored.status === "undecided") {
+      continue;
+    }
+    if (stored.status === "missing") {
       if (ageMs >= FILE_RESERVATION_ABANDON_DELAY_MS) {
         toRelease.push(reservation);
       }
       continue;
     }
     if (
-      head.value.contentLength !==
+      stored.contentLength !==
       Number(object.pendingSizeBytes ?? object.sizeBytes)
     ) {
       continue;
     }
     if (
       object.expectedSha256Hex === null &&
-      (head.value.lastModified === null ||
-        head.value.lastModified.getTime() + S3_LAST_MODIFIED_PRECISION_MS <
+      (stored.lastModified === null ||
+        stored.lastModified.getTime() + S3_LAST_MODIFIED_PRECISION_MS <
           object.reservationStartedAt.getTime())
     ) {
       continue;
     }
     if (object.expectedSha256Hex !== null) {
-      const read = await Result.tryPromise({
-        try: async () =>
-          await getS3ObjectWithSignal(
-            object.objectKey,
-            AbortSignal.timeout(30_000),
-          ),
-        catch: storageUnavailable,
-      });
-      if (Result.isError(read)) {
-        return Result.err(read.error);
+      const read = await evidence.read(
+        object.objectKey,
+        AbortSignal.timeout(30_000),
+      );
+      if (read.status === "unavailable") {
+        return Result.err(storageUnavailable(read.cause));
       }
       if (
-        hashSha256Hex(new Uint8Array(read.value)) !== object.expectedSha256Hex
+        read.status === "undecided" ||
+        hashSha256Hex(new Uint8Array(read.bytes)) !== object.expectedSha256Hex
       ) {
         continue;
       }

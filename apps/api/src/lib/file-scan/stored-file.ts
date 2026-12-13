@@ -7,24 +7,30 @@ import { readS3BytesBounded, readS3ObjectBounded } from "@/api/lib/s3";
 import type { S3SigningScope } from "@/api/lib/s3-presign";
 import { readTenantS3ArrayBuffer } from "@/api/lib/s3-presign";
 
-type ReadStoredFileInput = {
+type StoredFileIdentity = {
   key: FileKey;
   mimeType: string;
   fileName?: string;
-} & (
-  | { scope?: undefined; signal?: AbortSignal; maxBytes?: number }
-  /** Read through the tenant client, refusing keys outside this scope. */
-  | { scope: S3SigningScope; signal: AbortSignal; maxBytes?: undefined }
-);
+};
+
+type ReadStoredFileInput = StoredFileIdentity & {
+  signal?: AbortSignal;
+  maxBytes?: number;
+  /**
+   * This read is not confined to a tenant: one that must be goes through
+   * {@link readTenantStoredFile}.
+   */
+  scope?: never;
+};
+
+export type ReadTenantStoredFileInput = StoredFileIdentity & {
+  /** The organization and workspace the key must lie in. */
+  scope: S3SigningScope;
+  signal: AbortSignal;
+  maxBytes?: number;
+};
 
 const readBytes = async (input: ReadStoredFileInput): Promise<ArrayBuffer> => {
-  if (input.scope !== undefined) {
-    return await readTenantS3ArrayBuffer({
-      key: input.key,
-      scope: input.scope,
-      signal: input.signal,
-    });
-  }
   let bytes: Uint8Array;
   if (input.signal === undefined) {
     bytes = await readS3BytesBounded({
@@ -48,6 +54,17 @@ const readBytes = async (input: ReadStoredFileInput): Promise<ArrayBuffer> => {
     : bytes.slice().buffer;
 };
 
+const storedScannedFile = (
+  { fileName, key, mimeType }: StoredFileIdentity,
+  bytes: ArrayBuffer,
+): ScannedFile =>
+  mintScannedFile({
+    bytes,
+    fileName: fileName ?? key,
+    mimeType,
+    source: { type: "stored", key },
+  });
+
 /**
  * Reads a file key from the documents bucket as a `ScannedFile`. Objects reach
  * a file key only after a scan or as server-built derivatives of one, so the
@@ -55,10 +72,24 @@ const readBytes = async (input: ReadStoredFileInput): Promise<ArrayBuffer> => {
  */
 export const readStoredFile = async (
   input: ReadStoredFileInput,
-): Promise<ScannedFile> =>
-  mintScannedFile({
-    bytes: await readBytes(input),
-    fileName: input.fileName ?? input.key,
-    mimeType: input.mimeType,
-    source: { type: "stored", key: input.key },
-  });
+): Promise<ScannedFile> => storedScannedFile(input, await readBytes(input));
+
+/**
+ * {@link readStoredFile} through a session confined to one organization or
+ * workspace: the store itself refuses a key outside `scope`.
+ */
+export const readTenantStoredFile = async ({
+  maxBytes,
+  scope,
+  signal,
+  ...file
+}: ReadTenantStoredFileInput): Promise<ScannedFile> =>
+  storedScannedFile(
+    file,
+    await readTenantS3ArrayBuffer({
+      key: file.key,
+      scope,
+      signal,
+      ...(maxBytes === undefined ? {} : { maxBytes }),
+    }),
+  );

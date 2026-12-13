@@ -777,6 +777,7 @@ describe("processExtraction", () => {
     expect(readSource).toHaveBeenCalledWith({
       key: `${organizationId}/${workspaceId}/${fileContent.id}.pdf`,
       mimeType: fileContent.mimeType,
+      scope: { organizationId, workspaceId },
       signal: expect.any(AbortSignal),
     });
     // The provided scope replaces the default reader outright: the store sees
@@ -814,6 +815,7 @@ describe("processExtraction", () => {
     expect(readSource).toHaveBeenCalledWith({
       key: `${organizationId}/${workspaceId}/derived_pdf_1.pdf`,
       mimeType: PDF_MIME_TYPE,
+      scope: { organizationId, workspaceId },
       signal: expect.any(AbortSignal),
       maxBytes: LIMITS.fileDerivativePdfMaxBytes,
     });

@@ -617,7 +617,7 @@ const documentContentStateProjection = v.variant("status", [
       runId: passthroughId(),
       sourceVersionId: passthroughId(),
       errorCode: v.literal(DOCUMENT_PROCESSING_FAILURE_CODE),
-      retryable: v.literal(true),
+      retryable: v.boolean(),
     }),
   ),
   projectionBranch(
@@ -650,7 +650,7 @@ const documentSearchIndexStateProjection = v.variant("status", [
       runId: passthroughId(),
       sourceVersionId: passthroughId(),
       errorCode: v.literal("search_index_failed"),
-      retryable: v.literal(true),
+      retryable: v.boolean(),
     }),
   ),
   projectionBranch(

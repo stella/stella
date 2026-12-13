@@ -38,18 +38,19 @@ import {
   type DescriptionRunRequest,
   requestDocumentDescriptionRuns,
 } from "@/api/lib/document-understanding/request-description";
+import { withRunSource } from "@/api/lib/document-understanding/run-source";
 import { enqueueUploadedMailFiling } from "@/api/lib/email/inbound/upload-enqueue";
-import type { FileKey } from "@/api/lib/file-key";
-import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { readStoredFile } from "@/api/lib/file-scan/stored-file";
-import { readStoredMailboxText } from "@/api/lib/files/mailbox-stream-text";
+import type { ExtractionWorkerError } from "@/api/lib/errors/tagged-errors";
+import { createFileKey, type FileKey } from "@/api/lib/file-key";
+import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
+import { readTenantMailboxText } from "@/api/lib/files/mailbox-stream-text";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
-import { createFileKey } from "@/api/lib/files/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import type { S3SigningScope } from "@/api/lib/s3-presign";
 import { restoreManualOcrRunAfterProjectionLoss } from "@/api/lib/search/document-processing-manual-ocr-restore";
 import {
   extractFileTextResult,
@@ -490,71 +491,78 @@ const recordUploadedMail = async ({
   }
 };
 
-/** A stored file read whole within its budget, then extracted. */
-const readAndExtract = async ({
-  extractText,
-  key,
-  lifecycleSignal,
-  maxBytes,
-  mimeType,
-  readSource,
-  zipNameCodePage,
-}: {
-  extractText: typeof extractFileTextResult;
-  key: FileKey;
-  lifecycleSignal: AbortSignal;
-  maxBytes: number | undefined;
-  mimeType: string;
-  zipNameCodePage: ZipNameCodePage;
-  readSource: (input: {
-    key: FileKey;
-    mimeType: string;
-    signal: AbortSignal;
-    maxBytes?: number;
-  }) => Promise<ScannedFile>;
-}) => {
-  const stored = await withTimeout(
-    async (signal) =>
-      await readSource({
-        key,
-        mimeType,
-        signal,
-        ...(maxBytes === undefined ? {} : { maxBytes }),
-      }),
-    {
-      label: "native extraction source read",
-      signal: lifecycleSignal,
-      timeoutMs: LIMITS.documentProcessingObjectReadTimeoutMs,
-    },
-  );
-  lifecycleSignal.throwIfAborted();
-  return {
-    buffer: stored.bytes,
-    extraction: await extractText(stored, {
-      signal: lifecycleSignal,
-      timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
-      zipNameCodePage,
-    }),
-  };
+/** The text, or the parser's failure as the source operation's own. */
+const extractedText = (
+  extraction: Result<string | null, ExtractionWorkerError>,
+): string | null => {
+  if (Result.isError(extraction)) {
+    throw extraction.error;
+  }
+  return extraction.value;
 };
+
+/** The read of a stored file whole, within its budget, and its extraction. */
+const readAndExtract =
+  ({
+    extractText,
+    key,
+    lifecycleSignal,
+    maxBytes,
+    mimeType,
+    readSource,
+    scope,
+    zipNameCodePage,
+  }: {
+    extractText: typeof extractFileTextResult;
+    key: FileKey;
+    lifecycleSignal: AbortSignal;
+    maxBytes: number | undefined;
+    mimeType: string;
+    readSource: typeof readTenantStoredFile;
+    scope: S3SigningScope;
+    zipNameCodePage: ZipNameCodePage;
+  }) =>
+  async () => {
+    const stored = await withTimeout(
+      async (signal) =>
+        await readSource({
+          key,
+          mimeType,
+          scope,
+          signal,
+          ...(maxBytes === undefined ? {} : { maxBytes }),
+        }),
+      {
+        label: "native extraction source read",
+        signal: lifecycleSignal,
+        timeoutMs: LIMITS.documentProcessingObjectReadTimeoutMs,
+      },
+    );
+    lifecycleSignal.throwIfAborted();
+    return {
+      buffer: stored.bytes,
+      text: extractedText(
+        await extractText(stored, {
+          signal: lifecycleSignal,
+          timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
+          zipNameCodePage,
+        }),
+      ),
+    };
+  };
 
 export const executeNativeExtraction = async ({
   database,
   fileField,
   lifecycleSignal,
-  readSource = readStoredFile,
+  readSource = readTenantStoredFile,
   run,
   dependencies = EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
 }: {
   database: NativeExtractionDatabase;
   fileField: Extract<FieldContent, { type: "file" }>;
   lifecycleSignal: AbortSignal;
-  readSource?: (input: {
-    key: FileKey;
-    mimeType: string;
-    signal: AbortSignal;
-    maxBytes?: number;
-  }) => Promise<ScannedFile>;
+  readSource?: typeof readTenantStoredFile;
   run: NativeExtractionRun;
   dependencies?: ExecuteNativeExtractionDependencies | undefined;
 }): Promise<NativeExtractionProjectionOutcome> => {
@@ -578,47 +586,56 @@ export const executeNativeExtraction = async ({
     fileId: source.fileId,
     mimeType: source.storageMimeType,
   });
+  // Every read of the run's file is confined to the run's own workspace.
+  const scope = {
+    organizationId: run.organizationId,
+    workspaceId: run.workspaceId,
+  };
   // A mailbox is streamed into the worker, never read whole; any other
   // file is read, then extracted.
   const mailboxFormat = MAILBOX_FILE_FORMATS.find(
     ({ mimeType }) => mimeType === source.extractionMimeType,
   );
-  const { buffer, extraction } =
+  const { buffer, text } =
     mailboxFormat !== undefined
       ? {
           buffer: new ArrayBuffer(0),
-          extraction: await extractMailboxText({
-            key,
-            fileName: fileField.fileName,
-            format: mailboxFormat,
-            signal: lifecycleSignal,
-            openTimeoutMs: LIMITS.documentProcessingObjectReadTimeoutMs,
-            timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
-          }),
-        }
-      : await readAndExtract({
-          extractText,
-          key,
-          lifecycleSignal,
-          maxBytes:
-            source.fileId === fileField.pdfFileId
-              ? LIMITS.fileDerivativePdfMaxBytes
-              : undefined,
-          mimeType: source.extractionMimeType,
-          readSource,
-          // One indexed read of the organization's settings row, on the
-          // extraction's connection.
-          zipNameCodePage: await readOrganizationZipNameCodePage(
-            database,
-            run.organizationId,
+          text: await withRunSource(async () =>
+            extractedText(
+              await extractMailboxText({
+                key,
+                fileName: fileField.fileName,
+                format: mailboxFormat,
+                scope,
+                signal: lifecycleSignal,
+                openTimeoutMs: LIMITS.documentProcessingObjectReadTimeoutMs,
+                timeoutMs: LIMITS.documentProcessingExtractionTimeoutMs,
+              }),
+            ),
           ),
-        });
-  if (Result.isError(extraction)) {
-    throw extraction.error;
-  }
+        }
+      : await withRunSource(
+          readAndExtract({
+            extractText,
+            key,
+            lifecycleSignal,
+            maxBytes:
+              source.fileId === fileField.pdfFileId
+                ? LIMITS.fileDerivativePdfMaxBytes
+                : undefined,
+            mimeType: source.extractionMimeType,
+            readSource,
+            scope,
+            // One indexed read of the organization's settings row, on the
+            // extraction's connection.
+            zipNameCodePage: await readOrganizationZipNameCodePage(
+              database,
+              run.organizationId,
+            ),
+          }),
+        );
   lifecycleSignal.throwIfAborted();
 
-  const text = extraction.value;
   const persistedText = text ?? "";
   const encrypted = await encryptContent(run.organizationId, persistedText);
   lifecycleSignal.throwIfAborted();
@@ -710,7 +727,7 @@ export const executeNativeExtraction = async ({
 export type ExecuteNativeExtractionDependencies = {
   enqueueUploadedMail: typeof enqueueUploadedMailFiling;
   extractText: typeof extractFileTextResult;
-  extractMailboxText: typeof readStoredMailboxText;
+  extractMailboxText: typeof readTenantMailboxText;
   persistProjection: typeof persistNativeExtractionProjection;
   readStructure: typeof readDocumentStructureResult;
   recordLanguage: typeof recordEntityVersionDetectedLanguage;
@@ -721,11 +738,11 @@ export type ExecuteNativeExtractionDependencies = {
   readZipNameCodePage: typeof readZipNameCodePage;
 };
 
-const EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES: ExecuteNativeExtractionDependencies =
+export const EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES: ExecuteNativeExtractionDependencies =
   {
     enqueueUploadedMail: enqueueUploadedMailFiling,
     extractText: extractFileTextResult,
-    extractMailboxText: readStoredMailboxText,
+    extractMailboxText: readTenantMailboxText,
     persistProjection: persistNativeExtractionProjection,
     readStructure: readDocumentStructureResult,
     recordLanguage: recordEntityVersionDetectedLanguage,

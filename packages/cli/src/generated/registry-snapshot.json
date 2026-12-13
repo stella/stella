@@ -7736,7 +7736,6 @@
               "type": "string"
             },
             "retryable": {
-              "examples": [true],
               "type": "boolean"
             },
             "reason": {
@@ -7772,7 +7771,6 @@
               "type": "string"
             },
             "retryable": {
-              "examples": [true],
               "type": "boolean"
             },
             "reason": {

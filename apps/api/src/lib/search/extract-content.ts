@@ -386,7 +386,7 @@ const extractionWorkerError = (
           signalCode: error.termination.signalCode,
         };
   return new ExtractionWorkerError({
-    code: extractionWorkerErrorCode(termination),
+    code: extractionWorkerErrorCode({ exitCode: error.exitCode, termination }),
     message: error.message,
     exitCode: error.exitCode,
     mimeType,
