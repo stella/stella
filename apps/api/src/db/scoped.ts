@@ -20,7 +20,12 @@ import {
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  holdOrganizationReference,
+  organizationReferenceTransaction,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
+import type { OrganizationReferenceTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   type FencedTransactionRunner,
@@ -135,6 +140,9 @@ export const TRANSACTION_DEADLINE = {
   request: { timeoutMs: 30_000, mode: TRANSACTION_DEADLINE_MODE.observe },
 } as const satisfies Record<"request", TransactionDeadline>;
 
+/** Whether a service actor's transaction opens holding its organization's row. */
+type OrganizationRowLock = "held" | "unheld";
+
 type RunScopedTransactionOptions<
   TTransaction extends ScopedTransactionBase,
   T,
@@ -147,6 +155,7 @@ type RunScopedTransactionOptions<
   featureAccessSnapshot?: FeatureAccessSnapshot | undefined;
   /** Omitted for background work, which runs under the pool's statement bound only. */
   deadline?: TransactionDeadline | undefined;
+  organizationRow?: OrganizationRowLock | undefined;
 };
 
 type SetScopedTransactionSettingsOptions = {
@@ -157,6 +166,8 @@ type SetScopedTransactionSettingsOptions = {
   featureIds: readonly string[];
   /** Set only by the transaction that opens the scope. */
   deadline?: TransactionDeadline | undefined;
+  /** Read for a service actor only: its scope opens as the connection owner. */
+  organizationRow?: OrganizationRowLock | undefined;
 };
 
 const workspaceIdsSetting = (workspaceScope: WorkspaceScope): string => {
@@ -175,12 +186,13 @@ export const setScopedTransactionSettings = async ({
   workspaceScope,
   featureIds,
   deadline,
+  organizationRow = "unheld",
 }: SetScopedTransactionSettingsOptions): Promise<void> => {
   const wsIds = workspaceIdsSetting(workspaceScope);
   if (userId === null) {
     // A service actor has no membership-derived authority. Resolve its
     // explicit workspace IDs against the tenant before changing the role.
-    await tx.execute(sql`SELECT set_config(
+    const resolveWorkspaceIds = sql`set_config(
       '${sql.raw(SETTING_WORKSPACE_IDS)}',
       coalesce((
         SELECT pg_catalog.array_agg(${workspaces.id})::text
@@ -189,7 +201,17 @@ export const setScopedTransactionSettings = async ({
           AND ${workspaces.organizationId} = ${organizationId}
       ), '{}'),
       true
-    )`);
+    )`;
+    if (organizationRow === "held") {
+      await holdOrganizationReference({
+        tx,
+        organizationId,
+        open: async (lock) =>
+          await tx.execute(sql`SELECT ${lock}, ${resolveWorkspaceIds}`),
+      });
+    } else {
+      await tx.execute(sql`SELECT ${resolveWorkspaceIds}`);
+    }
   }
 
   await tx.execute(
@@ -293,6 +315,7 @@ const runScopedTransaction = async <
   workspaceScope,
   featureAccessSnapshot,
   deadline,
+  organizationRow,
 }: RunScopedTransactionOptions<TTransaction, T>): Promise<T> => {
   // The pool hands over a connection only when one is free, and the callback
   // runs only then: the deadline is measured from that entry, so time spent
@@ -309,6 +332,7 @@ const runScopedTransaction = async <
       workspaceScope,
       featureAccessSnapshot,
       deadline,
+      organizationRow,
       onEnter: () => {
         enteredAt = monotonic();
       },
@@ -361,6 +385,7 @@ const openScopedTransaction = async <
   workspaceScope,
   featureAccessSnapshot,
   deadline,
+  organizationRow,
   onEnter,
 }: RunScopedTransactionOptions<TTransaction, T> & {
   /** Called first inside the transaction, once it holds its connection. */
@@ -388,6 +413,7 @@ const openScopedTransaction = async <
       workspaceScope,
       featureIds,
       deadline,
+      organizationRow,
     });
 
     return await fn(tx);
@@ -417,6 +443,30 @@ export const createScopedDb = <TTransaction extends ScopedTransactionBase>(
       fn,
     });
 };
+
+/**
+ * The scope of background work on one organization: no user, no matter, and
+ * the organization's row held before any other lock.
+ */
+export const createOrganizationBackgroundDb =
+  <TTransaction extends ScopedTransactionBase>(
+    database: RlsDatabase<TTransaction>,
+    organizationId: SafeId<"organization">,
+  ) =>
+  async <T>(
+    fn: (tx: OrganizationReferenceTransaction<TTransaction>) => Promise<T>,
+  ): Promise<T> =>
+    await runScopedTransaction({
+      database,
+      workspaceScope: {
+        type: WORKSPACE_ACCESS_MODE.membership,
+        serverValidatedWorkspaceIds: [],
+      },
+      organizationId,
+      userId: null,
+      organizationRow: "held",
+      fn: async (tx) => await fn(organizationReferenceTransaction(tx)),
+    });
 
 type ExplicitScopedDbOptions = {
   workspaceIds: readonly SafeId<"workspace">[];

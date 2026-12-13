@@ -1,16 +1,14 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { SanctionsSource } from "@stll/sanctions";
 import { stableStringify } from "@stll/stable-stringify";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
 import type {
   sanctionsContactScreenings,
   sanctionsScreeningEvents,
 } from "@/api/db/schema";
 import {
-  contacts,
   organizationSettings,
   sanctionsContactMatches,
   sanctionsEditionEntries,
@@ -24,6 +22,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockMonitoredContacts } from "@/api/lib/db/aggregate-lock";
 import { transitionUpsertBatch } from "@/api/lib/db/transitions";
 import {
   readSanctionsFreshness,
@@ -43,6 +42,7 @@ import type {
   SanctionsPossibleMatch,
 } from "@/api/lib/lists/sanctions/screening-service";
 import { commitReplaySafeIngestionBatch } from "@/api/lib/replay-safe-ingestion";
+import type { OrganizationBackgroundDb } from "@/api/lib/root-scoped-db";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 
 export const SANCTIONS_MONITORING_BATCH_SIZE = SANCTIONS_SCREENING_BATCH_SIZE;
@@ -90,7 +90,7 @@ const monitoringCoverage = (
 };
 
 type CommitMonitoringBatchOptions = {
-  db: ScopedDb;
+  db: OrganizationBackgroundDb;
   organizationId: SafeId<"organization">;
   source: SanctionsSource;
   results: readonly SanctionsMonitoringResult[];
@@ -628,19 +628,11 @@ export const commitSanctionsMonitoringBatch = async ({
           .for("no key update")
       ).at(0);
       // Missing settings use the enabled default.
-      const ids = items.map(({ contactId }) => contactId);
-      const contactRows = await tx
-        .select()
-        .from(contacts)
-        .where(
-          and(
-            eq(contacts.organizationId, organizationId),
-            inArray(contacts.id, ids),
-          ),
-        )
-        .orderBy(asc(contacts.id))
-        .limit(SANCTIONS_MONITORING_BATCH_SIZE)
-        .for("no key update");
+      const contactRows = await lockMonitoredContacts({
+        tx,
+        organizationId,
+        contactIds: items.map(({ contactId }) => contactId),
+      });
       // Contact writers take contact -> mark; acquire marks only after the ordered contact locks.
       const owned =
         claim === undefined

@@ -6,7 +6,6 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { organization } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   contacts,
@@ -20,6 +19,7 @@ import {
   sanctionsScreeningEvents,
   sanctionsSources,
 } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -27,6 +27,10 @@ import {
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
+import {
+  createRootOrganizationBackgroundDb,
+  type OrganizationBackgroundDb,
+} from "@/api/lib/root-scoped-db";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -581,13 +585,12 @@ if (!runPostgresTests || databaseUrl === undefined) {
           const commitFirst = operation === "commit-first";
           const disableFirst = operation === "disable-first";
           const scopedFor =
-            (db: GatedTestDb, hold: boolean): ScopedDb =>
+            (db: GatedTestDb, hold: boolean): OrganizationBackgroundDb =>
             async (run) =>
-              await db.transaction(async (tx) => {
-                await tx.execute(sql`SET LOCAL ROLE stella`);
-                await tx.execute(
-                  sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
-                );
+              await createRootOrganizationBackgroundDb(
+                organizationId,
+                markRlsDatabase(db),
+              )(async (tx) => {
                 const result = await run(tx);
                 if (hold) {
                   firstReady.resolve(undefined);

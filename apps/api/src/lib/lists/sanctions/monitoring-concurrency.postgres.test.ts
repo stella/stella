@@ -9,7 +9,6 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { organization } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   contacts,
   organizationSettings,
@@ -25,6 +24,7 @@ import {
   sanctionsScreeningEvents,
   sanctionsSources,
 } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { readSanctionsFreshness } from "@/api/lib/lists/sanctions/freshness";
@@ -39,6 +39,10 @@ import { lockSanctionsMonitoring } from "@/api/lib/lists/sanctions/monitoring-lo
 import { createSanctionsIndexCache } from "@/api/lib/lists/sanctions/screening-index";
 import { screenSanctionsSubject } from "@/api/lib/lists/sanctions/screening-service";
 import { sanctionsSourceIds } from "@/api/lib/lists/sanctions/source-config";
+import {
+  createRootOrganizationBackgroundDb,
+  type OrganizationBackgroundDb,
+} from "@/api/lib/root-scoped-db";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -117,24 +121,23 @@ const scopedFor =
     organizationId,
     gate,
     onTransactionPid,
-  }: ScopedForOptions): ScopedDb =>
+  }: ScopedForOptions): OrganizationBackgroundDb =>
   async (run) =>
-    await db.transaction(async (tx) => {
+    await createRootOrganizationBackgroundDb(
+      organizationId,
+      markRlsDatabase(db),
+    )(async (tx) => {
       const pid =
         (
           await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`)
         ).at(0)?.pid ?? panic("Missing scoped transaction backend");
       onTransactionPid?.(pid);
-      await tx.execute(sql`SET LOCAL ROLE stella`);
-      await tx.execute(
-        sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
-      );
       if (gate !== undefined) {
         await tx.execute(
           sql`SELECT set_config(${GATE_SETTING}, ${String(gate)}, true)`,
         );
       }
-      return await run(asTestRaw<Transaction>(tx));
+      return await run(tx);
     });
 
 const contactState = async (

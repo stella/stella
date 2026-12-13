@@ -11,7 +11,6 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { organization, user } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
 import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   contacts,
   organizationSettings,
@@ -25,6 +24,7 @@ import {
   sanctionsScreeningEvents,
   sanctionsSources,
 } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -40,8 +40,12 @@ import type {
   SanctionsPossibleMatch,
 } from "@/api/lib/lists/sanctions/screening-service";
 import { encodePaginationCursor } from "@/api/lib/pagination";
+import {
+  createRootOrganizationBackgroundDb,
+  type OrganizationBackgroundDb,
+} from "@/api/lib/root-scoped-db";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { drainSanctionsContactMarks } from "./monitoring-drain";
@@ -71,19 +75,13 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 const openDb = (connection: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client: connection, relations: databaseRelations });
 let db: ReturnType<typeof openDb>;
-let scopedDb: ScopedDb;
+let scopedDb: OrganizationBackgroundDb;
 const indexCache = createSanctionsIndexCache();
 
-const scopedFor = (organizationId: typeof orgId): ScopedDb =>
-  executeRowsScopedDb(
-    async (run) =>
-      await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL ROLE stella`);
-        await tx.execute(
-          sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
-        );
-        return await run(tx);
-      }),
+const scopedFor = (organizationId: typeof orgId): OrganizationBackgroundDb =>
+  createRootOrganizationBackgroundDb(
+    organizationId,
+    markRlsDatabase(executeRowsDatabase(db)),
   );
 
 beforeAll(async () => {
@@ -2200,8 +2198,9 @@ test(
   TIMEOUT,
 );
 
-const scopedDrainFor = (organizationId: typeof orgId): ScopedDb =>
-  scopedFor(organizationId);
+const scopedDrainFor = (
+  organizationId: typeof orgId,
+): OrganizationBackgroundDb => scopedFor(organizationId);
 
 test.each([
   "edited identity",

@@ -313,10 +313,11 @@
     }
   },
   "apps/api/src/lib/db/aggregate-lock.ts::names-contacts-table": {
-    "reason": "Matter creation client lock: its only caller, matter creation, holds the request's organization-scoped `safeDb` transaction. Bulk contact delete lock: its only caller, the bulk contact delete handler, holds the request's organization-scoped `safeDb` transaction. Contact row lock (`auxiliaryRowResource`): its only caller, the contact search repair, takes it inside `withOwnerOrganizationScope` with the organization stored on the claimed queue row.",
+    "reason": "Matter creation client lock: its only caller, matter creation, holds the request's organization-scoped `safeDb` transaction. Bulk contact delete lock: its only caller, the bulk contact delete handler, holds the request's organization-scoped `safeDb` transaction. Contact row lock (`auxiliaryRowResource`): its only caller, the contact search repair, takes it inside `withOwnerOrganizationScope` with the organization stored on the claimed queue row. Monitored contacts lock: takes only a transaction of `createOrganizationBackgroundDb`, the application role scoped to that organization, opened by the two sanctions scheduler tasks.",
     "sites": {
       "auxiliaryRowResource": 1,
       "lockMatterCreationClient": 1,
+      "lockMonitoredContacts": 1,
       "lockOwnedContactsForBulkDelete": 1
     }
   },
@@ -338,19 +339,6 @@
     "reason": "Sanctions monitoring: handlers pass their organization-scoped `safeDb`; the scheduler tasks run each tenant through `createRootOrganizationBackgroundDb`, the application role scoped to that organization.",
     "sites": {
       "advanceSanctionsMonitoringBackfill.claim.page": 1
-    }
-  },
-  "apps/api/src/lib/lists/sanctions/monitoring-diff.ts::names-contacts-table": {
-    "reason": "Sanctions monitoring: handlers pass their organization-scoped `safeDb`; the scheduler tasks run each tenant through `createRootOrganizationBackgroundDb`, the application role scoped to that organization.",
-    "sites": {
-      "commitSanctionsMonitoringBatch.persistItems.contactRows": 1
-    }
-  },
-  "apps/api/src/lib/lists/sanctions/monitoring-drain.ts::names-contacts-table": {
-    "reason": "Sanctions monitoring: handlers pass their organization-scoped `safeDb`; the scheduler tasks run each tenant through `createRootOrganizationBackgroundDb`, the application role scoped to that organization.",
-    "sites": {
-      "processSanctionsContactMarks.contactRows": 1,
-      "recordFailedDrain": 1
     }
   },
   "apps/api/src/lib/lists/sanctions/monitoring-opt-out.ts::names-contacts-table": {

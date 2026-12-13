@@ -4302,6 +4302,87 @@ type MemberAccessRowLockOptions = {
   mode: "share" | "no key update" | "update";
 };
 
+declare const ORGANIZATION_REFERENCE_HELD: unique symbol;
+
+/**
+ * A transaction that holds its organization's row `FOR KEY SHARE` since it
+ * opened (`holdOrganizationReference`).
+ */
+export type OrganizationReferenceTransaction<TTx extends object = Transaction> =
+  TTx & { readonly [ORGANIZATION_REFERENCE_HELD]: true };
+
+const organizationReferenceTransactions = new WeakSet<object>();
+
+const holdsOrganizationReference = <TTx extends object>(
+  tx: TTx,
+): tx is OrganizationReferenceTransaction<TTx> =>
+  organizationReferenceTransactions.has(tx);
+
+type HoldOrganizationReferenceOptions = {
+  tx: object;
+  organizationId: SafeId<"organization">;
+  /** Run the statement that opens the transaction, with the lock as a column. */
+  open: (lock: SQL) => Promise<unknown>;
+};
+
+/**
+ * Hold an organization's row `FOR KEY SHARE` from the statement that opens a
+ * background transaction. Every tenant row written later takes this same lock
+ * to check its foreign key, and work on a whole organization
+ * (`lockOrganizationRowWithLegalHoldFence`) takes the row `FOR UPDATE` before
+ * any of its contacts. A transaction that locked a contact first would wait
+ * for that work at its next insert while that work waits for the contact.
+ * The statement runs as the connection owner: the application role reads the
+ * organization but may not lock it.
+ */
+export const holdOrganizationReference = async ({
+  tx,
+  organizationId,
+  open,
+}: HoldOrganizationReferenceOptions): Promise<void> => {
+  await open(
+    sql`(SELECT ${organization.id} FROM ${organization} WHERE ${organization.id} = ${organizationId} FOR KEY SHARE)`,
+  );
+  organizationReferenceTransactions.add(tx);
+};
+
+export const organizationReferenceTransaction = <TTx extends object>(
+  tx: TTx,
+): OrganizationReferenceTransaction<TTx> =>
+  holdsOrganizationReference(tx)
+    ? tx
+    : panic("The transaction opened without holding its organization");
+
+type MonitoredContactsLockOptions = {
+  tx: OrganizationReferenceTransaction;
+  organizationId: SafeId<"organization">;
+  /** Distinct, and bounded by the caller's batch. */
+  contactIds: readonly SafeId<"contact">[];
+};
+
+/**
+ * The contacts a monitoring batch screens, in ID order and before their marks.
+ * Only a transaction that holds the organization may take them: the batch
+ * then writes rows that reference it.
+ */
+export const lockMonitoredContacts = async ({
+  tx,
+  organizationId,
+  contactIds,
+}: MonitoredContactsLockOptions) =>
+  await tx
+    .select()
+    .from(contacts)
+    .where(
+      and(
+        eq(contacts.organizationId, organizationId),
+        inArray(contacts.id, [...contactIds]),
+      ),
+    )
+    .orderBy(asc(contacts.id))
+    .limit(contactIds.length)
+    .for("no key update");
+
 type MatterCreationClientLockOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
