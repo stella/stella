@@ -1,4 +1,3 @@
-import type { SQSClient } from "@aws-sdk/client-sqs";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
@@ -19,6 +18,7 @@ import {
   parseSnsQueueBody,
   type SnsQueueDelivery,
   type SnsQueueHandled,
+  type SqsClient,
 } from "@/api/lib/email/sns-queue-drain";
 import type { logger as appLogger } from "@/api/lib/observability/logger";
 
@@ -313,7 +313,7 @@ type DeliverabilityDrainCounts = {
 };
 
 type DrainDeliverabilityEventsOptions = {
-  client: Pick<SQSClient, "send">;
+  client: SqsClient;
   queueUrl: string;
   topicArn: string;
   /** Marks the accounts at these addresses; resolves how many were marked. */

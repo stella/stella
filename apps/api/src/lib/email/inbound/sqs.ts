@@ -1,4 +1,3 @@
-import type { SQSClient } from "@aws-sdk/client-sqs";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
@@ -14,6 +13,7 @@ import {
   parseSnsQueueBody,
   type SnsQueueDelivery,
   type SnsQueueHandled,
+  type SqsClient,
 } from "@/api/lib/email/sns-queue-drain";
 import type { logger as appLogger } from "@/api/lib/observability/logger";
 
@@ -130,7 +130,7 @@ type InboundQueueDrainSummary = InboundQueueDrainCounts & {
 };
 
 type DrainInboundMailQueueOptions = {
-  client: Pick<SQSClient, "send">;
+  client: SqsClient;
   queueUrl: string;
   topicArn: string;
   receive: (event: unknown) => Promise<ReceiveResult>;
