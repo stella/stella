@@ -1,5 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { isDeepStrictEqual } from "node:util";
 import { brand, custom, parse, pipe, safeParse } from "valibot";
 import type { Brand } from "valibot";
 
@@ -485,10 +486,12 @@ const retainAmendmentContributions = ({
       ?.observations?.find((item) => item.channel === channel);
     const priorEvidence =
       old?.status === "absent" ? (old.lastPositive ?? undefined) : old;
-    const retainedConditional = retainLegislationAmendmentCondition(
-      priorEvidence,
-      relation,
-    );
+    // Repeating a sparse conditional adds no evidence to the retained projection.
+    const retainedConditional =
+      priorEvidence?.retainedConditional !== undefined &&
+      isDeepStrictEqual(priorEvidence.relation, relation)
+        ? priorEvidence.retainedConditional
+        : retainLegislationAmendmentCondition(priorEvidence, relation);
     const observation = {
       status: status === "historical" ? "historical" : "present",
       channel,
@@ -520,7 +523,7 @@ const retainAmendmentContributions = ({
       }
     }
   }
-  return retained;
+  return { retained, previousById };
 };
 
 const amendmentRowFromContributions = (
@@ -572,8 +575,19 @@ const amendmentRowFromContributions = (
     effectiveText,
     effectDetails,
     observations: ordered,
-  } satisfies typeof legislationAmendments.$inferInsert;
+  } satisfies typeof legislationAmendments.$inferSelect;
 };
+
+// The channel watermark records freshness. Nested clocks on retained evidence
+// belong to that evidence and must still participate in the comparison.
+const contributionClock =
+  "observedAt" satisfies keyof LegislationAmendmentChannelObservation;
+const amendmentContent = (row: typeof legislationAmendments.$inferSelect) => ({
+  ...row,
+  observations: row.observations
+    ?.map(({ [contributionClock]: _clock, ...content }) => content)
+    .toSorted((left, right) => compareCodeUnit(left.channel, right.channel)),
+});
 
 /** Work-level lock precedes expression locks in the ingestion transaction. */
 export const syncLegislationAmendmentsTx = async (
@@ -684,7 +698,7 @@ export const syncLegislationAmendmentsTx = async (
         eq(legislationAmendments.language, work.language),
       ),
     );
-  const retained = retainAmendmentContributions({
+  const { retained, previousById } = retainAmendmentContributions({
     previous,
     observedAt: stored?.observedAt,
     snapshot,
@@ -698,25 +712,36 @@ export const syncLegislationAmendmentsTx = async (
     .map(([, observations]) =>
       amendmentRowFromContributions(observations, work),
     );
-  // audit: skip — publisher corpus snapshot, committed with its observed document
-  await tx
-    .delete(legislationAmendments)
-    .where(
-      and(
-        eq(legislationAmendments.sourceId, work.sourceId),
-        eq(legislationAmendments.targetEli, work.eli),
-        eq(legislationAmendments.language, work.language),
-      ),
-    );
-  for (
-    let start = 0;
-    start < rows.length;
-    start += AMENDMENT_INSERT_BATCH_SIZE
-  ) {
+  const unchanged =
+    previousById.size === rows.length &&
+    rows.every((row) => {
+      const priorRow = previousById.get(row.publisherId);
+      return (
+        priorRow !== undefined &&
+        isDeepStrictEqual(amendmentContent(priorRow), amendmentContent(row))
+      );
+    });
+  if (!unchanged) {
     // audit: skip — publisher corpus snapshot, committed with its observed document
     await tx
-      .insert(legislationAmendments)
-      .values(rows.slice(start, start + AMENDMENT_INSERT_BATCH_SIZE));
+      .delete(legislationAmendments)
+      .where(
+        and(
+          eq(legislationAmendments.sourceId, work.sourceId),
+          eq(legislationAmendments.targetEli, work.eli),
+          eq(legislationAmendments.language, work.language),
+        ),
+      );
+    for (
+      let start = 0;
+      start < rows.length;
+      start += AMENDMENT_INSERT_BATCH_SIZE
+    ) {
+      // audit: skip — publisher corpus snapshot, committed with its observed document
+      await tx
+        .insert(legislationAmendments)
+        .values(rows.slice(start, start + AMENDMENT_INSERT_BATCH_SIZE));
+    }
   }
   const observedAt = new Date(
     Math.max(
@@ -726,6 +751,14 @@ export const syncLegislationAmendmentsTx = async (
     ),
   );
   const coverage = combinedCoverage(nextChannels);
+  if (stored && unchanged && isDeepStrictEqual(coverage, stored.coverage)) {
+    // audit: skip — publisher corpus snapshot observation watermarks
+    await tx
+      .update(legislationAmendmentSnapshots)
+      .set({ observedAt, channelSnapshots: nextChannels })
+      .where(snapshotWork(work));
+    return "applied";
+  }
   // audit: skip — publisher corpus snapshot observation watermarks
   await tx
     .insert(legislationAmendmentSnapshots)

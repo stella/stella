@@ -18,8 +18,12 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+import { isDeepStrictEqual } from "node:util";
 
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -57,6 +61,7 @@ import type {
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION } from "@/api/lib/public-law-relations";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   grantedPublicLawColumns,
@@ -105,7 +110,7 @@ const corpus = {
 const sync = async (input: SanitizedLegislationAmendmentSnapshot) =>
   await db.transaction(
     async (tx) =>
-      await syncLegislationAmendmentsTx(asTestRaw(tx), {
+      await syncLegislationAmendmentsTx(testTransaction(tx), {
         work,
         snapshot: input,
       }),
@@ -264,6 +269,197 @@ afterAll(async () => {
 });
 
 describe("publisher amendment snapshots", () => {
+  const property =
+    "channel observations preserve newer evidence and write only changed relations";
+  test(property, async () => {
+    const writes: string[] = [];
+    const tracked = drizzle({
+      client,
+      logger: {
+        logQuery(query) {
+          if (/^(insert|update|delete) /iu.test(query)) {
+            writes.push(
+              query.split('"').at(1) ?? panic("Missing mutation table"),
+            );
+          }
+        },
+      },
+    });
+    const delivery = fc.record({
+      channel: fc.constantFrom("bulk", "sparql"),
+      tick: fc.integer({ min: 1, max: 12 }),
+      partial: fc.boolean(),
+      title: fc.constantFrom(null, "Act 159/2026", "Act 159/2026, corrected"),
+      second: fc.boolean(),
+    });
+    await assertProperty(
+      property,
+      fc.asyncProperty(
+        delivery,
+        fc.array(delivery, { minLength: 4, maxLength: 10 }),
+        async (first, rest) => {
+          await db
+            .delete(legislationAmendments)
+            .where(eq(legislationAmendments.sourceId, sourceId));
+          await db
+            .delete(legislationAmendmentSnapshots)
+            .where(eq(legislationAmendmentSnapshots.sourceId, sourceId));
+          const latest = new Map<
+            string,
+            SanitizedLegislationAmendmentSnapshot
+          >();
+          const ids = [relation.publisherId, "publisher:159-2026-2"] as const;
+          const evidence = new Map<string, Map<string, string | null>>();
+          const start = { ...first, tick: 1, title: relation.amendingTitle };
+          const newer = { ...start, tick: 3 };
+          const empty = {
+            ...start,
+            partial: false,
+            title: null,
+            second: false,
+          };
+          const other = start.channel === "bulk" ? "sparql" : "bulk";
+          const sequence = [
+            start,
+            newer,
+            { ...start, tick: 2, title: null },
+            newer,
+            { ...start, channel: other, tick: 2 },
+            ...rest,
+            { ...empty, tick: 13, partial: true },
+            { ...empty, tick: 14 },
+            { ...empty, channel: other, tick: 13 },
+            { ...empty, tick: 15 },
+          ];
+          for (const { channel, tick, partial, title, second } of sequence) {
+            const input = sanitizeLegislationAmendments({
+              channel,
+              observedAt: `2026-10-20T10:00:00.${String(tick).padStart(9, "0")}Z`,
+              coverage: partial
+                ? {
+                    type: "partial",
+                    unlocatedRelations: 1,
+                    reason: "Unresolved link",
+                  }
+                : { type: "complete" },
+              relations: [
+                ...(title === null
+                  ? []
+                  : [{ ...relation, amendingTitle: title }]),
+                ...(second ? [{ ...relation, publisherId: ids[1] }] : []),
+              ],
+            }).unwrap();
+            const prior = latest.get(channel);
+            const accepted =
+              !prior ||
+              Temporal.Instant.compare(prior.observedAt, input.observedAt) < 0;
+            const before = structuredClone(evidence);
+            if (accepted) {
+              latest.set(channel, input);
+              for (const id of ids) {
+                const entries =
+                  evidence.get(id) ?? new Map<string, string | null>();
+                const found = input.relations.find(
+                  (item) => item.publisherId === id,
+                );
+                if (found) {
+                  entries.set(channel, found.amendingTitle);
+                } else if (!partial) {
+                  entries.set(channel, null);
+                }
+                if ([...entries.values()].every((value) => value === null)) {
+                  evidence.delete(id);
+                  continue;
+                }
+                for (const [name, report] of latest) {
+                  if (
+                    report.coverage.type === "complete" &&
+                    !entries.has(name)
+                  ) {
+                    entries.set(name, null);
+                  }
+                }
+                evidence.set(id, entries);
+              }
+            }
+            writes.length = 0;
+            const result = await tracked.transaction(async (tx) =>
+              syncLegislationAmendmentsTx(testTransaction(tx), {
+                work,
+                snapshot: input,
+              }),
+            );
+            expect(result).toBe(accepted ? "applied" : "superseded");
+            const rows = await db.select().from(legislationAmendments);
+            const stored = (
+              await db.select().from(legislationAmendmentSnapshots)
+            ).at(0);
+            expect(stored?.channelSnapshots).toEqual(
+              [...latest].toSorted().map(([name, report]) => ({
+                channel: name,
+                status: "active",
+                observedAt: report.observedAt,
+                coverage: report.coverage,
+              })),
+            );
+            expect(stored?.coverage.type).toBe(
+              [...latest.values()].some(
+                (report) => report.coverage.type === "partial",
+              )
+                ? "partial"
+                : "complete",
+            );
+            expect(rows).toHaveLength(evidence.size);
+            for (const row of rows) {
+              expect(
+                row.observations?.map((item) => [
+                  item.channel,
+                  item.status,
+                  item.status === "present"
+                    ? item.relation.amendingTitle
+                    : null,
+                ]),
+              ).toEqual(
+                [
+                  ...(evidence.get(row.publisherId) ??
+                    panic("Unexpected relation")),
+                ]
+                  .toSorted()
+                  .map(([name, value]) => [
+                    name,
+                    value === null ? "absent" : "present",
+                    value,
+                  ]),
+              );
+            }
+            const changed = !isDeepStrictEqual(before, evidence);
+            const relationTable = getTableName(legislationAmendments);
+            const watermarkTable = getTableName(legislationAmendmentSnapshots);
+            expect(
+              writes.filter((table) => table === watermarkTable),
+            ).toHaveLength(accepted ? 1 : 0);
+            expect(
+              writes.filter((table) => table === relationTable),
+            ).toHaveLength(changed ? 1 + Number(rows.length > 0) : 0);
+          }
+        },
+      ),
+      { numRuns: 12 },
+    );
+  });
+
+  test("a legacy row without observations acquires channel evidence", async () => {
+    await sync(snapshot("2026-10-20T10:00:00Z", [relation]));
+    await db
+      .update(legislationAmendments)
+      .set({ observations: null })
+      .where(eq(legislationAmendments.sourceId, sourceId));
+    await sync(snapshot("2026-10-21T10:00:00Z", [relation]));
+    expect((await incoming()).items.at(0)?.observations).toMatchObject([
+      { channel: "legacy", status: "present", relation },
+    ]);
+  });
+
   test.each(["bulk", "sparql"] as const)(
     "%s first ingestion retains conditional evidence in the public reader",
     async (firstChannel) => {
@@ -719,7 +915,10 @@ describe("publisher amendment snapshots", () => {
         },
       ],
     });
-    await write(26, { type: "date", on: "2999-01-01" });
+    const priorEvidence = (await incoming()).items;
+    await write(26, missing);
+    expect((await incoming()).items).toEqual(priorEvidence);
+    await write(27, { type: "date", on: "2999-01-01" });
     expect((await incoming()).items.at(0)).toMatchObject({
       effectiveDate: "2028-01-01",
       effectDetails: changed,
@@ -733,12 +932,12 @@ describe("publisher amendment snapshots", () => {
         },
       ],
     });
-    await write(27, { type: "date", on: "2028-01-01" });
+    await write(28, { type: "date", on: "2028-01-01" });
     expect((await incoming()).items.at(0)).toMatchObject({
       effectiveDate: "2028-01-01",
       effectDetails: { type: "conditional", actualDate: "2028-01-01" },
     });
-    await write(28, { type: "date", on: "2029-01-01" });
+    await write(29, { type: "date", on: "2029-01-01" });
     expect((await incoming()).items.at(0)).toMatchObject({
       effectiveDate: null,
       effectDetails: { type: "conflicting" },
@@ -1031,7 +1230,7 @@ describe("publisher amendment snapshots", () => {
             versionValidFrom: "2027-01-01",
             expressionKind: "unversioned",
           });
-          await syncLegislationAmendmentsTx(asTestRaw(tx), {
+          await syncLegislationAmendmentsTx(testTransaction(tx), {
             work,
             snapshot: snapshot("2026-10-18T11:00:00Z", relations),
           });
@@ -1272,18 +1471,7 @@ describe("publisher amendment snapshots", () => {
       "applied",
     );
     const refreshed = await incoming();
-    expect(refreshed.items).toEqual(
-      rows.items.map((row) => ({
-        ...row,
-        observations:
-          row.observations === null
-            ? null
-            : row.observations.map((observation) => ({
-                ...observation,
-                observedAt: "2026-10-16T11:00:00Z",
-              })),
-      })),
-    );
+    expect(refreshed).toEqual(rows);
     expect(await sync(snapshot("2026-10-16T10:30:00Z", []))).toBe("superseded");
     expect(await incoming()).toEqual(refreshed);
     const pending = await readLegislationAmendments(asTestRaw(db), {
@@ -1321,7 +1509,7 @@ describe("publisher amendment snapshots", () => {
     expect(
       await rejectionOf(
         db.transaction(async (tx) => {
-          await syncLegislationAmendmentsTx(asTestRaw(tx), {
+          await syncLegislationAmendmentsTx(testTransaction(tx), {
             work,
             snapshot: snapshot("2026-10-17T10:00:00Z", []),
           });
