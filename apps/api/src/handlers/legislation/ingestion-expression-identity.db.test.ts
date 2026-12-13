@@ -19,7 +19,6 @@ import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import {
   LEGISLATION_WRITER_CONTRACT,
-  processLegislationDocument,
   runLegislationIngestion,
 } from "@/api/handlers/legislation/ingestion";
 import type {
@@ -37,6 +36,7 @@ import type {
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -109,7 +109,9 @@ const store = async (
   input: LegislationDocumentInput,
   writer: ScopedDb = scopedDb,
 ): Promise<Extract<ProcessLegislationResult, { type: "stored" }>> => {
-  const result = await processLegislationDocument(input, writer, { corpus });
+  const result = await processSingleLegislationDocument(input, writer, {
+    corpus,
+  });
   if (result.type !== "stored") {
     return panic(`expected a stored version, got ${result.type}`);
   }
@@ -174,35 +176,23 @@ const claimsOf = async (documentId: string): Promise<number> => {
   return rows.at(0)?.claims ?? 0;
 };
 
-/**
- * Two writers whose calls pause after the given call numbers until both have
- * reached them, so the interleaving under test is the one that runs rather
- * than whichever the scheduler picks.
- */
-const lockstepWriters = (pauseAfterCalls: readonly number[]) => {
-  const gates = new Map(
-    pauseAfterCalls.map((call) => {
-      let arrived = 0;
-      let open: () => void = () => undefined;
-      const opened = new Promise<void>((resolve) => {
-        open = resolve;
-      });
-      const arrive = async () => {
-        arrived += 1;
-        if (arrived === 2) {
-          open();
-        }
-        await opened;
-      };
-      return [call, arrive] as const;
-    }),
-  );
+/** Both writers finish their initial lookup before either can publish. */
+const lockstepWriters = () => {
+  const ready = Promise.withResolvers<undefined>();
+  let observations = 0;
   const writer = (): ScopedDb => {
     let calls = 0;
     return async (fn) => {
       const result = await scopedDb(fn);
       calls += 1;
-      await gates.get(calls)?.();
+      if (calls !== 2) {
+        return result;
+      }
+      observations += 1;
+      if (observations === 2) {
+        ready.resolve(undefined);
+      }
+      await ready.promise;
       return result;
     };
   };
@@ -610,7 +600,7 @@ describe("legislation writer identity", () => {
         .where(eq(legislationDocuments.id, original.id));
       let rawWrites = 0;
       expect(
-        await processLegislationDocument(
+        await processSingleLegislationDocument(
           {
             ...version({
               act,
@@ -677,7 +667,7 @@ describe("legislation writer identity", () => {
       const original = await store(input);
       let repaired: (typeof legislationDocuments.$inferSelect)[] = [];
       expect(
-        await processLegislationDocument(
+        await processSingleLegislationDocument(
           {
             ...input,
             expression: {
@@ -701,7 +691,7 @@ describe("legislation writer identity", () => {
                 .from(legislationDocuments)
                 .where(eq(legislationDocuments.id, original.id));
               expect(repaired.at(0)?.publisherExpressionId).toBe(
-                `${NAMESPACE}:${iriOf(identity === "publisher" ? "2040/7003" : "2040/7006", "2024-01-01")}`,
+                identity === "publisher" ? input.expression?.publisherId : null,
               );
               return "legislation/raw/country-race-fixture";
             },
@@ -857,7 +847,7 @@ describe("legislation writer identity", () => {
     expect(secondNoted?.metadata?.["countryDisagreement"]).toEqual(
       countryNoteContaining(second.expression?.publisherId ?? null, "SVK"),
     );
-    const repeated = await processLegislationDocument(
+    const repeated = await processSingleLegislationDocument(
       { ...first, country: "SVK" },
       scopedDb,
       { corpus },
@@ -902,7 +892,7 @@ describe("legislation writer identity", () => {
     };
     const original = await store(input);
     const observe = async (index: number) =>
-      await processLegislationDocument(
+      await processSingleLegislationDocument(
         {
           ...input,
           country: "SVK",
@@ -1639,7 +1629,7 @@ describe("legislation writer identity", () => {
       version({ act: "2014/91", validFrom: "2021-01-01", withId: false }),
     );
     // Both look the id up, and miss, before either claims.
-    const [first, second] = lockstepWriters([1]);
+    const [first, second] = lockstepWriters();
     const input = version({ act: "2014/91", validFrom: "2021-01-01" });
 
     const results = await Promise.all([
@@ -1653,8 +1643,7 @@ describe("legislation writer identity", () => {
   });
 
   test("two writers storing one new version converge on one row", async () => {
-    // Both miss, find nothing to claim, miss again, then both insert.
-    const [first, second] = lockstepWriters([1, 2, 3]);
+    const [first, second] = lockstepWriters();
     const input = version({ act: "2015/92", validFrom: "2022-01-01" });
 
     const results = await Promise.all([
@@ -1670,9 +1659,7 @@ describe("legislation writer identity", () => {
   });
 
   test("two writers storing one version under different starts converge on one row", async () => {
-    // Both miss, find nothing to claim, miss again, then both insert: the
-    // identity lock makes the second find the first's row.
-    const [first, second] = lockstepWriters([1, 2, 3]);
+    const [first, second] = lockstepWriters();
     const iri = iriOf("2015/93", "version-a");
 
     const results = await Promise.all([
@@ -2050,7 +2037,7 @@ describe("legislation writer identity", () => {
     const interleaved: ScopedDb = async (fn) => {
       const result = await scopedDb(fn);
       calls += 1;
-      if (calls === 1) {
+      if (calls === 2) {
         await db
           .update(legislationDocuments)
           .set({

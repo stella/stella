@@ -34,6 +34,7 @@ afterAll(async () => {
 
 const version = (language: string) => ({
   caseNumber: "C-244/24",
+  caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   country: "EU",
   court: "Court of Justice",
   decisionDate: "2024-06-20",

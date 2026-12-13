@@ -380,6 +380,7 @@
     "diagramUnavailable": "Impossible d’afficher ce diagramme. Son code source figure ci-dessous.",
     "dictate": "Dicter",
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour ce site dans votre navigateur.",
+    "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationFailed": "L’enregistrement n’a pas pu être transcrit. Réessayez.",
     "dictationFinish": "Terminer la dictée",
     "dictationSilent": "Aucune parole n’a été entendue.",

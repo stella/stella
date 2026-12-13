@@ -13,6 +13,7 @@ import {
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import {
+  courtListenerClusterReference,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   shownDecisionIdentifiers,
@@ -179,6 +180,7 @@ const decisionWithText = (text: string) => {
       {
         id: text,
         caseNumber: text,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: text,
         court: text,
         decisionDate: text,
@@ -189,6 +191,33 @@ const decisionWithText = (text: string) => {
     ],
   } satisfies Parameters<typeof projectDecisionReader>[0];
 };
+
+test("a decision reader preserves each language version's reference type", () => {
+  const decision = decisionWithText("12-345");
+  const alternate =
+    decision.languageAlternates.at(0) ?? panic("fixture has an alternate");
+  const references = [
+    {
+      language: "fr",
+      caseNumber: courtListenerClusterReference("383875"),
+      caseNumberType: DECISION_IDENTIFIER_TYPES.SOURCE_RECORD,
+    },
+    {
+      language: "de",
+      caseNumber: "12-345",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    },
+  ];
+  const languageAlternates = references.map((reference) => ({
+    ...alternate,
+    ...reference,
+  }));
+  const response = v.parse(
+    readDecisionSuccessResponseSchema,
+    projectDecisionReader({ ...decision, languageAlternates }),
+  );
+  expect(response.languageAlternates).toMatchObject(references);
+});
 
 test("decision readers bound every non-document Unicode field and retain official text", () => {
   assertProperty(

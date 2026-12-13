@@ -3216,6 +3216,7 @@ describe("OpenAI-compatible MCP tools", () => {
             languageAlternates: [
               {
                 caseNumber: "29 Cdo 123/2024",
+                caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
                 country: "CZE",
                 court: "Nejvyšší soud",
                 decisionDate: "2024-02-01",
@@ -3225,6 +3226,7 @@ describe("OpenAI-compatible MCP tools", () => {
               },
               {
                 caseNumber: "29 Cdo 123/2024",
+                caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
                 country: "CZE",
                 court: "Nejvyšší soud",
                 decisionDate: "2024-02-01",
@@ -3318,6 +3320,7 @@ describe("OpenAI-compatible MCP tools", () => {
             url: `${APP_BASE_URL}/law/cze/cases/nejvyssi-soud/cs/stable-official-slug`,
             source_url: "https://example.test/decision",
             caseNumber: "29 Cdo 123/2024",
+            caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
             citationAuthority: 1.75,
             citationCount: 7,
             country: "CZE",
@@ -3399,6 +3402,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const ENGLISH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486973";
     const alternate = (language: string, id: string) => ({
       caseNumber: "C-51/17",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       country: "EU",
       court: "Soudní dvůr",
       decisionDate: "2018-09-20",
@@ -3857,6 +3861,7 @@ describe("OpenAI-compatible MCP tools", () => {
           url: `${APP_BASE_URL}/law/cze/cases/nejvyssi-soud/stable-official-slug`,
           source_url: "https://example.test/decision",
           caseNumber: "29 Cdo 123/2024",
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           citationAuthority: 1.75,
           citationCount: 7,
           country: "CZE",

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { MAX_TRANSCRIPTION_AUDIO_SECONDS } from "@stll/api-contract/transcription";
 import {
@@ -37,8 +37,49 @@ type DictationTranscribeOutcome =
 type DictationStartOutcome =
   | { readonly type: "started"; readonly recording: DictationRecording }
   | { readonly type: "denied" }
+  | { readonly type: "no-microphone" }
   | { readonly type: "cancelled" }
   | { readonly type: "error"; readonly error: unknown };
+
+const MISSING_MICROPHONE_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "NotFoundError",
+  "DevicesNotFoundError",
+]);
+
+const DENIED_MICROPHONE_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "NotAllowedError",
+  "PermissionDeniedError",
+]);
+
+const readErrorName = (value: unknown): string | null => {
+  const seen = new Set<object>();
+  let current: unknown = value;
+  let lastName: string | null = null;
+  while (typeof current === "object" && current !== null) {
+    if (seen.has(current)) {
+      break;
+    }
+    seen.add(current);
+    if ("name" in current && typeof current.name === "string") {
+      lastName = current.name;
+    }
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return lastName;
+};
+
+export const classifyMicrophoneAccessError = (
+  error: unknown,
+): "denied" | "no-microphone" | "error" => {
+  const name = readErrorName(error);
+  if (name !== null && MISSING_MICROPHONE_ERROR_NAMES.has(name)) {
+    return "no-microphone";
+  }
+  if (name !== null && DENIED_MICROPHONE_ERROR_NAMES.has(name)) {
+    return "denied";
+  }
+  return "error";
+};
 
 const stopTracks = (stream: MediaStream) => {
   for (const track of stream.getTracks()) {
@@ -203,7 +244,21 @@ export const acquireAndStartRecording = async ({
     async () => await navigator.mediaDevices.getUserMedia({ audio: true }),
   );
   if (Result.isError(streamResult)) {
-    return isStillValid() ? { type: "denied" } : { type: "cancelled" };
+    if (!isStillValid()) {
+      return { type: "cancelled" };
+    }
+    const kind = classifyMicrophoneAccessError(streamResult.error);
+    switch (kind) {
+      case "denied":
+        return { type: "denied" };
+      case "no-microphone":
+        return { type: "no-microphone" };
+      case "error":
+        return { type: "error", error: streamResult.error };
+      default:
+        kind satisfies never;
+        return panic("Unhandled microphone access error kind");
+    }
   }
 
   const stream = streamResult.value;

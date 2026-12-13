@@ -1,11 +1,9 @@
 import { panic, Result } from "better-result";
 
-import {
-  BULK_PART_SHARDS_MAX,
-  type BulkPartObjects,
-} from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import type { BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import {
+  BULK_PART_SHARDS_MAX,
   BULK_SHARD_FILES,
   type BulkPartClaim,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";

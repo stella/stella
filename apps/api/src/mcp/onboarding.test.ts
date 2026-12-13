@@ -5,6 +5,7 @@ import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { env } from "@/api/env";
 import { HttpStatusResponse } from "@/api/http/status";
@@ -583,6 +584,7 @@ describe("empty-result onboarding next step", () => {
       hits: [
         {
           caseNumber: "29 Cdo 123/2024",
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           citationAuthority: 0,
           citationCount: 0,
           country: "CZE",

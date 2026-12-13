@@ -42,6 +42,7 @@ import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
+  isCitableDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 import { EU_PRIMARY_WORKS } from "@stll/legal-atlas/eu-provision-citations";
@@ -498,6 +499,12 @@ const RULE_SOURCE_SQL_VALUES = RULE_SOURCES.map((source) =>
 const DECISION_IDENTIFIER_TYPE_SQL_VALUES = Object.values(
   DECISION_IDENTIFIER_TYPES,
 ).map((type) => sql.raw(`'${type}'`));
+
+const CITABLE_IDENTIFIER_TYPE_SQL_VALUES = Object.values(
+  DECISION_IDENTIFIER_TYPES,
+)
+  .filter(isCitableDecisionIdentifier)
+  .map((type) => sql.raw(`'${type}'`));
 
 const DECISION_PRIMARY_REFERENCE_TYPE_SQL_VALUES =
   DECISION_PRIMARY_REFERENCE_TYPES.map((type) => sql.raw(`'${type}'`));
@@ -3751,7 +3758,7 @@ export const caseLawCitations = p.pgTable(
     ),
     p.check(
       "citations_identifier_type_values",
-      sql`${t.identifierType} IN (${sql.join(DECISION_IDENTIFIER_TYPE_SQL_VALUES, sql`, `)})`,
+      sql`${t.identifierType} IN (${sql.join(CITABLE_IDENTIFIER_TYPE_SQL_VALUES, sql`, `)})`,
     ),
     // Authority reads precedent only, so the index covers that arm.
     p

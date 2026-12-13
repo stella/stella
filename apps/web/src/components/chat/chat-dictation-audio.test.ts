@@ -1,6 +1,8 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  classifyMicrophoneAccessError,
   encodeWav,
   mixChannelsToMono,
 } from "@/components/chat/chat-dictation-audio";
@@ -38,5 +40,53 @@ describe("mixChannelsToMono", () => {
     expect(mono.length).toBe(2);
     expect(mono[0]).toBeCloseTo(0.4, 5);
     expect(mono[1]).toBeCloseTo(0.6, 5);
+  });
+});
+
+describe("classifyMicrophoneAccessError", () => {
+  test("distinguishes missing microphone from denied permission and other errors", async () => {
+    expect(
+      classifyMicrophoneAccessError(
+        new DOMException("Requested device not found", "NotFoundError"),
+      ),
+    ).toBe("no-microphone");
+
+    const wrappedNotFound = await Result.tryPromise(async () => {
+      throw new DOMException("No device", "DevicesNotFoundError");
+    });
+    expect(Result.isError(wrappedNotFound)).toBe(true);
+    if (Result.isError(wrappedNotFound)) {
+      expect(classifyMicrophoneAccessError(wrappedNotFound.error)).toBe(
+        "no-microphone",
+      );
+    }
+
+    expect(
+      classifyMicrophoneAccessError(
+        new DOMException("Permission denied", "NotAllowedError"),
+      ),
+    ).toBe("denied");
+    expect(
+      classifyMicrophoneAccessError(
+        new DOMException("Permission denied", "PermissionDeniedError"),
+      ),
+    ).toBe("denied");
+    expect(
+      classifyMicrophoneAccessError(
+        new DOMException("Media disabled", "SecurityError"),
+      ),
+    ).toBe("error");
+    expect(
+      classifyMicrophoneAccessError(
+        new DOMException("Hardware error", "NotReadableError"),
+      ),
+    ).toBe("error");
+
+    const cyclic: { name: string; cause?: unknown } = {
+      name: "NotFoundError",
+    };
+    cyclic.cause = cyclic;
+    expect(classifyMicrophoneAccessError(cyclic)).toBe("no-microphone");
+    expect(classifyMicrophoneAccessError("unknown")).toBe("error");
   });
 });

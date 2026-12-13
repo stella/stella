@@ -13,12 +13,14 @@ import {
 import type { Transaction } from "@/api/db/types";
 import {
   type AdmittedBulkShard,
-  BULK_PART_SHARDS_MAX,
   type LoadedBulkShard,
   validBulkVersion,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
-import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import {
+  BULK_PART_SHARDS_MAX,
+  type BulkQuarantineRecord,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { fitsColumn } from "@/api/lib/db/column-width";
@@ -153,9 +155,8 @@ export const openBulkLoadShardTx = async (
     location,
     manifest: shard.manifest,
     versions,
-    pack: quarantined.some(({ raw }) => raw !== null)
-      ? ("shared" as const)
-      : ("disposable" as const),
+    pack:
+      quarantined.length > 0 ? ("shared" as const) : ("disposable" as const),
   };
   if (key.shardId !== shard.shardId) {
     return panic(`Ledger key ${key.shardId} opens shard ${shard.shardId}`);

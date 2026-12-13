@@ -17,7 +17,11 @@ import { documentAstSchema } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
 import { decisionIdentityReadKeys } from "@/api/handlers/case-law/decisions/lookup-by-identity";
-import { normalizeDecisionIdentifierIn } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
+  isSelfCitation,
+  normalizeDecisionIdentifierIn,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { toPlainTextMetadata } from "@/api/lib/case-law/plain-text";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { readSourceRawField } from "@/api/lib/legal-search/source-raw-field";
@@ -118,6 +122,51 @@ describe("complete CourtListener import mapping", () => {
         },
       ]).unwrap(),
     );
+  });
+
+  test("a source record survives mapping without becoming a citation or a docket", () => {
+    const result = mapCourtListenerRecord(
+      courtListenerRecord({
+        citations: [],
+        docket: docketRow({ docket_number: "" }),
+      }),
+    ).unwrap();
+    const value = "CourtListener #9114912";
+    expect(result.caseNumber.toString()).toBe(value);
+    expect(result.fulltext).toContain("Certiorari denied");
+    const { caseNumberType, identifiers } = result;
+    if (!caseNumberType || !identifiers) {
+      throw new Error("Missing record identity");
+    }
+    expect(
+      decisionDocketColumns({
+        caseNumber: value,
+        caseNumberType,
+        country: "USA",
+      }),
+    ).toMatchObject({ citationKey: null, docketFamilyKey: null });
+    expect(normalizeDecisionIdentifierIn("USA", identifiers[0])).toBe(value);
+    expect(isSelfCitation(value, identifiers)).toBe(false);
+    for (const spelling of [value, "9114912"]) {
+      const locator = { kind: "reference", value: spelling } as const;
+      expect(
+        decisionIdentityReadKeys({
+          country: "USA",
+          locator,
+        }).identifierRows.some((row) => row.type === caseNumberType),
+      ).toBe(false);
+      expect(
+        exactDecisionMatches({ type: "identifier", ...locator }, [
+          {
+            caseNumber: value,
+            caseNumberType,
+            identifiers,
+            country: "USA",
+            ecli: null,
+          },
+        ]),
+      ).toEqual([]);
+    }
   });
 
   test("finds every split docket by its bare indexed key", () => {

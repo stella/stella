@@ -24,8 +24,10 @@ import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/a
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
+  courtListenerClusterReference,
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifierType,
+  isCitableDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 
@@ -226,6 +228,10 @@ const IDENTIFIER_EXAMPLES = {
     country: "GBR",
     value: "[2024] CSIH 4",
   },
+  [DECISION_IDENTIFIER_TYPES.SOURCE_RECORD]: {
+    country: "USA",
+    value: courtListenerClusterReference("383875"),
+  },
   [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: {
     country: "CZE",
     value: "Rc 60/2015",
@@ -235,11 +241,20 @@ const IDENTIFIER_EXAMPLES = {
   { country: string; value: string }
 >;
 
-describe("every stored identifier kind remains reachable", () => {
+describe("only citable stored identifiers resolve", () => {
   for (const type of Object.values(DECISION_IDENTIFIER_TYPES)) {
     test(type, () => {
       const { country, value } = IDENTIFIER_EXAMPLES[type];
       const { intent, keys } = resolverReadOf(country, value);
+      if (!isCitableDecisionIdentifier(type)) {
+        expect(keys.identifierRows.map((row) => row.type)).not.toContain(type);
+        expect(
+          resolveDecisionIdentity(intent, [
+            { caseNumber: value, ecli: null, identifiers: [{ type, value }] },
+          ]).status,
+        ).toBe("none");
+        return undefined;
+      }
       expect(keys.identifierRows).toContainEqual({
         type,
         keys: expect.arrayContaining([

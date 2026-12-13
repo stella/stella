@@ -40,10 +40,8 @@ const EARLIER_NOT_VALID_CONSTRAINT_NAMES = {
   ],
   case_law_decision_identifiers: [
     "case_law_decision_identifiers_independent_claims",
-    "case_law_decision_identifiers_type_values",
   ],
   case_law_decisions: [
-    "case_law_decisions_case_number_type_values",
     "case_law_decisions_corpus_mirror_status_values",
     "case_law_decisions_court_id_by_country",
     "case_law_decisions_parsed_input_state_check",

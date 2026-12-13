@@ -79,6 +79,7 @@ const decision = {
 
 const languageAlternates = ["cs", "en"].map((language, index) => ({
   caseNumber: "SYN 2/2026",
+  caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   country: decision.country,
   court: decision.court,
   decisionDate: decision.decisionDate,

@@ -10,6 +10,7 @@ import type {
 } from "@stll/api-contract/search";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
+import type { DecisionReference } from "@/api/lib/chat/case-law-result-projections";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
@@ -458,6 +459,7 @@ export type McpCompatSearchResult =
       title: string;
       url: string;
       source_url?: string;
+      reference?: DecisionReference;
     };
 
 /**
@@ -579,6 +581,7 @@ export type McpEgressPlan<TPayload = unknown> =
   | {
       egress: "compatFetch";
       source_url?: string;
+      reference?: DecisionReference;
       cursor: string | undefined;
       id: string;
       maxChars: number;

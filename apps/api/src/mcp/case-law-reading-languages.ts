@@ -2,6 +2,7 @@ import {
   caseLawReadingLanguages,
   pickCaseLawLanguageVersion,
 } from "@stll/api-contract/case-law-reading-languages";
+import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 
@@ -24,6 +25,7 @@ export const mcpCaseLawReadingLanguages = async (
 type HitLanguageVersion = {
   id: string;
   caseNumber: string;
+  caseNumberType: DecisionPrimaryReferenceType;
   court: string;
   decisionDate: string | null;
   language: string;
@@ -67,6 +69,7 @@ export const hitInReadingLanguage = <THit extends ShowableHit>(
         ...hit,
         decisionId: version.id,
         caseNumber: version.caseNumber,
+        caseNumberType: version.caseNumberType,
         court: version.court,
         decisionDate: version.decisionDate,
         language: version.language,

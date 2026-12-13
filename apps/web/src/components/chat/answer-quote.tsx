@@ -151,7 +151,9 @@ const QuoteAttribution = ({
           <BidiText as="span">{source}</BidiText>
         </TooltipTrigger>
         <TooltipPopup>
-          {t("chat.answerQuote.verifiedHint", { source: citation })}
+          {t("chat.answerQuote.verifiedHint", {
+            source: citation ?? decision.caseNumber,
+          })}
         </TooltipPopup>
       </Tooltip>
       <Button
@@ -164,29 +166,31 @@ const QuoteAttribution = ({
         <BookTextIcon aria-hidden="true" className="size-3.5" />
         {t("chat.answerQuote.showInDecision")}
       </Button>
-      <Popover onOpenChange={setCopyOpen} open={copyOpen}>
-        <PopoverTrigger
-          render={<Button className="-my-1" size="xs" variant="ghost" />}
-        >
-          {/* The chosen format confirms here, where the reader pressed. */}
-          <CopyControlFeedback control={quoteCopy} icon={CopyFromMenuIcon} />
-          <ChevronDownIcon aria-hidden="true" className="size-3" />
-        </PopoverTrigger>
-        <PopoverPanel align="start" className="w-auto">
-          <CitationCopyOptions
-            control={quoteCopy}
-            citation={citation}
-            marks={quotationMarksFor({
-              country: decision.country,
-              language: decision.language,
-            })}
-            onCopied={() => {
-              setCopyOpen(false);
-            }}
-            quote={quote}
-          />
-        </PopoverPanel>
-      </Popover>
+      {citation !== null && (
+        <Popover onOpenChange={setCopyOpen} open={copyOpen}>
+          <PopoverTrigger
+            render={<Button className="-my-1" size="xs" variant="ghost" />}
+          >
+            {/* The chosen format confirms here, where the reader pressed. */}
+            <CopyControlFeedback control={quoteCopy} icon={CopyFromMenuIcon} />
+            <ChevronDownIcon aria-hidden="true" className="size-3" />
+          </PopoverTrigger>
+          <PopoverPanel align="start" className="w-auto">
+            <CitationCopyOptions
+              control={quoteCopy}
+              citation={citation}
+              marks={quotationMarksFor({
+                country: decision.country,
+                language: decision.language,
+              })}
+              onCopied={() => {
+                setCopyOpen(false);
+              }}
+              quote={quote}
+            />
+          </PopoverPanel>
+        </Popover>
+      )}
     </figcaption>
   );
 };

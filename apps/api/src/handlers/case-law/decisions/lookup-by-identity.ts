@@ -55,6 +55,7 @@ import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifierType,
   type DecisionPrimaryReferenceType,
+  isCitableDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 
@@ -229,6 +230,7 @@ export const docketFamilyCitationKeys = (
  * restricted to its own kind, so a docket cannot impersonate a reporter.
  */
 const LOCATOR_KIND_OF_IDENTIFIER_TYPE = {
+  [DECISION_IDENTIFIER_TYPES.SOURCE_RECORD]: null,
   [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: "docket",
   [DECISION_IDENTIFIER_TYPES.ECLI]: "ecli",
   [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]: "neutral",
@@ -238,7 +240,7 @@ const LOCATOR_KIND_OF_IDENTIFIER_TYPE = {
   [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]: "reference",
 } as const satisfies Record<
   DecisionIdentifierType,
-  DecisionIdentityLocator["kind"]
+  DecisionIdentityLocator["kind"] | null
 >;
 
 /**
@@ -478,8 +480,9 @@ export const decisionIdentityReadKeys = ({
       jurisdiction: country,
       types: Object.values(DECISION_IDENTIFIER_TYPES).filter(
         (type) =>
-          locator.kind === "reference" ||
-          LOCATOR_KIND_OF_IDENTIFIER_TYPE[type] === locator.kind,
+          isCitableDecisionIdentifier(type) &&
+          (locator.kind === "reference" ||
+            LOCATOR_KIND_OF_IDENTIFIER_TYPE[type] === locator.kind),
       ),
       values: identifierLookupSpellings(locator, country),
     }),

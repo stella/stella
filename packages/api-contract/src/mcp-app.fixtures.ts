@@ -37,6 +37,7 @@ export const APP_SEARCH_FIXTURE = {
     {
       url: "https://stll.app/case-law/fixture-decision",
       caseNumber: "I. ÚS 123/24",
+      caseNumberType: "case-number" as const,
       citationCount: 3,
       citationAuthority: 1.4,
       country: "CZE",
