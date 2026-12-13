@@ -50,6 +50,7 @@ import type {
   SanitizedLegislationAmendmentSnapshot,
 } from "@/api/lib/legal-search/legislation-amendments";
 import type {
+  LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
   LegislationAmendmentSnapshot,
   LegislationDocumentInput,
@@ -268,6 +269,58 @@ afterAll(async () => {
   await client.close();
 });
 
+type ChannelReports = Map<string, SanitizedLegislationAmendmentSnapshot>;
+
+const modelCoverage = (reports: ChannelReports) => {
+  const channels = [...reports]
+    .toSorted()
+    .map(([channel, { coverage }]) => ({ channel, coverage }));
+  const first = channels.at(0) ?? panic("Missing channel report");
+  if (channels.length === 1) {
+    return first.coverage;
+  }
+  const representative =
+    channels.find((item) => item.coverage.type === "partial") ?? first;
+  const { channel, coverage } = representative;
+  return {
+    ...coverage,
+    ...(coverage.type === "partial"
+      ? { reason: `[${channel}] ${coverage.reason}` }
+      : {}),
+    aggregation: {
+      representativeChannel: channel,
+      channels,
+      distinctUnlocatedTotal:
+        coverage.type === "partial"
+          ? { type: "unknown" }
+          : { type: "exact", count: 0 },
+    },
+  };
+};
+
+type Contributions = Map<string, LegislationAmendmentChannelObservation>;
+
+const projectedRow = (entries: Contributions) => {
+  const observations = [...entries].toSorted().map(([, item]) => item);
+  const active = observations.find((item) => item.status === "present");
+  if (active?.status !== "present") {
+    return panic("Missing positive evidence");
+  }
+  const { effective, ...columns } = active.relation;
+  const disputed = observations.some((item) => item.status === "absent");
+  return {
+    sourceId,
+    targetEli: work.eli,
+    language: work.language,
+    ...columns,
+    observations,
+    effectiveType: disputed ? "not-stated" : "date",
+    effectiveDate: disputed ? null : relation.effective.on,
+    effectiveText: null,
+    effectDetails: disputed ? { type: "conflicting" } : effective,
+  } satisfies typeof legislationAmendments.$inferSelect;
+};
+
 describe("publisher amendment snapshots", () => {
   const property =
     "channel observations preserve newer evidence and write only changed relations";
@@ -277,10 +330,11 @@ describe("publisher amendment snapshots", () => {
       client,
       logger: {
         logQuery(query) {
-          if (/^(insert|update|delete) /iu.test(query)) {
-            writes.push(
-              query.split('"').at(1) ?? panic("Missing mutation table"),
-            );
+          const kind = /^(insert|update|delete) /iu.exec(query)?.at(1);
+          if (kind) {
+            const table =
+              query.split('"').at(1) ?? panic("Missing mutation table");
+            writes.push(`${kind.toLowerCase()} ${table}`);
           }
         },
       },
@@ -304,12 +358,9 @@ describe("publisher amendment snapshots", () => {
           await db
             .delete(legislationAmendmentSnapshots)
             .where(eq(legislationAmendmentSnapshots.sourceId, sourceId));
-          const latest = new Map<
-            string,
-            SanitizedLegislationAmendmentSnapshot
-          >();
+          const latest: ChannelReports = new Map();
+          let evidence = new Map<string, Contributions>();
           const ids = [relation.publisherId, "publisher:159-2026-2"] as const;
-          const evidence = new Map<string, Map<string, string | null>>();
           const start = { ...first, tick: 1, title: relation.amendingTitle };
           const newer = { ...start, tick: 3 };
           const empty = {
@@ -325,20 +376,24 @@ describe("publisher amendment snapshots", () => {
             { ...start, tick: 2, title: null },
             newer,
             { ...start, channel: other, tick: 2 },
+            { ...empty, tick: 4 },
             ...rest,
             { ...empty, tick: 13, partial: true },
-            { ...empty, tick: 14 },
-            { ...empty, channel: other, tick: 13 },
+            { ...empty, tick: 14, partial: true },
             { ...empty, tick: 15 },
+            { ...empty, channel: other, tick: 13 },
+            { ...empty, tick: 16 },
           ];
           for (const { channel, tick, partial, title, second } of sequence) {
+            // Ticks 2 and 3 share a SQL millisecond but differ in channel order.
+            const nanos = tick === 3 ? 2_000_001 : tick * 1_000_000;
             const input = sanitizeLegislationAmendments({
               channel,
-              observedAt: `2026-10-20T10:00:00.${String(tick).padStart(9, "0")}Z`,
+              observedAt: `2026-10-20T10:00:00.${String(nanos).padStart(9, "0")}Z`,
               coverage: partial
                 ? {
                     type: "partial",
-                    unlocatedRelations: 1,
+                    unlocatedRelations: tick === 14 ? 2 : 1,
                     reason: "Unresolved link",
                   }
                 : { type: "complete" },
@@ -353,22 +408,48 @@ describe("publisher amendment snapshots", () => {
             const accepted =
               !prior ||
               Temporal.Instant.compare(prior.observedAt, input.observedAt) < 0;
-            const before = structuredClone(evidence);
+            const oldCoverage = latest.size ? modelCoverage(latest) : undefined;
+            let changed = false;
             if (accepted) {
               latest.set(channel, input);
+              const candidate = structuredClone(evidence);
               for (const id of ids) {
-                const entries =
-                  evidence.get(id) ?? new Map<string, string | null>();
+                const entries: Contributions = candidate.get(id) ?? new Map();
+                const previous = entries.get(channel);
                 const found = input.relations.find(
                   (item) => item.publisherId === id,
                 );
                 if (found) {
-                  entries.set(channel, found.amendingTitle);
-                } else if (!partial) {
-                  entries.set(channel, null);
+                  changed ||=
+                    previous?.status !== "present" ||
+                    !isDeepStrictEqual(previous.relation, found);
+                  entries.set(channel, {
+                    channel,
+                    status: "present",
+                    observedAt: input.observedAt,
+                    relation: found,
+                  });
+                } else if (!partial && previous) {
+                  changed ||= previous.status !== "absent";
+                  entries.set(channel, {
+                    channel,
+                    status: "absent",
+                    observedAt: input.observedAt,
+                    lastPositive:
+                      previous.status === "absent"
+                        ? previous.lastPositive
+                        : {
+                            observedAt: previous.observedAt,
+                            relation: previous.relation,
+                          },
+                  });
                 }
-                if ([...entries.values()].every((value) => value === null)) {
-                  evidence.delete(id);
+                if (
+                  ![...entries.values()].some(
+                    (item) => item.status === "present",
+                  )
+                ) {
+                  candidate.delete(id);
                   continue;
                 }
                 for (const [name, report] of latest) {
@@ -376,10 +457,20 @@ describe("publisher amendment snapshots", () => {
                     report.coverage.type === "complete" &&
                     !entries.has(name)
                   ) {
-                    entries.set(name, null);
+                    changed = true;
+                    entries.set(name, {
+                      channel: name,
+                      status: "absent",
+                      observedAt: report.observedAt,
+                      lastPositive: null,
+                    });
                   }
                 }
-                evidence.set(id, entries);
+                candidate.set(id, entries);
+              }
+              // A work-wide replacement materializes all reported clocks together.
+              if (changed) {
+                evidence = candidate;
               }
             }
             writes.length = 0;
@@ -402,45 +493,34 @@ describe("publisher amendment snapshots", () => {
                 coverage: report.coverage,
               })),
             );
-            expect(stored?.coverage.type).toBe(
-              [...latest.values()].some(
-                (report) => report.coverage.type === "partial",
-              )
-                ? "partial"
-                : "complete",
+            const coverage = modelCoverage(latest);
+            expect(stored?.observedAt).toEqual(
+              new Date(
+                Math.max(
+                  ...[...latest.values()].map((report) =>
+                    Date.parse(report.observedAt),
+                  ),
+                ),
+              ),
             );
+            expect(stored?.coverage).toEqual(coverage);
             expect(rows).toHaveLength(evidence.size);
             for (const row of rows) {
-              expect(
-                row.observations?.map((item) => [
-                  item.channel,
-                  item.status,
-                  item.status === "present"
-                    ? item.relation.amendingTitle
-                    : null,
-                ]),
-              ).toEqual(
-                [
-                  ...(evidence.get(row.publisherId) ??
-                    panic("Unexpected relation")),
-                ]
-                  .toSorted()
-                  .map(([name, value]) => [
-                    name,
-                    value === null ? "absent" : "present",
-                    value,
-                  ]),
-              );
+              const entries =
+                evidence.get(row.publisherId) ?? panic("Unexpected relation");
+              expect(row).toEqual(projectedRow(entries));
             }
-            const changed = !isDeepStrictEqual(before, evidence);
             const relationTable = getTableName(legislationAmendments);
             const watermarkTable = getTableName(legislationAmendmentSnapshots);
-            expect(
-              writes.filter((table) => table === watermarkTable),
-            ).toHaveLength(accepted ? 1 : 0);
-            expect(
-              writes.filter((table) => table === relationTable),
-            ).toHaveLength(changed ? 1 + Number(rows.length > 0) : 0);
+            const updateOnly =
+              !changed && isDeepStrictEqual(coverage, oldCoverage);
+            expect(writes).toEqual([
+              ...(changed ? [`delete ${relationTable}`] : []),
+              ...(changed && rows.length ? [`insert ${relationTable}`] : []),
+              ...(accepted
+                ? [`${updateOnly ? "update" : "insert"} ${watermarkTable}`]
+                : []),
+            ]);
           }
         },
       ),
