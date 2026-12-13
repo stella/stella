@@ -6,6 +6,7 @@ import { organization } from "@/api/db/auth-schema";
 import { markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { lockMatterCreationClient } from "@/api/lib/db/aggregate-lock";
+import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { drainSanctionsContactMarks } from "@/api/lib/lists/sanctions/monitoring-drain";
 import { createMembershipFence } from "@/api/lib/review-organization/reset";
 import { createRootOrganizationBackgroundDb } from "@/api/lib/root-scoped-db";
@@ -14,7 +15,6 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -79,17 +79,20 @@ if (!databaseUrl || !enabled) {
             { organizationId, userId, email, role: "owner" },
             undefined,
           );
-          const creatingMatter = whole.db.transaction(async (raw) => {
-            const tx = testTransaction(raw);
-            await fence.assert(tx);
-            organizationHeld.resolve(undefined);
-            await drainWaits.promise;
-            return await lockMatterCreationClient({
-              tx,
-              organizationId,
-              contactId,
-            });
-          });
+          const creatingMatter = withOwnerOrganizationScope(
+            whole.db,
+            organizationId,
+            async (tx) => {
+              await fence.assert(tx);
+              organizationHeld.resolve(undefined);
+              await drainWaits.promise;
+              return await lockMatterCreationClient({
+                tx,
+                organizationId,
+                contactId,
+              });
+            },
+          );
           await Promise.race([organizationHeld.promise, creatingMatter]);
           const draining = drainSanctionsContactMarks({
             db: createRootOrganizationBackgroundDb(
