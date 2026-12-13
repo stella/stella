@@ -53,6 +53,7 @@ import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
   LegislationAmendmentSnapshot,
+  LegislationAmendmentStoredCoverage,
   LegislationDocumentInput,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type {
@@ -271,7 +272,9 @@ afterAll(async () => {
 
 type ChannelReports = Map<string, SanitizedLegislationAmendmentSnapshot>;
 
-const modelCoverage = (reports: ChannelReports) => {
+const modelCoverage = (
+  reports: ChannelReports,
+): LegislationAmendmentStoredCoverage => {
   const channels = [...reports]
     .toSorted()
     .map(([channel, { coverage }]) => ({ channel, coverage }));
