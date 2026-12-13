@@ -107,6 +107,7 @@ type ExistingWorkSummary = {
 type LibraryImportStagingDialogProps = {
   preview: StagedImportPreview | null;
   existingWorks: readonly ExistingWorkSummary[];
+  targetCollectionId?: string | null;
   onClose: () => void;
   onCommitted: () => Promise<void>;
 };
@@ -644,6 +645,7 @@ const buildInitialStagingState = (
 export const LibraryImportStagingDialog = ({
   preview,
   existingWorks,
+  targetCollectionId = null,
   onClose,
   onCommitted,
 }: LibraryImportStagingDialogProps) => {
@@ -693,17 +695,44 @@ export const LibraryImportStagingDialog = ({
           ? preview.files[0]
           : preview.files;
 
-      return await invokeCapability("library.imports.create", async (request) =>
-        unwrapApiResponse(
-          await api.library.imports.commit.post(
-            {
-              manifestJson: JSON.stringify(manifest),
-              files: filesPayload,
-            },
-            request,
+      const committed = await invokeCapability(
+        "library.imports.create",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library.imports.commit.post(
+              {
+                manifestJson: JSON.stringify(manifest),
+                files: filesPayload,
+              },
+              request,
+            ),
           ),
-        ),
       );
+      if (
+        targetCollectionId !== null &&
+        mode === "new_work" &&
+        "workId" in committed &&
+        typeof committed.workId === "string"
+      ) {
+        const importedWorkId = committed.workId;
+        await invokeCapability(
+          "library.works.collections.update",
+          async (request) =>
+            unwrapApiResponse(
+              await api.library
+                .works({ workId: toSafeId<"libraryWork">(importedWorkId) })
+                .collections.put(
+                  {
+                    collectionIds: [
+                      toSafeId<"libraryCollection">(targetCollectionId),
+                    ],
+                  },
+                  request,
+                ),
+            ),
+        );
+      }
+      return committed;
     },
     onSuccess: async (result) => {
       if (!result) {

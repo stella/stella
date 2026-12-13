@@ -9,6 +9,7 @@ import {
   type LibraryCollectionColor,
 } from "@stll/api-contract/library";
 import { compareCodeUnit } from "@stll/collation";
+import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -21,6 +22,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useMountEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import {
   ChevronDownIcon,
@@ -36,7 +38,9 @@ import {
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { resolveOptionColor } from "@stll/ui/option-color";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { SearchField } from "@stll/ui/search-field";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -52,6 +56,10 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+
+export const LIBRARY_WORK_DRAG_MIME_TYPE = "application/x-stella-library-work";
+
+const COLLECTION_SEARCH_THRESHOLD = 10;
 
 export type LibraryCollectionItem = {
   id: string;
@@ -130,6 +138,45 @@ export const buildCollectionTree = (
 type NameDialogState =
   | { mode: "create"; parentId: string | null; parentName: string | null }
   | { mode: "rename"; collection: LibraryCollectionItem };
+
+const filterCollectionTree = (
+  nodes: readonly CollectionTreeNode[],
+  matcher: (value: string) => boolean,
+): CollectionTreeNode[] => {
+  const result: CollectionTreeNode[] = [];
+  for (const node of nodes) {
+    const filteredChildren = filterCollectionTree(node.children, matcher);
+    if (matcher(node.name) || filteredChildren.length > 0) {
+      result.push({ ...node, children: filteredChildren });
+    }
+  }
+  return result;
+};
+
+const useAltKeyHeld = (enabled: boolean): boolean => {
+  const [altHeld, setAltHeld] = useState(false);
+  useMountEffect(() => {
+    const controller = new AbortController();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Alt") {
+        setAltHeld(true);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Alt") {
+        setAltHeld(false);
+      }
+    };
+    const onBlur = () => setAltHeld(false);
+    window.addEventListener("keydown", onKeyDown, {
+      signal: controller.signal,
+    });
+    window.addEventListener("keyup", onKeyUp, { signal: controller.signal });
+    window.addEventListener("blur", onBlur, { signal: controller.signal });
+    return () => controller.abort();
+  });
+  return enabled && altHeld;
+};
 
 const getCollectionDialogTitleKey = (state: NameDialogState | null) => {
   if (state?.mode === "rename") {
@@ -424,6 +471,8 @@ const CollectionTreeRow = ({
   scope,
   collapsed,
   countByCollectionId,
+  highlightedIds,
+  dragOverCollectionId,
   canCreate,
   canDelete,
   onToggleExpand,
@@ -431,11 +480,16 @@ const CollectionTreeRow = ({
   onNewSubcollection,
   onRename,
   onDelete,
+  onDragOverCollection,
+  onDragLeaveCollection,
+  onDropOnCollection,
 }: {
   node: CollectionTreeNode;
   scope: LibraryCollectionScope;
   collapsed: ReadonlySet<string>;
   countByCollectionId: ReadonlyMap<string, number>;
+  highlightedIds: ReadonlySet<string>;
+  dragOverCollectionId: string | null;
   canCreate: boolean;
   canDelete: boolean;
   onToggleExpand: (id: string) => void;
@@ -443,11 +497,22 @@ const CollectionTreeRow = ({
   onNewSubcollection: (parent: LibraryCollectionItem) => void;
   onRename: (collection: LibraryCollectionItem) => void;
   onDelete: (collection: LibraryCollectionItem) => void;
+  onDragOverCollection: (
+    event: React.DragEvent<HTMLDivElement>,
+    collectionId: string,
+  ) => void;
+  onDragLeaveCollection: (collectionId: string) => void;
+  onDropOnCollection: (
+    event: React.DragEvent<HTMLDivElement>,
+    collectionId: string,
+  ) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
   const isSelected =
     scope.kind === "collection" && scope.collectionId === node.id;
+  const isReverseHighlighted = !isSelected && highlightedIds.has(node.id);
+  const isDropTarget = dragOverCollectionId === node.id;
   const hasChildren = node.children.length > 0;
   const isExpanded = !collapsed.has(node.id);
   const count = countByCollectionId.get(node.id) ?? 0;
@@ -462,8 +527,17 @@ const CollectionTreeRow = ({
           isSelected
             ? "bg-accent text-foreground font-medium"
             : "text-foreground hover:bg-muted/70",
+          isDropTarget ? "ring-primary bg-accent ring-1" : undefined,
         )}
-        style={{ paddingInlineStart: `${String((node.depth - 1) * 14 + 4)}px` }}
+        onDragLeave={() => onDragLeaveCollection(node.id)}
+        onDragOver={(event) => onDragOverCollection(event, node.id)}
+        onDrop={(event) => onDropOnCollection(event, node.id)}
+        style={{
+          paddingInlineStart: `${String((node.depth - 1) * 14 + 4)}px`,
+          ...(isReverseHighlighted
+            ? { backgroundColor: resolveOptionColor("amber").background }
+            : {}),
+        }}
       >
         {hasChildren ? (
           <Button
@@ -551,8 +625,13 @@ const CollectionTreeRow = ({
               canDelete={canDelete}
               collapsed={collapsed}
               countByCollectionId={countByCollectionId}
+              dragOverCollectionId={dragOverCollectionId}
+              highlightedIds={highlightedIds}
               node={child}
               onDelete={onDelete}
+              onDragLeaveCollection={onDragLeaveCollection}
+              onDragOverCollection={onDragOverCollection}
+              onDropOnCollection={onDropOnCollection}
               onNewSubcollection={onNewSubcollection}
               onRename={onRename}
               onSelect={onSelect}
@@ -570,27 +649,51 @@ export const LibraryCollectionsRail = ({
   collections,
   works,
   scope,
+  highlightedCollectionIds,
   canCreate,
   canDelete,
   onScopeChange,
+  onDropWork,
+  onDropFiles,
   onMutated,
 }: {
   collections: readonly LibraryCollectionItem[];
   works: readonly { id: string; collectionIds: readonly string[] }[];
   scope: LibraryCollectionScope;
+  highlightedCollectionIds?: ReadonlySet<string>;
   canCreate: boolean;
   canDelete: boolean;
   onScopeChange: (next: LibraryCollectionScope) => void;
+  onDropWork?: (
+    workId: string,
+    collectionId: string,
+    options: { move: boolean },
+  ) => void;
+  onDropFiles?: (files: File[], collectionId: string) => void;
   onMutated: () => Promise<void>;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [filterQuery, setFilterQuery] = useState("");
+  const [dragOverCollectionId, setDragOverCollectionId] = useState<
+    string | null
+  >(null);
   const [nameDialog, setNameDialog] = useState<NameDialogState | null>(null);
   const [deleteTarget, setDeleteTarget] =
     useState<LibraryCollectionItem | null>(null);
 
-  const tree = buildCollectionTree(collections);
+  const altHeld = useAltKeyHeld(
+    highlightedCollectionIds !== undefined && highlightedCollectionIds.size > 0,
+  );
+  const activeHighlightedIds: ReadonlySet<string> =
+    altHeld && highlightedCollectionIds ? highlightedCollectionIds : new Set();
+
+  const fullTree = buildCollectionTree(collections);
+  const tree =
+    filterQuery.trim().length > 0
+      ? filterCollectionTree(fullTree, createSearchQueryMatcher(filterQuery))
+      : fullTree;
   const unfiledCount = works.filter((w) => w.collectionIds.length === 0).length;
 
   const countByCollectionId = new Map<string, number>();
@@ -615,6 +718,58 @@ export const LibraryCollectionsRail = ({
       }
       return next;
     });
+  };
+
+  const handleDragOverCollection = (
+    event: React.DragEvent<HTMLDivElement>,
+    collectionId: string,
+  ) => {
+    if (!canCreate) {
+      return;
+    }
+    const types = event.dataTransfer.types;
+    if (
+      types.includes(LIBRARY_WORK_DRAG_MIME_TYPE) ||
+      types.includes("Files")
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect =
+        event.metaKey || event.shiftKey ? "move" : "copy";
+      setDragOverCollectionId(collectionId);
+    }
+  };
+
+  const handleDragLeaveCollection = (collectionId: string) => {
+    setDragOverCollectionId((current) =>
+      current === collectionId ? null : current,
+    );
+  };
+
+  const handleDropOnCollection = (
+    event: React.DragEvent<HTMLDivElement>,
+    collectionId: string,
+  ) => {
+    setDragOverCollectionId(null);
+    if (!canCreate) {
+      return;
+    }
+    const draggedWorkId = event.dataTransfer.getData(
+      LIBRARY_WORK_DRAG_MIME_TYPE,
+    );
+    if (draggedWorkId) {
+      event.preventDefault();
+      event.stopPropagation();
+      onDropWork?.(draggedWorkId, collectionId, {
+        move: event.metaKey || event.shiftKey,
+      });
+      return;
+    }
+    if (event.dataTransfer.files.length > 0 && onDropFiles) {
+      event.preventDefault();
+      event.stopPropagation();
+      onDropFiles([...event.dataTransfer.files], collectionId);
+    }
   };
 
   return (
@@ -680,8 +835,19 @@ export const LibraryCollectionsRail = ({
         ) : null}
       </div>
 
+      {collections.length > COLLECTION_SEARCH_THRESHOLD ? (
+        <div className="px-2 pb-1.5">
+          <SearchField
+            aria-label={t("internalLibrary.filterCollectionsPlaceholder")}
+            onValueChange={setFilterQuery}
+            placeholder={t("internalLibrary.filterCollectionsPlaceholder")}
+            value={filterQuery}
+          />
+        </div>
+      ) : null}
+
       <ScrollArea className="min-h-0 flex-1">
-        {tree.length === 0 ? (
+        {collections.length === 0 ? (
           <div className="flex flex-col items-start gap-2 px-3 py-2">
             <p className="text-muted-foreground text-2xs leading-relaxed">
               {t("internalLibrary.collectionsEmptyHint")}
@@ -712,8 +878,13 @@ export const LibraryCollectionsRail = ({
                 canDelete={canDelete}
                 collapsed={collapsed}
                 countByCollectionId={countByCollectionId}
+                dragOverCollectionId={dragOverCollectionId}
+                highlightedIds={activeHighlightedIds}
                 node={node}
                 onDelete={(col) => setDeleteTarget(col)}
+                onDragLeaveCollection={handleDragLeaveCollection}
+                onDragOverCollection={handleDragOverCollection}
+                onDropOnCollection={handleDropOnCollection}
                 onNewSubcollection={(parent) =>
                   setNameDialog({
                     mode: "create",

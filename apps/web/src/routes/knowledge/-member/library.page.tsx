@@ -37,6 +37,7 @@ import {
   PlusIcon,
   Trash2Icon,
   UploadIcon,
+  XIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -79,6 +80,7 @@ import {
 } from "@/features/knowledge/views/intelligence-library.pending";
 import {
   collectSubtreeIds,
+  LIBRARY_WORK_DRAG_MIME_TYPE,
   type LibraryCollectionItem,
   type LibraryCollectionScope,
   LibraryCollectionsRail,
@@ -130,10 +132,12 @@ const ACCEPTED_BOOK_TYPES =
 
 const CreateWorkDialog = ({
   open,
+  activeCollectionId,
   onOpenChange,
   onCreated,
 }: {
   open: boolean;
+  activeCollectionId: string | null;
   onOpenChange: (open: boolean) => void;
   onCreated: () => Promise<void>;
 }) => {
@@ -160,22 +164,42 @@ const CreateWorkDialog = ({
       trimmedJurisdiction: string;
       trimmedEli: string;
     }) => {
-      await invokeCapability("library.create", async (request) =>
-        unwrapApiResponse(
-          await api.library.works.put(
-            {
-              title: trimmedTitle,
-              authors,
-              workKind: "commentary",
-              ...(trimmedJurisdiction.length > 0
-                ? { jurisdiction: trimmedJurisdiction }
-                : {}),
-              ...(trimmedEli.length > 0 ? { primaryActEli: trimmedEli } : {}),
-            },
-            request,
+      const created = await invokeCapability(
+        "library.create",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library.works.put(
+              {
+                title: trimmedTitle,
+                authors,
+                workKind: "commentary",
+                ...(trimmedJurisdiction.length > 0
+                  ? { jurisdiction: trimmedJurisdiction }
+                  : {}),
+                ...(trimmedEli.length > 0 ? { primaryActEli: trimmedEli } : {}),
+              },
+              request,
+            ),
           ),
-        ),
       );
+      if (activeCollectionId !== null) {
+        await invokeCapability(
+          "library.works.collections.update",
+          async (request) =>
+            unwrapApiResponse(
+              await api.library
+                .works({ workId: toSafeId<"libraryWork">(created.id) })
+                .collections.put(
+                  {
+                    collectionIds: [
+                      toSafeId<"libraryCollection">(activeCollectionId),
+                    ],
+                  },
+                  request,
+                ),
+            ),
+        );
+      }
       return trimmedTitle;
     },
     onSuccess: async (createdTitle) => {
@@ -466,6 +490,7 @@ const LibraryWorkRow = ({
   work,
   collections,
   collectionById,
+  activeCollection,
   isSelected,
   showJurisdiction,
   canCreate,
@@ -480,6 +505,7 @@ const LibraryWorkRow = ({
   work: LibraryInspectorWork;
   collections: readonly LibraryCollectionItem[];
   collectionById: ReadonlyMap<string, LibraryCollectionItem>;
+  activeCollection: LibraryCollectionItem | null;
   isSelected: boolean;
   showJurisdiction: boolean;
   canCreate: boolean;
@@ -524,12 +550,20 @@ const LibraryWorkRow = ({
     >
       <Button
         className="h-auto min-w-0 flex-1 justify-start"
+        draggable={canCreate}
         onClick={() => {
           if (canOpenReader) {
             onOpenReader();
           } else {
             onSelectInspect();
           }
+        }}
+        onDragStart={(event) => {
+          if (!canCreate) {
+            return;
+          }
+          event.dataTransfer.setData(LIBRARY_WORK_DRAG_MIME_TYPE, work.id);
+          event.dataTransfer.effectAllowed = "copyMove";
         }}
         onKeyDown={onKeyDown}
         variant="ghost"
@@ -686,6 +720,16 @@ const LibraryWorkRow = ({
               })}
             </MenuGroup>
           ) : null}
+          {canCreate &&
+          activeCollection !== null &&
+          work.collectionIds.includes(activeCollection.id) ? (
+            <MenuItem onClick={() => onToggleCollection(activeCollection.id)}>
+              <XIcon className="size-3.5" />
+              {t("internalLibrary.removeFromCollection", {
+                collection: activeCollection.name,
+              })}
+            </MenuItem>
+          ) : null}
           {canDelete ? (
             <MenuItem onClick={onDeleteWork} variant="destructive">
               <Trash2Icon className="size-3.5" />
@@ -703,6 +747,7 @@ const LibraryCatalogueList = ({
   filteredWorks,
   collections,
   collectionById,
+  activeCollection,
   worksView,
   canCreate,
   canDelete,
@@ -721,6 +766,7 @@ const LibraryCatalogueList = ({
   filteredWorks: readonly LibraryInspectorWork[];
   collections: readonly LibraryCollectionItem[];
   collectionById: ReadonlyMap<string, LibraryCollectionItem>;
+  activeCollection: LibraryCollectionItem | null;
   worksView: ReturnType<typeof queryView>;
   canCreate: boolean;
   canDelete: boolean;
@@ -834,6 +880,7 @@ const LibraryCatalogueList = ({
       {filteredWorks.map((work, index) => (
         <LibraryWorkRow
           key={work.id}
+          activeCollection={activeCollection}
           canCreate={canCreate}
           canDelete={canDelete}
           collectionById={collectionById}
@@ -1430,11 +1477,38 @@ const useLibraryCatalogMutations = ({
     });
   };
 
+  const handleAssignWorkToCollection = ({
+    work,
+    targetCollectionId,
+    removeFromCollectionId,
+  }: {
+    work: LibraryInspectorWork;
+    targetCollectionId: string;
+    removeFromCollectionId: string | null;
+  }) => {
+    if (setWorkCollectionsMutation.isPending) {
+      return;
+    }
+    const nextSet = new Set(work.collectionIds);
+    nextSet.add(targetCollectionId);
+    if (
+      removeFromCollectionId !== null &&
+      removeFromCollectionId !== targetCollectionId
+    ) {
+      nextSet.delete(removeFromCollectionId);
+    }
+    setWorkCollectionsMutation.mutate({
+      workId: work.id,
+      collectionIds: [...nextSet],
+    });
+  };
+
   return {
     inspectDropMutation,
     deleteWorkMutation,
     isUpdatingCollections: setWorkCollectionsMutation.isPending,
     handleToggleWorkCollection,
+    handleAssignWorkToCollection,
   };
 };
 
@@ -1469,6 +1543,9 @@ const MemberLibraryPage = () => {
   const [stagedImport, setStagedImport] = useState<StagedImportPreview | null>(
     null,
   );
+  const [dropTargetCollectionId, setDropTargetCollectionId] = useState<
+    string | null
+  >(null);
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({
@@ -1481,6 +1558,7 @@ const MemberLibraryPage = () => {
     deleteWorkMutation,
     isUpdatingCollections,
     handleToggleWorkCollection,
+    handleAssignWorkToCollection,
   } = useLibraryCatalogMutations({
     invalidate,
     onStagedImport: setStagedImport,
@@ -1553,6 +1631,13 @@ const MemberLibraryPage = () => {
     selectedWorkId !== null
       ? (allWorks.find((w) => w.id === selectedWorkId) ?? null)
       : null;
+  const activeCollection =
+    collectionScope.kind === "collection"
+      ? (collectionById.get(collectionScope.collectionId) ?? null)
+      : null;
+  const highlightedCollectionIds = new Set(
+    selectedWork ? selectedWork.collectionIds : [],
+  );
 
   return (
     <div ref={dropRef} className="relative flex h-full min-h-0 w-full flex-col">
@@ -1585,6 +1670,23 @@ const MemberLibraryPage = () => {
           canCreate={canCreate}
           canDelete={canDelete}
           collections={allCollections}
+          highlightedCollectionIds={highlightedCollectionIds}
+          onDropFiles={(files, collectionId) => {
+            setDropTargetCollectionId(collectionId);
+            inspectDropMutation.mutate(files);
+          }}
+          onDropWork={(workId, targetCollectionId, { move }) => {
+            const dragged = allWorks.find((w) => w.id === workId);
+            if (!dragged) {
+              return;
+            }
+            handleAssignWorkToCollection({
+              work: dragged,
+              targetCollectionId,
+              removeFromCollectionId:
+                move && activeCollection !== null ? activeCollection.id : null,
+            });
+          }}
           onMutated={invalidate}
           onScopeChange={setCollectionScope}
           scope={collectionScope}
@@ -1612,6 +1714,7 @@ const MemberLibraryPage = () => {
 
           <ScrollArea className="min-h-0 flex-1">
             <LibraryCatalogueList
+              activeCollection={activeCollection}
               allWorksCount={allWorks.length}
               canCreate={canCreate}
               canDelete={canDelete}
@@ -1665,12 +1768,19 @@ const MemberLibraryPage = () => {
             : "empty"
         }
         existingWorks={allWorks}
-        onClose={() => setStagedImport(null)}
+        onClose={() => {
+          setStagedImport(null);
+          setDropTargetCollectionId(null);
+        }}
         onCommitted={invalidate}
         preview={stagedImport}
+        targetCollectionId={
+          dropTargetCollectionId ?? activeCollection?.id ?? null
+        }
       />
 
       <CreateWorkDialog
+        activeCollectionId={activeCollection?.id ?? null}
         onCreated={invalidate}
         onOpenChange={setCreateOpen}
         open={createOpen}
