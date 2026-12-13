@@ -1,6 +1,6 @@
 ## stella desktop
 
-Tauri 2 companion app that opens Office documents from stella in your local apps and saves edits back, and keeps a clipboard history that stays on your device.
+Tauri 2 companion app that opens Office documents from stella in your local apps and saves edits back, keeps a clipboard history that stays on your device, and provides system-wide dictation and recording transcription (dictation design inspired by [Hex](https://github.com/anomalyco/hex)).
 
 ### Local development
 

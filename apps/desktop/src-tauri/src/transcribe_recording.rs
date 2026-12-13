@@ -983,6 +983,7 @@ async fn transcribe(
                     crate::dictation_worker::Run {
                       language,
                       vocabulary: &vocabulary,
+                      prewarm: false,
                     },
                     piece.speech,
                   )
