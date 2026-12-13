@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  CZ_CLOSING_RE,
   CZ_TAKTO_TAIL_RE,
   czechAuthorityHeadRoles,
   czechBenchRecitalStart,
@@ -57,6 +58,34 @@ describe("Czech legal-document signatures", () => {
       expect(block.type).toBe("paragraph");
       expect(block.type === "paragraph" ? block.role : null).toBe("signature");
     }
+  });
+
+  test.each([
+    "V Brně dne 6. ledna 2016",
+    "Brno 15. května 2023",
+    "V Českých Budějovicích dne 6. ledna 2016",
+    "V Hradci Králové dne 15. května 2023",
+    "V Ústí nad Labem dne 3. 4. 2024",
+    "Ve Frýdku-Místku dne 10. ledna 2022",
+    "Ve Frýdku\u2011Místku dne 10. ledna 2022",
+    "Ve Zlíně dne 1. února 2020",
+    "Ve Velkém Meziříčí dne 2. dubna 2021",
+    "V Praze 1 dne 12. 5. 2021",
+    "v Praze dne 12. 5. 2021",
+    "V Karlových Varech 12. 5. 2021",
+    "V Brandýse nad Labem – Staré Boleslavi dne 8. března 2025",
+    "V Brně dne 6. ledna 2016, v. r.",
+  ])("closing formula matches %j", (line) => {
+    expect(CZ_CLOSING_RE.test(line)).toBe(true);
+  });
+
+  test.each([
+    "Jan Novák dne 1. 2. 2024 podal žalobu.",
+    "Krajský soud v Brně rozhodl dne 6. ledna 2016 o žalobě.",
+    "V řízení bylo dne 15. května 2023 rozhodnuto takto:",
+    "Žalobce podal dne 3. 4. 2024 odvolání.",
+  ])("closing formula rejects running prose %j", (line) => {
+    expect(CZ_CLOSING_RE.test(line)).toBe(false);
   });
 });
 

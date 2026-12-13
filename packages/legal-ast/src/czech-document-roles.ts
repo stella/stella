@@ -1,7 +1,4 @@
-// parser-output-unchanged: the bench recital also runs back to an opening-formula paragraph, the role the Czech readers now give the formula; a reader that does not emit that role reads its recitals as before.
-// parser-output-unchanged: [cz-regional] only adds the bench-recital rule, which only the Supreme and Constitutional Court readers call.
-// parser-output-unchanged: [cz-uohs] only adds the bench-recital rule, which only the Supreme and Constitutional Court readers call.
-// parser-output-unchanged: [cz-nss] only adds the bench-recital rule, which only the Supreme and Constitutional Court readers call.
+// parser-output-unchanged: [cz-uohs] does not call CZ_CLOSING_RE; its closing grammar is unaffected.
 import { collapseSpacedLetters, normalizeUnicode } from "@stll/text-normalize";
 
 import type { Block, ParagraphBlock } from "./document-ast.js";
@@ -10,9 +7,13 @@ import {
   readPrintedLabel,
 } from "./printed-paragraph-labels.js";
 
-/** Closing formula: `V Brně dne 6. ledna 2016`, `Brno 15. května 2023`. */
+/**
+ * Closing formula: `V Brně dne 6. ledna 2016`, `Brno 15. května 2023`,
+ * `V Českých Budějovicích dne 6. ledna 2016`, `V Praze 1 dne 3. 4. 2024`,
+ * `Ve Frýdku-Místku dne 10. ledna 2022`.
+ */
 export const CZ_CLOSING_RE =
-  /^(?:V\s+)?\p{Lu}\p{Ll}+\s+(?:dne\s+)?\d{1,2}\.\s*(?:\p{Ll}+\s+|\d{1,2}\.\s*)?\d{4}/u;
+  /^(?:[Vv]e?\s+)?\p{Lu}\p{Ll}+(?:(?:\s*[-–\u2011]\s*)\p{Lu}\p{Ll}+)?(?:\s+(?:(?:nad|pod|u|na|v|ve|při)\s+)?\p{Lu}\p{Ll}+(?:(?:\s*[-–\u2011]\s*)\p{Lu}\p{Ll}+)?){0,3}(?:\s+\d{1,2})?\s+(?:dne\s+)?\d{1,2}\.\s*(?:\p{Ll}+\s+|\d{1,2}\.\s*)?\d{4}(?:[.,]?\s*$|,?\s+(?:v\.\s*r\.|JUDr\.|Mgr\.|doc\.|prof\.|PhDr\.|Ing\.|Bc\.|RNDr\.|MUDr\.))/u;
 
 /** Signatory name prefix used in Czech public legal documents. */
 export const CZ_JUDGE_NAME_RE =
