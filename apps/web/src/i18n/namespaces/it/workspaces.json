@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "I titolari, gli amministratori e le persone assegnate a questa pratica possono aprirla.",
+        "allMembers": "Ogni membro del team, eccetto gli utenti esterni, può aprire questa pratica, e lo stesso vale per chiunque si unisca al team in seguito: tutti potranno leggere questi file.",
+        "assignedOnly": "Solo le persone assegnate a questa pratica possono aprirla."
+      },
+      "description": "Chiunque possa aprire questa pratica potrà leggere i file qui presenti, anche le persone a cui SharePoint non consente di aprirli.",
+      "more": "e {count, plural, one {# altra persona} other {# altre persone}}",
+      "readers": "Oltre a te:",
+      "title": "Chi potrà leggere questi file?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "I membri importano file con il proprio account Microsoft, ma chiunque possa aprire la pratica può leggerli lì. Scegli se i membri devono confermarlo prima di importare un file o mantenerlo aggiornato.",
+        "off": "Non chiedere",
+        "title": "Conferma chi può leggere i file importati",
+        "updated": "Impostazione di importazione SharePoint salvata.",
+        "warn": "Chiedi quando altri possono aprire la pratica"
+      },
       "description": "I membri collegano il proprio account Microsoft e importano file nelle pratiche. stella legge solo ciò che ogni membro può aprire in Microsoft 365.",
       "disableConfirm": "Disattiva",
       "disableDescription": "La connessione Microsoft di ogni membro viene rimossa e l’accesso memorizzato viene eliminato. I documenti già importati restano nelle rispettive pratiche. I membri dovranno connettersi di nuovo se lo riattivi.",
@@ -328,6 +346,7 @@
       "choose": "Scegli",
       "compareDescription": "Salva come versione da esaminare un confronto tra la versione di SharePoint e la tua. La versione di SharePoint resta quella corrente.",
       "compared": "Confronto salvato come versione {versionNumber, number}.",
+      "copyNotSaved": "La copia non è stata salvata su SharePoint",
       "dismiss": "Mantieni la versione di SharePoint",
       "dismissDescription": "Chiudi senza fare una copia. La tua versione resta nella cronologia delle versioni.",
       "dismissWaitingDescription": "Il documento resta così com’è mentre è in modifica; la versione di SharePoint verrà aggiunta al termine. La tua versione resta nella cronologia delle versioni.",
@@ -336,6 +355,7 @@
       "keepBothDescription": "Copia la tua versione in un nuovo documento di questa pratica. Qui la versione corrente resta quella di SharePoint.",
       "keepBothWaitingDescription": "Copia la versione salvata qui in un nuovo documento di questa pratica. La versione di SharePoint verrà aggiunta a questo documento quando nessuno lo starà modificando.",
       "keptBoth": "La tua versione è stata copiata in un nuovo documento.",
+      "keptBothSaved": "La tua versione è stata copiata in un nuovo documento e salvata su SharePoint accanto al file originale.",
       "later": "Decidi più tardi",
       "locked": "Il file è bloccato in SharePoint, ad esempio perché è aperto in Word o estratto. La tua versione è conservata qui e non è stata inviata a SharePoint.",
       "notSavedTitle": "Non salvato su SharePoint",
@@ -343,6 +363,7 @@
       "notice": "SharePoint non ha accettato una versione salvata qui perché nel frattempo il file è cambiato in SharePoint.",
       "pushFailed": "Non è stato possibile salvare su SharePoint",
       "refusedTitle": "SharePoint ha mantenuto la propria versione",
+      "saveCopyBeside": "Salva la copia anche su SharePoint, accanto al file originale",
       "title": "Scegli cosa mantenere",
       "waiting": "Il file è cambiato in SharePoint prima che la tua versione potesse esservi salvata. A breve la versione di SharePoint verrà aggiunta al documento; poi potrai scegliere cosa mantenere. La tua resta nella cronologia delle versioni."
     },
@@ -427,6 +448,24 @@
       "title": "Importa da SharePoint o OneDrive"
     },
     "reconnectRequired": "Accesso scaduto",
+    "save": {
+      "chooseFolder": "Scegli questa cartella",
+      "confirm": "Salvare la versione corrente come nuovo file in <bdi>{folder}</bdi>?",
+      "description": "Scegli una cartella per <bdi>{fileName}</bdi>. Le versioni successive di questo documento saranno salvate nello stesso file.",
+      "failed": "Impossibile salvare su SharePoint o OneDrive",
+      "fileName": "Nome del file",
+      "nameProblem": {
+        "edgeSpace": "Rimuovi gli spazi all’inizio o alla fine del nome.",
+        "empty": "Inserisci un nome per il nuovo file.",
+        "forbiddenCharacter": "Il nome di un file non può contenere {characters} o caratteri di controllo.",
+        "reservedName": "SharePoint e Windows riservano questo nome. Scegli un altro nome.",
+        "trailingDot": "Il nome di un file non può terminare con un punto."
+      },
+      "openFolderFirst": "Apri prima Il mio OneDrive o una raccolta documenti.",
+      "saved": "Salvato su SharePoint o OneDrive e collegato a questo documento.",
+      "title": "Salva su SharePoint o OneDrive",
+      "writeNotGranted": "Per salvare qui, riconnetti il tuo account Microsoft e consenti a stella di salvare i file."
+    },
     "sync": {
       "consent": "stella legge in background, con il tuo account Microsoft, i file mantenuti aggiornati, anche quando non sei presente.",
       "keepUpToDate": "Mantieni aggiornato"

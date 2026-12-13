@@ -491,6 +491,7 @@
       "gcis": "Ricerca di imprese di Taiwan per 統一編號 (tongbian / codice fiscale) o ragione sociale dall’API di open data del portale Commerce Industrial Services del Ministero degli Affari economici (MoEA).",
       "infosoud": "Ricerca di cause presso i tribunali cechi e calendario delle udienze da infosoud.gov.cz. Cerca per numero di causa, autorità giudiziaria o parte per ottenere date delle udienze e stato della causa.",
       "krs": "Ricerca di imprese polacche per numero KRS dall’API aperta Krajowy Rejestr Sądowy (KRS) del Ministero della Giustizia. Copre sia il Rejestr Przedsiębiorców (società commerciali) sia il Rejestr Stowarzyszeń (associazioni / fondazioni).",
+      "normattiva": "Normativa italiana consolidata dall’API open-data ufficiale di Normattiva: ricerca, testo dell’articolo vigente alla data scelta e tipi di atto.",
       "orsr": "Ricerca di imprese slovacche per IČO o ragione sociale dall’API JSON dell’Obchodný register Slovenskej republiky gestito dal Ministero della Giustizia.",
       "prh": "Ricerca di imprese finlandesi per Y-tunnus o ragione sociale dall’API aperta AvoinData v3 del Patentti- ja rekisterihallitus (PRH).",
       "rechercheEntreprises": "Ricerca di imprese francesi per SIREN, SIRET o ragione sociale dall’API aperta recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
