@@ -247,6 +247,10 @@ describe("public corpus search request budget", () => {
                 failurePolicy: "fail_open_local",
               },
               {
+                scope: "public-corpus-stored-body",
+                failurePolicy: "fail_open_local",
+              },
+              {
                 scope: "public-corpus-global-search",
                 failurePolicy: "fail_open_local",
               },

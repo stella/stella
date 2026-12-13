@@ -94,6 +94,10 @@ const COMPUTED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     "refused.status": "copies the refusal actionSizeErrorResponse built",
     "response.status": "re-frames the inner answer after metering it",
   },
+  "src/lib/rate-limit/public-corpus-live-read.ts": {
+    "response.status":
+      "copies the refusal of a budget, which observed it when it refused",
+  },
   "src/lib/sse.ts": {
     "response.status": "re-wraps the stream answer with its heartbeat",
   },

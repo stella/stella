@@ -14,14 +14,15 @@ import {
   createPublicCorpusAdmission,
 } from "@/api/lib/rate-limit/public-corpus-admission";
 import {
+  publicCorpusBudgetClassOf,
+  STORED_BODY_BUDGET,
+} from "@/api/lib/rate-limit/public-corpus-live-read";
+import {
   asRouteBudget,
   capacityRefusalCause,
   DEFAULT_RATE_LIMIT_ERROR_RESPONSE,
 } from "@/api/lib/rate-limit/rate-limit";
-import {
-  getPublicCorpusClassPolicy,
-  publicCorpusClassOf,
-} from "@/api/public-corpus-policy";
+import { getPublicCorpusClassPolicy } from "@/api/public-corpus-policy";
 
 type PublicCorpusConcurrencyOptions = {
   observe?: (event: {
@@ -90,11 +91,12 @@ export const publicCorpusConcurrencyLimit = ({
     if (env.E2E_DISABLE_AUTH_RATE_LIMIT) {
       return await inner();
     }
-    const routeClass = publicCorpusClassOf(
-      ctx.routeEntry,
-      new URL(ctx.request.url),
-    );
-    if (routeClass === undefined || routeClass === "browse") {
+    const routeClass = publicCorpusBudgetClassOf(ctx);
+    if (
+      routeClass === undefined ||
+      routeClass === "browse" ||
+      routeClass === STORED_BODY_BUDGET
+    ) {
       return await inner();
     }
     const release = await admission.acquire({

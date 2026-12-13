@@ -31,6 +31,7 @@ import {
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { readPgFtsBrowseFacets } from "@/api/lib/legal-search/pg-fts-browse-facets";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   createTestPglite,
@@ -323,6 +324,7 @@ test(
     const shard = await listSitemapShardDecisionsHandler(
       { bucket: "all", country: "cze", month: "03", year: "2026" },
       caseLawDb,
+      { admitLiveRead: admitEveryLiveRead },
     );
     if (!("items" in shard)) {
       throw new Error("sitemap shard failed");

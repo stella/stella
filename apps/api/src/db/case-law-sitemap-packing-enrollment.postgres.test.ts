@@ -30,6 +30,7 @@ import {
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawPublishedDecisionsFixtureSql } from "@/api/tests/helpers/case-law-publication-view-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -318,6 +319,7 @@ if (!databaseUrl || !enabled) {
           const hashedOnly = await listSitemapShardDecisionsHandler(
             { country: "svk", year: "2025", month: "03", bucket: "all" },
             readDb,
+            { admitLiveRead: admitEveryLiveRead },
           );
           if (!("items" in hashedOnly)) {
             panic("Expected the hashed-only month to be served");
@@ -327,6 +329,7 @@ if (!databaseUrl || !enabled) {
             await listSitemapShardDecisionsHandler(
               { country: "svk", year: "2025", month: "03", bucket: "00" },
               readDb,
+              { admitLiveRead: admitEveryLiveRead },
             ),
           ).toMatchObject({ code: 404 });
           // The quiet month keeps its one file, its URL and its lastmod.
@@ -353,6 +356,7 @@ if (!databaseUrl || !enabled) {
                 bucket: SITEMAP_ALL_BUCKET,
               },
               readDb,
+              { admitLiveRead: admitEveryLiveRead },
             ),
           ).toMatchObject({ code: 404 });
 
@@ -378,7 +382,9 @@ if (!databaseUrl || !enabled) {
             const statements: string[] = [];
             measuredQueries = statements;
             // db-await-in-loop: one read per listed file, as a crawler fetches each
-            const page = await listSitemapShardDecisionsHandler(file, readDb);
+            const page = await listSitemapShardDecisionsHandler(file, readDb, {
+              admitLiveRead: admitEveryLiveRead,
+            });
             measuredQueries = undefined;
             if (!("items" in page)) {
               panic(

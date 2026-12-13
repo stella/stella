@@ -98,6 +98,7 @@ import type {
 } from "@/api/lib/public-law-relations";
 import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
 import type { PublicLawSharedQuery } from "@/api/lib/public-law-shared-query";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   cleanUpSearchCensus,
@@ -1097,6 +1098,7 @@ describe("public-law reader role", () => {
     const shard = await listSitemapShardDecisionsHandler(
       { country: "cze", year: "2026", month: "08" },
       caseLawDb,
+      { admitLiveRead: admitEveryLiveRead },
     );
     expect(shard).toMatchObject({ code: 404 });
 

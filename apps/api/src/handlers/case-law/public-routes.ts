@@ -117,6 +117,7 @@ import {
   withPublicCountryUnavailable,
 } from "@/api/lib/legal-search/public-law-country";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
+import { liveReadAdmissionOf } from "@/api/lib/rate-limit/public-corpus-live-read";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { caseLawSearchFailureOutcome } from "@/api/mcp/tool-utils";
 
@@ -573,12 +574,14 @@ const listSitemapShardDecisions = createSafeBoundedPublicHandler(
     ),
     query: sitemapShardDecisionsQuerySchema,
   },
-  async function* ({ query }) {
+  async function* ({ query, request }) {
     // A shard read refused by the corpus schema lane answers 503.
     const response = yield* Result.await(
       tryCaseLawPublicRead(
         async () =>
-          await listSitemapShardDecisionsHandler(query, caseLawPublicReadDb),
+          await listSitemapShardDecisionsHandler(query, caseLawPublicReadDb, {
+            admitLiveRead: liveReadAdmissionOf(request),
+          }),
       ),
     );
 
