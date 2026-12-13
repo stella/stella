@@ -5,6 +5,7 @@ property_suites=(
   src/compact-screening.property.test.ts
   src/name-match.property.test.ts
   src/flood-screening.test.ts
+  src/screening-work-bound.test.ts
 )
 
 runner_args=("$1" "$2")
