@@ -120,11 +120,11 @@ export const loadProtectedContext = async ({
     const existingRoleState = context.queryClient.getQueryState(
       roleOptions.queryKey,
     );
+    const existingRole = existingRoleState?.data;
     const shouldSeedRole =
-      existingRoleState === undefined ||
-      existingRoleState.data === undefined ||
+      existingRole === undefined ||
       (sourceUpdatedAt > 0 &&
-        existingRoleState.dataUpdatedAt < sourceUpdatedAt);
+        (existingRoleState?.dataUpdatedAt ?? 0) < sourceUpdatedAt);
     if (shouldSeedRole) {
       context.queryClient.setQueryData(
         roleOptions.queryKey,
