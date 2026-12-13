@@ -67,18 +67,36 @@ const deadlineMinutes = (deadline: number | string, shard: number | string) =>
 type ReservedStep = {
   step: (typeof job.steps)[number];
   minutes: number;
+  /** Context paths the step's condition reads. */
+  reads: ReadonlySet<string>;
+};
+
+const conditionReads = (condition: string | undefined): Set<string> => {
+  const reads = new Set<string>();
+  if (condition !== undefined) {
+    evaluate(condition, {
+      values: {},
+      fallback: (reference) => {
+        reads.add(reference);
+        return undefined;
+      },
+    });
+  }
+  return reads;
 };
 
 type WorstCaseMinutesOptions = {
   reserved: readonly ReservedStep[];
   shard: number | string;
+  /** Outcomes of earlier steps, by context path. */
   outcomes?: Record<string, "success" | "failure" | "skipped">;
 };
 
 /**
- * Largest total any combination of step outcomes can reserve: a step that runs
- * may succeed or fail, and a step whose condition is false is skipped, so later
- * conditions see every outcome that can reach them.
+ * Upper bound over every combination of step outcomes. A step whose condition
+ * holds may succeed, fail, or be skipped after an earlier failure, which costs
+ * none of its minutes; a step whose condition is false is skipped. Only
+ * outcomes a later condition reads can change the total.
  */
 const worstCaseMinutes = ({
   reserved,
@@ -101,12 +119,7 @@ const worstCaseMinutes = ({
             "matrix.shard": shard,
             // Merge groups plan every production leg.
             "needs.ci-plan.outputs.e2e_production_mode": "full",
-            ...Object.fromEntries(
-              Object.entries(outcomes).map(([id, outcome]) => [
-                `steps.${id}.outcome`,
-                outcome,
-              ]),
-            ),
+            ...outcomes,
           },
           // Include failure-only uploads as well as tests for a conservative cap.
           status: {
@@ -117,24 +130,24 @@ const worstCaseMinutes = ({
           },
         });
   expect(typeof active, step.name).toBe("boolean");
-  const { id } = step;
-  const possible =
-    active === true
-      ? (["success", "failure"] as const)
-      : (["skipped"] as const);
-  const rest =
-    id === undefined
-      ? worstCaseMinutes({ reserved: later, shard, outcomes })
-      : Math.max(
-          ...possible.map((outcome) =>
-            worstCaseMinutes({
-              reserved: later,
-              shard,
-              outcomes: { ...outcomes, [id]: outcome },
-            }),
-          ),
-        );
-  return (active === true ? minutes : 0) + rest;
+  const spent = active === true ? minutes : 0;
+  const outcomePath = `steps.${step.id ?? ""}.outcome`;
+  if (!later.some(({ reads }) => reads.has(outcomePath))) {
+    return spent + worstCaseMinutes({ reserved: later, shard, outcomes });
+  }
+  const after = (outcome: "success" | "failure" | "skipped") =>
+    worstCaseMinutes({
+      reserved: later,
+      shard,
+      outcomes: { ...outcomes, [outcomePath]: outcome },
+    });
+  return active === true
+    ? Math.max(
+        spent + after("success"),
+        spent + after("failure"),
+        after("skipped"),
+      )
+    : after("skipped");
 };
 
 const budgetViolations = (candidate: typeof job) => {
@@ -175,7 +188,11 @@ const budgetViolations = (candidate: typeof job) => {
       } else {
         allocation = deadlineMinutes(deadline, shard);
       }
-      reserved.push({ step, minutes: allocation });
+      reserved.push({
+        step,
+        minutes: allocation,
+        reads: conditionReads(step.if),
+      });
     }
     const total = worstCaseMinutes({ reserved, shard });
     if (candidate["timeout-minutes"] < total + 2) {
@@ -239,39 +256,83 @@ test("the shard budget guard rejects install deadlines, missing install allowanc
   }
 });
 
-test("the shard budget reserves the worst outcome of every step a condition reads", () => {
-  const withStep = (condition: string) => ({
-    ...job,
-    steps: [
-      ...job.steps,
-      {
-        name: "Follow-up",
-        if: condition,
-        "timeout-minutes": job["timeout-minutes"],
-      },
-    ],
-  });
-  const overrun = "shard network-baseline loses phase budget or cleanup margin";
+const overrun = (shard: number | string) =>
+  `shard ${shard} loses phase budget or cleanup margin`;
+
+test("a follow-up to any outcome of the baseline preparation counts towards its shard", () => {
+  const followUp = {
+    name: "Follow-up",
+    // With the cleanup margin this alone fills the job.
+    "timeout-minutes": job["timeout-minutes"] - 2,
+  };
+  expect(budgetViolations({ ...job, steps: [followUp] })).not.toContain(
+    overrun("network-baseline"),
+  );
   const id =
     job.steps.find(
       ({ uses }) => uses === "./.github/actions/prepare-network-baseline",
     )?.id ?? expect.unreachable("baseline preparation step needs an id");
+  const withFollowUp = (condition: string) =>
+    budgetViolations({
+      ...job,
+      steps: [...job.steps, { ...followUp, if: condition }],
+    });
   for (const outcome of ["success", "failure"]) {
     expect(
-      budgetViolations(withStep(`steps.${id}.outcome == '${outcome}'`)),
+      withFollowUp(`always() && steps.${id}.outcome == '${outcome}'`),
       outcome,
-    ).toEqual([overrun]);
+    ).toEqual([overrun("network-baseline")]);
   }
-  // Only the shards that do not run the preparation skip it.
-  const skipped = budgetViolations(
-    withStep(`steps.${id}.outcome == 'skipped'`),
+  // Other shards never run the preparation; its own shard can skip it after an
+  // earlier failure.
+  expect(withFollowUp(`always() && steps.${id}.outcome == 'skipped'`)).toEqual(
+    job.strategy.matrix.shard.map(overrun),
   );
-  expect(skipped).toHaveLength(job.strategy.matrix.shard.length - 1);
-  expect(skipped).not.toContain(overrun);
   // An outcome no earlier step can produce is an error, not an inactive step.
-  expect(() =>
-    budgetViolations(withStep("steps.missing.outcome == 'success'")),
-  ).toThrow("Follow-up");
+  expect(() => withFollowUp("steps.missing.outcome == 'success'")).toThrow(
+    "Follow-up",
+  );
+});
+
+test("the shard budget adds the minutes of the longest outcome path", () => {
+  const install = {
+    name: "Install dependencies",
+    uses: "./.github/actions/ci-install",
+    // One minute and the restore headroom round up to two minutes.
+    with: { "installer-budget-ms": "60000" },
+  };
+  const prepare = { id: "prepare", name: "Prepare", "timeout-minutes": 5 };
+  const after = (outcome: string, minutes: number) => ({
+    name: `After ${outcome}`,
+    if: `always() && steps.prepare.outcome == '${outcome}'`,
+    "timeout-minutes": minutes,
+  });
+  for (const { steps, minutes } of [
+    { steps: [], minutes: 2 + 5 },
+    { steps: [after("success", 10)], minutes: 2 + 5 + 10 },
+    // Only one outcome happens, so the longer path decides, not their sum.
+    {
+      steps: [after("success", 4), after("failure", 9)],
+      minutes: 2 + 5 + 9,
+    },
+    {
+      steps: [after("success", 9), after("failure", 4)],
+      minutes: 2 + 5 + 9,
+    },
+    // A skipped preparation spends none of its own minutes.
+    { steps: [after("skipped", 12)], minutes: 2 + 12 },
+    { steps: [after("skipped", 3)], minutes: 2 + 5 },
+  ]) {
+    const violations = (timeout: number) =>
+      budgetViolations({
+        "timeout-minutes": timeout,
+        strategy: { matrix: { shard: ["only"] } },
+        steps: [install, prepare, ...steps],
+      });
+    const label = steps.map(({ name }) => name).join(", ");
+    expect(violations(minutes + 2), label).toEqual([]);
+    expect(violations(minutes + 1), label).toEqual([overrun("only")]);
+  }
 });
 
 const STARTUP_MARGIN_MS = 30_000;
