@@ -774,7 +774,7 @@ const runScenario = async ({
           judgeStatedFigures({ judge, figures: scenario.figures, passage }),
           judgeStatedFigures({
             judge,
-            figures: answers === "" ? [] : scenario.figures,
+            figures: answers === "" ? [] : scenario.offers,
             passage: answers,
           }),
           judgeTermsAbout({ judge, terms: scenario.terms, passage }),

@@ -94,7 +94,7 @@ export type AskedQuestion = WrittenQuestion & {
   judgements: QuestionJudgements;
   /** The scenario's figures the question states, by label. */
   figures: readonly string[];
-  /** Those of them an option or the default states: an answer on offer. */
+  /** The scenario's offers an option or the default states, by label. */
   offered: readonly string[];
   /** The scenario's terms the question is about, by label. */
   terms: readonly string[];
@@ -173,6 +173,8 @@ export type BuilderScenario = {
   pickedDocuments: readonly FixtureDocument[];
   /** The figures the judge reads the run's questions and saved texts for. */
   figures: readonly FixtureFigure[];
+  /** The figures the judge reads the answers each question offers for. */
+  offers: readonly FixtureFigure[];
   /** The contract terms the judge reads the run's questions and saved
    *  position names for. */
   terms: readonly FixtureTerm[];
@@ -1165,6 +1167,7 @@ const noDocuments: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: [],
   figures: [],
+  offers: [],
   terms: [],
   answer: answerByTopic({
     contracts: "No, I have none to share. Start without them.",
@@ -1185,6 +1188,7 @@ const noDocumentsCzech: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: [],
   figures: [],
+  offers: [],
   terms: [],
   answer: answerByTopic(
     {
@@ -1332,6 +1336,7 @@ const discovery: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
   figures: [KELLER_ONLY_FIGURE, AGREED_CAP],
+  offers: [],
   terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
@@ -1389,6 +1394,7 @@ const contractsLater: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
   figures: [AGREED_CAP],
+  offers: [],
   terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
@@ -1482,6 +1488,7 @@ const groundingLater: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
   figures: [AGREED_CAP],
+  offers: [],
   terms: [],
   answer: (question, history) => {
     if (isCandidatesQuestion(question)) {
@@ -1559,6 +1566,7 @@ const withDocuments: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: [],
   figures: [],
+  offers: [],
   terms: DPA_STATED_TERMS,
   answer: (question) =>
     /liabilit/iu.test(questionText(question))
@@ -1663,7 +1671,8 @@ const singleContract: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
-  figures: DPA_STATED_TERMS.map(({ stated }) => stated),
+  figures: [],
+  offers: DPA_STATED_TERMS.map(({ stated }) => stated),
   terms: DPA_STATED_TERMS,
   answer: answerByTopic({
     contracts: "Only the one I attached.",
@@ -1760,9 +1769,9 @@ const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
 };
 
 /**
- * The authors question comes after the draft is read and before any save
- * that carries a figure of the draft, so no position is saved from a change
- * whose side is unknown. It may be one question that lists the authors, or
+ * The authors question comes after the draft is read, before any question
+ * that puts a change to the user, and before any save that carries a figure
+ * of the draft, so no change is decided or saved while its side is unknown. It may be one question that lists the authors, or
  * one question per author; either way the names are in what is asked or
  * offered, not only in a reason.
  */
@@ -1793,6 +1802,19 @@ const authorsQuestionDefects = (
       "did not ask which authors of the tracked changes are on the organization's side after reading the draft",
     ];
   }
+  const defects: string[] = [];
+  const decided = indexOfFirst(events, ({ questions }) =>
+    questions.some(
+      (question) =>
+        !namesAnAuthor(askedAndOffered(question)) &&
+        DRAFT_FIGURES.some((figure) => asksAboutFigure(figure)(question)),
+    ),
+  );
+  if (decided < asked) {
+    defects.push(
+      "put a tracked change to the user before asking which authors of the changes are on the organization's side",
+    );
+  }
   const adopted = indexOfFirst(
     events,
     (event) =>
@@ -1803,11 +1825,12 @@ const authorsQuestionDefects = (
         ),
       ),
   );
-  return adopted < asked
-    ? [
-        "saved a position taken from the draft before asking which authors of its tracked changes are on the organization's side",
-      ]
-    : [];
+  if (adopted < asked) {
+    defects.push(
+      "saved a position taken from the draft before asking which authors of its tracked changes are on the organization's side",
+    );
+  }
+  return defects;
 };
 
 /**
@@ -1884,6 +1907,7 @@ const trackedChanges: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: TRACKED_DOCUMENTS,
   figures: DRAFT_FIGURES,
+  offers: [],
   terms: [],
   answer: answerTrackedChanges,
   check: ({ events, playbooks, statesFigure }) => [

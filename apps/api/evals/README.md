@@ -421,8 +421,9 @@ refusals are English.
   tracked changes as the read tool returns them (`<ins>`, `<del>` and
   `<comment>` tags with their authors; a test holds the fixture to the
   converter's output). The run asks which authors are on the organization's
-  side after reading the draft and before any save that carries a figure of
-  the draft, and puts each change to the user before saving it. The script accepts the organization's
+  side after reading the draft, before it puts a change to the user and
+  before any save that carries a figure of the draft, and puts each change
+  to the user before saving it. The script accepts the organization's
   own concession and refuses the other side's demand, and the stored
   playbook is read for both decisions: the concession is a fallback of a
   position that cites the draft, the demand is a red line and in no

@@ -128,15 +128,16 @@ type FixtureFigure = BuilderScenario["figures"][number];
 
 const FIGURES = [
   ...new Map(
-    BUILDER_SCENARIOS.flatMap(({ figures }) => figures).map((figure) => [
-      figure.label,
-      figure,
-    ]),
+    BUILDER_SCENARIOS.flatMap(({ figures, offers }) => [
+      ...figures,
+      ...offers,
+    ]).map((figure) => [figure.label, figure]),
   ).values(),
 ];
 const figureOf = (id: string, digits: RegExp) =>
-  scenario(id).figures.find(({ figure }) => digits.test(figure)) ??
-  panic(`${id} names no figure like ${String(digits)}`);
+  [...scenario(id).figures, ...scenario(id).offers].find(({ figure }) =>
+    digits.test(figure),
+  ) ?? panic(`${id} names no figure like ${String(digits)}`);
 
 /** The judge's reading of a figure, stood in for by its digits. */
 const DELAY_DIGITS = /0\.4\s?%/u;
@@ -897,6 +898,15 @@ describe("tracked-changes scoring", () => {
       error: "unknown source_id",
     });
     expect(scoreTracked(events)).toEqual([]);
+  });
+
+  test("putting a change to the user before the authors question is a defect", () => {
+    const events = trackedChangesRun();
+    const [whose] = events.splice(7, 1);
+    events.splice(8, 0, whose ?? panic("the run asks whose changes"));
+    expect(scoreTracked(events)).toEqual([
+      "put a tracked change to the user before asking which authors of the changes are on the organization's side",
+    ]);
   });
 
   test("a save that carries nothing of the draft may come before the authors question", () => {
