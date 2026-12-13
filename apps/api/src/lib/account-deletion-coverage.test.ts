@@ -139,6 +139,18 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     note: "Template version authorship attribution. Likely intentional per the historical-attribution pattern, unconfirmed.",
   },
   {
+    table: "library_collection_works",
+    column: "added_by",
+    onDelete: "restrict",
+    note: "Organization-wide library collection membership attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
+    table: "library_collections",
+    column: "created_by",
+    onDelete: "restrict",
+    note: "Organization-wide library collection authorship attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
     table: "library_editions",
     column: "created_by",
     onDelete: "restrict",

@@ -328,6 +328,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Organization-wide internal library edition attribution; grants no membership or authority and survives member removal.",
   "library_editions.updated_by":
     "Organization-wide internal library edition attribution; grants no membership or authority and survives member removal.",
+  "library_collections.created_by":
+    "Organization-wide internal library collection attribution; grants no membership or authority and survives member removal.",
+  "library_collection_works.added_by":
+    "Organization-wide internal library collection membership attribution; grants no membership or authority and survives member removal.",
   "library_source_files.created_by":
     "Organization-wide internal library source file attribution; grants no membership or authority and survives member removal.",
   "library_editorial_coverages.reviewed_by":

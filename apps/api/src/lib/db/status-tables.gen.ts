@@ -610,6 +610,7 @@ export const ENUM_COLUMNS = {
     "target_kind",
     "temporal_basis",
   ],
+  library_collections: ["color"],
   library_ingestion_jobs: ["stage"],
   library_usage_events: ["item_kind"],
   library_usage_items: ["item_kind"],

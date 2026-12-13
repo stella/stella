@@ -650,6 +650,9 @@ export const ENUM_COLUMN_ROLES = {
     target_kind: ATTRIBUTE,
     temporal_basis: ATTRIBUTE,
   },
+  library_collections: {
+    color: ATTRIBUTE,
+  },
   library_ingestion_jobs: {
     stage: ATTRIBUTE,
   },

@@ -140,6 +140,8 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "legislation_search_documents",
   "legislation_sources",
   "library_citation_occurrences",
+  "library_collection_works",
+  "library_collections",
   "library_editions",
   "library_editorial_coverages",
   "library_ingestion_jobs",
