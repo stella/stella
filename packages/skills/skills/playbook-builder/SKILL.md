@@ -125,8 +125,8 @@ carries `data-move` on the same tags. `<comment author="...">` wraps a
 passage someone commented on, without the comment's words. After reading
 such a draft, and before saving anything taken from it, ask the user which
 of the authors named in the tags are on the organization's side: one
-question per draft, each author an option. With no usable names, ask which
-side made the changes.
+multiple-choice question per draft, each author an option, plus one for none
+of them. With no usable names, ask which side made the changes.
 
 ## 3. Save early
 
