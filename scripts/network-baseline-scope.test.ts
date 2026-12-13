@@ -306,7 +306,8 @@ const readsPreparedBaseline = (step: Record<string, unknown>): boolean => {
         word.includes(".network-baseline-context.json"),
     ) ||
     // An inherited profile also reaches steps that run no browser tests.
-    (profile === "network-baseline" && words.includes("test:e2e"))
+    (profile === "network-baseline" &&
+      words.some((word) => word.includes("test:e2e")))
   );
 };
 
@@ -740,6 +741,10 @@ describe("network baseline workflows", () => {
     const run = `${command} "\${specs[@]}"`;
     expect(problems({ run })).toEqual([]);
     expect(problems({ run, env: profile })).toEqual(reported);
+    // The lexer stops at the open quote, before the command it must find.
+    expect(problems({ run: `echo "open\n${command}`, env: profile })).toEqual(
+      reported,
+    );
     expect(problems({ run }, undefined, profile)).toEqual(reported);
     expect(problems({ run }, profile, undefined)).toEqual(reported);
     expect(problems({ run }, other, profile)).toEqual(reported);
