@@ -857,7 +857,7 @@ export const LibraryCollectionsRail = ({
         <div className="px-2 pb-1.5">
           <SearchField
             aria-label={t("internalLibrary.filterCollectionsPlaceholder")}
-            clearLabel={t("common.clear")}
+            clearLabel={t("common.clearSearch")}
             onValueChange={setFilterQuery}
             placeholder={t("internalLibrary.filterCollectionsPlaceholder")}
             value={filterQuery}
