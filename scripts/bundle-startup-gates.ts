@@ -411,7 +411,31 @@ export const startupCatalogs = (graph: StartupGraph): StartupCatalog[] =>
     .map(([module, bytes]) => ({ module, bytes: Math.round(bytes) }))
     .toSorted((a, b) => b.bytes - a.bytes || byCodeUnit(a.module, b.module));
 
-const DEFERRED_STARTUP_MODULES = new Set(["src/lib/auth-client.ts"]);
+const DEFERRED_STARTUP_MODULES = new Set([
+  "src/lib/auth-client.ts",
+  "src/components/app-hotkeys-provider.tsx",
+]);
+const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
+  readonly target: string;
+  readonly segment: string;
+}[] = [
+  {
+    target: "packages/text-normalize/src/unaccent-rules.ts",
+    segment: "packages/text-normalize/src/unaccent-rules.ts",
+  },
+  {
+    target: "@tanstack/react-hotkeys",
+    segment: "node_modules/@tanstack/react-hotkeys/",
+  },
+  {
+    target: "@tanstack/hotkeys",
+    segment: "node_modules/@tanstack/hotkeys/",
+  },
+  {
+    target: "@formatjs/icu-messageformat-parser",
+    segment: "node_modules/@formatjs/icu-messageformat-parser/",
+  },
+];
 const DEFERRED_STARTUP_CHUNK_PREFIX = "vendor-base-ui-deferred-";
 
 export type StartupDeferredOffender = {
@@ -422,9 +446,9 @@ export type StartupDeferredOffender = {
 
 /**
  * Deferred modules and vendor chunks that must stay out of `__root__` preloads.
- * Keeping `src/lib/auth-client.ts` and `vendor-base-ui-deferred-*` out of
- * `initialChunks` prevents Better Auth and lazy Base UI primitives from being
- * pulled back into every cold page load.
+ * Keeping these modules and `vendor-base-ui-deferred-*` out of `initialChunks`
+ * prevents Better Auth, hotkeys, tooltip/floating-ui, runtime ICU parsing, and
+ * lazy Base UI primitives from being pulled back into every cold page load.
  */
 export const startupDeferredModules = (
   graph: StartupGraph,
@@ -441,15 +465,29 @@ export const startupDeferredModules = (
       bytes: Math.round(chunk?.codeBytes ?? 0),
     });
   }
+  const matchedModuleBytes = new Map<string, number>();
   for (const [id, bytes] of initialModules(graph)) {
     const file = modulePath(id);
     if (DEFERRED_STARTUP_MODULES.has(file)) {
-      offenders.push({
-        target: file,
-        kind: "deferred-module",
-        bytes: Math.round(bytes),
-      });
+      matchedModuleBytes.set(file, (matchedModuleBytes.get(file) ?? 0) + bytes);
+      continue;
     }
+    for (const matcher of DEFERRED_STARTUP_PATH_MATCHERS) {
+      if (file.includes(matcher.segment)) {
+        matchedModuleBytes.set(
+          matcher.target,
+          (matchedModuleBytes.get(matcher.target) ?? 0) + bytes,
+        );
+        break;
+      }
+    }
+  }
+  for (const [target, bytes] of matchedModuleBytes) {
+    offenders.push({
+      target,
+      kind: "deferred-module",
+      bytes: Math.round(bytes),
+    });
   }
   return offenders.toSorted(
     (a, b) => b.bytes - a.bytes || byCodeUnit(a.target, b.target),
