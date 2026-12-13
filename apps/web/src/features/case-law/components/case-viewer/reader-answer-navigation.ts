@@ -3,9 +3,57 @@ import type {
   ReaderAnswerCitation,
 } from "@stll/api-contract/reader-answers";
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
-import { readerBlockByAnchor } from "@stll/decision-reader/reader-landing";
+import {
+  readerBlockByAnchor,
+  scrollReaderToBlock,
+} from "@stll/decision-reader/reader-landing";
 
 import { revealEnclosingDisclosures } from "@/lib/platform/reveal-disclosures";
+import { forceReflow } from "@/lib/utils";
+
+import { paragraphRangeIndices } from "./paragraph-reference.logic";
+import type { ReaderCitationView } from "./reader-answer-citation.logic";
+
+type JumpToReaderRangeOptions = {
+  container: HTMLElement | null;
+  citationView: ReaderCitationView;
+  anchorId: string;
+  endAnchorId: string;
+};
+
+export const jumpToReaderRange = ({
+  container,
+  citationView,
+  anchorId,
+  endAnchorId,
+}: JumpToReaderRangeOptions) => {
+  const el = container && readerBlockByAnchor(container, anchorId);
+  if (!container || !el) {
+    return;
+  }
+  revealEnclosingDisclosures(el);
+  scrollReaderToBlock(el, container);
+  const blocks = citationView.blocksForAnchor(anchorId);
+  const range = paragraphRangeIndices(blocks, {
+    startAnchorId: anchorId,
+    endAnchorId,
+  });
+  const highlighted =
+    range === null ? [] : blocks.slice(range.startIndex, range.endIndex + 1);
+  const highlightedElements = highlighted
+    .map((block) => readerBlockByAnchor(container, block.anchorId))
+    .filter((blockElement) => blockElement !== null);
+  if (highlightedElements.length === 0) {
+    highlightedElements.push(el);
+  }
+  for (const blockElement of highlightedElements) {
+    delete blockElement.dataset["highlight"];
+  }
+  forceReflow(el);
+  for (const blockElement of highlightedElements) {
+    blockElement.dataset["highlight"] = "";
+  }
+};
 
 const ANSWER_TITLE_LENGTH = 80;
 

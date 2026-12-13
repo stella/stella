@@ -4,7 +4,7 @@ import { expect } from "bun:test";
 import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-source";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { classifiedCitationBlockIds } from "@stll/legal-ast/citation-passage";
-import { isDocumentAst } from "@stll/legal-ast/document-ast";
+import { CitationDocument, isDocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { citationPassageIn } from "@/api/handlers/case-law/decisions/citation-passages";
@@ -126,10 +126,10 @@ export const caseLawWindowFixture = async (
           },
         });
         const passage = citationPassageIn({
-          ast,
+          ast: new CitationDocument(ast),
           citationText: "4 Tdo 348/2023",
           classifiedBlockIds: classifiedCitationBlockIds(
-            ast,
+            new CitationDocument(ast),
             sections?.at(0)?.blockIndices,
           ),
         });

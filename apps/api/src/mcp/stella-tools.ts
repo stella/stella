@@ -142,6 +142,7 @@ import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspac
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import { decisionBlockDeepLink } from "@/api/mcp/case-law-decision-link";
 import {
+  decisionEditions,
   decisionOutline,
   type LocatedDecisionBlock,
   locateDecisionBlocks,
@@ -473,7 +474,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
         v.string(),
         v.maxLength(LIMITS.caseLawIdentifierMaxLength),
         v.description(
-          "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full.",
+          "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full.",
         ),
       ),
     ),
@@ -2209,6 +2210,7 @@ type FoundDecision = Extract<
 >["decision"];
 
 type DecisionTextPartOptions = {
+  editions: ReturnType<typeof decisionEditions>;
   decisionId: string;
   url: string | null;
   language: string;
@@ -2224,6 +2226,7 @@ type DecisionTextPartOptions = {
 
 /** The text an entry answers with: its page, or the paragraphs a query matched. */
 const decisionTextPart = ({
+  editions,
   decisionId,
   url,
   language,
@@ -2258,14 +2261,22 @@ const decisionTextPart = ({
         hitCount: found.hitCount,
         numbering:
           located === null ? "none" : decisionParagraphNumbering(located),
-        paragraphs: found.paragraphs.map((paragraph) => ({
-          position: paragraph.position,
-          label: paragraph.label,
-          headingPath: paragraph.headingPath,
-          text: paragraph.text,
-          ...(paragraph.hit ? { hit: true as const } : {}),
-          ...decisionBlockDeepLink({ url, ...paragraph }),
-        })),
+        paragraphs: found.paragraphs.map((paragraph) => {
+          const { otherEdition } = paragraph;
+          return {
+            position: paragraph.position,
+            label: paragraph.label,
+            headingPath: paragraph.headingPath,
+            text: paragraph.text,
+            ...(paragraph.hit ? { hit: true as const } : {}),
+            ...(otherEdition !== undefined && { otherEdition }),
+            ...decisionBlockDeepLink({
+              url,
+              ...paragraph,
+              ...(otherEdition !== undefined && { number: undefined }),
+            }),
+          };
+        }),
         ...(found.truncated ? { truncated: true as const } : {}),
         ...(found.nextAfter === null
           ? {}
@@ -2294,6 +2305,9 @@ const decisionTextPart = ({
   }
   const { page } = position;
   const span = textPageSpan({ page, starts, text });
+  if (span && editions && span.start > editions.primaryText.length) {
+    messages.push("This page starts in another edition of the same decision.");
+  }
   if (span === null) {
     messages.push(
       `Page ${String(page)} is past the end: this decision's text has ${String(starts.length)} ${starts.length === 1 ? "page" : "pages"} of ${String(windowChars)} characters.`,
@@ -2439,7 +2453,11 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
   const resolved = resolvedDecisionBodyOf(read);
   const ast = resolved?.ast ?? parseCachedDecisionAst(read.documentAst);
   if (ast === null || ast.blocks.length === 0) {
-    return { blocks: null, text: read.fulltext };
+    return { blocks: null, text: read.fulltext, editions: null };
+  }
+  const editions = decisionEditions(ast);
+  if (editions) {
+    return { blocks: ast.blocks, text: editions.text, editions };
   }
   const projection =
     resolved?.projection ??
@@ -2457,7 +2475,7 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
       fulltext: null,
     });
     if (previousText === null || previousText.length === 0) {
-      return { blocks: null, text: read.fulltext };
+      return { blocks: null, text: read.fulltext, editions: null };
     }
   }
   const parsedBlocks = ast.blocks;
@@ -2467,7 +2485,11 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
       : parsedBlocks;
   const astText = toPlainCorpusText({ blocks: selectedBlocks, fulltext: null });
   const blocks = astText !== null && astText.length > 0 ? selectedBlocks : null;
-  return { blocks, text: blocks === null ? read.fulltext : astText };
+  return {
+    blocks,
+    text: blocks === null ? read.fulltext : astText,
+    editions: null,
+  };
 };
 
 /** Why an entry has no text, when it has none; see the projection. */
@@ -2535,8 +2557,10 @@ const decisionItemResult = ({
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
   const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
-  const selected = aiTextAllowed ? body : { blocks: null, text: null };
-  const blocks = selected.blocks;
+  const selected = aiTextAllowed
+    ? body
+    : { blocks: null, text: null, editions: null };
+  const { blocks, editions } = selected;
   const plainText = selected.text;
   const text = plainText === null || plainText.length === 0 ? null : plainText;
   const url = caseLawDecisionAppUrlOf(read);
@@ -2555,10 +2579,22 @@ const decisionItemResult = ({
     text === null || starts === null
       ? {}
       : decisionTextPart({
+          editions,
           decisionId,
           url,
           language: read.language,
-          located: blocks === null ? null : locateDecisionBlocks(blocks, text),
+          located:
+            blocks === null
+              ? null
+              : (editions?.parts.flatMap(
+                  ({ blocks: editionBlocks, sourceRowId, text: editionText }) =>
+                    locateDecisionBlocks(editionBlocks, editionText).map(
+                      (block) =>
+                        sourceRowId === null
+                          ? block
+                          : { ...block, otherEdition: sourceRowId },
+                    ),
+                ) ?? locateDecisionBlocks(blocks, text)),
           messages,
           position,
           seenTextVersion,
@@ -2572,7 +2608,10 @@ const decisionItemResult = ({
     text !== null &&
     starts !== null &&
     includedFields.has("outline")
-      ? decisionOutline({ blocks, text })
+      ? decisionOutline({
+          blocks: editions?.primary ?? blocks,
+          text: editions?.primaryText ?? text,
+        })
       : null;
 
   return {
@@ -2648,7 +2687,7 @@ const readableDecisionBody = (
     isDecisionDocumentPending(read, readsSharedCorpus) ||
     !decisionBodyAllowsDerivedAi(read)
   ) {
-    return { blocks: null, text: null };
+    return { blocks: null, text: null, editions: null };
   }
   return decisionBodyText(read);
 };

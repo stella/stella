@@ -16,7 +16,7 @@ import {
   planAnchorRedirects,
   type ReplacedBlockAnchor,
 } from "@stll/legal-ast/anchor-redirects";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import type { CitationDocument } from "@stll/legal-ast/document-ast";
 
 import { caseLawDecisionAnchorRedirects } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -53,7 +53,7 @@ type WriteDecisionAnchorRedirectsOptions = {
   /** The anchors and words of the document this write replaced. */
   replaced: readonly ReplacedBlockAnchor[];
   /** The document this write stored. */
-  current: DocumentAst;
+  current: CitationDocument;
 };
 
 /**
@@ -69,7 +69,9 @@ export const writeDecisionAnchorRedirectsTx = async (
   const next = nextAnchorRedirects({
     stored,
     step: planAnchorRedirects(replaced, current),
-    currentAnchors: new Set(current.blocks.map(({ anchorId }) => anchorId)),
+    currentAnchors: new Set(
+      current.allBlocks().map(({ anchorId }) => anchorId),
+    ),
   });
   if (sameRedirects(stored, next)) {
     return;

@@ -10,6 +10,8 @@ import { DecisionIdentity } from "@stll/decision-reader/decision-identity";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
 import { ReaderPresentationProvider } from "@stll/decision-reader/reader-adapters";
+import { ReaderDisclosure } from "@stll/decision-reader/reader-disclosure";
+import type { Block } from "@stll/legal-ast/document-ast";
 import { Button, ButtonTextRun } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ChevronLeftIcon } from "@stll/ui/icons";
@@ -284,6 +286,17 @@ export const ReaderView = ({
     resolution?.type === "found"
       ? new Set(resolution.anchorIds)
       : new Set<string>();
+  const renderBlock = (block: Block) => (
+    <BlockRenderer
+      key={block.id}
+      block={block}
+      activeMatchIndex={-1}
+      rangesByPieceId={{}}
+      anchorsByPieceId={anchors}
+      variant="case-law"
+      landing={landingIds.has(block.anchorId)}
+    />
+  );
   const mode = bridgeState.context.displayMode ?? "inline";
   const preview = state.preview;
   const { errorMessage, retryable } = readerErrorPresentation({
@@ -374,17 +387,18 @@ export const ReaderView = ({
                 }
               }}
             >
-              {state.document.blocks.map((block) => (
-                <BlockRenderer
-                  key={block.id}
-                  block={block}
-                  activeMatchIndex={-1}
-                  rangesByPieceId={{}}
-                  anchorsByPieceId={anchors}
-                  variant="case-law"
-                  landing={landingIds.has(block.anchorId)}
-                />
-              ))}
+              {state.document.blocks.map(renderBlock)}
+              {state.document.editions.map(
+                ({ sourceRowId, blocks }) =>
+                  blocks.length > 0 && (
+                    <ReaderDisclosure
+                      key={sourceRowId}
+                      label={presentation["caseLaw.reader.otherEdition"]}
+                    >
+                      {blocks.map(renderBlock)}
+                    </ReaderDisclosure>
+                  ),
+              )}
             </article>
           )}
           <McpReaderStatus

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   APPARATUS_ROLES,
+  documentParts,
   getDocumentAstMetadata,
   hasUsableAst,
   HEADING_ROLES,
@@ -1225,6 +1226,61 @@ describe("head matter ordering", () => {
     inlines: [{ type: "text" as const, text: id }],
   });
 
+  test("nested editions round-trip and restart head matter order", () => {
+    const first = {
+      sourceRowId: "12",
+      blocks: [
+        paragraph("headnotes", "caption"),
+        paragraph("holding", "order"),
+      ],
+    };
+    const second = {
+      sourceRowId: "13",
+      blocks: [paragraph("summary", "note")],
+    };
+    const blocks = [paragraph("argumentation", "primary")];
+    const ast: DocumentAst = {
+      ...documentAst,
+      blocks,
+      furtherEditions: [first, second],
+    };
+    expect(isDocumentAst(ast)).toBe(true);
+    const read = parseDocumentAst(omitDerivablePlainText(ast));
+    expect(read).toEqual(ast);
+    expect(documentParts(read ?? ast)).toEqual({
+      primary: blocks,
+      editions: [first, second],
+    });
+    for (const furtherEditions of [
+      [],
+      [first, first],
+      [first, { ...second, sourceRowId: "12" }],
+      [{ ...first, blocks: [] }],
+      [{ ...first, blocks }],
+      [
+        {
+          ...first,
+          blocks: [{ ...paragraph("holding", "other"), anchorId: "primary" }],
+        },
+      ],
+    ]) {
+      const bad = { ...ast, furtherEditions };
+      expect(isDocumentAst(bad)).toBe(false);
+      expect(parseDocumentAst(bad)).toBeNull();
+    }
+    const late = {
+      ...ast,
+      furtherEditions: [
+        { ...first, blocks: first.blocks.concat(second.blocks) },
+      ],
+    };
+    expect(isDocumentAst(late)).toBe(false);
+    expect(parseDocumentAst(late)).toEqual(late);
+    expect(headMatterOrderDegradations(late)).toEqual([
+      { kind: "head-matter-order", blockId: "note" },
+    ]);
+  });
+
   for (const role of APPARATUS_ROLES) {
     test(`${role} cannot be written to interrupt or follow any substantive body role`, () => {
       for (const bodyRole of [
@@ -1252,7 +1308,7 @@ describe("head matter ordering", () => {
             "body",
             "late",
           ]);
-          expect(headMatterOrderDegradations(read?.blocks ?? [])).toEqual([
+          expect(headMatterOrderDegradations(read ?? invalid)).toEqual([
             { kind: "head-matter-order", blockId: "late" },
           ]);
         }

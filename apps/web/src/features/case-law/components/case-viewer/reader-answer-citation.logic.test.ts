@@ -8,6 +8,7 @@ import { toSafeId } from "@/lib/safe-id";
 
 import {
   citedDecisionRead,
+  readerCitationView,
   resolveReaderAnswerCitation,
 } from "./reader-answer-citation.logic";
 import type { CitedDecisionRead } from "./reader-answer-citation.logic";
@@ -69,14 +70,17 @@ const otherBlocks = [
 const loaded = {
   type: "loaded",
   decision: otherMetadata,
-  blocks: otherBlocks,
+  view: readerCitationView({
+    primary: openBlocks,
+    editions: [{ sourceRowId: "second", blocks: otherBlocks }],
+  }),
 } satisfies CitedDecisionRead;
 
 const resolve = (citation: ReaderAnswerCitation, read: CitedDecisionRead) =>
   resolveReaderAnswerCitation({
     citation,
     decisionId: OPEN_DECISION,
-    blocks: openBlocks,
+    view: readerCitationView({ primary: openBlocks, editions: [] }),
     formatNumber: String,
     readCitedDecision: (decisionId) => {
       expect(decisionId).toBe(OTHER_DECISION);
@@ -110,7 +114,7 @@ test("a paragraph of the open decision never reads another decision, even with t
   const target = resolveReaderAnswerCitation({
     citation: { decisionId: OPEN_DECISION, paragraphId: "p-48" },
     decisionId: OPEN_DECISION,
-    blocks: openBlocks,
+    view: readerCitationView({ primary: openBlocks, editions: [] }),
     formatNumber: String,
     readCitedDecision: () => {
       throw new Error("The open decision must not be read as cited");

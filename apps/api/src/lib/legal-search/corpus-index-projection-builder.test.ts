@@ -1186,6 +1186,69 @@ const TWO_PASSAGES = {
   ast: null,
 };
 
+test("edition passages stay searchable under one decision with a primary opening and headnote", () => {
+  const [headnote, primary] = SUMMARY_AST.blocks;
+  const alternate = {
+    ...headnote,
+    id: "b3",
+    anchorId: "b3",
+    plainText: "Vydržení",
+    inlines: [{ type: "text", text: "Vydržení" }],
+  } satisfies DocumentAst["blocks"][number];
+  const ast = {
+    ...SUMMARY_AST,
+    blocks: [headnote, primary],
+    furtherEditions: [
+      {
+        sourceRowId: "22",
+        blocks: [alternate, { ...primary, id: "b4", anchorId: "b4" }],
+      },
+    ],
+  } satisfies DocumentAst;
+  const documents = buildCaseLawProjectionDocuments({
+    manifest: CORPUS_INDEX_MANIFESTS.case_law_v11,
+    input: RANKED_CASE_LAW_INPUT,
+    payload: { text: ast.blocks.map((b) => b.plainText).join("\n\n"), ast },
+    revision: REVISION,
+    projectionEpoch: 1n,
+  });
+  const id = RANKED_CASE_LAW_INPUT.documentId;
+  expect(documents.map((d) => d.document_id)).toEqual([id, id]);
+  expect(documents.at(0)).toMatchObject({
+    chunk_id: `${id}:0`,
+    is_opening: true,
+    headnote: headnote.plainText,
+    text: [headnote.plainText, primary.plainText].join("\n\n"),
+  });
+  expect(documents.at(1)).toMatchObject({
+    chunk_id: `${id}:1`,
+    passage_count: 1,
+    is_opening: false,
+    anchor_id: alternate.anchorId,
+    text: [alternate.plainText, primary.plainText].join("\n\n"),
+  });
+  expect(documents.at(1)?.headnote).toBeUndefined();
+  expect(documents.at(0)?.decision_terms).toBe(documents.at(0)?.text_stem);
+
+  const project = (document: DocumentAst) =>
+    buildCaseLawProjectionDocuments({
+      manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+      input: US_DECISION,
+      payload: { text: primary.plainText, ast: document },
+      revision: REVISION,
+      projectionEpoch: 41n,
+    });
+  const rebuilt = project(ast);
+  expect(rebuilt.at(0)).toEqual(project(SUMMARY_AST).at(0));
+  expect(rebuilt.at(1)).toMatchObject({
+    chunk_id: `${US_DECISION.documentId}:1`,
+    passage_kind: "body",
+    passage_count: 1,
+    anchor_id: alternate.anchorId,
+    text: [alternate.plainText, primary.plainText].join("\n\n"),
+  });
+});
+
 test("case_law_v10 writes the ranking signals on every passage, and its mapping holds each one", () => {
   const manifest = CORPUS_INDEX_MANIFESTS.case_law_v10;
   const documents = buildCaseLawProjectionDocuments({
