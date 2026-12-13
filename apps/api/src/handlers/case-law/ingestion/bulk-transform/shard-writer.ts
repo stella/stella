@@ -7,24 +7,19 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import type {
   BulkDecisionRecord,
-  BulkPackMember,
   BulkPartClaim,
-  BulkRawMember,
   BulkShardManifest,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import {
   BULK_DECISION_RECORD,
   BULK_NAME,
-  BULK_PART_CLAIM,
   BULK_QUARANTINE_RECORD,
   BULK_SHARD_FILES,
   BULK_SHARD_MANIFEST,
   BULK_TRANSFORM_CONTRACT_VERSION,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
-import type {
-  PlannedBulkDecision,
-  PlannedMember,
-} from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
+import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
+import { readBulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
 import { zstdCompressAsync } from "@/api/lib/compression";
 
 type ShardIdentity = Omit<
@@ -32,11 +27,12 @@ type ShardIdentity = Omit<
   "contractVersion" | "decisions" | "quarantined" | "files"
 >;
 
-/** A part's claim object as stored, checked against the claim's schema. */
-export const encodeBulkPartClaim = (claim: BulkPartClaim): Uint8Array =>
-  new TextEncoder().encode(
-    `${JSON.stringify(v.parse(BULK_PART_CLAIM, claim))}\n`,
-  );
+/** A part's claim object as stored: only bytes its reader accepts. */
+export const encodeBulkPartClaim = (claim: BulkPartClaim): Uint8Array => {
+  const bytes = new TextEncoder().encode(`${JSON.stringify(claim)}\n`);
+  readBulkPartClaim(bytes);
+  return bytes;
+};
 
 /**
  * Collect one shard's planned decisions and write it under `shardsRoot`.
@@ -56,46 +52,38 @@ export const openBulkShard = (identity: ShardIdentity) => {
   const decisions: string[] = [];
   const quarantined: string[] = [];
 
-  const append = (bytes: Uint8Array) => {
-    const range = {
-      sha256: sha256Hex(bytes),
-      offset: memberBytes,
-      length: bytes.byteLength,
-    };
-    members.push(bytes);
-    memberBytes += bytes.byteLength;
-    return range;
-  };
-  const placePack = ({
-    kind,
-    bytes,
-  }: PlannedMember<BulkPackMember["kind"]>): BulkPackMember => ({
-    kind,
-    ...append(bytes),
-  });
-  const placeRaw = async ({
-    contentType,
-    member: { bytes },
-  }: {
-    contentType: string;
-    member: PlannedMember<"raw">;
-  }): Promise<{ contentType: string; member: BulkRawMember }> => ({
-    contentType,
-    member: {
-      kind: "raw",
-      encoding: "zstd",
-      decodedBytes: bytes.byteLength,
-      ...append(await zstdCompressAsync(bytes)),
-    },
-  });
-
   const add = async (planned: PlannedBulkDecision): Promise<void> => {
+    const { contentType, member } = planned.record.raw;
+    const frame = await zstdCompressAsync(member.bytes);
+    // Nothing below awaits or touches the shard before the line passed its
+    // schema: a refused record leaves no member bytes behind.
+    const placed: Uint8Array[] = [];
+    let end = memberBytes;
+    const place = (bytes: Uint8Array) => {
+      const range = {
+        sha256: sha256Hex(bytes),
+        offset: end,
+        length: bytes.byteLength,
+      };
+      placed.push(bytes);
+      end += bytes.byteLength;
+      return range;
+    };
+    const raw: BulkDecisionRecord["raw"] = {
+      contentType,
+      member: {
+        kind: "raw",
+        encoding: "zstd",
+        decodedBytes: member.bytes.byteLength,
+        ...place(frame),
+      },
+    };
     switch (planned.type) {
       case "admitted": {
-        const { raw, payload, ...rest } = planned.record;
+        const { payload } = planned.record;
         const record: BulkDecisionRecord = {
-          ...rest,
-          raw: await placeRaw(raw),
+          ...planned.record,
+          raw,
           payload:
             payload.type === "inline"
               ? payload
@@ -103,27 +91,28 @@ export const openBulkShard = (identity: ShardIdentity) => {
                   type: "corpus",
                   contentHash: payload.contentHash,
                   fulltextBytes: payload.fulltextBytes,
-                  members: payload.members.map(placePack),
+                  members: payload.members.map(({ kind, bytes }) => ({
+                    kind,
+                    ...place(bytes),
+                  })),
                 },
         };
         decisions.push(JSON.stringify(v.parse(BULK_DECISION_RECORD, record)));
-        return;
+        break;
       }
       case "quarantined": {
-        const { raw, ...rest } = planned.record;
-        const record = {
-          ...rest,
-          raw: await placeRaw(raw),
-        };
+        const record = { ...planned.record, raw };
         quarantined.push(
           JSON.stringify(v.parse(BULK_QUARANTINE_RECORD, record)),
         );
-        return;
+        break;
       }
       default:
         planned satisfies never;
         panic("Unhandled bulk plan");
     }
+    members.push(...placed);
+    memberBytes = end;
   };
 
   const write = async (shardsRoot: string): Promise<BulkShardManifest> => {

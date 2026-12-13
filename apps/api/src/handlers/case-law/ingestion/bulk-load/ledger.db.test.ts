@@ -224,6 +224,7 @@ test("a shard opens once with its quarantined records, and reopens where it stoo
 });
 
 test.each([
+  { id: null, kept: false },
   { id: "9".repeat(257), kept: false },
   { id: "𝄞".repeat(256), kept: true },
   { id: "𝄞".repeat(257), kept: false },

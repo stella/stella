@@ -13,12 +13,14 @@ import {
 import type { Transaction } from "@/api/db/types";
 import {
   type AdmittedBulkShard,
-  BULK_PART_SHARDS_MAX,
   type LoadedBulkShard,
   validBulkVersion,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
-import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import {
+  BULK_PART_SHARDS_MAX,
+  type BulkQuarantineRecord,
+} from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { fitsColumn } from "@/api/lib/db/column-width";
@@ -194,12 +196,14 @@ export const openBulkLoadShardTx = async (
           line,
           // An id no decision row could store matches none; the line and
           // the message still name the record.
-          sourceDocumentId: fitsColumn(
-            caseLawBulkLoadExceptions.sourceDocumentId,
-            record.sourceDocumentId,
-          )
-            ? record.sourceDocumentId
-            : null,
+          sourceDocumentId:
+            record.sourceDocumentId !== null &&
+            fitsColumn(
+              caseLawBulkLoadExceptions.sourceDocumentId,
+              record.sourceDocumentId,
+            )
+              ? record.sourceDocumentId
+              : null,
           kind: "quarantined" as const,
           quarantineStage: record.stage,
           quarantineReason: record.reason,

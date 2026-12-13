@@ -1,9 +1,12 @@
+import { Result } from "better-result";
 import { afterEach, expect, test } from "bun:test";
+import fc from "fast-check";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -21,6 +24,7 @@ import {
   BULK_TRANSFORM_CONTRACT_VERSION,
   bulkPartRefusal,
   bulkShardDigest,
+  bulkShardId,
   evidenceRoot,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
@@ -212,7 +216,7 @@ test("an empty raw envelope travels and decodes as the empty bytes it is", async
   expect((await bulkRawMemberBytes(members, raw.member)).byteLength).toBe(0);
 });
 
-test("a refused record keeps the cluster id its refusal read", async () => {
+test("a refused record keeps the cluster id its refusal read, and states none where it read none", async () => {
   const recorded = recordedClusters()[0] ?? expect.unreachable();
   const named = await planCourtListenerBulkDecision({
     sourceId: SOURCE_ID,
@@ -220,18 +224,23 @@ test("a refused record keeps the cluster id its refusal read", async () => {
   });
   expect(
     JSON.parse(new TextDecoder().decode(named.record.raw.member.bytes)),
-  ).toEqual({ ...recorded, version: 0 });
+  ).toEqual({
+    ...recorded,
+    version: 0,
+  });
   expect(named).toMatchObject({
     type: "quarantined",
     record: { stage: "map", sourceDocumentId: recorded.cluster.id },
   });
-  expect(
-    String(
-      await refusal(
-        planCourtListenerBulkDecision({ sourceId: SOURCE_ID, record: {} }),
-      ),
-    ),
-  ).toContain("unnamed cluster");
+  const unnamed = await planCourtListenerBulkDecision({
+    sourceId: SOURCE_ID,
+    record: {},
+  });
+  expect(unnamed).toMatchObject({
+    type: "quarantined",
+    record: { stage: "map", sourceDocumentId: null },
+  });
+  expect(new TextDecoder().decode(unnamed.record.raw.member.bytes)).toBe("{}");
 });
 
 test("a decision naming an id its row does not store is refused", async () => {
@@ -243,6 +252,8 @@ test("a decision naming an id its row does not store is refused", async () => {
     planned.type === "admitted"
       ? planned
       : expect.unreachable("the recorded cluster is admitted");
+  const root = await mkdtemp(path.join(tmpdir(), "bulk-shard-"));
+  roots.push(root);
   const shard = openBulkShard({
     runId: "test",
     shardId: SHARD_ID,
@@ -262,6 +273,28 @@ test("a decision naming an id its row does not store is refused", async () => {
   expect(String(await refusal(shard.add(mismatched)))).toContain(
     "names the id its row stores",
   );
+  // A refused line leaves no member bytes: the shard still takes the record.
+  const misnamed = {
+    ...heldRecord(admitted.record.raw),
+    sourceDocumentId: "01",
+  };
+  expect(
+    await refusal(shard.add({ type: "quarantined", record: misnamed })),
+  ).toBeInstanceOf(v.ValiError);
+  await shard.add(admitted);
+  await shard.add({
+    type: "quarantined",
+    record: { ...misnamed, sourceDocumentId: "1" },
+  });
+  await shard.write(root);
+  expect(
+    await readBulkShard(
+      async (name) => await readFile(path.join(root, SHARD_ID, name)),
+    ),
+  ).toMatchObject({
+    decisions: [{ sourceDocumentId: admitted.record.sourceDocumentId }],
+    quarantined: [{ sourceDocumentId: "1" }],
+  });
 });
 
 test("a row whose docket keys are not its reference's is refused", async () => {
@@ -412,6 +445,18 @@ test("a part loads only when its claim is done and every shard is the claim's", 
   });
 });
 
+const heldRecord = <TRaw>(raw: TRaw) =>
+  ({
+    contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
+    sourceKey: "us-courtlistener",
+    sourceDocumentId: "123",
+    court: { type: "known", id: "scotus" },
+    stage: "map",
+    reason: "requires-assets",
+    message: "image",
+    raw,
+  }) as const;
+
 const partFixture = async () => {
   const root = await mkdtemp(path.join(tmpdir(), "bulk-ledger-"));
   roots.push(root);
@@ -435,17 +480,10 @@ const partFixture = async () => {
     return expect.unreachable();
   }
   await shard.add(decision);
-  const held = {
-    contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
-    sourceKey: "us-courtlistener",
-    sourceDocumentId: "123",
-    court: { type: "known", id: "scotus" },
-    stage: "map",
-    reason: "requires-assets",
-    message: "image",
-    raw: decision.record.raw,
-  } as const;
-  await shard.add({ type: "quarantined", record: held });
+  await shard.add({
+    type: "quarantined",
+    record: heldRecord(decision.record.raw),
+  });
   const manifest = await shard.write(root);
   const files = new Map<string, Uint8Array>();
   const source = async (name: string) =>
@@ -464,8 +502,19 @@ const partFixture = async () => {
       return await Promise.resolve("kept");
     },
   };
-  return { options, files, manifest, held, source };
+  return { options, files, manifest, source };
 };
+
+/** The bytes of a version one claim the part fixture's run replays. */
+const previousClaim = (claim: Omit<typeof CLAIM, "ledger" | "state">) =>
+  new TextEncoder().encode(
+    JSON.stringify({
+      ...claim,
+      contractVersion: 1,
+      state: "done",
+      runId: "old",
+    }),
+  );
 
 test("a completed part pins the ledger and its raw outside temporary transform output", async () => {
   const { options, files, manifest, source } = await partFixture();
@@ -550,6 +599,7 @@ test("reconciliation checks IDs, multiplicity and missing records independently 
     [id, id],
     [id, "123", "124"],
     [id, ""],
+    [id, "123", null],
     ["123"],
   ]) {
     expect(
@@ -571,8 +621,10 @@ test("left-out records require a stage-specific reason, canonical ID and account
     { stage: "plan" },
     { reason: "unexpected-error" },
     { reason: "free-text" },
-    { sourceDocumentId: null },
+    { sourceDocumentId: "" },
     { sourceDocumentId: "01" },
+    // One past the publisher's key range, which the mapper reads as no id.
+    { sourceDocumentId: "9223372036854775808" },
     { court: null },
     { court: { type: "unknown" } },
     { court: { type: "unknown", cause: "other" } },
@@ -602,14 +654,7 @@ test("a stray shard leaves no evidence", async () => {
 
 test("each evidence version must return its original bytes before completion", async () => {
   const { options } = await partFixture();
-  const replayOf = new TextEncoder().encode(
-    JSON.stringify({
-      ...options.claim,
-      contractVersion: 1,
-      state: "done",
-      runId: "old",
-    }),
-  );
+  const replayOf = previousClaim(options.claim);
   for (const suffix of [".zst", "parent.json", "ledger.json"]) {
     for (const changed of [null, new Uint8Array()]) {
       const result = await refusal(
@@ -624,3 +669,124 @@ test("each evidence version must return its original bytes before completion", a
     }
   }
 });
+
+test("the replay parent and claim kept are the ones that were checked", async () => {
+  const { options, files } = await partFixture();
+  // A Buffer, whose own slice shares memory with it.
+  const replayOf = Buffer.from(previousClaim(options.claim));
+  const checked = new Uint8Array(replayOf);
+  const claim = { ...options.claim, input: { ...options.claim.input } };
+  const done = await sealBulkPart({
+    ...options,
+    claim,
+    replayOf,
+    extractIds: (async function* changeInputs() {
+      replayOf.fill(0);
+      Object.assign(claim.input, { edition: "other" });
+      yield* await Promise.resolve(options.extractIds);
+    })(),
+  });
+  expect(replayOf).not.toEqual(Buffer.from(checked));
+  expect(done.input).toEqual(options.claim.input);
+  expect(files.get(`${evidenceRoot(done)}parent.json`)).toEqual(checked);
+});
+
+test("a part numbers its shards by five digits and no further", () => {
+  expect(bulkShardId("federal-1", 0)).toBe("federal-1-00000");
+  expect(bulkShardId("federal-1", 99_999)).toBe("federal-1-99999");
+  expect(() => bulkShardId("federal-1", 100_000)).toThrow("100000 shards");
+});
+
+test(
+  "what the sealer calls done is what the loader's readers accept",
+  async () => {
+    let sealed = 0;
+    let refused = 0;
+    const root = await mkdtemp(path.join(tmpdir(), "bulk-ledger-"));
+    roots.push(root);
+    const { options } = await partFixture();
+    const sources = ["us-courtlistener", "", " "];
+    const shards = new Map<string, (name: string) => Promise<Uint8Array>>();
+    for (const [index, sourceKey] of sources.entries()) {
+      const shardsRoot = path.join(root, String(index));
+      const shardId = bulkShardId(PART_INPUT.part, 0);
+      await openBulkShard({
+        input: PART_INPUT,
+        runId: options.claim.runId,
+        shardId,
+        sourceKey,
+        parserVersion: 0,
+        sourceFingerprintVersion: 0,
+        stellaSha: "test",
+      }).write(shardsRoot);
+      shards.set(
+        sourceKey,
+        async (name) => await readFile(path.join(shardsRoot, shardId, name)),
+      );
+    }
+    await assertProperty(
+      "what the sealer calls done is what the loader's readers accept",
+      fc.asyncProperty(
+        fc.constantFrom(...sources),
+        fc.oneof(
+          fc.integer({ min: 1, max: 200 }),
+          // Around the claim's wire limit, under its fixed fields' own bytes.
+          fc.integer({ min: 3000, max: 3600 }),
+        ),
+        fc.constantFrom("n", "ž", '"'),
+        fc.boolean(),
+        async (sourceKey, nonceLength, letter, replayed) => {
+          const files = new Map<string, Uint8Array>();
+          const sealing = {
+            ...options,
+            nonce: letter.repeat(nonceLength),
+            extractIds: [],
+            shards: [shards.get(sourceKey) ?? expect.unreachable()],
+            ...(replayed ? { replayOf: previousClaim(options.claim) } : {}),
+            store: async (key: string, bytes: Uint8Array) => {
+              files.set(key, bytes);
+              return await Promise.resolve("kept");
+            },
+            read: async (key: string) =>
+              await Promise.resolve(files.get(key) ?? null),
+          };
+          const outcome = await Result.tryPromise(
+            async () => await sealBulkPart(sealing),
+          );
+          // The done claim's size: its digests and version have fixed widths.
+          const wireBytes = new TextEncoder().encode(
+            `${JSON.stringify({
+              ...options.claim,
+              nonce: sealing.nonce,
+              state: "done",
+              ledger: { ...CLAIM.ledger, versionId: "kept" },
+            })}\n`,
+          ).byteLength;
+          // Nothing the readers would take is refused either.
+          expect(outcome.isOk()).toBe(
+            sourceKey.trim() !== "" && wireBytes <= 4096,
+          );
+          if (outcome.isErr()) {
+            refused += 1;
+            return;
+          }
+          sealed += 1;
+          const claim = readBulkPartClaim(
+            new TextEncoder().encode(`${JSON.stringify(outcome.value)}\n`),
+          );
+          const pin = claim.ledger ?? expect.unreachable();
+          expect(
+            readBulkLedger(claim, files.get(pin.key) ?? expect.unreachable()),
+          ).toMatchObject({
+            sourceKey,
+            extractCount: 0,
+          });
+        },
+      ),
+    );
+    // Both sides of the boundary were drawn.
+    expect(sealed).toBeGreaterThan(0);
+    expect(refused).toBeGreaterThan(0);
+  },
+  propertyTestTimeout(30_000),
+);

@@ -14,6 +14,7 @@ import {
 import {
   BULK_TRANSFORM_CONTRACT_VERSION,
   type BulkPartClaim,
+  bulkShardId,
   evidenceRoot,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
@@ -94,6 +95,7 @@ export const writeTestPart = async ({
   claim = {},
   runId = claim?.runId ?? TEST_RUN,
   extractClusters = shards.reduce((sum, planned) => sum + planned.length, 0),
+  extractIds = shards.flat().map(({ record }) => record.sourceDocumentId),
 }: {
   /** The planned decisions of each shard, in ordinal order. */
   shards: readonly (readonly PlannedBulkDecision[])[];
@@ -102,6 +104,8 @@ export const writeTestPart = async ({
   runId?: string;
   /** The clusters the extract part holds: by default, every planned record. */
   extractClusters?: number;
+  /** The id each cluster row of the extract states: by default, the planned ones. */
+  extractIds?: readonly (string | null)[];
 }): Promise<{
   objects: Map<string, Uint8Array>;
   store: BulkPartObjects;
@@ -122,7 +126,7 @@ export const writeTestPart = async ({
   const root = await mkdtemp(path.join(tmpdir(), "bulk-load-part-"));
   try {
     for (const [ordinal, planned] of shards.entries()) {
-      const shardId = `${TEST_PART}-${String(ordinal).padStart(5, "0")}`;
+      const shardId = bulkShardId(TEST_PART, ordinal);
       const shard = openBulkShard({
         runId,
         shardId,
@@ -158,9 +162,7 @@ export const writeTestPart = async ({
           }),
           nonce: held.nonce,
           shards: sources,
-          extractIds: shards
-            .flat()
-            .map(({ record }) => record.sourceDocumentId),
+          extractIds,
           store: async (key, bytes) => {
             objects.set(key, bytes);
             return await Promise.resolve("original");

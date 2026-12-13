@@ -12,10 +12,13 @@ import type {
 import {
   BULK_EVIDENCE_VERSION,
   BULK_NAME,
+  BULK_PART_SHARDS_MAX,
   BULK_SHARD_FILES,
   BULK_SHARD_MANIFEST,
+  BULK_SHARD_ORDINAL_DIGITS,
   bulkPartRefusal,
   bulkShardDigest,
+  bulkShardId,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { readBulkLedger } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import {
@@ -68,12 +71,6 @@ export const bulkShardFileKey = (
   shardId: string,
   name: string,
 ): string => `${shardsPrefix(outputPrefix, runId)}${shardId}/${name}`;
-
-/** Shard ids are the part's name and a five-digit ordinal from zero. */
-const SHARD_ORDINAL_DIGITS = 5;
-
-/** The most shards one part's run can name: every five-digit ordinal. */
-export const BULK_PART_SHARDS_MAX = 10 ** SHARD_ORDINAL_DIGITS;
 
 /** One shard the part's claim admitted, with the manifest bytes' digest. */
 export type AdmittedBulkShard = {
@@ -208,7 +205,10 @@ export const readBulkLoadPart = async ({
   // Any ordinal of the part, so a shard numbered past the five digits is
   // refused rather than passed over.
   const partShard = new RegExp(`^${part}-[0-9]+$`, "u");
-  const shardName = new RegExp(`^${part}-[0-9]{${SHARD_ORDINAL_DIGITS}}$`, "u");
+  const shardName = new RegExp(
+    `^${part}-[0-9]{${BULK_SHARD_ORDINAL_DIGITS}}$`,
+    "u",
+  );
   // Only this part's shards are listed, not the whole run's.
   const finalization: FinalizationInventory =
     (await readFinalization?.(claim.value.runId)) ?? new Map();
@@ -231,7 +231,7 @@ export const readBulkLoadPart = async ({
   const misnamed = shardIds.find((shardId) => !shardName.test(shardId));
   if (misnamed !== undefined) {
     return refused(
-      `Shard ${misnamed} of part ${extract}/${part} is not numbered with ${SHARD_ORDINAL_DIGITS} digits`,
+      `Shard ${misnamed} of part ${extract}/${part} is not numbered with ${BULK_SHARD_ORDINAL_DIGITS} digits`,
     );
   }
   const listedShards = new Set(listed);
@@ -299,9 +299,7 @@ export const readBulkLoadPart = async ({
     return refused(`Part ${extract}/${part} is not loadable: ${refusal}`);
   }
   const gap = shards.findIndex(
-    ({ shardId }, index) =>
-      shardId !==
-      `${part}-${String(index).padStart(SHARD_ORDINAL_DIGITS, "0")}`,
+    ({ shardId }, index) => shardId !== bulkShardId(part, index),
   );
   if (gap !== -1) {
     return refused(

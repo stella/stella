@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
@@ -5,6 +6,7 @@ import { COURTLISTENER_REJECTION_REASON } from "@stll/case-law-parsers/courtlist
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { isCanonicalId } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/snapshot-columns";
 import {
   decisionDocketColumnsSchema,
   holdsDerivedDocketColumns,
@@ -52,6 +54,19 @@ export const BULK_NAME = v.pipe(
   v.string(),
   v.regex(/^[a-z0-9][a-z0-9-]{0,63}$/u, "A bulk name is one lowercase segment"),
 );
+
+/** Shard ids are the part's name and a fixed-width ordinal from zero. */
+export const BULK_SHARD_ORDINAL_DIGITS = 5;
+
+/** The most shards one part's run can name: every ordinal of that width. */
+export const BULK_PART_SHARDS_MAX = 10 ** BULK_SHARD_ORDINAL_DIGITS;
+
+/** The id of a part's shard, the one spelling its writer, sealer and loader share. */
+export const bulkShardId = (part: string, ordinal: number): string =>
+  ordinal < BULK_PART_SHARDS_MAX
+    ? `${part}-${String(ordinal).padStart(BULK_SHARD_ORDINAL_DIGITS, "0")}`
+    : panic(`Part ${part} numbers more than ${BULK_PART_SHARDS_MAX} shards`);
+
 const COUNT = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 /** A byte range of the shard's member file and the digest of those bytes. */
@@ -274,6 +289,7 @@ const BULK_COURT = v.variant("type", [
     type: v.literal("unknown"),
     cause: v.picklist([
       "missing-docket",
+      "malformed-join",
       "unresolved-court",
       "conflicting-join",
     ]),
@@ -312,13 +328,15 @@ export const BULK_REASONS = {
   ],
   payload: ["StoredCorpusValidationError"],
 } as const;
-export const BULK_CLUSTER_ID = v.pipe(v.string(), v.regex(/^[1-9][0-9]*$/u));
+/** A publisher id exactly as the record mapper reads one. */
+export const BULK_CLUSTER_ID = v.pipe(v.string(), v.check(isCanonicalId));
 const refusalRecord = <T extends v.ObjectEntries>(fields: T) => {
   const branch = <S extends keyof typeof BULK_REASONS>(stage: S) =>
     v.strictObject({
       contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
       sourceKey: STATED,
-      sourceDocumentId: BULK_CLUSTER_ID,
+      /** Null when the record states no readable id: its raw bytes name it. */
+      sourceDocumentId: v.nullable(BULK_CLUSTER_ID),
       court: BULK_COURT,
       message: v.string(),
       stage: v.literal(stage),

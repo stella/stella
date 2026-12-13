@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import * as v from "valibot";
 
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
@@ -14,20 +13,22 @@ import { planBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transfo
 import type { SafeId } from "@/api/lib/branded-types";
 
 const courtOf = (record: unknown): BulkCourt => {
-  const parsed = v.safeParse(
-    v.object({
-      docket: v.object({ court_id: v.string() }),
-      court: v.optional(v.object({ id: v.string() })),
-    }),
+  const docket = v.safeParse(
+    v.object({ docket: v.object({ court_id: v.string() }) }),
     record,
   );
-  if (!parsed.success) {
+  if (!docket.success) {
     return { type: "unknown", cause: "missing-docket" };
   }
-  const {
-    court,
-    docket: { court_id: id },
-  } = parsed.output;
+  const id = docket.output.docket.court_id;
+  const join = v.safeParse(
+    v.object({ court: v.optional(v.object({ id: v.string() })) }),
+    record,
+  );
+  if (!join.success) {
+    return { type: "unknown", cause: "malformed-join" };
+  }
+  const { court } = join.output;
   if (court && court.id !== id) {
     return { type: "unknown", cause: "conflicting-join" };
   }
@@ -65,10 +66,8 @@ export const planCourtListenerBulkDecision = async ({
       record: {
         contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
         sourceKey: courtListenerImport.key,
-        // The cluster id the refusal read, so the quarantine names its record.
-        sourceDocumentId:
-          mapped.error.clusterId ??
-          panic("Cannot account for an unnamed cluster"),
+        // The cluster id the refusal read, or null where it read none.
+        sourceDocumentId: mapped.error.clusterId,
         court,
         stage: "map",
         reason: excluded ? resolution.reason : mapped.error.reason,

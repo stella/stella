@@ -15,6 +15,7 @@ import {
   BULK_TRANSFORM_CONTRACT_VERSION,
   type BulkPartClaim,
   bulkShardDigest,
+  bulkShardId,
   type BulkShardManifest,
   evidenceRoot,
   matchesBulkClaim,
@@ -23,8 +24,10 @@ import {
 import {
   bulkRawMemberFrame,
   type BulkShardFileSource,
+  readBulkPartClaim,
   readBulkShard,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
+import { encodeBulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-writer";
 
 type LeftOut = v.InferOutput<typeof BULK_LEFT_OUT_ROW>;
 
@@ -45,11 +48,21 @@ const histogram = (rows: readonly LeftOut[]) => {
   }));
 };
 
+/** Where a left-out record's raw is kept: an unnamed one by its bytes alone. */
+const rawKey = (
+  root: string,
+  sourceDocumentId: string | null,
+  sha256: string,
+): string => `${root}raw/${sourceDocumentId ?? "unnamed"}/${sha256}.zst`;
+
 type SealPartOptions = {
   claim: BulkPartClaim;
   nonce: string;
-  /** IDs streamed from the pinned extract, independently of planner output. */
-  extractIds: AsyncIterable<string> | Iterable<string>;
+  /**
+   * The ID each cluster row of the pinned extract states, streamed
+   * independently of planner output: null where a row states none.
+   */
+  extractIds: AsyncIterable<string | null> | Iterable<string | null>;
   shards: AsyncIterable<BulkShardFileSource> | Iterable<BulkShardFileSource>;
   /** Persist immutable bytes and return their storage version. */
   store: (key: string, bytes: Uint8Array) => Promise<string>;
@@ -58,11 +71,14 @@ type SealPartOptions = {
   replayOf?: Uint8Array;
 };
 
-/** Seal one part only after accounting for each publisher ID exactly once.
+/**
+ * Seal one part only after accounting for each publisher ID exactly once, and
+ * for the records no canonical ID names by their number: equal bytes may
+ * occur twice. What is returned as done has passed the loader's own readers.
  * Keep IDs and exception lines in memory, never the full part's packs.
  */
 export const sealBulkPart = async ({
-  claim,
+  claim: given,
   nonce,
   extractIds,
   shards,
@@ -70,7 +86,9 @@ export const sealBulkPart = async ({
   read,
   replayOf,
 }: SealPartOptions): Promise<BulkPartClaim> => {
-  v.parse(BULK_PART_CLAIM, claim);
+  // Copied before the first wait: what is checked here is what is stored.
+  const claim = v.parse(BULK_PART_CLAIM, given);
+  const parent = replayOf && new Uint8Array(replayOf);
   if (claim.state !== "running" || nonce === claim.nonce) {
     return panic("Only a running transform can seal a part");
   }
@@ -85,24 +103,28 @@ export const sealBulkPart = async ({
     }
     return { key, versionId, sha256 };
   };
-  if (replayOf) {
+  if (parent) {
     const previous = v.parse(
       BULK_EVIDENCE,
-      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(replayOf)),
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(parent)),
     );
     if (!sameBulkInput(previous.input, input) || previous.runId === runId) {
       return panic("Replay requires the original pinned input and a new run");
     }
   }
   const remaining = new Set<string>();
+  let unnamed = 0;
   for await (const id of extractIds) {
-    v.parse(BULK_CLUSTER_ID, id);
+    if (!v.is(BULK_CLUSTER_ID, id)) {
+      unnamed += 1;
+      continue;
+    }
     if (remaining.has(id)) {
       return panic(`Duplicate extract ID ${id}`);
     }
     remaining.add(id);
   }
-  const extractCount = remaining.size;
+  const extractCount = remaining.size + unnamed;
   const rows: LeftOut[] = [];
   const manifests: BulkShardManifest[] = [];
   for await (const source of shards) {
@@ -112,8 +134,7 @@ export const sealBulkPart = async ({
       !matchesBulkClaim(manifest, claim) ||
       (manifests.length > 0 &&
         manifests.at(0)?.sourceKey !== manifest.sourceKey) ||
-      manifest.shardId !==
-        `${input.part}-${String(manifests.length).padStart(5, "0")}`
+      manifest.shardId !== bulkShardId(input.part, manifests.length)
     ) {
       return panic("Expected consecutive shards for the pinned part");
     }
@@ -122,7 +143,9 @@ export const sealBulkPart = async ({
       if (record.sourceKey !== manifest.sourceKey) {
         return panic("Unexpected source in shard");
       }
-      if (!remaining.delete(record.sourceDocumentId)) {
+      if (record.sourceDocumentId === null) {
+        unnamed -= 1;
+      } else if (!remaining.delete(record.sourceDocumentId)) {
         return panic(`Duplicate or extra output ID ${record.sourceDocumentId}`);
       }
     }
@@ -133,7 +156,7 @@ export const sealBulkPart = async ({
         raw.member,
       );
       const pin = await persist(
-        `${root}raw/${record.sourceDocumentId}/${raw.member.sha256}.zst`,
+        rawKey(root, record.sourceDocumentId, raw.member.sha256),
         frame,
       );
       rows.push({
@@ -150,6 +173,9 @@ export const sealBulkPart = async ({
   if (remaining.size) {
     return panic(`Missing ${remaining.size} extract IDs`);
   }
+  if (unnamed !== 0) {
+    return panic(`Extract and output differ by ${unnamed} unnamed records`);
+  }
   const shardsSha256 = bulkShardDigest(manifests);
   const ledger = {
     sourceKey: manifests.at(0)?.sourceKey ?? panic("Missing shard source"),
@@ -157,24 +183,66 @@ export const sealBulkPart = async ({
     input,
     runId,
     shardsSha256,
-    replayOf: replayOf ? await persist(`${root}parent.json`, replayOf) : null,
+    replayOf: parent ? await persist(`${root}parent.json`, parent) : null,
     extractCount,
     accepted: extractCount - rows.length,
     leftOut: rows.length,
     histogram: histogram(rows),
     rows,
   } satisfies v.InferOutput<typeof BULK_LEFT_OUT_LEDGER>;
-  const pin = await persist(
-    `${root}ledger.json`,
-    new TextEncoder().encode(JSON.stringify(ledger)),
+  const bytes = new TextEncoder().encode(JSON.stringify(ledger));
+  parseLedger({ claim, shardsSha256, bytes });
+  const pin = await persist(`${root}ledger.json`, bytes);
+  return readBulkPartClaim(
+    encodeBulkPartClaim({
+      ...claim,
+      seq: claim.seq + 1,
+      nonce,
+      state: "done",
+      ledger: { ...pin, shardsSha256 },
+    }),
   );
-  return v.parse(BULK_PART_CLAIM, {
-    ...claim,
-    seq: claim.seq + 1,
-    nonce,
-    state: "done",
-    ledger: { ...pin, shardsSha256 },
-  });
+};
+
+/** The ledger these bytes hold, reconciled with the part they name. */
+const parseLedger = ({
+  claim,
+  shardsSha256,
+  bytes,
+}: {
+  claim: BulkPartClaim;
+  shardsSha256: string;
+  bytes: Uint8Array;
+}) => {
+  const ledger = v.parse(
+    BULK_LEFT_OUT_LEDGER,
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
+  );
+  const root = evidenceRoot(claim);
+  const named = ledger.rows.flatMap(({ sourceDocumentId }) =>
+    sourceDocumentId === null ? [] : [sourceDocumentId],
+  );
+  if (
+    !sameBulkInput(ledger.input, claim.input) ||
+    ledger.runId !== claim.runId ||
+    ledger.shardsSha256 !== shardsSha256 ||
+    (ledger.replayOf && ledger.replayOf.key !== `${root}parent.json`) ||
+    ledger.leftOut !== ledger.rows.length ||
+    ledger.accepted + ledger.leftOut !== ledger.extractCount ||
+    new Set(named).size !== named.length ||
+    !isDeepStrictEqual(ledger.histogram, histogram(ledger.rows))
+  ) {
+    return panic("Ledger does not reconcile with the part");
+  }
+  for (const { raw, sourceDocumentId, sourceKey } of ledger.rows) {
+    if (
+      sourceKey !== ledger.sourceKey ||
+      raw.key !== rawKey(root, sourceDocumentId, raw.sha256)
+    ) {
+      return panic("Unexpected source or raw address in ledger");
+    }
+  }
+  return ledger;
 };
 
 /** Check persisted evidence without reading any expiring transform file. */
@@ -183,31 +251,5 @@ export const readBulkLedger = (claim: BulkPartClaim, bytes: Uint8Array) => {
   if (!pin || sha256Hex(bytes) !== pin.sha256) {
     return panic("Ledger bytes differ from the completed claim");
   }
-  const ledger = v.parse(
-    BULK_LEFT_OUT_LEDGER,
-    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
-  );
-  const root = evidenceRoot(claim);
-  if (
-    !sameBulkInput(ledger.input, claim.input) ||
-    ledger.runId !== claim.runId ||
-    ledger.shardsSha256 !== pin.shardsSha256 ||
-    (ledger.replayOf && ledger.replayOf.key !== `${root}parent.json`) ||
-    ledger.leftOut !== ledger.rows.length ||
-    ledger.accepted + ledger.leftOut !== ledger.extractCount ||
-    new Set(ledger.rows.map((row) => row.sourceDocumentId)).size !==
-      ledger.leftOut ||
-    !isDeepStrictEqual(ledger.histogram, histogram(ledger.rows))
-  ) {
-    return panic("Ledger does not reconcile with the part");
-  }
-  for (const { raw, sourceDocumentId, sourceKey } of ledger.rows) {
-    if (
-      sourceKey !== ledger.sourceKey ||
-      raw.key !== `${root}raw/${sourceDocumentId}/${raw.sha256}.zst`
-    ) {
-      return panic("Unexpected source or raw address in ledger");
-    }
-  }
-  return ledger;
+  return parseLedger({ claim, shardsSha256: pin.shardsSha256, bytes });
 };

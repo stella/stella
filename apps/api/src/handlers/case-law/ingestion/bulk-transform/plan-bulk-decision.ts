@@ -129,9 +129,7 @@ export const planBulkDecision = async ({
     record: {
       contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
       sourceKey: adapterKey,
-      sourceDocumentId:
-        result.sourceDocumentId ??
-        panic("Cannot account for an unnamed observation"),
+      sourceDocumentId: result.sourceDocumentId ?? null,
       court,
       stage,
       reason: error._tag,

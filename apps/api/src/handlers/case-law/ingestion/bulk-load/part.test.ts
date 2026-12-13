@@ -1,7 +1,16 @@
 import { beforeAll, expect, test } from "bun:test";
+import fc from "fast-check";
+import * as v from "valibot";
 
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import {
+  clusterRow,
+  courtListenerRecord,
+  courtRow,
+  opinionRow,
+} from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
 import type { BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import {
   bulkPartClaimKey,
@@ -23,6 +32,7 @@ import {
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import { BULK_SHARD_FILES } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
 import { readBulkLedger } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
 import { readBulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
@@ -392,4 +402,159 @@ test.each(["missing", "changed", "version", "part", "run"])(
     ).toContain("durable ledger");
     expect(versions).toEqual([pin.versionId]);
   },
+);
+
+/** A whole record named by its place in the part. */
+const numberedRecord = (index: number) => {
+  const id = String(9_000_000_001 + index);
+  return courtListenerRecord({
+    cluster: clusterRow({ id }),
+    opinions: [opinionRow({ cluster_id: id })],
+    citations: [],
+  });
+};
+
+/** Ways a publisher record arrives broken, some of them without its name. */
+const BREAKS = {
+  whole: (record) => record,
+  empty: () => ({}),
+  absent: () => null,
+  text: () => "not a record",
+  noCluster: (record) => ({ ...record, cluster: null }),
+  blankId: (record) => ({ ...record, cluster: { ...record.cluster, id: "" } }),
+  paddedId: (record) => ({
+    ...record,
+    cluster: { ...record.cluster, id: `0${record.cluster.id}` },
+  }),
+  endlessId: (record) => ({
+    ...record,
+    cluster: { ...record.cluster, id: "9223372036854775808" },
+  }),
+  numericId: (record) => ({ ...record, cluster: { ...record.cluster, id: 7 } }),
+  noDocket: (record) => ({ ...record, docket: null }),
+  noCourt: (record) => ({ ...record, court: null }),
+  otherCourt: (record) => ({ ...record, court: courtRow({ id: "ca9" }) }),
+  noOpinions: (record) => ({ ...record, opinions: [] }),
+  otherVersion: (record) => ({ ...record, version: 0 }),
+  extraKey: (record) => ({ ...record, unexpected: "x" }),
+} as const satisfies Record<
+  string,
+  (record: ReturnType<typeof numberedRecord>) => unknown
+>;
+
+/** The id a cluster row states, as an extract streams it: no planner is asked. */
+const statedId = (record: unknown): string | null => {
+  const stated = v.safeParse(
+    v.object({ cluster: v.object({ id: v.string() }) }),
+    record,
+  );
+  return stated.success ? stated.output.cluster.id : null;
+};
+
+test(
+  "every input record ends either written or left out, in a part the loader admits",
+  async () => {
+    const outcomes = { written: 0, named: 0, unnamed: 0 };
+    await assertProperty(
+      "every input record ends either written or left out, in a part the loader admits",
+      fc.asyncProperty(
+        fc.array(
+          fc.array(
+            fc.oneof(
+              {
+                weight: 5,
+                arbitrary: fc.constantFrom(...Object.values(BREAKS)),
+              },
+              {
+                weight: 1,
+                arbitrary: fc.jsonValue().map((value) => () => value),
+              },
+            ),
+            { maxLength: 4 },
+          ),
+          { minLength: 1, maxLength: 3 },
+        ),
+        async (drawn) => {
+          let index = 0;
+          const input = drawn.map((breaks) =>
+            breaks.map((broken) => broken(numberedRecord(index++))),
+          );
+          const { objects, store, extractManifest } = await writeTestPart({
+            shards: await Promise.all(
+              input.map(
+                async (records) =>
+                  await Promise.all(
+                    records.map(
+                      async (record) =>
+                        await planCourtListenerBulkDecision({
+                          sourceId: SOURCE_ID,
+                          record,
+                        }),
+                    ),
+                  ),
+              ),
+            ),
+            extractIds: input.flat().map(statedId),
+          });
+          const part = (await readPart(store, extractManifest)).unwrap(
+            "the loader admits what the sealer called done",
+          );
+          const pin = part.claim.ledger ?? expect.unreachable();
+          const ledger = readBulkLedger(
+            part.claim,
+            objects.get(pin.key) ?? expect.unreachable(),
+          );
+          const loaded = await Promise.all(
+            part.shards.map(async (shard) =>
+              (
+                await readAdmittedBulkShard({
+                  objects: store,
+                  outputPrefix: TEST_OUTPUT_PREFIX,
+                  runId: part.claim.runId,
+                  shard,
+                })
+              ).unwrap("the loader reads every admitted shard"),
+            ),
+          );
+          const written = loaded.flatMap(({ decisions }) =>
+            decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+          );
+          // Written records are known by their id, left-out ones by their bytes;
+          // what is not written must be left out, as often as it occurs.
+          const rest = input
+            .flat()
+            .filter((record) => !written.includes(statedId(record) ?? ""));
+          expect(written.length + rest.length).toBe(input.flat().length);
+          expect(
+            ledger.rows.map(({ raw }) => raw.contentHash).toSorted(),
+          ).toEqual(
+            rest
+              .map((record) =>
+                sha256Hex(new TextEncoder().encode(JSON.stringify(record))),
+              )
+              .toSorted(),
+          );
+          // The shards' quarantine lines and the ledger are one set.
+          expect(
+            loaded.flatMap(({ manifest, quarantined }) =>
+              quarantined.map(({ raw }) => [
+                manifest.shardId,
+                raw.member.sha256,
+              ]),
+            ),
+          ).toEqual(
+            ledger.rows.map(({ shardId, raw }) => [shardId, raw.sha256]),
+          );
+          outcomes.written += written.length;
+          for (const { sourceDocumentId } of ledger.rows) {
+            outcomes[sourceDocumentId === null ? "unnamed" : "named"] += 1;
+          }
+        },
+      ),
+      { numRuns: 60 },
+    );
+    // The generator reached every outcome.
+    expect(Math.min(...Object.values(outcomes))).toBeGreaterThan(0);
+  },
+  propertyTestTimeout(60_000),
 );
