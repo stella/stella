@@ -57,7 +57,10 @@ use crate::http_client::{DesktopHttpClient, HttpClientOptions};
 const ACTIVE_POINTER: &str = "active.json";
 const INSTALL_RECORD: &str = ".install-complete.json";
 const STAGING_PREFIX: &str = ".install-";
+const LEAVING_PREFIX: &str = ".leaving-";
 const POINTER_STAGING_PREFIX: &str = ".active-";
+/// Age after which disposable entries inside `harness-home/codex/.tmp` are swept.
+const HARNESS_SCRATCH_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_RECORD_BYTES: u64 = 8 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(45 * 60);
 const STALL_TIMEOUT: Duration = Duration::from_secs(60);
@@ -151,6 +154,7 @@ pub enum HarnessError {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ActivePointer {
   version: String,
+  #[serde(default)]
   previous: Option<String>,
 }
 
@@ -264,16 +268,14 @@ enum Stop {
 
 impl HarnessInstallation {
   pub fn open_default() -> Option<Self> {
-    let Some(data) = dirs::data_dir() else {
+    let (Some(harness), Some(harness_home)) = (
+      crate::app_data::path(crate::app_data::AppDataRoot::Harness),
+      crate::app_data::path(crate::app_data::AppDataRoot::HarnessHome),
+    ) else {
       tracing::warn!("managed harnesses have no data directory");
       return None;
     };
-    let data = data.join(crate::config::APP_DATA_DIR_NAME);
-    Self::open(
-      data.join("harness"),
-      data.join("harness-home"),
-      HarnessReleases::pinned(),
-    )
+    Self::open(harness, harness_home, HarnessReleases::pinned())
   }
 
   /// Reads the installed state; creates nothing. Staging left by an earlier
@@ -477,6 +479,68 @@ impl HarnessInstallation {
       ),
     )?;
     Ok(dir)
+  }
+
+  /// Removes superseded harness release directories that no lease holds and
+  /// sweeps aged disposable scratch entries under `harness-home`.
+  ///
+  /// Callers must only invoke this once no detached sidecar holder is running
+  /// or draining, because in-process leases do not cover processes a surviving
+  /// holder started before a desktop restart.
+  pub async fn prune_unused(&self) {
+    self.prune_unused_at(std::time::SystemTime::now()).await;
+  }
+
+  async fn prune_unused_at(&self, now: std::time::SystemTime) {
+    for managed in ManagedInstall::ALL {
+      let dir = self.0.harness_dir(managed);
+      #[expect(
+        clippy::significant_drop_tightening,
+        reason = "hold slot mutex across tombstone renames so acquire/start cannot race"
+      )]
+      let tombstones = {
+        let slot = self.0.slot(managed);
+        if !matches!(slot.operation, Operation::Idle) {
+          continue;
+        }
+        let Ok(installed) = resolve_active(&dir) else {
+          continue;
+        };
+        if read_record::<ActivePointer>(&dir.join(ACTIVE_POINTER))
+          .is_some_and(|pointer| pointer.previous.is_some())
+          && let Err(error) = write_pointer(
+            &dir,
+            &ActivePointer {
+              version: installed.version.clone(),
+              previous: None,
+            },
+          )
+        {
+          crate::logging::log_cause(
+            &error,
+            "managed harness pointer previous field was not cleared",
+          );
+          continue;
+        }
+        let keep = std::iter::once(installed.version)
+          .chain(slot.leases.keys().cloned())
+          .collect::<HashSet<_>>();
+        tombstone_unkept_releases(&dir, &keep)
+      };
+      for path in tombstones {
+        if let Err(error) = remove_tree(path).await {
+          crate::logging::log_cause(
+            &error,
+            "superseded managed harness release was not removed",
+          );
+        }
+      }
+    }
+    let config_root = self.0.config_root.clone();
+    let _swept = tokio::task::spawn_blocking(move || {
+      sweep_harness_home_scratch(&config_root, now);
+    })
+    .await;
   }
 
   /// The active release's executable, held in place until the lease drops.
@@ -827,6 +891,10 @@ impl Inner {
       )?;
     }
     let dir = self.harness_dir(managed);
+    #[expect(
+      clippy::significant_drop_tightening,
+      reason = "hold slot mutex across tombstone renames so acquire/start cannot race"
+    )]
     let stale = {
       let slot = self.slot(managed);
       let previous = resolve_active(&dir)
@@ -846,12 +914,7 @@ impl Inner {
         .flatten()
         .chain(slot.leases.keys().cloned())
         .collect::<HashSet<_>>();
-      drop(slot);
-      release_dirs(&dir)
-        .into_iter()
-        .filter(|name| !keep.contains(name))
-        .map(|name| dir.join(name))
-        .collect::<Vec<_>>()
+      tombstone_unkept_releases(&dir, &keep)
     };
     for path in stale {
       if let Err(error) = remove_tree(path).await {
@@ -1017,6 +1080,74 @@ fn write_pointer(dir: &Path, pointer: &ActivePointer) -> std::io::Result<()> {
   written
 }
 
+/// Renames every release directory not in `keep` to a unique `.leaving-*`
+/// tombstone under the caller's slot lock, and returns all tombstones in `dir`
+/// (including any left by an earlier crash or Windows file lock) for removal
+/// outside the lock.
+fn tombstone_unkept_releases(dir: &Path, keep: &HashSet<String>) -> Vec<PathBuf> {
+  for name in release_dirs(dir) {
+    if keep.contains(&name) {
+      continue;
+    }
+    let source = dir.join(&name);
+    let tombstone = dir.join(format!("{LEAVING_PREFIX}{}", uuid::Uuid::new_v4()));
+    if let Err(error) = crate::local_store::publish_directory(&source, &tombstone) {
+      crate::logging::log_cause(
+        &error,
+        "superseded managed harness release could not be tombstoned",
+      );
+    }
+  }
+  let Ok(entries) = std::fs::read_dir(dir) else {
+    return Vec::new();
+  };
+  entries
+    .filter_map(Result::ok)
+    .filter(|entry| {
+      entry
+        .file_name()
+        .to_str()
+        .is_some_and(|name| name.starts_with(LEAVING_PREFIX))
+    })
+    .map(|entry| entry.path())
+    .collect()
+}
+
+/// Sweeps aged disposable entries from allowlisted scratch subdirectories under
+/// `harness-home` (`codex/.tmp`). Uses `symlink_metadata` so symlinks are never
+/// followed, and ignores entries modified within [`HARNESS_SCRATCH_MAX_AGE`].
+fn sweep_harness_home_scratch(config_root: &Path, now: std::time::SystemTime) {
+  let Some(cutoff) = now.checked_sub(HARNESS_SCRATCH_MAX_AGE) else {
+    return;
+  };
+  let scratch = config_root.join(ManagedHarness::Codex.id()).join(".tmp");
+  let Ok(entries) = std::fs::read_dir(&scratch) else {
+    return;
+  };
+  for entry in entries.filter_map(Result::ok) {
+    let path = entry.path();
+    let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+      continue;
+    };
+    let Ok(modified) = metadata.modified() else {
+      continue;
+    };
+    if modified > cutoff {
+      continue;
+    }
+    let removed = if metadata.file_type().is_dir() {
+      std::fs::remove_dir_all(&path)
+    } else {
+      std::fs::remove_file(&path)
+    };
+    if let Err(error) = removed
+      && error.kind() != std::io::ErrorKind::NotFound
+    {
+      crate::logging::log_cause(&error, "stale harness scratch entry was not removed");
+    }
+  }
+}
+
 fn remove_staging(dir: &Path) {
   let Ok(entries) = std::fs::read_dir(dir) else {
     return;
@@ -1026,7 +1157,10 @@ fn remove_staging(dir: &Path) {
     let Some(name) = name.to_str() else {
       continue;
     };
-    if !name.starts_with(STAGING_PREFIX) && !name.starts_with(POINTER_STAGING_PREFIX) {
+    if !name.starts_with(STAGING_PREFIX)
+      && !name.starts_with(LEAVING_PREFIX)
+      && !name.starts_with(POINTER_STAGING_PREFIX)
+    {
       continue;
     }
     let path = entry.path();
@@ -2185,5 +2319,77 @@ pub(crate) mod tests {
         assert_eq!(envs.get(*key), Some(&Some((*value).to_string())));
       }
     }
+  }
+
+  #[test]
+  fn prune_unused_removes_previous_release_once_unleased_and_clears_pointer() {
+    run(|| async {
+      let v1 = codex_archive("1.0.0");
+      let v2 = codex_archive("2.0.0");
+      let fixture = serve(vec![
+        ("/v1.tar.gz", Serve::Bytes(v1.clone())),
+        ("/v2.tar.gz", Serve::Bytes(v2.clone())),
+      ])
+      .await;
+      let dir = TempDir::new();
+      let first = open(&dir, release("1.0.0", fixture.url("/v1.tar.gz"), &v1));
+      assert_eq!(install(&first).await, ready("1.0.0"));
+      let lease = first.acquire(ManagedHarness::Codex).unwrap();
+
+      let upgraded = open(&dir, release("2.0.0", fixture.url("/v2.tar.gz"), &v2));
+      assert_eq!(install(&upgraded).await, ready("2.0.0"));
+      assert_eq!(
+        pointer(&dir),
+        ("2.0.0".to_string(), Some("1.0.0".to_string()))
+      );
+      assert_eq!(
+        entries(&codex_dir(&dir)),
+        names(["1.0.0", "2.0.0", ACTIVE_POINTER])
+      );
+
+      // While a lease is held on `first`, `upgraded` has no in-process lease on 1.0.0;
+      // test lease protection directly on a single installation instance.
+      drop(lease);
+      drop(first);
+
+      let active_lease = upgraded.acquire(ManagedHarness::Codex).unwrap();
+      upgraded.prune_unused().await;
+      assert_eq!(pointer(&dir), ("2.0.0".to_string(), None));
+      assert_eq!(entries(&codex_dir(&dir)), names(["2.0.0", ACTIVE_POINTER]));
+      drop(active_lease);
+    });
+  }
+
+  #[test]
+  fn sweep_harness_home_scratch_removes_only_aged_codex_tmp_entries() {
+    let dir = TempDir::new();
+    let config_root = dir.path().join("harness-home");
+    let codex_home = config_root.join("codex");
+    let scratch = codex_home.join(".tmp");
+    let sessions = codex_home.join("sessions");
+    let aged_dir = scratch.join("git-aged");
+    let fresh_dir = scratch.join("git-fresh");
+    crate::local_store::create_private_dir(&aged_dir).unwrap();
+    crate::local_store::create_private_dir(&fresh_dir).unwrap();
+    crate::local_store::create_private_dir(&sessions).unwrap();
+    crate::local_store::write_test_fixture(aged_dir.join("file"), b"old").unwrap();
+    crate::local_store::write_test_fixture(fresh_dir.join("file"), b"new").unwrap();
+    crate::local_store::write_test_fixture(sessions.join("keep.json"), b"{}").unwrap();
+
+    // Sweep with `now` 25 hours ahead of `aged_dir` and 1 hour ahead of `fresh_dir`
+    // by first running with `now` far in the future for `aged_dir`, then testing
+    // boundary behavior: `now + 25h` removes both, whereas `now + 1h` removes neither.
+    let now = std::time::SystemTime::now();
+    sweep_harness_home_scratch(&config_root, now + Duration::from_secs(60 * 60));
+    assert!(aged_dir.is_dir(), "entries younger than 24h stay");
+    assert!(fresh_dir.is_dir(), "entries younger than 24h stay");
+
+    sweep_harness_home_scratch(&config_root, now + Duration::from_secs(25 * 60 * 60));
+    assert!(!aged_dir.exists(), "aged scratch dir is swept");
+    assert!(!fresh_dir.exists(), "aged scratch dir is swept");
+    assert!(
+      sessions.join("keep.json").is_file(),
+      "sessions are never touched"
+    );
   }
 }

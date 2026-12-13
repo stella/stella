@@ -812,6 +812,7 @@ mod tests {
     PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
       groups: Vec::new(),
+      image_source_name_migrated: false,
       items: vec![ClipboardItem::Text {
         copied_at: Utc::now(),
         group_id: None,
@@ -846,6 +847,7 @@ mod tests {
       let mut state = PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
         groups: Vec::new(),
+        image_source_name_migrated: false,
         items: (0..count)
           .map(|index| ClipboardItem::Text {
             copied_at: now - chrono::Duration::seconds(index),
@@ -948,6 +950,7 @@ mod tests {
     let mut state = PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
       groups: Vec::new(),
+      image_source_name_migrated: false,
       items: vec![ClipboardItem::Text {
         copied_at: Utc::now(),
         group_id: None,
@@ -1019,6 +1022,7 @@ mod tests {
     let mut state = PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
       groups: Vec::new(),
+      image_source_name_migrated: false,
       items: [0, 0, 5, -5]
         .into_iter()
         .enumerate()
@@ -1124,6 +1128,7 @@ mod tests {
         preview: None,
         retention_class: ClipboardItemRetentionClass::History,
         source_app: None,
+        source_file_name: None,
       });
       state.groups.push(crate::clipboard::ClipboardGroup {
         id: "group".to_string(),
@@ -1311,6 +1316,7 @@ mod tests {
       .persist(&PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
         groups: Vec::new(),
+        image_source_name_migrated: false,
         items: Vec::new(),
         pending_image_blob_ids: Default::default(),
         retention: ClipboardRetention::Month,

@@ -317,6 +317,7 @@ enum Control {
     reply: oneshot::Sender<Result<(), ResumeError>>,
   },
   HeldRuns(oneshot::Sender<Vec<HeldRun>>),
+  IsIdleAndAlone(oneshot::Sender<bool>),
   Probe {
     request_id: String,
     line: HostLine,
@@ -484,6 +485,16 @@ impl HarnessSidecar {
   pub(crate) async fn held_runs(&self) -> Result<Vec<HeldRun>, SidecarUnavailable> {
     let (reply, answer) = oneshot::channel();
     self.control(Control::HeldRuns(reply))?;
+    answer
+      .await
+      .map_err(|_supervisor_gone| SidecarUnavailable::Stopped)
+  }
+
+  /// Whether no older holder directory exists, no holder is draining, and no
+  /// run, probe, or background task is active. Fails closed on directory errors.
+  pub(crate) async fn is_idle_and_alone(&self) -> Result<bool, SidecarUnavailable> {
+    let (reply, answer) = oneshot::channel();
+    self.control(Control::IsIdleAndAlone(reply))?;
     answer
       .await
       .map_err(|_supervisor_gone| SidecarUnavailable::Stopped)
@@ -857,22 +868,29 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
   crate::local_store::create_private_dir(dir)
 }
 
-/// The program to start: in place, or a byte copy in the version's folder.
-/// An existing copy is reused only when its bytes equal the bundled
-/// program's, so a rebuild under the same version never starts a stale one.
-/// The copy is written beside the target and renamed over it, so a holder
-/// never starts from a half-written file.
+/// The program to start: in place, or a copy/APFS clone in the version's folder.
+/// An existing copy is reused when its metadata stamp matches (avoiding a full
+/// binary read on every launch) or when its bytes equal the bundled program's,
+/// so a rebuild under the same version never starts a stale one. The copy is
+/// written beside the target and renamed over it, so a holder never starts from
+/// a half-written file.
 fn installed_program(launch: &SidecarLaunch, dir: &Path) -> std::io::Result<PathBuf> {
   if launch.install == Install::InPlace {
     return Ok(launch.program.clone());
   }
+  remove_stale_program_temps(dir);
   let target = dir.join(format!("{BUNDLED_NAME}{}", std::env::consts::EXE_SUFFIX));
+  let stamp_path = dir.join(format!(".{BUNDLED_NAME}.stamp"));
+  if stamp_matches(&launch.program, &target, &stamp_path) {
+    return Ok(target);
+  }
   if same_bytes(&launch.program, &target)? {
+    write_program_stamp(&launch.program, &target, &stamp_path);
     return Ok(target);
   }
   let temporary = dir.join(format!(".{BUNDLED_NAME}.{}.tmp", uuid::Uuid::new_v4()));
   let copied = (|| -> std::io::Result<()> {
-    copy_bytes(&launch.program, &temporary)?;
+    clone_or_copy_bytes(&launch.program, &temporary)?;
     #[allow(
       clippy::disallowed_methods,
       reason = "local_store created the copy executable and private; its rename \
@@ -883,8 +901,111 @@ fn installed_program(launch: &SidecarLaunch, dir: &Path) -> std::io::Result<Path
   })();
   if copied.is_err() {
     let _removed = std::fs::remove_file(&temporary);
+  } else {
+    write_program_stamp(&launch.program, &target, &stamp_path);
   }
   copied.map(|()| target)
+}
+
+fn remove_stale_program_temps(dir: &Path) {
+  let prefix = format!(".{BUNDLED_NAME}.");
+  let Ok(entries) = std::fs::read_dir(dir) else {
+    return;
+  };
+  for entry in entries.filter_map(Result::ok) {
+    let name = entry.file_name();
+    let Some(name) = name.to_str() else {
+      continue;
+    };
+    if name.starts_with(&prefix) && name.ends_with(".tmp") {
+      let _removed = std::fs::remove_file(entry.path());
+    }
+  }
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, u128)> {
+  let metadata = std::fs::metadata(path).ok()?;
+  if !metadata.is_file() {
+    return None;
+  }
+  let modified = metadata
+    .modified()
+    .ok()?
+    .duration_since(std::time::UNIX_EPOCH)
+    .ok()?
+    .as_nanos();
+  Some((metadata.len(), modified))
+}
+
+fn format_program_stamp(source: &Path, target: &Path) -> Option<String> {
+  let (src_len, src_mtime) = file_stamp(source)?;
+  let (dst_len, dst_mtime) = file_stamp(target)?;
+  Some(format!("{src_len}:{src_mtime}:{dst_len}:{dst_mtime}"))
+}
+
+fn stamp_matches(source: &Path, target: &Path, stamp_path: &Path) -> bool {
+  let Some(expected) = format_program_stamp(source, target) else {
+    return false;
+  };
+  std::fs::read_to_string(stamp_path)
+    .ok()
+    .is_some_and(|recorded| recorded == expected)
+}
+
+fn write_program_stamp(source: &Path, target: &Path, stamp_path: &Path) {
+  if let Some(stamp) = format_program_stamp(source, target) {
+    let _written =
+      crate::local_store::write_private_atomic(stamp_path, stamp.as_bytes());
+  }
+}
+
+/// On macOS APFS, clones the bundled binary with zero extra physical disk
+/// blocks, then enforces 0o700 and strips any quarantine xattr. Falls back to a
+/// plain byte copy on cross-volume/non-APFS errors or other platforms.
+fn clone_or_copy_bytes(source: &Path, target: &Path) -> std::io::Result<()> {
+  #[cfg(target_os = "macos")]
+  {
+    if try_clonefile_private(source, target).is_ok() {
+      return Ok(());
+    }
+    let _removed = std::fs::remove_file(target);
+  }
+  copy_bytes(source, target)
+}
+
+#[cfg(target_os = "macos")]
+fn try_clonefile_private(source: &Path, target: &Path) -> std::io::Result<()> {
+  use rustix::fs::{Mode, OFlags};
+
+  let status = std::process::Command::new("/bin/cp") // kit-allow: invokes macOS APFS clonefile via /bin/cp -c without unsafe FFI
+    .arg("-c")
+    .arg("--")
+    .arg(source)
+    .arg(target)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()?;
+  if !status.success() {
+    return Err(std::io::Error::other("APFS clone did not succeed"));
+  }
+  #[allow(
+    clippy::disallowed_methods,
+    reason = "cp -c created the temporary clone; opening with NOFOLLOW enforces 0o700"
+  )]
+  let fd = rustix::fs::open(
+    target,
+    OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+    Mode::empty(),
+  )
+  .map_err(std::io::Error::from)?;
+  #[allow(
+    clippy::disallowed_methods,
+    reason = "clone inherits source permissions; fchmod enforces user-only 0o700"
+  )]
+  rustix::fs::fchmod(&fd, Mode::from_raw_mode(0o700)).map_err(std::io::Error::from)?;
+  rustix::fs::fsync(&fd).map_err(std::io::Error::from)?;
+  Ok(())
 }
 
 /// Whether `copy` exists with exactly the bytes of `source`.
@@ -1102,6 +1223,9 @@ impl Supervisor {
           Some(Control::HeldRuns(reply)) => {
             let _delivered = reply.send(self.held_runs());
           }
+          Some(Control::IsIdleAndAlone(reply)) => {
+            let _delivered = reply.send(self.is_idle_and_alone());
+          }
           Some(Control::Probe { request_id, line, reply }) => {
             self.probe(request_id, &line, reply).await;
           }
@@ -1194,6 +1318,27 @@ impl Supervisor {
       &self.current_dir(),
       &self.settings.retired_dirs,
     );
+  }
+
+  fn is_idle_and_alone(&self) -> bool {
+    if !self.runs.is_empty()
+      || !self.probes.is_empty()
+      || !self.background_counts.is_empty()
+      || self
+        .links
+        .values()
+        .any(|link| link.role == LinkRole::Draining)
+    {
+      return false;
+    }
+    let current = self.current_dir();
+    match std::fs::read_dir(&self.settings.holder_root) {
+      Ok(entries) => !entries.flatten().any(|entry| {
+        let dir = entry.path();
+        dir != current && dir.is_dir()
+      }),
+      Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
   }
 
   /// Where each run this supervisor delivers on `dir` stopped.

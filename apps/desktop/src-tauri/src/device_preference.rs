@@ -7,8 +7,6 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use crate::config::APP_DATA_DIR_NAME;
-
 pub struct DevicePreference {
   path: Option<PathBuf>,
 }
@@ -16,8 +14,7 @@ pub struct DevicePreference {
 impl DevicePreference {
   pub fn in_app_data(file_name: &str) -> Self {
     Self {
-      path: dirs::data_dir()
-        .map(|data_dir| data_dir.join(APP_DATA_DIR_NAME).join(file_name)),
+      path: crate::app_data::root_dir().map(|data_dir| data_dir.join(file_name)),
     }
   }
 

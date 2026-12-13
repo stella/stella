@@ -339,7 +339,7 @@ fn journal_backing(namespace: &str) -> JournalBacking {
   if local_store::debug_build_is_memory_only(DEBUG_PERSISTENCE_ENV) {
     return JournalBacking::Memory;
   }
-  let Some(root) = dirs::data_dir() else {
+  let Some(root) = crate::app_data::system_data_dir() else {
     return JournalBacking::Memory;
   };
   let directory = root
@@ -366,18 +366,13 @@ const RETIRED_PACKAGE_CACHE_DIRECTORY: &str = "agent-package-cache";
 /// Where the runs' folders are, with what sits beside each (its checkpoints,
 /// its step outputs, its cache); `None` without a data folder.
 pub(crate) fn run_folders_directory() -> Option<std::path::PathBuf> {
-  dirs::data_dir().map(|data| {
-    data
-      .join(crate::config::APP_DATA_DIR_NAME)
-      .join(RUNS_DIRECTORY)
-  })
+  crate::app_data::path(crate::app_data::AppDataRoot::AgentRuns)
 }
 
 /// The folders on this computer every run writes to, which a skill folder must
 /// stay out of. A linked folder is the member's own and listed apart.
 pub(crate) fn run_folders_on_this_computer() -> Vec<std::path::PathBuf> {
-  dirs::data_dir()
-    .map(|data| data.join(crate::config::APP_DATA_DIR_NAME))
+  crate::app_data::root_dir()
     .map(|data| {
       vec![
         data.join(RUNS_DIRECTORY),
@@ -393,11 +388,10 @@ fn sidecar_host(
   app: &AppHandle,
   journal: Arc<SharedJournal>,
 ) -> Option<SidecarHarnessHost> {
-  let Some(data) = dirs::data_dir() else {
+  let Some(data) = crate::app_data::root_dir() else {
     tracing::warn!("the harness host has no data directory");
     return None;
   };
-  let data = data.join(crate::config::APP_DATA_DIR_NAME);
   let launch = std::env::current_exe()
     .ok()
     .and_then(|executable| SidecarLaunch::for_app(&executable))?;
@@ -506,6 +500,19 @@ impl LocalHarnesses for ManagedHarnesses {
 
   fn linked_folder_reports(&self) -> Vec<crate::runner_protocol::LinkedFolderReport> {
     crate::local_linked_folders::LinkedFolders::for_this_computer().reports()
+  }
+
+  fn prune_unused(&self) -> BoxFuture<'_, ()> {
+    let installation = self
+      .app
+      .try_state::<HarnessInstallation>()
+      .map(|state| (*state).clone());
+    Box::pin(async move {
+      let Some(installation) = installation else {
+        return;
+      };
+      installation.prune_unused().await;
+    })
   }
 
   fn on_install_settled(&self, settled: InstallSettled) {
