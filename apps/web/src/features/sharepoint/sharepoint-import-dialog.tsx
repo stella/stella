@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import {
   useIsMutating,
@@ -55,7 +55,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
-import { SharepointMatterReaders } from "./sharepoint-access-warning-dialog";
+import { SharepointAccessWarningStep } from "./sharepoint-access-warning-dialog";
 import { isSharepointAccessWarningRefusal } from "./sharepoint-access-warning.logic";
 import {
   SHAREPOINT_ACCESS,
@@ -428,7 +428,6 @@ const SharepointBrowser = ({
   const [accessWarning, setAccessWarning] = useState<AccessWarningState>({
     type: "closed",
   });
-  const accessWarningTitleId = useId();
 
   const importFiles = useMutation({
     mutationKey: sharepointImportMutationKey(workspaceId),
@@ -502,46 +501,22 @@ const SharepointBrowser = ({
     }
   };
 
-  // Asked in place of the picker: a second modal over this one would fight
-  // it for focus.
   if (accessWarning.type === "confirming") {
     const { files } = accessWarning;
     return (
-      <>
-        <DialogFormState dirty />
-        <DialogPanel className="flex min-h-80 flex-col gap-3">
-          <section
-            aria-labelledby={accessWarningTitleId}
-            className="flex flex-col gap-2 text-sm"
-          >
-            <h3 className="font-medium" id={accessWarningTitleId}>
-              {t("sharepoint.accessWarning.title")}
-            </h3>
-            <p className="text-pretty">
-              {t("sharepoint.accessWarning.description")}
-            </p>
-            <SharepointMatterReaders workspaceId={workspaceId} />
-          </section>
-        </DialogPanel>
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              setAccessWarning({ type: "closed" });
-            }}
-            variant="ghost"
-          >
-            {t("common.back")}
-          </Button>
-          <Button
-            onClick={() => {
-              setAccessWarning({ type: "closed" });
-              importFiles.mutate({ files, confirmAccessWarning: true });
-            }}
-          >
-            {t("common.import")}
-          </Button>
-        </DialogFooter>
-      </>
+      <SharepointAccessWarningStep
+        confirmLabel={t("common.import")}
+        dismissLabel={t("common.back")}
+        onConfirm={() => {
+          setAccessWarning({ type: "closed" });
+          importFiles.mutate({ files, confirmAccessWarning: true });
+        }}
+        onDismiss={() => {
+          setAccessWarning({ type: "closed" });
+        }}
+        pending={false}
+        workspaceId={workspaceId}
+      />
     );
   }
 

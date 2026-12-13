@@ -29,6 +29,8 @@ import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SharepointAccessWarningStep } from "@/features/sharepoint/sharepoint-access-warning-dialog";
+import { isSharepointAccessWarningRefusal } from "@/features/sharepoint/sharepoint-access-warning.logic";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_WRITE_ACCESS,
@@ -86,6 +88,26 @@ type DecisionVariables = SharepointDocumentRef & {
   choice: ConflictChoice;
 };
 
+/** The document keeping both made from the refused version. */
+type KeptDocument = { entityId: string; fileName: string };
+
+/** What keeping both did with SharePoint, as the member is told. */
+type KeptCopyReport =
+  | { type: "not_requested" }
+  | { type: "saved" }
+  | { type: "failed"; error: Error };
+
+/**
+ * What saving the copy came to, including a copy waiting for the member to
+ * confirm who will read it.
+ */
+type KeptCopyOutcome =
+  KeptCopyReport | { type: "unconfirmed"; copy: KeptDocument };
+
+const NOT_REQUESTED = {
+  type: "not_requested",
+} as const satisfies KeptCopyReport;
+
 /**
  * Saves the copy keeping both made as a new file in the SharePoint folder
  * holding the original. The decision stands either way, so a refusal is the
@@ -95,12 +117,14 @@ const saveCopyBesideOriginal = async ({
   workspaceId,
   originalId,
   copy,
+  confirmAccessWarning,
 }: {
   workspaceId: string;
   originalId: string;
-  copy: { entityId: string; fileName: string };
-}) =>
-  await Result.tryPromise({
+  copy: KeptDocument;
+  confirmAccessWarning: boolean;
+}): Promise<KeptCopyOutcome> => {
+  const saved = await Result.tryPromise({
     try: async () =>
       await postSharepointLink({
         workspaceId,
@@ -111,6 +135,7 @@ const saveCopyBesideOriginal = async ({
             entityId: originalId,
           },
           fileName: sharepointCopyName(copy.fileName),
+          ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
         },
       }),
     catch: (cause) =>
@@ -122,6 +147,55 @@ const saveCopyBesideOriginal = async ({
             cause,
           }),
   });
+  if (Result.isOk(saved)) {
+    return { type: "saved" };
+  }
+  // The organization asks who will read the copy: nothing was saved, so the
+  // member confirms and the same copy goes again.
+  if (!confirmAccessWarning && isSharepointAccessWarningRefusal(saved.error)) {
+    return { type: "unconfirmed", copy };
+  }
+  return { type: "failed", error: saved.error };
+};
+
+/** Tells the member that the copy was made, and whether SharePoint has it. */
+const useKeptBothReport = () => {
+  const t = useTranslations();
+  const analytics = useAnalytics();
+  return (report: KeptCopyReport) => {
+    switch (report.type) {
+      case "saved":
+        stellaToast.add({
+          type: "success",
+          title: t("sharepoint.conflict.keptBothSaved"),
+        });
+        return;
+      case "not_requested":
+        stellaToast.add({
+          type: "success",
+          title: t("sharepoint.conflict.keptBoth"),
+        });
+        return;
+      case "failed":
+        stellaToast.add({
+          type: "success",
+          title: t("sharepoint.conflict.keptBoth"),
+        });
+        notifyUserError(report.error, t("sharepoint.conflict.copyNotSaved"));
+        analytics.captureError(report.error, {
+          fingerprintKey: "useConflictDecision:copyNotSaved",
+          scope: {
+            type: "handler",
+            handlerId: "useConflictDecision:copyNotSaved",
+          },
+        });
+        return;
+      default:
+        report satisfies never;
+        panic("Unhandled kept copy report");
+    }
+  };
+};
 
 /**
  * Saves a redline of SharePoint's version against the refused one as a
@@ -175,9 +249,19 @@ const compareConflictVersions = async ({
   return Result.ok(result.file.versionNumber);
 };
 
-const useConflictDecision = (onDecided: () => void) => {
+type ConflictDecisionOptions = {
+  onDecided: () => void;
+  /** The copy waits for the member to confirm who will read it. */
+  onCopyUnconfirmed: (copy: KeptDocument) => void;
+};
+
+const useConflictDecision = ({
+  onDecided,
+  onCopyUnconfirmed,
+}: ConflictDecisionOptions) => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const reportKeptBoth = useKeptBothReport();
   return useResourceMutation({
     resource: { mutation: "resolveSharepointConflict" },
     mutationFn: async (variables: DecisionVariables) => {
@@ -208,8 +292,9 @@ const useConflictDecision = (onDecided: () => void) => {
               workspaceId,
               originalId: entityId,
               copy: resolved.keptDocument,
+              confirmAccessWarning: false,
             })
-          : null;
+          : NOT_REQUESTED;
       return { decision, comparedVersion, result: resolved.result, savedCopy };
     },
     onSuccess: ({ decision, comparedVersion, result, savedCopy }) => {
@@ -232,26 +317,12 @@ const useConflictDecision = (onDecided: () => void) => {
           });
           break;
         case SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth:
-          stellaToast.add({
-            type: "success",
-            title:
-              savedCopy !== null && Result.isOk(savedCopy)
-                ? t("sharepoint.conflict.keptBothSaved")
-                : t("sharepoint.conflict.keptBoth"),
-          });
-          if (savedCopy !== null && Result.isError(savedCopy)) {
-            notifyUserError(
-              savedCopy.error,
-              t("sharepoint.conflict.copyNotSaved"),
-            );
-            analytics.captureError(savedCopy.error, {
-              fingerprintKey: "useConflictDecision:copyNotSaved",
-              scope: {
-                type: "handler",
-                handlerId: "useConflictDecision:copyNotSaved",
-              },
-            });
+          // The decision is recorded; the dialog stays to ask about the copy.
+          if (savedCopy.type === "unconfirmed") {
+            onCopyUnconfirmed(savedCopy.copy);
+            return;
           }
+          reportKeptBoth(savedCopy);
           break;
         case SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed:
           stellaToast.add({
@@ -274,6 +345,47 @@ const useConflictDecision = (onDecided: () => void) => {
     },
   });
 };
+
+type ConfirmedCopyVariables = SharepointDocumentRef & {
+  /** The document whose SharePoint file the copy goes beside. */
+  originalId: string;
+  fileName: string;
+};
+
+/** Saves a kept copy again once the member confirmed who will read it. */
+const useConfirmedCopySave = (onSaved: () => void) => {
+  const reportKeptBoth = useKeptBothReport();
+  return useResourceMutation({
+    resource: { mutation: "createSharepointLink" },
+    mutationFn: async ({
+      workspaceId,
+      entityId,
+      originalId,
+      fileName,
+    }: ConfirmedCopyVariables) =>
+      await saveCopyBesideOriginal({
+        workspaceId,
+        originalId,
+        copy: { entityId, fileName },
+        confirmAccessWarning: true,
+      }),
+    onSuccess: (outcome) => {
+      if (outcome.type === "unconfirmed") {
+        panic("A confirmed copy is not asked about again");
+      }
+      reportKeptBoth(outcome);
+      onSaved();
+    },
+    onError: (error) => {
+      reportKeptBoth({ type: "failed", error });
+      onSaved();
+    },
+  });
+};
+
+/** A kept copy waiting for the member to confirm who will read it. */
+type CopyAccessState =
+  { type: "closed" } | { type: "confirming"; copy: KeptDocument };
 
 /**
  * Asks what to do about a version that did not reach SharePoint: compare it
@@ -307,7 +419,15 @@ const SharepointConflictDialogBody = ({
     useQuery(sharepointConflictsOptions({ workspaceId, entityId })),
   );
   useQueryViewError(view, "SharepointConflictDialog:query");
-  const decide = useConflictDecision(onClose);
+  const [copyAccess, setCopyAccess] = useState<CopyAccessState>({
+    type: "closed",
+  });
+  const decide = useConflictDecision({
+    onDecided: onClose,
+    onCopyUnconfirmed: (copy) => setCopyAccess({ type: "confirming", copy }),
+  });
+  const saveCopy = useConfirmedCopySave(onClose);
+  const reportKeptBoth = useKeptBothReport();
   const access = useSharepointAccess();
   // The newest open conflict; an empty list means it was settled elsewhere.
   const conflict = view.type === "items" ? view.items.at(0) : undefined;
@@ -318,6 +438,35 @@ const SharepointConflictDialogBody = ({
     access.items.sync === SHAREPOINT_SYNC_AVAILABILITY.available &&
     sharepointWriteAccess(access.items.connection) ===
       SHAREPOINT_WRITE_ACCESS.granted;
+
+  if (copyAccess.type === "confirming") {
+    const { copy } = copyAccess;
+    return (
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>{t("sharepoint.conflict.title")}</DialogTitle>
+        </DialogHeader>
+        <SharepointAccessWarningStep
+          confirmLabel={t("sharepoint.save.title")}
+          dismissLabel={t("common.cancel")}
+          onConfirm={() =>
+            saveCopy.mutate({
+              workspaceId,
+              entityId: copy.entityId,
+              originalId: entityId,
+              fileName: copy.fileName,
+            })
+          }
+          onDismiss={() => {
+            reportKeptBoth(NOT_REQUESTED);
+            onClose();
+          }}
+          pending={saveCopy.isPending}
+          workspaceId={workspaceId}
+        />
+      </DialogPopup>
+    );
+  }
 
   return (
     <DialogPopup>
@@ -560,21 +709,28 @@ export const SharepointConflictEntry = ({
     useQuery(sharepointConflictsOptions({ workspaceId, entityId })),
   );
   useQueryViewError(conflicts, "SharepointConflictEntry:query");
-  if (conflicts.type !== "items" || conflicts.items.length === 0) {
+  const offered = conflicts.type === "items" && conflicts.items.length > 0;
+  // A decision settles the conflict before the dialog may ask about the copy
+  // it made, so an open dialog outlasts the entry.
+  if (!offered && !open) {
     return null;
   }
   return (
-    <div className="flex items-center justify-between gap-2">
-      <p className="text-xs">{t("sharepoint.conflict.notice")}</p>
-      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-        {t("sharepoint.conflict.choose")}
-      </Button>
+    <>
+      {offered && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs">{t("sharepoint.conflict.notice")}</p>
+          <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+            {t("sharepoint.conflict.choose")}
+          </Button>
+        </div>
+      )}
       <SharepointConflictDialog
         entityId={entityId}
         onOpenChange={setOpen}
         open={open}
         workspaceId={workspaceId}
       />
-    </div>
+    </>
   );
 };
