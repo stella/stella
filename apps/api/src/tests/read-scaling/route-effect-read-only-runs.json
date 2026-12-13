@@ -21,5 +21,7 @@
   "POST /v1/case/decisions/quotes/verify",
   "POST /v1/chat/skill-availability",
   "POST /v1/sanctions/search",
-  "POST /v1/search"
+  "POST /v1/search",
+  "POST /v1/search/aggregations",
+  "POST /v1/search/hits"
 ]
