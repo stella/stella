@@ -1003,20 +1003,26 @@ const resolveRunOutcome = async ({
       schedulerTask: job.task,
     }),
   );
-  logger.error("scheduler.job_failed", {
+  const fingerprint = errorFingerprint(raceError);
+  const failureAttributes = {
     "scheduler.job_id": job.id,
     "scheduler.run_id": runId,
     "scheduler.runner_id": runnerId,
     "scheduler.task": job.task,
     // A panic has no code or cause, so its frame is the only thing that names
     // the failing site. The fingerprint carries no message.
-    ...errorFingerprint(raceError),
+    ...fingerprint,
     ...errorSystemFields(raceError),
     // The task's own words for the run; the fields above grade its cause.
     ...(failureSummary === undefined
       ? {}
       : { "scheduler.failure_summary": failureSummary }),
-  });
+  };
+  if (fingerprint["failure.shadow_grade"] === "defect") {
+    logger.error("scheduler.job_failed", failureAttributes);
+  } else {
+    logger.warn("scheduler.job_failed", failureAttributes);
+  }
   await finishRunFailure({
     db,
     error: raceError,

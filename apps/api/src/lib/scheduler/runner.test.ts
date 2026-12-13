@@ -1645,6 +1645,9 @@ test.each([
       const failure = recording.records.find(
         (record) => record.message === "scheduler.job_failed",
       );
+      expect(failure?.severityText).toBe(
+        expected["failure.shadow_grade"] === "defect" ? "ERROR" : "WARN",
+      );
       expect(failure?.attributes).toMatchObject({
         ...expected,
         "scheduler.failure_summary":
