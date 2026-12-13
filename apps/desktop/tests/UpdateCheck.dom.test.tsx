@@ -242,6 +242,20 @@ test("an up-to-date check says so with the support line", async () => {
   expect(view.commands).toEqual(["updater_state", "check_for_updates"]);
 });
 
+test("re-checking while already up to date keeps the footer steady", async () => {
+  const view = await renderRow({
+    state: () => ({ revision: 2, state: { status: "up_to_date" } }),
+  });
+
+  expect(view.getByText(messages.upToDate)).toBeDefined();
+  expect(view.getByText(SUPPORT_LINE, { exact: false })).toBeDefined();
+
+  await view.announce({ revision: 3, state: { status: "checking" } });
+
+  expect(view.getByText(messages.upToDate)).toBeDefined();
+  expect(view.getByText(SUPPORT_LINE, { exact: false })).toBeDefined();
+});
+
 test("the support address opens the mail app like the Email button", async () => {
   const view = await renderRow({
     check: () => ({ revision: 2, state: { status: "up_to_date" } }),

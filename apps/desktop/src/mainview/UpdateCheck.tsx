@@ -44,6 +44,23 @@ const reportUpdaterFailure: ReportUpdaterFailure = (code, rejection) => {
   });
 };
 
+type SettledUpdaterState = Exclude<
+  UpdaterState,
+  { status: "idle" } | { status: "checking" }
+>;
+
+type UpdaterStoreSnapshot = {
+  latest: UpdaterSnapshot | null;
+  /** The last settled outcome, kept while a re-check is in flight so the
+   *  footer does not collapse and blink on repeat checks. */
+  outcome: SettledUpdaterState | null;
+};
+
+const INITIAL_UPDATER_SNAPSHOT: UpdaterStoreSnapshot = {
+  latest: null,
+  outcome: null,
+};
+
 /**
  * The native updater's state as this window last heard it. The updater owns
  * it: the startup check, the background schedule, a handoff, the tray and
@@ -51,7 +68,7 @@ const reportUpdaterFailure: ReportUpdaterFailure = (code, rejection) => {
  * and events can arrive out of order; the higher revision wins.
  */
 const createUpdaterStore = (reportFailure: ReportUpdaterFailure) => {
-  let latest: UpdaterSnapshot | null = null;
+  let snapshot: UpdaterStoreSnapshot = INITIAL_UPDATER_SNAPSHOT;
   let stopListening: (() => void) | null = null;
   const listeners = new Set<() => void>();
 
@@ -60,10 +77,21 @@ const createUpdaterStore = (reportFailure: ReportUpdaterFailure) => {
       reportFailure(DESKTOP_TELEMETRY_ERROR_CODES.invalidResponse);
       return;
     }
-    if (latest !== null && value.revision <= latest.revision) {
+    if (
+      snapshot.latest !== null &&
+      value.revision <= snapshot.latest.revision
+    ) {
       return;
     }
-    latest = value;
+    let nextOutcome: SettledUpdaterState | null;
+    if (value.state.status === "idle") {
+      nextOutcome = null;
+    } else if (value.state.status === "checking") {
+      nextOutcome = snapshot.outcome;
+    } else {
+      nextOutcome = value.state;
+    }
+    snapshot = { latest: value, outcome: nextOutcome };
     for (const listener of listeners) {
       listener();
     }
@@ -106,7 +134,7 @@ const createUpdaterStore = (reportFailure: ReportUpdaterFailure) => {
     };
   };
 
-  return { command, getSnapshot: () => latest, subscribe };
+  return { command, getSnapshot: () => snapshot, subscribe };
 };
 
 /**
@@ -136,8 +164,8 @@ export const useUpdateCheck = ({
   };
 
   /** Null until the native state arrives. */
-  const state: UpdaterState | null = snapshot?.state ?? null;
-  return { install, run, state };
+  const state: UpdaterState | null = snapshot.latest?.state ?? null;
+  return { install, outcome: snapshot.outcome, run, state };
 };
 
 export type UpdateCheck = ReturnType<typeof useUpdateCheck>;
@@ -151,7 +179,7 @@ export type UpdateCheck = ReturnType<typeof useUpdateCheck>;
 export const AppVersionRow = ({
   onEmailSupport,
   supportEmail,
-  updateCheck: { install, run, state },
+  updateCheck: { install, outcome, run, state },
   versionLabel,
 }: {
   onEmailSupport: () => void;
@@ -179,11 +207,9 @@ export const AppVersionRow = ({
     <SettingsRow
       description={versionLabel ?? <VersionPlaceholder />}
       footer={
-        state === null ||
-        state.status === "idle" ||
-        state.status === "checking" ? null : (
+        outcome === null ? null : (
           <div aria-live="polite" className="flex flex-col gap-1 text-sm">
-            <UpdaterOutcome state={state} />
+            <UpdaterOutcome state={outcome} />
             <p className="text-muted-foreground">
               {t.rich("updates.support", {
                 address: supportEmail,
