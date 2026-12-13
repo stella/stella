@@ -481,6 +481,11 @@ const countryRefreshFailure = failureSink({
   expected: [],
 });
 
+const uploadReclaimFailure = failureSink({
+  event: "legislation.ingestion.upload_reclaim_failed",
+  expected: [],
+});
+
 const canSkipStoredVersion = (
   row: StoredVersion,
   classification: LegislationExpressionClassification,
@@ -696,7 +701,8 @@ export const confirmLegislationObservationTx = async (
     .set({
       sourceObservationOrder: order,
       publisherExpressionId,
-      ...sourceRaw,
+      sourceRawS3Key: sourceRaw?.sourceRawS3Key,
+      sourceRawContentType: sourceRaw?.sourceRawContentType,
       updatedAt: sql`${legislationDocuments.updatedAt}`,
     })
     .where(eq(legislationDocuments.id, documentId));
@@ -1134,6 +1140,7 @@ export const processLegislationDocument = async (
       );
       return { type: "corpus-write-failed" };
     }
+    // db-await-in-loop: at most two rounds; the second follows a concurrent first insert's identity
     const written = await commitLegislationVersion({
       documentId,
       order: observation.order,
@@ -1155,14 +1162,14 @@ export const processLegislationDocument = async (
             }),
         );
         if (released.isErr()) {
-          captureError(
-            released.error,
-            handlerErrorContext("legislation.processLegislationDocument", {
+          observeFailure(released.error, {
+            sink: uploadReclaimFailure,
+            ctx: {
+              source: revisionInput.sourceId,
               documentId,
-              sourceId: revisionInput.sourceId,
-              step: "processLegislationDocument.reclaim",
-            }),
-          );
+              stage: "upload-reclaim",
+            },
+          });
         }
       }
     }
@@ -1174,6 +1181,7 @@ export const processLegislationDocument = async (
       continue;
     }
     if (written.type === "published") {
+      // db-await-in-loop: runs once, in the round that publishes
       await reportWindowJunctions({
         input: revisionInput,
         window,
@@ -1300,6 +1308,7 @@ export const runLegislationIngestion = async ({
     if (!canStartCyclePage(deadline, nextPageMs)) {
       break;
     }
+    // db-await-in-loop: one observation order per page, taken before its paced fetch
     const { observation, pageResult } = await fetchPagePaced(page, cursor);
     if (Result.isError(pageResult)) {
       // Hold the cursor: the page this cursor names was never read, so

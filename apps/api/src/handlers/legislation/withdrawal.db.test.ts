@@ -386,14 +386,12 @@ test.each(["live", "withdrawal"] as const)(
   },
 );
 
-const pageProperty =
-  "interleaved statute pages retain the newest successful observation per version";
 test(
-  pageProperty,
+  "interleaved statute pages retain the newest successful observation per version",
   async () => {
     let run = 0;
     await assertProperty(
-      pageProperty,
+      "interleaved statute pages retain the newest successful observation per version",
       fc.asyncProperty(
         fc.array(
           fc.tuple(
