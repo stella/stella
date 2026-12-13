@@ -94,17 +94,43 @@ test("a failing pin stops generation and carries a reproducible report", () => {
 test("replay commands retain the owning runner and property preload", () => {
   neutralEnv();
   state.setEnv("PROPERTY_TEST_NUM_RUNS_FACTOR", "10");
-  for (const workspace of ["apps/api", "packages/conditions"]) {
+  const preload = "--preload @stll/property-testing/preload";
+  for (const [file, command] of [
+    [
+      "apps/api/src/example.property.test.ts",
+      "bun run --cwd 'apps/api' test:property './src/example.property.test.ts'",
+    ],
+    [
+      "packages/conditions/src/example.property.test.ts",
+      "bun run --cwd 'packages/conditions' test:property './src/example.property.test.ts'",
+    ],
+    [
+      "packages/property-testing/src/example.property.test.ts",
+      `bun run --cwd 'packages/property-testing' test ${preload} './src/example.property.test.ts'`,
+    ],
+    [
+      "scripts/example.property.test.ts",
+      `bun test ${preload} './scripts/example.property.test.ts'`,
+    ],
+    [
+      "scripts/ci/example.property.test.ts",
+      `bun test ${preload} './scripts/ci/example.property.test.ts'`,
+    ],
+    [
+      ".oxlint-plugins/__tests__/example.test.ts",
+      `bun test ${preload} './.oxlint-plugins/__tests__/example.test.ts'`,
+    ],
+  ] as const) {
     expect(() =>
       runProperty({
-        file: `${workspace}/src/example.property.test.ts`,
+        file,
         id: "replay [id]",
         property: fc.property(fc.constant(1), () => false),
         params: { numRuns: 1 },
         pinned: [PIN],
       }),
     ).toThrow(
-      `Replay: PROPERTY_TEST_SEED=123 PROPERTY_TEST_PATH='0' PROPERTY_TEST_NUM_RUNS_FACTOR=10 bun run --cwd '${workspace}' test --preload @stll/property-testing/preload './src/example.property.test.ts' -t 'replay \\[id\\]'`,
+      `Replay: PROPERTY_TEST_SEED=123 PROPERTY_TEST_PATH='0' PROPERTY_TEST_NUM_RUNS_FACTOR=10 ${command} -t 'replay \\[id\\]'`,
     );
   }
 });

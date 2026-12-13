@@ -10,10 +10,19 @@ property_suites=(
 
 runner_args=("$1" "$2")
 shift 2
+selection=()
+while (($# > 0)) && [[ "$1" != ./* && "$1" != -* ]]; do
+  selection+=("$1")
+  shift
+done
+# Arguments after the selection replay one property: run only what they name.
+if (($# > 0)); then
+  exec bun test "${runner_args[@]}" "$@"
+fi
 selected_suites=()
 while IFS= read -r suite; do
   selected_suites+=("$suite")
-done < <(printf '%s\n' "$@" | sort)
+done < <(printf '%s\n' ${selection[@]+"${selection[@]}"} | sort)
 expected_suites=()
 while IFS= read -r suite; do
   expected_suites+=("$suite")

@@ -13,6 +13,8 @@ import {
   visitorKeys,
 } from "oxc-parser";
 
+import { PROPERTY_SCRIPT, propertyRunnerOf } from "./property-runner";
+
 const isNode = (value: unknown): value is Node =>
   typeof value === "object" &&
   value !== null &&
@@ -39,8 +41,6 @@ const lineOf = (source: string, offset: number) =>
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
 const PACKAGE_JSON_GLOB = "{apps,packages}/*/package.json";
-
-const PROPERTY_SCRIPT = "test:property";
 
 // This guard names the marker in its own source and is not a property test.
 const SELF_PATH = "packages/property-testing/src/convention.test.ts";
@@ -103,8 +103,7 @@ const inspectOnce = (file: PropertyTestFile) => {
 const collectPropertyTestFiles = (): PropertyTestFile[] =>
   PROPERTY_CANDIDATES.filter(
     (file) =>
-      !file.relativePath.startsWith("scripts/") &&
-      !file.relativePath.startsWith("packages/property-testing/") &&
+      propertyRunnerOf(file.relativePath).type === "property-script" &&
       inspectOnce(file).propertyCalls > 0,
   );
 
@@ -439,7 +438,7 @@ const inspectPropertySpawns = ({ relativePath, source }: PropertyTestFile) => {
 const collectSpawningProperties = (): string[] =>
   PROPERTY_CANDIDATES.filter(
     ({ relativePath, source }) =>
-      relativePath.startsWith("scripts/") &&
+      propertyRunnerOf(relativePath).type === "root" &&
       relativePath.endsWith(".test.ts") &&
       source.includes("fast-check"),
   )
@@ -455,10 +454,6 @@ const collectViolations = (): string[] =>
     .flatMap((file) => inspectOnce(file).violations)
     .toSorted();
 
-// Workspace directory ("apps/web", "packages/boe") of a repo-relative path.
-const workspaceOf = (relativePath: string): string =>
-  relativePath.split("/").slice(0, 2).join("/");
-
 const collectPropertyScriptWorkspaces = async (): Promise<Set<string>> => {
   const glob = new Bun.Glob(PACKAGE_JSON_GLOB);
   const workspaces = new Set<string>();
@@ -467,7 +462,7 @@ const collectPropertyScriptWorkspaces = async (): Promise<Set<string>> => {
       path.resolve(REPO_ROOT, relativePath),
     ).json();
     if (manifest.scripts?.[PROPERTY_SCRIPT] !== undefined) {
-      workspaces.add(workspaceOf(relativePath));
+      workspaces.add(path.posix.dirname(relativePath));
     }
   }
   return workspaces;
@@ -484,7 +479,7 @@ const collectPropertyScriptCommands = async (): Promise<
     ).json();
     const command = manifest.scripts?.[PROPERTY_SCRIPT];
     if (command !== undefined) {
-      commands.set(workspaceOf(relativePath), command);
+      commands.set(path.posix.dirname(relativePath), command);
     }
   }
   return commands;
@@ -708,9 +703,10 @@ describe("property-test convention", () => {
    */
   test("workspaces with fc.assert tests and test:property scripts coincide", async () => {
     const withPropertyTests = new Set(
-      collectPropertyTestFiles().map(({ relativePath }) =>
-        workspaceOf(relativePath),
-      ),
+      collectPropertyTestFiles().flatMap(({ relativePath }) => {
+        const runner = propertyRunnerOf(relativePath);
+        return runner.type === "property-script" ? [runner.workspace] : [];
+      }),
     );
     const withScript = await collectPropertyScriptWorkspaces();
     expect(withPropertyTests.size).toBeGreaterThan(0);
