@@ -77,3 +77,34 @@ export const createNetworkRoundController = <Token>() => {
     },
   };
 };
+
+/**
+ * Ambient chrome and background telemetry endpoints that do not block a
+ * route's primary content paint. Kept out of `criticalDepthChainOf` so
+ * background polling or deferred chrome never inflates critical waterfall
+ * depth measurements.
+ */
+const BACKGROUND_WATERFALL_ENDPOINTS = new Set([
+  "GET /health",
+  "GET /v1/notifications",
+  "GET /v1/notifications/unread-count",
+  "GET /v1/signals/count",
+  "GET /v1/mcp/connectors",
+  "GET /v1/desktop/presence",
+  "GET /v1/chat/threads",
+  "GET /v1/chat/threads/grouped",
+]);
+
+export const isBackgroundWaterfallEndpoint = (key: string): boolean =>
+  BACKGROUND_WATERFALL_ENDPOINTS.has(key);
+
+/**
+ * Projects a full round chain down to rounds that carry at least one
+ * content-blocking request, dropping ambient-only trailing rounds.
+ */
+export const criticalDepthChainOf = (
+  depthChain: readonly (readonly string[])[],
+): string[][] =>
+  depthChain
+    .map((round) => round.filter((key) => !isBackgroundWaterfallEndpoint(key)))
+    .filter((round) => round.length > 0);

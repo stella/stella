@@ -28,12 +28,7 @@ import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
 } from "@stll/api-contract/action-admission";
-import { BROWSER_SITE_GRANT_REFUSAL_CODE } from "@stll/api-contract/browser-site-grants";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
-import {
-  CHAT_LOCAL_RUN_REFUSAL,
-  type ChatLocalRunRefusal,
-} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   type ChatThreadShareRefusalCode,
@@ -59,6 +54,12 @@ import {
 } from "@stll/api-contract/public-country-capability";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import {
+  BROWSER_SITE_GRANT_REFUSAL_CODE,
+  CHAT_LOCAL_RUN_REFUSAL,
+  type ChatLocalRunRefusal,
+  TIME_ENTRY_RATE_REQUIRED_CODE,
+} from "@stll/api-contract/refusal-constants";
+import {
   SELLER_LOGO_INVALID_CODE,
   SELLER_LOGO_REFUSAL_CODE,
   type SellerLogoRefusalCode,
@@ -70,9 +71,8 @@ import {
 import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
-} from "@stll/api-contract/sso";
-import type { SsoSettingsRefusalCode } from "@stll/api-contract/sso";
-import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
+  type SsoSettingsRefusalCode,
+} from "@stll/api-contract/sso-entry";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
 
 import { getCoreTranslator } from "@/i18n/translator";

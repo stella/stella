@@ -251,12 +251,6 @@
       "createActivityExpressions.teamContactNameSnapshot": 1
     }
   },
-  "apps/api/src/handlers/workspaces/update.ts::names-contacts-table": {
-    "reason": "Request handler: its contacts statements run in the request's organization-scoped application transaction (`safeDb`), whose row policies admit the request's organization only.",
-    "sites": {
-      "updateWorkspaceHandler.txResult.client": 1
-    }
-  },
   "apps/api/src/handlers/workspaces/workspace-contacts-read.ts::names-contacts-table": {
     "reason": "Request handler: its contacts statements run in the request's organization-scoped application transaction (`scopedDb`), whose row policies admit the request's organization only. The matter contact read follows the contact relation on that handle.",
     "sites": {

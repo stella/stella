@@ -1643,3 +1643,85 @@ describe("the kind a citation names", () => {
     });
   });
 });
+
+describe("court-prefixed unclaimed references", () => {
+  test.each([
+    {
+      country: "CZE",
+      court: "Úřad pro ochranu hospodářské soutěže",
+      caseNumber: "ÚOHS-S0257/2023/VZ",
+      identifier: "Úřad pro ochranu hospodářské soutěže ÚOHS-S0257/2023/VZ",
+    },
+    {
+      country: "SVK",
+      court: "Mestský súd Košice",
+      caseNumber: "K2-10C/20/2019",
+      identifier: "Mestský súd Košice K2-10C/20/2019",
+    },
+    {
+      country: "SVK",
+      court: "Mestský súd Bratislava IV",
+      caseNumber: "B4-10C/20/2019",
+      identifier: "Mestský súd Bratislava IV B4-10C/20/2019",
+    },
+  ])(
+    "peels off the leading court name and resolves $identifier",
+    async ({ country, court, caseNumber, identifier }) => {
+      const seen: unknown[] = [];
+      const holder: DecisionIdentityRow = {
+        ...row(caseNumber),
+        country,
+        court,
+        ecli: null,
+      };
+      const answer = await resolveDecision({
+        readingLanguages: ["en"],
+        admission,
+        country,
+        identifier,
+        dependencies: {
+          lookup: async ({ locator }) => {
+            seen.push(locator);
+            return locator.kind === "reference" && locator.value === caseNumber
+              ? [holder]
+              : [];
+          },
+          read: readableDecision,
+        },
+      });
+      expect(seen).toEqual([{ kind: "reference", value: caseNumber }]);
+      expect(answer).toMatchObject({
+        status: "resolved",
+        document: { decisionId: holder.id, court, caseNumber },
+      });
+    },
+  );
+
+  test("still constrains a court-prefixed unclaimed reference to the named court", async () => {
+    const elsewhere: DecisionIdentityRow = {
+      ...row("K2-10C/20/2019"),
+      country: "SVK",
+      court: "Okresný súd Prešov",
+      ecli: null,
+    };
+    const answer = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "SVK",
+      identifier: "Mestský súd Košice K2-10C/20/2019",
+      dependencies: {
+        lookup: async ({ locator }) =>
+          locator.kind === "reference" && locator.value === "K2-10C/20/2019"
+            ? [elsewhere]
+            : [],
+        read: async () => panic("A mismatched court must not fetch text"),
+        readCoverage: async () => null,
+      },
+    });
+    expect(answer).toMatchObject({
+      status: "not_found",
+      reason: "not_at_this_court",
+      otherCourtCandidates: [{ decisionId: elsewhere.id }],
+    });
+  });
+});

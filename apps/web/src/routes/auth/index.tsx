@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
-import { SSO_PROVIDER_START_VALUE } from "@stll/api-contract/sso";
+import { SSO_PROVIDER_START_VALUE } from "@stll/api-contract/sso-entry";
 
 import { SIGN_IN_ENTRY_METHOD } from "@/components/auth/sign-in-panel.logic";
 import { getAnalytics } from "@/lib/analytics/provider";

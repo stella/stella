@@ -132,6 +132,76 @@ export const decisionResolveIntent = (
     : storedDecisionReferenceIntent(identifier);
 };
 
+const namesRecognizedCourt = (
+  constraints: readonly CourtCitationConstraint[],
+): boolean =>
+  constraints.some(({ type }) => type === "court" || type === "ecli-code") &&
+  constraints.every(({ type }) => type !== "unrecognized");
+
+const courtConstraintSignature = (
+  constraints: readonly CourtCitationConstraint[],
+): string =>
+  constraints
+    .map((constraint) => {
+      switch (constraint.type) {
+        case "court":
+          return `court:${constraint.courts.join(",")}`;
+        case "ecli-code":
+          return `ecli:${constraint.code}:${constraint.court ?? ""}`;
+        case "unrecognized":
+          return "unrecognized";
+        default: {
+          constraint satisfies never;
+          return panic(`Unhandled court constraint: ${String(constraint)}`);
+        }
+      }
+    })
+    .join("|");
+
+/**
+ * When no docket or reporter grammar claimed an identifier (e.g. an authority
+ * file number like `ÚOHS-S0257/2023/VZ` or a branch-prefixed docket like
+ * `K2-10C/20/2019`), a leading court name stays attached to the stored
+ * reference unless peeled off here against the jurisdiction's court directory.
+ */
+const splitLeadingCourtReference = ({
+  country,
+  value,
+}: {
+  country: string;
+  value: string;
+}): CitationReading | null => {
+  const index = courtCitationIndex(country);
+  const full = readCourtCitation(index, value);
+  if (!namesRecognizedCourt(full)) {
+    return null;
+  }
+  const target = courtConstraintSignature(full);
+  for (const match of value.matchAll(/\s+/gu)) {
+    const boundary = match.index;
+    if (boundary <= 0) {
+      continue;
+    }
+    const before = value.slice(0, boundary);
+    if (courtConstraintSignature(readCourtCitation(index, before)) !== target) {
+      continue;
+    }
+    const rest = value
+      .slice(boundary + match[0].length)
+      .replace(/^[,;:]+\s*/u, "")
+      .trim();
+    if (rest.length === 0 || !/\d/u.test(rest)) {
+      return null;
+    }
+    return {
+      intent: storedDecisionReferenceIntent(rest),
+      courtText: before,
+      statedKind: statedDecisionKindBefore(before),
+    };
+  }
+  return null;
+};
+
 /**
  * The reference and the words around it. A seat number written straight
  * before the docket (`Obvodní soud pro Prahu 6 8 C 123/2024`) also reads as a
@@ -156,13 +226,25 @@ export const readDecisionCitation = ({
     context === null ? "" : [context.before, context.after].join(" ").trim();
   const statedKind =
     context === null ? null : statedDecisionKindBefore(context.before);
+  if (context === null) {
+    if (intent.kind === "reference") {
+      return (
+        splitLeadingCourtReference({ country, value: intent.value }) ?? {
+          intent,
+          courtText,
+          statedKind,
+        }
+      );
+    }
+    return { intent, courtText, statedKind };
+  }
   const split =
-    intent.kind === "docket" && context !== null
+    intent.kind === "docket"
       ? LEADING_NUMERAL_RE.exec(intent.value)?.groups
       : undefined;
   const rest = split?.["rest"];
   const numeral = split?.["numeral"];
-  if (context === null || rest === undefined || numeral === undefined) {
+  if (rest === undefined || numeral === undefined) {
     return { intent, courtText, statedKind };
   }
   const shorter = parseDecisionQuery(rest, { grammar, reporters });
@@ -175,10 +257,7 @@ export const readDecisionCitation = ({
     .trim();
   const read = readCourtCitation(index, courtText);
   const reread = readCourtCitation(index, withNumeral);
-  const names = (constraints: readonly CourtCitationConstraint[]) =>
-    constraints.some(({ type }) => type === "court" || type === "ecli-code") &&
-    constraints.every(({ type }) => type !== "unrecognized");
-  return !names(read) && names(reread)
+  return !namesRecognizedCourt(read) && namesRecognizedCourt(reread)
     ? {
         intent: { ...shorter, embeddedIn: identifier },
         courtText: withNumeral,

@@ -1,4 +1,4 @@
-import { isSsoCallbackErrorCode } from "@stll/api-contract/sso";
+import { isSsoCallbackErrorCode } from "@stll/api-contract/sso-entry";
 
 import { SSO_MEMBER_REAUTH } from "@/features/sso/sso-sign-in.logic";
 import type { SsoProviderSource } from "@/features/sso/sso-sign-in.logic";

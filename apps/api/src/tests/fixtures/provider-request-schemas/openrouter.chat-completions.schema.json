@@ -2788,6 +2788,7 @@
         "Clarifai",
         "Cloudflare",
         "Cohere",
+        "Confidential AI",
         "CoreWeave",
         "Cosine",
         "Crucible",
@@ -2820,6 +2821,7 @@
         "Io Net",
         "Inferact vLLM",
         "Inflection",
+        "Juice",
         "KT",
         "LangChain",
         "Liquid",
@@ -2859,6 +2861,7 @@
         "Phala",
         "Recraft",
         "Recursive",
+        "Reflection",
         "Reka",
         "Relace",
         "Respan",
@@ -3024,6 +3027,10 @@
           "additionalProperties": {},
           "type": "object"
         },
+        "confidential-ai": {
+          "additionalProperties": {},
+          "type": "object"
+        },
         "coreweave": {
           "additionalProperties": {},
           "type": "object"
@@ -3181,6 +3188,10 @@
           "type": "object"
         },
         "ionstream": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "juice": {
           "additionalProperties": {},
           "type": "object"
         },

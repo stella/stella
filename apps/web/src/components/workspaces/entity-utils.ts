@@ -260,13 +260,24 @@ export const buildTree = (
   return roots;
 };
 
+const EMPTY_TABLE_CHILDREN: TableTreeNode[] = [];
+const flatTableNodeByEntity = new WeakMap<WorkspaceEntity, TableTreeNode>();
+
+const toFlatTableNode = (entity: WorkspaceEntity): TableTreeNode => {
+  const cached = flatTableNodeByEntity.get(entity);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const node: TableTreeNode = { ...entity, children: EMPTY_TABLE_CHILDREN };
+  flatTableNodeByEntity.set(entity, node);
+  return node;
+};
+
 export const toTableEntities = (
   entities: readonly WorkspaceEntity[],
 ): TableTreeNode[] => {
   const hasFolders = entities.some((e) => e.kind === "folder");
-  return hasFolders
-    ? buildTree(entities)
-    : entities.map((e) => ({ ...e, children: [] }));
+  return hasFolders ? buildTree(entities) : entities.map(toFlatTableNode);
 };
 
 /**

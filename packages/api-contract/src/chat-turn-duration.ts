@@ -14,27 +14,36 @@ const receivedAtByTiming = new WeakMap<ChatTurnTiming, number>();
 export const createChatTurnTimingObserver = () => {
   const observations = new Map<
     string,
-    { observedAt: string; receivedAt: number }
+    { observedAt: string; receivedAt: number; generation: number }
   >();
+  let generation = 0;
   return (messages: readonly TimingMessage[], now: number) => {
-    const messageIds = new Set<string>();
+    generation += 1;
     for (const message of messages) {
-      messageIds.add(message.id);
       const timing = message.metadata?.turnTiming;
       if (timing?.status !== "running") {
-        observations.delete(message.id);
+        if (observations.size > 0) {
+          observations.delete(message.id);
+        }
         continue;
       }
       const previous = observations.get(message.id);
       const observation =
         previous && previous.observedAt === timing.observedAt
-          ? previous
-          : { observedAt: timing.observedAt, receivedAt: now };
+          ? {
+              observedAt: previous.observedAt,
+              receivedAt: previous.receivedAt,
+              generation,
+            }
+          : { observedAt: timing.observedAt, receivedAt: now, generation };
       observations.set(message.id, observation);
       receivedAtByTiming.set(timing, observation.receivedAt);
     }
-    for (const id of observations.keys()) {
-      if (!messageIds.has(id)) {
+    if (observations.size === 0) {
+      return;
+    }
+    for (const [id, entry] of observations) {
+      if (entry.generation !== generation) {
         observations.delete(id);
       }
     }

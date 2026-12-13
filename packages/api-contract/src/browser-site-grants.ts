@@ -19,13 +19,7 @@ import { BROWSER_CONTROL_LIMITS } from "./browser-control";
  */
 export const BROWSER_SITE_GRANTS_MAX = 100;
 
-/** Why the API refused to store a website approval. */
-export const BROWSER_SITE_GRANT_REFUSAL_CODE = {
-  /** The user already allows `BROWSER_SITE_GRANTS_MAX` websites. */
-  limitReached: "browser_site_grant_limit_reached",
-  /** The address is not a plain HTTPS one, so it names no grantable site. */
-  notHttps: "browser_site_grant_not_https",
-} as const;
+export { BROWSER_SITE_GRANT_REFUSAL_CODE } from "./refusal-constants";
 
 /** Longest stored origin; an origin is a prefix of a URL the extension accepts. */
 export const BROWSER_SITE_GRANT_ORIGIN_CHARS = 512;

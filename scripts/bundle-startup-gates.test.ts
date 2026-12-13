@@ -628,6 +628,29 @@ describe("deferred boot modules at startup", () => {
     );
     expect(evaluate(clean, { initial: 0, pending: 0 }).failures).toEqual([]);
   });
+
+  test("aggregates deferred package segments in initialChunks", () => {
+    const offending = graphOf([
+      chunk("vendor-a.js", {
+        "../../node_modules/.bun/@tanstack+react-hotkeys@0.42.1/node_modules/@tanstack/react-hotkeys/dist/index.mjs": 2400,
+        "../../node_modules/.bun/@tanstack+react-hotkeys@0.42.1/node_modules/@tanstack/react-hotkeys/dist/provider.mjs": 1100,
+        "../../packages/text-normalize/src/unaccent-rules.ts": 9000,
+      }),
+    ]);
+
+    expect(startupDeferredModules(offending)).toEqual([
+      {
+        target: "packages/text-normalize/src/unaccent-rules.ts",
+        kind: "deferred-module",
+        bytes: 9000,
+      },
+      {
+        target: "@tanstack/react-hotkeys",
+        kind: "deferred-module",
+        bytes: 3500,
+      },
+    ]);
+  });
 });
 
 describe("pending layer ratchet", () => {

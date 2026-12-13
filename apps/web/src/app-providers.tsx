@@ -9,7 +9,6 @@ import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ToastProvider } from "@stll/ui/toast";
-import { TooltipProvider } from "@stll/ui/tooltip";
 
 import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
 import { PendingCacheScope } from "@/components/pending-cache";
@@ -102,14 +101,12 @@ export const AppProviders = ({
         <I18nProvider>
           <LocaleHeadSync />
           <ThemeProvider>
-            <TooltipProvider>
-              <TranslatedToastProvider>
-                <WebHangRecoveryNotice />
-                <WebReaderPresentationProvider>
-                  {children}
-                </WebReaderPresentationProvider>
-              </TranslatedToastProvider>
-            </TooltipProvider>
+            <TranslatedToastProvider>
+              <WebHangRecoveryNotice />
+              <WebReaderPresentationProvider>
+                {children}
+              </WebReaderPresentationProvider>
+            </TranslatedToastProvider>
           </ThemeProvider>
         </I18nProvider>
       </AnalyticsProvider>

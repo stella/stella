@@ -54,18 +54,22 @@ export const useEntityRowHost = ({
   addRow,
 }: EntityRowHostInput): TableRowHost => {
   const [editingEntityId, setEditingEntityId] = useState<string | null>(null);
-  const renameEntity = useRenameEntity();
+  const renameMutate = useRenameEntity().mutate;
+  const handleRename = (entityId: string, name: string) => {
+    renameMutate({ workspaceId, entityId, name });
+  };
+  const handleStopEditing = () => {
+    setEditingEntityId(null);
+  };
 
   return {
     renderRow: (input) => (
       <DraggableRow
         {...input}
-        editingEntityId={editingEntityId}
-        onRename={(entityId, name) => {
-          renameEntity.mutate({ workspaceId, entityId, name });
-        }}
+        isEditing={editingEntityId === input.row.original.entityId}
+        onRename={handleRename}
         onStartEditing={setEditingEntityId}
-        onStopEditing={() => setEditingEntityId(null)}
+        onStopEditing={handleStopEditing}
         workspaceId={workspaceId}
       />
     ),

@@ -417,13 +417,24 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
     emptyState !== undefined &&
     rowModel.rows.length === 0 &&
     !showsSkeletonRows;
-  const orderedColumns = getOrderedColumns({
-    startColumns: table.getStartLeafColumns(),
-    centerColumns: table.getCenterLeafColumns(),
-    endColumns: table.getEndLeafColumns(),
-  }).filter((column) => column.getIsVisible());
-  const addPropertyColumn =
-    orderedColumns.find((column) => column.id === addPropertyColId) ?? null;
+  const startLeafColumns = table.getStartLeafColumns();
+  const centerLeafColumns = table.getCenterLeafColumns();
+  const endLeafColumns = table.getEndLeafColumns();
+  const { orderedColumns, addPropertyColumn, renderColumns } = useMemo(() => {
+    const ordered = getOrderedColumns({
+      startColumns: startLeafColumns,
+      centerColumns: centerLeafColumns,
+      endColumns: endLeafColumns,
+    }).filter((column) => column.getIsVisible());
+    const addProperty =
+      ordered.find((column) => column.id === addPropertyColId) ?? null;
+    const rendered = ordered.filter((column) => column.id !== addPropertyColId);
+    return {
+      orderedColumns: ordered,
+      addPropertyColumn: addProperty,
+      renderColumns: rendered,
+    };
+  }, [startLeafColumns, centerLeafColumns, endLeafColumns]);
   // A standalone table overlays one full-height rail on its own scroller.
   // Grouped sections share the outer scroll, where that absolute overlay would
   // not pin, so each section puts the trigger in its sticky header cell.
@@ -431,9 +442,6 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
     inlineFlow && rowHost.addColumnRail !== undefined ? (
       <div style={addColumnHeaderCellStyle}>{rowHost.addColumnRail}</div>
     ) : undefined;
-  const renderColumns = orderedColumns.filter(
-    (column) => column.id !== addPropertyColId,
-  );
   const columnMetadata = getWorkspaceGridColumnMetadata({
     renderColumns,
     addPropertyColumn,
@@ -692,6 +700,8 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
                           : null,
                       hasExpandedTableCell: expandedTableCell !== null,
                       index,
+                      isExpanded: row.getIsExpanded(),
+                      isSelected: table.state.rowSelection[row.id] === true,
                       lastSelectedIndex,
                       measureElement: rowVirtualizer.measureElement,
                       onToggleExpandedCell: handleToggleExpandedCell,

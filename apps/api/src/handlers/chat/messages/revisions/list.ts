@@ -112,8 +112,10 @@ const readRevisionRowsOnTx = async ({
     .select({
       ...getColumns(chatMessageRevisions),
       actorName: authors.name,
-      nextContent: successorRevision.content,
-      currentContent: chatMessages.content,
+      hasSuccessor: sql<boolean>`${successorRevision.id} is not null`,
+      afterContent: sql<
+        (typeof chatMessages.$inferSelect)["content"]
+      >`coalesce(${successorRevision.content}, ${chatMessages.content})`,
       currentRevision: chatMessages.revision,
     })
     .from(chatMessageRevisions)
@@ -207,21 +209,22 @@ export const readChatMessageRevisionsOnTx = async ({
     rows: rows.map(
       ({
         content,
-        nextContent,
-        currentContent,
+        hasSuccessor,
+        afterContent,
         currentRevision,
         ...revision
       }) => {
-        if (nextContent === null && revision.revision + 1 !== currentRevision) {
+        if (!hasSuccessor && revision.revision + 1 !== currentRevision) {
           return panic(
             "Accepted chat revision is missing its successor snapshot",
           );
         }
+        const maskedBefore = maskedContent(content);
         return {
           ...revision,
-          content: serializeRevisionSnapshot(maskedContent(content)),
-          beforeText: revisionText(maskedContent(content)),
-          afterText: revisionText(maskedContent(nextContent ?? currentContent)),
+          content: serializeRevisionSnapshot(maskedBefore),
+          beforeText: revisionText(maskedBefore),
+          afterText: revisionText(maskedContent(afterContent)),
         };
       },
     ),
@@ -238,7 +241,7 @@ type RevisionListItem = NonNullable<
 // Successor/current snapshots are used only to derive the displayed text;
 // raw replaced snapshots keep their existing serialized contract.
 type InternalRevisionColumns =
-  "nextContent" | "currentContent" | "currentRevision";
+  "hasSuccessor" | "afterContent" | "currentRevision";
 type StoredRevisionProjection = Omit<
   RevisionListItem,
   "beforeText" | "afterText"

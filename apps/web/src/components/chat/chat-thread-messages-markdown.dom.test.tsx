@@ -229,3 +229,124 @@ test("an anonymized thread renders the user's message as text, not HTML source",
     "Draft a letter to Jana Nováková about <b>",
   );
 });
+
+test("streaming chunks into the live turn does not re-render settled turns", async () => {
+  const renderedTexts: string[] = [];
+  const noop = () => {};
+  const activitySession = {
+    reportedUnknownActivityTypes: new Set<string>(),
+  };
+  const streamdownComponents = {
+    a: ({
+      children,
+      ...props
+    }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+      <a {...props}>{children}</a>
+    ),
+    p: ({ children, ...props }: React.HTMLAttributes<HTMLParagraphElement>) => {
+      if (typeof children === "string") {
+        renderedTexts.push(children);
+      }
+      return <p {...props}>{children}</p>;
+    },
+  };
+  const settledUser1: ChatUIMessage = {
+    id: "u1",
+    role: "user",
+    parts: [{ type: "text", content: "Question one" }],
+  };
+  const settledAnswer1: ChatUIMessage = {
+    id: "a1",
+    role: "assistant",
+    parts: [{ type: "text", content: "Settled answer one" }],
+  };
+  const settledUser2: ChatUIMessage = {
+    id: "u2",
+    role: "user",
+    parts: [{ type: "text", content: "Question two" }],
+  };
+  const settledAnswer2: ChatUIMessage = {
+    id: "a2",
+    role: "assistant",
+    parts: [{ type: "text", content: "Settled answer two" }],
+  };
+  const liveUser: ChatUIMessage = {
+    id: "u3",
+    role: "user",
+    parts: [{ type: "text", content: "Question three" }],
+  };
+  const liveAnswer = (text: string): ChatUIMessage => ({
+    id: "a3",
+    role: "assistant",
+    parts: [{ type: "text", content: text }],
+  });
+
+  const queryClient = new QueryClient();
+  queryClients.push(queryClient);
+  const renderMessages = (threadMessages: ChatUIMessage[]) => (
+    <ChatThreadTestRouter>
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <FormattingProvider locale="en" timeZone="UTC">
+            <ChatMattersContext
+              value={{ createDocumentMattersView: { type: "empty" } }}
+            >
+              <ChatApprovalContext value={testChatApprovalContextValue}>
+                <ChatEditorProvider>
+                  <ChatThreadMessages
+                    activitySession={activitySession}
+                    isGenerating
+                    messages={threadMessages}
+                    onAskUserSubmit={noop}
+                    onCreateDocumentResolve={noop}
+                    onOpenCreatedDocument={noop}
+                    streamdownComponents={streamdownComponents}
+                  />
+                </ChatEditorProvider>
+              </ChatApprovalContext>
+            </ChatMattersContext>
+          </FormattingProvider>
+        </IntlProvider>
+      </QueryClientProvider>
+    </ChatThreadTestRouter>
+  );
+
+  const view = render(
+    renderMessages([
+      settledUser1,
+      settledAnswer1,
+      settledUser2,
+      settledAnswer2,
+      liveUser,
+      liveAnswer("Live chunk 0"),
+    ]),
+  );
+
+  await waitFor(() => {
+    expect(view.container.textContent).toContain("Settled answer one");
+    expect(view.container.textContent).toContain("Live chunk 0");
+  });
+
+  renderedTexts.length = 0;
+  for (let chunk = 1; chunk <= 5; chunk += 1) {
+    view.rerender(
+      renderMessages([
+        settledUser1,
+        settledAnswer1,
+        settledUser2,
+        settledAnswer2,
+        liveUser,
+        liveAnswer(`Live chunk ${chunk}`),
+      ]),
+    );
+  }
+
+  await waitFor(() => {
+    expect(view.container.textContent).toContain("Live chunk 5");
+  });
+  expect(
+    renderedTexts.filter(
+      (text) => text === "Settled answer one" || text === "Settled answer two",
+    ),
+  ).toEqual([]);
+});

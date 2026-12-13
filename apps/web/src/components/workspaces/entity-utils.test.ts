@@ -5,6 +5,7 @@ import {
   countDescendants,
   fileHasThumbnail,
   findNode,
+  toTableEntities,
 } from "@/components/workspaces/entity-utils";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { toSafeId } from "@/lib/safe-id";
@@ -202,5 +203,30 @@ describe("findNode / countDescendants cycle safety", () => {
     c.children.push(a);
 
     expect(countDescendants(a)).toBe(2);
+  });
+});
+
+describe("toTableEntities", () => {
+  test("preserves projected row identity for unchanged entities across single-row updates", () => {
+    const flatEntity = (id: string): WorkspaceEntity => ({
+      ...entity(id),
+      kind: "document",
+    });
+    const initial = Array.from({ length: 200 }, (_, i) =>
+      flatEntity(`row-${i}`),
+    );
+    const first = toTableEntities(initial);
+    const updated = initial.with(42, flatEntity("row-42"));
+    const second = toTableEntities(updated);
+
+    expect(second).toHaveLength(200);
+    expect(second.at(42)).not.toBe(first.at(42));
+    let preserved = 0;
+    for (let i = 0; i < 200; i += 1) {
+      if (i !== 42 && second.at(i) === first.at(i)) {
+        preserved += 1;
+      }
+    }
+    expect(preserved).toBe(199);
   });
 });

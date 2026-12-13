@@ -228,6 +228,8 @@ const PublicLawFixture = ({ contentMode, onOpen }: FixtureProps) => {
         contentMode={contentMode}
         expandedCellId={null}
         hasExpandedTableCell={false}
+        isExpanded={row.getIsExpanded()}
+        isSelected={table.state.rowSelection[row.id] === true}
         lastSelectedIndex={lastSelectedIndex}
         measureElement={() => undefined}
         onToggleExpandedCell={() => undefined}
@@ -319,11 +321,13 @@ const EntityFixture = ({ contentMode, columnLayout }: FixtureProps) => {
           contentMode={contentMode}
           expandedCellId={null}
           hasExpandedTableCell={false}
+          isEditing={false}
+          isExpanded={row.getIsExpanded()}
+          isSelected={table.state.rowSelection[row.id] === true}
           lastSelectedIndex={lastSelectedIndex}
           measureElement={() => undefined}
           onToggleExpandedCell={() => undefined}
           workspaceId="selection-test"
-          editingEntityId={null}
           onRename={() => undefined}
           onStartEditing={() => undefined}
           onStopEditing={() => undefined}
