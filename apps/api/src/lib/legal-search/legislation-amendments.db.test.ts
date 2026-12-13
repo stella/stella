@@ -409,7 +409,6 @@ describe("publisher amendment snapshots", () => {
             const accepted =
               !prior ||
               Temporal.Instant.compare(prior.observedAt, input.observedAt) < 0;
-            const oldCoverage = latest.size ? modelCoverage(latest) : undefined;
             let changed = false;
             if (accepted) {
               latest.set(channel, input);
@@ -513,14 +512,10 @@ describe("publisher amendment snapshots", () => {
             }
             const relationTable = getTableName(legislationAmendments);
             const watermarkTable = getTableName(legislationAmendmentSnapshots);
-            const updateOnly =
-              !changed && isDeepStrictEqual(coverage, oldCoverage);
             expect(writes).toEqual([
               ...(changed ? [`delete ${relationTable}`] : []),
               ...(changed && rows.length ? [`insert ${relationTable}`] : []),
-              ...(accepted
-                ? [`${updateOnly ? "update" : "insert"} ${watermarkTable}`]
-                : []),
+              ...(accepted ? [`insert ${watermarkTable}`] : []),
             ]);
           }
         },

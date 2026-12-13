@@ -751,14 +751,6 @@ export const syncLegislationAmendmentsTx = async (
     ),
   );
   const coverage = combinedCoverage(nextChannels);
-  if (stored && unchanged && isDeepStrictEqual(coverage, stored.coverage)) {
-    // audit: skip — publisher corpus snapshot observation watermarks
-    await tx
-      .update(legislationAmendmentSnapshots)
-      .set({ observedAt, channelSnapshots: nextChannels })
-      .where(snapshotWork(work));
-    return "applied";
-  }
   // audit: skip — publisher corpus snapshot observation watermarks
   await tx
     .insert(legislationAmendmentSnapshots)
