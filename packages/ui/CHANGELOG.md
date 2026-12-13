@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.115.0
+
+### Minor Changes
+
+- [#10943](https://github.com/stella/stella/pull/10943) [`d8f44b9`](https://github.com/stella/stella/commit/d8f44b9dab4ce09f6b76303890c0b205dd5c0fcc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `@stll/ui/dialog-context` (`DialogProvider`, `useDialogLabels`, `DialogLabels`) and `@stll/ui/sidebar-sizing` (`SIDEBAR_WIDTH_PX`, `SIDEBAR_WIDTH_ICON_PX`) as lightweight leaf entrypoints so consumers can read dialog label context and sidebar width constants without importing `@base-ui/react/dialog` or the full sidebar implementation.
+
 ## 0.114.0
 
 ### Minor Changes
