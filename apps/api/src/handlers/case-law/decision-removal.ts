@@ -259,6 +259,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     reason: "Cascades from the search documents the erasure removed.",
   },
   {
+    table: "case_law_citation_key_reopens",
+    type: "kept",
+    reason:
+      "A queued key's holder is a position in the drain's walk, which continues past a missing row; the drain deletes the entry when the key is done.",
+  },
+  {
     table: "case_law_removed_decisions",
     type: "kept",
     reason:

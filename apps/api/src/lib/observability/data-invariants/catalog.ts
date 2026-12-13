@@ -113,7 +113,7 @@ export const productionDataInvariants = (
       db: schedulerDb,
     }),
     [DATA_INVARIANT_ID.caseLawCitationQueues]: caseLawCitationQueuesInvariant({
-      db,
+      db: async (read) => await getCaseLawIngestionDb()(read),
     }),
     [DATA_INVARIANT_ID.corpusChangeLogSize]: corpusChangeLogSizeInvariant({
       db,

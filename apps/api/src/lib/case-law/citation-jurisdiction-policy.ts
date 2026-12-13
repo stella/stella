@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] adds the graph citation reach the reopen and arrival owners read; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] adds the reach of a key change several decisions share, read by the reopen drain only; extracted citations are unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
  *
@@ -233,6 +233,39 @@ export const graphCitationReachFor = ({
   return citingCountries.length === 0 && courtCountryCues.length === 0
     ? null
     : { citingCountries, courtCountryCues };
+};
+
+/**
+ * The reach of several holders of one jurisdiction whose dates were kept only
+ * as bounds. A cue every holder answers shares their common date bound. A
+ * historical cue is answered only by a holder known to be dated inside it, so
+ * its bound is the earliest known date, which an undated holder never opens.
+ */
+export const coalescedGraphCitationReachFor = ({
+  jurisdiction,
+  earliestKnownDate,
+}: {
+  jurisdiction: CaseLawJurisdiction;
+  earliestKnownDate: string | null;
+}) => {
+  const reach = graphCitationReachFor({
+    jurisdiction,
+    decisionDate: earliestKnownDate,
+  });
+  if (reach === null) {
+    return null;
+  }
+  const undated = new Set(
+    graphCitationReachFor({ jurisdiction, decisionDate: null })
+      ?.courtCountryCues,
+  );
+  return {
+    citingCountries: reach.citingCountries,
+    courtCountryCues: reach.courtCountryCues.filter((cue) => undated.has(cue)),
+    historicalCourtCountryCues: reach.courtCountryCues.filter(
+      (cue) => !undated.has(cue),
+    ),
+  };
 };
 
 type CitationReachesOptions = {

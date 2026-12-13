@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] an upsert can name a partial conflict index; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-reviews] an upsert can name a partial conflict index; review outcomes are unchanged.
 import { panic } from "better-result";
 import { getColumns, isSQLWrapper, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
@@ -126,6 +128,7 @@ type RawReplayOperation =
       columns: readonly PgColumn[];
       source: SQL;
       target: readonly PgColumn[];
+      targetWhere?: SQL;
     };
 type RawReplayResult =
   | { kind: "rows"; columns: SQL }
@@ -204,7 +207,7 @@ export const replayRawWrite = <T extends PgTable>({
         )}) ${operation.source} ON CONFLICT (${sql.join(
           operation.target.map((column) => sql.identifier(column.name)),
           sql`, `,
-        )}) DO UPDATE SET ${assignments} WHERE ${where}${returning}`;
+        )})${operation.targetWhere === undefined ? sql`` : sql` WHERE ${operation.targetWhere}`} DO UPDATE SET ${assignments} WHERE ${where}${returning}`;
       default:
         operation satisfies never;
         return panic("Unknown raw replay operation");

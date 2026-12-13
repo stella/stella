@@ -13,6 +13,7 @@
     "caseLaw.backfillRedactionTombstones",
     "caseLaw.censusRawObjects",
     "caseLaw.drainCitationHostReopens",
+    "caseLaw.drainCitationKeyReopens",
     "caseLaw.foldPopulationCounts",
     "caseLaw.foldSitemapTouches",
     "caseLaw.mirrorSourceRedistribution",

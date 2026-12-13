@@ -116,6 +116,12 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "drainedHosts",
     "failedHosts",
   ],
+  "system:case-law-citation-key-reopen-drain": [
+    "reopenedCitations",
+    "settledCitations",
+    "drainedKeys",
+    "failedKeys",
+  ],
   "system:case-law-citation-rule-clear": ["clearedRules"],
   "system:case-law-isir-strike-off": [
     "fencedProceedings",

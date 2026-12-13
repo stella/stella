@@ -16,6 +16,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawCitationArrivals,
+  caseLawCitationKeyReopens,
   caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
@@ -73,6 +74,7 @@ import type {
   StagedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-pack-batch";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import {
   testTransaction,
   transactionScopedDb,
@@ -111,6 +113,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.delete(caseLawCitationKeyReopens).where(sql`true`);
   await db.delete(corpusIndexProjectionStates).where(sql`true`);
   await db.delete(corpusIndexGenerations).where(sql`true`);
   await db.delete(caseLawCorpusPackRefs).where(sql`true`);
@@ -608,6 +611,7 @@ const writeOneRowAtATime = async (count: number) => {
       )
     ).unwrap();
     expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    await drainTestCitationKeyReopens(db);
   }
 };
 
@@ -670,6 +674,7 @@ const freshCitingCorpus = async (
   statuses: Parameters<typeof citingCorpus>[1],
 ) => {
   await db.delete(caseLawCitationArrivals).where(sql`true`);
+  await db.delete(caseLawCitationKeyReopens).where(sql`true`);
   await db.delete(caseLawCitations).where(sql`true`);
   await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
   await db.delete(caseLawDecisionSourceIdentities).where(sql`true`);
@@ -699,15 +704,18 @@ test("a chunk answers the citations its decisions can answer as the pipeline's o
   );
 
   const citationIds = await freshCitingCorpus(count, statuses);
+  const before = await graphAfter(citationIds);
   await write(rows, "off", docketIdentifiers);
+  expect((await graphAfter(citationIds)).citations).toEqual(before.citations);
+  expect((await drainTestCitationKeyReopens(db)).reopened).toBe(count);
   const chunk = await graphAfter(citationIds);
 
   await freshCitingCorpus(count, statuses);
   await writeOneRowAtATime(count);
   expect(await graphAfter(citationIds)).toEqual(chunk);
 
-  // Each unmatched citation now resolves to the decision that answers it,
-  // in the write's own commit; a pending one is still the walk's.
+  // The key scan finds each unmatched citation. Settlement answers those
+  // citations while the already pending ones remain for the walk.
   expect(
     chunk.citations.map(({ status, cited }) => ({ status, cited })),
   ).toEqual(
@@ -729,7 +737,7 @@ test("a chunk answers the citations its decisions can answer as the pipeline's o
   );
 });
 
-test("a chunk reopening more citations than one write answers settles the cap in its commit, and after the walk links as one-row writes do", async () => {
+test("a chunk updates zero hot-key citations in its transaction and its key pages answer each one once", async () => {
   const count = 3;
   // Each decision alone stays under the cap; the chunk together exceeds it.
   const perDecision = Math.ceil((CITATION_ARRIVAL_SETTLE_CAP + 10) / count);
@@ -743,25 +751,70 @@ test("a chunk reopening more citations than one write answers settles the cap in
 
   const citationIds = await freshCitingCorpus(count, statuses);
   expect(citationIds.length).toBeGreaterThan(CITATION_ARRIVAL_SETTLE_CAP);
-  await write(rows, "off", docketIdentifiers);
-  const chunkCommitted = statusCounts(await graphAfter(citationIds));
-  expect(chunkCommitted[CITATION_RESOLUTION_STATUS.RESOLVED]).toHaveLength(
-    CITATION_ARRIVAL_SETTLE_CAP,
-  );
-  expect(chunkCommitted[CITATION_RESOLUTION_STATUS.PENDING]).toHaveLength(
-    citationIds.length - CITATION_ARRIVAL_SETTLE_CAP,
-  );
-  await walkToEnd();
-  const chunk = await graphAfter(citationIds);
-
-  await freshCitingCorpus(count, statuses);
-  await writeOneRowAtATime(count);
-  // Each one-row write is under the cap and answers all its citations.
+  const before = await graphAfter(citationIds);
+  await client.exec(`
+    CREATE TEMP TABLE key_reopen_updates (
+      affected int CONSTRAINT decision_write_does_not_update_key_citations CHECK (affected = 0)
+    );
+    GRANT INSERT ON key_reopen_updates TO stella_ingestion;
+    CREATE FUNCTION pg_temp.track_key_reopens() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO key_reopen_updates SELECT count(*) FROM changed;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER track_key_reopens AFTER UPDATE ON case_law_citations
+      REFERENCING NEW TABLE AS changed FOR EACH STATEMENT
+      EXECUTE FUNCTION pg_temp.track_key_reopens();
+  `);
+  const affected = async () =>
+    (
+      await client.query<{ affected: number }>(
+        "SELECT affected FROM key_reopen_updates",
+      )
+    ).rows.reduce((sum, row) => sum + row.affected, 0);
+  try {
+    await write(rows, "off", docketIdentifiers);
+    expect(await affected()).toBe(0);
+    expect((await graphAfter(citationIds)).citations).toEqual(before.citations);
+    await client.exec(
+      "ALTER TABLE key_reopen_updates DROP CONSTRAINT decision_write_does_not_update_key_citations",
+    );
+    const reopened = await drainTestCitationKeyReopens(db);
+    expect(reopened.citationIds.toSorted()).toEqual(citationIds.toSorted());
+    // Each is reopened once and decided once, in the same page.
+    expect(await affected()).toBe(citationIds.length * 2);
+    // The pages leave the walk nothing to write, whatever a write's own cap.
+    await walkToEnd();
+    expect(await affected()).toBe(citationIds.length * 2);
+  } finally {
+    await client.exec(
+      "DROP TRIGGER track_key_reopens ON case_law_citations; DROP FUNCTION pg_temp.track_key_reopens(); DROP TABLE key_reopen_updates",
+    );
+  }
   expect(
     statusCounts(await graphAfter(citationIds))[
       CITATION_RESOLUTION_STATUS.RESOLVED
     ],
   ).toHaveLength(citationIds.length);
+  await walkToEnd();
+  const chunk = await graphAfter(citationIds);
+
+  await freshCitingCorpus(count, statuses);
+  await writeOneRowAtATime(count);
+  // Settlement after each one-row write stays under the cap.
+  expect(
+    statusCounts(await graphAfter(citationIds))[
+      CITATION_RESOLUTION_STATUS.RESOLVED
+    ],
+  ).toHaveLength(citationIds.length);
+  await walkToEnd();
+  expect(await graphAfter(citationIds)).toEqual(chunk);
+
+  await freshCitingCorpus(count, statuses);
+  await write(rows, "off", docketIdentifiers);
+  expect(
+    (await drainTestCitationKeyReopens(db)).citationIds.toSorted(),
+  ).toEqual(citationIds.toSorted());
   await walkToEnd();
   expect(await graphAfter(citationIds)).toEqual(chunk);
 

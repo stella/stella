@@ -30,11 +30,11 @@ import {
   claimNextHostReopen,
   drainHostReopenPage,
 } from "@/api/lib/case-law/citation-host-reopen-drain";
+import { enqueueCitationKeyReopens } from "@/api/lib/case-law/citation-key-reopen";
 import {
   type CitationResolutionCursor,
   classifyCitationsBeforeWrite,
   reopenCitations,
-  reopenCitationsForKeys,
   reopenCitationsFrom,
   resolveCitationBatch,
   resolveCitationsForDecision,
@@ -56,6 +56,7 @@ import {
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import {
   testTransaction,
   transactionScopedDb,
@@ -1105,24 +1106,18 @@ test("a decision arriving under an unmatched key reopens it", async () => {
     slug: "arrived",
     languageGroupKey: "arrived",
   });
-  const reopened = await runCitationGraphTransaction(
-    db.transaction.bind(db),
-    async (tx) =>
-      reopenCitationsForKeys(tx, [
-        {
-          citationKey: arrivingKey,
-          decisionId: arrived,
-          jurisdiction: "CZE",
-          decisionDate: "2021-09-01",
-        },
-      ]),
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+    enqueueCitationKeyReopens(tx, [
+      {
+        decisionId: arrived,
+        citationKey: arrivingKey,
+        jurisdiction: "CZE",
+        decisionDate: "2021-09-01",
+      },
+    ]),
   );
+  const reopened = await drainTestCitationKeyReopens(db);
   expect(reopened).toMatchObject({ reopened: 1 });
-  expect(await rowOf(arrivingCitation)).toMatchObject({
-    status: CITATION_RESOLUTION_STATUS.PENDING,
-  });
-
-  await drain();
   expect(await rowOf(arrivingCitation)).toMatchObject({
     cited: arrived,
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
@@ -1186,25 +1181,18 @@ test("a second decision under a resolved key retracts the edge", async () => {
     slug: "second-holder",
     languageGroupKey: "second-holder",
   });
-  const reopened = await runCitationGraphTransaction(
-    db.transaction.bind(db),
-    async (tx) =>
-      reopenCitationsForKeys(tx, [
-        {
-          citationKey: contestedKey,
-          decisionId: secondHolder,
-          jurisdiction: "CZE",
-          decisionDate: "2015-09-01",
-        },
-      ]),
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+    enqueueCitationKeyReopens(tx, [
+      {
+        decisionId: secondHolder,
+        citationKey: contestedKey,
+        jurisdiction: "CZE",
+        decisionDate: "2015-09-01",
+      },
+    ]),
   );
+  const reopened = await drainTestCitationKeyReopens(db);
   expect(reopened).toMatchObject({ reopened: 1 });
-  expect(await rowOf(contestedCitation)).toMatchObject({
-    cited: null,
-    status: CITATION_RESOLUTION_STATUS.PENDING,
-  });
-
-  await drain();
   expect(await rowOf(contestedCitation)).toMatchObject({
     cited: null,
     status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
@@ -1422,47 +1410,39 @@ test("a key gaining a second holder retracts the edge, in bulk too", async () =>
     slug: "bulk-second",
     languageGroupKey: "bulk-second",
   });
-  expect(
-    await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsForKeys(tx, [
-        {
-          citationKey: bulkKey,
-          decisionId: secondHolder,
-          jurisdiction: "CZE",
-          decisionDate: "2018-11-01",
-        },
-      ]),
-    ),
-  ).toMatchObject({ reopened: 1 });
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+    enqueueCitationKeyReopens(tx, [
+      {
+        decisionId: secondHolder,
+        citationKey: bulkKey,
+        jurisdiction: "CZE",
+        decisionDate: "2018-11-01",
+      },
+    ]),
+  );
+  expect(await drainTestCitationKeyReopens(db)).toMatchObject({ reopened: 1 });
   expect(await rowOf(bulkCitation)).toMatchObject({
     cited: null,
-    status: CITATION_RESOLUTION_STATUS.PENDING,
-  });
-
-  await drain();
-  expect(await rowOf(bulkCitation)).toMatchObject({
     status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
   });
 
   // And an ambiguous row is reachable by key, which is the only handle it has:
   // it carries no target, so nothing searching by target could find it. This
   // is what lets a candidate leaving the key make the remaining one unique.
-  expect(
-    await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsForKeys(tx, [
-        {
-          citationKey: bulkKey,
-          decisionId: secondHolder,
-          jurisdiction: "CZE",
-          decisionDate: "2018-11-01",
-        },
-      ]),
-    ),
-  ).toMatchObject({ reopened: 1 });
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
+    enqueueCitationKeyReopens(tx, [
+      {
+        decisionId: secondHolder,
+        citationKey: bulkKey,
+        jurisdiction: "CZE",
+        decisionDate: "2018-11-01",
+      },
+    ]),
+  );
+  expect(await drainTestCitationKeyReopens(db)).toMatchObject({ reopened: 1 });
   expect(await rowOf(bulkCitation)).toMatchObject({
-    status: CITATION_RESOLUTION_STATUS.PENDING,
+    status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
   });
-  await drain();
 });
 
 test("the walk's position is advanced and wrapped under its own lock", async () => {
@@ -1653,7 +1633,8 @@ test("every resolution transition keeps a rule only on a resolved citation", asy
 
 test("every writer that reopens a linked citation drops its rule", async () => {
   // Each reopen writer starts from a citation resolved with a rule and must
-  // leave it pending with none; the CHECK refuses anything else.
+  // leave it pending with none; the CHECK refuses anything else. The key
+  // drain reopens through `reopenCitations` and settles in the same page.
   const citer = createSafeId<"caseLawDecision">();
   const target = createSafeId<"caseLawDecision">();
   await db.insert(caseLawDecisions).values([
@@ -1699,30 +1680,20 @@ test("every writer that reopens a linked citation drops its rule", async () => {
   const inGraph = async (write: (tx: GraphTx) => Promise<unknown>) => {
     await runCitationGraphTransaction(db.transaction.bind(db), write);
   };
-  const writers: readonly (readonly [
-    string,
-    (tx: GraphTx) => Promise<unknown>,
-  ])[] = [
-    ["reopenCitations", async (tx) => reopenCitations(tx, [citation])],
+  const writers: readonly (readonly [string, () => Promise<unknown>])[] = [
     [
-      "reopenCitationsForKeys",
-      async (tx) =>
-        reopenCitationsForKeys(tx, [
-          {
-            citationKey: "93cdo/1/2020",
-            decisionId: createSafeId<"caseLawDecision">(),
-            jurisdiction: "CZE",
-            decisionDate: "2020-03-01",
-          },
-        ]),
+      "reopenCitations",
+      async () => inGraph(async (tx) => reopenCitations(tx, [citation])),
     ],
     [
       "reopenCitationsResolvedTo",
-      async (tx) =>
-        reopenCitationsResolvedTo(tx, [target], {
-          reason: "identity-moved",
-          recordReopened: () => undefined,
-        }),
+      async () =>
+        inGraph(async (tx) =>
+          reopenCitationsResolvedTo(tx, [target], {
+            reason: "identity-moved",
+            recordReopened: () => undefined,
+          }),
+        ),
     ],
   ];
   for (const [name, write] of writers) {
@@ -1731,7 +1702,7 @@ test("every writer that reopens a linked citation drops its rule", async () => {
       status: CITATION_RESOLUTION_STATUS.RESOLVED,
       rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
     });
-    await inGraph(write);
+    await write();
     expect(await stateOf(), name).toEqual({
       status: CITATION_RESOLUTION_STATUS.PENDING,
       rule: null,

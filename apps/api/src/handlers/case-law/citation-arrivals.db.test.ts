@@ -16,6 +16,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitationArrivals,
   caseLawCitationHostReopens,
+  caseLawCitationKeyReopens,
   caseLawCitations,
   caseLawDecisionCitationStats,
   caseLawDecisionIdentifiers,
@@ -77,6 +78,7 @@ import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -304,7 +306,7 @@ const arrivalsOf = (decisions: readonly StoredDecision[]) =>
 
 const resetCorpus = async () => {
   await client.exec(
-    "TRUNCATE case_law_citation_arrivals, case_law_citations, case_law_decision_identifiers, case_law_decisions, case_law_sources CASCADE",
+    "TRUNCATE case_law_citation_arrivals, case_law_citation_key_reopens, case_law_citations, case_law_decision_identifiers, case_law_decisions, case_law_sources CASCADE",
   );
 };
 
@@ -1815,21 +1817,33 @@ test("only graph reach reopens a shared key and announces the new identifier", a
       REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.track_reach();
   `);
   const updates = async () =>
-    (await client.query("SELECT affected FROM reach_updates")).rows;
+    (
+      await client.query<{ affected: number }>(
+        "SELECT affected FROM reach_updates",
+      )
+    ).rows;
+  const keyEvents = async () =>
+    await db
+      .select({ jurisdiction: caseLawCitationKeyReopens.jurisdiction })
+      .from(caseLawCitationKeyReopens);
   try {
     expect((await insertHolder("USA")).reopened.reopened).toBe(0);
     expect(await updates()).toEqual([]);
     expect(await queued()).toBe(0);
+    expect(await keyEvents()).toEqual([]);
     const graph = await insertHolder("CZE");
-    expect(graph.reopened.reopened).toBe(count * 2);
-    expect(graph.reopened.citationIds.toSorted()).toEqual(
-      citationIds.toSorted(),
+    expect(graph.reopened.reopened).toBe(0);
+    expect((await updates()).every(({ affected }) => affected === 0)).toBe(
+      true,
     );
-    expect(await updates()).toEqual([
-      { affected: count * 2 },
-      { affected: count * 2 },
-    ]);
+    expect(await keyEvents()).toEqual([{ jurisdiction: "CZE" }]);
     expect(await queued()).toBe(1);
+    const reopened = await drainTestCitationKeyReopens(db);
+    expect(reopened.reopened).toBe(count * 2);
+    expect(reopened.citationIds.toSorted()).toEqual(citationIds.toSorted());
+    expect(
+      (await updates()).reduce((sum, { affected }) => sum + affected, 0),
+    ).toBe(count * 4);
   } finally {
     await client.exec(
       "DROP TRIGGER track_reach ON case_law_citations; DROP FUNCTION pg_temp.track_reach(); DROP TABLE reach_updates",
@@ -1904,6 +1918,7 @@ test("a key write leaves the links of a holder it cannot answer", async () => {
   );
   // Only the Slovak decision's own citation is asked again, keeping its link.
   expect(written.reopened.reopened).toBe(1);
+  expect(await drainTestCitationKeyReopens(db)).toMatchObject({ reopened: 0 });
   const links = await linksOf(citationIds);
   expect(links.slice(0, czechCount)).toEqual(
     Array.from({ length: czechCount }, () => ({
@@ -1963,7 +1978,17 @@ test("a decision stored under a held key contests only the citations not older t
   });
   // The 2020 citations were never about a 2022 decision and keep their
   // links; the 2023 one now has two candidates and is answered again.
-  expect(written.reopened.reopened).toBe(1);
+  expect(written.reopened.reopened).toBe(0);
+  expect(await linksOf(citationIds)).toEqual(
+    Array.from({ length: citationIds.length }, () => ({
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: held.id,
+    })),
+  );
+  expect(await drainTestCitationKeyReopens(db)).toMatchObject({
+    reopened: 1,
+    citationIds: citationIds.slice(olderCount),
+  });
   const links = await linksOf(citationIds);
   expect(links.slice(0, olderCount)).toEqual(
     Array.from({ length: olderCount }, () => ({
@@ -1971,10 +1996,9 @@ test("a decision stored under a held key contests only the citations not older t
       cited: held.id,
     })),
   );
-  expect(links.slice(olderCount)).not.toContainEqual({
-    status: CITATION_RESOLUTION_STATUS.RESOLVED,
-    cited: held.id,
-  });
+  expect(links.slice(olderCount)).toEqual([
+    { status: CITATION_RESOLUTION_STATUS.AMBIGUOUS, cited: null },
+  ]);
 });
 
 test("an identifier a write adds is queued with it, whoever writes it", async () => {
@@ -2123,6 +2147,34 @@ test("a docket a decision gave up is answered after the decision's row is delete
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     cited: staying,
   });
+});
+
+test("a departed key and identifier remain queued after the holder is deleted", async () => {
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  await resolveOwnCitations(citing);
+  expect(await statusOf(citation)).toBe(CITATION_RESOLUTION_STATUS.AMBIGUOUS);
+  await resolutionWrite([removed], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, removed));
+    await tx.delete(caseLawDecisions).where(eq(caseLawDecisions.id, removed));
+  });
+  expect(await queued()).toBe(1);
+  expect(await statusOf(citation)).toBe(CITATION_RESOLUTION_STATUS.AMBIGUOUS);
+  expect(await drainTestCitationKeyReopens(db)).toMatchObject({
+    reopened: 1,
+    citationIds: [citation],
+  });
+  const answered = {
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  };
+  expect(await outcomeOf(citation)).toEqual(answered);
+  expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
+    drained: 1,
+  });
+  await resolveOwnCitations(citing);
+  expect(await outcomeOf(citation)).toEqual(answered);
 });
 
 test("a holder input that moves reopens what resolved to it; other columns reopen nothing", async () => {

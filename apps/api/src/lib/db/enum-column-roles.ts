@@ -89,6 +89,9 @@ export const ENUM_COLUMN_ROLES = {
     last_failure: ATTRIBUTE,
     reason: ATTRIBUTE,
   },
+  case_law_citation_key_reopens: {
+    last_failure: ATTRIBUTE,
+  },
   case_law_citation_resolution_census: {
     kind: ATTRIBUTE,
   },

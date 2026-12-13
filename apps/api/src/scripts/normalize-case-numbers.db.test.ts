@@ -19,6 +19,7 @@ import {
   sheetNumberSurveyStatement,
 } from "@/api/scripts/normalize-case-numbers-sql";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -167,10 +168,9 @@ test("the survey counts what can and cannot be split", async () => {
 test("the normalization splits the docket and decides its citations again", async () => {
   const row = await normalize(100);
   expect(row.normalized).toBe(2);
-  // Clearing the key reopens the edge drawn to it (what the citation matched
-  // was a docket carrying a sheet number, which was never the docket) and the
-  // ambiguous citation keyed on the key the decision gives up.
-  expect(row.reopened).toBe(2);
+  // Clearing the key reopens the edge drawn to it: what the citation matched
+  // was a docket carrying a sheet number, which was never the docket.
+  expect(row.reopened).toBe(1);
 
   const [split] = await db
     .select({
@@ -213,17 +213,24 @@ test("the normalization splits the docket and decides its citations again", asyn
     status: CITATION_RESOLUTION_STATUS.UNMATCHED,
   });
 
-  const [requeued] = await db
-    .select({
-      rule: caseLawCitations.resolutionRuleId,
-      status: caseLawCitations.resolutionStatus,
-    })
-    .from(caseLawCitations)
-    .where(eq(caseLawCitations.id, ambiguous));
-  expect(requeued).toEqual({
-    rule: null,
-    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
-  });
+  // The ambiguous citation keyed on the key the decision gives up waits for
+  // the key reopen drain, and is decided again once that has reopened it.
+  const keyedCitation = async () =>
+    await db
+      .select({
+        rule: caseLawCitations.resolutionRuleId,
+        status: caseLawCitations.resolutionStatus,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, ambiguous));
+  expect(await keyedCitation()).toEqual([
+    { rule: null, status: CITATION_RESOLUTION_STATUS.AMBIGUOUS },
+  ]);
+  const { citationIds } = await drainTestCitationKeyReopens(db);
+  expect(citationIds).toContain(ambiguous);
+  expect(await keyedCitation()).toEqual([
+    { rule: null, status: CITATION_RESOLUTION_STATUS.UNMATCHED },
+  ]);
 
   // The row identified by its case number is left alone, so re-running it
   // would collapse no distinct rows onto one key.

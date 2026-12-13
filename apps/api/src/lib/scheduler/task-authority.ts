@@ -165,6 +165,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-citation-host-reopen-drain.ts",
     "Decides the public legal corpus citations of hosts queued for another pass, under the load governor.",
   ),
+  "caseLaw.drainCitationKeyReopens": platform(
+    "case-law-citation-key-reopen-drain.ts",
+    "Reopens citations for public legal corpus keys under the load governor.",
+  ),
   "caseLaw.refreshSitemapShards": platform(
     "case-law-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",

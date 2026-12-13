@@ -48,6 +48,9 @@ import {
   statuteSitemapIndexQuery,
   statuteSitemapShardQuery,
 } from "@/api/handlers/legislation/sitemap";
+import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
+import { coalescedGraphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { keyReopenQuery } from "@/api/lib/case-law/citation-key-reopen-drain";
 import {
   DECISION_DATE_BANDS,
   type DecisionDateBand,
@@ -83,6 +86,7 @@ import {
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
 } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { boundedReadLimit } from "@/api/lib/db/read-bounded";
+import { isTimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { liveLegacyReferenceQuery } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
 import {
@@ -135,6 +139,8 @@ type QueryPlanEntry = {
   build: (tx: Transaction) => SQLWrapper;
   seed: "case-law" | "legislation";
   planMode?: "covering-index";
+  /** The seed holds rows for this query: a plan over an empty range proves nothing. */
+  seededRows?: "required";
   heapFetchMitigation?: HeapFetchMitigation;
   contract: {
     scans: readonly AccessPath[];
@@ -180,6 +186,28 @@ if (!Array.isArray(shardConditions)) {
 const sampleCountry =
   publicCaseLawCountry("CZE") ?? panic("The query-plan country must be public");
 const citationPageSize = 10;
+const keyReopenSample = QUERY_PLAN_SAMPLE.caseLaw.keyReopen;
+/** The folded key of one seeded case file, as the key reopen queue stores it. */
+const KEY_REOPEN_PLAN_KEY = caseNumberMatchKey(keyReopenSample.citationKey);
+const KEY_REOPEN_ACTIVATED_AT: string = "2026-12-12 12:00:00+00";
+const KEY_REOPEN_PLAN_SCAN = {
+  matchKey: KEY_REOPEN_PLAN_KEY,
+  decisionDate: keyReopenSample.holderDate,
+  earliestKnownDate: keyReopenSample.holderDate,
+  activatedAt: isTimestampCasToken(KEY_REOPEN_ACTIVATED_AT)
+    ? KEY_REOPEN_ACTIVATED_AT
+    : panic("The plan scan needs an exact activation time"),
+} as const;
+/** A key reopen page past its first citation. */
+const KEY_REOPEN_PLAN_PAGE = {
+  type: "citations",
+  reach:
+    coalescedGraphCitationReachFor({
+      jurisdiction: QUERY_PLAN_SAMPLE.caseLaw.country,
+      earliestKnownDate: keyReopenSample.holderDate,
+    }) ?? panic("The query-plan jurisdiction must reach citations"),
+  size: citationPageSize,
+} as const;
 /** The sample decision as its work's only version. */
 const sampleWork: DecisionWork = {
   subjectId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
@@ -608,6 +636,63 @@ export const QUERY_PLAN_REGISTRY = [
       pageSize: QUERY_PLAN_SAMPLE.caseLaw.candidateIds.length,
     },
     contract: planContracts["case-law.search-page-rows"],
+  },
+  {
+    // The key drain's next holders after an interior, dated cursor: one
+    // ordered seek of the match-key index per remaining range.
+    id: "case-law.citation-key-reopen-holders",
+    class: "page",
+    role: "root",
+    build: () =>
+      keyReopenQuery({
+        type: "holders",
+        scan: {
+          matchKey: KEY_REOPEN_PLAN_KEY,
+          holderCountry: QUERY_PLAN_SAMPLE.caseLaw.country,
+          holderDate: keyReopenSample.holderDate,
+          holderId: keyReopenSample.holderId,
+          soleHolderId: null,
+        },
+      }),
+    seed: "case-law",
+    seededRows: "required",
+    contract: planContracts["case-law.citation-key-reopen-holders"],
+  },
+  {
+    // One page of the edges drawn to a holder.
+    id: "case-law.citation-key-reopen-contest",
+    class: "page",
+    role: "root",
+    build: () =>
+      keyReopenQuery({
+        ...KEY_REOPEN_PLAN_PAGE,
+        scan: {
+          ...KEY_REOPEN_PLAN_SCAN,
+          cursorCitationId: keyReopenSample.incomingCursor,
+        },
+        targetId: keyReopenSample.holderId,
+      }),
+    seed: "case-law",
+    seededRows: "required",
+    contract: planContracts["case-law.citation-key-reopen-contest"],
+  },
+  {
+    // One page of the unlinked citations under a key.
+    id: "case-law.citation-key-reopen-revive",
+    class: "page",
+    role: "root",
+    build: () =>
+      keyReopenQuery({
+        ...KEY_REOPEN_PLAN_PAGE,
+        scan: {
+          ...KEY_REOPEN_PLAN_SCAN,
+          cursorCitationId: keyReopenSample.unmatchedCursor,
+        },
+        targetId: null,
+      }),
+    seed: "case-law",
+    seededRows: "required",
+    contract: planContracts["case-law.citation-key-reopen-revive"],
   },
   {
     id: "case-law.citation-page-incoming",

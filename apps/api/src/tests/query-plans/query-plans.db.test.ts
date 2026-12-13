@@ -314,6 +314,21 @@ for (const entry of QUERY_PLAN_REGISTRY) {
   );
 }
 
+const rowsRead = async (query: SQLWrapper) =>
+  executedRows(
+    await transactionScopedDb(db)(
+      async (tx) => await tx.execute(query.getSQL()),
+    ),
+  ).length;
+
+for (const entry of QUERY_PLAN_REGISTRY) {
+  if ("seededRows" in entry) {
+    test(`${entry.id} reads rows the seed holds`, async () => {
+      expect(await rowsRead(entry.build())).toBeGreaterThan(0);
+    });
+  }
+}
+
 /**
  * The pending-row walks scheduler tasks run, outside the repair registry:
  * their completion is the job's own, so they have no completion probe.

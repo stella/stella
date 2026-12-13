@@ -622,6 +622,7 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_decision_supplements",
       "case_law_held_decision_attachments",
       "case_law_citation_arrivals",
+      "case_law_citation_key_reopens",
       "case_law_ingestion_failure_evidence",
       "case_law_search_document_preview_passages",
       "case_law_citation_resolution_census",

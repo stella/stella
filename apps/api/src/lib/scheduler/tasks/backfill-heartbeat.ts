@@ -64,6 +64,7 @@ export const SCHEDULER_BACKFILL_CHECKPOINTS = {
   populationCounts: SHARED,
   sourceRedistribution: SHARED,
   citationHostReopens: SHARED,
+  citationKeyReopens: SHARED,
   calendarSeed: SHARED,
   sitemapTouches: SHARED,
   sitemapFiles: SHARED,

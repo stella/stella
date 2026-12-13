@@ -23,13 +23,14 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import { queueCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenFailure } from "@/api/lib/case-law/citation-host-reopen-consts";
+import {
+  citationReopenBackoff,
+  nextCitationReopen,
+} from "@/api/lib/case-law/citation-reopen-claim";
 import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
 import { reopenHostPage } from "@/api/lib/case-law/citation-resolution-transitions";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
-import {
-  caseLawCitationHostReopenClaimLock,
-  lockCaseLawCitationHostReopen,
-} from "@/api/lib/db/aggregate-lock";
+import { lockCaseLawCitationHostReopen } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
@@ -54,28 +55,21 @@ export type ClaimedHostReopen = {
 export const claimNextHostReopen = async (
   tx: Transaction,
 ): Promise<ClaimedHostReopen | null> => {
+  const next = nextCitationReopen({
+    queue: caseLawCitationHostReopens,
+    order: sql`last_stepped_at NULLS FIRST, id`,
+  });
   const claimed = await asIngestionRole(
     tx,
     async () =>
       await tx.execute(sql`
-    WITH next AS (
-      SELECT id FROM ${caseLawCitationHostReopens}
-       WHERE next_attempt_at <= now()
-       ORDER BY last_stepped_at NULLS FIRST, id
-       LIMIT 1
-       ${caseLawCitationHostReopenClaimLock()}
-    )
-    UPDATE ${caseLawCitationHostReopens} queued
-       SET attempts = queued.attempts + 1,
-           last_stepped_at = now(),
-           next_attempt_at = now() + least(
-             interval '1 minute' * power(2, least(queued.attempts, 6)),
-             interval '1 hour'
-           )
-      FROM next
-     WHERE queued.id = next.id
-    RETURNING queued.id::text AS id, queued.host_decision_id::text AS host
-  `),
+      ${next}
+      UPDATE ${caseLawCitationHostReopens} queued
+         SET ${citationReopenBackoff}
+        FROM next
+       WHERE queued.id = next.id
+      RETURNING queued.id::text AS id, queued.host_decision_id::text AS host
+    `),
   );
   const row = executedRows(claimed).at(0);
   if (

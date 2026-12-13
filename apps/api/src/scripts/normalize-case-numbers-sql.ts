@@ -50,10 +50,11 @@ export const sheetNumberSurveyStatement = (): SQL => sql`
  * Split one bounded batch of dockets.
  *
  * Clearing a decision's key changes who answers its old key, so the batch is a
- * resolution write: the citations resolved to these decisions and those keyed
- * on the key they lose (an ambiguous one among them, which one candidate
- * leaving makes unique) are decided again in the same transaction. The key
- * backfill that follows announces the new key.
+ * resolution write: the citations resolved to these decisions are decided
+ * again in the same transaction, and those keyed on the key they lose (an
+ * ambiguous one among them, which one candidate leaving makes unique) are
+ * queued with it for the key reopen drain. The key backfill that follows
+ * announces the new key.
  */
 export const normalizeSheetNumbersTx = async (
   tx: CitationGraphTransaction<Transaction>,
