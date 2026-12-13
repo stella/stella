@@ -178,9 +178,8 @@ export const createCitationReopenDrainTask =
             // The claim can outlast the run. Canceling is not the event's
             // failure: it goes back without an attempt counted.
             if (boundedSignal.aborted) {
-              // db-await-in-loop: runs at most once, as the canceled run ends right after it.
               await handBack();
-              boundedSignal.throwIfAborted();
+              throw boundedSignal.reason;
             }
             const paged = await Result.tryPromise({
               try: async () =>
