@@ -318,7 +318,7 @@
         "assignedOnly": "Solo le persone assegnate a questa pratica possono aprirla."
       },
       "description": "Chiunque possa aprire questa pratica potrà leggere i file qui presenti, anche le persone a cui SharePoint non consente di aprirli.",
-      "more": "e {count, plural, one {# altra persona} other {# altre persone}}",
+      "more": "e {count, plural, one {# altra persona} many {# altre persone} other {# altre persone}}",
       "readers": "Oltre a te:",
       "title": "Chi potrà leggere questi file?"
     },
