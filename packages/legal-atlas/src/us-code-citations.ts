@@ -227,7 +227,7 @@ const blankMargins = (text: string): string => {
     if (first !== undefined && nonblank - first[2] <= 8) {
       for (const [row, original] of [first, ...run]) {
         lines[row] = original.replace(
-          /^[^\S\r\n]*\d+[ \t]*(?:[|}\]]+[ \t]*)?/u,
+          /^[^\S\r\n]*\d+[^\S\r\n]*(?:[|}\]]+[^\S\r\n]*)?/u,
           (margin) => "\u2007".repeat(margin.length),
         );
       }
@@ -659,7 +659,11 @@ export const locateUsCodeCitations = (
   const text = blankMargins(input);
   const citations: LocatedUsCodeCitation[] = [];
   for (const match of text.matchAll(CODE_TOKEN)) {
-    const hit = codeHitAt(text, match);
+    // A wrapped title takes precedence. Otherwise the apparent margin
+    // directly before the code may itself be the printed title.
+    const hit =
+      codeHitAt(text, match) ??
+      (text[match.index - 1] === "\u2007" ? codeHitAt(input, match) : null);
     if (hit === null) {
       continue;
     }

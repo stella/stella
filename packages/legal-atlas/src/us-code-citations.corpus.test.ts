@@ -59,6 +59,9 @@ const golden = v.parse(
 );
 
 const revisionCases = [
+  "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 See\n28 U.S.C. § 2255",
+  "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 under 42\n28 U.S.C. § 1983",
+  "1 Order\n2 Facts\n3 Background\n4 Analysis\n5 See\n6 CFR § 1.1",
   "16 U.S.C. § 1a-10",
   "section 1915A of title 28, United States Code",
   "42 U.S.C. §§ 1981-1983",
@@ -100,7 +103,7 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  2: "2c3d7f4063694da4e93b256f367d3968379ce5715666d1982c110bff4f0e7a73",
+  2: "cd24201805c3047be6054b6a17d8d63e10657a46016671df4986fabb20b5822e",
 };
 
 test("the revision pins citation spans, targets and publisher identities", () => {

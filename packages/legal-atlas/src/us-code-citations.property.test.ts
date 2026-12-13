@@ -295,6 +295,47 @@ test("numbered runs span gaps and page resets", () => {
   }
 });
 
+test("a code at the margin uses the preceding title only when it wraps", () => {
+  const prefix = "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 ";
+  expect(targets(`${prefix}See\n28 U.S.C. § 2255`)).toEqual(["28 U.S.C. 2255"]);
+  expect(targets(`${prefix}under 42\n28 U.S.C. § 1983`)).toEqual([
+    "42 U.S.C. 1983",
+  ]);
+  expect(targets(`${prefix}under 51\n28 CFR § 1.1`)).toEqual(["28 C.F.R. 1.1"]);
+});
+
+test("titles at numbered line starts retain their section and span", () => {
+  assertProperty(
+    "titles at numbered line starts retain their section and span",
+    fc.property(
+      generated,
+      fc.integer({ min: 1, max: 99 }),
+      ({ title, spelling, section, code, path: labels }, number) => {
+        const printed = `${String(title)} ${spelling} § ${section}${labels.map((label) => `(${label})`).join("")}`;
+        for (const margin of [number, title, null]) {
+          const line = margin ?? title;
+          const previous = line === 1 ? 28 : line - 1;
+          const prefix = `${String(previous)} Analysis\n${margin === null ? "" : `${String(margin)} `}`;
+          const rest = Array.from(
+            { length: 5 },
+            (_, i) => `${String(line + i + 1)} Findings`,
+          );
+          const text = [`${prefix}${printed}`, ...rest].join("\n");
+          expect(locateUsCodeCitations(text)).toEqual([
+            {
+              work: { code: code === "U.S.C." ? "usc" : "cfr", title, section },
+              path: labels,
+              openEnded: false,
+              start: prefix.length,
+              end: prefix.length + printed.length,
+            },
+          ]);
+        }
+      },
+    ),
+  );
+});
+
 test("a short run preserves the printed section and its span", () => {
   assertProperty(
     "a short run preserves the printed section and its span",
