@@ -818,13 +818,13 @@ const ChooseScreen = ({
   };
   const canChoose = usable && !choosing;
   let dropZoneClassName =
-    "border-border bg-muted/20 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center transition-colors";
+    "border-border bg-muted/20 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
   if (dragging) {
     dropZoneClassName =
-      "border-foreground-disabled bg-muted/60 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center transition-colors";
+      "border-foreground-disabled bg-muted/60 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
   } else if (canChoose) {
     dropZoneClassName =
-      "border-border bg-muted/20 hover:border-foreground/25 hover:bg-muted/35 relative flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center transition-colors";
+      "border-border bg-muted/20 hover:border-foreground/25 hover:bg-muted/35 relative flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-7 py-6">
