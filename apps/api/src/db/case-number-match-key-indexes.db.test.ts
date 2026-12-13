@@ -22,7 +22,7 @@ import decisionsPublishedMatchKey from "./online-migration-entries/indexes-case-
  * built from `caseNumberMatchKeySql` meets the expression it indexes.
  */
 
-const KEY_REOPEN_MIGRATION = "20261212103000_case_law_citation_key_reopens";
+const KEY_REOPEN_MIGRATION = "20261213015942_case_law_citation_key_reopens";
 const MIGRATIONS = new Set([
   "20261119215600_case_number_match_key_indexes",
   "20261120003000_case_number_match_key_full_index",
