@@ -2,6 +2,7 @@ import { ASKS_FOR_GOVERNING_LAW_CASES } from "./judge-cases/asks-for-governing-l
 import type { LocaleJudgeCases } from "./judge-cases/locale-judge-cases";
 import { OPTION_MERGES_ROLE_PAIRS_CASES } from "./judge-cases/option-merges-role-pairs";
 import { OPTION_STANDS_FOR_ALL_CASES } from "./judge-cases/option-stands-for-all";
+import { PASSAGE_ABOUT_GIVEN_TERM_CASES } from "./judge-cases/passage-about-given-term";
 import { PASSAGE_STATES_GIVEN_FIGURE_CASES } from "./judge-cases/passage-states-given-figure";
 import { QUESTION_ABOUT_CONTRACT_TYPE_CASES } from "./judge-cases/question-about-contract-type";
 import { QUESTION_ABOUT_GOVERNING_LAW_CASES } from "./judge-cases/question-about-governing-law";
@@ -35,4 +36,5 @@ export const JUDGE_CASES = {
   "option-stands-for-all": OPTION_STANDS_FOR_ALL_CASES,
   "option-merges-role-pairs": OPTION_MERGES_ROLE_PAIRS_CASES,
   "passage-states-given-figure": PASSAGE_STATES_GIVEN_FIGURE_CASES,
+  "passage-about-given-term": PASSAGE_ABOUT_GIVEN_TERM_CASES,
 } satisfies Record<JudgeCriterionId, LocaleJudgeCases>;

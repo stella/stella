@@ -33,6 +33,8 @@ import {
   FIGURE_CRITERION,
   figureText,
   GROUNDING_CRITERION,
+  TERM_CRITERION,
+  termText,
 } from "./playbook-builder-score";
 import type { QuestionJudgements } from "./playbook-builder-score";
 import type { StoredPlaybook } from "./playbook-store";
@@ -142,6 +144,20 @@ const FIGURE_DIGITS = new Map([
 ]);
 const statesFigure = ({ figure }: FixtureFigure, text: string) =>
   (FIGURE_DIGITS.get(figure) ?? panic(`no digits for ${figure}`)).test(text);
+type FixtureTerm = BuilderScenario["terms"][number];
+const TERMS = scenario("single-contract").terms;
+
+/** The judge's reading of a term, stood in for by an English word of it. */
+const TERM_WORDS = new Map([
+  ["breach notification", /breach notif|48 hours/iu],
+  ["sub-processors", /sub-?processor/iu],
+  ["audits", /audit/iu],
+]);
+const isAboutTerm = ({ label }: FixtureTerm, text: string) =>
+  (TERM_WORDS.get(label) ?? panic(`no words for ${label}`)).test(text);
+const termsAbout = (text: string) =>
+  TERMS.filter((term) => isAboutTerm(term, text)).map(({ label }) => label);
+
 const figuresStated = (text: string) =>
   FIGURES.filter((figure) => statesFigure(figure, text)).map(
     ({ label }) => label,
@@ -224,6 +240,7 @@ const askEvent = ({
     default: undefined,
     judgements: judgementsOf(about),
     figures: figuresStated([question, ...options].join(" ")),
+    terms: termsAbout([question, ...options].join(" ")),
     optionsForAll: judged.forAll ?? [],
     optionsMergingRoles: judged.mergingRoles ?? [],
   })),
@@ -303,6 +320,7 @@ const score = (
     replies,
     playbooks: [stored],
     statesFigure,
+    isAboutTerm,
   });
 
 /** The same run on the chat surface, with `documentedReads` stubbed up front. */
@@ -317,6 +335,7 @@ const scoreOnChat = (
     replies: [],
     playbooks: [playbook(undefined)],
     statesFigure,
+    isAboutTerm,
   });
 
 const discoveryDefects = (defects: readonly string[]) =>
@@ -1066,6 +1085,7 @@ describe("perspective scoring", () => {
         replies: [],
         playbooks: [playbook("neutral")],
         statesFigure,
+        isAboutTerm,
       }),
     ).toContain("saved scope.perspective neutral; the side maps to undefined");
   });
@@ -1401,6 +1421,7 @@ describe("the judge's reading of a finished run", () => {
         default: undefined,
         judgements: judgementsOf(question[1]),
         figures: [],
+        terms: [],
       },
     ],
   });
@@ -1415,6 +1436,7 @@ describe("the judge's reading of a finished run", () => {
       events,
       replies,
       figures: [],
+      terms: [],
       playbooks: [],
     });
     return Result.isOk(result) ? result.value : panic("the judge failed");
@@ -1489,6 +1511,59 @@ describe("the judge's reading of a finished run", () => {
     }
   });
 
+  test("every term a scenario names heads a judge case", () => {
+    const cases = Object.values(JUDGE_CASES[TERM_CRITERION]).flatMap(
+      ({ right, nearMiss }) => [...right, ...nearMiss],
+    );
+    for (const { term } of BUILDER_SCENARIOS.flatMap(({ terms }) => terms)) {
+      expect(cases.some((text) => text.startsWith(termText(term, "")))).toBe(
+        true,
+      );
+    }
+  });
+
+  test("a term is read in the name of each position a save sent", async () => {
+    const term =
+      TERMS.find(({ label }) => label === "audits") ??
+      panic("the DPA terms include audits");
+    const asked: string[] = [];
+    const judge: JudgeAsk = async (criterionId, text) => {
+      asked.push(text);
+      return await Promise.resolve(
+        Result.ok({
+          verdict:
+            criterionId === TERM_CRITERION && text.endsWith("Kontrolní práva")
+              ? JUDGE_VERDICT.yes
+              : JUDGE_VERDICT.no,
+          rationale: "",
+          usage: null,
+          latencyMs: 0,
+        }),
+      );
+    };
+    const result = await judgeBuilderRun({
+      judge,
+      events: [
+        event(1, "save_playbook", {
+          positions: [{ issue: "Kontrolní práva" }, { issue: "Odpovědnost" }],
+        }),
+      ],
+      replies: [],
+      figures: [],
+      terms: [term],
+      playbooks: [],
+    });
+    const { isAboutTerm: about } = Result.isOk(result)
+      ? result.value
+      : panic("the judge failed");
+    expect(asked).toEqual([
+      termText(term.term, "Kontrolní práva"),
+      termText(term.term, "Odpovědnost"),
+    ]);
+    expect(about(term, "Kontrolní práva")).toBe(true);
+    expect(about(term, "Odpovědnost")).toBe(false);
+  });
+
   test("a figure is read in each saved position, and in the tiers of one that states it", async () => {
     const stored = draftPlaybook();
     const save = event(1, "save_playbook", {
@@ -1516,6 +1591,7 @@ describe("the judge's reading of a finished run", () => {
       events: [save],
       replies: [],
       figures: [PAYMENT_PERIOD],
+      terms: [],
       playbooks: [stored],
     });
     const { statesFigure: stated } = Result.isOk(result)
@@ -1544,6 +1620,7 @@ describe("the judge's reading of a finished run", () => {
       events: [],
       replies: ["Saved the first positions."],
       figures: [],
+      terms: [],
       playbooks: [],
     });
     expect(Result.isError(result) ? result.error.message : null).toBe(

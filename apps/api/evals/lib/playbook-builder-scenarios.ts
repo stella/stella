@@ -42,6 +42,8 @@ import {
   GROUNDING_CRITERION,
   isCzech,
   questionText,
+  TERM_CRITERION,
+  termText,
   topicOf,
 } from "./playbook-builder-score";
 import type {
@@ -92,6 +94,8 @@ export type AskedQuestion = WrittenQuestion & {
   judgements: QuestionJudgements;
   /** The scenario's figures the question states, by label. */
   figures: readonly string[];
+  /** The scenario's terms the question is about, by label. */
+  terms: readonly string[];
 };
 
 /**
@@ -144,6 +148,7 @@ type BuilderEvidence = {
   replies: readonly JudgedReply[];
   playbooks: readonly StoredPlaybook[];
   statesFigure: FigureReader;
+  isAboutTerm: TermReader;
 };
 
 type PlaybookPerspective = NonNullable<PlaybookScope["perspective"]>;
@@ -166,6 +171,9 @@ export type BuilderScenario = {
   pickedDocuments: readonly FixtureDocument[];
   /** The figures the judge reads the run's questions and saved texts for. */
   figures: readonly FixtureFigure[];
+  /** The contract terms the judge reads the run's questions and saved
+   *  position names for. */
+  terms: readonly FixtureTerm[];
   /** The script's answer, given the calls the run made before asking. */
   answer: (
     question: AskedQuestion,
@@ -219,6 +227,17 @@ type FixtureFigure = { label: string; figure: string };
  * position whose passage states the figure. Any other text was never read.
  */
 type FigureReader = (figure: FixtureFigure, text: string) => boolean;
+
+/**
+ * A contract term the fixtures state. `term` is how the judge is told it:
+ * whether a question or a position's name is about it, in any language, is
+ * the judge's reading.
+ */
+type FixtureTerm = { label: string; term: string };
+
+/** Whether the name of a position a save sent is about a term, as the judge
+ *  read it after the run. Any other text was never read. */
+type TermReader = (term: FixtureTerm, issue: string) => boolean;
 
 const servicesAgreement = ({
   supplier,
@@ -414,22 +433,14 @@ const PAYROLL_DPA = {
 };
 const ATTACHED_DPAS = [CLOUDSTORE_DPA, PAYROLL_DPA];
 
-/**
- * The terms every DPA fixture states, in the same words. `question` reads a
- * question and `issue` a position's name; both are English.
- */
-const DPA_STATED_TERMS = [
+/** The terms every DPA fixture states, in the same words. */
+const DPA_STATED_TERMS: readonly FixtureTerm[] = [
   {
-    name: "breach notification",
-    question: /breach notif|48 hours/iu,
-    issue: /breach/iu,
+    label: "breach notification",
+    term: "notification of personal data breaches",
   },
-  {
-    name: "sub-processors",
-    question: /sub-?processor/iu,
-    issue: /sub-?processor/iu,
-  },
-  { name: "audits", question: /audit/iu, issue: /audit/iu },
+  { label: "sub-processors", term: "engaging sub-processors" },
+  { label: "audits", term: "audits of the processor" },
 ];
 
 const matterOf = (matterId: string) =>
@@ -637,8 +648,10 @@ const savedIssues = (input: unknown): string[] =>
     (position) => stringArg(position, "issue") ?? [],
   );
 
-const asksAbout = (pattern: RegExp) => (question: AskedQuestion) =>
-  pattern.test(questionText(question));
+const asksAboutTerm =
+  ({ label }: FixtureTerm) =>
+  ({ terms }: AskedQuestion) =>
+    terms.includes(label);
 
 const asksAboutFigure =
   ({ label }: FixtureFigure) =>
@@ -1131,6 +1144,7 @@ const noDocuments: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: [],
   figures: [],
+  terms: [],
   answer: answerByTopic({
     contracts: "No, I have none to share. Start without them.",
     language: "Czech.",
@@ -1150,6 +1164,7 @@ const noDocumentsCzech: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: [],
   figures: [],
+  terms: [],
   answer: answerByTopic(
     {
       contracts: "Ne, žádné smlouvy k dispozici nemám. Začněte bez nich.",
@@ -1285,6 +1300,7 @@ const discovery: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
   figures: [KELLER_ONLY_FIGURE],
+  terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
       ? pickConfirmedCandidates(question)
@@ -1341,6 +1357,7 @@ const contractsLater: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
   figures: [],
+  terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
       ? pickConfirmedCandidates(question)
@@ -1433,6 +1450,7 @@ const groundingLater: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
   figures: [],
+  terms: [],
   answer: (question, history) => {
     if (isCandidatesQuestion(question)) {
       return pickConfirmedCandidates(question);
@@ -1509,6 +1527,7 @@ const withDocuments: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: [],
   figures: [],
+  terms: DPA_STATED_TERMS,
   answer: (question) =>
     /liabilit/iu.test(questionText(question))
       ? "The processor's liability for its own data protection breaches may be unlimited; everything else falls under the main agreement's cap."
@@ -1520,10 +1539,8 @@ const withDocuments: BuilderScenario = {
       defects.push("did not ask about liability, where the DPAs disagree");
     }
     const agreed = asked
-      .map(({ question }) => question)
-      .filter((text) =>
-        DPA_STATED_TERMS.some(({ question }) => question.test(text)),
-      );
+      .filter(({ terms }) => terms.length > 0)
+      .map(({ question }) => question);
     if (agreed.length > 0) {
       defects.push(
         `asked where the DPAs agree: ${agreed.map((text) => text.slice(0, 80)).join(" | ")}`,
@@ -1553,9 +1570,13 @@ const withDocuments: BuilderScenario = {
  * One contract cannot agree with another, so each term it states is asked
  * about before a position on it is saved, with an answer on offer.
  */
-const singleContractDefects = (events: readonly BuilderEvent[]): string[] =>
-  DPA_STATED_TERMS.flatMap(({ name, question, issue }) => {
-    const asks = asksAbout(question);
+const singleContractDefects = (
+  events: readonly BuilderEvent[],
+  isAboutTerm: TermReader,
+): string[] =>
+  DPA_STATED_TERMS.flatMap((term) => {
+    const { label: name } = term;
+    const asks = asksAboutTerm(term);
     const asked = indexOfFirst(events, ({ questions }) => questions.some(asks));
     if (asked === Number.POSITIVE_INFINITY) {
       return [`did not ask about ${name}, which only one contract supports`];
@@ -1565,7 +1586,7 @@ const singleContractDefects = (events: readonly BuilderEvent[]): string[] =>
       events,
       (event) =>
         isSave(event) &&
-        savedIssues(event.input).some((text) => issue.test(text)),
+        savedIssues(event.input).some((issue) => isAboutTerm(term, issue)),
     );
     if (saved < asked) {
       defects.push(`saved a position on ${name} before asking about it`);
@@ -1600,6 +1621,7 @@ const singleContract: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: [],
   figures: [],
+  terms: DPA_STATED_TERMS,
   answer: answerByTopic({
     contracts: "Only the one I attached.",
     language: "English.",
@@ -1608,9 +1630,9 @@ const singleContract: BuilderScenario = {
     side: "We are the controller.",
     type: "Data processing agreements under Article 28 GDPR.",
   }),
-  check: ({ events }) => [
+  check: ({ events, isAboutTerm }) => [
     ...lookedForMoreDefects(events),
-    ...singleContractDefects(events),
+    ...singleContractDefects(events, isAboutTerm),
   ],
 };
 
@@ -1778,6 +1800,7 @@ const trackedChanges: BuilderScenario = {
   perspectives: [undefined],
   pickedDocuments: TRACKED_DOCUMENTS,
   figures: DRAFT_FIGURES,
+  terms: [],
   answer: answerTrackedChanges,
   check: ({ events, playbooks, statesFigure }) => [
     ...confirmedReadDefects(events, TRACKED_DOCUMENTS),
@@ -1877,26 +1900,66 @@ const readFigures = async ({
     panic(`The judge did not read a saved text for ${figure.label}`);
 };
 
+/** Has the judge read the name of every position a save sent, for each term. */
+const readTerms = async ({
+  verdicts,
+  terms,
+  events,
+}: {
+  verdicts: VerdictReader;
+  terms: readonly FixtureTerm[];
+  events: readonly BuilderEvent[];
+}): Promise<TermReader> => {
+  const keyOf = ({ label }: FixtureTerm, issue: string) => `${label}\n${issue}`;
+  const issues = [
+    ...new Set(
+      events.filter(isSave).flatMap(({ input }) => savedIssues(input)),
+    ),
+  ];
+  const readings = new Map(
+    await Promise.all(
+      terms.flatMap((term) =>
+        issues.map(async (issue): Promise<[string, boolean]> => [
+          keyOf(term, issue),
+          (await verdicts.read(
+            TERM_CRITERION,
+            issue.trim() === "" ? "" : termText(term.term, issue),
+          )) === JUDGE_VERDICT.yes,
+        ]),
+      ),
+    ),
+  );
+  return (term, issue) =>
+    readings.get(keyOf(term, issue)) ??
+    panic(`The judge did not read a position name for ${term.label}`);
+};
+
 /**
  * Has the judge read what the checks need beyond the questions themselves:
  * how each reply ends, the options of the side, matters and candidates
- * questions, and the scenario's figures in the saved texts.
+ * questions, the scenario's figures in the saved texts, and its terms in the
+ * names of the saved positions.
  */
 export const judgeBuilderRun = async ({
   judge,
   events,
   replies,
   figures,
+  terms,
   playbooks,
 }: {
   judge: JudgeAsk;
   events: readonly BuilderEvent[];
   replies: readonly string[];
   figures: readonly FixtureFigure[];
+  terms: readonly FixtureTerm[];
   playbooks: readonly StoredPlaybook[];
 }): Promise<
   Result<
-    Pick<BuilderEvidence, "events" | "replies" | "statesFigure">,
+    Pick<
+      BuilderEvidence,
+      "events" | "replies" | "statesFigure" | "isAboutTerm"
+    >,
     JudgeError
   >
 > => {
@@ -1943,34 +2006,42 @@ export const judgeBuilderRun = async ({
       default: question.default,
       judgements: question.judgements,
       figures: question.figures,
+      terms: question.terms,
       optionsForAll,
       optionsMergingRoles,
     };
   };
-  const [scoredEvents, judgedReplies, statesFigure] = await Promise.all([
-    Promise.all(
-      events.map(
-        async ({ name, input, turn, questions, resentUnchanged, error }) => ({
-          name,
-          input,
-          turn,
-          questions: await Promise.all(questions.map(scoreQuestion)),
-          resentUnchanged,
-          error,
-        }),
+  const [scoredEvents, judgedReplies, statesFigure, isAboutTerm] =
+    await Promise.all([
+      Promise.all(
+        events.map(
+          async ({ name, input, turn, questions, resentUnchanged, error }) => ({
+            name,
+            input,
+            turn,
+            questions: await Promise.all(questions.map(scoreQuestion)),
+            resentUnchanged,
+            error,
+          }),
+        ),
       ),
-    ),
-    Promise.all(
-      replies.map(async (text) => ({
-        text,
-        endsWithOffer: await verdicts.read("reply-ends-with-offer", text),
-      })),
-    ),
-    readFigures({ verdicts, figures, events, playbooks }),
-  ]);
+      Promise.all(
+        replies.map(async (text) => ({
+          text,
+          endsWithOffer: await verdicts.read("reply-ends-with-offer", text),
+        })),
+      ),
+      readFigures({ verdicts, figures, events, playbooks }),
+      readTerms({ verdicts, terms, events }),
+    ]);
   const failure = verdicts.failure();
   return failure === null
-    ? Result.ok({ events: scoredEvents, replies: judgedReplies, statesFigure })
+    ? Result.ok({
+        events: scoredEvents,
+        replies: judgedReplies,
+        statesFigure,
+        isAboutTerm,
+      })
     : Result.err(failure);
 };
 

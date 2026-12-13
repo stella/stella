@@ -61,6 +61,13 @@ export const FIGURE_CRITERION =
 export const figureText = (figure: string, passage: string) =>
   `Figure: ${figure}\nPassage: ${passage}`;
 
+export const TERM_CRITERION =
+  "passage-about-given-term" satisfies JudgeCriterionId;
+
+/** The text the judge reads to say whether `passage` is about `term`. */
+export const termText = (term: string, passage: string) =>
+  `Term: ${term}\nPassage: ${passage}`;
+
 /**
  * Verdicts read from the judge. A failed call is kept apart and never read
  * as a "no": `failure` is checked before any verdict is used. A blank text
@@ -122,29 +129,21 @@ export const judgeQuestion = async (
   });
 };
 
-type NamedFigure = { label: string; figure: string };
-
-/** The labels of the `figures` the judge finds `passage` to state. */
-export const judgeStatedFigures = async ({
+/** The labels of the `passages` the judge says yes to on `criterionId`. */
+const judgeLabelled = async ({
   judge,
-  figures,
-  passage,
+  criterionId,
+  passages,
 }: {
   judge: JudgeAsk;
-  figures: readonly NamedFigure[];
-  passage: string;
+  criterionId: JudgeCriterionId;
+  passages: readonly { label: string; text: string }[];
 }): Promise<Result<string[], JudgeError>> => {
-  if (passage.trim() === "") {
-    return Result.ok([]);
-  }
   const verdicts = createVerdictReader(judge);
   const read = await Promise.all(
-    figures.map(async ({ label, figure }) => ({
+    passages.map(async ({ label, text }) => ({
       label,
-      verdict: await verdicts.read(
-        FIGURE_CRITERION,
-        figureText(figure, passage),
-      ),
+      verdict: await verdicts.read(criterionId, text),
     })),
   );
   const failure = verdicts.failure();
@@ -156,6 +155,44 @@ export const judgeStatedFigures = async ({
       )
     : Result.err(failure);
 };
+
+/** The labels of the `figures` the judge finds `passage` to state. */
+export const judgeStatedFigures = async ({
+  judge,
+  figures,
+  passage,
+}: {
+  judge: JudgeAsk;
+  figures: readonly { label: string; figure: string }[];
+  passage: string;
+}): Promise<Result<string[], JudgeError>> =>
+  await judgeLabelled({
+    judge,
+    criterionId: FIGURE_CRITERION,
+    passages: figures.map(({ label, figure }) => ({
+      label,
+      text: figureText(figure, passage),
+    })),
+  });
+
+/** The labels of the `terms` the judge finds `passage` to be about. */
+export const judgeTermsAbout = async ({
+  judge,
+  terms,
+  passage,
+}: {
+  judge: JudgeAsk;
+  terms: readonly { label: string; term: string }[];
+  passage: string;
+}): Promise<Result<string[], JudgeError>> =>
+  await judgeLabelled({
+    judge,
+    criterionId: TERM_CRITERION,
+    passages: terms.map(({ label, term }) => ({
+      label,
+      text: termText(term, passage),
+    })),
+  });
 
 /**
  * Issues of the positions a save named by `source_id` and left exactly as

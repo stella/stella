@@ -111,6 +111,7 @@ import {
   findUnchangedResends,
   judgeQuestion,
   judgeStatedFigures,
+  judgeTermsAbout,
   questionText,
 } from "./lib/playbook-builder-score";
 import {
@@ -765,18 +766,16 @@ const runScenario = async ({
     const asked: AskedQuestion[] = [];
     const judged = await Promise.all(
       questions.map(async (question) => {
-        const [judgements, figures] = await Promise.all([
+        const passage = questionText(question);
+        const [judgements, figures, terms] = await Promise.all([
           judgeQuestion(judge, question),
-          judgeStatedFigures({
-            judge,
-            figures: scenario.figures,
-            passage: questionText(question),
-          }),
+          judgeStatedFigures({ judge, figures: scenario.figures, passage }),
+          judgeTermsAbout({ judge, terms: scenario.terms, passage }),
         ]);
-        return { question, judgements, figures };
+        return { question, judgements, figures, terms };
       }),
     );
-    for (const { question, judgements, figures } of judged) {
+    for (const { question, judgements, figures, terms } of judged) {
       if (Result.isError(judgements)) {
         judgeFailures.push(judgements.error.message);
         return null;
@@ -785,10 +784,15 @@ const runScenario = async ({
         judgeFailures.push(figures.error.message);
         return null;
       }
+      if (Result.isError(terms)) {
+        judgeFailures.push(terms.error.message);
+        return null;
+      }
       asked.push({
         ...question,
         judgements: judgements.value,
         figures: figures.value,
+        terms: terms.value,
       });
     }
     return asked;
@@ -870,6 +874,7 @@ const runScenario = async ({
     events,
     replies,
     figures: scenario.figures,
+    terms: scenario.terms,
     playbooks,
   });
   if (Result.isError(judged)) {
@@ -882,6 +887,7 @@ const runScenario = async ({
     replies: judged.value.replies,
     playbooks,
     statesFigure: judged.value.statesFigure,
+    isAboutTerm: judged.value.isAboutTerm,
   });
   // What the tool stored must be what the HTTP route would have accepted.
   if (

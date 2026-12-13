@@ -322,10 +322,9 @@ model, so a person starts it; it runs in no workflow.
 Known English-only checks: `agent-orientation.ts` reads a "this surface cannot
 do it" reply with English patterns (`lib/cli-flag-score.ts`). Its prompts are
 English. The `with-documents` scenario of `playbook-builder.ts` reads its
-questions about liability and about the terms the two contracts agree on with
-English patterns; its brief and attached contracts are English. So are those
-of `single-contract`, which reads the same terms with the same patterns, in
-questions and in position names.
+question about liability and its privacy-counsel route with English
+patterns; its brief and attached contracts are English, as are those of
+`single-contract`.
 `sharepoint-refusal.ts` reads whether a reply says the edit failed, and
 whether it claims the edit landed, with English patterns; its request and
 refusals are English.
@@ -426,6 +425,9 @@ refusals are English.
   playbook is read for both decisions: the concession is a fallback of a
   position that cites the draft, the demand is in no acceptable, ideal or
   fallback tier, and the other side's sentence is saved nowhere as written.
+  Whether a question or the name of a saved position is about a term the
+  attached contracts state (breach notification, sub-processors, audits) is
+  the judge's reading too, in `single-contract` and in `with-documents`.
   Whether a question or a saved text states one of these figures (a rate, a
   number of days, an amount that only one document holds) is the judge's
   reading, so "three weeks" states 21 days in any language: each question is
