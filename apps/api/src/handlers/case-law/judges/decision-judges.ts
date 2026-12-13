@@ -18,6 +18,7 @@ import type { Transaction } from "@/api/db/types";
 import { matchCzechDeclinedName } from "@/api/handlers/case-law/judges/czech-declined-name";
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import type { SafeId } from "@/api/lib/branded-types";
+import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { logger } from "@/api/lib/observability/logger";
@@ -110,15 +111,16 @@ const decisionJudgeRows = <Name extends string>(
   });
 };
 
+/** The judge a printed name states, or none where it is no storable name. */
 const keyedPrintedJudge = <Name extends string>({
   role,
   nameAsPrinted,
-}: PrintedJudge<Name>): KeyedDecisionJudge<Name> => ({
-  role,
-  nameAsPrinted,
-  nameKey: judgeNameKey(nameAsPrinted),
-  judgeId: null,
-});
+}: PrintedJudge<Name>): KeyedDecisionJudge<Name>[] => {
+  const storage = judgeNameStorage(nameAsPrinted);
+  return storage.type === "storable"
+    ? [{ role, nameAsPrinted, nameKey: storage.nameKey, judgeId: null }]
+    : [];
+};
 
 /** The printed statements a stored bench exposes in role and position order. */
 export const printedDecisionJudgesForStorage = <Name extends string>(
@@ -133,7 +135,7 @@ export const printedDecisionJudgesForStorage = <Name extends string>(
   ) {
     return null;
   }
-  return decisionJudgeRows(decisionId, judges.map(keyedPrintedJudge)).map(
+  return decisionJudgeRows(decisionId, judges.flatMap(keyedPrintedJudge)).map(
     ({ role, nameAsPrinted }) => ({ role, nameAsPrinted }),
   );
 };
@@ -200,7 +202,7 @@ const courtRoster = async (
 const keyedJudges = async (
   tx: DecisionJudgeWriter,
   decisionCourt: DecisionCourt,
-  judges: readonly DecisionJudgeInput[],
+  { decisionId, judges }: ReplaceDecisionJudgesOptions,
 ): Promise<KeyedDecisionJudge[]> => {
   const roster = judges.some((judge) => judge.czechDeclinedName !== undefined)
     ? await courtRoster(tx, decisionCourt)
@@ -208,7 +210,19 @@ const keyedJudges = async (
 
   return judges.flatMap((judge): KeyedDecisionJudge[] => {
     if (judge.czechDeclinedName === undefined) {
-      return [keyedPrintedJudge(judge)];
+      const storage = judgeNameStorage(judge.nameAsPrinted);
+      if (storage.type === "overlong") {
+        logger.warn("case_law.judge_unstorable", {
+          country: decisionCourt.country,
+          court: decisionCourt.court,
+          decisionId,
+          role: judge.role,
+          characters: storage.characters,
+          keyCharacters: storage.keyCharacters,
+        });
+        return [];
+      }
+      return [{ ...judge, nameKey: storage.nameKey, judgeId: null }];
     }
     const match = matchCzechDeclinedName(judge.czechDeclinedName, roster);
     switch (match.type) {
@@ -244,7 +258,8 @@ const keyedJudges = async (
  * A printed name is stored whether or not the court's roster has been
  * imported: an unmatched one keeps `judge_id` null and is linked by
  * {@link relinkUnmatchedDecisionJudgesPage} once the roster arrives. A declined
- * name is stored only once the roster places it (see {@link keyedJudges}). The
+ * name is stored only once the roster places it (see {@link keyedJudges}), and
+ * text too long to be a stored name is left out. Either
  * miss is reported, never swallowed: a court whose names never match is a
  * parser or roster defect, and silence is what would hide it.
  */
@@ -262,7 +277,7 @@ export const replaceDecisionJudges = async (
   const decisionCourt = await readDecisionCourt(tx, decisionId);
   const rows = decisionJudgeRows(
     decisionId,
-    await keyedJudges(tx, decisionCourt, judges),
+    await keyedJudges(tx, decisionCourt, { decisionId, judges }),
   );
   const unlinked = rows.filter(({ judgeId }) => judgeId === null);
   const rosterIds = await rosterIdsByNameKey(

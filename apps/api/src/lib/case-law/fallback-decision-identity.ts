@@ -15,6 +15,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { listingCourtIdentity } from "@/api/lib/case-law/decision-court-identity";
 import type { ListingCourtIdentity } from "@/api/lib/case-law/decision-court-identity";
 import { FALLBACK_DECISION_IDENTITY_PREFIX } from "@/api/lib/case-law/fallback-decision-identity-constants";
+import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
@@ -295,6 +296,12 @@ const publicationEvidence = (result: PublicationFieldsInput) => ({
   sheetNumber: result.sheetNumber,
 });
 
+/** A judge the stored row can name: a stored decision never states another. */
+const isStorableJudge = (judge: unknown): boolean =>
+  !isRecord(judge) ||
+  typeof judge["nameAsPrinted"] !== "string" ||
+  judgeNameStorage(judge["nameAsPrinted"]).type === "storable";
+
 const publicationFields = (result: PublicationFieldsInput) => {
   const metadata = splitStoredDecisionTextMetadata(
     result.metadata ?? {},
@@ -304,7 +311,7 @@ const publicationFields = (result: PublicationFieldsInput) => {
     decisionDate: result.decisionDate,
     decisionType: result.decisionType,
     evidence: publicationEvidence(result),
-    judges: result.judges,
+    judges: result.judges?.filter(isStorableJudge) ?? result.judges,
     sourceUrl: result.sourceUrl,
     documentUrl: result.documentUrl,
     identifiers: identifiers?.map((identifier) => ({
