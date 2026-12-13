@@ -118,12 +118,6 @@
         "src/**/*.tear.ts",
         "scripts/**/*.test.ts",
         "evals/**/*.test.ts"
-      ],
-      // Retained for one PR while origin/main still imports them during
-      // merge-base CLI contract and runtime packaging parity checks.
-      "ignoreDependencies": [
-        "@aws-sdk/client-cloudwatch",
-        "@aws-sdk/client-lambda"
       ]
     },
     "apps/web": {
