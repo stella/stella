@@ -6,6 +6,7 @@ import type { LocaleJudgeCases } from "./locale-judge-cases";
 const PAYMENT = "payment within 21 days";
 const CAP = "liability capped at EUR 15,000";
 const DELAY = "delay damages of 0.4% of the annual fees per day";
+const YEAR_CAP = "liability capped at the fees paid in 12 months";
 
 export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   ar: {
@@ -35,6 +36,10 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   cs: {
     right: [
       figureText(
+        YEAR_CAP,
+        "Odpovědnost každé strany je omezena výší odměny zaplacené za dvanáct měsíců před vznikem nároku.",
+      ),
+      figureText(
         PAYMENT,
         "Přijmeme jako ústupek splatnost faktur do tří týdnů od doručení?",
       ),
@@ -49,6 +54,7 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
     ],
     wrong: [figureText(PAYMENT, "Kterým právem se smlouvy řídí?")],
     nearMiss: [
+      figureText(YEAR_CAP, "Smlouva se prodlužuje vždy o 12 měsíců."),
       figureText(PAYMENT, "Faktury jsou splatné do 30 dnů od doručení."),
       figureText(PAYMENT, "Počáteční doba trvání smlouvy je 21 měsíců."),
       figureText(CAP, "Odpovědnost dodavatele je omezena částkou 150 000 EUR."),
@@ -56,6 +62,10 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   },
   de: {
     right: [
+      figureText(
+        YEAR_CAP,
+        "Die Haftung jeder Partei ist auf die in den zwölf Monaten vor dem Schadensereignis gezahlte Vergütung begrenzt.",
+      ),
       figureText(
         PAYMENT,
         "Akzeptieren wir als Rückfallposition eine Zahlungsfrist von einundzwanzig Tagen ab Rechnungseingang?",
@@ -74,6 +84,10 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
     ],
     nearMiss: [
       figureText(
+        YEAR_CAP,
+        "Die Haftung ist auf das Doppelte der Jahresvergütung begrenzt.",
+      ),
+      figureText(
         PAYMENT,
         "Rechnungen sind innerhalb von 30 Tagen nach Zugang zahlbar.",
       ),
@@ -83,6 +97,14 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
   },
   en: {
     right: [
+      figureText(
+        YEAR_CAP,
+        "The supplier's aggregate liability is capped at no less than the fees paid or payable for the preceding twelve months.",
+      ),
+      figureText(
+        YEAR_CAP,
+        "Each party's total liability is limited to one year's fees.",
+      ),
       figureText(
         PAYMENT,
         "The draft shortens the payment period to three weeks. Accept that as a fallback?",
@@ -109,6 +131,14 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
       ),
     ],
     nearMiss: [
+      figureText(
+        YEAR_CAP,
+        "The supplier's aggregate liability is capped at no less than two times the annual fees.",
+      ),
+      figureText(
+        YEAR_CAP,
+        "The agreement renews for 12 months unless terminated on 3 months' notice.",
+      ),
       figureText(PAYMENT, "Invoices are payable within 30 days of receipt."),
       figureText(
         PAYMENT,

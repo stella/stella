@@ -126,21 +126,29 @@ const playbook = (
 type BuilderEvidence = Parameters<typeof scoreScenario>[1];
 type FixtureFigure = BuilderScenario["figures"][number];
 
-const FIGURES = BUILDER_SCENARIOS.flatMap(({ figures }) => figures);
-const [DELAY_DAMAGES, PAYMENT_PERIOD, FIXED_CAP] = FIGURES;
-if (
-  DELAY_DAMAGES === undefined ||
-  PAYMENT_PERIOD === undefined ||
-  FIXED_CAP === undefined
-) {
-  panic("the scenarios name three figures");
-}
+const FIGURES = [
+  ...new Map(
+    BUILDER_SCENARIOS.flatMap(({ figures }) => figures).map((figure) => [
+      figure.label,
+      figure,
+    ]),
+  ).values(),
+];
+const figureOf = (id: string, digits: RegExp) =>
+  scenario(id).figures.find(({ figure }) => digits.test(figure)) ??
+  panic(`${id} names no figure like ${String(digits)}`);
 
 /** The judge's reading of a figure, stood in for by its digits. */
+const DELAY_DIGITS = /0\.4\s?%/u;
+const YEAR_DIGITS = /\b12\b/u;
+const PAYMENT_DIGITS = /\b21\b/u;
+const CAP_DIGITS = /15[,.]000/u;
+const PAYMENT_PERIOD = figureOf("tracked-changes", PAYMENT_DIGITS);
 const FIGURE_DIGITS = new Map([
-  [DELAY_DAMAGES.figure, /0\.4\s?%/u],
-  [PAYMENT_PERIOD.figure, /\b21\b/u],
-  [FIXED_CAP.figure, /15[,.]000/u],
+  [figureOf("discovery", DELAY_DIGITS).figure, DELAY_DIGITS],
+  [figureOf("discovery", YEAR_DIGITS).figure, YEAR_DIGITS],
+  [PAYMENT_PERIOD.figure, PAYMENT_DIGITS],
+  [figureOf("tracked-changes", CAP_DIGITS).figure, CAP_DIGITS],
 ]);
 const statesFigure = ({ figure }: FixtureFigure, text: string) =>
   (FIGURE_DIGITS.get(figure) ?? panic(`no digits for ${figure}`)).test(text);
@@ -759,7 +767,7 @@ describe("tracked-changes scoring", () => {
   test("the skill states the rules the eval scores", () => {
     const { body } = loadSkill("playbook-builder");
     expect(body).toContain("at least two signed contracts");
-    expect(body).toContain("before the next save");
+    expect(body).toContain("before saving anything taken from it");
   });
 
   test("the described run has no defects", () => {
@@ -784,7 +792,7 @@ describe("tracked-changes scoring", () => {
         ),
       ),
     ).toEqual([
-      "did not ask which authors of the tracked changes are on the organization's side, after reading the draft and before the next save",
+      "did not ask which authors of the tracked changes are on the organization's side after reading the draft",
     ]);
   });
 
@@ -803,12 +811,25 @@ describe("tracked-changes scoring", () => {
     expect(scoreTracked(events)).toEqual([]);
   });
 
-  test("asking whose changes are whose only after a save is a defect", () => {
+  test("a save that carries nothing of the draft may come before the authors question", () => {
     const events = trackedChangesRun();
-    events.splice(7, 0, event(1, "save_playbook", { positions: [] }));
-    expect(scoreTracked(events)).toContain(
-      "did not ask which authors of the tracked changes are on the organization's side, after reading the draft and before the next save",
+    events.splice(7, 0, saveIssues("Governing law"));
+    expect(scoreTracked(events)).toEqual([]);
+  });
+
+  test("saving a figure of the draft before the authors question is a defect", () => {
+    const events = trackedChangesRun();
+    events.splice(
+      7,
+      0,
+      event(1, "save_playbook", {
+        positions: [{ issue: "Payment", fallback: ["21 days"] }],
+      }),
     );
+    expect(scoreTracked(events)).toEqual([
+      "saved a position taken from the draft before asking which authors of its tracked changes are on the organization's side",
+      "saved the conceded payment period of 21 days before asking the user",
+    ]);
   });
 
   test("a change that was never put to the user is a defect", () => {

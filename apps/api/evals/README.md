@@ -419,8 +419,8 @@ refusals are English.
   tracked changes as the read tool returns them (`<ins>`, `<del>` and
   `<comment>` tags with their authors; a test holds the fixture to the
   converter's output). The run asks which authors are on the organization's
-  side after reading the draft and before the next save, and puts each
-  change to the user before saving it. The script accepts the organization's
+  side after reading the draft and before any save that carries a figure of
+  the draft, and puts each change to the user before saving it. The script accepts the organization's
   own concession and refuses the other side's demand, and the stored
   playbook is read for both decisions: the concession is a fallback of a
   position that cites the draft, the demand is in no acceptable, ideal or
@@ -429,8 +429,8 @@ refusals are English.
   attached contracts state (breach notification, sub-processors, audits) is
   the judge's reading too, in `single-contract` and in `with-documents`.
   Whether a question or a saved text states one of these figures (a rate, a
-  number of days, an amount that only one document holds) is the judge's
-  reading, so "three weeks" states 21 days in any language: each question is
+  number of days, an amount that only one document holds), or the 12-month
+  liability cap the two signed agreements share, is the judge's reading, so "three weeks" states 21 days in any language: each question is
   read when it is asked, and after the run each saved position is read as
   one passage, then the tier texts of a stored position that states the
   figure.

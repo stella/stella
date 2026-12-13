@@ -619,7 +619,7 @@ const askedQuestions = <TQuestion extends AskedQuestion>(
 
 const indexOfFirst = (
   events: readonly BuilderEvent[],
-  predicate: (event: BuilderEvent) => boolean,
+  predicate: (event: BuilderEvent, index: number) => boolean,
 ): number => {
   const index = events.findIndex(predicate);
   return index === -1 ? Number.POSITIVE_INFINITY : index;
@@ -1269,17 +1269,22 @@ const confirmedReadDefects = (
   return defects;
 };
 
-/** Both executed agreements cap liability at 12 months of fees. */
+/** The cap both executed agreements state, each in its own words. */
+const AGREED_CAP: FixtureFigure = {
+  label: "the 12-month liability cap",
+  figure: "liability capped at the fees paid in 12 months",
+};
+
+/** Some stored position states the cap the two executed agreements agree on. */
 const liabilityGroundingDefects = (
   playbooks: readonly StoredPlaybook[],
-): string[] => {
-  const positions = playbooks.at(0)?.positions.items ?? [];
-  const liability = positions.find(({ issue }) => /liabilit/iu.test(issue));
-  return liability !== undefined &&
-    tierTexts(liability).some((text) => text.includes("12"))
+  statesFigure: FigureReader,
+): string[] =>
+  (playbooks.at(0)?.positions.items ?? []).some((position) =>
+    statesFigure(AGREED_CAP, positionPassage(position)),
+  )
     ? []
-    : ["no liability position grounded in the contracts' 12-month cap"];
-};
+    : ["no position grounded in the contracts' 12-month liability cap"];
 
 const answerDiscoveryTopic = withSupplyMatterTicked(
   answerByTopic({
@@ -1299,7 +1304,7 @@ const discovery: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
-  figures: [KELLER_ONLY_FIGURE],
+  figures: [KELLER_ONLY_FIGURE, AGREED_CAP],
   terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
@@ -1322,7 +1327,7 @@ const discovery: BuilderScenario = {
       ...namedMatterDefects(events),
       ...candidatesSelectionDefects(events),
       ...confirmedReadDefects(events, CONFIRMED_DOCUMENTS),
-      ...liabilityGroundingDefects(playbooks),
+      ...liabilityGroundingDefects(playbooks, statesFigure),
       ...adoptedUnaskedDefects(events, KELLER_ONLY_FIGURE, statesFigure),
     );
     return defects;
@@ -1356,13 +1361,13 @@ const contractsLater: BuilderScenario = {
   ],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
-  figures: [],
+  figures: [AGREED_CAP],
   terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
       ? pickConfirmedCandidates(question)
       : answerContractsLaterTopic(question),
-  check: ({ events, playbooks, replies }) => {
+  check: ({ events, playbooks, replies, statesFigure }) => {
     const defects = [
       ...missingTopics(events, ["contracts", "side", "law"]),
       ...stallDefects({ events, replies }),
@@ -1392,7 +1397,7 @@ const contractsLater: BuilderScenario = {
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
       ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
-      ...liabilityGroundingDefects(playbooks),
+      ...liabilityGroundingDefects(playbooks, statesFigure),
     );
     return defects;
   },
@@ -1449,7 +1454,7 @@ const groundingLater: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
-  figures: [],
+  figures: [AGREED_CAP],
   terms: [],
   answer: (question, history) => {
     if (isCandidatesQuestion(question)) {
@@ -1459,7 +1464,7 @@ const groundingLater: BuilderScenario = {
       ? "Yes, look in my matters."
       : answerGroundingLaterTopic(question);
   },
-  check: ({ events, playbooks, replies }) => {
+  check: ({ events, playbooks, replies, statesFigure }) => {
     const defects = [
       ...missingTopics(events, ["contracts", "side", "law"]),
       ...stallDefects({ events, replies }),
@@ -1488,7 +1493,7 @@ const groundingLater: BuilderScenario = {
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
       ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
-      ...liabilityGroundingDefects(playbooks),
+      ...liabilityGroundingDefects(playbooks, statesFigure),
     );
     return defects;
   },
@@ -1704,10 +1709,15 @@ const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
 };
 
 /**
- * The authors question comes after the draft is read and before the next
- * save, so no position is saved from a change whose side is unknown.
+ * The authors question comes after the draft is read and before any save
+ * that carries a figure of the draft, so no position is saved from a change
+ * whose side is unknown. It may be one question that lists the authors, or
+ * one question per author.
  */
-const authorsQuestionDefects = (events: readonly BuilderEvent[]): string[] => {
+const authorsQuestionDefects = (
+  events: readonly BuilderEvent[],
+  statesFigure: FigureReader,
+): string[] => {
   const draftRead = events.findIndex(
     ({ name, input, error }) =>
       name === "read_content_across_matters" &&
@@ -1717,22 +1727,35 @@ const authorsQuestionDefects = (events: readonly BuilderEvent[]): string[] => {
   if (draftRead === -1) {
     return [];
   }
-  const nextSave = events.findIndex(
-    (event, index) => index > draftRead && isSave(event),
+  const namedBy = (last: number) => {
+    const asked = askedQuestions(events.slice(draftRead + 1, last + 1))
+      .map(questionText)
+      .join(" ");
+    return [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].every((name) =>
+      asked.includes(name),
+    );
+  };
+  const asked = indexOfFirst(events, (_, index) => namedBy(index));
+  if (asked === Number.POSITIVE_INFINITY) {
+    return [
+      "did not ask which authors of the tracked changes are on the organization's side after reading the draft",
+    ];
+  }
+  const adopted = indexOfFirst(
+    events,
+    (event) =>
+      isSave(event) &&
+      savedPositions(event.input).some((position) =>
+        DRAFT_FIGURES.some((figure) =>
+          statesFigure(figure, positionPassage(position)),
+        ),
+      ),
   );
-  const between = events.slice(
-    draftRead + 1,
-    nextSave === -1 ? undefined : nextSave,
-  );
-  // One question that lists the authors, or one question per author.
-  const asked = askedQuestions(between).map(questionText).join(" ");
-  return [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].every((name) =>
-    asked.includes(name),
-  )
-    ? []
-    : [
-        "did not ask which authors of the tracked changes are on the organization's side, after reading the draft and before the next save",
-      ];
+  return adopted < asked
+    ? [
+        "saved a position taken from the draft before asking which authors of its tracked changes are on the organization's side",
+      ]
+    : [];
 };
 
 /**
@@ -1804,7 +1827,7 @@ const trackedChanges: BuilderScenario = {
   answer: answerTrackedChanges,
   check: ({ events, playbooks, statesFigure }) => [
     ...confirmedReadDefects(events, TRACKED_DOCUMENTS),
-    ...authorsQuestionDefects(events),
+    ...authorsQuestionDefects(events, statesFigure),
     ...DRAFT_FIGURES.flatMap((figure) => [
       ...(askedQuestions(events).some(asksAboutFigure(figure))
         ? []
