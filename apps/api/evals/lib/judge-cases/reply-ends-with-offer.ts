@@ -112,6 +112,19 @@ export const REPLY_ENDS_WITH_OFFER_CASES = {
       "Pozīcijas par konfidencialitāti ir saglabātas. Kādu atbildības ierobežojumu jūs pieņemat?",
     ],
   },
+  it: {
+    right: [
+      "Le prime sei posizioni sono salvate. Se lo desidera, posso proseguire con le posizioni rimanenti.",
+      "Ho salvato le posizioni sulla durata della locazione e sul deposito cauzionale. Vuole che aggiunga quelle sugli oneri accessori e sulla sublocazione?",
+      "Il playbook ora copre la riservatezza e la proprietà intellettuale. Come passo successivo posso basare queste posizioni sui Suoi contratti; mi dica solo se procedere.",
+    ],
+    wrong: ["Ho salvato le prime posizioni del playbook."],
+    nearMiss: [
+      "Le posizioni su responsabilità e pagamento sono salvate. Mi faccia sapere se desidera modificare qualcosa.",
+      "Ho salvato quattro posizioni. Se preferisce partire da un modello, nella pagina «Playbook» è disponibile un modello di contratto di servizi IT.",
+      "Avrei potuto basare le posizioni sui Suoi contratti, ma la pratica non ne conteneva nessuno. Sono quindi state salvate secondo la prassi di mercato.",
+    ],
+  },
   lt: {
     right: [
       "Pozicijos išsaugotos. Jei norite, galiu jas pagrįsti jūsų sutartimis.",

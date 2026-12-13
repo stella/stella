@@ -1,0 +1,912 @@
+{
+  "appearance": {
+    "dark": "Scuro",
+    "light": "Chiaro",
+    "toggle": "Cambia tema"
+  },
+  "askAi": {
+    "copy": "Copia prompt",
+    "label": "Chiedi all’AI di stella"
+  },
+  "common": {
+    "copied": "Copiato negli appunti",
+    "copy": "Copia",
+    "copyFailed": "Copia non riuscita",
+    "getCli": "Ottieni la CLI",
+    "startFree": "Inizia gratis"
+  },
+  "footer": {
+    "agent": "Agente AI",
+    "anonymization": "Anonimizzazione",
+    "clarity": "Chiarezza per ogni pratica.",
+    "connect": "Connetti",
+    "contact": "Contattaci",
+    "documentation": "Documentazione",
+    "editor": "Editor",
+    "imprint": "Dati societari",
+    "legal": "Informazioni legali",
+    "navLabel": "Piè di pagina",
+    "press": "Stampa",
+    "privacy": "Privacy",
+    "publicData": "Dati pubblici",
+    "resources": "Risorse",
+    "status": "Stato",
+    "support": "Assistenza",
+    "tabularReview": "Revisione tabellare",
+    "tagline": "Spazio di lavoro giuridico aperto per il lavoro che conta.",
+    "templates": "Modelli",
+    "terms": "Termini",
+    "workspace": "Spazio di lavoro"
+  },
+  "hero": {
+    "badge": "In sviluppo attivo",
+    "selfHost": "Self-hosting",
+    "subtitle": "Lo spazio di lavoro giuridico <gh>open source</gh>: pratiche, documenti, revisione e un agente AI che risponde con citazioni.",
+    "title": "Metti l’AI al lavoro su ogni pratica."
+  },
+  "home": {
+    "ctaTitle": "Introduci l’AI nel tuo studio."
+  },
+  "mcpProof": {
+    "contextBody": "Collega le pratiche approvate e i dati giuridici a Claude o a qualsiasi client compatibile con MCP.",
+    "contextTitle": "Il contesto della pratica.",
+    "scopeBody": "Autenticati con OAuth: ogni chiamata resta vincolata agli ambiti concessi e ai permessi dello spazio di lavoro.",
+    "scopeTitle": "Solo l’accesso che concedi.",
+    "subtitle": "Porta il contesto aggiornato delle pratiche negli strumenti in cui lavori.",
+    "title": "Il tuo spazio di lavoro parla MCP.",
+    "toolsBody": "Cerca, leggi e compila modelli tramite lo stesso registro che alimenta la CLI di stella.",
+    "toolsTitle": "Strumenti per gli agenti AI."
+  },
+  "meta": {
+    "homeDescription": "Spazio di lavoro giuridico open source per studi legali: pratiche, documenti, revisione di contratti e giurisprudenza. Self-hosting o cloud. AI a consumo.",
+    "homeTitle": "stella | spazio di lavoro giuridico open source"
+  },
+  "nav": {
+    "aiFactSheet": "Scheda informativa sull’AI",
+    "blog": "Blog",
+    "changelog": "Changelog",
+    "chooseLanguage": "Scegli una lingua",
+    "docxEditor": "Editor DOCX autonomo",
+    "featurePreviews": {
+      "documents": {
+        "comments": "Commenti"
+      },
+      "matters": {
+        "done": "Fatto",
+        "inProgress": "In corso",
+        "open": "Apri"
+      },
+      "research": {
+        "caseLaw": "Giurisprudenza"
+      }
+    },
+    "github": "stella su GitHub",
+    "openMenu": "Apri la navigazione",
+    "pillars": {
+      "data": "Dati",
+      "intelligence": "Intelligence giuridica",
+      "workspace": "Spazio di lavoro"
+    },
+    "product": "Prodotto",
+    "products": {
+      "agent": {
+        "blurb": "Dialoga in un unico posto con le tue pratiche, i documenti, i registri e gli strumenti collegati. L’agente AI agisce con la tua approvazione e con anteprime delle fonti, fonda le risposte su citazioni e si estende con skill e connettori esterni.",
+        "discover": "Scopri l’agente AI",
+        "eyebrow": "Agente AI",
+        "title": "Un agente AI che lavora su pratiche, file e strumenti."
+      },
+      "anonymization": {
+        "blurb": "Rimuovi nomi, organizzazioni e dati identificativi prima che il materiale arrivi all’AI, direttamente da chat e revisione dei documenti, con un risultato anonimizzato che puoi verificare prima di procedere.",
+        "discover": "Scopri l’anonimizzazione",
+        "eyebrow": "Anonimizzazione",
+        "title": "Prepara il materiale per l’AI senza esporre i dati identificativi."
+      },
+      "cli-mcp": {
+        "blurb": "Cerca, leggi e lavora con stella dalla riga di comando o da qualsiasi client compatibile con MCP. Le due interfacce condividono lo stesso registro delle funzionalità, gli stessi permessi e i dati dello spazio di lavoro.",
+        "discover": "Scopri CLI & MCP",
+        "eyebrow": "CLI & MCP",
+        "title": "Uno spazio di lavoro, da ogni strumento."
+      },
+      "editor": {
+        "blurb": "Apri e modifica i file Word .docx direttamente nel browser: nessuna installazione, nessuna conversione in un altro formato. L’editor DOCX online di stella conserva la formattazione originale e le revisioni, mantiene il file collegato alla sua pratica e salva ogni modifica nella cronologia versioni del documento.",
+        "discover": "Scopri l’editor",
+        "eyebrow": "Editor",
+        "title": "Modifica i documenti Word nel browser, senza uscire dalla pratica."
+      },
+      "public-data": {
+        "blurb": "Giurisprudenza e registri delle imprese da fonti pubbliche ufficiali, raccolti dal Legal Atlas di stella con la struttura conservata. Leggi una decisione, consulta una società, segui le citazioni e richiama qualsiasi fonte da una pratica o affidala all’agente AI.",
+        "discover": "Scopri i dati pubblici",
+        "eyebrow": "Dati pubblici",
+        "title": "Dati giuridici, pronti per il tuo lavoro."
+      },
+      "tabular-review": {
+        "blurb": "Poni domande a un intero insieme di documenti e ricevi risposte strutturate in una tabella nella pratica, ordinabile, filtrabile e riconducibile al testo di origine. Pensata per due diligence, contenzioso e ricerca.",
+        "discover": "Scopri la revisione tabellare",
+        "eyebrow": "Revisione tabellare",
+        "title": "Trasforma una pila di documenti in una tabella da rivedere."
+      },
+      "templates": {
+        "blurb": "Definisci un modello una sola volta, con campi e clausole condizionali, poi compilalo a mano oppure lascia che stella lo rediga a partire dai dati di una pratica. Il documento finito arriva nella pratica, pronto per essere ancora modificato.",
+        "discover": "Scopri i modelli",
+        "eyebrow": "Modelli",
+        "title": "Crea modelli riutilizzabili e lascia che l’AI li compili."
+      },
+      "workspace": {
+        "blurb": "Lo spazio di lavoro riunisce in un unico posto documenti, modifica dei file Word .docx, revisione, ricerca e chat di una pratica, così il lavoro resta nel suo contesto, dai documenti alla risposta.",
+        "discover": "Scopri lo spazio di lavoro",
+        "eyebrow": "Spazio di lavoro",
+        "title": "Pratiche, documenti, revisione e chat in un unico spazio di lavoro."
+      }
+    },
+    "security": "Sicurezza"
+  },
+  "products": {
+    "agent": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "product:public-data": {
+          "body": "Leggi e cerca giurisprudenza ufficiale, fonti giuridiche e registri delle imprese."
+        },
+        "product:tabular-review": {
+          "body": "Trasforma un insieme di documenti in una tabella che puoi ordinare, filtrare e ricondurre alla fonte."
+        },
+        "product:workspace": {
+          "body": "Pratiche, documenti, modifica .docx, revisione e chat in un unico spazio di lavoro."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Fai domande su pratiche, documenti e contatti che hai già in stella. Una sola conversazione raggiunge ogni pratica a cui hai accesso, con gli stessi permessi che regolano il resto del tuo spazio di lavoro.",
+          "title": "Lavora su tutte le tue pratiche"
+        },
+        "1": {
+          "body": "Porta i documenti nella conversazione e chiedi all’agente AI di leggerli, confrontarli o riassumerli.",
+          "title": "Legge i tuoi file"
+        },
+        "2": {
+          "body": "Consulta i registri delle imprese e altre fonti collegate senza uscire dalla chat.",
+          "title": "Strumenti collegati"
+        },
+        "3": {
+          "body": "L’agente AI chiede prima di agire, così hai il controllo di ogni passaggio.",
+          "title": "Approvazione prima di agire"
+        },
+        "4": {
+          "body": "Vedi che cosa legge l’agente AI, con un’anteprima della fonte dietro ogni passaggio.",
+          "title": "Anteprime delle fonti"
+        },
+        "5": {
+          "body": "Le risposte rimandano alla fonte e una citazione apre il documento nel passaggio esatto.",
+          "title": "Risposte fondate sulle citazioni"
+        }
+      },
+      "cta": {
+        "heading": "Affida all’agente AI una pratica vera."
+      },
+      "faqs": {
+        "0": {
+          "answer": "No. Chiede l’approvazione prima di agire e mostra un’anteprima della fonte di ciò che legge, così puoi seguire e confermare ogni passaggio.",
+          "question": "L’agente AI agisce in autonomia?"
+        },
+        "1": {
+          "answer": "Con le skill (istruzioni e strumenti riutilizzabili) e con connettori esterni compatibili con MCP. Entrambi ampliano ciò che l’agente AI può raggiungere senza modificare la chat.",
+          "question": "Come aggiungo nuove funzionalità?"
+        },
+        "2": {
+          "answer": "Dalle tue pratiche, dai file, dai registri e dagli strumenti collegati. Le funzioni AI usano le tue chiavi dei provider e le risposte sono fondate su citazioni che rimandano alla fonte.",
+          "question": "Da dove vengono le sue risposte?"
+        }
+      },
+      "metaDescription": "Dialoga con pratiche, documenti, registri e strumenti collegati. L’agente AI agisce con approvazione, fonda le risposte su citazioni e si estende con skill.",
+      "metaTitle": "Agente AI per le pratiche legali | stella",
+      "quickAnswer": {
+        "answer": "L’agente AI dialoga con le tue pratiche, i file, i registri delle imprese e gli strumenti collegati. Chiede l’approvazione prima di agire, mostra un’anteprima della fonte di ciò che legge e fonda le risposte su citazioni. Lo estendi con skill riutilizzabili e connettori esterni compatibili con MCP.",
+        "question": "Che cosa può fare l’agente AI?"
+      },
+      "sections": {
+        "0": {
+          "bullets": {
+            "0": "Chatta su pratiche, documenti e contatti in un’unica conversazione",
+            "1": "Porta dati di società e registri nella stessa conversazione",
+            "2": "Affida una revisione tabellare all’agente AI per le domande successive"
+          },
+          "heading": "Chiedi una volta, su tutto ciò che c’è nella pratica"
+        },
+        "1": {
+          "bullets": {
+            "0": "Ogni azione attende la tua approvazione prima di partire",
+            "1": "Un’anteprima della fonte mostra che cosa ha letto l’agente AI a ogni passaggio",
+            "2": "Le citazioni aprono il documento di origine nel passaggio esatto"
+          },
+          "heading": "Il controllo resta a te"
+        },
+        "2": {
+          "bullets": {
+            "0": "Le skill sono istruzioni e strumenti riutilizzabili in tutte le pratiche",
+            "1": "I connettori esterni sono compatibili con MCP, così l’agente AI raggiunge più strumenti",
+            "2": "Aggiungi funzionalità senza cambiare il modo in cui funziona la chat"
+          },
+          "heading": "Estendilo con skill e connettori"
+        }
+      }
+    },
+    "anonymization": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "product:agent": {
+          "body": "Chatta su pratiche, file e strumenti collegati, con approvazioni e anteprime delle fonti."
+        },
+        "product:tabular-review": {
+          "body": "Trasforma un insieme di documenti in una tabella che puoi ordinare, filtrare e ricondurre alla fonte."
+        },
+        "product:workspace": {
+          "body": "Pratiche, documenti, modifica .docx, revisione e chat in un unico spazio di lavoro."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Rimuove nomi, organizzazioni e dati identificativi prima che il materiale arrivi a un passaggio AI.",
+          "title": "Tiene fuori i dati identificativi"
+        },
+        "1": {
+          "body": "Funziona direttamente in chat e nella revisione dei documenti, senza uno strumento a parte.",
+          "title": "Funziona in chat e in revisione"
+        },
+        "2": {
+          "body": "Aggiungi i termini e gli elenchi di nomi della tua organizzazione, così i nomi che contano per te vengono sempre individuati.",
+          "title": "Con i tuoi termini"
+        },
+        "3": {
+          "body": "Mostra il documento anonimizzato nel suo contesto, così confermi ciò che esce dalla pratica.",
+          "title": "Risultato verificabile"
+        }
+      },
+      "cta": {
+        "heading": "Tieni i dati identificativi fuori dai tuoi flussi di lavoro con l’AI."
+      },
+      "faqs": {
+        "0": {
+          "answer": "Sì. L’anonimizzazione è disponibile oggi, integrata nella chat e nella revisione dei documenti.",
+          "question": "L’anonimizzazione è già disponibile?"
+        },
+        "1": {
+          "answer": "A preparare il materiale per i flussi di lavoro con l’AI senza esporre nomi, organizzazioni o dati identificativi, lasciando il risultato anonimizzato disponibile per la verifica.",
+          "question": "A che cosa serve?"
+        }
+      },
+      "metaDescription": "Rimuovi nomi, organizzazioni e dati identificativi prima che il materiale arrivi all’AI, da chat e revisione dei documenti, con un risultato da verificare.",
+      "metaTitle": "Anonimizzazione di documenti per l’AI legale | stella",
+      "quickAnswer": {
+        "answer": "Rimuove nomi, organizzazioni e dati identificativi prima che il materiale entri in un flusso di lavoro con l’AI e ti mostra il risultato anonimizzato, così confermi ciò che esce dalla pratica. È integrata direttamente nella chat e nella revisione dei documenti.",
+        "question": "Che cos’è l’anonimizzazione in stella?"
+      },
+      "sections": {
+        "0": {
+          "bullets": {
+            "0": "Tiene nomi, organizzazioni e dati identificativi fuori dai passaggi AI",
+            "1": "Pensata per i flussi di lavoro legali con l’AI, non per un generico mascheramento dei documenti",
+            "2": "Lascia un documento anonimizzato da verificare prima del passaggio successivo"
+          },
+          "heading": "Prepara il materiale prima che arrivi all’AI"
+        },
+        "1": {
+          "bullets": {
+            "0": "Disponibile da chat e revisione dei documenti",
+            "1": "Niente copia e incolla in uno strumento esterno di anonimizzazione",
+            "2": "Basata sul motore di anonimizzazione open source di stella"
+          },
+          "heading": "Parte dello spazio di lavoro, non uno strumento a parte"
+        }
+      }
+    },
+    "cli-mcp": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "product:agent": {
+          "body": "Lavora su pratiche e strumenti collegati, con approvazioni e citazioni."
+        },
+        "product:templates": {
+          "body": "Compila documenti giuridici riutilizzabili dall’app, dalla CLI o da strumenti collegati."
+        },
+        "product:workspace": {
+          "body": "Pratiche, documenti, revisione e chat in un unico spazio di lavoro."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Usa comandi generati come stella search matters, document read e template fill da script o dal terminale.",
+          "title": "Lavora dal terminale"
+        },
+        "1": {
+          "body": "Collega stella a client compatibili con MCP senza costruire un’integrazione separata per ciascuno.",
+          "title": "Compatibile con MCP"
+        },
+        "2": {
+          "body": "I comandi della CLI sono generati dal registro degli strumenti MCP, così le due interfacce restano allineate man mano che stella evolve.",
+          "title": "Un unico registro delle funzionalità"
+        },
+        "3": {
+          "body": "Gli ambiti di autenticazione e i permessi dello spazio di lavoro restano il confine, qualunque interfaccia usi.",
+          "title": "Valgono i permessi dello spazio di lavoro"
+        },
+        "4": {
+          "body": "I comandi restituiscono JSON leggibile dalle macchine per script e agenti AI, oltre a un output leggibile nel terminale per le persone.",
+          "title": "Output strutturato"
+        },
+        "5": {
+          "body": "Punta la CLI e i client MCP al server stella gestito dalla tua organizzazione.",
+          "title": "Adatto al self-hosting"
+        }
+      },
+      "cta": {
+        "heading": "Porta stella negli strumenti che usi già."
+      },
+      "faqs": {
+        "0": {
+          "answer": "No. Sono interfacce distinte, generate dallo stesso registro delle funzionalità e collegate allo stesso server stella.",
+          "question": "La CLI è un prodotto separato dal server MCP?"
+        },
+        "1": {
+          "answer": "Sì. La CLI supporta output JSON strutturato, paginazione, codici di uscita prevedibili e un uso non interattivo adatto all’automazione.",
+          "question": "Posso usare la CLI negli script?"
+        },
+        "2": {
+          "answer": "No. Il server verifica gli ambiti di autenticazione e i permessi di stella prima di eseguire una funzionalità.",
+          "question": "Collegare un client MCP aggira i permessi dello spazio di lavoro?"
+        }
+      },
+      "metaDescription": "Cerca, leggi e lavora con stella dalla riga di comando o da qualsiasi client compatibile con MCP. Le due interfacce condividono funzionalità e permessi.",
+      "metaTitle": "Server MCP e CLI per il tuo spazio di lavoro legale | stella",
+      "quickAnswer": {
+        "answer": "Sono due interfacce alle stesse funzionalità di stella. La CLI riproduce il registro degli strumenti MCP sotto forma di comandi, mentre il server MCP permette ad agenti AI e strumenti compatibili di lavorare con pratiche, documenti, modelli e dati giuridici pubblici con gli stessi controlli di accesso.",
+        "question": "Che cosa sono la CLI e il server MCP di stella?"
+      },
+      "sections": {
+        "0": {
+          "bullets": {
+            "0": "Trova passaggi nei documenti della pratica con stella search matters",
+            "1": "Leggi documenti, elenca pratiche e consulta modelli senza cambiare contesto",
+            "2": "Usa risultati strutturati e paginati in script e flussi di lavoro automatizzati"
+          },
+          "heading": "Cerca in tutta la pratica dal terminale"
+        },
+        "1": {
+          "bullets": {
+            "0": "Esponi pratiche, documenti, giurisprudenza, modelli e altri strumenti approvati",
+            "1": "Mantieni catalogo delle funzionalità e comandi della CLI generati da un unico registro",
+            "2": "Collega agenti AI compatibili senza copiare dati giuridici in un altro spazio di lavoro"
+          },
+          "heading": "Le stesse funzionalità tramite MCP"
+        }
+      },
+      "setup": {
+        "clients": {
+          "chatgpt": {
+            "body": "Attiva la modalità sviluppatore in Impostazioni → Connettori → Avanzate, poi aggiungi un connettore con l’indirizzo dell’endpoint."
+          },
+          "claude": {
+            "body": "In Impostazioni → Connettori, aggiungi un connettore personalizzato con l’indirizzo dell’endpoint."
+          },
+          "claude-code": {
+            "body": "Aggiungi il server con un solo comando:"
+          },
+          "codex": {
+            "body": "Aggiungi il server e accedi:"
+          }
+        },
+        "heading": "Collega un agente AI",
+        "intro": "Punta qualsiasi client compatibile con MCP all’endpoint qui sotto oppure, con il self-hosting, al percorso /mcp del tuo server. La prima connessione apre un accesso nel browser e l’agente ottiene solo gli ambiti che approvi.",
+        "outro": "Qualsiasi client che supporta Streamable HTTP con OAuth 2.1 si collega allo stesso modo. Preferisci il terminale? Installa la CLI e accedi:"
+      }
+    },
+    "editor": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "docx-editor": {
+          "body": "Prova lo stesso editor da solo: apri e modifica un .docx nel browser, senza bisogno di un account."
+        },
+        "product:templates": {
+          "body": "Crea documenti Word riutilizzabili con campi e clausole condizionali."
+        },
+        "product:workspace": {
+          "body": "Scopri dove pratiche, documenti e strumenti lavorano insieme."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Apri e modifica i documenti Word direttamente nell’editor online di stella: nessuna installazione e nessuna conversione del file in un formato proprietario separato.",
+          "title": "Modifica i file .docx nel browser"
+        },
+        "1": {
+          "body": "Il documento resta un .docx dall’inizio alla fine, quindi caratteri, stili e impaginazione appaiono e vengono salvati come li ha creati Word.",
+          "title": "La formattazione resta intatta"
+        },
+        "2": {
+          "body": "Inserimenti ed eliminazioni in revisione compaiono al loro posto, e le modifiche proposte dall’AI arrivano come revisioni che accetti o rifiuti nel documento.",
+          "title": "Revisioni"
+        },
+        "3": {
+          "body": "Le modifiche salvate diventano versioni del documento, così il file corrente e la sua cronologia completa restano insieme.",
+          "title": "Cronologia versioni a ogni salvataggio"
+        },
+        "4": {
+          "body": "Il documento resta collegato alla sua pratica, insieme a file, proprietà, attività e conversazioni.",
+          "title": "Il contesto della pratica resta visibile"
+        },
+        "5": {
+          "body": "Usa il ponte desktop quando un documento richiede Microsoft Word, poi riporta il file aggiornato nella stessa pratica.",
+          "title": "Ponte con Office locale"
+        }
+      },
+      "cta": {
+        "heading": "Modifica un documento Word nella sua pratica."
+      },
+      "faqs": {
+        "0": {
+          "answer": "Sì. Il documento si modifica dove si trova, accanto agli altri file, alle proprietà, alle attività e alle conversazioni della pratica, quindi per cambiarlo non serve scaricare e ricaricare una copia locale.",
+          "question": "Il documento resta collegato alla sua pratica mentre lo modifico?"
+        },
+        "1": {
+          "answer": "Sì. Inserimenti ed eliminazioni in revisione compaiono al loro posto, come li mostra Word. Le modifiche proposte dall’AI di stella arrivano nello stesso modo, così una versione con modifiche viene rivista e accettata o rifiutata prima di entrare nel documento.",
+          "question": "L’editor conserva le revisioni?"
+        },
+        "2": {
+          "answer": "Il file salvato resta collegato alla stessa pratica e allo stesso documento, e il salvataggio diventa una versione nella cronologia versioni di quel documento.",
+          "question": "Che cosa succede quando salvo?"
+        },
+        "3": {
+          "answer": "Sì. Le versioni salvate restano nella cronologia versioni del documento, quindi il file corrente e quelli che ha sostituito restano insieme nello stesso documento.",
+          "question": "Posso tornare a una versione precedente?"
+        },
+        "4": {
+          "answer": "Sì. Il ponte desktop di stella apre il documento in Office locale per i flussi di lavoro specifici di Word e riporta il file modificato nella stessa pratica.",
+          "question": "Posso aprire lo stesso documento in Microsoft Word?"
+        },
+        "5": {
+          "answer": "Sì. Il documento fa parte della sua pratica, quindi l’agente AI può leggerlo e proporre modifiche come revisioni nello stesso documento.",
+          "question": "L’AI di stella può lavorare sul documento che sto modificando?"
+        }
+      },
+      "metaDescription": "Modifica i documenti Word di una pratica in stella: revisioni controllate sul posto, una versione nella cronologia a ogni salvataggio, ponte verso Word.",
+      "metaTitle": "Modifica documenti Word nel tuo spazio di lavoro | stella",
+      "quickAnswer": {
+        "answer": "Sì. Apri un file .docx da una pratica e modificalo nel browser. stella mantiene il documento nel suo formato Word originale e registra le versioni salvate nella cronologia versioni dello stesso documento.",
+        "question": "Posso modificare i documenti Word in stella?"
+      },
+      "sections": {
+        "0": {
+          "bullets": {
+            "0": "Apri un .docx direttamente da una pratica",
+            "1": "Modifica il documento con i familiari controlli di pagina e formattazione",
+            "2": "Controlla le revisioni sul posto, comprese le modifiche proposte dall’AI",
+            "3": "Mantieni il formato Word originale",
+            "4": "Salva le modifiche nella cronologia versioni del documento"
+          },
+          "heading": "Un .docx resta un .docx"
+        },
+        "1": {
+          "bullets": {
+            "0": "Passa dal documento alla sua pratica senza caricare copie",
+            "1": "Tieni proprietà e versioni insieme al file",
+            "2": "Apri lo stesso documento tramite il ponte desktop quando serve",
+            "3": "Usa il documento come contesto per l’agente AI"
+          },
+          "heading": "Collegato al resto della pratica"
+        }
+      }
+    },
+    "public-data": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "product:agent": {
+          "body": "Chatta su pratiche, file e fonti, con approvazioni e citazioni."
+        },
+        "product:anonymization": {
+          "body": "Prepara il materiale sensibile per l’AI senza esporre i dati identificativi."
+        },
+        "product:tabular-review": {
+          "body": "Trasforma un insieme di documenti in una tabella di revisione nella pratica."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Decisioni direttamente dalle fonti ufficiali, non riassunti di seconda mano.",
+          "title": "Giurisprudenza ufficiale"
+        },
+        "1": {
+          "body": "Ogni decisione conserva titoli, paragrafi e riferimenti dell’originale.",
+          "title": "Struttura conservata"
+        },
+        "2": {
+          "body": "Consulta i registri nazionali delle imprese e del commercio senza uscire dalla pratica.",
+          "title": "Registri delle imprese"
+        },
+        "3": {
+          "body": "Passa da una decisione ai casi che cita senza lasciare il lettore.",
+          "title": "Segui le citazioni"
+        },
+        "4": {
+          "body": "Sfoglia e filtra giurisprudenza e registri per la giurisdizione in cui lavori.",
+          "title": "Per giurisdizione"
+        },
+        "5": {
+          "body": "Richiama qualsiasi fonte da una pratica, così le risposte dell’agente AI restano riconducibili a essa.",
+          "title": "Fonti solide per l’AI"
+        }
+      },
+      "cta": {
+        "heading": "Porta i dati giuridici ufficiali nelle tue pratiche."
+      },
+      "faqs": {
+        "0": {
+          "answer": "La giurisprudenza proviene da fonti giuridiche pubbliche ufficiali, raccolte dal Legal Atlas di stella con la struttura conservata. I dati delle società arrivano direttamente dai registri nazionali delle imprese e del commercio, non da copie di terzi.",
+          "question": "Da dove vengono i dati?"
+        },
+        "1": {
+          "answer": "Il lettore pubblico di giurisprudenza serve per ora le decisioni ceche. I registri delle imprese collegati comprendono ARES (Repubblica Ceca), Companies House (Regno Unito), SEC EDGAR (USA), KRS (Polonia), PRH (Finlandia) e VIES (IVA UE).",
+          "question": "Quali giurisdizioni e registri sono coperti?"
+        },
+        "2": {
+          "answer": "Sì. I dati pubblici richiamati da una pratica diventano una fonte solida: l’agente AI cita la decisione o il record di origine, così le risposte restano riconducibili alla fonte.",
+          "question": "L’AI può usare questi dati?"
+        }
+      },
+      "metaDescription": "Giurisprudenza e registri delle imprese da fonti pubbliche ufficiali. Leggi le decisioni, consulta le società, segui le citazioni e portale in una pratica.",
+      "metaTitle": "Giurisprudenza e dati dei registri delle imprese | stella",
+      "quickAnswer": {
+        "answer": "Di due tipi. La giurisprudenza pubblica ufficiale, raccolta con la struttura conservata, così puoi leggere e cercare le decisioni e seguirne le citazioni. E l’accesso diretto ai registri nazionali delle imprese e del commercio, per portare i dati ufficiali delle società direttamente in una pratica. Entrambi sono fonti solide che l’agente AI può citare.",
+        "question": "Quali dati pubblici porta con sé stella?"
+      },
+      "sections": {
+        "0": {
+          "bullets": {
+            "0": "Raccolta da fonti giuridiche pubbliche ufficiali",
+            "1": "Titoli, paragrafi e riferimenti restano come nell’originale",
+            "2": "Costruita sul Legal Atlas aperto di stella"
+          },
+          "heading": "Giurisprudenza da fonti ufficiali, con la sua struttura conservata"
+        },
+        "1": {
+          "bullets": {
+            "0": "Registri nazionali collegati: ARES, Companies House, SEC EDGAR, KRS, PRH, VIES e altri",
+            "1": "Porta i dati ufficiali delle società in una pratica invece di copiarli a mano",
+            "2": "La copertura cresce man mano che si aggiungono fonti ufficiali"
+          },
+          "heading": "Registri delle imprese e del commercio, consultati da una pratica"
+        },
+        "2": {
+          "bullets": {
+            "0": "Richiama una decisione o la scheda di una società da una pratica",
+            "1": "L’agente AI cita la fonte originale, non una parafrasi",
+            "2": "Cerca tra più fonti, non solo all’interno di una"
+          },
+          "heading": "Una fonte solida per l’agente AI"
+        }
+      }
+    },
+    "tabular-review": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "product:agent": {
+          "body": "Chatta su pratiche, file e fonti collegate, con approvazioni e anteprime delle fonti."
+        },
+        "product:anonymization": {
+          "body": "Prepara il materiale sensibile per l’AI senza esporre i dati identificativi."
+        },
+        "product:public-data": {
+          "body": "Giurisprudenza ufficiale e registri delle imprese, portati in una pratica."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Definisci una colonna in linguaggio naturale: stella risponde per ogni documento dell’insieme.",
+          "title": "Le colonne sono domande"
+        },
+        "1": {
+          "body": "Ogni cella rimanda al passaggio esatto da cui è stata estratta, così verifichi con un clic.",
+          "title": "Con la fonte citata"
+        },
+        "2": {
+          "body": "Le revisioni restano dentro una pratica, accanto ai documenti, ai contatti e alla chat a cui si riferiscono.",
+          "title": "Parte della pratica"
+        },
+        "3": {
+          "body": "Tratta le risposte come dati: ordina per qualsiasi colonna, filtra le righe che richiedono attenzione.",
+          "title": "Ordina e filtra"
+        },
+        "4": {
+          "body": "Applica le stesse domande a grandi insiemi di documenti, invece di aprire i file uno per uno.",
+          "title": "Pensata per i grandi volumi"
+        },
+        "5": {
+          "body": "Porta con te la tabella in formati standard: nessun vincolo sul tuo lavoro.",
+          "title": "Esporta ovunque"
+        }
+      },
+      "cta": {
+        "heading": "Rivedi il tuo prossimo insieme di documenti in stella."
+      },
+      "faqs": {
+        "0": {
+          "answer": "Estrazione di fatti come date, parti e importi, oppure valutazioni di merito come la presenza di una clausola e il modo in cui è formulata. Le risposte arrivano con citazioni che rimandano al testo di origine.",
+          "question": "Che tipo di domande può porre una colonna?"
+        },
+        "1": {
+          "answer": "Dai documenti della tua pratica. Le funzioni AI usano le tue chiavi dei provider, quindi l’estrazione passa dal provider AI che scegli e ogni risposta rimanda al passaggio da cui è tratta.",
+          "question": "Da dove vengono le risposte?"
+        },
+        "2": {
+          "answer": "Sì. Il risultato della revisione tabellare si esporta in formati standard, così il tuo lavoro resta portabile e senza vincoli.",
+          "question": "Posso esportare la revisione?"
+        }
+      },
+      "metaDescription": "Poni domande a un intero insieme di documenti e ricevi risposte strutturate in una tabella ordinabile e riconducibile alla fonte. Per due diligence e ricerca.",
+      "metaTitle": "Revisione tabellare di documenti per due diligence | stella",
+      "quickAnswer": {
+        "answer": "Indichi alla revisione tabellare un insieme di documenti di una pratica e definisci le colonne come domande, per esempio «legge applicabile», «termine di preavviso di recesso» o «clausola di cambio di controllo». stella estrae una risposta per ogni documento in una tabella che puoi ordinare, filtrare ed esportare, con ogni cella collegata al passaggio da cui proviene.",
+        "question": "Come funziona la revisione tabellare?"
+      },
+      "sections": {
+        "0": {
+          "bullets": {
+            "0": "Aggiungi una colonna scrivendo la domanda che faresti a un collaboratore junior",
+            "1": "Riutilizza gli insiemi di colonne in più pratiche, per playbook di revisione ripetibili",
+            "2": "Alterna estrazione (date, parti, importi) e domande di valutazione"
+          },
+          "heading": "Definisci le domande una volta, rispondi ovunque"
+        },
+        "1": {
+          "bullets": {
+            "0": "Clicca una cella per aprire il documento di origine nel passaggio citato",
+            "1": "Le risposte si fondano su citazioni, non su riassunti campati in aria",
+            "2": "Individua a colpo d’occhio le discordanze tra i documenti"
+          },
+          "heading": "Ogni risposta riporta al testo"
+        },
+        "2": {
+          "bullets": {
+            "0": "Le revisioni restano nella pratica, accanto a file e chat",
+            "1": "Affida una revisione all’agente AI per le domande successive",
+            "2": "Esporta la tabella o continua a rifinirla sul posto"
+          },
+          "heading": "Sta dove si lavora"
+        }
+      }
+    },
+    "templates": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "product:agent": {
+          "body": "Chatta su pratiche, file e fonti, con citazioni."
+        },
+        "product:tabular-review": {
+          "body": "Trasforma un insieme di documenti in una tabella di revisione nella pratica."
+        },
+        "product:workspace": {
+          "body": "Pratiche, documenti e modifica Word in un unico posto."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Parti da una base affidabile per i documenti ricorrenti, invece che da un file copiato.",
+          "title": "Modelli riutilizzabili"
+        },
+        "1": {
+          "body": "Definisci i valori che serve inserire in un documento e compilali quando lo assembli.",
+          "title": "Campi e segnaposto"
+        },
+        "2": {
+          "body": "Includi o escludi clausole in base ai valori che inserisci, così un modello copre le varianti.",
+          "title": "Clausole condizionali"
+        },
+        "3": {
+          "body": "Lascia che stella rediga un documento compilato a partire dai dati di una pratica, poi rifinisci.",
+          "title": "Compila con l’AI"
+        },
+        "4": {
+          "body": "Crea e adatta i modelli nell’editor, poi assembla i documenti a partire da essi.",
+          "title": "Modifica sul posto"
+        },
+        "5": {
+          "body": "La bozza arriva nella pratica, pronta per essere modificata insieme al resto del lavoro.",
+          "title": "Direttamente nella pratica"
+        }
+      },
+      "cta": {
+        "heading": "Parti da un modello, non da una pagina bianca."
+      },
+      "faqs": {
+        "0": {
+          "answer": "Sì. I modelli si creano e si adattano nell’editor, poi ci si assemblano i documenti.",
+          "question": "Posso modificare un modello?"
+        },
+        "1": {
+          "answer": "Una parte riutilizzabile di un documento. Le clausole possono essere incluse in più modelli e aggiunte in modo condizionale in base ai valori che inserisci in fase di assemblaggio.",
+          "question": "Che cos’è una clausola?"
+        },
+        "2": {
+          "answer": "Nella pratica, come bozza che puoi continuare a modificare insieme agli altri documenti della pratica.",
+          "question": "Dove va il documento assemblato?"
+        }
+      },
+      "metaDescription": "Definisci un modello con campi e clausole condizionali, poi compilalo a mano o lascia che stella rediga la bozza dai dati della pratica, dove resta.",
+      "metaTitle": "Modelli di documenti legali con redazione AI | stella",
+      "quickAnswer": {
+        "answer": "Un modello è un documento con campi e clausole che puoi includere in modo condizionale. Compili i campi a mano o lasci che stella li rediga dai dati di una pratica; vengono incluse le clausole giuste e ottieni un documento su cui continuare a lavorare nella pratica. Modelli e clausole sono riutilizzabili, così i documenti ricorrenti partono da una base affidabile.",
+        "question": "Come funzionano i modelli in stella?"
+      },
+      "sections": {
+        "author-from-templates": {
+          "bullets": {
+            "0": "Assembla un documento da un modello invece di partire da zero",
+            "1": "Riutilizza le clausole in più modelli",
+            "2": "Mantieni coerenti i documenti ricorrenti"
+          },
+          "heading": "Costruisci da modelli e clausole"
+        },
+        "fill-from-matter": {
+          "bullets": {
+            "0": "Precompila i campi da un documento già presente nella pratica",
+            "1": "Rivedi e correggi ogni valore prima di produrre la bozza",
+            "2": "Le clausole condizionali seguono comunque i valori che mantieni"
+          },
+          "heading": "Compilalo dai dati della pratica"
+        },
+        "finish-in-editor": {
+          "bullets": {
+            "0": "Crea e adatta i modelli nell’editor",
+            "1": "Assembla la bozza direttamente nella pratica",
+            "2": "Continua a modificare il risultato accanto ai file della pratica"
+          },
+          "heading": "Modifica e assembla sul posto"
+        }
+      }
+    },
+    "ui": {
+      "browseLaw": "Sfoglia la banca dati giuridica pubblica",
+      "capabilities": "Funzionalità",
+      "exploreMore": "Scopri di più",
+      "faq": "FAQ",
+      "inShort": "In breve",
+      "preview": "Anteprima"
+    },
+    "workspace": {
+      "adjacent": {
+        "ai-info": {
+          "body": "stella in formato leggibile dalle macchine per i motori di ricerca basati su AI."
+        },
+        "product:agent": {
+          "body": "Chatta su pratiche, file e strumenti collegati, con approvazioni e anteprime delle fonti."
+        },
+        "product:cli-mcp": {
+          "body": "Raggiungi le stesse pratiche, gli stessi documenti e la stessa giurisprudenza dalla CLI e da strumenti compatibili con MCP."
+        },
+        "product:tabular-review": {
+          "body": "Trasforma un insieme di documenti in una tabella che puoi ordinare, filtrare e ricondurre alla fonte."
+        }
+      },
+      "capabilities": {
+        "0": {
+          "body": "Organizza documenti, contatti, revisione e chat attorno alla pratica a cui appartengono. Tutto ciò che aggiungi a una pratica resta collegato ad essa e ricercabile in tutto lo spazio di lavoro, così il contesto c’è quando torni.",
+          "title": "Pratiche"
+        },
+        "1": {
+          "body": "Apri, modifica e rivedi i documenti Word .docx direttamente nello spazio di lavoro.",
+          "title": "Documenti e modifica .docx"
+        },
+        "2": {
+          "body": "Esegui revisione tabellare e ricerca accanto ai documenti a cui si riferiscono.",
+          "title": "Revisione e ricerca"
+        },
+        "3": {
+          "body": "Porta l’agente AI e gli strumenti di conoscenza nello stesso spazio di lavoro dei tuoi file.",
+          "title": "Chat e strumenti di conoscenza"
+        },
+        "4": {
+          "body": "Apre i documenti Office di stella nelle tue app locali e salva le modifiche, e conserva una cronologia degli appunti che resta sul tuo dispositivo.",
+          "title": "App desktop"
+        },
+        "5": {
+          "body": "Le modifiche salvate e i caricamenti diventano versioni del documento, così il file corrente e la sua cronologia restano insieme.",
+          "title": "Cronologia versioni"
+        }
+      },
+      "cta": {
+        "heading": "Porta le tue pratiche in un unico spazio di lavoro."
+      },
+      "faqs": {
+        "0": {
+          "answer": "Sì. L’app web supporta la modifica e la revisione dei documenti Word .docx. Per la modifica con Office in locale, l’app desktop fa da ponte: apri un documento da stella e lo modifichi sul tuo computer.",
+          "question": "Posso modificare i documenti Word in stella?"
+        },
+        "1": {
+          "answer": "Documenti, contatti, tabelle di revisione, conversazioni in chat e cronologia dei documenti. Tutto ciò che aggiungi a una pratica resta collegato ad essa, così il contesto c’è quando torni.",
+          "question": "Che cosa c’è dentro una pratica?"
+        },
+        "2": {
+          "answer": "Sì. La CLI e il server MCP di stella espongono agli strumenti collegati le stesse pratiche, gli stessi documenti e la stessa giurisprudenza, con gli stessi permessi. Vedi CLI & MCP per i dettagli.",
+          "question": "Altri strumenti possono raggiungere lo spazio di lavoro?"
+        }
+      },
+      "metaDescription": "Pratiche, documenti, modifica Word .docx, revisione, ricerca e chat in un unico spazio di lavoro giuridico. Il lavoro resta in contesto, fino alla risposta.",
+      "metaTitle": "Gestione delle pratiche legali in un unico spazio | stella",
+      "quickAnswer": {
+        "answer": "Un’app web che riunisce in un unico posto pratiche, documenti, modifica Word .docx, revisione, ricerca e chat. Tutto ciò che aggiungi a una pratica resta collegato ad essa, così il contesto c’è quando torni. Un’app desktop complementare fa da ponte locale quando un documento richiede Microsoft Word.",
+        "question": "Che cos’è lo spazio di lavoro di stella?"
+      },
+      "sections": {
+        "matter-workspace": {
+          "bullets": {
+            "0": "Documenti, contatti, revisione e chat stanno dentro la pratica",
+            "1": "Modifica i documenti Word .docx senza uscire dallo spazio di lavoro",
+            "2": "Passa da ricerca a revisione e chat senza cambiare app"
+          },
+          "heading": "Tutto per una pratica, in un unico posto"
+        },
+        "word-documents": {
+          "bullets": {
+            "0": "Apri e modifica i documenti Word .docx direttamente nello spazio di lavoro",
+            "1": "Il testo con le modifiche resta un file Word: nessuna conversione, nessuna copia",
+            "2": "Usa il ponte desktop quando un documento richiede Microsoft Word"
+          },
+          "heading": "Documenti Word, modificati dove ti servono"
+        }
+      }
+    }
+  },
+  "story": {
+    "agentBody": "L’agente AI cerca nella pratica, legge i testi rilevanti e risponde con citazioni che aprono la fonte nel passaggio esatto. Usalo in stella oppure collegalo agli strumenti con cui già lavori.",
+    "agentEyebrow": "Agente AI",
+    "agentTitle": "Chiedi una volta. Ogni risposta cita la fonte.",
+    "bringEditorToFront": "Porta in primo piano l’editor di stella",
+    "bringTerminalToFront": "Porta in primo piano il terminale di stella",
+    "bringWorkspaceToFront": "Porta in primo piano lo spazio di lavoro di stella",
+    "controlBody": "stella è un software giuridico <gh>open source</gh> che puoi usare in self-hosting: ispeziona il codice, eseguilo come preferisci ed esporta tutto in formati standard.",
+    "controlTitle": "Mantieni il controllo della tua tecnologia.",
+    "dataBody": "Leggi la giurisprudenza ceca con note sulle questioni generate dall’AI, evidenziazioni, sottolineature, commenti dell’avvocato e risposte con citazioni. Consulta le società nei registri ufficiali collegati e richiama le fonti da una pratica.",
+    "dataConstitutionalAlt": "Decisione della Corte costituzionale della Repubblica Ceca IV.ÚS 1394/24 con paragrafi numerati, una nota sulla questione generata dall’AI, un’evidenziazione e una sottolineatura, un commento dell’avvocato e una chat con due domande e risposte con citazioni.",
+    "dataEyebrow": "Dati giuridici",
+    "dataMainAlt": "Decisione della Corte suprema della Repubblica Ceca 27 Cdo 59/2022 con paragrafi numerati, una nota sulla questione generata dall’AI, un’evidenziazione e una sottolineatura, un commento dell’avvocato e una chat con due domande e risposte con citazioni.",
+    "dataSupremeAlt": "Decisione della Corte suprema della Repubblica Ceca 27 Cdo 1525/2025 con paragrafi numerati, una nota sulla questione generata dall’AI, un’evidenziazione e una sottolineatura, un commento dell’avvocato e una chat con due domande e risposte con citazioni.",
+    "dataTitle": "Giurisprudenza e registri a portata di mano.",
+    "exploreAgent": "Esplora l’agente AI",
+    "exploreAnonymization": "Esplora l’anonimizzazione",
+    "explorePublicData": "Esplora i dati pubblici",
+    "exploreTabularReview": "Esplora la revisione tabellare",
+    "exploreTemplates": "Esplora i modelli",
+    "exploreWorkspace": "Esplora lo spazio di lavoro",
+    "eyebrow": "Uno spazio di lavoro connesso",
+    "intro": "Materiale di partenza, revisione e documenti finali restano nella pratica e si costruiscono l’uno sull’altro. Lavora sulla pratica con l’agente AI e verifica ogni passaggio che compie.",
+    "openEditor": "Apri l’editor",
+    "proofByokBody": "Usa le tue chiavi dei provider per le funzioni AI.",
+    "proofByokTitle": "Porta i tuoi modelli",
+    "proofOpenSourceBody": "Ispeziona il codice e mantieni un sistema portabile.",
+    "proofOpenSourceTitle": "Open source",
+    "proofPermissionsBody": "Ogni azione resta entro i permessi dell’utente e dello spazio di lavoro.",
+    "proofPermissionsTitle": "Rispetta i permessi",
+    "proofSelfHostBody": "Esegui stella su un’infrastruttura che controlli.",
+    "proofSelfHostTitle": "Adatto al self-hosting",
+    "selfHostGuide": "Leggi la guida al self-hosting",
+    "sourceOnGitHub": "Codice su GitHub",
+    "title": "Una pratica. Dai documenti alla risposta.",
+    "velocityAll": "Changelog completo",
+    "velocityTitle": "Le novità di stella.",
+    "workspaceBody": "Documenti, scadenze, revisione strutturata e redazione restano insieme, ricercabili in tutte le pratiche.",
+    "workspaceEyebrow": "Spazio di lavoro",
+    "workspaceTitle": "Gestisci l’intera pratica in un unico posto."
+  }
+}

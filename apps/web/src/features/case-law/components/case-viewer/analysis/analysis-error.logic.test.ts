@@ -18,6 +18,7 @@ import es from "@/i18n/langs/es.json";
 import et from "@/i18n/langs/et.json";
 import fr from "@/i18n/langs/fr.json";
 import hu from "@/i18n/langs/hu.json";
+import it from "@/i18n/langs/it.json";
 import lt from "@/i18n/langs/lt.json";
 import lv from "@/i18n/langs/lv.json";
 import pl from "@/i18n/langs/pl.json";
@@ -51,6 +52,7 @@ const catalogs: readonly { locale: string; messages: typeof en }[] = [
   { locale: "et", messages: et },
   { locale: "fr", messages: fr },
   { locale: "hu", messages: hu },
+  { locale: "it", messages: it },
   { locale: "lt", messages: lt },
   { locale: "lv", messages: lv },
   { locale: "pl", messages: pl },

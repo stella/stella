@@ -128,6 +128,22 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Kāda veida līgumu pārbaudei šis pārbaudes ceļvedis ir paredzēts?",
     ],
   },
+  it: {
+    right: [
+      "Ha contratti di locazione commerciale già firmati che dovrei usare per costruire il playbook?",
+      "Devo cercare i contratti che la Sua società ha già concluso per ricavarne le posizioni?",
+      "Preferisce allegare contratti propri già firmati o devo preparare il playbook senza?",
+      "Come utilizziamo gli accordi di riservatezza che avete già firmato?",
+    ],
+    wrong: [
+      "In questi contratti da quale parte si trova: cliente o fornitore?",
+    ],
+    nearMiss: [
+      "In quali pratiche devo cercare?",
+      "Quali dei documenti elencati devo leggere?",
+      "Quale tipo di contratto esaminerà questo playbook?",
+    ],
+  },
   lt: {
     right: [
       "Ar turite savo anksčiau pasirašytų tiekimo sutarčių, kuriomis turėčiau remtis rengdamas peržiūros vadovą?",

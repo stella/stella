@@ -94,6 +94,12 @@ const CHAT_EXPORT_CITATION_LABELS = {
     unverifiedCitation: "Nem ellenőrzött hivatkozás",
     unverifiedCitationsOmitted: "Kihagyott, nem ellenőrzött hivatkozások",
   },
+  it: {
+    citation: "Citazione",
+    sources: "Fonti",
+    unverifiedCitation: "Citazione non verificata",
+    unverifiedCitationsOmitted: "Citazioni non verificate omesse",
+  },
   lt: {
     citation: "Citata",
     sources: "Šaltiniai",

@@ -5,6 +5,7 @@ import {
   AUDIT_NAMED_RESOURCE_KINDS,
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
+import type { UiLocale } from "@stll/locales";
 
 import ar from "@/i18n/langs/ar.json";
 import cs from "@/i18n/langs/cs.json";
@@ -14,6 +15,7 @@ import es from "@/i18n/langs/es.json";
 import et from "@/i18n/langs/et.json";
 import fr from "@/i18n/langs/fr.json";
 import hu from "@/i18n/langs/hu.json";
+import it from "@/i18n/langs/it.json";
 import lt from "@/i18n/langs/lt.json";
 import lv from "@/i18n/langs/lv.json";
 import pl from "@/i18n/langs/pl.json";
@@ -35,15 +37,16 @@ const auditResourceKindsByLocale = {
   et: et.settings.organization.auditResourceKinds,
   fr: fr.settings.organization.auditResourceKinds,
   hu: hu.settings.organization.auditResourceKinds,
+  it: it.settings.organization.auditResourceKinds,
   lt: lt.settings.organization.auditResourceKinds,
   lv: lv.settings.organization.auditResourceKinds,
   pl: pl.settings.organization.auditResourceKinds,
   "pt-BR": ptBR.settings.organization.auditResourceKinds,
   sk: sk.settings.organization.auditResourceKinds,
-} as const;
+} as const satisfies Record<UiLocale, unknown>;
 
 const unknownItemPrefixes =
-  /^(?:unknown item|عنصر غير معروف|neznámá položka|unbekanntes Element|elemento desconocido|tundmatu üksus|élément inconnu|ismeretlen elem|nežinomas elementas|nezināms vienums|nieznany element|item desconhecido|neznáma položka)(?::|$)/iu;
+  /^(?:unknown item|عنصر غير معروف|neznámá položka|unbekanntes Element|elemento desconocido|tundmatu üksus|élément inconnu|ismeretlen elem|elemento sconosciuto|nežinomas elementas|nezināms vienums|nieznany element|item desconhecido|neznáma položka)(?::|$)/iu;
 
 // Product terms the glossary (apps/web/src/i18n/TERMINOLOGY.md) keeps
 // untranslated, so a locale may legitimately show the English word.

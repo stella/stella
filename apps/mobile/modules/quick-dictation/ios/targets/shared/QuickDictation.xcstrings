@@ -52,6 +52,12 @@
             "value": "Addig rögzít, amíg újra meg nem nyomod, majd megnyitja a szöveget a stella alkalmazásban."
           }
         },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registra finché non premi di nuovo, poi apre il testo in stella."
+          }
+        },
         "lt": {
           "stringUnit": {
             "state": "translated",
@@ -133,6 +139,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diktálás a stella alkalmazásba"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detta a stella"
           }
         },
         "lt": {
@@ -218,6 +230,12 @@
             "value": "Diktálás"
           }
         },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detta"
+          }
+        },
         "lt": {
           "stringUnit": {
             "state": "translated",
@@ -299,6 +317,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nyomd meg egyszer a felvételhez, majd újra a befejezéshez. A szöveg a stella alkalmazásban nyílik meg: mentsd egy ügyhöz, küldd a stella AI-nak vagy másold ki."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premi una volta per registrare e di nuovo per terminare. Il testo si apre in stella, per salvarlo in una pratica, inviarlo a stella AI o copiarlo."
           }
         },
         "lt": {
@@ -384,6 +408,12 @@
             "value": "A felvételt nem sikerült elindítani. Próbáld újra."
           }
         },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile avviare la registrazione. Riprova."
+          }
+        },
         "lt": {
           "stringUnit": {
             "state": "translated",
@@ -465,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "A diktáláshoz mikrofon kell. Engedélyezd a stella számára a Beállításokban."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dettatura richiede il microfono. Consentilo per stella in Impostazioni."
           }
         },
         "lt": {
@@ -550,6 +586,12 @@
             "value": "A diktáláshoz nyisd meg a stella alkalmazást, és jelentkezz be."
           }
         },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri stella e accedi per dettare."
+          }
+        },
         "lt": {
           "stringUnit": {
             "state": "translated",
@@ -633,6 +675,12 @@
             "value": "Diktálás a stella alkalmazásba"
           }
         },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detta a stella"
+          }
+        },
         "lt": {
           "stringUnit": {
             "state": "translated",
@@ -714,6 +762,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diktálás"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detta"
           }
         },
         "lt": {

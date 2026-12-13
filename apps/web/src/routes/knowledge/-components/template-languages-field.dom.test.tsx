@@ -98,8 +98,8 @@ describe("template languages field", () => {
   });
 
   test("a saved language outside the list can be removed and added back", async () => {
-    const { input, ui } = renderField(["it"]);
-    expect(chipTexts(ui)).toEqual(["Italianit"]);
+    const { input, ui } = renderField(["nl"]);
+    expect(chipTexts(ui)).toEqual(["Dutchnl"]);
 
     await testing.act(async () => {
       testing.fireEvent.click(
@@ -112,15 +112,15 @@ describe("template languages field", () => {
     await testing.waitFor(() =>
       expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
     );
-    const italian = ui
+    const dutch = ui
       .queryAllByRole("option")
-      .find((option) => option.textContent === "Italianit");
-    if (italian === undefined) {
-      throw new TypeError("Expected the saved Italian option");
+      .find((option) => option.textContent === "Dutchnl");
+    if (dutch === undefined) {
+      throw new TypeError("Expected the saved Dutch option");
     }
     await testing.act(async () => {
-      testing.fireEvent.click(italian);
+      testing.fireEvent.click(dutch);
     });
-    expect(chipTexts(ui)).toEqual(["Italianit"]);
+    expect(chipTexts(ui)).toEqual(["Dutchnl"]);
   });
 });

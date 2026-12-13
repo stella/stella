@@ -117,6 +117,15 @@
     "timers.title"
   ],
   "identicalToSource": {
+    "chat.inputRequest": [
+      "it"
+    ],
+    "chat.localRun.output.command": [
+      "it"
+    ],
+    "chat.localRun.patternInPath": [
+      "it"
+    ],
     "chat.threadTitle": [
       "fr"
     ],
@@ -125,6 +134,9 @@
     ],
     "document.title": [
       "fr"
+    ],
+    "email.cc": [
+      "it"
     ],
     "entity.type": [
       "fr"
@@ -143,6 +155,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -196,6 +209,7 @@
       "de",
       "es",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -207,6 +221,7 @@
       "es",
       "et",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -229,10 +244,14 @@
       "de",
       "pt-BR"
     ],
+    "settings.accountTitle": [
+      "it"
+    ],
     "settings.server": [
       "cs",
       "de",
       "et",
+      "it",
       "sk"
     ],
     "signIn.serverPlaceholder": [
@@ -243,6 +262,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -253,12 +273,14 @@
       "cs",
       "de",
       "et",
+      "it",
       "sk"
     ],
     "tabs.chat": [
       "cs",
       "de",
       "es",
+      "it",
       "pt-BR",
       "sk"
     ],

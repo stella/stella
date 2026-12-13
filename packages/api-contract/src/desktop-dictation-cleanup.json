@@ -30,6 +30,7 @@
     "et",
     "fr",
     "hu",
+    "it",
     "lt",
     "lv",
     "pl",
@@ -52,12 +53,19 @@
       "uus rida",
       "nouvelle ligne",
       "új sor",
+      "nuova riga",
+      "a capo",
       "nauja eilutė",
       "jauna rinda",
       "nowa linia",
       "nova linha"
     ],
-    "paragraphBreak": ["new paragraph", "nový odstavec", "nový odsek"],
+    "paragraphBreak": [
+      "new paragraph",
+      "nový odstavec",
+      "nový odsek",
+      "nuovo paragrafo"
+    ],
     "bold": [
       "bold",
       "tučně",
@@ -67,6 +75,7 @@
       "negrita",
       "paks",
       "gras",
+      "grassetto",
       "félkövér",
       "paryškinti",
       "treknraksts",
@@ -260,6 +269,24 @@
         "nélkül"
       ],
       "prefixes": []
+    },
+    "it": {
+      "words": [
+        "non",
+        "né",
+        "mai",
+        "niente",
+        "nulla",
+        "nessuno",
+        "nessuna",
+        "nessun",
+        "senza",
+        "neanche",
+        "nemmeno",
+        "neppure",
+        "mica"
+      ],
+      "prefixes": ["in"]
     },
     "lt": {
       "words": [

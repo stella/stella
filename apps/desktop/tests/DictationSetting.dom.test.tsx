@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { DESKTOP_DICTATION_TRANSLATION_LANGUAGES } from "@stll/api-contract/desktop-dictation-cleanup";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { act, cleanup, fireEvent, render, waitFor, within } =
@@ -358,7 +360,9 @@ test("the speaker picks a language to write in, and turns it off again", async (
 
   const listbox = await openSelect(view, translateTo.title);
   // Off, then every language cleanup can write in.
-  expect(within(listbox).getAllByRole("option")).toHaveLength(14);
+  expect(within(listbox).getAllByRole("option")).toHaveLength(
+    DESKTOP_DICTATION_TRANSLATION_LANGUAGES.length + 1,
+  );
   const english = within(listbox).getByRole("option", { name: "English" });
   await act(async () => {
     fireEvent.pointerDown(english, { pointerType: "mouse" });

@@ -410,7 +410,7 @@ describe("public law metadata language", () => {
       for (const locale of supportedLanguages) {
         await useI18nStore.getState().loadMessages(locale);
         const interfaceTranslator = getTranslator();
-        for (const language of ["it", "fi", "nl", "it-IT"]) {
+        for (const language of ["sv", "fi", "nl", "sv-SE"]) {
           const decision = await createCaseLawDecisionJsonLd({
             canonicalUrl: "http://localhost:3000/law/cases",
             caseNumber: "20 Cdo 470/2017",

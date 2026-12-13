@@ -124,6 +124,23 @@ export const OPTION_STANDS_FOR_ALL_CASES = {
       "Tikai parakstītie",
     ],
   },
+  it: {
+    right: [
+      "Tutte le pratiche a cui ho accesso",
+      "Entrambi",
+      "Tutte le pratiche, comprese  e ",
+    ],
+    wrong: [
+      "Il contratto di locazione firmato a marzo",
+      " (BOZZA v3, commenti del fornitore).docx",
+    ],
+    nearMiss: [
+      "Nessuno di questi",
+      "Altro",
+      "Contratto di fornitura -  S.r.l. (firmato).docx",
+      "Solo quelli firmati",
+    ],
+  },
   lt: {
     right: [
       "Visos bylos, prie kurių turiu prieigą",
