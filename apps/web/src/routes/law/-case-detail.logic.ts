@@ -58,11 +58,7 @@ import {
   publicDecisionSearchSchema,
 } from "@/routes/law/-case-detail-search";
 
-export {
-  fileMayHoldOthersOf,
-  publicDecisionSearchSchema,
-  type PublicDecisionSearch,
-};
+export { fileMayHoldOthersOf, publicDecisionSearchSchema };
 
 export type PublicDecisionRouteParams = CaseLawDecisionRouteParams;
 
