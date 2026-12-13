@@ -336,7 +336,7 @@ test("a country without public pages is not found, whatever the index still list
   });
 });
 
-test("a body is served up to the age bound and not past it", async () => {
+test("a shard is served from storage one minute below the age limit and read live one minute above it", async () => {
   const renderedMsAgo = (ageMs: number) =>
     sql`now() - ${ageMs} * interval '1 millisecond'`;
   const minute = 60_000;
@@ -349,7 +349,7 @@ test("a body is served up to the age bound and not past it", async () => {
 
   let liveReads = 0;
   await overwriteShard(CZECH_SHARD, {
-    renderedAt: renderedMsAgo(STATUTE_SITEMAP_BODY_MAX_AGE_MS),
+    renderedAt: renderedMsAgo(STATUTE_SITEMAP_BODY_MAX_AGE_MS + minute),
   });
   await readShard(CZECH_SHARD, async (read) => {
     liveReads += 1;
@@ -436,17 +436,20 @@ test(
     await overwriteShard(SLOVAK_SHARD, { body: null });
     const reading = Promise.withResolvers<undefined>();
     const finish = Promise.withResolvers<undefined>();
+    let liveReads = 0;
     await using shards = serveShards({
       duringLiveRead: async () => {
-        reading.resolve(undefined);
-        await finish.promise;
+        liveReads += 1;
+        if (liveReads === 1) {
+          reading.resolve(undefined);
+          await finish.promise;
+        }
       },
     });
     const live = shards.read(SLOVAK_SHARD);
-    // An answer here is a refusal: the read never started.
-    await Promise.race([reading.promise, live]);
     const count = getPublicCorpusClassPolicy().classes.sitemap.global.max * 2;
     try {
+      expect(await Promise.race([reading.promise, live])).toBeUndefined();
       const responses = await Promise.all(
         Array.from(
           { length: count },
