@@ -109,7 +109,7 @@ export const DocumentAiSourceBar = ({
 
   // Eagerly generate bboxes when the justification bar mounts.
   const setScrollTo = useOptionalPDFStore((s) => s.setScrollTo);
-  const pages = useOptionalPDFStore((s) => s.pages);
+  const pageCount = useOptionalPDFStore((s) => s.pageCount);
   const justificationId = justification?.id;
   const boundingBoxes = justification?.boundingBoxes;
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
@@ -231,7 +231,12 @@ export const DocumentAiSourceBar = ({
 
   const scrolledForJustificationRef = useRef<string | null>(null);
   useExternalSyncEffect(() => {
-    if (!boundingBoxes || !isActiveTab || !pages || !setScrollTo) {
+    if (
+      !boundingBoxes ||
+      !isActiveTab ||
+      pageCount === undefined ||
+      !setScrollTo
+    ) {
       return;
     }
     if (!justificationId) {
@@ -251,7 +256,7 @@ export const DocumentAiSourceBar = ({
 
     const pageId = getPDFPageIdByNumber({
       fieldId: activeTab.id,
-      pages,
+      pageCount,
       pageNumber: firstBox.pageNumber,
     });
     if (pageId) {
@@ -266,7 +271,7 @@ export const DocumentAiSourceBar = ({
     boundingBoxes,
     justificationId,
     isActiveTab,
-    pages,
+    pageCount,
     setScrollTo,
   ]);
 
@@ -382,12 +387,12 @@ export const DocumentAiSourceBar = ({
       id: justification.id,
       pageNumber: citation.pageNumber,
     });
-    if (!pages || !setScrollTo) {
+    if (pageCount === undefined || !setScrollTo) {
       return;
     }
     const pageId = getPDFPageIdByNumber({
       fieldId: activeTab.id,
-      pages,
+      pageCount,
       pageNumber: citation.pageNumber,
     });
     if (!pageId) {

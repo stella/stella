@@ -1,51 +1,14 @@
-import type { RefCallback, RefObject } from "react";
+import type { RefCallback } from "react";
 
 import { useShallow } from "zustand/react/shallow";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
-
 import { SCROLL_AREA_VIEWPORT_SELECTOR } from "@/lib/pdf/consts";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
-import { restoreScrollAnchor } from "@/lib/pdf/utils";
 
-type UsePDFFitToWidthArgs = {
-  containerRef: RefObject<HTMLDivElement | null>;
-};
-
-export const usePDFFitToWidth = ({
-  containerRef,
-}: UsePDFFitToWidthArgs): RefCallback<HTMLDivElement> => {
-  const [
-    fitToWidth,
-    scaleOffset,
-    updateContainerWidth,
-    consumePendingScrollAnchor,
-  ] = usePDFStore(
-    useShallow((s) => [
-      s.fitToWidth,
-      s.scaleOffset,
-      s.updateContainerWidth,
-      s.consumePendingScrollAnchor,
-    ]),
+export const usePDFFitToWidth = (): RefCallback<HTMLDivElement> => {
+  const [fitToWidth, scaleOffset, updateContainerWidth] = usePDFStore(
+    useShallow((s) => [s.fitToWidth, s.scaleOffset, s.updateContainerWidth]),
   );
-  const effectiveScale = usePDFStore(
-    useShallow((s) => s.scale + s.scaleOffset),
-  );
-
-  useExternalSyncEffect(() => {
-    const anchor = consumePendingScrollAnchor();
-
-    if (anchor) {
-      const scrollViewport = containerRef.current?.closest<HTMLElement>(
-        SCROLL_AREA_VIEWPORT_SELECTOR,
-      );
-      if (scrollViewport) {
-        restoreScrollAnchor(scrollViewport, anchor);
-      }
-    }
-
-    return undefined;
-  }, [consumePendingScrollAnchor, containerRef, effectiveScale]);
 
   return (container: HTMLDivElement | null) => {
     if (!container || fitToWidth === undefined || scaleOffset !== 0) {
@@ -76,7 +39,7 @@ export const usePDFFitToWidth = ({
         return;
       }
 
-      updateContainerWidth(containerWidth, container);
+      updateContainerWidth(containerWidth);
     });
 
     observer.observe(observeTarget);

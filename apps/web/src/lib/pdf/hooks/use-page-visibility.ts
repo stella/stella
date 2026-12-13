@@ -1,123 +1,206 @@
 import { useRef } from "react";
-import type { RefCallback, RefObject } from "react";
+import type { RefObject } from "react";
 
-import { useThrottledCallback } from "use-debounce";
+import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 
-import { useLatestCallback } from "@stll/ui/effects";
-
-import { PAGE_ID_ATTRIBUTE } from "@/lib/pdf/consts";
-import { usePDFStore } from "@/lib/pdf/pdf-context";
+import {
+  PAGE_ID_ATTRIBUTE,
+  SCROLL_AREA_VIEWPORT_SELECTOR,
+} from "@/lib/pdf/consts";
+import { usePDFExternalPageSync } from "@/lib/pdf/hooks/use-pdf-external-page-sync";
+import { usePDFStore, usePDFStoreApi } from "@/lib/pdf/pdf-context";
+import type { PDFLayout } from "@/lib/pdf/pdf-layout.logic";
+import type { PDFDocument } from "@/lib/pdf/pdf-loader";
+import { getPDFPageScrollTop } from "@/lib/pdf/pdf-page-scroll.logic";
 
 type UsePageVisibilityProps = {
-  pageIds: string[];
+  containerRef: RefObject<HTMLDivElement | null>;
+  document: PDFDocument;
+  page: number | undefined;
+  scale: number;
   onPageChanged?: ((page: number) => void) | undefined;
 };
 
-type UsePageVisibilityResult = {
-  containerRef: RefCallback<HTMLDivElement>;
-  lastReportedPageRef: RefObject<number | null>;
-};
+type Geometry = ReturnType<PDFLayout["geometry"]>;
 
-/** Lazily initializes the ref-held ratios Map on first use instead of
- *  allocating a fresh (and discarded) instance on every render. */
-const getOrCreateRatiosMap = (ref: {
-  current: Map<string, number> | null;
-}): Map<string, number> => {
-  ref.current ??= new Map();
-  return ref.current;
-};
-
-/**
- * Tracks which PDF pages are visible in the viewport
- * using IntersectionObserver. Reports the most visible
- * page via `onPageChanged` and updates the render
- * queue in the PDF store via `updateVisiblePages`.
- *
- * Returns `lastReportedPageRef` so the caller can
- * distinguish scroll-driven page changes from
- * intentional navigation.
- */
 export const usePageVisibility = ({
-  pageIds,
+  containerRef,
+  document: pdf,
+  page,
+  scale,
   onPageChanged,
-}: UsePageVisibilityProps): UsePageVisibilityResult => {
-  const updateVisiblePages = usePDFStore((s) => s.updateVisiblePages);
-
-  const visiblePageRatiosRef = useRef<Map<string, number> | null>(null);
+}: UsePageVisibilityProps) => {
+  const store = usePDFStoreApi();
+  const layout = usePDFStore((s) => (s.document === pdf ? s.layout : null));
+  const scrollTo = usePDFStore((s) => s.scrollTo);
+  const ready = usePDFStore(
+    (s) =>
+      s.scrollTo !== null &&
+      s.activePages.includes(s.scrollTo.pageId) &&
+      s.renderPromises.has(s.scrollTo.pageId),
+  );
+  const geometry = layout?.geometry(scale);
+  const previous = useRef<{
+    pdf: PDFDocument;
+    layout: PDFLayout | null;
+    geometry: Geometry;
+    scale: number;
+    top: number;
+  } | null>(null);
   const lastReportedPageRef = useRef<number | null>(null);
-
-  const onPageChangedEvent = useLatestCallback((page: number) => {
-    lastReportedPageRef.current = page;
-    onPageChanged?.(page);
+  const report = useLatestCallback((number: number) => {
+    if (number !== lastReportedPageRef.current) {
+      lastReportedPageRef.current = number;
+      onPageChanged?.(number);
+    }
   });
+  usePDFExternalPageSync({ page, document: pdf, lastReportedPageRef });
 
-  const throttledUpdate = useThrottledCallback(updateVisiblePages, 150);
-
-  const containerRef = (container: HTMLDivElement | null) => {
-    if (!container || pageIds.length === 0) {
+  useLayoutSyncEffect(() => {
+    const container = containerRef.current;
+    const viewport = container?.closest<HTMLElement>(
+      SCROLL_AREA_VIEWPORT_SELECTOR,
+    );
+    if (!container || !viewport || !geometry) {
       return undefined;
     }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const ratios = getOrCreateRatiosMap(visiblePageRatiosRef);
-
-        for (const entry of entries) {
-          const pageId = entry.target.getAttribute(PAGE_ID_ATTRIBUTE);
-          if (!pageId) {
-            continue;
-          }
-
-          if (entry.intersectionRatio >= 0.33) {
-            ratios.set(pageId, entry.intersectionRatio);
-          } else {
-            ratios.delete(pageId);
-          }
-        }
-
-        if (ratios.size === 0) {
-          return;
-        }
-
-        const visiblePageIds = [...ratios.keys()];
-        throttledUpdate(visiblePageIds);
-
-        let nextPageId: string | undefined;
-        let leadingRatio = 0;
-
-        for (const [id, ratio] of ratios) {
-          if (ratio >= leadingRatio) {
-            leadingRatio = ratio;
-            nextPageId = id;
-          }
-        }
-
-        if (nextPageId !== undefined) {
-          const idx = pageIds.indexOf(nextPageId);
-          if (idx !== -1) {
-            onPageChangedEvent(idx + 1);
-          }
-        }
-      },
-      { threshold: [0, 0.33, 0.66, 1] },
-    );
-
-    const pageElements = container.querySelectorAll<HTMLElement>(
-      `[${PAGE_ID_ATTRIBUTE}]`,
-    );
-
-    for (const pageElement of pageElements) {
-      observer.observe(pageElement);
+    const { pageCount, getPageIdForNumber, getPageNumberForId } = pdf;
+    const state = store.getState();
+    const style = getComputedStyle(container);
+    const inset =
+      (Number.parseFloat(style.paddingTop) || 0) +
+      (Number.parseFloat(style.marginTop) || 0);
+    const target = state.scrollTo && getPageNumberForId(state.scrollTo.pageId);
+    const old = previous.current;
+    if (target !== undefined && target !== null) {
+      const mounted = ready
+        ? container
+            .querySelector<HTMLElement>(
+              `[${PAGE_ID_ATTRIBUTE}="${CSS.escape(getPageIdForNumber(target))}"]`,
+            )
+            ?.getBoundingClientRect()
+        : undefined;
+      viewport.scrollTop =
+        mounted && mounted.height > 0
+          ? getPDFPageScrollTop({
+              currentScrollTop: viewport.scrollTop,
+              pageTop: mounted.top,
+              viewportTop: viewport.getBoundingClientRect().top,
+            })
+          : inset + geometry.top(target);
+    } else if (
+      old?.pdf === pdf &&
+      (old.layout !== layout || old.scale !== scale) &&
+      old.top > 0
+    ) {
+      // Zoom about the viewport centre. Measurements and pane resizes
+      // preserve the first visible line even if the browser clamped scrollTop.
+      const pivot =
+        old.scale !== scale && state.scaleOffset !== 0
+          ? viewport.clientHeight / 2
+          : 0;
+      const offset = old.top + pivot - inset;
+      const anchor = old.geometry.pageAt(offset);
+      const fraction =
+        (offset - old.geometry.top(anchor)) /
+        (old.geometry.top(anchor + 1) - old.geometry.top(anchor));
+      viewport.scrollTop =
+        inset +
+        geometry.top(anchor) +
+        fraction * (geometry.top(anchor + 1) - geometry.top(anchor)) -
+        pivot;
     }
 
-    const ratios = getOrCreateRatiosMap(visiblePageRatiosRef);
-
+    const update = () => {
+      const current = store.getState();
+      if (current.document !== pdf || current.layout !== layout) {
+        return;
+      }
+      previous.current = {
+        pdf,
+        layout,
+        geometry,
+        scale,
+        top: viewport.scrollTop,
+      };
+      const top = viewport.scrollTop - inset;
+      const bottom = top + viewport.clientHeight;
+      const first = geometry.pageAt(top);
+      const last = geometry.pageAt(Math.max(top, bottom - 1));
+      const numbers = new Set<number>();
+      let leading = first;
+      let mostVisible = 0;
+      for (
+        let i = Math.max(1, first - 1);
+        i <= Math.min(pageCount, last + 1);
+        i++
+      ) {
+        numbers.add(i);
+        const start = geometry.top(i);
+        const end = geometry.top(i + 1);
+        const visible =
+          (Math.min(bottom, end) - Math.max(top, start)) / (end - start);
+        if (visible > mostVisible) {
+          mostVisible = visible;
+          leading = i;
+        }
+      }
+      const selection = container.ownerDocument.getSelection();
+      if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0);
+        for (const element of container.querySelectorAll(
+          `[${PAGE_ID_ATTRIBUTE}]`,
+        )) {
+          const number = getPageNumberForId(
+            element.getAttribute(PAGE_ID_ATTRIBUTE) ?? "",
+          );
+          if (number !== undefined && range.intersectsNode(element)) {
+            numbers.add(number);
+          }
+        }
+      }
+      const request = current.scrollTo;
+      const destination = request && getPageNumberForId(request.pageId);
+      if (destination !== undefined && destination !== null) {
+        numbers.add(destination);
+      }
+      const ids = [...numbers]
+        .toSorted((a, b) => a - b)
+        .map(getPageIdForNumber);
+      current.ensureWindowLoaded(ids);
+      if (!request && mostVisible > 0) {
+        report(leading);
+      }
+    };
+    update();
+    if (
+      ready &&
+      state.scrollTo &&
+      scrollTo === state.scrollTo &&
+      (!state.scrollTo.target || !state.pages.has(state.scrollTo.pageId))
+    ) {
+      state.setScrollTo(null);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(viewport);
+    viewport.addEventListener("scroll", update, { passive: true });
+    container.ownerDocument.addEventListener("selectionchange", update);
     return () => {
       observer.disconnect();
-      throttledUpdate.cancel();
-      ratios.clear();
+      viewport.removeEventListener("scroll", update);
+      container.ownerDocument.removeEventListener("selectionchange", update);
     };
-  };
+  }, [
+    containerRef,
+    geometry,
+    layout,
+    pdf,
+    ready,
+    report,
+    scale,
+    scrollTo,
+    store,
+  ]);
 
-  return { containerRef, lastReportedPageRef };
+  return geometry;
 };

@@ -119,7 +119,7 @@ const PdfChip = ({ workspaceId, justification, citation }: PdfChipProps) => {
   const pageId = useOptionalPDFStore((s) =>
     getPDFPageIdByNumber({
       fieldId: s.fieldId,
-      pages: s.pages,
+      pageCount: s.pageCount,
       pageNumber: citation.pageNumber,
     }),
   );

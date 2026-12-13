@@ -202,13 +202,11 @@ export const PdfSelectionActions = ({
     showMatterNumber && workspaceView.type === "items"
       ? workspaceView.items.reference
       : null;
-  const pages = usePDFStore((state) => state.pages);
+  const pdfDocument = usePDFStore((state) => state.document);
   const setScrollTo = usePDFStore((state) => state.setScrollTo);
-  const pageSource = usePDFStore((state) => state.document?.pageSource);
-  const pageIds = Array.from(pages.keys());
-  const pageNumberById = new Map(pageIds.map((id, i) => [id, i + 1]));
+  const pageSource = pdfDocument?.pageSource;
   const pageNumberOf = (pageId: string): number | null =>
-    pageNumberById.get(pageId) ?? null;
+    pdfDocument?.getPageNumberForId(pageId) ?? null;
 
   const marks = useDocumentMarks({
     entityId,
@@ -282,9 +280,12 @@ export const PdfSelectionActions = ({
 
   const showOnPage = (mark: DocumentMark) => {
     setActiveId(mark.id);
-    const pageId = pageIds.at(mark.pageNumber - 1);
-    if (pageId !== undefined) {
-      setScrollTo({ pageId });
+    if (
+      pdfDocument &&
+      mark.pageNumber >= 1 &&
+      mark.pageNumber <= pdfDocument.pageCount
+    ) {
+      setScrollTo({ pageId: pdfDocument.getPageIdForNumber(mark.pageNumber) });
     }
   };
 

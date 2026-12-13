@@ -33,6 +33,7 @@ export const PageCropPlayground = () => {
 
   useMountEffect(() => {
     const lifecycle = { disposed: false };
+    const isDisposed = () => lifecycle.disposed;
     let document: PDFDocument | undefined;
     detached(
       (async () => {
@@ -76,11 +77,18 @@ export const PageCropPlayground = () => {
             })
           ).unwrap("The generated crop fixture PDF must load");
           document = loaded;
-          if (lifecycle.disposed) {
+          if (isDisposed()) {
             await destroyPDFDocument(loaded);
             return undefined;
           }
-          const pages = [...loaded.pages.values()].map((pageInfo, index) => {
+          const pagesResult = await loaded.materializeAllPages();
+          if (isDisposed()) {
+            return undefined;
+          }
+          const pageInfos = pagesResult.unwrap(
+            "The generated crop fixture pages must load",
+          );
+          const pages = [...pageInfos.values()].map((pageInfo, index) => {
             const viewport = pageInfo.proxy.getViewport({
               scale: 1,
               rotation: 0,

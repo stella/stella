@@ -7,8 +7,7 @@ import {
 } from "react";
 import type { PropsWithChildren, ReactNode } from "react";
 
-import { panic } from "better-result";
-import type { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { createStore, useStore } from "zustand";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
@@ -17,6 +16,7 @@ import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewe
 import type { ViewerSurface } from "@/components/viewer/recoverable-viewer-boundary";
 import { getCoreTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   allocateEntityOverlayId,
@@ -30,18 +30,14 @@ import {
   rebuildFileAnonymization,
 } from "@/lib/pdf/anonymization-helpers";
 import type { FileAnonymization } from "@/lib/pdf/anonymization-types";
-import {
-  DEFAULT_PAGE_BUFFER_SIZE,
-  SCROLL_AREA_VIEWPORT_SELECTOR,
-} from "@/lib/pdf/consts";
+import { DEFAULT_PAGE_BUFFER_SIZE } from "@/lib/pdf/consts";
 import type { PDFViewerError } from "@/lib/pdf/pdf-errors";
 import { fittedPageWidth } from "@/lib/pdf/pdf-fit-width.logic";
+import { PDFLayout } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 import type { PDFPageFallback } from "@/lib/pdf/pdf-page";
 import { renderPage } from "@/lib/pdf/pdf-renderer";
 import type { PageViewport, PDFPageProxy } from "@/lib/pdf/pdfjs-loader";
-import type { ScrollAnchor } from "@/lib/pdf/utils";
-import { captureScrollAnchor } from "@/lib/pdf/utils";
 
 // ── Types ──────────────────────────────────────────
 
@@ -74,9 +70,13 @@ type PDFState = {
   fieldId: string;
   fileAnonymization: FileAnonymization | null;
   document: PDFDocument | null;
+  layout: PDFLayout | null;
+  pageCount: number;
+  firstPageDimensions: PDFDocument["firstPageDimensions"] | null;
   pages: Map<string, PageInfo>;
   attachmentLabels: Map<string, string>;
   scale: number;
+  effectiveScale: number;
   fitToWidth: number | undefined;
   scaleOffset: number;
   containerWidth: number;
@@ -89,16 +89,13 @@ type PDFActions = {
   setScrollTo: (scrollTo: PDFScrollTo | null) => void;
   setScaleOffset: (offset: number) => void;
   setDocument: (document: PDFDocument) => void;
-  updateVisiblePages: (visiblePageIds: string[]) => void;
+  ensurePageLoaded: PDFDocument["loadPage"];
+  ensureWindowLoaded: (pageIds: string[]) => void;
   isRenderPromiseStale: (
     pageId: string,
     renderPromise: Promise<RenderPageResult>,
   ) => boolean;
-  updateContainerWidth: (
-    containerWidth: number,
-    container: HTMLElement,
-  ) => void;
-  consumePendingScrollAnchor: () => ScrollAnchor | null;
+  updateContainerWidth: (containerWidth: number) => void;
   setFileAnonymization: (data: FileAnonymization | null) => void;
   removeAnonymizationEntity: (entityId: number) => void;
   relabelAnonymizationEntity: (entityId: number, newLabel: string) => void;
@@ -128,25 +125,21 @@ class PageBuffer {
     this.#pageIds.clear();
   }
 
-  has(pageId: string) {
-    return this.#pageIds.has(pageId);
-  }
-
-  markUsed(pageId: string) {
-    this.#pageIds.delete(pageId);
-    this.#pageIds.set(pageId, true);
-
-    while (this.#pageIds.size > this.#max) {
-      const oldestPageId = this.#pageIds.keys().next().value;
-      if (oldestPageId === undefined) {
-        return;
-      }
-      this.#pageIds.delete(oldestPageId);
+  retain(window: string[]) {
+    for (const id of window) {
+      this.#pageIds.delete(id);
+      this.#pageIds.set(id, true);
     }
-  }
-
-  keys() {
-    return [...this.#pageIds.keys()].toReversed();
+    // All window entries are now newer than the evictable ones. A live
+    // selection or a zoomed-out viewport can exceed the normal cache size.
+    const limit = Math.max(this.#max, window.length);
+    for (const id of this.#pageIds.keys()) {
+      if (this.#pageIds.size <= limit) {
+        break;
+      }
+      this.#pageIds.delete(id);
+    }
+    return this.#pageIds;
   }
 }
 
@@ -166,8 +159,6 @@ const createPDFStore = ({
   const pageBuffer = new PageBuffer(DEFAULT_PAGE_BUFFER_SIZE);
 
   let renderAbort: AbortController = new AbortController();
-  let originalPageWidth: number | null = null;
-  let pendingScrollAnchor: ScrollAnchor | null = null;
   let fitToWidthRerender: ReturnType<typeof setTimeout> | undefined;
 
   const cancelFitToWidthRerender = () => {
@@ -175,79 +166,66 @@ const createPDFStore = ({
     fitToWidthRerender = undefined;
   };
 
-  const remapPageViewports = (
-    pages: Map<string, PageInfo>,
-    scale: number,
-  ): Map<string, PageInfo> => {
-    const pagesAtScale = new Map<string, PageInfo>();
-    for (const [pageId, page] of pages.entries()) {
-      const viewport = page.proxy.getViewport({ scale });
-      pagesAtScale.set(pageId, {
-        ...page,
-        viewport,
-      });
-    }
-    return pagesAtScale;
-  };
+  // A narrow pane can fit below the largest negative toolbar offset.
+  const effectiveScaleFor = (base: number, offset: number) =>
+    Math.max(base * 0.1, base + offset);
 
-  const buildRenderPromises = ({
-    pageIds,
-    pages,
-    signal,
-  }: {
-    pageIds: Iterable<string>;
-    pages: Map<string, PageInfo>;
-    signal: AbortSignal;
-  }): Map<string, Promise<RenderPageResult>> => {
+  const atScale = (page: PageInfo, scale: number) =>
+    page.viewport.scale === scale
+      ? page
+      : { ...page, viewport: page.proxy.getViewport({ scale }) };
+
+  const rescale = (scale: number, offset: number, redraw: boolean) => {
+    const state = store.getState();
+    const effectiveScale = effectiveScaleFor(scale, offset);
+    const pages = new Map<string, PageInfo>();
     const renderPromises = new Map<string, Promise<RenderPageResult>>();
-    for (const pageId of pageIds) {
-      const pageInfo = pages.get(pageId);
-      if (pageInfo) {
-        renderPromises.set(
-          pageId,
-          renderPage(pageInfo.proxy, pageInfo.viewport, signal),
-        );
+    if (redraw) {
+      renderAbort.abort();
+      renderAbort = new AbortController();
+    }
+    pageBuffer.clear();
+    pageBuffer.retain(state.activePages);
+    for (const id of state.activePages) {
+      const current = state.pages.get(id);
+      const previous = state.renderPromises.get(id);
+      if (current) {
+        const page = atScale(current, effectiveScale);
+        pages.set(id, page);
+        if (redraw) {
+          renderPromises.set(
+            id,
+            renderPage(page.proxy, page.viewport, renderAbort.signal),
+          );
+          continue;
+        }
+      }
+      if (previous) {
+        renderPromises.set(id, previous);
       }
     }
-    return renderPromises;
-  };
-
-  const refreshRenderedPagesAtScale = ({
-    effectiveScale,
-    updates,
-  }: {
-    effectiveScale: number;
-    updates?: Partial<Pick<PDFState, "scale" | "scaleOffset">>;
-  }) => {
-    cancelFitToWidthRerender();
-    renderAbort.abort();
-    renderAbort = new AbortController();
-
-    const { pages, activePages } = store.getState();
-    const pagesAtEffectiveScale = remapPageViewports(pages, effectiveScale);
-    const nextRenderPromises = buildRenderPromises({
-      pageIds: activePages,
-      pages: pagesAtEffectiveScale,
-      signal: renderAbort.signal,
-    });
-
     store.setState({
-      ...updates,
-      pages: pagesAtEffectiveScale,
-      renderPromises: nextRenderPromises,
+      scale,
+      effectiveScale,
+      scaleOffset: offset,
+      pages,
+      renderPromises,
     });
   };
 
   const initialAnon = getCachedAnonymization(fieldId) ?? null;
 
   const store = createStore<PDFStore>((set, get) => ({
-    buffer: null,
+    layout: null,
+    pageCount: 0,
+    firstPageDimensions: null,
     fieldId,
     fileAnonymization: initialAnon,
     document: null,
     pages: new Map(),
     attachmentLabels: new Map(),
     scale: 1,
+    effectiveScale: effectiveScaleFor(1, scaleOffset),
     fitToWidth,
     scaleOffset,
     containerWidth: fitToWidth ?? 0,
@@ -255,7 +233,17 @@ const createPDFStore = ({
     activePages: [],
     renderPromises: new Map(),
 
-    setScrollTo: (scrollTo) => set({ scrollTo }),
+    setScrollTo: (scrollTo) => {
+      const { document } = get();
+      if (
+        scrollTo &&
+        (!document ||
+          document.getPageNumberForId(scrollTo.pageId) === undefined)
+      ) {
+        return;
+      }
+      set({ scrollTo });
+    },
 
     setFileAnonymization: (data) => {
       const fid = get().fieldId;
@@ -343,230 +331,125 @@ const createPDFStore = ({
         return;
       }
 
-      refreshRenderedPagesAtScale({
-        effectiveScale: get().scale + nextScaleOffset,
-        updates: { scaleOffset: nextScaleOffset },
-      });
+      cancelFitToWidthRerender();
+      rescale(get().scale, nextScaleOffset, true);
     },
 
     setDocument: (document) => {
       if (get().document === document) {
         return;
       }
-
       cancelFitToWidthRerender();
       renderAbort.abort();
       renderAbort = new AbortController();
-
-      const firstPage = document.pages.values().next();
-      const origPageWidth = firstPage.done
-        ? null
-        : firstPage.value.originalWidth;
-      originalPageWidth = origPageWidth;
-
-      const baseDocumentScale =
-        fitToWidth !== undefined &&
-        fitToWidth > 0 &&
-        origPageWidth !== null &&
-        origPageWidth > 0
-          ? fittedPageWidth(fitToWidth) / origPageWidth
-          : document.baseScale;
-
-      const effectiveScale = baseDocumentScale + get().scaleOffset;
-      const pagesAtEffectiveScale = remapPageViewports(
-        document.pages,
-        effectiveScale,
-      );
-
       pageBuffer.clear();
 
-      const orderedPageIds = [...document.pages.keys()];
-      const pageCount = orderedPageIds.length;
-      const startIndex = Math.min(
-        Math.max(0, startPage - 1),
-        Math.max(0, pageCount - 1),
-      );
-
-      const seedCount = Math.min(DEFAULT_PAGE_BUFFER_SIZE, pageCount);
-
-      // Spiral outward from the start page: [start, +1, -1, +2, -2, ...]
-      // Pages are inserted in spiral order, so the outermost pages
-      // (farthest from start) are the most recent LRU entries and
-      // the start page is the oldest. When scrolling in either
-      // direction, the farthest pages on the opposite side are
-      // evicted first.
-      const spiralIds: string[] = [];
-      for (let offset = 0; spiralIds.length < seedCount; offset++) {
-        if (offset === 0) {
-          const id = orderedPageIds.at(startIndex);
-          if (id !== undefined) {
-            spiralIds.push(id);
-          }
-          continue;
-        }
-        const rightIdx = startIndex + offset;
-        if (rightIdx < pageCount) {
-          const id = orderedPageIds.at(rightIdx);
-          if (id !== undefined) {
-            spiralIds.push(id);
-          }
-        }
-        const leftIdx = startIndex - offset;
-        if (leftIdx >= 0) {
-          const id = orderedPageIds.at(leftIdx);
-          if (id !== undefined) {
-            spiralIds.push(id);
-          }
-        }
-      }
-
-      for (const id of spiralIds) {
-        pageBuffer.markUsed(id);
-      }
-
-      const initialRenderPromises = buildRenderPromises({
-        pageIds: spiralIds,
-        pages: pagesAtEffectiveScale,
-        signal: renderAbort.signal,
-      });
-
-      const startPageId = orderedPageIds.at(startIndex);
-
+      const { firstPageDimensions, pageCount } = document;
+      const scale =
+        fitToWidth !== undefined && fitToWidth > 0
+          ? fittedPageWidth(fitToWidth) / firstPageDimensions.originalWidth
+          : document.baseScale;
+      const effectiveScale = effectiveScaleFor(scale, get().scaleOffset);
+      const firstId = document.getPageIdForNumber(1);
+      const first =
+        document.pages.get(firstId) ?? panic("Missing first PDF page");
+      const initialPage =
+        Number.isInteger(startPage) && startPage > 1 && startPage <= pageCount
+          ? document.getPageIdForNumber(startPage)
+          : null;
       set({
         document,
-        pages: pagesAtEffectiveScale,
+        pageCount,
+        firstPageDimensions,
+        layout: new PDFLayout(document).withPage(firstId, first),
+        pages: new Map([[firstId, atScale(first, effectiveScale)]]),
         attachmentLabels: document.attachmentLabels,
-        scale: baseDocumentScale,
-        activePages: pageBuffer.keys(),
-        scrollTo:
-          startPage > 1 && startPageId !== undefined
-            ? { pageId: startPageId }
-            : null,
-        renderPromises: initialRenderPromises,
+        scale,
+        effectiveScale,
+        activePages: [],
+        scrollTo: initialPage ? { pageId: initialPage } : null,
+        renderPromises: new Map(),
       });
     },
 
-    updateVisiblePages: (visiblePageIds) => {
-      const { pages } = get();
-      const pageIds = Array.from(pages.keys());
-      const pageIndexById = new Map(
-        pageIds.map((pageId, index) => [pageId, index]),
+    ensurePageLoaded: async (pageId) => {
+      const document = get().document ?? panic("PDF document not loaded");
+      const result = await document.loadPage(pageId);
+      const state = get();
+      // The document caches late results. Only the current window needs
+      // a scaled viewport, a canvas and a notification to subscribers.
+      if (
+        state.document !== document ||
+        !state.activePages.includes(pageId) ||
+        state.renderPromises.has(pageId)
+      ) {
+        return result;
+      }
+      const renderPromises = new Map(state.renderPromises);
+      if (result.isErr()) {
+        renderPromises.set(pageId, Promise.resolve(Result.err(result.error)));
+        set({ renderPromises });
+        return result;
+      }
+      const page =
+        state.pages.get(pageId) ?? atScale(result.value, state.effectiveScale);
+      renderPromises.set(
+        pageId,
+        renderPage(page.proxy, page.viewport, renderAbort.signal),
       );
-
-      const expandedSet = new Set(visiblePageIds);
-      for (const pageId of visiblePageIds) {
-        const idx = pageIndexById.get(pageId);
-        if (idx === undefined) {
-          continue;
-        }
-
-        const prev = pageIds[idx - 1];
-        if (prev !== undefined) {
-          expandedSet.add(prev);
-        }
-
-        const next = pageIds[idx + 1];
-        if (next !== undefined) {
-          expandedSet.add(next);
-        }
-      }
-
-      for (const pageId of expandedSet) {
-        pageBuffer.markUsed(pageId);
-      }
-
-      const newActivePages = pageBuffer.keys();
-      const newActivePageSet = new Set(newActivePages);
-      const previousRenderPromises = get().renderPromises;
-      const nextRenderPromises = new Map(previousRenderPromises);
-      let renderPromisesChanged = false;
-
-      const pageIdsToRender: string[] = [];
-      for (const pageId of expandedSet) {
-        if (!previousRenderPromises.has(pageId)) {
-          pageIdsToRender.push(pageId);
-        }
-      }
-
-      const addedRenderPromises = buildRenderPromises({
-        pageIds: pageIdsToRender,
-        pages,
-        signal: renderAbort.signal,
+      set({
+        layout: state.layout?.withPage(pageId, page) ?? null,
+        pages: new Map(state.pages).set(pageId, page),
+        renderPromises,
       });
-      if (addedRenderPromises.size > 0) {
-        renderPromisesChanged = true;
-      }
-      for (const [pageId, promise] of addedRenderPromises.entries()) {
-        nextRenderPromises.set(pageId, promise);
-      }
+      return Result.ok(page);
+    },
 
-      for (const pageId of nextRenderPromises.keys()) {
-        if (!newActivePageSet.has(pageId)) {
-          nextRenderPromises.delete(pageId);
-          renderPromisesChanged = true;
-        }
-      }
-
-      if (!renderPromisesChanged) {
-        set({ activePages: newActivePages });
+    ensureWindowLoaded: (pageIds) => {
+      const state = get();
+      if (
+        pageIds.length === state.activePages.length &&
+        pageIds.every((id, index) => id === state.activePages[index])
+      ) {
         return;
       }
-
-      set({
-        activePages: newActivePages,
-        renderPromises: nextRenderPromises,
-      });
+      const retained = pageBuffer.retain(pageIds);
+      const pages = new Map(state.pages);
+      const renderPromises = new Map(state.renderPromises);
+      for (const id of renderPromises.keys()) {
+        if (!retained.has(id)) {
+          renderPromises.delete(id);
+          pages.delete(id);
+        }
+      }
+      set({ activePages: pageIds, pages, renderPromises });
+      const target = state.scrollTo?.pageId;
+      if (target && !renderPromises.has(target)) {
+        detached(state.ensurePageLoaded(target), "pdf-viewer.load-page");
+      }
+      for (const id of pageIds) {
+        if (id !== target && !renderPromises.has(id)) {
+          detached(state.ensurePageLoaded(id), "pdf-viewer.load-page");
+        }
+      }
     },
 
-    updateContainerWidth: (containerWidth, container) => {
+    updateContainerWidth: (containerWidth) => {
+      const { firstPageDimensions, scale, scaleOffset: offset } = get();
       set({ containerWidth });
-
-      if (originalPageWidth === null || originalPageWidth === 0) {
+      if (!firstPageDimensions) {
         return;
       }
-
-      const { scale: currentBaseScale, pages: currentPages } = get();
-      const fitToWidthScale =
-        fittedPageWidth(containerWidth) / originalPageWidth;
-
-      if (currentBaseScale === fitToWidthScale) {
+      const next =
+        fittedPageWidth(containerWidth) / firstPageDimensions.originalWidth;
+      if (next === scale) {
         return;
       }
-
-      const scrollViewport = container.closest<HTMLElement>(
-        SCROLL_AREA_VIEWPORT_SELECTOR,
-      );
-
-      if (scrollViewport) {
-        pendingScrollAnchor = captureScrollAnchor(scrollViewport);
-      }
-
-      const pagesAtFitToWidthScale = remapPageViewports(
-        currentPages,
-        fitToWidthScale,
-      );
-
-      set({
-        scale: fitToWidthScale,
-        pages: pagesAtFitToWidthScale,
-      });
-
-      // Drawing a page replaces its canvas and text layer, which collapses a
-      // text selection in progress. Only a changed scale may redraw: an
-      // observer that re-reports the same width must leave the pages alone.
+      rescale(next, offset, false);
       cancelFitToWidthRerender();
       fitToWidthRerender = setTimeout(() => {
-        const { scale, scaleOffset: currentScaleOffset } = get();
-        refreshRenderedPagesAtScale({
-          effectiveScale: scale + currentScaleOffset,
-        });
+        rescale(get().scale, get().scaleOffset, true);
       }, FIT_TO_WIDTH_RERENDER_DELAY_MS);
-    },
-
-    consumePendingScrollAnchor: () => {
-      const value = pendingScrollAnchor;
-      pendingScrollAnchor = null;
-      return value;
     },
   }));
 
@@ -574,9 +457,11 @@ const createPDFStore = ({
     cancelFitToWidthRerender();
     renderAbort.abort();
     pageBuffer.clear();
-    originalPageWidth = null;
     store.setState({
       document: null,
+      layout: null,
+      pageCount: 0,
+      firstPageDimensions: null,
       attachmentLabels: new Map(),
       renderPromises: new Map(),
       pages: new Map(),

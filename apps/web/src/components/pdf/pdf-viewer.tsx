@@ -48,7 +48,7 @@ const FullscreenPdfViewer = () => {
   const setPdfPageCount = useWorkspaceStore((s) => s.setPdfPageCount);
   const setPdfScaleOffset = useWorkspaceStore((s) => s.setPdfScaleOffset);
   const scaleOffset = useWorkspaceStore((s) => s.pdfViewer.scaleOffset);
-  const pageCount = usePDFStore((s) => s.pages.size);
+  const pageCount = usePDFStore((s) => s.pageCount);
 
   // The page count lives in the PDF store (scoped to this document), but the
   // toolbar that displays it (PdfViewerControls) can render outside the
@@ -160,11 +160,14 @@ const renderPageOverlay = (pageId: string) => <PageOverlays pageId={pageId} />;
 
 const PageOverlays = ({ pageId }: { pageId: string }) => {
   const page = usePDFStore((s) => s.pages.get(pageId));
+  const logicalNumber = usePDFStore((s) =>
+    s.document?.getPageNumberForId(pageId),
+  );
   const showAnonymizeOverlays = useWorkspaceStore(
     (s) => s.pdfViewer.sidebar === "anonymize",
   );
 
-  if (!page) {
+  if (!page || logicalNumber === undefined) {
     return null;
   }
 
@@ -173,7 +176,7 @@ const PageOverlays = ({ pageId }: { pageId: string }) => {
       {showAnonymizeOverlays ? (
         <PageAnonymization
           pageId={pageId}
-          pageIndex={page.proxy.pageNumber - 1}
+          pageIndex={logicalNumber - 1}
           variant="fullscreen"
         />
       ) : null}
@@ -181,7 +184,7 @@ const PageOverlays = ({ pageId }: { pageId: string }) => {
         originalHeight={page.originalHeight}
         originalWidth={page.originalWidth}
         pageId={pageId}
-        pageNumber={page.proxy.pageNumber}
+        pageNumber={logicalNumber}
         scale={page.viewport.scale}
       />
       <DocumentMarkPageLayer pageId={pageId} />

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge";
@@ -74,6 +74,7 @@ import {
 } from "@/lib/drag-and-drop/element-registration";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
+import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fileOptions, filesKeys } from "@/lib/files/queries";
 import {
@@ -155,6 +156,7 @@ type AddedSource = {
   id: string;
   bytes: ArrayBuffer;
   document: PDFDocument;
+  pageInfos: readonly PageInfo[];
 };
 
 type EditorOperation =
@@ -174,7 +176,7 @@ type PDFPageOrganizerProps = {
 type LoadedPDFPageOrganizerProps = PDFPageOrganizerProps & {
   matterColor: string;
   originalBytes: ArrayBuffer;
-  sourceDocument: PDFDocument;
+  sourcePages: ReadonlyMap<string, PageInfo>;
 };
 
 type ResolveOrganizerSourceDocumentOptions = {
@@ -253,7 +255,7 @@ const configureThumbnailCanvas = ({
 };
 
 type LoadAddedSourcesOptions = {
-  canAdd: (source: AddedSource) => boolean;
+  canAdd: (pageCount: number) => boolean;
   files: readonly File[];
   index?: number | undefined;
   isMounted: () => boolean;
@@ -293,14 +295,24 @@ const loadAddedSources = async ({
   if (result.value.isXfa || result.value.attachmentLabels.size > 0) {
     await destroyPDFDocument(result.value);
     onUnsupported();
-  } else if (!canAdd({ id: sourceId, bytes, document: result.value })) {
+  } else if (!canAdd(result.value.pageCount)) {
     await destroyPDFDocument(result.value);
     onLimitExceeded();
   } else {
+    const pages = await result.value.materializeAllPages();
+    if (Result.isError(pages)) {
+      await destroyPDFDocument(result.value);
+      throw pages.error;
+    }
+    if (!isMounted()) {
+      await destroyPDFDocument(result.value);
+      return;
+    }
     onAdded({
       id: sourceId,
       bytes,
       document: result.value,
+      pageInfos: [...pages.value.values()],
     });
   }
 
@@ -815,7 +827,7 @@ const LoadedPDFPageOrganizer = ({
   onClose,
   originalBytes,
   pdfSign,
-  sourceDocument,
+  sourcePages,
   workspaceId,
 }: LoadedPDFPageOrganizerProps) => {
   const tCommon = useTranslations("common");
@@ -835,7 +847,7 @@ const LoadedPDFPageOrganizer = ({
   const addedSourceDocumentsRef = useRef(new Set<PDFDocument>());
   const [addedSources, setAddedSources] = useState<AddedSource[]>([]);
   const [state, setState] = useState<PageOrganizerState>(() => {
-    const initialPages = [...sourceDocument.pages.entries()].map(
+    const initialPages = [...sourcePages.entries()].map(
       ([id, pageInfo], sourcePageIndex) => ({
         id,
         sourceId: ORIGINAL_SOURCE_ID,
@@ -876,18 +888,13 @@ const LoadedPDFPageOrganizer = ({
   });
   const pageInfoBySource = (() => {
     const bySource = new Map<string, readonly PageInfo[]>();
-    bySource.set(ORIGINAL_SOURCE_ID, [...sourceDocument.pages.values()]);
+    bySource.set(ORIGINAL_SOURCE_ID, [...sourcePages.values()]);
     for (const source of addedSources) {
-      bySource.set(source.id, [...source.document.pages.values()]);
+      bySource.set(source.id, source.pageInfos);
     }
     return bySource;
   })();
   const baseName = safePDFBaseName(fileName);
-  const isUnsupported =
-    sourceDocument.isXfa ||
-    sourceDocument.attachmentLabels.size > 0 ||
-    sourceDocument.pages.size > MAX_PAGE_EDITOR_PAGES ||
-    originalBytes.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES;
 
   // React can unmount and remount effects while keeping this state (StrictMode
   // in development), so the setup re-arms what the cleanup revokes.
@@ -1002,24 +1009,17 @@ const LoadedPDFPageOrganizer = ({
     await withCleanup(
       async () =>
         loadAddedSources({
-          canAdd: (source) => {
-            const nextPageCount =
-              acceptedPageCount + source.document.pages.size;
-            if (nextPageCount > MAX_PAGE_EDITOR_PAGES) {
-              return false;
-            }
-            acceptedPageCount = nextPageCount;
-            return true;
-          },
+          canAdd: (pageCount) =>
+            acceptedPageCount + pageCount <= MAX_PAGE_EDITOR_PAGES,
           files,
           isMounted: () => isMountedRef.current,
           onAdded: (source) => {
+            acceptedPageCount += source.pageInfos.length;
             addedSourceDocumentsRef.current.add(source.document);
             setAddedSources((current) => [...current, source]);
-            const sourcePageInfos = [...source.document.pages.values()];
             dispatch({
               type: "appendSourcePages",
-              pages: sourcePageInfos.map((pageInfo, sourcePageIndex) => ({
+              pages: source.pageInfos.map((pageInfo, sourcePageIndex) => ({
                 id: createUuid(),
                 sourceId: source.id,
                 sourcePageIndex,
@@ -1395,22 +1395,6 @@ const LoadedPDFPageOrganizer = ({
     backgroundColor: matterTint(matterColor, MATTER_TINT_GROUND.content),
   };
 
-  if (isUnsupported) {
-    return (
-      <div className="bg-background flex h-full flex-col">
-        <div className="flex flex-1 items-center justify-center p-6 text-center">
-          <div className="max-w-md space-y-2">
-            <TriangleAlertIcon className="text-muted-foreground mx-auto size-8" />
-            <h3 className="font-medium">{tPageEditor("unsupportedTitle")}</h3>
-            <p className="text-muted-foreground text-sm">
-              {tPageEditor("unsupportedDescription")}
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="bg-background flex h-full min-h-0 flex-col">
       <div className="flex min-h-0 flex-1 flex-col">
@@ -1779,14 +1763,50 @@ const LoadedPDFPageOrganizer = ({
   );
 };
 
+const UnsupportedPDFPageOrganizer = () => {
+  const tPageEditor = useTranslations("workspaces.pdf.pageEditor");
+  return (
+    <div className="bg-background flex h-full flex-col">
+      <div className="flex flex-1 items-center justify-center p-6 text-center">
+        <div className="max-w-md space-y-2">
+          <TriangleAlertIcon className="text-muted-foreground mx-auto size-8" />
+          <h3 className="font-medium">{tPageEditor("unsupportedTitle")}</h3>
+          <p className="text-muted-foreground text-sm">
+            {tPageEditor("unsupportedDescription")}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+type MaterializingPDFPageOrganizerProps = Omit<
+  LoadedPDFPageOrganizerProps,
+  "sourcePages"
+> & {
+  sourceDocument: PDFDocument;
+};
+
+const MaterializingPDFPageOrganizer = ({
+  sourceDocument,
+  ...props
+}: MaterializingPDFPageOrganizerProps) => {
+  const [loadedDoc, setLoadedDoc] = useState(sourceDocument);
+  const [pagesPromise, setPagesPromise] = useState(
+    async () => await sourceDocument.materializeAllPages(),
+  );
+  if (loadedDoc !== sourceDocument) {
+    setLoadedDoc(sourceDocument);
+    setPagesPromise(sourceDocument.materializeAllPages());
+  }
+  const sourcePages = readQueryResult(use(pagesPromise));
+  return <LoadedPDFPageOrganizer {...props} sourcePages={sourcePages} />;
+};
+
 export const PDFPageOrganizer = ({
-  canSaveVersion,
-  entityId,
   fieldId,
-  fileName,
-  onClose,
-  pdfSign,
   workspaceId,
+  ...props
 }: PDFPageOrganizerProps) => {
   const providerDocument = usePDFStore((state) => state.document);
   const { data: originalFile } = useSuspenseQuery(
@@ -1808,18 +1828,22 @@ export const PDFPageOrganizer = ({
     providerDocument,
     sourceDocumentResult,
   });
+  if (
+    sourceDocument.isXfa ||
+    sourceDocument.attachmentLabels.size > 0 ||
+    sourceDocument.pageCount > MAX_PAGE_EDITOR_PAGES ||
+    originalFile.buffer.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES
+  ) {
+    return <UnsupportedPDFPageOrganizer />;
+  }
 
   return (
-    <LoadedPDFPageOrganizer
-      key={`${workspaceId}:${entityId}:${fieldId}`}
-      canSaveVersion={canSaveVersion}
-      entityId={entityId}
+    <MaterializingPDFPageOrganizer
+      {...props}
+      key={`${workspaceId}:${props.entityId}:${fieldId}:${sourceDocument.loadingTask.docId}`}
       fieldId={fieldId}
-      fileName={fileName}
       matterColor={resolveMatterColor(workspaceId, workspace.color ?? null)}
-      onClose={onClose}
       originalBytes={originalFile.buffer}
-      pdfSign={pdfSign}
       sourceDocument={sourceDocument}
       workspaceId={workspaceId}
     />

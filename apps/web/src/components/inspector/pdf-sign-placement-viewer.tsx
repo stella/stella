@@ -1,3 +1,6 @@
+import { Result } from "better-result";
+import { useTranslations } from "use-intl";
+
 import { useMountEffect } from "@stll/ui/effects";
 
 import {
@@ -9,6 +12,8 @@ import {
   attachPdfSignViewer,
   usePdfSignPlacementStore,
 } from "@/components/inspector/pdf-sign-placement-store";
+import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { usePDFStore, usePDFStoreApi } from "@/lib/pdf/pdf-context";
 
 // The placement surface and controls, bound to the PDF viewer they sit in.
@@ -67,29 +72,53 @@ export const PdfSignPlacementBar = ({ fieldId }: PdfSignPlacementBarProps) => {
   useMountEffect(() => attachPdfSignViewer(fieldId));
   const isPlacing = useIsPlacing(fieldId);
   const showsOwnPages = useShowsOwnPages();
-  const lastPageId = usePDFStore((state) =>
-    state.document?.pageSource === "document"
-      ? Array.from(state.pages.keys()).at(-1)
-      : undefined,
-  );
+  const pdfDocument = usePDFStore((state) => state.document);
+  const lastPageId =
+    pdfDocument?.pageSource === "document"
+      ? pdfDocument.getPageIdForNumber(pdfDocument.pageCount)
+      : undefined;
   const pdfStore = usePDFStoreApi();
+  const tErrors = useTranslations("errors");
 
   if (!isPlacing) {
     return null;
   }
 
   const placeOnLastPage = () => {
-    const { pages, setScrollTo } = pdfStore.getState();
-    const pageInfo =
-      lastPageId === undefined ? undefined : pages.get(lastPageId);
-    if (lastPageId === undefined || pageInfo === undefined) {
+    const { session } = usePdfSignPlacementStore.getState();
+    if (
+      lastPageId === undefined ||
+      pdfDocument === null ||
+      session?.fieldId !== fieldId
+    ) {
       return;
     }
-    placeDefaultStamp({
-      page: { height: pageInfo.originalHeight, width: pageInfo.originalWidth },
-      pageIndex: pageInfo.proxy.pageNumber - 1,
-    });
-    setScrollTo({ pageId: lastPageId });
+    detached(
+      (async () => {
+        const pageResult = await pdfDocument.loadPage(lastPageId);
+        const viewer = pdfStore.getState();
+        if (
+          viewer.document !== pdfDocument ||
+          usePdfSignPlacementStore.getState().session !== session
+        ) {
+          return;
+        }
+        if (Result.isError(pageResult)) {
+          notifyUserError(pageResult.error, tErrors("actionFailed"));
+          return;
+        }
+        const pageInfo = pageResult.value;
+        placeDefaultStamp({
+          page: {
+            height: pageInfo.originalHeight,
+            width: pageInfo.originalWidth,
+          },
+          pageIndex: pageInfo.proxy.pageNumber - 1,
+        });
+        viewer.setScrollTo({ pageId: lastPageId });
+      })(),
+      "pdf-sign-placement.load-last-page",
+    );
   };
 
   return (

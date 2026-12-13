@@ -96,6 +96,7 @@ export const PageCitation = ({
             key={key}
             ref={(el) => {
               if (
+                el !== null &&
                 key === topBoundingBoxKey &&
                 scrollTo?.target?.kind === "justification" &&
                 scrollTo.target.id === justification.id &&
@@ -103,7 +104,7 @@ export const PageCitation = ({
                 scrolledRef.current !== justification.id
               ) {
                 scrolledRef.current = justification.id;
-                el?.scrollIntoView({
+                el.scrollIntoView({
                   block: "center",
                   inline: "center",
                 });
