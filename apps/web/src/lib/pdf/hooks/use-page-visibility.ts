@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import type { RefObject } from "react";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 
 import {
@@ -22,6 +23,9 @@ type UsePageVisibilityProps = {
 };
 
 type Geometry = ReturnType<PDFLayout["geometry"]>;
+
+const parseCssPx = (value: string): number =>
+  parseDecimalToken(value.trim().replace(/px$/u, "")).unwrapOr(0);
 
 export const usePageVisibility = ({
   containerRef,
@@ -67,9 +71,7 @@ export const usePageVisibility = ({
     const { pageCount, getPageIdForNumber, getPageNumberForId } = pdf;
     const state = store.getState();
     const style = getComputedStyle(container);
-    const inset =
-      (Number.parseFloat(style.paddingTop) || 0) +
-      (Number.parseFloat(style.marginTop) || 0);
+    const inset = parseCssPx(style.paddingTop) + parseCssPx(style.marginTop);
     const target = state.scrollTo && getPageNumberForId(state.scrollTo.pageId);
     const old = previous.current;
     if (target !== undefined && target !== null) {

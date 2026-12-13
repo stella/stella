@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import type * as PDFJS from "pdfjs-dist";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -305,7 +306,18 @@ const createPageCache = ({
     if (portfolio) {
       return portfolio.sources.get(pageId)?.pageNumber;
     }
-    const pageNumber = Number(pageId.slice(pageId.lastIndexOf("-") + 1));
+    const parsed = parseIntegerToken(
+      pageId.slice(pageId.lastIndexOf("-") + 1),
+      {
+        sign: "unsigned",
+        min: 1,
+        max: pageCount,
+      },
+    );
+    if (parsed.isErr()) {
+      return undefined;
+    }
+    const pageNumber = parsed.value;
     return getPDFPageIdByNumber({ fieldId: fileId, pageCount, pageNumber }) ===
       pageId
       ? pageNumber

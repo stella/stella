@@ -61,7 +61,7 @@ export class PDFLayout {
     const delta =
       dimensions.originalHeight - firstPageDimensions.originalHeight;
     const width = dimensions.originalWidth;
-    const banners = Number(attachmentLabels.has(pageId));
+    const banners = attachmentLabels.has(pageId) ? 1 : 0;
     if (!delta && width <= firstPageDimensions.originalWidth && !banners) {
       return this;
     }

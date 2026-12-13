@@ -302,8 +302,8 @@ const loadAddedSources = async ({
     const pages = await result.value.materializeAllPages();
     if (Result.isError(pages)) {
       await destroyPDFDocument(result.value);
-      throw pages.error;
     }
+    const resolvedPages = readQueryResult(pages);
     if (!isMounted()) {
       await destroyPDFDocument(result.value);
       return;
@@ -312,7 +312,7 @@ const loadAddedSources = async ({
       id: sourceId,
       bytes,
       document: result.value,
-      pageInfos: [...pages.value.values()],
+      pageInfos: [...resolvedPages.values()],
     });
   }
 
@@ -1787,17 +1787,24 @@ type MaterializingPDFPageOrganizerProps = Omit<
   sourceDocument: PDFDocument;
 };
 
+const materializedPagesByDocument = new WeakMap<
+  PDFDocument,
+  ReturnType<PDFDocument["materializeAllPages"]>
+>();
+
 const MaterializingPDFPageOrganizer = ({
   sourceDocument,
   ...props
 }: MaterializingPDFPageOrganizerProps) => {
-  const [loadedDoc, setLoadedDoc] = useState(sourceDocument);
-  const [pagesPromise, setPagesPromise] = useState(
-    async () => await sourceDocument.materializeAllPages(),
-  );
-  if (loadedDoc !== sourceDocument) {
-    setLoadedDoc(sourceDocument);
-    setPagesPromise(sourceDocument.materializeAllPages());
+  let pagesPromise = materializedPagesByDocument.get(sourceDocument);
+  if (pagesPromise === undefined) {
+    pagesPromise = sourceDocument.materializeAllPages().then((result) => {
+      if (Result.isError(result)) {
+        materializedPagesByDocument.delete(sourceDocument);
+      }
+      return result;
+    });
+    materializedPagesByDocument.set(sourceDocument, pagesPromise);
   }
   const sourcePages = readQueryResult(use(pagesPromise));
   return <LoadedPDFPageOrganizer {...props} sourcePages={sourcePages} />;
@@ -1839,8 +1846,8 @@ export const PDFPageOrganizer = ({
 
   return (
     <MaterializingPDFPageOrganizer
-      {...props}
       key={`${workspaceId}:${props.entityId}:${fieldId}:${sourceDocument.loadingTask.docId}`}
+      {...props}
       fieldId={fieldId}
       matterColor={resolveMatterColor(workspaceId, workspace.color ?? null)}
       originalBytes={originalFile.buffer}
