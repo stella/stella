@@ -1,4 +1,7 @@
 import { Result, TaggedError } from "better-result";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -203,6 +206,78 @@ export const signAwsV4Request = ({
   return Object.fromEntries(entries);
 };
 
+const parseIniSection = (
+  content: string,
+  sectionNames: readonly string[],
+): Map<string, string> | null => {
+  const targets = new Set(sectionNames);
+  let active = false;
+  const values = new Map<string, string>();
+  for (const rawLine of content.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (line === "" || line.startsWith("#") || line.startsWith(";")) {
+      continue;
+    }
+    if (line.startsWith("[") && line.endsWith("]")) {
+      active = targets.has(line.slice(1, -1).trim());
+      continue;
+    }
+    if (!active) {
+      continue;
+    }
+    const separator = line.indexOf("=");
+    if (separator <= 0) {
+      continue;
+    }
+    const key = line.slice(0, separator).trim().toLowerCase();
+    const value = line.slice(separator + 1).trim();
+    if (key !== "" && value !== "") {
+      values.set(key, value);
+    }
+  }
+  return values.size > 0 ? values : null;
+};
+
+const readSharedAwsProfile = ({
+  runtimeEnv,
+  kind,
+}: {
+  runtimeEnv: AwsRuntimeEnv;
+  kind: "credentials" | "config";
+}): Map<string, string> | null => {
+  const explicitPath =
+    kind === "credentials"
+      ? runtimeEnv["AWS_SHARED_CREDENTIALS_FILE"]?.trim()
+      : runtimeEnv["AWS_CONFIG_FILE"]?.trim();
+  let filePath: string | undefined;
+  if (explicitPath && explicitPath !== "") {
+    filePath = explicitPath;
+  } else {
+    const home =
+      runtimeEnv["HOME"]?.trim() ||
+      (runtimeEnv === readAwsRuntimeEnv() ? homedir() : undefined);
+    if (home) {
+      filePath = path.join(home, ".aws", kind);
+    }
+  }
+  if (filePath === undefined) {
+    return null;
+  }
+  const fileText = Result.try(() => readFileSync(filePath, "utf-8"));
+  if (fileText.isErr()) {
+    return null;
+  }
+  const profile =
+    runtimeEnv["AWS_PROFILE"]?.trim() ||
+    runtimeEnv["AWS_DEFAULT_PROFILE"]?.trim() ||
+    "default";
+  const sections =
+    kind === "config" && profile !== "default"
+      ? [`profile ${profile}`, profile]
+      : [profile];
+  return parseIniSection(fileText.value, sections);
+};
+
 type ResolveAwsDefaultCredentialsOptions = {
   runtimeEnv?: AwsRuntimeEnv | undefined;
   signal?: AbortSignal | undefined;
@@ -229,6 +304,25 @@ export const resolveAwsDefaultCredentials = async ({
       ...(sessionToken === undefined || sessionToken === ""
         ? {}
         : { sessionToken }),
+    });
+  }
+
+  const shared = readSharedAwsProfile({ runtimeEnv, kind: "credentials" });
+  const sharedAccessKeyId = shared?.get("aws_access_key_id");
+  const sharedSecretAccessKey = shared?.get("aws_secret_access_key");
+  const sharedSessionToken = shared?.get("aws_session_token");
+  if (
+    sharedAccessKeyId !== undefined &&
+    sharedAccessKeyId !== "" &&
+    sharedSecretAccessKey !== undefined &&
+    sharedSecretAccessKey !== ""
+  ) {
+    return Result.ok({
+      accessKeyId: sharedAccessKeyId,
+      secretAccessKey: sharedSecretAccessKey,
+      ...(sharedSessionToken === undefined || sharedSessionToken === ""
+        ? {}
+        : { sessionToken: sharedSessionToken }),
     });
   }
 
@@ -281,7 +375,8 @@ export const resolveAwsRegion = (
 ): Result<string, AwsRequestError> => {
   const region =
     runtimeEnv["AWS_REGION"]?.trim() ||
-    runtimeEnv["AWS_DEFAULT_REGION"]?.trim();
+    runtimeEnv["AWS_DEFAULT_REGION"]?.trim() ||
+    readSharedAwsProfile({ runtimeEnv, kind: "config" })?.get("region");
   if (region === undefined || region === "") {
     return Result.err(
       new AwsRequestError({
@@ -340,21 +435,33 @@ export const sendSignedAwsRequest = async ({
     return credentials;
   }
 
-  const signedHeaders = signAwsV4Request({
-    method,
-    url,
-    region: region.value,
-    service,
-    credentials: credentials.value,
-    headers,
-    body,
-    doubleEncodePath,
+  const signedHeaders = Result.try({
+    try: () =>
+      signAwsV4Request({
+        method,
+        url,
+        region: region.value,
+        service,
+        credentials: credentials.value,
+        headers,
+        body,
+        doubleEncodePath,
+      }),
+    catch: (cause) =>
+      new AwsRequestError({
+        code: "transport",
+        message: "Invalid AWS request URL",
+        cause,
+      }),
   });
+  if (signedHeaders.isErr()) {
+    return signedHeaders;
+  }
 
   const response = await safeAwsServiceFetchBytes({
     url,
     method,
-    headers: signedHeaders,
+    headers: signedHeaders.value,
     body,
     maxBytes,
     timeout: { type: "headers", ms: timeoutMs },

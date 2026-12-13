@@ -1407,11 +1407,15 @@ export const safeAwsServiceFetchBytes = async (
   if (
     parsed.isErr() ||
     parsed.value.protocol !== "https:" ||
-    !parsed.value.hostname.endsWith(".amazonaws.com")
+    !(
+      parsed.value.hostname.endsWith(".amazonaws.com") ||
+      parsed.value.hostname.endsWith(".amazonaws.com.cn")
+    )
   ) {
     return Result.err(
       new SafeOutboundFetchError({
-        message: "AWS service requests require an https://*.amazonaws.com URL",
+        message:
+          "AWS service requests require an https://*.amazonaws.com(.cn) URL",
       }),
     );
   }

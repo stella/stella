@@ -135,9 +135,12 @@ const invokeLambda = async (
       }),
     );
   }
+  const endpointSuffix = functionArn.startsWith("arn:aws-cn:")
+    ? "amazonaws.com.cn"
+    : "amazonaws.com";
   const response = await sendSignedAwsRequest({
     method: "POST",
-    url: `https://lambda.${region.value}.amazonaws.com/2015-03-31/functions/${encodeURIComponent(functionArn)}/invocations`,
+    url: `https://lambda.${region.value}.${endpointSuffix}/2015-03-31/functions/${encodeURIComponent(functionArn)}/invocations`,
     region: region.value,
     service: "lambda",
     headers: {

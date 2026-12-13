@@ -233,7 +233,18 @@ export const createEbsBalanceReader = ({
         },
       })),
     };
-    const abortSignal = timeoutSignal(timeoutMs);
+    const abortSignalResult = Result.try({
+      try: () => timeoutSignal(timeoutMs),
+      catch: (cause) =>
+        new EbsBalanceReadError({
+          message: "EBS metric timeout signal failed",
+          cause,
+        }),
+    });
+    if (abortSignalResult.isErr()) {
+      return abortSignalResult;
+    }
+    const abortSignal = abortSignalResult.value;
     const request =
       client === undefined
         ? await fetchCloudWatchMetricData(input, abortSignal, timeoutMs)
