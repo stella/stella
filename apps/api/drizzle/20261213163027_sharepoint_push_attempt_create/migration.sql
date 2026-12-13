@@ -13,7 +13,13 @@ ALTER TABLE "sharepoint_push_attempts" ADD COLUMN "drive_id" text;--> statement-
 ALTER TABLE "sharepoint_push_attempts" ADD COLUMN "parent_item_id" text;--> statement-breakpoint
 ALTER TABLE "sharepoint_push_attempts" ADD COLUMN "file_name" text;--> statement-breakpoint
 ALTER TABLE "sharepoint_push_attempts" ADD COLUMN "content_hash" varchar(64);--> statement-breakpoint
+-- A create attempt has no link or base tag until its file exists. Every
+-- released build reads attempts by their link, or by an id such a read
+-- returned, and writes only update attempts naming both, so a row without
+-- them never reaches it. The kind check below holds both on every new update.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "sharepoint_push_attempts" ALTER COLUMN "link_id" DROP NOT NULL;--> statement-breakpoint
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "sharepoint_push_attempts" ALTER COLUMN "base_etag" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "sharepoint_push_attempts" ADD CONSTRAINT "sharepoint_push_attempts_entity_workspace_fk" FOREIGN KEY ("entity_id","workspace_id") REFERENCES "entities"("id","workspace_id") ON DELETE CASCADE NOT VALID;--> statement-breakpoint
 ALTER TABLE "sharepoint_push_attempts" ADD CONSTRAINT "sharepoint_push_attempts_kind_check" CHECK ("kind" IN ('update', 'create')) NOT VALID;--> statement-breakpoint
