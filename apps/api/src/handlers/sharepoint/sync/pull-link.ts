@@ -537,6 +537,45 @@ type PullLinkOptions = {
   signal?: AbortSignal | undefined;
 };
 
+type RefuseUnpullableDriveItemOptions = {
+  kind: (typeof SHAREPOINT_ITEM_KIND)[keyof typeof SHAREPOINT_ITEM_KIND];
+  size: number | null;
+  refuseWith: RefuseWith;
+};
+
+const refuseUnpullableDriveItem = async ({
+  kind,
+  size,
+  refuseWith,
+}: RefuseUnpullableDriveItemOptions): Promise<Result<
+  PullOutcome,
+  SafeDbError
+> | null> => {
+  if (kind !== SHAREPOINT_ITEM_KIND.file) {
+    return await refuseWith(
+      SHAREPOINT_FILE_LINK_FAILURE.notAFile,
+      new HandlerError({
+        status: 422,
+        code: SHAREPOINT_REFUSAL_CODE.notAFile,
+        message: "The linked item is no longer a file",
+        hint: "Unlink the document with sharepoint.links.delete, or import the file from where it is now with sharepoint.imports.create.",
+      }),
+    );
+  }
+  if (size === null || size > FILE_SIZE_LIMIT_BYTES.document) {
+    return await refuseWith(
+      SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
+      new HandlerError({
+        status: 413,
+        code: SHAREPOINT_REFUSAL_CODE.fileTooLarge,
+        message: `The file exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte document size limit`,
+        hint: "Save a smaller file in SharePoint: the next check pulls it. To stop taking the file's changes, use sharepoint.links.update with mode snapshot.",
+      }),
+    );
+  }
+  return null;
+};
+
 /**
  * Pulls one link. A revoked grant or throttling ends the caller's batch as
  * an error; anything else is this link's outcome.
@@ -608,27 +647,13 @@ export const pullLink = async ({
     );
   }
   const writable = target.value;
-  if (kind !== SHAREPOINT_ITEM_KIND.file) {
-    return await refuseWith(
-      SHAREPOINT_FILE_LINK_FAILURE.notAFile,
-      new HandlerError({
-        status: 422,
-        code: SHAREPOINT_REFUSAL_CODE.notAFile,
-        message: "The linked item is no longer a file",
-        hint: "Unlink the document with sharepoint.links.delete, or import the file from where it is now with sharepoint.imports.create.",
-      }),
-    );
-  }
-  if (size === null || size > FILE_SIZE_LIMIT_BYTES.document) {
-    return await refuseWith(
-      SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
-      new HandlerError({
-        status: 413,
-        code: SHAREPOINT_REFUSAL_CODE.fileTooLarge,
-        message: `The file exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte document size limit`,
-        hint: "Save a smaller file in SharePoint: the next check pulls it. To stop taking the file's changes, use sharepoint.links.update with mode snapshot.",
-      }),
-    );
+  const unpullable = await refuseUnpullableDriveItem({
+    kind,
+    size,
+    refuseWith,
+  });
+  if (unpullable !== null) {
+    return unpullable;
   }
   const bytes = await downloadSharepointFile({
     accessToken,
