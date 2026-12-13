@@ -416,7 +416,7 @@ const PeekPdfCitationNavigation = ({
   const citationPageId = usePDFStore((state) =>
     resolvePendingPdfCitationPageId({
       fieldId,
-      pages: state.pages,
+      pageCount: state.pageCount,
       request: pendingPdfPageScroll,
     }),
   );
@@ -765,9 +765,12 @@ const PeekPageOverlays = ({
   pageId: string;
 }) => {
   const page = usePDFStore((s) => s.pages.get(pageId));
+  const logicalNumber = usePDFStore((s) =>
+    s.document?.getPageNumberForId(pageId),
+  );
   const hasAnonymization = usePDFStore((s) => s.fileAnonymization !== null);
 
-  if (!page) {
+  if (!page || logicalNumber === undefined) {
     return null;
   }
 
@@ -776,7 +779,7 @@ const PeekPageOverlays = ({
       <PageAnonymization
         onPeekNavigate={onPeekNavigate}
         pageId={pageId}
-        pageIndex={page.proxy.pageNumber - 1}
+        pageIndex={logicalNumber - 1}
         variant="peek"
         {...(hasAnonymization
           ? {
@@ -794,7 +797,7 @@ const PeekPageOverlays = ({
         originalHeight={page.originalHeight}
         originalWidth={page.originalWidth}
         pageId={pageId}
-        pageNumber={page.proxy.pageNumber}
+        pageNumber={logicalNumber}
         scale={page.viewport.scale}
       />
       <DocumentMarkPageLayer pageId={pageId} />

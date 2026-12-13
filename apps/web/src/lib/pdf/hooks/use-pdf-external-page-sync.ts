@@ -1,42 +1,40 @@
-import { useRef } from "react";
 import type { RefObject } from "react";
 
 import { useLayoutSyncEffect } from "@stll/ui/effects";
 
-import { usePDFStore } from "@/lib/pdf/pdf-context";
+import { usePDFStoreApi } from "@/lib/pdf/pdf-context";
+import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 
 type UsePDFExternalPageSyncArgs = {
   page: number | undefined;
-  pageIds: string[];
+  document: PDFDocument;
   lastReportedPageRef: RefObject<number | null>;
 };
 
 export const usePDFExternalPageSync = ({
   page,
-  pageIds,
+  document,
   lastReportedPageRef,
 }: UsePDFExternalPageSyncArgs) => {
-  const setScrollTo = usePDFStore((s) => s.setScrollTo);
-  const prevPageRef = useRef(page);
+  const store = usePDFStoreApi();
 
   useLayoutSyncEffect(() => {
-    if (page === prevPageRef.current) {
-      return;
-    }
-
-    prevPageRef.current = page;
-
     if (
       page === undefined ||
-      page === lastReportedPageRef.current ||
-      pageIds.length === 0
+      !Number.isInteger(page) ||
+      page < 1 ||
+      page > document.pageCount
     ) {
       return;
     }
-
-    const targetPageId = pageIds.at(page - 1);
-    if (targetPageId !== undefined) {
+    const targetPageId = document.getPageIdForNumber(page);
+    const { scrollTo, setScrollTo } = store.getState();
+    const replacesPendingPlainJump =
+      scrollTo !== null &&
+      scrollTo.target === undefined &&
+      scrollTo.pageId !== targetPageId;
+    if (page !== lastReportedPageRef.current || replacesPendingPlainJump) {
       setScrollTo({ pageId: targetPageId });
     }
-  }, [page, pageIds, setScrollTo, lastReportedPageRef]);
+  }, [page, document, store, lastReportedPageRef]);
 };

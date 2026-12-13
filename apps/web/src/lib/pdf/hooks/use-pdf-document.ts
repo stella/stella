@@ -151,8 +151,8 @@ export const usePDFDocument = ({ key, context }: PDFDocumentOptionsInput) => {
 
   // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- keyed by file and buffer identity; a password change removes the query manually.
   const { data } = useSuspenseQuery({
+    // Keep the worker, page cache, and its loader closures on one identity.
     structuralSharing: false,
-    // the query should be only removed, if it's updated updated the document instance needs to be cleaned up manually
     staleTime: STALE_TIME.INFINITE,
     gcTime: STALE_TIME.FIVETEEN.MINUTES,
     queryKey,

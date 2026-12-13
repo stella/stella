@@ -1,5 +1,8 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import type * as PDFJS from "pdfjs-dist";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { DEFAULT_PDF_WIDTH } from "@/lib/pdf/consts";
@@ -21,17 +24,26 @@ import type {
   PDFDocumentProxy,
   PDFPageProxy,
 } from "@/lib/pdf/pdfjs-loader";
-import { getPageId } from "@/lib/pdf/utils";
+import { getPageId, getPDFPageIdByNumber } from "@/lib/pdf/utils";
 
 export type PDFDocument = {
+  fileId: string;
   loadingTask: PDFDocumentLoadingTask;
   document: PDFDocumentProxy;
   attachmentLoadingTasks: PDFDocumentLoadingTask[];
+  pageCount: number;
+  firstPageDimensions: Pick<PageInfo, "originalWidth" | "originalHeight">;
   pages: Map<string, PageInfo>;
   attachmentLabels: Map<string, string>;
   pageSource: PDFPageSource;
   isXfa: boolean;
   baseScale: number;
+  getPageIdForNumber: (pageNumber: number) => string;
+  getPageNumberForId: (pageId: string) => number | undefined;
+  loadPage: (pageId: string) => Promise<Result<PageInfo, PDFViewerError>>;
+  materializeAllPages: () => Promise<
+    Result<Map<string, PageInfo>, PDFViewerError>
+  >;
   toJSON: () => {
     attachmentCount: number;
     attachmentLabelCount: number;
@@ -41,47 +53,49 @@ export type PDFDocument = {
   };
 };
 
-const loadPortfolioPages = async (
-  instanceId: string,
-  pdfAttachments: PDFAttachment[],
-  // Accumulator owned by the caller: tasks are pushed before awaiting so a
-  // mid-loop failure still lets loadPDF's catch destroy every started task.
-  attachmentLoadingTasks: PDFDocumentLoadingTask[],
-  getDocument: typeof PDFJS.getDocument,
-): Promise<{
-  documentPages: Promise<{ id: string; proxy: PDFPageProxy }>[];
-  attachmentLabels: Map<string, string>;
-}> => {
-  const documentPages: Promise<{
-    id: string;
-    proxy: PDFPageProxy;
-  }>[] = [];
+type LoadPortfolioOptions = {
+  fileId: string;
+  pdfAttachments: PDFAttachment[];
+  attachmentLoadingTasks: PDFDocumentLoadingTask[];
+  getDocument: typeof PDFJS.getDocument;
+};
+
+const loadPortfolio = async ({
+  fileId,
+  pdfAttachments,
+  attachmentLoadingTasks,
+  getDocument,
+}: LoadPortfolioOptions) => {
+  const sources = new Map<
+    string,
+    { document: PDFDocumentProxy; localNumber: number; pageNumber: number }
+  >();
   const attachmentLabels = new Map<string, string>();
 
-  let pageCounter = 1;
-  let attIndex = 1;
-  for (const att of pdfAttachments) {
+  let pageCount = 0;
+  for (const [index, attachment] of pdfAttachments.entries()) {
     const attLoadingTask = getDocument({
-      data: att.content,
+      data: attachment.content,
       enableXfa: true,
     });
+    // The caller must be able to destroy every started task after a failure.
     attachmentLoadingTasks.push(attLoadingTask);
     const attDoc = await attLoadingTask.promise;
 
-    const firstPageId = getPageId(instanceId, pageCounter);
-    attachmentLabels.set(firstPageId, `${attIndex}. ${att.filename}`);
-
-    for (let i = 1; i <= attDoc.numPages; i++) {
-      const pageId = getPageId(instanceId, pageCounter);
-      documentPages.push(
-        attDoc.getPage(i).then((proxy) => ({ id: pageId, proxy })),
-      );
-      pageCounter++;
+    const firstPageNumber = pageCount + 1;
+    const firstPageId = getPageId(fileId, firstPageNumber);
+    attachmentLabels.set(firstPageId, `${index + 1}. ${attachment.filename}`);
+    for (let localNumber = 1; localNumber <= attDoc.numPages; localNumber++) {
+      pageCount++;
+      sources.set(getPageId(fileId, pageCount), {
+        document: attDoc,
+        localNumber,
+        pageNumber: pageCount,
+      });
     }
-    attIndex++;
   }
 
-  return { documentPages, attachmentLabels };
+  return { sources, attachmentLabels, pageCount };
 };
 
 type LoadPDFProps = {
@@ -164,32 +178,19 @@ export const loadPDF = async ({
       });
       const isPortfolio = resolvedPageSource === "portfolio";
 
-      let documentPages: Promise<{ id: string; proxy: PDFPageProxy }>[] = [];
-      let attachmentLabels: Map<string, string> = new Map<string, string>();
+      const portfolio = isPortfolio
+        ? await loadPortfolio({
+            fileId,
+            pdfAttachments,
+            attachmentLoadingTasks,
+            getDocument,
+          })
+        : undefined;
+      const pageCount = portfolio?.pageCount ?? document.numPages;
+      const attachmentLabels =
+        portfolio?.attachmentLabels ?? new Map<string, string>();
 
-      if (isPortfolio) {
-        const portfolio = await loadPortfolioPages(
-          fileId,
-          pdfAttachments,
-          attachmentLoadingTasks,
-          getDocument,
-        );
-        documentPages = portfolio.documentPages;
-        attachmentLabels = portfolio.attachmentLabels;
-      } else {
-        for (let i = 1; i <= document.numPages; i++) {
-          const pageId = getPageId(fileId, i);
-          documentPages.push(
-            document.getPage(i).then((proxy) => ({ id: pageId, proxy })),
-          );
-        }
-      }
-
-      const pagesResult = await Promise.all(documentPages);
-
-      const firstPage = pagesResult.at(0);
-
-      if (!firstPage) {
+      if (pageCount === 0) {
         await destroyPDFDocument({ loadingTask, attachmentLoadingTasks });
         return Result.err(
           new PDFViewerError({
@@ -199,57 +200,55 @@ export const loadPDF = async ({
         );
       }
 
+      const getPage = async (pageNumber: number) => {
+        const source = portfolio?.sources.get(getPageId(fileId, pageNumber));
+        if (portfolio && !source) {
+          panic("Missing PDF attachment page");
+        }
+        const owner = source?.document ?? document;
+        return await withTimeout(
+          async () => await owner.getPage(source?.localNumber ?? pageNumber),
+          { label: "PDF.js getPage", timeoutMs: 30_000 },
+        );
+      };
+
+      const firstPage = await getPage(1);
       let isXfa = false;
       if (!isPortfolio) {
-        const xfaHtml = await firstPage.proxy
-          .getXfa()
-          .catch((error: unknown) => {
-            getAnalytics().captureError(error, {
-              fingerprintKey: "loadPDF:failure",
-              scope: { type: "handler", handlerId: "loadPDF:failure" },
-            });
-            return null;
+        const xfaHtml = await firstPage.getXfa().catch((error: unknown) => {
+          getAnalytics().captureError(error, {
+            fingerprintKey: "loadPDF:failure",
+            scope: { type: "handler", handlerId: "loadPDF:failure" },
           });
+          return null;
+        });
         isXfa = xfaHtml !== null;
       }
 
-      const firstPageViewport = firstPage.proxy.getViewport({ scale: 1 });
-      const baseScale = DEFAULT_PDF_WIDTH / firstPageViewport.width;
-
-      const pages = new Map<string, PageInfo>(
-        pagesResult.map((page) => {
-          const initialViewport = page.proxy.getViewport({ scale: 1 });
-          const viewport = page.proxy.getViewport({
-            scale: baseScale,
-          });
-
-          return [
-            page.id,
-            {
-              proxy: page.proxy,
-              originalWidth: initialViewport.width,
-              originalHeight: initialViewport.height,
-              viewport,
-            },
-          ];
-        }),
-      );
+      const cache = createPageCache({
+        fileId,
+        pageCount,
+        firstPage,
+        getPage,
+        portfolio,
+      });
 
       return Result.ok({
+        fileId,
         loadingTask,
         document,
         attachmentLoadingTasks,
-        pages,
+        pageCount,
+        ...cache,
         attachmentLabels,
         pageSource: resolvedPageSource,
         isXfa,
-        baseScale,
         toJSON: () => ({
           attachmentCount: attachmentLoadingTasks.length,
           attachmentLabelCount: attachmentLabels.size,
-          baseScale,
+          baseScale: cache.baseScale,
           isXfa,
-          pageCount: pages.size,
+          pageCount,
         }),
       });
     },
@@ -262,4 +261,131 @@ export const loadPDF = async ({
       });
     },
   }).then(Result.flatten);
+};
+
+type PageCacheOptions = {
+  fileId: string;
+  pageCount: number;
+  firstPage: PDFPageProxy;
+  portfolio: Awaited<ReturnType<typeof loadPortfolio>> | undefined;
+  getPage: (pageNumber: number) => Promise<PDFPageProxy>;
+};
+
+const createPageCache = ({
+  fileId,
+  pageCount,
+  firstPage,
+  getPage,
+  portfolio,
+}: PageCacheOptions) => {
+  const firstPageViewport = firstPage.getViewport({ scale: 1 });
+  const baseScale = DEFAULT_PDF_WIDTH / firstPageViewport.width;
+  const firstPageDimensions = {
+    originalWidth: firstPageViewport.width,
+    originalHeight: firstPageViewport.height,
+  };
+  const pages = new Map<string, PageInfo>([
+    [
+      getPageId(fileId, 1),
+      {
+        proxy: firstPage,
+        ...firstPageDimensions,
+        viewport: firstPage.getViewport({ scale: baseScale }),
+      },
+    ],
+  ]);
+  const pageRequests = new Map<
+    string,
+    Promise<Result<PageInfo, PDFViewerError>>
+  >();
+
+  const getPageIdForNumber = (pageNumber: number) =>
+    getPDFPageIdByNumber({ fieldId: fileId, pageCount, pageNumber }) ??
+    panic(`PDF page number out of bounds: ${pageNumber}`);
+  const getPageNumberForId = (pageId: string) => {
+    if (portfolio) {
+      return portfolio.sources.get(pageId)?.pageNumber;
+    }
+    const parsed = parseIntegerToken(
+      pageId.slice(pageId.lastIndexOf("-") + 1),
+      {
+        sign: "unsigned",
+        min: 1,
+        max: pageCount,
+      },
+    );
+    if (parsed.isErr()) {
+      return undefined;
+    }
+    const pageNumber = parsed.value;
+    return getPDFPageIdByNumber({ fieldId: fileId, pageCount, pageNumber }) ===
+      pageId
+      ? pageNumber
+      : undefined;
+  };
+  const loadPage: PDFDocument["loadPage"] = async (pageId) => {
+    const page = pages.get(pageId);
+    if (page) {
+      return Result.ok(page);
+    }
+    const cached = pageRequests.get(pageId);
+    if (cached) {
+      return cached;
+    }
+    const pageNumber = getPageNumberForId(pageId);
+    if (pageNumber === undefined) {
+      return Result.err(
+        new PDFViewerError({
+          code: "LOAD_FAILED",
+          message: "Unknown PDF page ID",
+        }),
+      );
+    }
+    const pending = Result.tryPromise({
+      try: async () => {
+        const proxy = await getPage(pageNumber);
+        const { width, height } = proxy.getViewport({ scale: 1 });
+        const pageInfo = {
+          proxy,
+          originalWidth: width,
+          originalHeight: height,
+          viewport: proxy.getViewport({ scale: baseScale }),
+        };
+        pages.set(pageId, pageInfo);
+        return pageInfo;
+      },
+      catch: (cause) =>
+        new PDFViewerError({
+          code: "LOAD_FAILED",
+          message: `Failed to load PDF page ${pageNumber}`,
+          cause,
+        }),
+    });
+    pageRequests.set(pageId, pending);
+    const result = await pending;
+    pageRequests.delete(pageId);
+    return result;
+  };
+
+  const materializeAllPages: PDFDocument["materializeAllPages"] = async () => {
+    const allPages = new Map<string, PageInfo>();
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+      const pageId = getPageId(fileId, pageNumber);
+      const result = await loadPage(pageId);
+      if (result.isErr()) {
+        return Result.err(result.error);
+      }
+      allPages.set(pageId, result.value);
+    }
+    return Result.ok(allPages);
+  };
+  return {
+    firstPageDimensions,
+    pages,
+    baseScale,
+    getPageIdForNumber,
+    getPageNumberForId,
+    loadPage,
+    materializeAllPages,
+  };
 };

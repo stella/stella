@@ -5,16 +5,16 @@ type PendingPdfPageScroll = {
   pageNumber: number;
 } | null;
 
-/** Resolve a queued citation only after the exact viewer has loaded the cited
- * page. Returning undefined keeps the command pending across lazy mount and
+/** Resolve a queued citation only after the exact viewer knows its logical
+ * page count. Returning undefined keeps the command pending across lazy mount and
  * prevents another mounted file from consuming it. */
 export const resolvePendingPdfCitationPageId = ({
   fieldId,
-  pages,
+  pageCount,
   request,
 }: {
   fieldId: string;
-  pages: Map<string, unknown>;
+  pageCount: number;
   request: PendingPdfPageScroll;
 }): string | undefined => {
   if (request?.tabId !== fieldId) {
@@ -22,7 +22,7 @@ export const resolvePendingPdfCitationPageId = ({
   }
   return getPDFPageIdByNumber({
     fieldId,
-    pages,
+    pageCount,
     pageNumber: request.pageNumber,
   });
 };

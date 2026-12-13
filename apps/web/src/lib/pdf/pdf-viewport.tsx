@@ -1,4 +1,4 @@
-import { startTransition, useId, useMemo, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 
@@ -8,11 +8,12 @@ import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { SecretInput } from "@/components/secret-input";
@@ -20,13 +21,13 @@ import { useTheme } from "@/components/theme-provider";
 import { usePageVisibility } from "@/lib/pdf/hooks/use-page-visibility";
 import { usePDFControlledScaleOffset } from "@/lib/pdf/hooks/use-pdf-controlled-scale-offset";
 import { usePDFDocument } from "@/lib/pdf/hooks/use-pdf-document";
-import { usePDFExternalPageSync } from "@/lib/pdf/hooks/use-pdf-external-page-sync";
 import { usePDFFitToWidth } from "@/lib/pdf/hooks/use-pdf-fit-to-width";
 import { usePDFWheelZoom } from "@/lib/pdf/hooks/use-pdf-wheel-zoom";
 import { useTextSelection } from "@/lib/pdf/hooks/use-text-selection";
 import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 import { PDF_PAGE_INLINE_INSET_PX } from "@/lib/pdf/pdf-fit-width.logic";
+import { PDF_BANNER_HEIGHT } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 import type { PDFPageProps } from "@/lib/pdf/pdf-page";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
@@ -160,12 +161,12 @@ const PDFViewerContent = ({
 }: PDFViewerContentProps) => {
   const { resolvedTheme } = useTheme();
   const shouldInvert = invertColors ?? resolvedTheme === "dark";
-  const [attachmentLabels, scale, pages, setDocument, setScrollTo] =
+  const [attachmentLabels, effectiveScale, pageIds, setDocument, setScrollTo] =
     usePDFStore(
       useShallow((s) => [
         s.attachmentLabels,
-        s.scale,
-        s.pages,
+        s.effectiveScale,
+        s.activePages,
         s.setDocument,
         s.setScrollTo,
       ]),
@@ -195,14 +196,15 @@ const PDFViewerContent = ({
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-  const effectiveScale = scale + scaleOffset;
-  const pageIds = useMemo(() => Array.from(pages.keys()), [pages]);
   const activeSearchMatch = searchPageQuery.data?.matches.at(
     activeSearchMatchIndex,
   );
-  const searchPageId = activeSearchMatch
-    ? pageIds.at(activeSearchMatch.pageIndex)
-    : undefined;
+  const searchPageId =
+    activeSearchMatch &&
+    activeSearchMatch.pageIndex >= 0 &&
+    activeSearchMatch.pageIndex < document.pageCount
+      ? document.getPageIdForNumber(activeSearchMatch.pageIndex + 1)
+      : undefined;
   const settledSearchMatchSummary = getSettledSearchMatchSummary({
     isSettled: searchPageQuery.isSuccess,
     result: searchPageQuery.data,
@@ -215,15 +217,14 @@ const PDFViewerContent = ({
     "--scale-round-x": `${roundY}px`,
     "--scale-round-y": `${roundY}px`,
     paddingInline: PDF_PAGE_INLINE_INSET_PX,
+    overflowAnchor: "none",
   };
 
   const containerRef = useRef<HTMLDivElement>(null);
   const wheelZoomRef = usePDFWheelZoom(onWheelZoom);
 
-  useExternalSyncEffect(() => {
-    startTransition(() => {
-      setDocument(document);
-    });
+  useLayoutSyncEffect(() => {
+    setDocument(document);
   }, [document, setDocument]);
 
   // `searchRevealKey` is a dependency only: a new key re-runs the scroll for
@@ -256,29 +257,16 @@ const PDFViewerContent = ({
   ]);
 
   useTextSelection(containerRef);
-  const fitToWidthRef = usePDFFitToWidth({
+  const fitToWidthRef = usePDFFitToWidth();
+  usePDFControlledScaleOffset(scaleOffset);
+  const geometry = usePageVisibility({
     containerRef,
-  });
-  usePDFControlledScaleOffset({
-    containerRef,
-    controlledScaleOffset: scaleOffset,
-  });
-  const { containerRef: pageVisibilityRef, lastReportedPageRef } =
-    usePageVisibility({
-      pageIds,
-      onPageChanged,
-    });
-  usePDFExternalPageSync({
+    document,
     page,
-    pageIds,
-    lastReportedPageRef,
+    scale: effectiveScale,
+    onPageChanged,
   });
-
-  const pdfContentRef = useComposedRefs(
-    containerRef,
-    fitToWidthRef,
-    pageVisibilityRef,
-  );
+  const pdfContentRef = useComposedRefs(containerRef, fitToWidthRef);
 
   if (searchPageQuery.error && !searchPageQuery.isFetching) {
     throw searchPageQuery.error;
@@ -327,33 +315,51 @@ const PDFViewerContent = ({
         className={contentClassName}
         style={viewportStyle}
       >
-        {pageIds.map((pageId, pageIndex) => {
-          const label = attachmentLabels.get(pageId);
-          const searchMatches =
-            searchMatchesByPage === undefined
-              ? undefined
-              : (searchMatchesByPage.get(pageIndex) ?? EMPTY_SEARCH_MATCHES);
+        <div
+          className="relative"
+          style={{ height: geometry?.height, minWidth: geometry?.width }}
+        >
+          {geometry &&
+            pageIds.map((pageId) => {
+              const number = document.getPageNumberForId(pageId);
+              if (number === undefined) {
+                return null;
+              }
+              const pageIndex = number - 1;
+              const label = attachmentLabels.get(pageId);
+              const searchMatches =
+                searchMatchesByPage === undefined
+                  ? undefined
+                  : (searchMatchesByPage.get(pageIndex) ??
+                    EMPTY_SEARCH_MATCHES);
 
-          return (
-            <div key={pageId}>
-              {label && <PDFBanner label={label} />}
-              {renderPage({
-                activeSearchMatchIndex,
-                pageId,
-                searchMatches,
-              })}
-            </div>
-          );
-        })}
-        <div className="h-px" />
+              return (
+                <div
+                  className="absolute inset-x-0"
+                  key={pageId}
+                  style={{ top: geometry.top(number) }}
+                >
+                  {label && <PDFBanner label={label} />}
+                  {renderPage({
+                    activeSearchMatchIndex,
+                    pageId,
+                    searchMatches,
+                  })}
+                </div>
+              );
+            })}
+        </div>
       </div>
     </ScrollArea>
   );
 };
 
 const PDFBanner = ({ label }: { label: string }) => (
-  <div className="bg-muted text-muted-foreground mx-auto flex items-center justify-center rounded-md px-4 py-2 text-center text-sm">
-    {label}
+  <div
+    className="bg-muted text-muted-foreground mx-auto rounded-md px-4 py-2 text-center text-sm"
+    style={{ height: PDF_BANNER_HEIGHT }}
+  >
+    <TruncatedText>{label}</TruncatedText>
   </div>
 );
 
@@ -426,7 +432,7 @@ const PDFPasswordSubmitButton = ({
       disabledReason={pendingLabel}
       type="submit"
     >
-      {label}
+      <TruncatedText>{label}</TruncatedText>
     </Button>
   );
 };

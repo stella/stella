@@ -1,9 +1,10 @@
-import { Suspense, use, useDeferredValue } from "react";
+import { Suspense, use, useDeferredValue, useRef } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { Result } from "better-result";
 import { useShallow } from "zustand/react/shallow";
 
+import { useLayoutSyncEffect } from "@stll/ui/effects";
 import { Skeleton } from "@stll/ui/skeleton";
 import { SEARCH_HIT_MARK, textMarkClass } from "@stll/ui/text-mark";
 import { cn } from "@stll/ui/utils";
@@ -15,13 +16,14 @@ import {
 } from "@/lib/pdf/consts";
 import { PDFBrowserUnsupported } from "@/lib/pdf/pdf-browser-unsupported";
 import { usePDFStore, usePDFStoreApi } from "@/lib/pdf/pdf-context";
-import type { PDFScrollTo, RenderPageResult } from "@/lib/pdf/pdf-context";
+import type {
+  PDFScrollTo,
+  RenderedPage,
+  RenderPageResult,
+} from "@/lib/pdf/pdf-context";
 import { PDFErrorBoundary } from "@/lib/pdf/pdf-error-boundary";
 import type { PDFErrorFallback } from "@/lib/pdf/pdf-error-boundary";
-import {
-  getPDFPageScrollTop,
-  isPDFSearchMatchScrollRequest,
-} from "@/lib/pdf/pdf-page-scroll.logic";
+import { isPDFSearchMatchScrollRequest } from "@/lib/pdf/pdf-page-scroll.logic";
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
 import { toPDFSearchViewportBox } from "@/lib/pdf/pdf-search";
 import {
@@ -59,16 +61,14 @@ export const PDFPage = ({
   renderOverlay,
   fallback,
 }: PDFPageProps) => {
-  const [page, scrollTo, setScrollTo, isActive, renderPromise] = usePDFStore(
+  const [page, renderPromise] = usePDFStore(
     useShallow((s) => [
-      s.pages.get(pageId),
-      s.scrollTo,
-      s.setScrollTo,
-      s.activePages.includes(pageId),
+      s.pages.get(pageId) ?? s.firstPageDimensions,
       s.renderPromises.get(pageId),
     ]),
   );
   const deferredPromise = useDeferredValue(renderPromise);
+  const store = usePDFStoreApi();
 
   if (!page) {
     return null;
@@ -76,28 +76,6 @@ export const PDFPage = ({
 
   return (
     <div
-      ref={(el) => {
-        const shouldScrollToPage = scrollTo?.pageId === pageId;
-
-        if (!el || !shouldScrollToPage) {
-          return;
-        }
-        const scrollViewport = el.closest<HTMLElement>(
-          SCROLL_AREA_VIEWPORT_SELECTOR,
-        );
-        if (scrollViewport) {
-          scrollViewport.scrollTo({
-            top: getPDFPageScrollTop({
-              currentScrollTop: scrollViewport.scrollTop,
-              pageTop: el.getBoundingClientRect().top,
-              viewportTop: scrollViewport.getBoundingClientRect().top,
-            }),
-          });
-        }
-        if (scrollTo.target === undefined) {
-          setScrollTo(null);
-        }
-      }}
       {...{ [PAGE_ID_ATTRIBUTE]: pageId }}
       className="relative mx-auto border-transparent"
       style={{
@@ -107,9 +85,17 @@ export const PDFPage = ({
         height: `round(down, var(--total-scale-factor) * ${page.originalHeight}px, var(--scale-round-y))`,
       }}
     >
-      <PDFErrorBoundary fallback={fallback?.error}>
+      <PDFErrorBoundary
+        fallback={fallback?.error}
+        onError={() => {
+          const state = store.getState();
+          if (state.scrollTo?.pageId === pageId) {
+            state.setScrollTo(null);
+          }
+        }}
+      >
         <Suspense fallback={fallback?.suspense ?? <PDFPageSkeleton />}>
-          {isActive && deferredPromise && (
+          {deferredPromise ? (
             <>
               <PDFPageContent pageId={pageId} renderPromise={deferredPromise} />
               <PDFSearchHighlights
@@ -119,6 +105,8 @@ export const PDFPage = ({
               />
               {renderOverlay?.(pageId)}
             </>
+          ) : (
+            (fallback?.suspense ?? <PDFPageSkeleton />)
           )}
         </Suspense>
       </PDFErrorBoundary>
@@ -136,7 +124,6 @@ type PDFPageContentProps = {
 };
 
 const PDFPageContent = ({ pageId, renderPromise }: PDFPageContentProps) => {
-  const isRenderPromiseStale = usePDFStore((s) => s.isRenderPromiseStale);
   const result = use(renderPromise);
 
   if (Result.isError(result)) {
@@ -149,42 +136,47 @@ const PDFPageContent = ({ pageId, renderPromise }: PDFPageContentProps) => {
     throw result.error;
   }
 
-  const rendered = result.value;
+  return (
+    <PDFPageLayers
+      pageId={pageId}
+      renderPromise={renderPromise}
+      rendered={result.value}
+    />
+  );
+};
+
+const PDFPageLayers = ({
+  pageId,
+  renderPromise,
+  rendered,
+}: PDFPageContentProps & { rendered: RenderedPage }) => {
+  const isRenderPromiseStale = usePDFStore((s) => s.isRenderPromiseStale);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  // Moving an existing text layer in the DOM collapses the native selection.
+  useLayoutSyncEffect(() => {
+    rendered.textLayerDiv.setAttribute(TEXT_LAYER_ATTRIBUTE, pageId);
+    canvasRef.current?.append(rendered.canvas);
+    textRef.current?.append(rendered.textLayerDiv);
+    return () => {
+      rendered.canvas.remove();
+      rendered.textLayerDiv.remove();
+      if (isRenderPromiseStale(pageId, renderPromise)) {
+        rendered.canvas.width = 0;
+        rendered.canvas.height = 0;
+      }
+    };
+  }, [isRenderPromiseStale, pageId, renderPromise, rendered]);
 
   return (
     <>
       <div
-        ref={(el) => {
-          if (!el) {
-            return undefined;
-          }
-
-          el.append(rendered.canvas);
-
-          return () => {
-            el.innerHTML = "";
-            if (isRenderPromiseStale(pageId, renderPromise)) {
-              rendered.canvas.width = 0;
-              rendered.canvas.height = 0;
-            }
-          };
-        }}
+        ref={canvasRef}
         className="size-full overflow-hidden"
         style={{ filter: "var(--pdf-page-filter, none)" }}
       />
       <div
-        ref={(el) => {
-          if (!el) {
-            return undefined;
-          }
-
-          rendered.textLayerDiv.setAttribute(TEXT_LAYER_ATTRIBUTE, pageId);
-          el.append(rendered.textLayerDiv);
-
-          return () => {
-            el.innerHTML = "";
-          };
-        }}
+        ref={textRef}
         className="[&_span::selection]:bg-foreground/25 [&_br]:absolute [&_br]:z-1 [&_br]:origin-top-left [&_br]:cursor-text [&_br]:whitespace-pre [&_br]:text-transparent [&_br::selection]:bg-transparent [&_span]:absolute [&_span]:z-1 [&_span]:origin-top-left [&_span]:cursor-text [&_span]:whitespace-pre [&_span]:text-transparent"
       />
     </>

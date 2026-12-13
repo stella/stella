@@ -132,7 +132,7 @@ const AnonymizeScrollSync = () => {
       const workspaceState = useWorkspaceStore.getState();
       const pageId = getPDFPageIdByNumber({
         fieldId: pdfState.fieldId,
-        pages: pdfState.pages,
+        pageCount: pdfState.pageCount,
         pageNumber,
       });
       const pendingAnonymizeEntityId =
@@ -246,7 +246,7 @@ const JustificationScrollSync = () => {
       ? undefined
       : getPDFPageIdByNumber({
           fieldId: s.fieldId,
-          pages: s.pages,
+          pageCount: s.pageCount,
           pageNumber: justificationPage,
         }),
   );
