@@ -105,7 +105,7 @@ export const LibraryWorkInspector = ({
             <div className="flex items-center gap-2">
               {readableEdition ? (
                 <Button
-                  className="flex-1"
+                  nativeButton={false}
                   render={
                     <Link
                       params={{
@@ -115,7 +115,8 @@ export const LibraryWorkInspector = ({
                       to="/knowledge/library/$workId/$editionId"
                     />
                   }
-                  size="sm"
+                  size="xs"
+                  variant="outline"
                 >
                   <LibraryIcon className="size-3.5" />
                   {t("internalLibrary.openReader")}
@@ -124,8 +125,8 @@ export const LibraryWorkInspector = ({
               {canCreate ? (
                 <Button
                   onClick={() => onUploadEdition(work)}
-                  size="sm"
-                  variant="outline"
+                  size="xs"
+                  variant="ghost"
                 >
                   <UploadIcon className="size-3.5" />
                   {t("internalLibrary.addEdition")}

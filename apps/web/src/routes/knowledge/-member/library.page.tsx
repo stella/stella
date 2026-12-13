@@ -12,6 +12,7 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
+import { TabsFace } from "@stll/ui/control-face";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   Dialog,
@@ -492,13 +493,13 @@ const LibraryWorkRow = ({
   return (
     <li
       className={cn(
-        "group flex items-center gap-2 px-4 py-2",
+        "group flex items-center gap-2 px-4 py-3",
         isSelected ? "bg-muted/70" : "hover:bg-muted/35",
       )}
     >
       <Button
         aria-pressed={isSelected}
-        className="h-auto min-w-0 flex-1 justify-start text-start"
+        className="h-auto min-w-0 flex-1 justify-start"
         onClick={onSelectInspect}
         onDoubleClick={() => {
           if (canOpenReader) {
@@ -506,9 +507,9 @@ const LibraryWorkRow = ({
           }
         }}
         onKeyDown={onKeyDown}
-        variant="ghost"
+        variant="plain"
       >
-        <span className="flex w-full min-w-0 items-center gap-3">
+        <span className="flex w-full min-w-0 items-center gap-3 text-start">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <TruncatedText className="text-foreground min-w-0 text-sm leading-tight font-medium">
@@ -770,8 +771,8 @@ const LibraryCatalogueList = ({
 };
 
 const LIBRARY_SORT_OPTIONS = [
-  { key: "updated", labelKey: "internalLibrary.sortUpdated" },
-  { key: "title", labelKey: "internalLibrary.sortTitle" },
+  { key: "updated", labelKey: "common.lastUpdated" },
+  { key: "title", labelKey: "common.name" },
   { key: "year", labelKey: "internalLibrary.sortYear" },
 ] as const;
 
@@ -803,43 +804,61 @@ const LibraryCatalogueHeader = ({
     LIBRARY_SORT_OPTIONS.find((option) => option.key === sortBy) ??
     LIBRARY_SORT_OPTIONS[0];
   const booksCountLabel = format.number(allWorksCount);
+  const measureTabs = [
+    {
+      key: "all",
+      label: <LibraryTabLabel label={t("common.all")} quietLabel={null} />,
+    },
+    ...LIBRARY_KINDS.map((kind) => ({
+      key: kind,
+      label: (
+        <LibraryTabLabel
+          label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
+          quietLabel={null}
+        />
+      ),
+    })),
+    {
+      key: "books",
+      label: (
+        <LibraryTabLabel
+          label={t("internalLibrary.title")}
+          quietLabel={booksCountLabel}
+        />
+      ),
+    },
+  ];
 
   return (
     <CollectionToolbarRow
       create={
         canCreate ? (
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              disabled={isInspecting}
-              disabledReason={t("internalLibrary.inspecting")}
-              onClick={onPickFiles}
-              size="xs"
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  disabled={isInspecting}
+                  disabledReason={t("internalLibrary.inspecting")}
+                  size="xs"
+                />
+              }
             >
-              <UploadIcon className="size-3.5" />
+              <PlusIcon className="size-3.5" />
               {isInspecting
                 ? t("internalLibrary.inspecting")
-                : t("internalLibrary.importBooks")}
-            </Button>
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("common.actions")}
-                    size="icon-xs"
-                    variant="outline"
-                  />
-                }
-              >
-                <MoreHorizontalIcon className="size-3.5" />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={onOpenCreate}>
-                  <PlusIcon className="size-3.5" />
-                  {t("internalLibrary.createEmptyWork")}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          </div>
+                : t("common.import")}
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={onPickFiles}>
+                <UploadIcon className="size-3.5" />
+                {t("internalLibrary.importBooks")}
+              </MenuItem>
+              <MenuItem onClick={onOpenCreate}>
+                <PlusIcon className="size-3.5" />
+                {t("internalLibrary.createEmptyWork")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
         ) : null
       }
       menu={
@@ -926,6 +945,13 @@ const LibraryCatalogueHeader = ({
             </TabsTab>
           </TabsList>
         </Tabs>
+      }
+      tabsMeasure={
+        <TabsFace
+          activeIndex={LIBRARY_KINDS.length + 1}
+          size="sm"
+          tabs={measureTabs}
+        />
       }
       view={
         <Menu>
