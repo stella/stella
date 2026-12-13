@@ -18,41 +18,49 @@ const searchSchema = routeSearchSchema({
   redirectTo: redirectToSchema,
 });
 
+const resolveSignedInRedirect = ({
+  location,
+  search,
+}: {
+  location: { hash: string; searchStr: string };
+  search: v.InferOutput<typeof searchSchema>;
+}) => {
+  if (search.linkProvider) {
+    return redirect({
+      to: "/auth/error",
+      search: {
+        error: "account_not_linked",
+        linkProvider: search.linkProvider,
+        redirectTo: search.redirectTo,
+      },
+      replace: true,
+    });
+  }
+  const oauthRedirectTo = getOauthPostLoginRedirectTo({
+    hash: location.hash,
+    searchStr: location.searchStr,
+  });
+  if (oauthRedirectTo) {
+    return redirect({
+      href: oauthRedirectTo,
+      replace: true,
+    });
+  }
+  return redirect({
+    to: "/auth/organization",
+    search: {
+      devQuickStart: search.devQuickStart,
+      redirectTo: search.redirectTo,
+    },
+    replace: true,
+  });
+};
+
 export const Route = createFileRoute("/auth/two-factor")({
   validateSearch: searchSchema,
   beforeLoad: ({ context, location, search }) => {
     if (context.session) {
-      if (search.linkProvider) {
-        throw redirect({
-          to: "/auth/error",
-          search: {
-            error: "account_not_linked",
-            linkProvider: search.linkProvider,
-            redirectTo: search.redirectTo,
-          },
-          replace: true,
-        });
-      }
-
-      const oauthRedirectTo = getOauthPostLoginRedirectTo({
-        hash: location.hash,
-        searchStr: location.searchStr,
-      });
-      if (oauthRedirectTo) {
-        throw redirect({
-          href: oauthRedirectTo,
-          replace: true,
-        });
-      }
-
-      throw redirect({
-        to: "/auth/organization",
-        search: {
-          devQuickStart: search.devQuickStart,
-          redirectTo: search.redirectTo,
-        },
-        replace: true,
-      });
+      throw resolveSignedInRedirect({ location, search });
     }
   },
   component: TwoFactorPage,
