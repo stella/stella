@@ -20,6 +20,7 @@ const jobSchema = v.object({
   "timeout-minutes": v.number(),
   steps: v.array(
     v.object({
+      id: v.optional(v.string()),
       name: v.string(),
       if: v.optional(v.string()),
       run: v.optional(v.string()),
@@ -63,6 +64,79 @@ const deadlineMinutes = (deadline: number | string, shard: number | string) =>
         }),
       );
 
+type ReservedStep = {
+  step: (typeof job.steps)[number];
+  minutes: number;
+};
+
+type WorstCaseMinutesOptions = {
+  reserved: readonly ReservedStep[];
+  shard: number | string;
+  outcomes?: Record<string, "success" | "failure" | "skipped">;
+};
+
+/**
+ * Largest total any combination of step outcomes can reserve: a step that runs
+ * may succeed or fail, and a step whose condition is false is skipped, so later
+ * conditions see every outcome that can reach them.
+ */
+const worstCaseMinutes = ({
+  reserved,
+  shard,
+  outcomes = {},
+}: WorstCaseMinutesOptions): number => {
+  const [current, ...later] = reserved;
+  if (current === undefined) {
+    return 0;
+  }
+  const { step, minutes } = current;
+  const active =
+    step.if === undefined
+      ? true
+      : evaluate(step.if, {
+          values: {
+            "github.event_name": "merge_group",
+            "github.event.pull_request.head.repo.fork": false,
+            "github.token": "test-token",
+            "matrix.shard": shard,
+            // Merge groups plan every production leg.
+            "needs.ci-plan.outputs.e2e_production_mode": "full",
+            ...Object.fromEntries(
+              Object.entries(outcomes).map(([id, outcome]) => [
+                `steps.${id}.outcome`,
+                outcome,
+              ]),
+            ),
+          },
+          // Include failure-only uploads as well as tests for a conservative cap.
+          status: {
+            always: true,
+            cancelled: false,
+            failure: true,
+            success: true,
+          },
+        });
+  expect(typeof active, step.name).toBe("boolean");
+  const { id } = step;
+  const possible =
+    active === true
+      ? (["success", "failure"] as const)
+      : (["skipped"] as const);
+  const rest =
+    id === undefined
+      ? worstCaseMinutes({ reserved: later, shard, outcomes })
+      : Math.max(
+          ...possible.map((outcome) =>
+            worstCaseMinutes({
+              reserved: later,
+              shard,
+              outcomes: { ...outcomes, [id]: outcome },
+            }),
+          ),
+        );
+  return (active === true ? minutes : 0) + rest;
+};
+
 const budgetViolations = (candidate: typeof job) => {
   const restoreHeadroomMs = 30_000;
   const violations: string[] = [];
@@ -73,14 +147,14 @@ const budgetViolations = (candidate: typeof job) => {
     violations.push("production shards need exactly one scoped install owner");
   }
   for (const shard of candidate.strategy.matrix.shard) {
-    let total = 0;
+    const reserved: ReservedStep[] = [];
     for (const step of candidate.steps) {
       // Cancellation and runner post hooks share the two-minute job margin.
       if (step.name === CANONICAL_CANCEL_STEP.name) {
         continue;
       }
       const deadline = step["timeout-minutes"];
-      let allocation: number;
+      let allocation = 0;
       if (isInstall(step)) {
         if (deadline !== undefined) {
           violations.push(`${step.name} must use only the job deadline`);
@@ -88,47 +162,22 @@ const budgetViolations = (candidate: typeof job) => {
         const budget = Number(step.with?.["installer-budget-ms"]);
         if (!Number.isSafeInteger(budget) || budget <= 0) {
           violations.push(`${step.name} needs a positive warning allowance`);
-          continue;
+        } else {
+          // Reserve the warning allowance inside the outer job budget; a
+          // progressing install may use remaining job time beyond this allowance.
+          allocation = Math.ceil((budget + restoreHeadroomMs) / 60_000);
         }
-        // Reserve the warning allowance inside the outer job budget; a
-        // progressing install may use remaining job time beyond this allowance.
-        allocation = Math.ceil((budget + restoreHeadroomMs) / 60_000);
       } else if (
         deadline === undefined ||
         deadlineMinutes(deadline, shard) <= 0
       ) {
         violations.push(`${step.name} needs an independent deadline`);
-        continue;
       } else {
         allocation = deadlineMinutes(deadline, shard);
       }
-      const active =
-        step.if === undefined
-          ? true
-          : evaluate(step.if, {
-              values: {
-                "github.event_name": "merge_group",
-                "github.event.pull_request.head.repo.fork": false,
-                "github.token": "test-token",
-                "matrix.shard": shard,
-                "steps.checkout.outcome": "success",
-                "steps.e2e-stack.outcome": "success",
-                // Merge groups plan every production leg.
-                "needs.ci-plan.outputs.e2e_production_mode": "full",
-              },
-              // Include failure-only uploads as well as tests for a conservative cap.
-              status: {
-                always: true,
-                cancelled: false,
-                failure: true,
-                success: true,
-              },
-            });
-      expect(typeof active, step.name).toBe("boolean");
-      if (active === true) {
-        total += allocation;
-      }
+      reserved.push({ step, minutes: allocation });
     }
+    const total = worstCaseMinutes({ reserved, shard });
     if (candidate["timeout-minutes"] < total + 2) {
       violations.push(`shard ${shard} loses phase budget or cleanup margin`);
     }
@@ -179,13 +228,50 @@ test("the shard budget guard rejects install deadlines, missing install allowanc
     const unbounded = {
       ...job,
       steps: job.steps.map((entry) =>
-        entry === step ? { name: entry.name, if: entry.if } : entry,
+        entry === step
+          ? { id: entry.id, name: entry.name, if: entry.if }
+          : entry,
       ),
     };
     expect(budgetViolations(unbounded)).toContain(
       `${step.name} needs an independent deadline`,
     );
   }
+});
+
+test("the shard budget reserves the worst outcome of every step a condition reads", () => {
+  const withStep = (condition: string) => ({
+    ...job,
+    steps: [
+      ...job.steps,
+      {
+        name: "Follow-up",
+        if: condition,
+        "timeout-minutes": job["timeout-minutes"],
+      },
+    ],
+  });
+  const overrun = "shard network-baseline loses phase budget or cleanup margin";
+  const id =
+    job.steps.find(
+      ({ uses }) => uses === "./.github/actions/prepare-network-baseline",
+    )?.id ?? expect.unreachable("baseline preparation step needs an id");
+  for (const outcome of ["success", "failure"]) {
+    expect(
+      budgetViolations(withStep(`steps.${id}.outcome == '${outcome}'`)),
+      outcome,
+    ).toEqual([overrun]);
+  }
+  // Only the shards that do not run the preparation skip it.
+  const skipped = budgetViolations(
+    withStep(`steps.${id}.outcome == 'skipped'`),
+  );
+  expect(skipped).toHaveLength(job.strategy.matrix.shard.length - 1);
+  expect(skipped).not.toContain(overrun);
+  // An outcome no earlier step can produce is an error, not an inactive step.
+  expect(() =>
+    budgetViolations(withStep("steps.missing.outcome == 'success'")),
+  ).toThrow("Follow-up");
 });
 
 const STARTUP_MARGIN_MS = 30_000;
