@@ -38,7 +38,7 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { createFileKey } from "@/api/lib/file-key";
+import { type FileKey, storedKeyForOrganization } from "@/api/lib/file-key";
 import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import {
   assembleMultiPartLibraryRevision,
@@ -184,7 +184,7 @@ type ExistingRevisionPart = {
   ordinal: number;
   partLabel: string | null;
   volumeLabel: string | null;
-  objectKey: string;
+  objectKey: FileKey;
   sha256Hex: string;
   mime: string;
   filename: string;
@@ -211,8 +211,15 @@ const loadExistingRevisionPartInputs = async ({
     try: async () =>
       await Promise.all(
         existingParts.map(async (part, idx) => {
+          const scopedKey = storedKeyForOrganization(
+            part.objectKey,
+            organizationId,
+          );
+          if (!scopedKey) {
+            return panic("Library source file key outside organization scope");
+          }
           const file = await readTenantStoredFile({
-            key: createFileKey(part.objectKey),
+            key: scopedKey,
             mimeType: part.mime,
             fileName: sanitizeFilename(part.filename),
             scope: { organizationId },
@@ -222,7 +229,7 @@ const loadExistingRevisionPartInputs = async ({
             sourceFileId: part.sourceFileId,
             logicalPartId: part.logicalPartId,
             ordinal: idx,
-            partLabel: part.partLabel,
+            partLabel: part.partLabel ?? part.filename,
             volumeLabel: part.volumeLabel,
             sha256Hex: part.sha256Hex,
             file,
@@ -232,7 +239,6 @@ const loadExistingRevisionPartInputs = async ({
     catch: (cause) =>
       new HandlerError({
         status: 500,
-        code: "LIBRARY_APPEND_SOURCE_READ_FAILED",
         message: "Failed to load previously imported parts for append.",
         cause,
       }),
@@ -636,7 +642,7 @@ const commitLibraryImport = createSafeRootHandler(
         sourceFileId: part.sourceFileId,
         logicalPartId: part.logicalPartId,
         ordinal: idx,
-        partLabel: part.partLabel,
+        partLabel: part.partLabel ?? part.filename,
         volumeLabel: part.volumeLabel,
       }));
       const newPartRows = preparedParts.map((part, idx) => ({

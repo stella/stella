@@ -172,6 +172,7 @@ import {
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
@@ -3214,26 +3215,29 @@ const buildActiveLibraryEditionSection = async ({
         if (!row) {
           return null;
         }
-        const outline =
+        const outlineRead =
           row.activeRevisionId === null
-            ? []
-            : await tx
-                .select({
-                  headingLevel: librarySections.headingLevel,
-                  id: librarySections.id,
-                  sectionIndex: librarySections.sectionIndex,
-                  title: librarySections.title,
-                })
-                .from(librarySections)
-                .where(
-                  and(
-                    eq(librarySections.organizationId, organizationId),
-                    eq(librarySections.editionId, row.editionId),
-                    eq(librarySections.revisionId, row.activeRevisionId),
-                  ),
-                )
-                .orderBy(asc(librarySections.sectionIndex))
-                .limit(ACTIVE_LIBRARY_OUTLINE_LIMIT);
+            ? { type: "complete" as const, rows: [] }
+            : await readBounded(
+                tx
+                  .select({
+                    headingLevel: librarySections.headingLevel,
+                    id: librarySections.id,
+                    sectionIndex: librarySections.sectionIndex,
+                    title: librarySections.title,
+                  })
+                  .from(librarySections)
+                  .where(
+                    and(
+                      eq(librarySections.organizationId, organizationId),
+                      eq(librarySections.editionId, row.editionId),
+                      eq(librarySections.revisionId, row.activeRevisionId),
+                    ),
+                  )
+                  .orderBy(asc(librarySections.sectionIndex)),
+                ACTIVE_LIBRARY_OUTLINE_LIMIT,
+              );
+        const outline = outlineRead.type === "complete" ? outlineRead.rows : [];
         const currentSection =
           row.activeRevisionId !== null &&
           activeLibraryEdition.sectionId !== undefined

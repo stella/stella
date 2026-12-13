@@ -498,7 +498,6 @@ const LibraryWorkRow = ({
       )}
     >
       <Button
-        aria-pressed={isSelected}
         className="h-auto min-w-0 flex-1 justify-start"
         onClick={() => {
           if (canOpenReader) {
@@ -508,7 +507,7 @@ const LibraryWorkRow = ({
           }
         }}
         onKeyDown={onKeyDown}
-        variant="plain"
+        variant="ghost"
       >
         <span className="flex w-full min-w-0 items-center gap-3 text-start">
           <div className="min-w-0 flex-1">

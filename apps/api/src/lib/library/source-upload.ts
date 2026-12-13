@@ -19,6 +19,7 @@ import {
   reserveObjectCleanupIntentsForKey,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createLibrarySourceKey, type FileKey } from "@/api/lib/file-key";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
@@ -56,8 +57,12 @@ const buildLibraryEditionObjectKey = ({
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
   fileName: string;
-}): string =>
-  `${organizationId}/library/${editionId}/${Bun.randomUUIDv7()}-${sanitizeFilenamePreservingExtension(fileName)}`;
+}): FileKey =>
+  createLibrarySourceKey({
+    organizationId,
+    editionId,
+    sanitizedFileName: sanitizeFilenamePreservingExtension(fileName),
+  });
 
 /**
  * Validate source format admission (DOCX, text-native PDF, and EPUB).
@@ -137,7 +142,7 @@ export const scanLibrarySourceFile = async (
 };
 
 export type PreparedLibrarySourceWrite = {
-  objectKey: string;
+  objectKey: FileKey;
   intentIds: SafeId<"pendingUpload">[];
   scanState: "scanned";
   writeState: S3ObjectWriteCertainty;

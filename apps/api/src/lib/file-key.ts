@@ -101,6 +101,23 @@ export const createUserFileKey = ({
     `${organizationId}/${fileId}.${getFileExtension(mimeType)}`,
   );
 
+type CreateLibrarySourceKeyProps = {
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+  sanitizedFileName: string;
+};
+
+/** Mints an immutable organization-scoped S3 key for an internal library source file. */
+export const createLibrarySourceKey = ({
+  organizationId,
+  editionId,
+  sanitizedFileName,
+}: CreateLibrarySourceKeyProps): FileKey =>
+  v.parse(
+    fileKeySchema,
+    `${organizationId}/library/${editionId}/${Bun.randomUUIDv7()}-${sanitizedFileName}`,
+  );
+
 /** Returns the persisted key only when it belongs to the given organization. */
 export const storedKeyForOrganization = <StoredKey extends string>(
   key: StoredKey,

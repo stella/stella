@@ -15,6 +15,8 @@ import {
 import type { LibraryNoteKind } from "@stll/api-contract/library";
 import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
 
+import type { FileKey } from "@/api/lib/file-key";
+
 import {
   jsonb,
   organization,
@@ -293,7 +295,10 @@ export const librarySourceFiles = p.pgTable(
     organizationId: safeOrganizationId("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    objectKey: p.varchar("object_key", { length: 512 }).notNull(),
+    objectKey: p
+      .varchar("object_key", { length: 512 })
+      .$type<FileKey>()
+      .notNull(),
     scanState: storedFileScanState(),
     sha256Hex: p.varchar("sha256_hex", { length: 64 }).notNull(),
     mime: p.varchar({ length: 128 }).notNull(),

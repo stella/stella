@@ -36,14 +36,12 @@ export type ParsedLegalDocumentChatKey = {
   id: string;
 };
 
-const LEGAL_DOCUMENT_CHAT_CORPUS_VALUES = new Set<string>(
-  Object.values(LEGAL_DOCUMENT_CHAT_CORPUS),
-);
-
 const isLegalDocumentChatCorpus = (
   value: string,
 ): value is LegalDocumentChatCorpus =>
-  LEGAL_DOCUMENT_CHAT_CORPUS_VALUES.has(value);
+  value === LEGAL_DOCUMENT_CHAT_CORPUS.decision ||
+  value === LEGAL_DOCUMENT_CHAT_CORPUS.libraryEdition ||
+  value === LEGAL_DOCUMENT_CHAT_CORPUS.statute;
 
 /**
  * The document a key names, or null when the value is not one.
