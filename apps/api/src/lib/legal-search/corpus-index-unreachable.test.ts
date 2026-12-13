@@ -190,6 +190,7 @@ const readPage = async (scanTransport: CorpusIndexScanTransport) =>
     scanTransport,
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
+    copyTimestampField: null,
     extractId: (hit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: () => null,

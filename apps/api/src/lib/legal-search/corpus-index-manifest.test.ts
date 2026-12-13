@@ -13,6 +13,7 @@ import {
 import {
   DECISION_TERMS_FIELD,
   DECISION_TERMS_PARTIAL_FIELD,
+  DECISION_TIMESTAMP_FIELD,
   PROJECTION_GENERATION_FIELD,
   STEM_FIELD_OF,
 } from "@/api/lib/legal-search/corpus-index-config";
@@ -63,7 +64,7 @@ const EXPECTED_DIGESTS = {
   case_law_v12:
     "e5823ae6f0db6d8640b79a1363c1b53d53220f57d81f2104e38b5c56ac0feb95",
   case_law_v13:
-    "0c7f86aac9661ce5d2a6b74c7ab18c13eb09b59e7694d418612ec4be706a6236",
+    "a2b1a80ac1fb600e08b449b20c831bab88d327d72853a12f28102b3d488246fa",
   legislation_v2:
     "dc252d8635081d8037e7f9b1aca6713181a27390e8eb6dda54139ae6a1e68583",
   legislation_v3:
@@ -1325,7 +1326,12 @@ test("only case_law_v10 and later write ranking signals, each a stored field not
         name,
         {
           ...field,
-          ...(stored ? { stored: true } : {}),
+          ...(stored ||
+          // v13 alone stores the day a copy was written under.
+          (manifest.generation === "case_law_v13" &&
+            name === DECISION_TIMESTAMP_FIELD)
+            ? { stored: true }
+            : {}),
           // v13 alone keeps the anchor out of the columnar store.
           fast:
             manifest.generation === "case_law_v13" && name === "anchor_id"
@@ -1498,12 +1504,14 @@ test("case_law_v13 is v11 for United States decisions, split and tagged by passa
   // opening query skip the splits of body passages.
   expect(v13Key).toBe("passage_kind");
   expect<readonly string[]>(v13Tags).toEqual(["passage_kind"]);
-  // v11's mapping in order, the anchor out of the columnar store, then what
-  // only v13 carries.
+  // v11's mapping in order, the anchor out of the columnar store and the
+  // timestamp on every hit, then what only v13 carries.
+  const changed = new Map([
+    ["anchor_id", { fast: false }],
+    [DECISION_TIMESTAMP_FIELD, { stored: true }],
+  ]);
   expect<unknown[]>(v13Fields.slice(0, v11Fields.length)).toEqual(
-    v11Fields.map((field) =>
-      field.name === "anchor_id" ? { ...field, fast: false } : field,
-    ),
+    v11Fields.map((field) => ({ ...field, ...changed.get(field.name) })),
   );
   const copyOrderField = {
     type: "u64",

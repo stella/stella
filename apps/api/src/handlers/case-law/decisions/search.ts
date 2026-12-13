@@ -254,6 +254,7 @@ import {
 import {
   corpusIndexDecisionTerms,
   corpusIndexRankingSignals,
+  corpusIndexStoredTimestampField,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import type {
@@ -4605,6 +4606,9 @@ export const searchCorpusIndexDecisions = async (
         "case_law",
         generation,
       ).projection.projectionRevisionField,
+      copyTimestampField: corpusIndexStoredTimestampField(
+        requireCorpusIndexManifest("case_law", generation),
+      ),
       rankedScan: reads.scan,
       extractId: (hit) => {
         const id = hit["document_id"];

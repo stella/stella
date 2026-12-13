@@ -170,6 +170,7 @@ const runTimedSearch = async (
           passageCountById: new Map(),
           revisionById: ranked.revisionById,
           passageClauseById: new Map(),
+          copyDayById: new Map(),
           stop: { type: "exhausted" },
           scan: {
             rounds: 2,

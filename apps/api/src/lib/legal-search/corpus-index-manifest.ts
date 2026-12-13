@@ -1026,12 +1026,21 @@ const copyOrderField = (name: string): CorpusIndexFieldMapping => ({
 /**
  * v11's fields, the origin marker a flipped reader filters an attached
  * generation on, the passage kind and the copy order. The anchor leaves the
- * columnar store: every reader takes it from the stored hit.
+ * columnar store: every reader takes it from the stored hit. The timestamp is
+ * stored, so a hit names the day its own copy was written under and an
+ * excerpt read can keep to the splits holding that day.
  */
 const caseLawV13Fields = (): CorpusIndexFieldMapping[] => [
-  ...caseLawV11Fields().map((field) =>
-    field.name === "anchor_id" ? { ...field, fast: false } : field,
-  ),
+  ...caseLawV11Fields().map((field) => {
+    switch (field.name) {
+      case "anchor_id":
+        return { ...field, fast: false };
+      case DECISION_TIMESTAMP_FIELD:
+        return { ...field, stored: true };
+      default:
+        return field;
+    }
+  }),
   rawField(PROJECTION_GENERATION_FIELD, { stored: false, fast: false }),
   rawField(PASSAGE_KIND_FIELD, { stored: false, fast: false }),
   ...Object.values(COPY_ORDER_FIELDS).map(copyOrderField),
@@ -1626,6 +1635,17 @@ export const corpusIndexDecisionTerms = (
       manifest satisfies never;
       return panic(`Unhandled manifest: ${String(manifest)}`);
   }
+};
+
+/** The index's timestamp field where every hit carries it, or null. */
+export const corpusIndexStoredTimestampField = (
+  manifest: CorpusIndexManifest,
+): string | null => {
+  const { field_mappings: fields, timestamp_field: timestampField } =
+    manifest.engine.indexConfig.doc_mapping;
+  return fields.some(({ name, stored }) => name === timestampField && stored)
+    ? (timestampField ?? null)
+    : null;
 };
 
 /** Where a generation writes a document's passage kind, or null. */

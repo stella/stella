@@ -36,7 +36,10 @@ import {
 import { corpusIndexBrowseFacets } from "@/api/lib/legal-search/corpus-index-facets";
 import { courtPartitionsForCourtFilter } from "@/api/lib/legal-search/corpus-index-group-contract";
 import { readServingCorpusIndexTargetTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
-import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  corpusIndexStoredTimestampField,
+  requireCorpusIndexManifest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CorpusCandidateRankingInput,
   readCorpusIndexSearchPage,
@@ -518,6 +521,9 @@ const searchResult = async (
     snippetFields: ["text"],
     projectionRevisionField: requireCorpusIndexManifest(family, generation)
       .projection.projectionRevisionField,
+    copyTimestampField: corpusIndexStoredTimestampField(
+      requireCorpusIndexManifest(family, generation),
+    ),
     extractId: (hit) => {
       const id = hit["document_id"];
       return typeof id === "string" && isUuid(id) ? id : null;

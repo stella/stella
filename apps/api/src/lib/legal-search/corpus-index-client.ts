@@ -276,6 +276,9 @@ type CorpusIndexQueuedIngestInput = {
   observer: RegistryRequestObservation;
 };
 
+/** A half-open range over the index's timestamp field, in epoch seconds. */
+export type CorpusIndexTimeRange = { start: number; end: number };
+
 type CorpusIndexSearchInput = {
   observer: RegistryRequestObservation;
   indexId: string;
@@ -289,6 +292,8 @@ type CorpusIndexSearchInput = {
    */
   sortBy?: string | undefined;
   snippetFields?: string[] | undefined;
+  /** Filters the hits, and lets the engine skip every split outside it. */
+  timeRange?: CorpusIndexTimeRange | undefined;
   /** Remaining whole-request budget when several searches share a deadline. */
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
@@ -2227,6 +2232,7 @@ const buildClient = (
     startOffset,
     sortBy,
     snippetFields,
+    timeRange,
     timeoutMs = CORPUS_INDEX_SEARCH_TIMEOUT_MS,
     signal,
   }) =>
@@ -2253,6 +2259,10 @@ const buildClient = (
             }
             if (snippetFields !== undefined && snippetFields.length > 0) {
               body["snippet_fields"] = snippetFields.join(",");
+            }
+            if (timeRange !== undefined) {
+              body["start_timestamp"] = timeRange.start;
+              body["end_timestamp"] = timeRange.end;
             }
             const response = await requestJson({
               observer,

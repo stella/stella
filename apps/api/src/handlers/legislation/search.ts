@@ -52,7 +52,10 @@ import type {
   CorpusServingGenerationAbsentError,
   ServingCorpusIndexGeneration,
 } from "@/api/lib/legal-search/corpus-index-generation-store";
-import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  corpusIndexStoredTimestampField,
+  requireCorpusIndexManifest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CorpusCandidateRankingInput,
   readCorpusIndexSearchPage,
@@ -1479,6 +1482,9 @@ const corpusIndexSearch = async ({
         "legislation",
         generation,
       ).projection.projectionRevisionField,
+      copyTimestampField: corpusIndexStoredTimestampField(
+        requireCorpusIndexManifest("legislation", generation),
+      ),
       extractId: extractCorpusDocumentId,
       extractSnippet: extractCorpusSnippet,
       unseenScoreUpperBound:

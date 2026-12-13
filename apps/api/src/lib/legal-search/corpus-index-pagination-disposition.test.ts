@@ -122,6 +122,7 @@ const readDispositionPage = async (
     rankingMode: mode === "bm25" ? "bm25-ratio" : "off",
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
+    copyTimestampField: null,
     extractId: (hit: CorpusIndexHit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: (snippet) => {

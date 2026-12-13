@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { CORPUS_ENGINE_REQUEST_KIND } from "@/api/lib/legal-search/corpus-engine-answer";
@@ -24,6 +25,7 @@ import type {
   CorpusIndexHit,
   CorpusIndexQueryDsl,
   CorpusIndexScoredSearchResponse,
+  CorpusIndexTimeRange,
 } from "@/api/lib/legal-search/corpus-index-client";
 import {
   CORPUS_INDEX_SEARCH_TIMEOUT_MS,
@@ -339,6 +341,13 @@ type CorpusIndexSearchPageInput<TContext> = {
   snippetFields: string[];
   /** The manifest's indexed revision field, including on legacy mappings. */
   projectionRevisionField: CorpusProjectionRevisionField;
+  /**
+   * The engine's timestamp field, where the generation stores it on every
+   * passage. Each excerpt is then read within its own copy's day, so the
+   * engine opens the splits holding that day and not every one the index
+   * has. Null where the generation does not store it.
+   */
+  copyTimestampField: string | null;
   extractId: (hit: CorpusIndexHit) => string | null;
   /**
    * Stored fields the scored transport reads beside the scan's own, for a
@@ -447,6 +456,8 @@ type ScanPage<TContext> = {
    * partial ranking it holds only the candidates the ranker probed.
    */
   passageClauseById: Map<string, string>;
+  /** The day of each document's applied copy, where the generation stores it. */
+  copyDayById: ReadonlyMap<string, CorpusIndexTimeRange>;
   /** Why the scan ended, and so what follows the page. */
   stop: CorpusIndexScanStop;
   /** What the scan spent reaching this page, and why it stopped. */
@@ -570,12 +581,38 @@ const passageClause = (hit: CorpusIndexHit): string | null => {
     : null;
 };
 
+const DAY_SECONDS = DAY_IN_MS / 1000;
+
+/** A copy's UTC day, as the engine's half-open time range. */
+const copyDayOf = (value: unknown): CorpusIndexTimeRange | null => {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const instant = Result.try(() => Temporal.Instant.from(value));
+  if (instant.isErr()) {
+    return null;
+  }
+  const start =
+    Math.floor(instant.value.epochMilliseconds / 1000 / DAY_SECONDS) *
+    DAY_SECONDS;
+  return { start, end: start + DAY_SECONDS };
+};
+
+type PageClause = {
+  id: string;
+  /** The scan-selected passage, or null where the excerpt chooses its own. */
+  passage: string | null;
+  document: string;
+  /** The day of the copy both clauses name, or null where none is stored. */
+  day: CorpusIndexTimeRange | null;
+};
+
 type ReadPageSnippetsOptions = {
   hitDispositions: CorpusHitDispositionCounter;
   observer: RegistryRequestObservation;
   signal?: AbortSignal | undefined;
   /** Scan-selected passages and document fallbacks, both revision-filtered. */
-  clauses: readonly { id: string; passage: string | null; document: string }[];
+  clauses: readonly PageClause[];
   cluster: QuickwitCluster;
   extractId: (hit: CorpusIndexHit) => string | null;
   extractSnippet: (
@@ -594,7 +631,11 @@ type PageSnippets = {
   anchorIdById: Map<string, string>;
 };
 
-/** Batch scan-selected chunks, then re-select missing matches within the applied revision. */
+/**
+ * One request per copy whose day is known, within that day. The others go as
+ * one batch of scan-selected chunks, then re-select missing matches within
+ * the applied revision.
+ */
 const readPageSnippets = async ({
   hitDispositions,
   observer,
@@ -617,7 +658,11 @@ const readPageSnippets = async ({
   const startedAt = performance.now();
   const highlightWindow = requestBoundedTimeout(CORPUS_INDEX_SEARCH_TIMEOUT_MS);
   const deadline = startedAt + highlightWindow.timeoutMs;
-  const search = async (clause: string, maxHits: number) => {
+  const search = async (
+    clause: string,
+    maxHits: number,
+    timeRange?: CorpusIndexTimeRange,
+  ) => {
     const remainingMs = deadline - performance.now();
     const result =
       remainingMs <= 0
@@ -635,6 +680,7 @@ const readPageSnippets = async ({
             maxHits,
             sortBy: "_score",
             snippetFields,
+            timeRange,
             timeoutMs: remainingMs,
           });
     if (result.isErr()) {
@@ -642,7 +688,12 @@ const readPageSnippets = async ({
     }
     return result.value;
   };
-  const passages = clauses.flatMap(({ passage }) =>
+  // A batch would span its copies' days, and with them the splits between.
+  const dated = clauses.flatMap(({ passage, document, day }) =>
+    day === null ? [] : [{ passage, document, day }],
+  );
+  const undated = clauses.filter(({ day }) => day === null);
+  const passages = undated.flatMap(({ passage }) =>
     passage === null ? [] : [passage],
   );
   let rounds = passages.length === 0 ? 0 : 1;
@@ -686,11 +737,25 @@ const readPageSnippets = async ({
     }
   };
   recordResults(fastResults);
+  // The day and the revision are the same copy's, so a miss within the day is
+  // a miss in the copy: only the passage choice is left to widen.
+  const datedResults = await mapWithConcurrency({
+    items: dated,
+    limit: LIMITS.corpusIndexHighlightConcurrency,
+    operation: async ({ passage, document, day }) => {
+      const first = await search(passage ?? document, 1, day);
+      return passage === null || first.hits.length > 0
+        ? [first]
+        : [first, await search(document, 1, day)];
+    },
+  });
+  recordResults(datedResults.flat());
+  rounds += datedResults.flat().length;
   // A superseded scan chunk can vanish under the applied-revision filter.
   // Optional snippet/anchor metadata does not make a returned passage missing.
   const missingAfter = (from: typeof clauses) =>
     from.filter(({ id }) => !seen.has(id));
-  const missing = missingAfter(clauses);
+  const missing = missingAfter(undated);
   // Several missing documents are re-selected in one request: hits come best
   // first, and each document's revision-narrowed clause scores its own
   // passages alike, so a document's first hit there is the passage its own
@@ -729,6 +794,7 @@ type PageRevisionClausesOptions = {
   revisionById: ReadonlyMap<string, CorpusProjectionRevision>;
   field: CorpusProjectionRevisionField;
   passageClauseById: ReadonlyMap<string, string>;
+  copyDayById: ReadonlyMap<string, CorpusIndexTimeRange>;
   /** The scan ranked decisions, not passages: excerpts come from the best passage. */
   rankedScan: { query: CorpusIndexQueryDsl } | undefined;
 };
@@ -739,6 +805,7 @@ const pageRevisionClauses = ({
   revisionById,
   field,
   passageClauseById,
+  copyDayById,
   rankedScan,
 }: PageRevisionClausesOptions): ReadPageSnippetsOptions["clauses"] =>
   pageRanked.flatMap(({ id }) => {
@@ -752,6 +819,7 @@ const pageRevisionClauses = ({
       : [
           {
             id,
+            day: copyDayById.get(id) ?? null,
             document: corpusRevisionClause({
               clause: `document_id:${quoteCorpusValue(id)}`,
               field,
@@ -1113,6 +1181,31 @@ const resolveCorpusSearchCursor = ({
   };
 };
 
+const scanFieldsWith = (
+  scanFields: readonly string[] | undefined,
+  copyTimestampField: string | null,
+): readonly string[] | undefined =>
+  copyTimestampField === null
+    ? scanFields
+    : [...(scanFields ?? []), copyTimestampField];
+
+type ScannedCopyDay =
+  { type: "read"; value: CorpusIndexTimeRange | null } | { type: "malformed" };
+
+/** A read spanning indexes also reaches mappings that store no timestamp. */
+const scannedCopyDay = (
+  hit: CorpusIndexHit,
+  copyTimestampField: string | null,
+): ScannedCopyDay => {
+  const timestamp =
+    copyTimestampField === null ? undefined : hit[copyTimestampField];
+  if (timestamp === undefined || timestamp === null) {
+    return { type: "read", value: null };
+  }
+  const value = copyDayOf(timestamp);
+  return value === null ? { type: "malformed" } : { type: "read", value };
+};
+
 type ScannedPassage = {
   id: string;
   revision: unknown;
@@ -1121,6 +1214,8 @@ type ScannedPassage = {
   bm25: number | undefined;
   clause: string | null;
   fields: CorpusIndexHit;
+  /** The copy's day; null where the generation does not store it. */
+  day: CorpusIndexTimeRange | null;
 };
 
 type SelectedPassages = {
@@ -1141,6 +1236,7 @@ const appliedPassages = () => {
   >();
   const candidates: { id: string }[] = [];
   const passageClauseById = new Map<string, string>();
+  const copyDayById = new Map<string, CorpusIndexTimeRange>();
   const bestScoreById = new Map<string, number>();
   let selected: SelectedPassages[] | undefined;
   const selectedRevisionById = new Map<string, CorpusProjectionRevision>();
@@ -1177,6 +1273,7 @@ const appliedPassages = () => {
   return {
     candidates,
     passageClauseById,
+    copyDayById,
     bestScoreById,
     appliedProjections: (
       appliedById: ReadonlyMap<string, CorpusAppliedProjection>,
@@ -1228,11 +1325,15 @@ const appliedPassages = () => {
     ) => {
       selected = applied(appliedById);
       passageClauseById.clear();
+      copyDayById.clear();
       bestScoreById.clear();
       selectedRevisionById.clear();
       return selected.map(({ id, best }): AppliedCandidate => {
         if (best.clause !== null) {
           passageClauseById.set(id, best.clause);
+        }
+        if (best.day !== null) {
+          copyDayById.set(id, best.day);
         }
         if (best.bm25 !== undefined) {
           bestScoreById.set(id, best.bm25);
@@ -1280,6 +1381,62 @@ const appliedPassages = () => {
       );
     },
   };
+};
+
+type RecordScannedHitsOptions = {
+  passages: Pick<ReturnType<typeof appliedPassages>, "record">;
+  hits: readonly CorpusIndexHit[];
+  extractId: (hit: CorpusIndexHit) => string | null;
+  projectionRevisionField: CorpusProjectionRevisionField;
+  copyTimestampField: string | null;
+  /** Where the scan's order puts the hit at `index`. */
+  placeOf: (
+    index: number,
+  ) => Pick<ScannedPassage, "score" | "position" | "bm25">;
+};
+
+/** Records a scan's hits; one without a readable identity is only counted. */
+const recordScannedHits = ({
+  passages,
+  hits,
+  extractId,
+  projectionRevisionField,
+  copyTimestampField,
+  placeOf,
+}: RecordScannedHitsOptions): { malformed: number; lastId: string | null } => {
+  let malformed = 0;
+  let lastId: string | null = null;
+  for (const [index, hit] of hits.entries()) {
+    const disposition = classifyCorpusHit(hit, extractId);
+    switch (disposition.type) {
+      case "malformed":
+        malformed += 1;
+        break;
+      case "valid": {
+        const { id } = disposition;
+        const day = scannedCopyDay(hit, copyTimestampField);
+        if (
+          day.type === "malformed" ||
+          !passages.record({
+            id,
+            revision: hit[projectionRevisionField],
+            ...placeOf(index),
+            clause: passageClause(hit),
+            fields: hit,
+            day: day.value,
+          })
+        ) {
+          malformed += 1;
+        }
+        lastId = id;
+        break;
+      }
+      default:
+        disposition satisfies never;
+        panic("Unhandled corpus hit disposition");
+    }
+  }
+  return { malformed, lastId };
 };
 
 /**
@@ -1409,11 +1566,13 @@ const readWindowPage = async <TContext>({
   rankCandidates,
   unseenScoreUpperBound,
   scanFields,
+  copyTimestampField,
   rankedScan,
   admitLazily = true,
 }: WindowPageInput<TContext>): Promise<ScanPage<TContext>> => {
   const passages = appliedPassages();
-  const { candidates, passageClauseById, bestScoreById } = passages;
+  const { candidates, passageClauseById, copyDayById, bestScoreById } =
+    passages;
   const demand = admitLazily ? pageRankingDemand(limit, parsedCursor) : null;
   const rankingScope = rankingScopeOf(parsedCursor, passages, demand);
   const wholeScope = rankingScopeOf(parsedCursor, passages, null);
@@ -1426,7 +1585,6 @@ const readWindowPage = async <TContext>({
   const windowStart = parsedCursor?.windowStart ?? 0;
   let startOffset = windowStart;
   let scanned = 0;
-  let malformed = 0;
   /** Document owning the last passage the scan read; the next window's edge. */
   let lastScannedId: string | null = null;
   let totalHits = Number.POSITIVE_INFINITY;
@@ -1481,7 +1639,7 @@ const readWindowPage = async <TContext>({
       transport: scanTransport,
       startOffset,
       maxHits,
-      scanFields,
+      scanFields: scanFieldsWith(scanFields, copyTimestampField),
     });
     indexMs += performance.now() - roundStartedAt;
 
@@ -1493,38 +1651,21 @@ const readWindowPage = async <TContext>({
 
     totalHits = Math.max(round.numHits, startOffset + hits.length);
     scores.recordRound(round, startOffset);
-    for (const [index, hit] of hits.entries()) {
-      const disposition = classifyCorpusHit(hit, extractId);
-      switch (disposition.type) {
-        case "malformed":
-          malformed += 1;
-          break;
-        case "valid": {
-          const { id } = disposition;
-          if (
-            !passages.record({
-              id,
-              revision: hit[projectionRevisionField],
-              score: corpusIndexLexicalScore(startOffset + index),
-              position: startOffset + index,
-              bm25: round.scores?.[index],
-              clause: passageClause(hit),
-              fields: hit,
-            })
-          ) {
-            malformed += 1;
-          }
-          lastScannedId = id;
-          break;
-        }
-        default:
-          disposition satisfies never;
-          panic("Unhandled corpus hit disposition");
-      }
-    }
-
-    hitDispositions.record({ malformed });
-    malformed = 0;
+    const windowOffset = startOffset;
+    const recorded = recordScannedHits({
+      passages,
+      hits,
+      extractId,
+      projectionRevisionField,
+      copyTimestampField,
+      placeOf: (index) => ({
+        score: corpusIndexLexicalScore(windowOffset + index),
+        position: windowOffset + index,
+        bm25: round.scores?.[index],
+      }),
+    });
+    lastScannedId = recorded.lastId ?? lastScannedId;
+    hitDispositions.record({ malformed: recorded.malformed });
     startOffset += hits.length;
     scanned += hits.length;
     ranking = passages.admit(await rankCandidates(candidates, rankingScope));
@@ -1583,6 +1724,7 @@ const readWindowPage = async <TContext>({
       revisionById: ranking.revisionById,
       field: projectionRevisionField,
       passageClauseById,
+      copyDayById,
       rankedScan,
     }),
     cluster,
@@ -1601,6 +1743,7 @@ const readWindowPage = async <TContext>({
     passageCountById: passages.counts(ranking.revisionById),
     revisionById: ranking.revisionById,
     passageClauseById,
+    copyDayById,
     stop,
     scan: {
       rounds,
@@ -1664,6 +1807,7 @@ const readOffsetChainPage = async <TContext>(
   const revisionById = new Map<string, CorpusProjectionRevision>();
   const passageCountById = new Map<string, number>();
   const passageClauseById = new Map<string, string>();
+  const copyDayById = new Map<string, CorpusIndexTimeRange>();
   const scan = emptyCorpusIndexScan();
   let step: ScanPage<TContext> | null = null;
   let cursor: SearchCursor | null = null;
@@ -1696,6 +1840,9 @@ const readOffsetChainPage = async <TContext>(
     for (const [id, clause] of step.passageClauseById) {
       passageClauseById.set(id, clause);
     }
+    for (const [id, day] of step.copyDayById) {
+      copyDayById.set(id, day);
+    }
     scan.rounds += step.scan.rounds;
     scan.passagesScanned += step.scan.passagesScanned;
     scan.indexMs += step.scan.indexMs;
@@ -1722,6 +1869,7 @@ const readOffsetChainPage = async <TContext>(
       revisionById,
       field: options.projectionRevisionField,
       passageClauseById,
+      copyDayById,
       rankedScan: options.rankedScan,
     }),
     cluster: options.cluster,
@@ -1739,6 +1887,7 @@ const readOffsetChainPage = async <TContext>(
     passageCountById,
     revisionById,
     passageClauseById,
+    copyDayById,
     stop,
     scan: {
       ...scan,
@@ -1826,6 +1975,7 @@ const readBm25SearchPage = async <TContext>(
     extractSnippet,
     rankCandidates,
     scanFields,
+    copyTimestampField,
   } = options;
   if (
     order.type !== "relevance" ||
@@ -1843,7 +1993,7 @@ const readBm25SearchPage = async <TContext>(
     query: options.rankedScan?.query ?? query,
     from: 0,
     size: CORPUS_BM25_PASSAGE_LIMIT + 1,
-    scanFields,
+    scanFields: scanFieldsWith(scanFields, copyTimestampField),
   });
   const indexMs = performance.now() - startedAt;
   const topScore = bm25TopScore(round.hits);
@@ -1873,42 +2023,27 @@ const readBm25SearchPage = async <TContext>(
     .slice(0, CORPUS_BM25_PASSAGE_LIMIT)
     .toSorted(compareBm25Passages);
   const passages = appliedPassages();
-  const { candidates, bestScoreById, passageClauseById } = passages;
-  let malformed = 0;
-  for (const [position, { fields: hit, score }] of hits.entries()) {
-    if (topScore === null) {
-      panic("A nonempty BM25 universe requires a top score");
-    }
-    const disposition = classifyCorpusHit(hit, extractId);
-    switch (disposition.type) {
-      case "malformed":
-        malformed += 1;
-        break;
-      case "valid": {
-        const { id } = disposition;
-        if (
-          !passages.record({
-            id,
-            revision: hit[projectionRevisionField],
-            score:
-              topScore === 0
-                ? 0
-                : (score / topScore) ** CORPUS_BM25_RATIO_POWER,
-            position,
-            bm25: score,
-            clause: passageClause(hit),
-            fields: hit,
-          })
-        ) {
-          malformed += 1;
-        }
-        break;
+  const { candidates, bestScoreById, passageClauseById, copyDayById } =
+    passages;
+  const { malformed } = recordScannedHits({
+    passages,
+    hits: hits.map(({ fields }) => fields),
+    extractId,
+    projectionRevisionField,
+    copyTimestampField,
+    placeOf: (position) => {
+      const score = hits.at(position)?.score;
+      if (topScore === null || score === undefined) {
+        return panic("A nonempty BM25 universe requires a top score");
       }
-      default:
-        disposition satisfies never;
-        panic("Unhandled corpus hit disposition");
-    }
-  }
+      return {
+        score:
+          topScore === 0 ? 0 : (score / topScore) ** CORPUS_BM25_RATIO_POWER,
+        position,
+        bm25: score,
+      };
+    },
+  });
   hitDispositions.record({ malformed });
   const ranking = passages.admit(
     await rankCandidates(candidates, rankingScopeOf(parsedCursor, passages)),
@@ -1948,6 +2083,7 @@ const readBm25SearchPage = async <TContext>(
       revisionById: ranking.revisionById,
       field: projectionRevisionField,
       passageClauseById,
+      copyDayById,
       rankedScan: options.rankedScan,
     }),
     cluster,
@@ -1965,6 +2101,7 @@ const readBm25SearchPage = async <TContext>(
     passageCountById: passages.counts(ranking.revisionById),
     revisionById: ranking.revisionById,
     passageClauseById,
+    copyDayById,
     stop,
     scan: {
       rounds: 1,
