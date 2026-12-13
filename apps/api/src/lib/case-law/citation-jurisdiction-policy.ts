@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] adds the graph citation reach the reopen and arrival owners read; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] adds the reach of a key change several decisions share, read by the reopen drain only; extracted citations are unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
  *
