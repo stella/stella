@@ -16,6 +16,8 @@ import {
   fileChatThreads,
   legislationDocuments,
   legislationSources,
+  libraryEditions,
+  libraryWorks,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -291,6 +293,29 @@ export const createFirstSendHarness = async ({
     documentAst: EMPTY_AST,
   });
 
+  const libraryWorkId = createSafeId<"libraryWork">();
+  const libraryEditionId = createSafeId<"libraryEdition">();
+  const LIBRARY_WORK_TITLE = `Civil Code Commentary ${RUN}`;
+  await testDb.insert(libraryWorks).values({
+    id: libraryWorkId,
+    organizationId: ids.orgA,
+    title: LIBRARY_WORK_TITLE,
+    workKind: "commentary",
+    authors: ["Fixture Author"],
+    createdById: ids.userA1,
+  });
+  await testDb.insert(libraryEditions).values({
+    id: libraryEditionId,
+    organizationId: ids.orgA,
+    workId: libraryWorkId,
+    editionLabel: "1st edition",
+    sourceFormat: "docx",
+    sourceFilename: "commentary.docx",
+    sourceStorageKey: `${ids.orgA}/library/${libraryEditionId}/commentary.docx`,
+    sourceSha256: "0".repeat(64),
+    createdById: ids.userA1,
+  });
+
   // The assistant turn that produced an unsaved generated draft, in a thread
   // whose embedded data comes from the second matter.
   const draftOutput = {
@@ -392,6 +417,7 @@ export const createFirstSendHarness = async ({
       url: "https://example.test/source",
     },
     activeFile: { entityId: ids.entityA1, fileName: ACTIVE_FILE_NAME },
+    activeLibraryEdition: { editionId: libraryEditionId },
     activeSkill: { skillId, skillName: INSTALLED_SKILL.slug },
     activeStatute: { documentId: statuteId },
     activeTemplate: {
@@ -408,6 +434,9 @@ export const createFirstSendHarness = async ({
     activeDraft: { activeDraft: activeValues.activeDraft },
     activeExternal: { activeExternal: activeValues.activeExternal },
     activeFile: { activeFile: activeValues.activeFile },
+    activeLibraryEdition: {
+      activeLibraryEdition: activeValues.activeLibraryEdition,
+    },
     activeSkill: { activeSkill: activeValues.activeSkill },
     activeStatute: { activeStatute: activeValues.activeStatute },
     activeTemplate: { activeTemplate: activeValues.activeTemplate },
@@ -419,6 +448,7 @@ export const createFirstSendHarness = async ({
     activeDraft: `ACTIVE UNSAVED DRAFT: The user is viewing and editing the generated DOCX draft "${DRAFT_FILE_NAME}"`,
     activeExternal: "ACTIVE EXTERNAL SOURCE:",
     activeFile: `ACTIVE FILE: The user is viewing "${ACTIVE_FILE_NAME}"`,
+    activeLibraryEdition: `The user is currently reading the internal library book "${LIBRARY_WORK_TITLE}"`,
     activeSkill: "ACTIVE SKILL CONTEXT:",
     activeStatute: `The user is currently reading the act "${STATUTE_TITLE}"`,
     activeTemplate: `ACTIVE TEMPLATE: The user is authoring the reusable document template "${TEMPLATE_FILE_NAME}"`,
@@ -682,6 +712,10 @@ export const createFirstSendHarness = async ({
     await testDb
       .delete(caseLawSources)
       .where(eq(caseLawSources.id, caseSourceId));
+    await testDb
+      .delete(libraryEditions)
+      .where(eq(libraryEditions.id, libraryEditionId));
+    await testDb.delete(libraryWorks).where(eq(libraryWorks.id, libraryWorkId));
     await testDb
       .delete(legislationDocuments)
       .where(eq(legislationDocuments.id, statuteId));

@@ -10,6 +10,7 @@
 
 export const LEGAL_DOCUMENT_CHAT_CORPUS = {
   decision: "decision",
+  libraryEdition: "library-edition",
   statute: "statute",
 } as const;
 
@@ -21,6 +22,11 @@ export type LegalDocumentChatKey = `${LegalDocumentChatCorpus}:${string}`;
 export const decisionChatKey = (decisionId: string): LegalDocumentChatKey =>
   `${LEGAL_DOCUMENT_CHAT_CORPUS.decision}:${decisionId}`;
 
+export const libraryEditionChatKey = (
+  editionId: string,
+): LegalDocumentChatKey =>
+  `${LEGAL_DOCUMENT_CHAT_CORPUS.libraryEdition}:${editionId}`;
+
 export const statuteChatKey = (documentId: string): LegalDocumentChatKey =>
   `${LEGAL_DOCUMENT_CHAT_CORPUS.statute}:${documentId}`;
 
@@ -30,10 +36,14 @@ export type ParsedLegalDocumentChatKey = {
   id: string;
 };
 
+const LEGAL_DOCUMENT_CHAT_CORPUS_VALUES = new Set<string>(
+  Object.values(LEGAL_DOCUMENT_CHAT_CORPUS),
+);
+
 const isLegalDocumentChatCorpus = (
   value: string,
 ): value is LegalDocumentChatCorpus =>
-  Object.hasOwn(LEGAL_DOCUMENT_CHAT_CORPUS, value);
+  LEGAL_DOCUMENT_CHAT_CORPUS_VALUES.has(value);
 
 /**
  * The document a key names, or null when the value is not one.

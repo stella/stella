@@ -57,6 +57,10 @@ type ActiveDecisionContext = {
  * act's identity, its wording and the reader's marks on it are resolved
  * server-side from the corpus.
  */
+type ActiveLibraryEditionContext = {
+  editionId: string;
+};
+
 type ActiveStatuteContext = {
   documentId: string;
 };
@@ -122,6 +126,8 @@ export type ChatThreadOptionsContext = {
   getActiveDraft?: (() => ActiveDraftContext) | undefined;
   getActiveExternal?: (() => ActiveExternalContext | undefined) | undefined;
   getActiveFile?: (() => ActiveFileContext | undefined) | undefined;
+  getActiveLibraryEdition?:
+    (() => ActiveLibraryEditionContext | undefined) | undefined;
   getActiveSkill?: (() => ActiveSkillContext | undefined) | undefined;
   getActiveStatute?: (() => ActiveStatuteContext | undefined) | undefined;
   getActiveTemplate?: (() => ActiveTemplateContext | undefined) | undefined;

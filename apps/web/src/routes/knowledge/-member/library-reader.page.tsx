@@ -54,6 +54,7 @@ import { cn } from "@stll/ui/utils";
 import { useCopyControl } from "@/components/copy-control";
 import { selectionAnchorsFrom } from "@/components/legal-reader/annotations/selection-anchor";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
+import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -1322,6 +1323,11 @@ const usePublishLibraryBreadcrumb = (
   }, [editionId, workTitle, handleBackToLibrary, setNavOpen, clearNav]);
 };
 
+const buildActiveSectionBlocks = (
+  data: { blocks: Block[]; notes: { blocks: Block[] }[] } | undefined,
+): Block[] =>
+  data ? [...data.blocks, ...data.notes.flatMap((note) => note.blocks)] : [];
+
 const MemberLibraryReaderPage = () => {
   const t = useTranslations();
   const copyControl = useCopyControl({ confirmation: "toast" });
@@ -1400,34 +1406,34 @@ const MemberLibraryReaderPage = () => {
   );
   const searchView = queryView(searchQuery);
 
+  const dismissSelection = () => {
+    clearDomSelection();
+    setSelectionState(null);
+  };
+  const openLeftSearch = () => {
+    setFocusMode(false);
+    setLeftOpen(true);
+    setLeftTab("search");
+  };
+
   useReaderSelectionObserver(readerArticleRef, setSelectionState);
 
   useReaderKeyboardShortcuts({
     rootRef: readerArticleRef,
-    onOpenSearch: () => {
-      setFocusMode(false);
-      setLeftOpen(true);
-      setLeftTab("search");
-    },
+    onOpenSearch: openLeftSearch,
     onPrevSection: selectPrevSection,
     onNextSection: selectNextSection,
     onToggleFocus: () => setFocusMode((prev) => !prev),
     onEscape: () => {
       if (selectionState) {
-        clearDomSelection();
-        setSelectionState(null);
+        dismissSelection();
       } else if (focusMode) {
         setFocusMode(false);
       }
     },
   });
 
-  const activeBlocks: Block[] = sectionQuery.data
-    ? [
-        ...sectionQuery.data.blocks,
-        ...sectionQuery.data.notes.flatMap((note) => note.blocks),
-      ]
-    : [];
+  const activeBlocks = buildActiveSectionBlocks(sectionQuery.data);
 
   const annotationAnchorsByPieceId = useLibraryReaderTextAnchors({
     organizationId,
@@ -1488,22 +1494,18 @@ const MemberLibraryReaderPage = () => {
 
   const copySelectedCitation = () => {
     const formatted = buildCitation();
-    if (!formatted) {
-      return;
+    if (formatted) {
+      detached(copyControl.copy(formatted), "library.copy-selection-citation");
+      dismissSelection();
     }
-    detached(copyControl.copy(formatted), "library.copy-selection-citation");
-    window.getSelection()?.removeAllRanges();
-    setSelectionState(null);
   };
 
   const askAiAboutSelection = () => {
     const formatted = buildCitation();
-    if (!formatted) {
-      return;
+    if (formatted) {
+      openPublicLawChat({ label: work.title, prompt: formatted });
+      dismissSelection();
     }
-    openPublicLawChat({ label: work.title, prompt: formatted });
-    window.getSelection()?.removeAllRanges();
-    setSelectionState(null);
   };
 
   const searchHits = optionalArray(searchQuery.data?.items);
@@ -1517,11 +1519,7 @@ const MemberLibraryReaderPage = () => {
         focusMode={focusMode}
         leftTab={leftTab}
         onCycleTextScale={() => setTextScale(nextTextScale)}
-        onOpenSearch={() => {
-          setFocusMode(false);
-          setLeftOpen(true);
-          setLeftTab("search");
-        }}
+        onOpenSearch={openLeftSearch}
         onToggleFocus={() => setFocusMode((prev) => !prev)}
         onToggleInspector={() => {
           setFocusMode(false);
@@ -1578,52 +1576,59 @@ const MemberLibraryReaderPage = () => {
           />
         ) : null}
 
-        <ScrollArea className="min-w-0 flex-1">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-10">
-            {selectionState ? (
-              <FloatingSelectionToolbar
-                isPending={sectionAnnotations.isPending}
-                onAskAi={askAiAboutSelection}
-                onComment={(body, visibility) => {
-                  sectionAnnotations.createComment({
-                    body,
-                    spans: selectionState.anchors,
-                    visibility,
-                  });
-                }}
-                onCopyCitation={copySelectedCitation}
-                onDismiss={() => {
-                  window.getSelection()?.removeAllRanges();
-                  setSelectionState(null);
-                }}
-                onHighlight={(color, visibility) => {
-                  sectionAnnotations.createHighlight({
-                    color,
-                    spans: selectionState.anchors,
-                    visibility,
-                  });
-                }}
-                selection={selectionState}
-              />
-            ) : null}
+        <LegalReaderAIChat
+          activeLegal={{
+            type: "library-edition",
+            editionId,
+            title: work.title,
+          }}
+          aiMode="enabled"
+          className="min-w-0 flex-1"
+        >
+          <ScrollArea className="h-full min-w-0 flex-1">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-10 pb-28">
+              {selectionState ? (
+                <FloatingSelectionToolbar
+                  isPending={sectionAnnotations.isPending}
+                  onAskAi={askAiAboutSelection}
+                  onComment={(body, visibility) =>
+                    sectionAnnotations.createComment({
+                      body,
+                      spans: selectionState.anchors,
+                      visibility,
+                    })
+                  }
+                  onCopyCitation={copySelectedCitation}
+                  onDismiss={dismissSelection}
+                  onHighlight={(color, visibility) =>
+                    sectionAnnotations.createHighlight({
+                      color,
+                      spans: selectionState.anchors,
+                      visibility,
+                    })
+                  }
+                  selection={selectionState}
+                />
+              ) : null}
 
-            <LibraryReaderArticle
-              annotationAnchorsByPieceId={annotationAnchorsByPieceId}
-              articleRef={readerArticleRef}
-              blocks={optionalArray(sectionQuery.data?.blocks)}
-              clampedMatchIndex={clampedMatchIndex}
-              hasData={sectionQuery.data !== undefined}
-              isLoading={sectionQuery.isLoading}
-              nextSection={nextSection}
-              notes={optionalArray(sectionQuery.data?.notes)}
-              onSelectSection={selectSection}
-              prevSection={prevSection}
-              rangesByPieceId={rangesByPieceId}
-              sectionView={sectionView}
-              textScale={textScale}
-            />
-          </div>
-        </ScrollArea>
+              <LibraryReaderArticle
+                annotationAnchorsByPieceId={annotationAnchorsByPieceId}
+                articleRef={readerArticleRef}
+                blocks={optionalArray(sectionQuery.data?.blocks)}
+                clampedMatchIndex={clampedMatchIndex}
+                hasData={sectionQuery.data !== undefined}
+                isLoading={sectionQuery.isLoading}
+                nextSection={nextSection}
+                notes={optionalArray(sectionQuery.data?.notes)}
+                onSelectSection={selectSection}
+                prevSection={prevSection}
+                rangesByPieceId={rangesByPieceId}
+                sectionView={sectionView}
+                textScale={textScale}
+              />
+            </div>
+          </ScrollArea>
+        </LegalReaderAIChat>
 
         {showInspector ? (
           <LibraryReaderInspector

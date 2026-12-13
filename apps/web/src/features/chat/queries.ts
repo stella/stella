@@ -996,6 +996,7 @@ export const chatContextCapabilityFingerprint = (
     getActiveDraft: context?.getActiveDraft,
     getActiveExternal: context?.getActiveExternal,
     getActiveFile: context?.getActiveFile,
+    getActiveLibraryEdition: context?.getActiveLibraryEdition,
     getActiveSkill: context?.getActiveSkill,
     getActiveStatute: context?.getActiveStatute,
     getActiveTemplate: context?.getActiveTemplate,
