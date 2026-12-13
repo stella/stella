@@ -17,7 +17,8 @@ const EXTERNAL_INFRASTRUCTURE_ACTIONS = new Set([
   "stella/.github/actions/partial-clone-checkout",
   "oven-sh/setup-bun",
   "actions/setup-node",
-  "actions/cache",
+  "actions/cache/restore",
+  "actions/cache/save",
 ]);
 
 type InfrastructureDefinition = {

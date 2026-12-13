@@ -68,8 +68,12 @@
       "Post Checkout patch-id inputs",
       "Post Fetch GitHub API tooling",
       "Post Install planner dependencies",
+      "Post Restore API test durations",
+      "Post Restore Postgres test durations",
       "Post Setup Bun for dependency scope",
       "Post Setup Bun for planning",
+      "Restore API test durations",
+      "Restore Postgres test durations",
       "Setup Bun for dependency scope",
       "Setup Bun for planning"
     ]
@@ -94,7 +98,11 @@
       "Install generated source dependencies",
       "Post Checkout",
       "Post Install generated source dependencies",
+      "Post Restore generated sources",
+      "Post Save generated sources",
       "Post Setup Bun",
+      "Restore generated sources",
+      "Save generated sources",
       "Setup Bun"
     ]
   },
@@ -331,7 +339,15 @@
       "Install API script dependencies",
       "Post Checkout",
       "Post Install API script dependencies",
+      "Post Restore previous API test durations",
+      "Post Restore previous Postgres test durations",
+      "Post Save API test durations",
+      "Post Save Postgres test durations",
       "Post Setup Bun",
+      "Restore previous API test durations",
+      "Restore previous Postgres test durations",
+      "Save API test durations",
+      "Save Postgres test durations",
       "Setup Bun"
     ]
   },
@@ -940,7 +956,6 @@
   "desktop-windows-dry-run": {
     "displayName": { "prefix": "desktop-windows-dry-run (", "suffix": ")" },
     "declaredStepNames": [
-      "Cache Rust dependencies and build artifacts",
       "Cancel merge group after failure in this job",
       "Check the executable delay-loads the Vulkan loader",
       "Checkout",
@@ -950,6 +965,8 @@
       "Install the Vulkan SDK",
       "Look up successful queue dry-run receipt",
       "Resolve Windows build toolchain",
+      "Restore Rust dependencies and build artifacts",
+      "Save Rust dependencies and build artifacts",
       "Setup Bun with install cache",
       "Setup Rust",
       "Stamp dry-run metadata",
@@ -957,13 +974,15 @@
       "Upload successful queue dry-run receipt"
     ],
     "steps": [
-      "Cache Rust dependencies and build artifacts",
       "Checkout",
       "Install dependencies",
-      "Post Cache Rust dependencies and build artifacts",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Restore Rust dependencies and build artifacts",
+      "Post Save Rust dependencies and build artifacts",
       "Post Setup Bun with install cache",
+      "Restore Rust dependencies and build artifacts",
+      "Save Rust dependencies and build artifacts",
       "Setup Bun with install cache"
     ]
   },
@@ -1011,7 +1030,11 @@
       "Install dependencies",
       "Post Checkout",
       "Post Install dependencies",
+      "Post Restore Rust build cache",
+      "Post Save Rust build cache",
       "Post Setup Bun",
+      "Restore Rust build cache",
+      "Save Rust build cache",
       "Setup Bun"
     ]
   },
@@ -1019,7 +1042,6 @@
     "displayName": { "prefix": "Desktop Rust Tests (", "suffix": ")" },
     "declaredStepNames": [
       "Build test binaries",
-      "Cache Rust dependencies and build artifacts",
       "Cancel merge group after failure in this job",
       "Check",
       "Checkout",
@@ -1032,6 +1054,8 @@
       "Install the Vulkan SDK",
       "License audit",
       "Remove signing test certificates",
+      "Restore Rust dependencies and build artifacts",
+      "Save Rust dependencies and build artifacts",
       "Setup Bun for the desktop transport smoke",
       "Setup Rust",
       "Smoke native desktop transport against the local API contract",
@@ -1041,32 +1065,34 @@
       "Verify crate environment readers"
     ],
     "steps": [
-      "Cache Rust dependencies and build artifacts",
       "Checkout",
       "Install desktop transport smoke dependencies",
-      "Post Cache Rust dependencies and build artifacts",
       "Post Checkout",
       "Post Install desktop transport smoke dependencies",
+      "Post Restore Rust dependencies and build artifacts",
+      "Post Save Rust dependencies and build artifacts",
       "Post Setup Bun for the desktop transport smoke",
+      "Restore Rust dependencies and build artifacts",
+      "Save Rust dependencies and build artifacts",
       "Setup Bun for the desktop transport smoke"
     ]
   },
   "desktop-rust-lint": {
     "displayName": { "prefix": "Desktop Rust Lint (", "suffix": ")" },
     "declaredStepNames": [
-      "Cache Rust dependencies and build artifacts",
       "Cancel merge group after failure in this job",
       "Checkout",
       "Clippy",
       "Fetch Rust dependencies",
       "Install the Vulkan SDK",
+      "Restore Rust dependencies and build artifacts",
       "Setup Rust"
     ],
     "steps": [
-      "Cache Rust dependencies and build artifacts",
       "Checkout",
-      "Post Cache Rust dependencies and build artifacts",
-      "Post Checkout"
+      "Post Checkout",
+      "Post Restore Rust dependencies and build artifacts",
+      "Restore Rust dependencies and build artifacts"
     ]
   },
   "dependency-audit": {

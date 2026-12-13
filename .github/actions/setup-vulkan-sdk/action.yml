@@ -5,9 +5,9 @@ description: >-
 inputs:
   cache:
     description: >-
-      `use` restores and saves the installed SDK by version; `none` installs
-      it afresh from the checksum-pinned download (release builds, which use
-      no cache).
+      `use` restores the installed SDK by version, and saves it on main;
+      `none` installs it afresh from the checksum-pinned download (release
+      builds, which use no cache).
     required: true
 runs:
   using: composite
@@ -30,7 +30,7 @@ runs:
     - name: Restore the Vulkan SDK
       id: cache
       if: inputs.cache == 'use'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.sdk.outputs.dir }}
         key: vulkan-sdk-${{ runner.os }}-${{ steps.sdk.outputs.version }}
@@ -39,6 +39,13 @@ runs:
       if: inputs.cache == 'none' || steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: bash scripts/ci/vulkan-sdk.sh install
+
+    - name: Save the Vulkan SDK
+      if: github.ref == 'refs/heads/main' && inputs.cache == 'use' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.sdk.outputs.dir }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
 
     - name: Point the build at the Vulkan SDK
       shell: bash

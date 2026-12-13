@@ -5740,8 +5740,7 @@ test("only the dedicated malware gate activates Safe Chain and keeps Bun package
   expect(
     job.steps.some(
       ({ uses }) =>
-        uses?.includes("setup-bun-cached") ||
-        uses?.startsWith("actions/cache@"),
+        uses?.includes("setup-bun-cached") || uses?.startsWith("actions/cache"),
     ),
   ).toBe(false);
   expect(

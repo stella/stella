@@ -2,6 +2,7 @@
 // Cold-scanner wiring and explicit no-cache runtime inputs are contracts; where
 // a no-cache input or a raw Bun setup is allowed outside the structural rules,
 // the job is listed below with the reason.
+import { definitelyFalse, evaluate } from "./github-expression";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
@@ -36,7 +37,7 @@ const REVIEWED_LOCAL_ACTIONS: Record<string, string> = {
     "subject validation and pinned attestation actions only; no cache",
   "./.github/actions/desktop-windows-build": DESKTOP_WINDOWS_BUILD_CACHE_USE,
   "./.github/actions/setup-vulkan-sdk":
-    "restores and saves the installed Vulkan SDK only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
+    "uses the Vulkan SDK cache only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
   "./.github/actions/ci-install":
     "exact scoped store restore; save only after a successful frozen install on main",
   // release-desktop restores the same action from the workflow revision
@@ -144,7 +145,139 @@ const cacheSave = (step: Record<string, unknown>): string | null => {
   ) {
     return `${uses} saves a cache through its cache input`;
   }
+  if (
+    typeof inputs["cache-to"] === "string" &&
+    inputs["cache-to"].includes("type=gha")
+  ) {
+    return `${uses} exports its layers to the Actions cache`;
+  }
   return null;
+};
+
+// The repository's caches share one quota, and only runs on the same ref read a
+// cache that a pull request or merge group saved. So every ref restores and
+// main alone saves, unless the save is listed here with why it may run
+// elsewhere. Keys are `<repo-relative file>#<job id>#<step name>`.
+const UNGUARDED_CACHE_SAVES: Record<string, string> = {
+  ".github/actions/desktop-windows-build/action.yml#composite#Install trusted-signing-cli":
+    "runs only in signed release builds; dry runs on other refs skip it",
+  ".github/workflows/ci.yml#generated-sources#Save generated sources":
+    "a few megabytes keyed on the exact commit, read back only by a re-run of the same ref",
+  ".github/workflows/manual-checks.yml#install-cache-linux#Register isolated cache save measurement":
+    "a manually dispatched benchmark that measures the save itself",
+};
+
+const ON_MAIN = { values: { "github.ref": "refs/heads/main" } };
+
+// All that holds on every other ref is that this comparison is false, so any
+// other test of the ref stays unknown and cannot prove a condition main-only.
+const onOtherRefs = (expression: string) =>
+  expression.replaceAll(
+    /(?<![\w.-])github\.ref\s*==\s*'refs\/heads\/main'/gu,
+    "false",
+  );
+
+/** Whether a step or job condition can hold on main and on no other ref. */
+const runsOnlyOnMain = (condition: unknown) =>
+  typeof condition === "string" &&
+  condition.trim() !== "" &&
+  !definitelyFalse(condition, ON_MAIN) &&
+  definitelyFalse(onOtherRefs(condition), { values: {} });
+
+/**
+ * Whether a layer export is configured on main and empty on every other ref.
+ * Only an empty value exports nothing: a bare `&&` yields the text `false`.
+ */
+const exportsLayersOnlyOnMain = (cacheTo: unknown) =>
+  typeof cacheTo === "string" &&
+  /^\$\{\{[^{}]*\}\}$/u.test(cacheTo.trim()) &&
+  evaluate(cacheTo, ON_MAIN) !== "" &&
+  evaluate(onOtherRefs(cacheTo), { values: {} }) === "";
+
+/** Why a step of an ordinary job can write the Actions cache on any ref. */
+const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
+  const uses = typeof step["uses"] === "string" ? step["uses"] : "";
+  if (/^[$.]\/\.github\/actions\/ci-store-save$/u.test(uses)) {
+    return `${uses} saves a cache`;
+  }
+  // Other local actions are reviewed as composite actions of their own.
+  // setup-bun-cached has its own main-only check, and setup-bun cannot restore
+  // the Bun executable without also saving it.
+  if (
+    /^[$.]\/|^oven-sh\/setup-bun@|^stella\/\.github\/actions\/setup-bun-cached@/u.test(
+      uses,
+    )
+  ) {
+    return null;
+  }
+  if (uses.startsWith("baptiste0928/cargo-install@")) {
+    return `${uses} saves the binaries it installs`;
+  }
+  return cacheSave(step);
+};
+
+/** Whether the step's one cache write is a layer export that only main makes. */
+const savesOnlyMainLayers = (step: Record<string, unknown>) => {
+  if (!isRecord(step["with"])) {
+    return false;
+  }
+  const { "cache-to": cacheTo, ...inputs } = step["with"];
+  return (
+    exportsLayersOnlyOnMain(cacheTo) &&
+    ordinaryCacheSave({ ...step, with: inputs }) === null
+  );
+};
+
+type CacheSaveReview = { problems: string[]; exemptions: string[] };
+
+type ReviewCacheSaveOptions = {
+  name: string;
+  job: Record<string, unknown>;
+  step: Record<string, unknown>;
+  file: string | undefined;
+};
+
+const reviewCacheSave = ({
+  name,
+  job,
+  step,
+  file,
+}: ReviewCacheSaveOptions): CacheSaveReview => {
+  const reason = ordinaryCacheSave(step);
+  if (reason === null) {
+    return { problems: [], exemptions: [] };
+  }
+  if (
+    typeof step["uses"] === "string" &&
+    step["uses"].startsWith("actions/cache@")
+  ) {
+    return {
+      problems: [
+        `job '${name}': ${reason} on every ref; split it into actions/cache/restore and an actions/cache/save step whose if requires github.ref == 'refs/heads/main'`,
+      ],
+      exemptions: [],
+    };
+  }
+  if (
+    runsOnlyOnMain(step["if"]) ||
+    runsOnlyOnMain(job["if"]) ||
+    savesOnlyMainLayers(step)
+  ) {
+    return { problems: [], exemptions: [] };
+  }
+  // Only a named step of a known file can be listed.
+  if (file !== undefined && typeof step["name"] === "string") {
+    const key = `${file}#${name}#${step["name"]}`;
+    if (key in UNGUARDED_CACHE_SAVES) {
+      return { problems: [], exemptions: [key] };
+    }
+  }
+  return {
+    problems: [
+      `job '${name}': ${reason}, which must be main-only; require github.ref == 'refs/heads/main' in the step's if (or make cache-to empty elsewhere), or list the step in UNGUARDED_CACHE_SAVES (scripts/workflow-cache-policy.ts) with why it may run on other refs`,
+    ],
+    exemptions: [],
+  };
 };
 
 type JobCachePolicyOptions = {
@@ -352,9 +485,51 @@ export const BUN_SETUP_EXEMPTIONS = [
   ...Object.keys(UNSTORED_BUN_JOBS),
 ];
 
+export const CACHE_SAVE_EXEMPTIONS = Object.keys(UNGUARDED_CACHE_SAVES);
+
+/** Listed unguarded cache saves the committed workflow or action still needs. */
+export const usedCacheSaveExemptions = (file: string, workflow: unknown) =>
+  !isRecord(workflow) || !isRecord(workflow["jobs"])
+    ? []
+    : Object.entries(workflow["jobs"]).flatMap(([name, job]) =>
+        isRecord(job)
+          ? flattenWorkflowSteps(job["steps"] ?? []).flatMap(
+              (step) => reviewCacheSave({ name, job, step, file }).exemptions,
+            )
+          : [],
+      );
+
+/** The rollout that holds main-only saves to changed jobs first. */
+export const MAIN_ONLY_CACHE_SAVE_GUARD = "main-only-cache-saves";
+
+/**
+ * The lines of a job's block in a workflow, or of the whole file for a
+ * composite action, which is one job here.
+ */
+export const jobLines = (source: string, name: string): number[] => {
+  const lines = source.split("\n");
+  const all = lines.map((_, index) => index + 1);
+  const jobs = lines.findIndex((line) => line.startsWith("jobs:"));
+  const start = lines.findIndex(
+    (line, index) => index > jobs && line.trimEnd() === `  ${name}:`,
+  );
+  if (jobs === -1 || start === -1) {
+    return all;
+  }
+  const end = lines.findIndex(
+    (line, index) => index > start && /^ {0,2}[^\s#]/u.test(line),
+  );
+  return all.slice(start, end === -1 ? undefined : end);
+};
+
+/**
+ * `enforcesCacheSaves` narrows only the main-only rule for ordinary jobs, by
+ * job id, while it rolls out; every other rule always applies.
+ */
 export const workflowCacheProblems = (
   workflow: unknown,
   file?: string,
+  enforcesCacheSaves: (job: string) => boolean = () => true,
 ): string[] => {
   if (!isRecord(workflow) || !isRecord(workflow["jobs"])) {
     return [];
@@ -436,7 +611,10 @@ export const workflowCacheProblems = (
       }
       if (policy === "install-cache") {
         // reviewBunSetup owns raw Bun setup in ordinary jobs.
-        return [];
+        const { problems } = reviewCacheSave({ name, job, step, file });
+        return problems.length === 0 || enforcesCacheSaves(name)
+          ? problems
+          : [];
       }
       if (policy === "publish-chain") {
         return /setup-bun-cached@|^actions\/cache(?:\/[^@]+)?@/u.test(uses)

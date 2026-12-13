@@ -316,10 +316,13 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/landing-deploy-scope.ts",
   ],
   "ci-checks-rest/Workflow cache policy": [
+    "scripts/canonical-base.ts",
     "scripts/ci-check-pool-registry.ts",
     "scripts/ci-install-store.ts",
     "scripts/ci-store-save-policy.ts",
     "scripts/ci-store-save.ts",
+    "scripts/guard-rollout-policy.ts",
+    "scripts/guard-rollouts.ts",
     "scripts/main-heavy-plan.ts",
     "scripts/stella-shared-ref.ts",
     "scripts/workflow-cache-policy.test.ts",

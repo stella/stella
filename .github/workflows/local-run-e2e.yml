@@ -112,7 +112,8 @@ jobs:
           toolchain: 1.100.0
 
       - name: Restore the stand-in computer build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: stand-in-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -139,6 +140,16 @@ jobs:
           path: apps/desktop/src-tauri/target/debug/examples/runner_stand_in
           retention-days: 1
           if-no-files-found: error
+
+      - name: Save the stand-in computer build
+        if: github.ref == 'refs/heads/main' && steps.stand-in-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/desktop/src-tauri/target
+          key: ${{ steps.stand-in-cache.outputs.cache-primary-key }}
 
   local-runs:
     name: Chats on the member's computer
