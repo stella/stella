@@ -18,7 +18,6 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -116,7 +115,6 @@ export const NewEntityViewTask = ({
     pendingRef.current = false;
     setPending(false);
   };
-  const showMatterNumber = useMatterNumberingEnabled();
   const label = t(
     agendaKind === "deadline" ? "tasks.newDeadline" : "tasks.newTask",
   );
@@ -151,8 +149,9 @@ export const NewEntityViewTask = ({
           >
             <MatterOptionLabel
               matter={{
-                ...workspace,
-                reference: showMatterNumber ? workspace.reference : null,
+                color: workspace.color,
+                id: workspace.id,
+                name: workspace.name,
               }}
             />
           </MenuItem>
