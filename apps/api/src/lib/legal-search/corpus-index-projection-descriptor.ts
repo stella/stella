@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 import type { DecisionIdentifierOmissionCounts } from "@stll/legal-ast/decision-identifier";
 import {
-  caseLawDocumentStemLanguage,
+  corpusDocumentStemLanguage,
   documentMorphologyLanguage,
 } from "@stll/legal-morphology/corpus-language";
 import { morphologyKey } from "@stll/legal-morphology/stem";
@@ -287,7 +287,7 @@ const rankingSignalFingerprintFields = (
 export const undeclaredLanguageFingerprintFields = (
   input: Pick<CaseLawProjectionInput, "jurisdiction" | "language">,
 ): { documentLanguage?: "undeclared" } =>
-  caseLawDocumentStemLanguage(input).isErr()
+  corpusDocumentStemLanguage(input).isErr()
     ? { documentLanguage: "undeclared" }
     : {};
 

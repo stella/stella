@@ -2,7 +2,7 @@ import { type InferOk, panic, Result, UnhandledException } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
-import { CaseLawDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
+import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -1068,27 +1068,33 @@ const decisionTermsWritten = (
     : "whole";
 };
 
-/** A revision's documents, serialized once and checked against the ceilings. */
+/** What each family calls one of its documents in a failure message. */
+const CORPUS_DOCUMENT_NAMES = {
+  case_law: "case-law decision",
+  legislation: "legislation version",
+} as const satisfies Record<CorpusProjectionMaterial["family"], string>;
+
 /**
  * The failure a revision whose documents could not be built records. A
- * decision in a language its jurisdiction does not declare names itself, its
+ * document in a language its jurisdiction does not declare names itself, its
  * jurisdiction and its language, so the blocked state says which row to
  * correct or which declaration to extend.
  */
 const revisionBuildErrorFailure = (
   material: CorpusProjectionMaterial,
-  error: ChunkBudgetError | CaseLawDocumentLanguageUndeclaredError,
+  error: ChunkBudgetError | CorpusDocumentLanguageUndeclaredError,
 ): CorpusProjectionRevisionBuildFailure =>
-  CaseLawDocumentLanguageUndeclaredError.is(error)
+  CorpusDocumentLanguageUndeclaredError.is(error)
     ? {
         kind: "document_language_undeclared",
-        message: `case-law decision ${material.input.documentId} of ${error.jurisdiction} is written in "${error.language}", a language its jurisdiction does not declare`,
+        message: `${CORPUS_DOCUMENT_NAMES[material.family]} ${material.input.documentId} of ${error.jurisdiction} is written in "${error.language}", a language its jurisdiction does not declare`,
       }
     : {
         kind: "revision_too_large",
         message: "projection payload exceeds the structural build ceiling",
       };
 
+/** A revision's documents, serialized once and checked against the ceilings. */
 const buildCorpusProjectionRevisionBlock = (
   material: CorpusProjectionMaterial,
   payload: LoadedCorpusProjectionPayload,

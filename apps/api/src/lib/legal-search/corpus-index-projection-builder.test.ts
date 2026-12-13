@@ -6,7 +6,7 @@ import {
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
-import { CaseLawDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
+import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -815,11 +815,11 @@ test("a language its jurisdiction does not declare is refused, not indexed unrea
   // German stems written there would be stems no query asks for.
   expect(() =>
     openingTextStem("cze", "de", "Die Verträge waren nichtig."),
-  ).toThrow("Case-law document of CZE in an undeclared language: de");
+  ).toThrow("Corpus document of CZE in an undeclared language: de");
   // A decision with no recorded language declares none either.
   for (const language of ["", "und"]) {
     expect(() => openingTextStem("svk", language, "Zmluva.")).toThrow(
-      `Case-law document of SVK in an undeclared language: ${language}`,
+      `Corpus document of SVK in an undeclared language: ${language}`,
     );
   }
   // An undeclared jurisdiction has no index group to be routed to at all.
@@ -848,7 +848,7 @@ test("the public builder answers an undeclared language as its typed error, for 
   });
   expect(built.isErr()).toBe(true);
   const error = built.isErr() ? built.error : null;
-  expect(CaseLawDocumentLanguageUndeclaredError.is(error)).toBe(true);
+  expect(CorpusDocumentLanguageUndeclaredError.is(error)).toBe(true);
   expect(error).toMatchObject({ jurisdiction: "POL", language: "cs" });
 });
 

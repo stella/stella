@@ -1,6 +1,6 @@
 export {
-  CaseLawDocumentLanguageUndeclaredError,
-  caseLawDocumentStemLanguage,
+  CorpusDocumentLanguageUndeclaredError,
+  corpusDocumentStemLanguage,
   caseLawDocumentStemLanguages,
   CORPUS_MORPHOLOGY_LANGUAGES,
   corpusMorphologyLanguage,

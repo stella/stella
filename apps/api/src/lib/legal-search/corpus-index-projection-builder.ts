@@ -4,8 +4,8 @@ import * as v from "valibot";
 
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
-  type CaseLawDocumentLanguageUndeclaredError,
-  caseLawDocumentStemLanguage,
+  type CorpusDocumentLanguageUndeclaredError,
+  corpusDocumentStemLanguage,
 } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
@@ -504,7 +504,7 @@ const caseLawProjectionStemming = (
   manifest: BuildCaseLawOptions["manifest"],
   input: BuildCaseLawOptions["input"],
 ): { fields: CorpusIndexStemFields; language: MorphologyLanguage } | null => {
-  const declared = caseLawDocumentStemLanguage(input);
+  const declared = corpusDocumentStemLanguage(input);
   if (declared.isErr()) {
     return panic(declared.error.message, declared.error);
   }
@@ -780,11 +780,11 @@ export const buildCorpusProjectionDocuments = (
   options: BuildCorpusProjectionDocumentsOptions,
 ): Result<
   Record<string, unknown>[],
-  ChunkBudgetError | CaseLawDocumentLanguageUndeclaredError
+  ChunkBudgetError | CorpusDocumentLanguageUndeclaredError
 > => {
   switch (options.family) {
     case "case_law": {
-      const language = caseLawDocumentStemLanguage(options.input);
+      const language = corpusDocumentStemLanguage(options.input);
       if (language.isErr()) {
         return Result.err(language.error);
       }
