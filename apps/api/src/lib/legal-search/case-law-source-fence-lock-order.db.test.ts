@@ -9,6 +9,7 @@ import { caseLawSources } from "@/api/db/schema";
 import { createReceiptedIngestionDb, markRlsDatabase } from "@/api/db/scoped";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  queueCitationGraphTransaction,
   runCitationGraphTransaction,
   runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
@@ -143,6 +144,7 @@ describe.each(Object.entries(RUNNERS))("%s", (_name, useRunner) => {
   test.each([
     ["an ordinary", runCitationGraphTransaction],
     ["an exclusive", runExclusiveCitationGraphTransaction],
+    ["a queued", queueCitationGraphTransaction],
   ] as const)(
     "holds the graph before its source for %s graph write",
     async (_mode, admit) => {

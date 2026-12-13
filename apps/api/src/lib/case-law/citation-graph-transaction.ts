@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] graph admission may take earlier-ranked locks before the gate; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] graph admission may take earlier-ranked locks before the gate and enters a runner's fence after it; extracted citations are unchanged.
 import { panic } from "better-result";
 import type { SQL } from "drizzle-orm";
 
@@ -9,6 +9,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import {
   runTransactionAfter,
+  runTransactionIfAfter,
   type TransactionRunner,
 } from "@/api/lib/db/fenced-transaction";
 import { isLocalTestRun } from "@/api/runtime-mode";
@@ -191,10 +192,10 @@ const CITATION_GRAPH_EXCLUSIVE_WAIT_MS = 5000;
 /**
  * Admit a standing walk, drain or host reopen page exclusive, waiting its
  * turn in the lock queue; null when the graph stays held past the wait,
- * before the work reads or writes a row. The transaction may already hold
- * control rows outside the graph, never a graph row or a lock a graph writer
- * takes: it waits while holding them. `waitMs` is for tests that hold the
- * queue open on purpose.
+ * before the runner enters a fence and before the work reads or writes a row.
+ * The transaction may already hold control rows outside the graph, never a
+ * graph row or a lock a graph writer takes: it waits while holding them.
+ * `waitMs` is for tests that hold the queue open on purpose.
  */
 export const queueCitationGraphTransaction = async <
   TTx extends CitationGraphExecutor,
@@ -204,11 +205,14 @@ export const queueCitationGraphTransaction = async <
   run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
   { waitMs = CITATION_GRAPH_EXCLUSIVE_WAIT_MS }: { waitMs?: number } = {},
 ): Promise<T | null> =>
-  await transact(async (tx) => {
-    refuseUpgrade(tx);
-    const admitted = await lockCitationGraphGateWithin({ tx, waitMs });
-    return admitted ? await run(brand(tx, "exclusive")) : null;
-  });
+  await runTransactionIfAfter(
+    transact,
+    async (tx) => {
+      refuseUpgrade(tx);
+      return await lockCitationGraphGateWithin({ tx, waitMs });
+    },
+    async (tx) => await run(brand(tx, "exclusive")),
+  );
 
 /**
  * Admit exclusive only if the graph is free now; null otherwise. For a

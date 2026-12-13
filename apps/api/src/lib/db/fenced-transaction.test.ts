@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   fenceTransactions,
   runTransactionAfter,
+  runTransactionIfAfter,
 } from "@/api/lib/db/fenced-transaction";
 import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
 
@@ -62,4 +63,30 @@ describe.each([0, 1, 2, 3])("a runner under %i fences", (depth) => {
       "commit",
     ]);
   });
+
+  test.each([true, false])(
+    "enters no fence unless the earlier lock is granted: %s",
+    async (granted) => {
+      let order: string[] = [];
+      const value = await runTransactionIfAfter(
+        fencedTimes(depth),
+        async (tx) => {
+          tx.order.push("earlier lock");
+          order = tx.order;
+          return await Promise.resolve(granted);
+        },
+        async (tx) => {
+          tx.order.push("work");
+          return await Promise.resolve("written");
+        },
+      );
+      expect(value).toBe(granted ? "written" : null);
+      expect(order).toEqual([
+        "begin",
+        "earlier lock",
+        ...(granted ? [...fences(depth), "work"] : []),
+        "commit",
+      ]);
+    },
+  );
 });
