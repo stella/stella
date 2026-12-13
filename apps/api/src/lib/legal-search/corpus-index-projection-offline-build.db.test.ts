@@ -25,7 +25,13 @@ import {
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  type CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexConfig } from "@/api/lib/legal-search/corpus-index-config";
+import {
   CORPUS_INDEX_MANIFESTS,
+  corpusIndexConfigFromManifest,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { recoverExpiredCorpusProjectionIntentsTx } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
@@ -794,6 +800,8 @@ type RunCommand = {
   rederive?: CorpusProjectionMismatchRederivation;
   /** The retry delay of a held state, longer than a run where it matters. */
   retryDelayMs?: number;
+  /** What the engine answers about the index's configuration; a match by default. */
+  attest?: CorpusIndexClient["attestIndexConfig"];
 };
 
 /** A retry delay no run of these tests waits out by its own sleeps. */
@@ -951,6 +959,10 @@ const runBuild = async (
         runInTransaction: transactionRunner(model),
         client: {
           ...engineClientOf(model),
+          attestIndexConfig:
+            command.attest ??
+            (async () =>
+              Result.ok({ status: "matching", indexUri: "ram:///model" })),
           readPublishedSplitCounts: async ({ includes }) =>
             Result.ok(
               includes(indexId)
@@ -2392,6 +2404,44 @@ describe("offline route build", () => {
     // A run that never held the route has nothing to count.
     expect(outcome?.publishedSplits).toEqual({ read: "not_read" });
     expect(await readIntents(model.entityIds)).toEqual([]);
+  });
+
+  test("a route whose live index is not its contract's is refused, naming the difference, before anything is reserved", async () => {
+    const drift = "configuration drift at $.indexing_settings.merge_policy";
+    const refusals = [
+      {
+        answer: Result.err(new CorpusIndexError({ message: drift })),
+        reason: drift,
+      },
+      { answer: Result.ok({ status: "missing" as const }), reason: "missing" },
+    ];
+    for (const { answer, reason } of refusals) {
+      const model = await newModel();
+      const asked: CorpusIndexConfig[] = [];
+      const outcome = await runBuild(model, {
+        ...QUIET_RUN,
+        attest: async (config) => {
+          asked.push(config);
+          return answer;
+        },
+      });
+      expect(outcome).toMatchObject({
+        status: "index_config_refused",
+        configRefusal: expect.stringContaining(reason),
+        publishedSplits: { read: "not_read" },
+      });
+      expect(asked).toEqual([
+        corpusIndexConfigFromManifest(MANIFEST, await routeOf(model)),
+      ]);
+      expect(model.transactions).toBe(0);
+      expect(model.deliveries).toEqual([]);
+      expect(await readIntents(model.entityIds)).toEqual([]);
+
+      // Nothing was held back: the corrected index builds in full.
+      expect((await runBuild(model, QUIET_RUN))?.progress.proved).toBe(
+        ENTITIES,
+      );
+    }
   });
 
   test("a pass that reaches the end of the queue does not end the walk: work behind a resumed cursor is delivered by the same run", async () => {

@@ -29,6 +29,7 @@ import {
   US_COURT_PARTITIONS,
   type UsCourtPartition,
 } from "@stll/api-contract/us-courts";
+import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
 import {
   CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT,
@@ -40,6 +41,7 @@ import {
   type CorpusIndexGroupContractVersion,
   isCaseLawIndexGroup,
 } from "@/api/lib/legal-search/case-law-index-groups";
+import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import {
   type CorpusIndexConfig,
   PROVISION_KEYS_FIELD,
@@ -55,6 +57,7 @@ import {
   corpusIndexManifestDigest,
   type CorpusIndexRoute,
   corpusIndexRoute,
+  requireCorpusIndexIdForManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CORPUS_READ_TARGET_IDENTITY_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
@@ -456,6 +459,18 @@ export const corpusIndexGroupContractForJurisdiction = (
         : jurisdiction.toLowerCase(),
   });
 
+/** The contract of the group `indexId` names: every id is its generation's and group's. */
+const corpusIndexGroupContractOfIndex = (
+  manifest: CorpusIndexManifest,
+  indexId: string,
+): CorpusIndexGroupContract =>
+  resolveCorpusIndexGroupContract({
+    manifest,
+    indexGroup: requireCorpusIndexIdForManifest(manifest, indexId).slice(
+      `${manifest.generation}_`.length,
+    ),
+  });
+
 /**
  * The groups of `manifest` under a contract of their own, each of which must
  * be enrolled and attested before it is read or written.
@@ -696,6 +711,48 @@ export const corpusIndexGroupConfig = (
   contract: CorpusIndexGroupContract,
 ): CorpusIndexConfig =>
   corpusIndexConfigWithId(contract.indexConfig, contract.indexId);
+
+/** Why documents may not be written to an index, or that they may. */
+export type CorpusIndexWriteAdmission =
+  { type: "admitted" } | { type: "refused"; reason: string };
+
+/**
+ * Whether the live index is the one its contract describes. Asked before
+ * anything writes to it in bulk: the merge policy and the split target are
+ * outside the digest a generation is registered under, and any setting can be
+ * changed on a created index, so only the engine's own configuration says what
+ * a build would be written with. A difference, an index that does not exist
+ * and a configuration that could not be read all refuse; the reason names the
+ * setting.
+ */
+export const admitCorpusIndexWrites = async ({
+  client,
+  manifest,
+  indexId,
+  observer,
+}: {
+  client: Pick<CorpusIndexClient, "attestIndexConfig">;
+  manifest: CorpusIndexManifest;
+  indexId: string;
+  observer: RegistryRequestObservation;
+}): Promise<CorpusIndexWriteAdmission> => {
+  const attested = await client.attestIndexConfig(
+    corpusIndexGroupConfig(corpusIndexGroupContractOfIndex(manifest, indexId)),
+    observer,
+  );
+  if (attested.isErr()) {
+    return { type: "refused", reason: attested.error.message };
+  }
+  switch (attested.value.status) {
+    case "matching":
+      return { type: "admitted" };
+    case "missing":
+      return { type: "refused", reason: `corpus index ${indexId} is missing` };
+    default:
+      attested.value satisfies never;
+      return panic("Unhandled corpus index attestation");
+  }
+};
 
 /**
  * The partitions a court filter adds as a pruning predicate beside its exact
