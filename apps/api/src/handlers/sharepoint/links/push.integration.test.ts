@@ -987,6 +987,25 @@ describe("pushing a document to its file", () => {
     ]);
   });
 
+  test("a file only renamed in SharePoint while a collaboration room edits the document takes the version", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await openCollabRoom(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.renamed);
+
+    expect(await push(entityId)).toMatchObject({
+      result: "pushed",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+
+    expect(graph.writes()).toBe(1);
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+    expect(await storedLink(entityId)).toMatchObject({
+      syncedVersionId: versionId,
+    });
+  });
+
   test("a locked file blocks the push and keeps a conflict; once it is closed the push writes it and resolves the conflict", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();

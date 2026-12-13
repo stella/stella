@@ -78,9 +78,10 @@ type PullTrigger =
   | { type: "refresh" }
   /**
    * SharePoint refused a push of the current version because its file
-   * changed: the file replaces that version at once, as a member's upload
-   * would, so the editor that published it reloads on SharePoint's file. A
-   * newer version defers it to the next check.
+   * changed. A file whose content is unchanged settles the link's tags even
+   * while the document is edited, so the push can write again; changed
+   * content waits, as at a check, until nobody edits the document. A newer
+   * version defers it to the next check.
    */
   | { type: "refused-push"; versionId: SafeId<"entityVersion"> };
 
@@ -131,6 +132,11 @@ type DocumentTarget =
       expectedCurrentVersionId: SafeId<"entityVersion">;
       filePropertyId: SafeId<"property">;
     }
+  /**
+   * Open for editing after a refused push: SharePoint's tags may settle,
+   * changed content waits.
+   */
+  | { type: "edited" }
   /** Open for editing, read-only, newer or gone: the next check tries again. */
   | { type: "held" }
   /** The current version holds no file to replace. */
@@ -178,36 +184,40 @@ const readDocumentTarget = async (
   if (currentVersionId === null || filePropertyId === null) {
     return { type: "no-file" };
   }
-  switch (trigger.type) {
-    case "refresh":
-      break;
-    case "refused-push":
-      if (currentVersionId !== trigger.versionId) {
-        return { type: "held" };
-      }
-      break;
-    default:
-      trigger satisfies never;
-      return panic("Unhandled SharePoint pull trigger");
+  if (
+    trigger.type === "refused-push" &&
+    currentVersionId !== trigger.versionId
+  ) {
+    return { type: "held" };
   }
   // A pull never moves the file under an editor, a collaboration room
   // included: its next version would start from a version that is no
   // longer current. The next check pulls once nobody edits it.
-  if (
-    await hasOpenDocxEditSession({
-      tx,
-      workspaceId,
-      entityId,
-      filePropertyId,
-    })
-  ) {
-    return { type: "held" };
-  }
-  return {
-    type: "writable",
-    expectedCurrentVersionId: currentVersionId,
+  const edited = await hasOpenDocxEditSession({
+    tx,
+    workspaceId,
+    entityId,
     filePropertyId,
-  };
+  });
+  if (!edited) {
+    return {
+      type: "writable",
+      expectedCurrentVersionId: currentVersionId,
+      filePropertyId,
+    };
+  }
+  switch (trigger.type) {
+    // A check spares the download.
+    case "refresh":
+      return { type: "held" };
+    // A push refused over unchanged content writes again once the link
+    // holds SharePoint's tags.
+    case "refused-push":
+      return { type: "edited" };
+    default:
+      trigger satisfies never;
+      return panic("Unhandled SharePoint pull trigger");
+  }
 };
 
 type RemoteRecord = {
@@ -624,6 +634,10 @@ export const pullLink = async ({
     return await inspectFailureOutcome(inspected.error, refuseWith);
   }
   if (signal?.aborted) {
+    return Result.ok(DEFERRED_AFTER_DOWNLOAD);
+  }
+  // Changed content waits until nobody edits the document.
+  if (writable.type === "edited") {
     return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
 
