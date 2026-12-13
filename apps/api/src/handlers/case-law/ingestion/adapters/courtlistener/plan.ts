@@ -661,8 +661,14 @@ export const planCourtListenerRecord = (
   if (Result.isError(admitted)) {
     return Result.err(admitted.error);
   }
-  const { clusterId, opinions, sourceRecordKey } = admitted.value;
-  const planned = planDecision(admitted.value);
+  return planAdmittedCourtListenerRecord(admitted.value);
+};
+
+export const planAdmittedCourtListenerRecord = (
+  admitted: AdmittedCourtListenerRecord,
+): Result<CourtListenerDecisionPlan, CourtListenerRecordRejectedError> => {
+  const { clusterId, opinions, sourceRecordKey } = admitted;
+  const planned = planDecision(admitted);
   if (Result.isError(planned)) {
     return Result.err(
       rejectCourtListenerRecord({
