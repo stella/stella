@@ -360,10 +360,10 @@ describe("publisher amendment snapshots", () => {
             .delete(legislationAmendmentSnapshots)
             .where(eq(legislationAmendmentSnapshots.sourceId, sourceId));
           const latest: ChannelReports = new Map();
-          let evidence = new Map<string, Contributions>();
+          const evidence = new Map<string, Contributions>();
           const ids = [relation.publisherId, "publisher:159-2026-2"] as const;
           const start = { ...first, tick: 1, title: relation.amendingTitle };
-          const newer = { ...start, tick: 3 };
+          const newer = { ...start, tick: 3, partial: false };
           const empty = {
             ...start,
             partial: false,
@@ -373,11 +373,12 @@ describe("publisher amendment snapshots", () => {
           const other = start.channel === "bulk" ? "sparql" : "bulk";
           const sequence = [
             start,
+            { ...start, channel: other, tick: 2 },
             newer,
             { ...start, tick: 2, title: null },
             newer,
-            { ...start, channel: other, tick: 2 },
-            { ...empty, tick: 4 },
+            { ...newer, tick: 4, second: !start.second },
+            { ...empty, tick: 5 },
             ...rest,
             { ...empty, tick: 13, partial: true },
             { ...empty, tick: 14, partial: true },
@@ -409,12 +410,13 @@ describe("publisher amendment snapshots", () => {
             const accepted =
               !prior ||
               Temporal.Instant.compare(prior.observedAt, input.observedAt) < 0;
-            let changed = false;
+            let deletes = false;
+            let inserts = false;
             if (accepted) {
               latest.set(channel, input);
-              const candidate = structuredClone(evidence);
               for (const id of ids) {
-                const entries: Contributions = candidate.get(id) ?? new Map();
+                let changed = false;
+                const entries: Contributions = new Map(evidence.get(id));
                 const previous = entries.get(channel);
                 const found = input.relations.find(
                   (item) => item.publisherId === id,
@@ -439,7 +441,13 @@ describe("publisher amendment snapshots", () => {
                       previous.status === "absent"
                         ? previous.lastPositive
                         : {
-                            observedAt: previous.observedAt,
+                            observedAt:
+                              prior?.coverage.type === "complete" &&
+                              prior.relations.some(
+                                (item) => item.publisherId === id,
+                              )
+                                ? prior.observedAt
+                                : previous.observedAt,
                             relation: previous.relation,
                           },
                   });
@@ -449,7 +457,9 @@ describe("publisher amendment snapshots", () => {
                     (item) => item.status === "present",
                   )
                 ) {
-                  candidate.delete(id);
+                  if (evidence.delete(id)) {
+                    deletes = true;
+                  }
                   continue;
                 }
                 for (const [name, report] of latest) {
@@ -466,11 +476,11 @@ describe("publisher amendment snapshots", () => {
                     });
                   }
                 }
-                candidate.set(id, entries);
-              }
-              // A work-wide replacement materializes all reported clocks together.
-              if (changed) {
-                evidence = candidate;
+                if (changed) {
+                  deletes ||= evidence.has(id);
+                  inserts = true;
+                  evidence.set(id, entries);
+                }
               }
             }
             writes.length = 0;
@@ -513,8 +523,8 @@ describe("publisher amendment snapshots", () => {
             const relationTable = getTableName(legislationAmendments);
             const watermarkTable = getTableName(legislationAmendmentSnapshots);
             expect(writes).toEqual([
-              ...(changed ? [`delete ${relationTable}`] : []),
-              ...(changed && rows.length ? [`insert ${relationTable}`] : []),
+              ...(deletes ? [`delete ${relationTable}`] : []),
+              ...(inserts ? [`insert ${relationTable}`] : []),
               ...(accepted ? [`insert ${watermarkTable}`] : []),
             ]);
           }
