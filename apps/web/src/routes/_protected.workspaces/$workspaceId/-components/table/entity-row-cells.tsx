@@ -1,12 +1,9 @@
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import type React from "react";
 
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { flexRender } from "@tanstack/react-table";
-import {
-  row_getIsExpanded,
-  row_getIsSelected,
-} from "@tanstack/react-table/static-functions";
+import { row_getIsSelected } from "@tanstack/react-table/static-functions";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
@@ -132,13 +129,13 @@ const cellProperty = (entity: TableTreeNode, tab: InspectorTab | undefined) =>
 /** What the shell hands every row, plus what only the entity host knows. */
 export type DraggableRowProps = TableRowRenderInput & {
   workspaceId: string;
-  editingEntityId: string | null;
+  isEditing: boolean;
   onRename: (entityId: string, newName: string) => void;
   onStartEditing: (entityId: string) => void;
   onStopEditing: () => void;
 };
 
-export const DraggableRow = ({
+const DraggableRowImpl = ({
   row,
   index,
   rowLabel,
@@ -147,7 +144,9 @@ export const DraggableRow = ({
   table,
   workspaceId,
   contentMode,
-  editingEntityId,
+  isEditing,
+  isExpanded,
+  isSelected: selected,
   expandedCellId,
   hasExpandedTableCell,
   lastSelectedIndex,
@@ -157,7 +156,6 @@ export const DraggableRow = ({
   onStopEditing,
   onToggleExpandedCell,
 }: DraggableRowProps) => {
-  const selected = table.state.rowSelection[row.id] === true;
   const rowRef = useRef<HTMLDivElement>(null);
   // Stable ref callback so React doesn't re-run TanStack Virtual's
   // measureElement on every render.
@@ -384,8 +382,9 @@ export const DraggableRow = ({
       <FolderTableRow
         activeEntityId={activeEntityId}
         addPropertyCell={addPropertyCell}
-        editingEntityId={editingEntityId}
         entity={entity}
+        isEditing={isEditing}
+        isExpanded={isExpanded}
         isMutedByExpandedCell={isMutedByExpandedCell}
         onRowContextMenu={handleContextMenu}
         onRename={onRename}
@@ -452,12 +451,40 @@ export const DraggableRow = ({
   );
 };
 
+const areDraggableRowPropsEqual = (
+  prev: DraggableRowProps,
+  next: DraggableRowProps,
+): boolean =>
+  prev.row === next.row &&
+  prev.index === next.index &&
+  prev.rowLabel === next.rowLabel &&
+  prev.selectionLabel === next.selectionLabel &&
+  prev.renderColumns === next.renderColumns &&
+  prev.addPropertyColumn === next.addPropertyColumn &&
+  prev.table.atoms === next.table.atoms &&
+  prev.workspaceId === next.workspaceId &&
+  prev.contentMode === next.contentMode &&
+  prev.isEditing === next.isEditing &&
+  prev.isExpanded === next.isExpanded &&
+  prev.isSelected === next.isSelected &&
+  prev.expandedCellId === next.expandedCellId &&
+  prev.hasExpandedTableCell === next.hasExpandedTableCell &&
+  prev.lastSelectedIndex === next.lastSelectedIndex &&
+  prev.measureElement === next.measureElement &&
+  prev.onRename === next.onRename &&
+  prev.onStartEditing === next.onStartEditing &&
+  prev.onStopEditing === next.onStopEditing &&
+  prev.onToggleExpandedCell === next.onToggleExpandedCell;
+
+export const DraggableRow = memo(DraggableRowImpl, areDraggableRowPropsEqual);
+
 type FolderTableRowProps = {
   activeEntityId: string | null;
   addPropertyCell: TableCell | undefined;
-  editingEntityId: string | null;
   entity: TableTreeNode;
   index: number;
+  isEditing: boolean;
+  isExpanded: boolean;
   isMutedByExpandedCell: boolean;
   onRowContextMenu: (event: React.MouseEvent) => void;
   onRename: (entityId: string, newName: string) => void;
@@ -475,9 +502,10 @@ type FolderTableRowProps = {
 const FolderTableRow = ({
   activeEntityId,
   addPropertyCell,
-  editingEntityId,
   entity,
   index,
+  isEditing,
+  isExpanded,
   isMutedByExpandedCell,
   onRowContextMenu,
   onRename,
@@ -547,9 +575,9 @@ const FolderTableRow = ({
           <div className="min-w-0 flex-1">
             <FolderCell
               depth={row.depth}
-              editingEntityId={editingEntityId}
               entity={entity}
-              isExpanded={row_getIsExpanded(row)}
+              isEditing={isEditing}
+              isExpanded={isExpanded}
               onRename={onRename}
               onStopEditing={onStopEditing}
               startEditing={() => onStartEditing(entity.entityId)}
@@ -751,8 +779,8 @@ const EntityCellContent = ({
 type FolderCellProps = {
   entity: TableTreeNode;
   depth: number;
+  isEditing: boolean;
   isExpanded: boolean;
-  editingEntityId: string | null;
   startEditing: () => void;
   onStopEditing: () => void;
   onRename: (entityId: string, newName: string) => void;
@@ -761,15 +789,14 @@ type FolderCellProps = {
 const FolderCell = ({
   entity,
   depth,
+  isEditing,
   isExpanded,
-  editingEntityId,
   startEditing,
   onStopEditing,
   onRename,
 }: FolderCellProps) => {
   const t = useTranslations("workspaces.table");
   const name = getEntityName(entity);
-  const isEditing = editingEntityId === entity.entityId;
   const [editValue, setEditValue] = useState(name);
   const rowToggleLabel = isExpanded ? t("collapseRow") : t("expandRow");
 
