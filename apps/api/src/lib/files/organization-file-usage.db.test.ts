@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { sha256Hex } from "@stll/sha256/bun";
+import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import type { Transaction } from "@/api/db/root";
@@ -53,9 +55,11 @@ import {
   runCheckedOrganizationFileWrite,
   writeOrganizationFile,
   writeOrganizationFiles,
+  writeTenantOrganizationFile,
 } from "@/api/lib/files/organization-file-usage";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { startScopedOnlyS3 } from "@/api/tests/helpers/scoped-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -1352,6 +1356,128 @@ describe("organization file usage", () => {
       fake.stop();
     }
   });
+
+  test.each(["stored", "absent"] as const)(
+    "a tenant write settles its own unfinished predecessor only on evidence: %s",
+    async (state) => {
+      const store = startScopedOnlyS3();
+      const workspaceId = createSafeId<"workspace">();
+      const objectKey = `${ids.orgA}/${workspaceId}/ocr/${state}.pdf`;
+      // Old enough that a confirmed absence would release the reservation.
+      const reservedAt = new Date(createTestClock().now());
+      const before = await counter();
+      try {
+        const held = await reserveOrganizationFileBytes(
+          input(objectKey, 4),
+          db(),
+        );
+        expect(Result.isOk(held)).toBe(true);
+        if (state === "stored") {
+          store.put(
+            envBase.S3_BUCKET,
+            objectKey,
+            "four",
+            undefined,
+            reservedAt,
+          );
+        }
+        await testDb
+          .update(organizationFileObjects)
+          .set({ reservationStartedAt: reservedAt })
+          .where(eq(organizationFileObjects.objectKey, objectKey));
+
+        let writes = 0;
+        const written = await writeTenantOrganizationFile({
+          ...input(objectKey, 4),
+          content: "four",
+          db: db(),
+          workspaceId,
+          write: async () => {
+            writes += 1;
+            await Promise.resolve();
+          },
+        });
+
+        expect(store.ownerRequests()).toEqual([]);
+        if (state === "stored") {
+          expect(written.isOk()).toBe(true);
+          expect((await counter())?.reservedBytes).toBe(
+            before?.reservedBytes ?? 0n,
+          );
+        } else {
+          // The session cannot tell absent from withheld, so nothing is
+          // released and nothing is written over.
+          expect(written).toMatchObject({
+            error: { reason: "reservation_busy" },
+          });
+          expect(writes).toBe(0);
+          await releaseConfirmedAbsentReservation(objectKey);
+        }
+      } finally {
+        store.stop();
+        await removeOrganizationFileBytes(objectKey, db());
+      }
+    },
+  );
+
+  test.each([
+    { code: "AccessDenied", status: 403, writer: "tenant" },
+    { code: "NoSuchKey", status: 404, writer: "tenant" },
+    { code: "NoSuchKey", status: 404, writer: "owner" },
+  ] as const)(
+    "an object a $writer write can no longer read ($code) leaves its reservation to the next pass",
+    async ({ code, status, writer }) => {
+      const store = writer === "tenant" ? startScopedOnlyS3() : startFakeS3();
+      const workspaceId = createSafeId<"workspace">();
+      const objectKey = `${ids.orgA}/${workspaceId}/ocr/${code}-${writer}.pdf`;
+      const reservedAt = new Date(createTestClock().now());
+      const before = await counter();
+      try {
+        const held = await reserveOrganizationFileBytes(
+          { ...input(objectKey, 4), contentSha256Hex: sha256Hex("four") },
+          db(),
+        );
+        expect(Result.isOk(held)).toBe(true);
+        store.put(envBase.S3_BUCKET, objectKey, "four", undefined, reservedAt);
+        await testDb
+          .update(organizationFileObjects)
+          .set({ reservationStartedAt: reservedAt })
+          .where(eq(organizationFileObjects.objectKey, objectKey));
+        store.failNext({ code, key: objectKey, method: "GET", status });
+
+        let writes = 0;
+        const write = {
+          ...input(objectKey, 4),
+          content: "four",
+          db: db(),
+          write: async () => {
+            writes += 1;
+            await Promise.resolve();
+          },
+        };
+        const written =
+          writer === "tenant"
+            ? await writeTenantOrganizationFile({ ...write, workspaceId })
+            : await writeOrganizationFile(write);
+
+        expect(written).toMatchObject({
+          error: { reason: "reservation_busy" },
+        });
+        expect(writes).toBe(0);
+        expect(store.requests.map(({ method }) => method)).toEqual([
+          "HEAD",
+          "GET",
+        ]);
+        expect((await counter())?.reservedBytes).toBe(
+          (before?.reservedBytes ?? 0n) + 4n,
+        );
+        await releaseConfirmedAbsentReservation(objectKey);
+      } finally {
+        store.stop();
+        await removeOrganizationFileBytes(objectKey, db());
+      }
+    },
+  );
 
   test("busy and cross-organization batch aborts retain typed errors without reserving siblings", async () => {
     const held = await reserveOrganizationFileBytes(

@@ -272,6 +272,7 @@ describe("OCR derivative durability", () => {
       ),
       pdfBytes,
       usageLimitsEnabled: true,
+      workspaceId,
       writePdf: async () => {
         calls.push("storage");
       },
@@ -305,6 +306,7 @@ describe("OCR derivative durability", () => {
       ),
       pdfBytes: new Uint8Array([1, 2, 3]),
       usageLimitsEnabled: false,
+      workspaceId,
       writePdf: async () => {
         calls.push("storage");
       },

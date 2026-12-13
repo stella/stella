@@ -8,6 +8,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { recognizePdfTextLocally } from "@/api/lib/ocr-local/recognize-local";
 import {
   resetAwsS3ClientForTesting,
+  S3ObjectTooLargeError,
   S3PresignError,
   setTenantS3OperationHooksForTesting,
 } from "@/api/lib/s3-presign";
@@ -15,9 +16,8 @@ import type { S3SigningScope } from "@/api/lib/s3-presign";
 
 /**
  * The classes these pin: the OCR source is read only through the run's
- * organization/workspace scope, and size limits on untrusted input are
- * enforced before the input is materialized (or, when storage declares no
- * size, right after the read), in every case before a subprocess is spawned.
+ * organization/workspace scope, and the read itself carries the size limit on
+ * untrusted input, so a subprocess is spawned only for a source within it.
  */
 
 type TenantS3Hooks = Parameters<typeof setTenantS3OperationHooksForTesting>[0];
@@ -72,16 +72,10 @@ type StorageFake = {
   reads: number;
 };
 
-/** A documents bucket holding `body`, reached only through the tenant seam. */
+/** A documents bucket holding the source, reached only through the tenant seam. */
 const installStorage = ({
-  declaredSize = SOURCE_BYTES.byteLength,
-  body = SOURCE_BYTES,
-  headObjectSize,
   readObject,
 }: {
-  declaredSize?: number | null;
-  body?: Uint8Array;
-  headObjectSize?: TenantS3Hooks["headObjectSize"];
   readObject?: TenantS3Hooks["readObject"];
 }): StorageFake => {
   const fake: StorageFake = { resolvedScopes: [], reads: 0 };
@@ -90,11 +84,10 @@ const installStorage = ({
       fake.resolvedScopes.push({ key, scope });
       return client;
     },
-    headObjectSize: headObjectSize ?? (async () => declaredSize),
     readObject: async (readClient, command, signal) => {
       fake.reads += 1;
       return readObject === undefined
-        ? body
+        ? SOURCE_BYTES
         : await readObject(readClient, command, signal);
     },
     writeObject: async () => {
@@ -146,10 +139,7 @@ describe("local OCR source reads", () => {
       "Hello",
     );
     expect(worker.stdins).toEqual([SOURCE_BYTES]);
-    // Both the size check and the body read resolve credentials for exactly
-    // the run's organization/workspace and the run's source key.
     expect(storage.resolvedScopes).toEqual([
-      { key: sourceKey, scope: runScope },
       { key: sourceKey, scope: runScope },
     ]);
   });
@@ -178,9 +168,15 @@ describe("local OCR source reads", () => {
 });
 
 describe("local OCR size bounds", () => {
-  test("a declared oversized source is refused before the object is read", async () => {
-    const storage = installStorage({
-      declaredSize: LIMITS.documentOcrSourceMaxBytes + 1,
+  test("asks for no more than the OCR limit, and an object over it never spawns", async () => {
+    const limits: number[] = [];
+    installStorage({
+      readObject: async (_client, _command, { maxBytes }) => {
+        limits.push(maxBytes);
+        return await Promise.reject(
+          new S3ObjectTooLargeError({ maxBytes, message: "Too large" }),
+        );
+      },
     });
     const worker = createWorkerFake();
 
@@ -190,59 +186,17 @@ describe("local OCR size bounds", () => {
     if (Result.isError(result)) {
       expect(result.error.code).toBe("response_too_large");
     }
-    expect(storage.reads).toBe(0);
-    expect(worker.stdins).toEqual([]);
-  });
-
-  test("an undeclared size is still bounded after the read, before any spawn", async () => {
-    const storage = installStorage({
-      declaredSize: null,
-      body: new Uint8Array(LIMITS.documentOcrSourceMaxBytes + 1),
-    });
-    const worker = createWorkerFake();
-
-    const result = await recognize({ runWorker: worker.runWorker });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error.code).toBe("response_too_large");
-    }
-    expect(storage.reads).toBe(1);
+    expect(limits).toEqual([LIMITS.documentOcrSourceMaxBytes]);
     expect(worker.stdins).toEqual([]);
   });
 });
 
 describe("local OCR cancellation", () => {
-  test("cancelling during the size check aborts it and never reads the body", async () => {
-    const controller = new AbortController();
-    const reason = new Error("run cancelled");
-    const storage = installStorage({
-      headObjectSize: async (_client, _command, signal) => {
-        queueMicrotask(() => controller.abort(reason));
-        return await waitForAbort(signal);
-      },
-    });
-    const worker = createWorkerFake();
-
-    const result = await recognize({
-      runWorker: worker.runWorker,
-      signal: controller.signal,
-    });
-
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isError(result)) {
-      expect(result.error.code).toBe("request_failed");
-      expect(result.error.cause).toBe(reason);
-    }
-    expect(storage.reads).toBe(0);
-    expect(worker.stdins).toEqual([]);
-  });
-
   test("cancelling during the body read aborts it and never spawns the worker", async () => {
     const controller = new AbortController();
     const reason = new Error("run cancelled");
     installStorage({
-      readObject: async (_client, _command, signal) => {
+      readObject: async (_client, _command, { signal }) => {
         queueMicrotask(() => controller.abort(reason));
         return await waitForAbort(signal);
       },

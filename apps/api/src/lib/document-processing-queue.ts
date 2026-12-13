@@ -89,14 +89,12 @@ import {
   enqueueDocumentProcessingRun,
 } from "@/api/lib/document-processing-enqueue";
 import { documentProcessingFailureFields } from "@/api/lib/document-processing-failure-fields";
-import { DocumentOcrError } from "@/api/lib/document-processing-ocr-result";
 import {
   DOCUMENT_PROCESSING_FAILURE_REPORT,
+  documentProcessingFailureCode,
   documentProcessingFailureReport,
   DocumentProcessingRunSettledError,
-  isRetryableAutomaticOcrFailure,
-  isRetryableOcrDerivativeFailure,
-  isRetryableSearchIndexFailure,
+  isRetryableDocumentProcessingFailure,
   settleDocumentProcessingAttemptError,
 } from "@/api/lib/document-processing-queue-attempt";
 import {
@@ -128,6 +126,7 @@ import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
 import { DocumentStructureMissingError } from "@/api/lib/document-understanding/record-structure";
+import { withRunSource } from "@/api/lib/document-understanding/run-source";
 import {
   censusDocumentStructurePage,
   uuidV7Floor,
@@ -135,11 +134,10 @@ import {
 import { executeStructureRun } from "@/api/lib/document-understanding/structure-run";
 import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import { createFileKey, createOcrSearchablePdfKey } from "@/api/lib/file-key";
-import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import {
   type FileUsageInput,
   type OrganizationFileUsageError,
-  writeOrganizationFile,
+  writeTenantOrganizationFile,
 } from "@/api/lib/files/organization-file-usage";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -247,6 +245,7 @@ const SOURCE_SUPERSEDED_CANCELLATION_CODE = "source_superseded";
 
 type OcrDerivativeStore = (
   input: FileUsageInput & {
+    workspaceId: SafeId<"workspace">;
     content: Uint8Array;
     write: (checked: {
       objectKey: string;
@@ -267,13 +266,15 @@ export const storeOcrSearchablePdfDerivative = async ({
   organizationId,
   pdfBytes,
   usageLimitsEnabled,
+  workspaceId,
   writePdf,
-  writeMetered = writeOrganizationFile,
+  writeMetered = writeTenantOrganizationFile,
 }: {
   objectKey: string;
   organizationId: SafeId<"organization">;
   pdfBytes: Uint8Array;
   usageLimitsEnabled: boolean;
+  workspaceId: SafeId<"workspace">;
   writePdf: OcrDerivativeWrite;
   writeMetered?: OcrDerivativeStore;
 }): Promise<Result<void, OrganizationFileUsageError>> => {
@@ -290,6 +291,7 @@ export const storeOcrSearchablePdfDerivative = async ({
     organizationId,
     sizeBytes: pdfBytes.byteLength,
     content: pdfBytes,
+    workspaceId,
     write: writePdf,
   });
 };
@@ -335,6 +337,7 @@ const lockRunWorkspace = async (
  * The source read, the overlay, and the derivative write are one stage under a
  * single failure code: a storage blip is as retryable as a generation failure,
  * so neither can leave a persisted projection permanently without its PDF.
+ * Only a source that cannot be read again names the failure instead.
  */
 const writeOcrSearchablePdfDerivative = async ({
   claimToken,
@@ -343,6 +346,7 @@ const writeOcrSearchablePdfDerivative = async ({
   payload,
   run,
   sourceKey,
+  writeMetered,
 }: {
   claimToken: string;
   database: typeof rootDb;
@@ -350,6 +354,7 @@ const writeOcrSearchablePdfDerivative = async ({
   payload: DocumentOcrPayload;
   run: typeof documentProcessingRuns.$inferSelect;
   sourceKey: string;
+  writeMetered: OcrDerivativeStore | undefined;
 }): Promise<boolean> => {
   let published = false;
   const written = await Result.tryPromise({
@@ -358,11 +363,14 @@ const writeOcrSearchablePdfDerivative = async ({
         organizationId: run.organizationId,
         workspaceId: run.workspaceId,
       };
-      const sourceBuffer = await readTenantS3ArrayBuffer({
-        key: sourceKey,
-        scope,
-        signal: lifecycleSignal,
-      });
+      const sourceBuffer = await withRunSource(
+        async () =>
+          await readTenantS3ArrayBuffer({
+            key: sourceKey,
+            scope,
+            signal: lifecycleSignal,
+          }),
+      );
       lifecycleSignal.throwIfAborted();
       const searchablePdf = await createOcrSearchablePdf(sourceBuffer, payload);
       if (Result.isError(searchablePdf)) {
@@ -442,7 +450,9 @@ const writeOcrSearchablePdfDerivative = async ({
         pdfBytes: searchablePdf.value,
         usageLimitsEnabled:
           envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS,
+        workspaceId: run.workspaceId,
         writePdf,
+        ...(writeMetered === undefined ? {} : { writeMetered }),
       });
       if (Result.isError(fileWrite)) {
         throw fileWrite.error;
@@ -1238,22 +1248,6 @@ const runNativeExtractionAttempt = async ({
     database,
     fileField: source.content,
     lifecycleSignal: attemptSignal,
-    readSource: async (input) => {
-      if (input.maxBytes !== undefined) {
-        // Derivative reads use the bounded owner-client path. The key
-        // was built above from this run's authoritative tenant IDs.
-        return await readStoredFile(input);
-      }
-      return await readStoredFile({
-        key: input.key,
-        mimeType: input.mimeType,
-        signal: input.signal,
-        scope: {
-          organizationId: run.organizationId,
-          workspaceId: run.workspaceId,
-        },
-      });
-    },
     run,
   });
   switch (extractionOutcome) {
@@ -1295,6 +1289,8 @@ export const processDocumentProcessingRun = async (
   dependencies: {
     executeNativeExtraction?: typeof executeNativeExtraction;
     executeStructureRun?: typeof executeStructureRun;
+    recognizePdfText?: typeof recognizePdfTextLocally;
+    writeMeteredDerivative?: OcrDerivativeStore;
   } = {},
 ): Promise<void> => {
   lifecycleSignal.throwIfAborted();
@@ -1496,17 +1492,14 @@ export const processDocumentProcessingRun = async (
           });
           return;
         case "structure": {
-          const structureOutcome = (
-            await (dependencies.executeStructureRun ?? executeStructureRun)({
-              database,
-              lifecycleSignal: attemptSignal,
-              run,
-              source,
-            })
-          ).unwrap(
-            "A structure run fails its attempt when its worker was stopped from outside",
-          );
-          if (structureOutcome === "source_superseded") {
+          const structure = await (
+            dependencies.executeStructureRun ?? executeStructureRun
+          )({ database, lifecycleSignal: attemptSignal, run, source });
+          if (Result.isError(structure)) {
+            // The worker was stopped, not refused: the attempt fails.
+            throw structure.error;
+          }
+          if (structure.value === "source_superseded") {
             await markRunCancelled(
               database,
               run.id,
@@ -1541,7 +1534,9 @@ export const processDocumentProcessingRun = async (
         fileId: run.sourceFileId,
         mimeType: PDF_MIME_TYPE,
       });
-      const result = await recognizePdfTextLocally({
+      const result = await (
+        dependencies.recognizePdfText ?? recognizePdfTextLocally
+      )({
         scope: {
           organizationId: run.organizationId,
           workspaceId: run.workspaceId,
@@ -1627,6 +1622,7 @@ export const processDocumentProcessingRun = async (
           payload: result.value.payload,
           run,
           sourceKey,
+          writeMetered: dependencies.writeMeteredDerivative,
         });
         if (!derivativePublished) {
           return;
@@ -1676,16 +1672,6 @@ export const processDocumentProcessingRun = async (
   }
 };
 
-const errorCode = (error: unknown): string => {
-  if (
-    error instanceof DocumentProcessingJobError ||
-    error instanceof DocumentOcrError
-  ) {
-    return error.code;
-  }
-  return "processing_failed";
-};
-
 type ReportDocumentProcessingRunFailureOptions = {
   scope: ExceptionScope;
   fingerprintKey: `documentProcessing.${string}`;
@@ -1723,7 +1709,7 @@ export const markRunFailed = async ({
   error: unknown;
   run: typeof documentProcessingRuns.$inferSelect;
 }): Promise<"settled" | "unsettled"> => {
-  const failureCode = errorCode(error);
+  const failureCode = documentProcessingFailureCode(error);
   const safeError = sanitizeErrorForOutput(error);
   const outcome = await failDocumentProcessingAttempt({
     database,
@@ -1733,18 +1719,11 @@ export const markRunFailed = async ({
     errorMessage: safeError instanceof Error ? safeError.message : failureCode,
     now: new Date(),
     retryable: (owned) =>
-      owned.kind === "native-extraction" ||
-      owned.kind === "structure" ||
-      owned.kind === "description" ||
-      isRetryableAutomaticOcrFailure({
+      isRetryableDocumentProcessingFailure({
         attemptCount: owned.attemptCount,
         errorCode: failureCode,
+        kind: owned.kind,
         requestSource: owned.requestSource,
-      }) ||
-      isRetryableSearchIndexFailure(failureCode) ||
-      isRetryableOcrDerivativeFailure({
-        attemptCount: owned.attemptCount,
-        errorCode: failureCode,
       }),
   });
   if (outcome === null) {

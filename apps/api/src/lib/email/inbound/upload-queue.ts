@@ -12,7 +12,7 @@ import {
   type UploadedMailJobData,
 } from "@/api/lib/email/inbound/upload-enqueue";
 import { createFileKey } from "@/api/lib/file-key";
-import { readStoredFile } from "@/api/lib/file-scan/stored-file";
+import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -33,7 +33,7 @@ type FileDatabase = Parameters<typeof fileUploadedMail>[0]["database"];
 type ProcessUploadedMailJobOptions = {
   data: UploadedMailJobData;
   database: FileDatabase;
-  readFile?: typeof readStoredFile;
+  readFile?: typeof readTenantStoredFile;
   fileMail?: typeof fileUploadedMail;
   retireMail?: typeof retireUploadedMailSource;
 };
@@ -48,7 +48,7 @@ type ProcessUploadedMailJobOptions = {
 export const processUploadedMailJob = async ({
   data,
   database,
-  readFile = readStoredFile,
+  readFile = readTenantStoredFile,
   fileMail = fileUploadedMail,
   retireMail = retireUploadedMailSource,
 }: ProcessUploadedMailJobOptions) => {

@@ -95,7 +95,7 @@ export default {
         reason: "Loads source bytes for derivative generation.",
       },
       {
-        path: "apps/api/src/lib/files/organization-file-usage.ts",
+        path: "apps/api/src/lib/files/reserved-object-evidence.ts",
         reason: "Verifies stored object bytes during usage reconciliation.",
       },
       {
