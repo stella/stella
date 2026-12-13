@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# passaggio} many {# passaggi} other {# passaggi}}",
     "stop": "Ferma",
     "submitAnswers": "Invia risposte",
+    "takePhoto": "Scatta una foto",
     "threadLoadFailed": "Non è stato possibile caricare questa conversazione.",
     "threadTitle": "Conversazione",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Il testo completo non è disponibile in questa anteprima."
   },
+  "devicePrivacy": {
+    "appLock": "Blocca con biometria o codice di accesso",
+    "appLockHint": "Richiede l’autenticazione al ritorno in stella dopo aver lasciato l’app.",
+    "lockedHint": "Autenticati per continuare.",
+    "lockedTitle": "stella è bloccata",
+    "privacyBlur": "Sfoca nel selettore app",
+    "privacyBlurHint": "Nasconde le tue pratiche e chat nelle anteprime del multitasking.",
+    "sectionTitle": "Privacy del dispositivo",
+    "unlock": "Sblocca",
+    "unlockReason": "Sblocca stella per continuare."
+  },
   "document": {
     "appearance": {
       "dark": "Aspetto: scuro",
@@ -647,6 +659,11 @@
     "loadFailed": "Non è stato possibile caricare questo elemento.",
     "reference": "Riferimento",
     "type": "Tipo"
+  },
+  "errors": {
+    "reload": "Ricarica",
+    "unexpectedHint": "stella ha riscontrato un problema imprevisto. Ricarica la schermata per continuare.",
+    "unexpectedTitle": "Impossibile visualizzare questa schermata"
   },
   "fileParts": {
     "archiveUnreadable": "Non è stato possibile leggere questo archivio.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Le citazioni dettate in ceco o slovacco vengono scritte come nei testi normativi: «paragraf dva odstavec jedna písmeno a» diventa «§ 2 odst. 1 písm. a)».",
     "dictationCleanup": "Pulisci con l’AI",
     "dictationCleanupHint": "Corregge gli errori di riconoscimento e i comandi di formattazione parlati, come «a capo». Solo il testo, non l’audio, passa da stella al provider AI della tua organizzazione; stella non lo conserva.",
+    "dictationEnabled": "Dettatura su questo dispositivo",
+    "dictationEnabledHint": "Mostra il pulsante del microfono nella casella dei messaggi su questo dispositivo.",
     "dictationLearnedDelete": "Elimina ciò che stella ha imparato",
     "dictationLearnedEmpty": "Nessuna correzione appresa finora.",
     "dictationLearnedFix": "{from} → {to}",
