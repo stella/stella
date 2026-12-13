@@ -475,17 +475,26 @@ const settleUnchanged = async (
  * again. The room is read before the write; the step this returns runs in
  * the version's transaction.
  */
-const readRoomMove = async (
-  writer: PullWriter,
-  link: PullableLink,
-  propertyId: SafeId<"property">,
-) => {
+type ReadRoomMoveOptions = {
+  writer: PullWriter;
+  link: PullableLink;
+  writable: { filePropertyId: SafeId<"property"> };
+  signal: AbortSignal | undefined;
+};
+
+const readRoomMove = async ({
+  writer,
+  link,
+  writable,
+  signal,
+}: ReadRoomMoveOptions) => {
   const room = await readSavedFolioCollabRoom({
     safeDb: writer.safeDb,
     organizationId: writer.organizationId,
     workspaceId: writer.workspaceId,
     entityId: link.entityId,
-    propertyId,
+    propertyId: writable.filePropertyId,
+    signal,
   });
   return room.map(
     (saved) => async (tx: Transaction, versionId: SafeId<"entityVersion">) => {
@@ -649,9 +658,12 @@ export const pullLink = async ({
     webUrl,
     contentHash,
   } satisfies SharepointSource;
-  const moveRoom = await readRoomMove(writer, link, writable.filePropertyId);
+  const moveRoom = await readRoomMove({ writer, link, writable, signal });
   if (Result.isError(moveRoom)) {
     return Result.err(moveRoom.error);
+  }
+  if (signal?.aborted) {
+    return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
   const rolledBack = { superseded: false };
   const written = await storeOrFail(

@@ -741,9 +741,10 @@ describe("pushing a document to its file", () => {
     );
     refusalOf(await push(entityId));
 
+    // As if the file was renamed in SharePoint since the room opened.
     await testDb
       .update(folioCollabRooms)
-      .set({ lastActivityAt: new Date(0) })
+      .set({ lastActivityAt: new Date(0), fileName: "Draft.docx" })
       .where(eq(folioCollabRooms.entityId, entityId));
     await checkForChanges(entityId);
 
@@ -757,6 +758,7 @@ describe("pushing a document to its file", () => {
       sourceVersionId: pulledVersionId,
       seedState: "empty",
       generation: before.generation + 1,
+      fileName: `${ITEM_ID}.docx`,
     });
 
     const joined = await joinRoom(entityId, propertyId);
@@ -778,6 +780,36 @@ describe("pushing a document to its file", () => {
         : panic("The room's checkpoint was not published", { published });
     expect(await currentDocumentFile(fixture, entityId)).toMatchObject({
       versionId: publishedVersionId,
+    });
+  });
+
+  test("a room keeps its version when SharePoint's file that replaces it is no longer a Word file", async () => {
+    const entityId = await seedUnpushedDocument(
+      SHAREPOINT_FILE_LINK_MODE.synced,
+      await wordItem(TAGS.original, "Engagement letter"),
+    );
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(folioCollabRooms.id, before.id));
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    refusalOf(await push(entityId));
+
+    expect(await currentDocumentFile(fixture, entityId)).not.toMatchObject({
+      versionId: refusedVersionId,
+    });
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: refusedVersionId,
+      generation: before.generation,
+      fileName: before.fileName,
     });
   });
 
@@ -826,6 +858,70 @@ describe("pushing a document to its file", () => {
       generation: before.generation,
       yjsSnapshotFileId: before.yjsSnapshotFileId,
       yjsSnapshotRevision: 1,
+    });
+  });
+
+  test("a push stopped while the room is read writes no version and leaves the room", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    s3.put(
+      envBase.S3_BUCKET,
+      createFileKey({
+        fileId: before.yjsSnapshotFileId,
+        mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+      }),
+      new Uint8Array([1, 2, 3]),
+      FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+    );
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        seedState: "seeded",
+        seedClaimedAt: new Date(0),
+        seededAt: new Date(0),
+        yjsSnapshotRevision: 1,
+        yjsSnapshotSizeBytes: 3,
+        yjsSnapshotUpdatedAt: new Date(0),
+        lastActivityAt: new Date(0),
+      })
+      .where(eq(folioCollabRooms.id, before.id));
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    const hold = s3.holdNext({
+      method: "GET",
+      keyIncludes: before.yjsSnapshotFileId,
+    });
+    const caller = new AbortController();
+    const pushing = withTestFetch(
+      graph.fetch,
+      async () =>
+        await pushSharepointLink.handler(
+          createTestHandlerContext<
+            Parameters<typeof pushSharepointLink.handler>[0]
+          >({
+            ...callAsA1(entityId),
+            request: new Request("https://example.test/push", {
+              signal: caller.signal,
+            }),
+          }),
+        ),
+    );
+    await hold.reached;
+    caller.abort();
+    hold.release();
+    await pushing;
+
+    expect(await versionIdsOf(entityId)).toEqual([refusedVersionId]);
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: refusedVersionId,
+      generation: before.generation,
     });
   });
 

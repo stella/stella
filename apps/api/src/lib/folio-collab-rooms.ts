@@ -905,6 +905,8 @@ const recoverRefusedFolioSnapshot = async ({
 type SavedFolioCollabRoom = Pick<
   typeof folioCollabRooms.$inferSelect,
   | "id"
+  | "propertyId"
+  | "fileName"
   | "generation"
   | "baseVersionId"
   | "docxCheckpointFileId"
@@ -920,13 +922,15 @@ type ReadSavedFolioCollabRoomOptions = {
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   propertyId: SafeId<"property">;
+  signal?: AbortSignal | undefined;
 };
 
 /**
  * The file's collaboration room when everything it holds is saved in the
  * version it edits, so a version written outside it can move it on without
- * losing a change; null when there is no such room. Read before that write
- * and outside its transaction, because the room's state is a stored object.
+ * losing a change; null when there is no such room or the read was
+ * aborted. Read before that write and outside its transaction, because the
+ * room's state is a stored object.
  */
 export const readSavedFolioCollabRoom = async ({
   safeDb,
@@ -934,6 +938,7 @@ export const readSavedFolioCollabRoom = async ({
   workspaceId,
   entityId,
   propertyId,
+  signal,
 }: ReadSavedFolioCollabRoomOptions): Promise<
   Result<SavedFolioCollabRoom | null, SafeDbError>
 > => {
@@ -942,6 +947,8 @@ export const readSavedFolioCollabRoom = async ({
       await tx
         .select({
           id: folioCollabRooms.id,
+          propertyId: folioCollabRooms.propertyId,
+          fileName: folioCollabRooms.fileName,
           generation: folioCollabRooms.generation,
           baseVersionId: folioCollabRooms.baseVersionId,
           sourceVersionId: folioCollabRooms.sourceVersionId,
@@ -1002,10 +1009,17 @@ export const readSavedFolioCollabRoom = async ({
           workspaceId,
         }),
         maxBytes: FOLIO_COLLAB_SNAPSHOT_MAX_BYTES,
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.any([
+          AbortSignal.timeout(10_000),
+          ...(signal === undefined ? [] : [signal]),
+        ]),
       }),
     catch: (cause) => cause,
   });
+  // The caller stopped: it writes nothing, so there is nothing to move.
+  if (signal?.aborted) {
+    return Result.ok(null);
+  }
   if (Result.isError(snapshot)) {
     // The room keeps its version, as if it held unsaved changes.
     observeFailure(snapshot.error, {
@@ -1043,9 +1057,11 @@ type MoveSavedFolioCollabRoomOptions = {
 /**
  * Moves a saved room onto a version written outside it, inside that
  * version's transaction: the next editor seeds the room from that version,
- * and its next publish follows it. A room that stored state or published
- * since it was read stays as it is; its next publish is refused as base
- * changed, with its checkpoint kept. Returns whether the room moved.
+ * under that version's file name, and its next publish follows it. A room
+ * that stored state or published since it was read stays as it is; its
+ * next publish is refused as base changed, with its checkpoint kept. So
+ * does a room whose new version holds no Word file to seed from. Returns
+ * whether the room moved.
  */
 export const moveSavedFolioCollabRoom = async ({
   tx,
@@ -1055,6 +1071,15 @@ export const moveSavedFolioCollabRoom = async ({
   workspaceId,
   recordAuditEvent,
 }: MoveSavedFolioCollabRoomOptions): Promise<boolean> => {
+  const seed = await readVersionDocxTarget({
+    entityVersionId: versionId,
+    propertyId: room.propertyId,
+    tx,
+    workspaceId,
+  });
+  if (seed === null) {
+    return false;
+  }
   const generation = room.generation + 1;
   const now = new Date();
   const changed = await transitionScopedCount({
@@ -1082,6 +1107,7 @@ export const moveSavedFolioCollabRoom = async ({
         seededAt: null,
         baseVersionId: versionId,
         sourceVersionId: versionId,
+        fileName: seed.fileName,
         docxCheckpointFileId: createSafeId<"userFile">(),
         docxCheckpointSha256Hex: null,
         docxCheckpointSnapshotSha256Hex: null,
@@ -1140,6 +1166,7 @@ export const moveSavedFolioCollabRoom = async ({
         changes: {
           generation: { old: room.generation, new: generation },
           baseVersionId: { old: room.baseVersionId, new: versionId },
+          fileName: { old: room.fileName, new: seed.fileName },
         },
         metadata: { kind: "base-replaced" },
       });
