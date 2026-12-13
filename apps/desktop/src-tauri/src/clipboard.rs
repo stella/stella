@@ -2101,8 +2101,7 @@ impl ClipboardManager {
       }
     }
     if let Some(name) = name
-      && item.name() != name.as_deref()
-      && !(item.name().is_none() && item.source_file_name() == name.as_deref())
+      && item.name().or_else(|| item.source_file_name()) != name.as_deref()
     {
       item.set_name(name);
       edited = true;
@@ -7163,6 +7162,24 @@ mod tests {
       manager.items[0].for_webview().name(),
       Some("Screenshot 2026-12-13")
     );
+
+    // Clearing the filename label in the editor removes `source_file_name`.
+    let recopied_id = manager.items[0].id().to_string();
+    assert!(
+      manager
+        .save_editor_item(
+          &recopied_id,
+          ClipboardEditorNameUpdate::Set {
+            value: String::new(),
+          },
+          None,
+          None,
+        )
+        .unwrap()
+    );
+    assert_eq!(manager.items[0].source_file_name(), None);
+    assert_eq!(manager.items[0].for_webview().name(), None);
+    assert!(!manager.items[0].is_organised());
 
     // Capturing > MAX_HISTORY_ITEMS file-copied images must stay bounded at
     // MAX_HISTORY_ITEMS and leave no orphaned blobs on disk.

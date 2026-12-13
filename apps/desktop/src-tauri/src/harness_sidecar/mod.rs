@@ -947,9 +947,7 @@ fn stamp_matches(source: &Path, target: &Path, stamp_path: &Path) -> bool {
   let Some(expected) = format_program_stamp(source, target) else {
     return false;
   };
-  std::fs::read_to_string(stamp_path)
-    .ok()
-    .is_some_and(|recorded| recorded == expected)
+  std::fs::read_to_string(stamp_path).is_ok_and(|recorded| recorded == expected)
 }
 
 fn write_program_stamp(source: &Path, target: &Path, stamp_path: &Path) {

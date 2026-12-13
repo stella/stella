@@ -494,10 +494,6 @@ impl HarnessInstallation {
   async fn prune_unused_at(&self, now: std::time::SystemTime) {
     for managed in ManagedInstall::ALL {
       let dir = self.0.harness_dir(managed);
-      #[expect(
-        clippy::significant_drop_tightening,
-        reason = "hold slot mutex across tombstone renames so acquire/start cannot race"
-      )]
       let tombstones = {
         let slot = self.0.slot(managed);
         if !matches!(slot.operation, Operation::Idle) {
@@ -525,7 +521,9 @@ impl HarnessInstallation {
         let keep = std::iter::once(installed.version)
           .chain(slot.leases.keys().cloned())
           .collect::<HashSet<_>>();
-        tombstone_unkept_releases(&dir, &keep)
+        let tombstones = tombstone_unkept_releases(&dir, &keep);
+        drop(slot);
+        tombstones
       };
       for path in tombstones {
         if let Err(error) = remove_tree(path).await {
@@ -891,10 +889,6 @@ impl Inner {
       )?;
     }
     let dir = self.harness_dir(managed);
-    #[expect(
-      clippy::significant_drop_tightening,
-      reason = "hold slot mutex across tombstone renames so acquire/start cannot race"
-    )]
     let stale = {
       let slot = self.slot(managed);
       let previous = resolve_active(&dir)
@@ -914,7 +908,9 @@ impl Inner {
         .flatten()
         .chain(slot.leases.keys().cloned())
         .collect::<HashSet<_>>();
-      tombstone_unkept_releases(&dir, &keep)
+      let stale = tombstone_unkept_releases(&dir, &keep);
+      drop(slot);
+      stale
     };
     for path in stale {
       if let Err(error) = remove_tree(path).await {
