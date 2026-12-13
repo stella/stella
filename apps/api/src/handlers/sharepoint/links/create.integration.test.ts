@@ -7,14 +7,18 @@ import { panic } from "better-result";
  */
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
+  mock,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_LINK_DESTINATION,
@@ -42,6 +46,7 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import * as resourceRealtime from "@/api/lib/resource-realtime";
 import {
   createFakeGraph,
   FAKE_GRAPH_REQUEST,
@@ -492,6 +497,10 @@ describe("saving a document as a new SharePoint file", () => {
 describe("a save whose answer never came", () => {
   const anHourAgo = () => new Date(testClock.now() - 60 * 60_000);
 
+  afterEach(() => {
+    mock.restore();
+  });
+
   const seedOpenAttempt = async ({
     entityId,
     fileName,
@@ -608,6 +617,10 @@ describe("a save whose answer never came", () => {
       parentId: FOLDER_ID,
     });
     await writeLocalVersion(fixture, entityId);
+    const announced = spyOn(
+      resourceRealtime,
+      "broadcastWorkspaceResourceSetUpdated",
+    ).mockImplementation(() => undefined);
 
     const refusal = refusalOf(await create(entityId));
 
@@ -619,6 +632,9 @@ describe("a save whose answer never came", () => {
       itemId: "01LANDED",
       syncedVersionId: earlier,
     });
+    // The refusal is not announced as a write, yet the link is new: open
+    // views read it again.
+    expect(announced).toHaveBeenCalledWith(ids.wsA1, RESOURCE_TYPE.ENTITY);
     expect(createSessions()).toEqual([]);
     expect(graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME)).toBe(null);
   });

@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   SHAREPOINT_ITEM_KIND,
   SHAREPOINT_LINK_DESTINATION,
@@ -49,6 +50,7 @@ import {
   resolveEntityVersionFile,
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
 const destinationSchema = v.variant("type", [
@@ -316,6 +318,9 @@ const createSharepointLink = createSafeHandler(
       case CREATE_OUTCOME.linked:
         return Result.err(alreadyLinkedError());
       case CREATE_OUTCOME.recovered:
+        // Only a successful answer is announced for the route, yet the
+        // document is linked now: open views read the link again.
+        broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
         return Result.err(
           new HandlerError({
             status: 409,
