@@ -19,9 +19,28 @@ const selector = fileURLToPath(
   ),
 );
 
+type RecordingRun = {
+  event: string;
+  head_sha: string;
+  conclusion: string | null;
+  created_at: string;
+};
+
+const RUNS_PER_PAGE = 100;
+const RUN_CLOCK_SLACK_SECONDS = 5 * 60;
+
+const committedAt = new Map(Object.entries(fixture.committed));
+const commitTime = (sha: string): number =>
+  committedAt.get(sha) ?? expect.unreachable(`no commit time for ${sha}`);
+// The listing has second precision, like the API.
+const listedTime = (epochSeconds: number): string =>
+  new Date(epochSeconds * 1000).toISOString().replace(".000Z", "Z");
+
 type ReplayOptions = {
   walk?: string[];
   overrides?: Record<string, unknown>;
+  /** Runs that start after page 1 was read and shift every later page. */
+  landed?: RecordingRun[];
   failure?: { endpoint: string; reason: string };
   malformed?: string;
   selectorSource?: string;
@@ -30,6 +49,7 @@ type ReplayOptions = {
 const replay = ({
   walk = fixture.walk,
   overrides = {},
+  landed = [],
   failure,
   malformed,
   selectorSource = readFileSync(selector, "utf-8"),
@@ -38,21 +58,34 @@ const replay = ({
   if (typeof runnerPath !== "string") {
     expect.unreachable("selection replay requires PATH");
   }
+  const base =
+    walk.at(0) ?? expect.unreachable("a walk starts at the merge base");
   const directory = mkdtempSync(path.join(tmpdir(), "network-selection-"));
   const selectorPath = path.join(directory, "select-recording.sh");
   writeFileSync(selectorPath, selectorSource);
   const bin = path.join(directory, "bin");
   mkdirSync(bin);
   mkdirSync(path.join(directory, "apps/web/e2e"), { recursive: true });
-  writeFileSync(path.join(directory, "walk"), `${walk.join("\n")}\n`);
+  writeFileSync(
+    path.join(directory, "walk"),
+    walk.map((sha) => `${commitTime(sha)} ${sha}\n`).join(""),
+  );
   writeFileSync(
     path.join(directory, "responses.json"),
     JSON.stringify({ ...fixture.responses, ...overrides }),
   );
+  writeFileSync(path.join(directory, "landed.json"), JSON.stringify(landed));
+  writeFileSync(path.join(directory, "requests"), "");
   writeFileSync(path.join(directory, "summary"), "");
   const executable = (name: string, source: string) =>
     writeFileSync(path.join(bin, name), source, { mode: 0o755 });
-  executable("git", '#!/bin/bash\ncat "$REPLAY_DIR/walk"\n');
+  executable(
+    "git",
+    `#!/bin/bash
+[[ "$*" == "rev-list --topo-order --timestamp $base" ]] || exit 1
+cat "$REPLAY_DIR/walk"
+`,
+  );
   executable("bun", "#!/bin/bash\nexit 0\n");
   executable(
     "unzip",
@@ -63,17 +96,25 @@ const replay = ({
     `#!/bin/bash
 set -euo pipefail
 endpoint=''
-slurp=false
+key=''
+page=''
+projection=.
+previous=''
 for argument in "$@"; do
+  [[ "$previous" != --jq ]] || projection=$argument
+  previous=$argument
   case "$argument" in
-    --slurp) slurp=true ;;
+    --paginate|--slurp) echo "read one page per request" >&2; exit 1 ;;
+    page=*) page=\${argument#page=} ;;
     status=*) echo "the API status filter is unreliable; select by conclusion" >&2; exit 1 ;;
     name=network-baseline-main-*) endpoint="artifacts-\${argument#name=network-baseline-main-}" ;;
-    repos/*/actions/workflows/*/runs) endpoint=record-runs ;;
+    repos/*/actions/workflows/*/runs) key=record-runs ;;
     repos/*/actions/runs/*) endpoint="run-\${argument##*/}" ;;
     repos/*/actions/artifacts/*/zip) printf 'archive'; exit 0 ;;
   esac
 done
+[[ "$key" != record-runs ]] || endpoint="record-runs-$page"
+printf '%s\n' "$endpoint" >> "$REPLAY_DIR/requests"
 if [[ "$endpoint" == "\${REPLAY_FAILURE_ENDPOINT:-}" ]]; then
   printf '%s\\n' "$REPLAY_FAILURE_REASON" >&2
   exit 1
@@ -82,8 +123,15 @@ if [[ "$endpoint" == "\${REPLAY_MALFORMED:-}" ]]; then
   printf 'not JSON'
   exit 0
 fi
-jq -e --arg key "$endpoint" --argjson slurp "$slurp" '.[$key] // error("unrecorded API request: " + $key)
-  | if $slurp then (if type == "array" then . else [.] end) else . end' "$REPLAY_DIR/responses.json"
+if [[ "$key" == record-runs ]]; then
+  jq -c --argjson page "$page" --argjson size ${RUNS_PER_PAGE} --slurpfile landed "$REPLAY_DIR/landed.json" '
+    .["record-runs"]
+    | if (.workflow_runs | type) == "array" then
+        .workflow_runs |= ((if $page > 1 then $landed[0] else [] end) + .)[($page - 1) * $size:$page * $size]
+      else . end' "$REPLAY_DIR/responses.json" | jq -c "$projection"
+  exit
+fi
+jq -e --arg key "$endpoint" '.[$key] // error("unrecorded API request: " + $key)' "$REPLAY_DIR/responses.json"
 `,
   );
   try {
@@ -107,11 +155,15 @@ jq -e --arg key "$endpoint" --argjson slurp "$slurp" '.[$key] // error("unrecord
           RUNNER_TEMP: directory,
           GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
           gh_retry_script: path.join(bin, "gh"),
-          base: fixture.base,
+          base,
         },
       },
     );
+    const requests = readFileSync(path.join(directory, "requests"), "utf-8")
+      .split("\n")
+      .filter(Boolean);
     return {
+      pages: requests.filter((request) => request.startsWith("record-runs-")),
       code: result.exitCode,
       stdout: result.stdout.toString(),
       stderr: result.stderr.toString(),
@@ -139,7 +191,7 @@ test("recorded main history selects the newest delivered ancestor and explains e
 
 for (const endpoint of [
   `artifacts-${fixture.base}`,
-  "record-runs",
+  "record-runs-1",
   "run-1112",
 ]) {
   test(`API errors terminate selection with the reason: ${endpoint}`, () => {
@@ -161,6 +213,37 @@ for (const endpoint of [
 }
 
 const deliveredRun = fixture.responses["run-1112"];
+
+type RecordingRunOptions = Partial<RecordingRun> & { head_sha: string };
+
+// By default a run starts a minute after the commit it records.
+const recordingRun = (run: RecordingRunOptions): RecordingRun => ({
+  event: "workflow_dispatch",
+  conclusion: "success",
+  created_at: listedTime(commitTime(run.head_sha) + 60),
+  ...run,
+});
+
+const listing = (runs: RecordingRun[]) => ({
+  "record-runs": { total_count: runs.length, workflow_runs: runs },
+});
+
+const noArtifacts = { total_count: 0, artifacts: [] };
+
+/** The accepted recording of one commit, as the API reports it. */
+const delivered = (sha: string) => ({
+  [`artifacts-${sha}`]: {
+    total_count: 1,
+    artifacts: [
+      {
+        id: 2016,
+        name: `network-baseline-main-${sha}`,
+        expired: false,
+        workflow_run: { id: 1112 },
+      },
+    ],
+  },
+});
 for (const change of [
   {
     path: ".github/workflows/ci.yml",
@@ -207,9 +290,24 @@ for (const [endpoint, response] of [
     "record-runs",
     { workflow_runs: [{ event: "schedule", head_sha: "invalid" }] },
   ],
+  ["record-runs", { message: "Not found" }],
+  ["record-runs", { workflow_runs: {} }],
+  [
+    "record-runs",
+    {
+      workflow_runs: [
+        {
+          event: "schedule",
+          head_sha: fixture.expected,
+          conclusion: "success",
+          created_at: "yesterday",
+        },
+      ],
+    },
+  ],
   ["run-1112", { ...deliveredRun, head_repository: null }],
 ] as const) {
-  test(`well-formed JSON with an invalid API shape fails: ${endpoint}`, () => {
+  test(`well-formed JSON with an invalid API shape fails: ${endpoint} ${JSON.stringify(response).slice(0, 80)}`, () => {
     const result = replay({ overrides: { [endpoint]: response } });
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain("unparsable");
@@ -240,7 +338,7 @@ test("only a successful recording run makes its commit a candidate", () => {
   const runs = { total_count: 1, workflow_runs: [] as unknown[] };
   for (const conclusion of ["failure", "cancelled", null]) {
     runs.workflow_runs = [
-      { event: "workflow_dispatch", head_sha: fixture.expected, conclusion },
+      recordingRun({ head_sha: fixture.expected, conclusion }),
     ];
     const result = replay({ overrides: { "record-runs": runs } });
     expect(result.code, String(conclusion)).toBe(0);
@@ -252,30 +350,18 @@ test("only a successful recording run makes its commit a candidate", () => {
 });
 
 test("a successful recording behind a full page of unsuccessful runs is found", () => {
-  const failed = Array.from({ length: 100 }, () => ({
-    event: "schedule",
-    head_sha: fixture.base,
-    conclusion: "failure",
-  }));
+  const failed = Array.from({ length: RUNS_PER_PAGE }, () =>
+    recordingRun({ head_sha: fixture.base, conclusion: "failure" }),
+  );
   const result = replay({
-    overrides: {
-      "record-runs": [
-        { total_count: 101, workflow_runs: failed },
-        {
-          total_count: 101,
-          workflow_runs: [
-            {
-              event: "push",
-              head_sha: fixture.expected,
-              conclusion: "success",
-            },
-          ],
-        },
-      ],
-    },
+    overrides: listing([
+      ...failed,
+      recordingRun({ head_sha: fixture.expected, event: "push" }),
+    ]),
   });
   expect(result.code).toBe(0);
   expect(result.stdout).toContain(`selected=${fixture.expected} recorded=true`);
+  expect(result.pages).toEqual(["record-runs-1", "record-runs-2"]);
 });
 
 test("a recording artifact cannot claim a different main commit", () => {
@@ -301,7 +387,7 @@ test("a retained delivery from an earlier push recorder remains eligible", () =>
       "record-runs": {
         total_count: 1,
         workflow_runs: [
-          { event: "push", head_sha: fixture.expected, conclusion: "success" },
+          recordingRun({ head_sha: fixture.expected, event: "push" }),
         ],
       },
     },
@@ -327,4 +413,224 @@ test("removing recorder source identity admits the mismatched recording", () => 
   });
   expect(result.code).toBe(0);
   expect(result.stdout).toContain(`selected=${fixture.expected} recorded=true`);
+});
+
+const recordedRuns = fixture.responses["record-runs"].workflow_runs;
+const selectorMutant = (from: string, to: string): string => {
+  const original = readFileSync(selector, "utf-8");
+  const mutant = original.replace(from, () => to);
+  expect(mutant).not.toBe(original);
+  return mutant;
+};
+
+// timeout: 30 selections, each a shell with a few dozen jq processes.
+test("every recorded merge base selects what a complete read of the listing selects", () => {
+  const artifacts = new Map(Object.entries(fixture.responses));
+  const hasRecording = (sha: string): boolean =>
+    JSON.stringify(artifacts.get(`artifacts-${sha}`) ?? "").includes(
+      `"network-baseline-main-${sha}"`,
+    );
+  const successful = new Set(
+    recordedRuns
+      .filter(({ conclusion }) => conclusion === "success")
+      .map(({ head_sha }) => head_sha),
+  );
+  const pages = new Set<number>();
+  // Full pages of failed runs spread the recorded history over many pages.
+  const spread = recordedRuns.flatMap((run, index) => [
+    ...Array.from({ length: index % 5 === 4 ? RUNS_PER_PAGE : 0 }, () => ({
+      ...run,
+      conclusion: "failure",
+    })),
+    run,
+  ]);
+  for (let index = 0; index < fixture.walk.length; index += 14) {
+    const walk = fixture.walk.slice(index);
+    const [base = "", ...ancestors] = walk;
+    const expected = hasRecording(base)
+      ? base
+      : ancestors.find((sha) => successful.has(sha) && hasRecording(sha));
+    for (const runs of [recordedRuns, spread]) {
+      const result = replay({
+        walk,
+        overrides: {
+          [`artifacts-${base}`]:
+            artifacts.get(`artifacts-${base}`) ?? noArtifacts,
+          ...listing(runs),
+        },
+      });
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout, `merge base ${base}`).toContain(
+        `selected=${expected ?? ""} recorded=${expected !== undefined}`,
+      );
+      pages.add(result.pages.length);
+    }
+  }
+  expect(Math.max(...pages)).toBeGreaterThan(4);
+}, 120_000);
+
+test("page requests do not grow with the recorded history", () => {
+  const oldest = recordedRuns.at(-1) ?? expect.unreachable("recorded runs");
+  const pagesRead = (olderPages: number, selectorSource?: string) => {
+    const older = Array.from(
+      { length: olderPages * RUNS_PER_PAGE },
+      () => oldest,
+    );
+    const result = replay({
+      overrides: listing([...recordedRuns, ...older]),
+      ...(selectorSource === undefined ? {} : { selectorSource }),
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      `selected=${fixture.expected} recorded=true`,
+    );
+    return result.pages.length;
+  };
+  expect([0, 1, 12].map((pages) => pagesRead(pages))).toEqual([1, 1, 1]);
+  // Reading every page selects the same recording and only costs requests.
+  const readEverything = selectorMutant(
+    `[[ "$candidates" != *$'\\n'"$source"$'\\n'* && "$all_runs_read" == false ]] &&
+      [[ -z "$oldest_run_read" || $((committed - RUN_CLOCK_SLACK_SECONDS)) -le "$oldest_run_read" ]]`,
+    '[[ "$all_runs_read" == false ]]',
+  );
+  expect([0, 1, 12].map((pages) => pagesRead(pages, readEverything))).toEqual([
+    2, 3, 14,
+  ]);
+});
+
+// Three consecutive main commits; the base has no recording of its own.
+const [farBase = "", nearest = "", farther = ""] = fixture.walk.slice(60, 63);
+const farWalk = [farBase, nearest, farther];
+const bothRecorded = {
+  [`artifacts-${farBase}`]: noArtifacts,
+  ...delivered(nearest),
+  ...delivered(farther),
+};
+/** Runs of commits newer than the base, which no merge base can inherit. */
+const newerRuns = (length: number, createdAt = commitTime(fixture.base)) =>
+  Array.from({ length }, () =>
+    recordingRun({
+      head_sha: fixture.base,
+      created_at: listedTime(createdAt),
+    }),
+  );
+const stopAfterFirstPage = () =>
+  selectorMutant(
+    '|| $((committed - RUN_CLOCK_SLACK_SECONDS)) -le "$oldest_run_read"',
+    "",
+  );
+
+test("a merge base far behind main reads past the pages of newer commits", () => {
+  const options = {
+    walk: farWalk,
+    overrides: {
+      ...bothRecorded,
+      ...listing([
+        ...newerRuns(2 * RUNS_PER_PAGE + 1),
+        recordingRun({ head_sha: nearest }),
+        recordingRun({
+          head_sha: farther,
+          created_at: listedTime(
+            Math.min(commitTime(farther), commitTime(nearest)) + 1,
+          ),
+        }),
+      ]),
+    },
+  };
+  const result = replay(options);
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stdout).toContain(`selected=${nearest} recorded=true`);
+  expect(result.pages).toHaveLength(3);
+  const mutation = replay({ ...options, selectorSource: stopAfterFirstPage() });
+  expect(mutation.stdout).toContain("recorded=false");
+});
+
+test("a farther recording on an earlier page cannot displace a nearer one on the next", () => {
+  // The farther commit was recorded again, and the nearer commit's run reads
+  // as created the whole clock slack before the commit itself.
+  const boundary = commitTime(nearest) - RUN_CLOCK_SLACK_SECONDS;
+  const options = {
+    walk: farWalk,
+    overrides: {
+      ...bothRecorded,
+      ...listing([
+        ...newerRuns(RUNS_PER_PAGE - 1),
+        recordingRun({ head_sha: farther, created_at: listedTime(boundary) }),
+        // Created in the same second as the last run of the first page.
+        recordingRun({ head_sha: nearest, created_at: listedTime(boundary) }),
+      ]),
+    },
+  };
+  const result = replay(options);
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stdout).toContain(`selected=${nearest} recorded=true`);
+  expect(result.pages).toEqual(["record-runs-1", "record-runs-2"]);
+  for (const selectorSource of [
+    stopAfterFirstPage(),
+    selectorMutant(
+      "RUN_CLOCK_SLACK_SECONDS=$((5 * 60))",
+      "RUN_CLOCK_SLACK_SECONDS=0",
+    ),
+    selectorMutant(
+      'SECONDS)) -le "$oldest_run_read"',
+      'SECONDS)) -lt "$oldest_run_read"',
+    ),
+  ]) {
+    expect(replay({ ...options, selectorSource }).stdout).toContain(
+      `selected=${farther} recorded=true`,
+    );
+  }
+});
+
+test("runs landing between page reads repeat runs and skip none", () => {
+  const runs = listing([
+    ...newerRuns(RUNS_PER_PAGE),
+    recordingRun({ head_sha: nearest }),
+  ]);
+  for (const landed of [1, RUNS_PER_PAGE - 1, RUNS_PER_PAGE + 1]) {
+    const result = replay({
+      walk: farWalk,
+      overrides: { ...bothRecorded, ...runs },
+      landed: newerRuns(landed, commitTime(fixture.base) + 60),
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout, `${landed} landed`).toContain(
+      `selected=${nearest} recorded=true`,
+    );
+  }
+});
+
+test("a failed or malformed later page ends selection with the reason", () => {
+  const options = {
+    walk: farWalk,
+    overrides: {
+      ...bothRecorded,
+      ...listing([
+        ...newerRuns(RUNS_PER_PAGE),
+        recordingRun({ head_sha: nearest }),
+      ]),
+    },
+  };
+  const failed = replay({
+    ...options,
+    failure: { endpoint: "record-runs-2", reason: "unavailable (502)" },
+  });
+  expect(failed.summary).toContain("unavailable (502)");
+  const malformed = replay({ ...options, malformed: "record-runs-2" });
+  expect(malformed.summary).toContain("unparsable");
+  for (const result of [failed, malformed]) {
+    expect(result.code).not.toBe(0);
+    expect(result.stdout).not.toContain("selected=");
+    expect(result.summary).not.toContain("committed bootstrap");
+    expect(result.pages).toEqual(["record-runs-1", "record-runs-2"]);
+  }
+});
+
+test("a page that is not newest first ends selection instead of bounding it", () => {
+  const result = replay({
+    overrides: listing(recordedRuns.toReversed()),
+  });
+  expect(result.code).not.toBe(0);
+  expect(result.summary).toContain("not listed newest first");
+  expect(result.summary).not.toContain("committed bootstrap");
 });

@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -13,11 +14,14 @@ import path from "node:path";
 
 import { isCanonicalFailureCancellation } from "./ci-cancellation-contract";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
+import { definitelyFalse, hasStatusCheckFunction } from "./github-expression";
+import { lexShell } from "./install-free-ci";
 import {
   NETWORK_DEPTH_METHOD,
   prepareComparisonBaseline,
   validateBaselineFile,
 } from "./network-baseline-scope";
+import { flattenWorkflowSteps } from "./workflow-steps";
 
 const githubExpression = (value: string) => ["$", "{{ ", value, " }}"].join("");
 
@@ -230,12 +234,16 @@ describe("network baseline scope", () => {
   }, 60_000);
 });
 
+// Older than every fixture commit, so one page settles the whole history.
+const RUN_CREATED_AT = "2020-01-01T00:00:00Z";
+
 // Recorder and publisher share a read-only, main-only authority boundary.
 type WorkflowJob = {
   if?: string;
   needs?: string | string[];
   permissions?: unknown;
   outputs?: Record<string, string>;
+  env?: unknown;
   steps: readonly {
     id?: string;
     name?: string;
@@ -261,6 +269,155 @@ const workflowSource = (file: string): string =>
     path.join(import.meta.dirname, "..", ".github", "workflows", file),
     "utf-8",
   );
+
+const PREPARE_BASELINE_ACTION = "./.github/actions/prepare-network-baseline";
+
+/** A step's text field; a literal `if: true` has no status function either. */
+const stepText = (
+  step: Record<string, unknown> | undefined,
+  field: "id" | "if" | "name" | "run",
+): string => {
+  const value = step?.[field];
+  return typeof value === "string" ? value : "";
+};
+
+/** Workflow, job and step `env`, outermost first: the innermost value wins. */
+const effectiveEnv = (scopes: readonly unknown[]): Record<string, unknown> =>
+  Object.assign({}, ...scopes.filter(isRecord));
+
+/** The words a shell step passes to its commands, whatever their quoting. */
+const shellWords = (run: string): string[] =>
+  lexShell(run).flatMap((event) => {
+    if (event.type === "command") {
+      return [...event.words];
+    }
+    // Source the lexer cannot read is searched as a whole.
+    return event.type === "unparsed" ? [run] : [];
+  });
+
+/** A step, with its effective env, that reads the budget the preparation writes. */
+const readsPreparedBaseline = (step: Record<string, unknown>): boolean => {
+  const words = shellWords(stepText(step, "run"));
+  const profile = effectiveEnv([step["env"]])["E2E_EXECUTION_PROFILE"];
+  return (
+    words.some(
+      (word) =>
+        word.includes("route-smoke.spec.ts") ||
+        word.includes(".network-baseline-context.json"),
+    ) ||
+    // An inherited profile also reaches steps that run no browser tests.
+    (profile === "network-baseline" &&
+      words.some((word) => word.includes("test:e2e")))
+  );
+};
+
+// The recording workflow offers only these two modes; any other value compares.
+const RECORDING_MODE = githubExpression("inputs.mode || 'write'");
+const RECORDING_MODES: ReadonlySet<unknown> = new Set([
+  "write",
+  "rewrite",
+  RECORDING_MODE,
+]);
+
+/** A recorder writes the budget, so it may start without a prepared one. */
+const recordsBaseline = (step: Record<string, unknown>): boolean => {
+  const env = step["env"];
+  return isRecord(env) && RECORDING_MODES.has(env["E2E_NETWORK_BASELINE"]);
+};
+
+type RunsWithoutPreparationOptions = {
+  reader: Record<string, unknown>;
+  preparation: Record<string, unknown> | undefined;
+  outcome: "failure" | "skipped";
+};
+
+/** Whether the reader's condition can hold after this preparation outcome. */
+const runsWithoutPreparation = ({
+  reader,
+  preparation,
+  outcome,
+}: RunsWithoutPreparationOptions): boolean => {
+  const condition = stepText(reader, "if") || "success()";
+  // GitHub adds success() to a condition without a status function. It is false
+  // after a failure, and an unconditional step is skipped only after one.
+  const implicitSuccess =
+    stepText(reader, "if") === "" || !hasStatusCheckFunction(condition);
+  if (
+    implicitSuccess &&
+    (outcome === "failure" || preparation?.["if"] === undefined)
+  ) {
+    return false;
+  }
+  return !definitelyFalse(condition, {
+    values: {
+      [`steps.${stepText(preparation, "id")}.outcome`]: outcome,
+    },
+    // An earlier failure or the step's own condition can skip the preparation.
+    status:
+      outcome === "failure"
+        ? { always: true, cancelled: false, failure: true, success: false }
+        : { always: true, cancelled: false },
+  });
+};
+
+type PreparedBaselineProblemsOptions = {
+  job: string;
+  steps: Record<string, unknown>[];
+  /** The workflow's and the job's `env`. */
+  inheritedEnv?: readonly unknown[];
+};
+
+/** Readers of the prepared budget that can run although it was not prepared. */
+const preparedBaselineProblems = ({
+  job,
+  steps: declaredSteps,
+  inheritedEnv = [],
+}: PreparedBaselineProblemsOptions): string[] => {
+  const steps = declaredSteps.map((step): Record<string, unknown> => ({
+    ...step,
+    env: effectiveEnv([...inheritedEnv, step["env"]]),
+  }));
+  const prepare = steps.findIndex(
+    (step) => step["uses"] === PREPARE_BASELINE_ACTION,
+  );
+  const readers = steps.flatMap((step, index) =>
+    readsPreparedBaseline(step) ? [{ step, index }] : [],
+  );
+  if (prepare === -1) {
+    return readers.map(
+      ({ step }) =>
+        `${job}: "${stepText(step, "name")}" has no baseline preparation`,
+    );
+  }
+  if (readers.length === 0) {
+    return [`${job}: no step is known to read the prepared baseline`];
+  }
+  const preparation = steps[prepare];
+  // success() holds after a tolerated failure, so it would guard nothing.
+  const toleratesFailure =
+    (preparation?.["continue-on-error"] ?? false) !== false;
+  return [
+    ...(toleratesFailure
+      ? [`${job}: the baseline preparation continues on error`]
+      : []),
+    ...readers.flatMap(({ step, index }) => {
+      const name = `${job}: "${stepText(step, "name")}"`;
+      if (index < prepare) {
+        return [`${name} runs before the baseline preparation`];
+      }
+      const outcomes = recordsBaseline(step)
+        ? (["failure"] as const)
+        : (["failure", "skipped"] as const);
+      return outcomes
+        .filter((outcome) =>
+          runsWithoutPreparation({ reader: step, preparation, outcome }),
+        )
+        .map(
+          (outcome) => `${name} runs after a baseline preparation: ${outcome}`,
+        );
+    }),
+  ];
+};
 
 const readWorkflowJobs = (file: string): Record<string, WorkflowJob> => {
   const parsed: unknown = Bun.YAML.parse(workflowSource(file));
@@ -354,9 +511,7 @@ describe("network baseline workflows", () => {
     expect(source).toContain(
       `network-baseline-record-${githubExpression("github.sha")}`,
     );
-    expect(source).toContain(
-      `E2E_NETWORK_BASELINE: ${githubExpression("inputs.mode || 'write'")}`,
-    );
+    expect(source).toContain(`E2E_NETWORK_BASELINE: ${RECORDING_MODE}`);
     expect(source).not.toMatch(/\bsecrets\.(?!GITHUB_TOKEN\b)\w/u);
     expect(
       record.steps.filter((step) =>
@@ -381,7 +536,7 @@ describe("network baseline workflows", () => {
     expect(record.steps.at(registryCleanup)?.if).toBe("always()");
     expect(browserRecording).toBeGreaterThan(registryCleanup);
     expect(record.steps.at(browserRecording)?.env).toMatchObject({
-      E2E_NETWORK_BASELINE: githubExpression("inputs.mode || 'write'"),
+      E2E_NETWORK_BASELINE: RECORDING_MODE,
     });
     for (const job of Object.values(jobs)) {
       for (const step of job.steps) {
@@ -433,6 +588,200 @@ describe("network baseline workflows", () => {
     expect(publication).toBeGreaterThan(validation);
     expect(source).not.toContain("signed-commit");
     expect(source).not.toContain("secrets.");
+  });
+
+  test("no step reads a baseline that was not prepared", () => {
+    const directory = path.join(import.meta.dirname, "../.github/workflows");
+    const users: string[] = [];
+    const problems = readdirSync(directory)
+      .filter((file) => /\.ya?ml$/u.test(file))
+      .flatMap((file) => {
+        const workflow: unknown = Bun.YAML.parse(workflowSource(file));
+        const workflowEnv = isRecord(workflow) ? workflow["env"] : undefined;
+        return Object.entries(readWorkflowJobs(file)).flatMap(
+          ([name, { steps, env }]) => {
+            const job = `${file}:${name}`;
+            const flattened = flattenWorkflowSteps(steps);
+            if (
+              flattened.some((step) => step["uses"] === PREPARE_BASELINE_ACTION)
+            ) {
+              users.push(job);
+            }
+            return preparedBaselineProblems({
+              job,
+              steps: flattened,
+              inheritedEnv: [workflowEnv, env],
+            });
+          },
+        );
+      });
+    expect(problems).toEqual([]);
+    expect(users.toSorted()).toEqual([
+      "ci.yml:ci-checks-rest",
+      "ci.yml:e2e-production-shard",
+      "ci.yml:route-smoke",
+      "network-baseline-record.yml:record",
+      "route-scale-nightly.yml:measure",
+    ]);
+  });
+
+  test("a comparison that ignores its preparation is reported", () => {
+    const prepare = { id: "budget", uses: PREPARE_BASELINE_ACTION };
+    const compare = (condition?: string) => ({
+      name: "Compare",
+      run: "bun --filter @stll/web test:e2e -- route-smoke.spec.ts",
+      ...(condition === undefined ? {} : { if: condition }),
+    });
+    const problems = (...steps: Record<string, unknown>[]) =>
+      preparedBaselineProblems({ job: "job", steps });
+    const bound = githubExpression(
+      "!cancelled() && steps.budget.outcome == 'success'",
+    );
+    expect(problems(prepare, compare())).toEqual([]);
+    expect(problems(prepare, compare("matrix.shard == 1"))).toEqual([]);
+    expect(problems(prepare, compare(bound))).toEqual([]);
+    const after = (outcome: string) =>
+      `job: "Compare" runs after a baseline preparation: ${outcome}`;
+    for (const [condition, outcomes] of [
+      ["always()", ["failure", "skipped"]],
+      [
+        "!cancelled() && steps.stack.outcome == 'success'",
+        ["failure", "skipped"],
+      ],
+      [
+        "!cancelled() || steps.budget.outcome == 'success'",
+        ["failure", "skipped"],
+      ],
+      ["!cancelled() && steps.budget.outcome != 'skipped'", ["failure"]],
+      ["!cancelled() && steps.budget.outcome != 'failure'", ["skipped"]],
+    ] as const) {
+      expect(
+        problems(prepare, compare(githubExpression(condition))),
+        condition,
+      ).toEqual(outcomes.map(after));
+    }
+    // A preparation with its own condition can be skipped in a passing job.
+    const conditional = { ...prepare, if: "matrix.shard == 1" };
+    expect(problems(conditional, compare())).toEqual([after("skipped")]);
+    expect(
+      problems(conditional, compare("steps.budget.outcome == 'success'")),
+    ).toEqual([]);
+    for (const [mode, expected] of [
+      ["write", []],
+      ["rewrite", []],
+      [RECORDING_MODE, []],
+      ["", [after("skipped")]],
+      [null, [after("skipped")]],
+      ["compare", [after("skipped")]],
+      [githubExpression("inputs.mode"), [after("skipped")]],
+    ] as const) {
+      expect(
+        problems(conditional, {
+          ...compare(),
+          env: { E2E_NETWORK_BASELINE: mode },
+        }),
+        String(mode),
+      ).toEqual([...expected]);
+    }
+    for (const tolerated of [true, githubExpression("github.ref != ''")]) {
+      expect(
+        problems({ ...prepare, "continue-on-error": tolerated }, compare()),
+      ).toEqual(["job: the baseline preparation continues on error"]);
+    }
+    expect(
+      problems({ ...prepare, "continue-on-error": false }, compare()),
+    ).toEqual([]);
+    // Without an id the condition cannot name the preparation.
+    expect(problems({ uses: PREPARE_BASELINE_ACTION }, compare(bound))).toEqual(
+      [after("failure"), after("skipped")],
+    );
+    expect(problems(compare(bound), prepare)).toEqual([
+      'job: "Compare" runs before the baseline preparation',
+    ]);
+    expect(problems(compare())).toEqual([
+      'job: "Compare" has no baseline preparation',
+    ]);
+    expect(problems(prepare, { name: "Other", run: "true" })).toEqual([
+      "job: no step is known to read the prepared baseline",
+    ]);
+  });
+
+  test("an early comparison is reported however its profile or spec is written", () => {
+    const profile = { E2E_EXECUTION_PROFILE: "network-baseline" };
+    const other = { E2E_EXECUTION_PROFILE: "standard" };
+    const prepare = { id: "budget", uses: PREPARE_BASELINE_ACTION };
+    const command = "bun --filter @stll/web test:e2e --";
+    const compare = {
+      name: "Compare",
+      run: `${command} route-smoke.spec.ts`,
+      env: profile,
+    };
+    const problems = (
+      early: Record<string, unknown>,
+      ...inheritedEnv: unknown[]
+    ) =>
+      preparedBaselineProblems({
+        job: "job",
+        steps: [{ name: "Early", ...early }, prepare, compare],
+        inheritedEnv,
+      });
+    const reported = ['job: "Early" runs before the baseline preparation'];
+    for (const run of [
+      `${command} route-smoke.spec.ts`,
+      `${command} "route-smoke.spec.ts"`,
+      `${command} 'e2e/specs/route-smoke.spec.ts'`,
+      `${command} route-smoke".spec.ts"`,
+      `${command} \\\n  route-smoke.spec.ts`,
+      `args=("route-smoke.spec.ts")\n${command} "\${args[@]}"`,
+      `${command} "route-smoke.spec.ts`,
+    ]) {
+      expect(problems({ run }), run).toEqual(reported);
+    }
+    // The selected specs are unknown here: only the profile marks the step.
+    const run = `${command} "\${specs[@]}"`;
+    expect(problems({ run })).toEqual([]);
+    expect(problems({ run, env: profile })).toEqual(reported);
+    // The lexer stops at the open quote, before the command it must find.
+    expect(problems({ run: `echo "open\n${command}`, env: profile })).toEqual(
+      reported,
+    );
+    expect(problems({ run }, undefined, profile)).toEqual(reported);
+    expect(problems({ run }, profile, undefined)).toEqual(reported);
+    expect(problems({ run }, other, profile)).toEqual(reported);
+    expect(problems({ run }, profile, other)).toEqual([]);
+    expect(problems({ run, env: other }, profile, profile)).toEqual([]);
+    expect(problems({ run, env: profile }, other, other)).toEqual(reported);
+    // A step that runs no browser tests may inherit the profile.
+    expect(problems({ run: "bun run build" }, profile, undefined)).toEqual([]);
+  });
+
+  test("an inner env decides whether a step records the baseline", () => {
+    const write = { E2E_NETWORK_BASELINE: "write" };
+    const compared = { E2E_NETWORK_BASELINE: "" };
+    const problems = (env: unknown, ...inheritedEnv: unknown[]) =>
+      preparedBaselineProblems({
+        job: "job",
+        steps: [
+          { id: "budget", uses: PREPARE_BASELINE_ACTION, if: "inputs.seed" },
+          {
+            name: "Compare",
+            run: "bun --filter @stll/web test:e2e -- route-smoke.spec.ts",
+            env,
+          },
+        ],
+        inheritedEnv,
+      });
+    const reported = [
+      'job: "Compare" runs after a baseline preparation: skipped',
+    ];
+    expect(problems(undefined, write, undefined)).toEqual([]);
+    expect(problems(undefined, undefined, write)).toEqual([]);
+    expect(problems(write, undefined, compared)).toEqual([]);
+    expect(problems(undefined, write, compared)).toEqual(reported);
+    expect(problems(compared, write, write)).toEqual(reported);
+    expect(problems({ E2E_NETWORK_BASELINE: null }, write, write)).toEqual(
+      reported,
+    );
   });
 
   test("both comparison jobs load the merge-base budget before measuring", () => {
@@ -782,8 +1131,7 @@ describe("merge-base preparation integration", () => {
       const gh = path.join(directory, "bin/gh");
       writeFileSync(
         gh,
-        // A paginated (--slurp) request receives its pages as one array.
-        '#!/usr/bin/env bash\nresponse=\'{"total_count":0,"artifacts":[],"workflow_runs":[]}\'\n[[ " $* " != *" --slurp "* ]] || response="[$response]"\nprintf \'%s\\n\' "$response"\n',
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' \'{"total_count":0,"artifacts":[],"workflow_runs":[]}\'\n',
       );
       chmodSync(gh, 0o755);
       const summary = path.join(directory, "summary");
@@ -935,7 +1283,9 @@ case "$*" in
   *actions/artifacts/3/zip*) cat "$TEST_ZIP_NEW" ;;
   *actions/artifacts/*/zip*) cat "$TEST_ZIP" ;;
   *actions/artifacts*) printf '%s\\n' "$TEST_ARTIFACTS" ;;
-  *actions/workflows/*) printf '[%s]\\n' "$TEST_RUNS" ;;
+  *actions/workflows/*)
+    while [[ "$1" != --jq ]]; do shift; done
+    jq -c "$2" <<< "$TEST_RUNS" ;;
   *actions/runs/*) printf '%s\\n' "$TEST_RUN" ;;
   *) exit 1 ;;
 esac
@@ -1033,7 +1383,12 @@ esac
         }),
         TEST_RUNS: JSON.stringify({
           workflow_runs: [
-            { event: "push", head_sha: firstBase, conclusion: "success" },
+            {
+              event: "push",
+              head_sha: firstBase,
+              conclusion: "success",
+              created_at: RUN_CREATED_AT,
+            },
           ],
         }),
         TEST_RUN: JSON.stringify({
@@ -1162,6 +1517,7 @@ esac
               event: "push",
               head_sha,
               conclusion: "success",
+              created_at: RUN_CREATED_AT,
             })),
           }),
         };
@@ -1275,7 +1631,9 @@ case "$*" in
   *status=*) echo "the API status filter is unreliable; select by conclusion" >&2; exit 1 ;;
   *actions/artifacts/*/zip*) cat "$TEST_ZIP" ;;
   *actions/artifacts*) printf '%s\\n' "$TEST_ARTIFACTS" ;;
-  *actions/workflows/*) printf '[%s]\\n' "$TEST_RUNS" ;;
+  *actions/workflows/*)
+    while [[ "$1" != --jq ]]; do shift; done
+    jq -c "$2" <<< "$TEST_RUNS" ;;
   *actions/runs/*) printf '%s\\n' "$TEST_RUN" ;;
   *) exit 1 ;;
 esac
@@ -1320,7 +1678,12 @@ esac
             }),
             TEST_RUNS: JSON.stringify({
               workflow_runs: [
-                { event: "push", head_sha: source, conclusion: "success" },
+                {
+                  event: "push",
+                  head_sha: source,
+                  conclusion: "success",
+                  created_at: RUN_CREATED_AT,
+                },
               ],
             }),
             TEST_RUN: JSON.stringify({

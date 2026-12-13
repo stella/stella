@@ -5204,6 +5204,7 @@ jobs:
           pause-native-extraction: "true"
 
       - name: Prepare merge-base network budget
+        id: network-budget
         if: startsWith(matrix.mode, 'network-baseline-')
         timeout-minutes: 5
         uses: ./.github/actions/prepare-network-baseline
@@ -5222,14 +5223,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Without the stack and the web build there is nothing to measure: a
-      # failed setup fails the job with its own cause, not as page loads.
+      # Without the stack, the web build and the budget there is nothing to
+      # compare: a failed setup fails the job with its own cause, not as page
+      # loads or missing routes.
       - name: Configure flaky-test quarantine
         if: ${{ startsWith(matrix.mode, 'network-baseline-') && !cancelled() && steps.e2e-stack.outcome == 'success' }}
         uses: ./.github/actions/flaky-test-quarantine
 
       - name: Check route network baseline
-        if: ${{ startsWith(matrix.mode, 'network-baseline-') && !cancelled() && steps.e2e-stack.outcome == 'success' }}
+        if: ${{ startsWith(matrix.mode, 'network-baseline-') && !cancelled() && steps.e2e-stack.outcome == 'success' && steps.network-budget.outcome == 'success' }}
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         timeout-minutes: 14
         id: network-baseline
@@ -5396,6 +5398,7 @@ jobs:
       # Keep fixture cardinality equal to baseline generation and prevent other
       # specs' workspace events from refetching queries during measurement.
       - name: Prepare merge-base network budget
+        id: network-budget
         timeout-minutes: 2
         if: matrix.shard == 'network-baseline'
         uses: ./.github/actions/prepare-network-baseline
@@ -5415,7 +5418,7 @@ jobs:
       - name: Check route network baseline
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         timeout-minutes: 14
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (steps.e2e-stack.outcome == 'success' && matrix.shard == 'network-baseline') }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (steps.e2e-stack.outcome == 'success' && steps.network-budget.outcome == 'success' && matrix.shard == 'network-baseline') }}
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/.cache/playwright-timings/check-route-network-baseline.json
           E2E_EXECUTION_PROFILE: network-baseline
