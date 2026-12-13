@@ -11,7 +11,7 @@ import { fetchRuntimeCredentialEndpoint } from "@/api/lib/safe-outbound-fetch";
 // imports neither the validated server environment nor the logger. What went
 // wrong is part of the outcome, and callers with a logger report it.
 
-export type AwsRuntimeCredentials = {
+type AwsRuntimeCredentials = {
   accessKeyId: string;
   secretAccessKey: string;
   sessionToken: string;
