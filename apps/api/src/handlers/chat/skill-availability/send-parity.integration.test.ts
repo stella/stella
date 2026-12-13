@@ -202,6 +202,10 @@ const openFileFieldId = (field: OpenFileField | undefined) => {
     case OPEN_FILE_FIELD.noFile: {
       return { fileFieldId: ids.fieldA1 };
     }
+    default: {
+      field satisfies never;
+      return {};
+    }
   }
 };
 

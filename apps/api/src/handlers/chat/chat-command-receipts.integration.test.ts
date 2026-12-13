@@ -423,7 +423,7 @@ describe("a send retried under its command id", () => {
     ).unwrap();
     if (imported.status !== "created") {
       s3.stop();
-      return panic(`Seeding imported nothing: ${JSON.stringify(imported)}`);
+      panic(`Seeding imported nothing: ${JSON.stringify(imported)}`);
     }
     const { entityId } = imported;
     const { versionId, propertyId } = await currentDocumentFile(
