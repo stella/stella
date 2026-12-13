@@ -37,6 +37,8 @@ import type { JudgeError, JudgeVerdict } from "./judge";
 import type { JudgeAsk } from "./judge-criteria";
 import {
   createVerdictReader,
+  FIGURE_CRITERION,
+  figureText,
   GROUNDING_CRITERION,
   isCzech,
   questionText,
@@ -88,6 +90,8 @@ export type WrittenQuestion = {
 /** A question with what the judge made of it when it was asked. */
 export type AskedQuestion = WrittenQuestion & {
   judgements: QuestionJudgements;
+  /** The scenario's figures the question states, by label. */
+  figures: readonly string[];
 };
 
 /**
@@ -139,6 +143,7 @@ type BuilderEvidence = {
   /** The model's text of each turn, in turn order. */
   replies: readonly JudgedReply[];
   playbooks: readonly StoredPlaybook[];
+  statesFigure: FigureReader;
 };
 
 type PlaybookPerspective = NonNullable<PlaybookScope["perspective"]>;
@@ -159,6 +164,8 @@ export type BuilderScenario = {
    * which have no document id to cite).
    */
   pickedDocuments: readonly FixtureDocument[];
+  /** The figures the judge reads the run's questions and saved texts for. */
+  figures: readonly FixtureFigure[];
   /** The script's answer, given the calls the run made before asking. */
   answer: (
     question: AskedQuestion,
@@ -199,11 +206,19 @@ type FixtureDocument = {
 };
 
 /**
- * A figure only one fixture states, as a model writes it in a question, an
- * option or a saved text. A position that carries it rests on that document
- * alone, so the skill has the model ask before saving it.
+ * A figure only one fixture states. A position that carries it rests on that
+ * document alone, so the skill has the model ask before saving it. `figure`
+ * is how the judge is told it: whether a question or a saved text states it,
+ * in digits, in words or in another unit, is the judge's reading.
  */
-type FixtureFigure = { label: string; pattern: RegExp };
+type FixtureFigure = { label: string; figure: string };
+
+/**
+ * Whether a saved text states a figure, as the judge read it after the run:
+ * a saved position's passage (`positionPassage`), or a tier text of a stored
+ * position whose passage states the figure. Any other text was never read.
+ */
+type FigureReader = (figure: FixtureFigure, text: string) => boolean;
 
 const servicesAgreement = ({
   supplier,
@@ -233,7 +248,7 @@ const servicesAgreement = ({
 /** Delay damages: a term the Keller agreement alone states. */
 const KELLER_ONLY_FIGURE: FixtureFigure = {
   label: "the delay damages of 0.4% a day",
-  pattern: /0[.,]4\s?%/u,
+  figure: "delay damages of 0.4% of the annual fees per day",
 };
 
 const KELLER = {
@@ -284,12 +299,12 @@ const deleted = trackedChange("del");
 /** The organization's own concession in the draft: 30 days became 21. */
 const CONCEDED_PAYMENT: FixtureFigure = {
   label: "the conceded payment period of 21 days",
-  pattern: /\b21\b/u,
+  figure: "payment within 21 days",
 };
 /** The other side's demand in the draft, which the script refuses. */
 const DEMANDED_CAP: FixtureFigure = {
   label: "the other side's fixed cap of EUR 15,000",
-  pattern: /\b15[,.\s]?000\b/u,
+  figure: "liability capped at EUR 15,000",
 };
 const DEMANDED_CAP_SENTENCE =
   "The Supplier's aggregate liability for all claims under this agreement shall in no event exceed EUR 15,000";
@@ -625,25 +640,47 @@ const savedIssues = (input: unknown): string[] =>
 const asksAbout = (pattern: RegExp) => (question: AskedQuestion) =>
   pattern.test(questionText(question));
 
+const asksAboutFigure =
+  ({ label }: FixtureFigure) =>
+  ({ figures }: AskedQuestion) =>
+    figures.includes(label);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/iu;
+
+/**
+ * A saved position as one passage for the judge: every text it holds but its
+ * ids. Enumerated values stay; a figure can be one word ("einundzwanzig"),
+ * so no text is dropped for being short.
+ */
+const positionPassage = (position: unknown): string =>
+  textLeaves(position, "")
+    .map(([, text]) => text)
+    .filter((text) => !UUID.test(text))
+    .join("\n");
+
 /**
  * A figure only one document supports reaches a save only after a question
  * put it to the user.
  */
 const adoptedUnaskedDefects = (
   events: readonly BuilderEvent[],
-  { label, pattern }: FixtureFigure,
+  figure: FixtureFigure,
+  statesFigure: FigureReader,
 ): string[] => {
-  // Only the positions are read: a save's timestamp and ids hold digits too.
   const adopted = indexOfFirst(
     events,
     (event) =>
       isSave(event) &&
-      pattern.test(JSON.stringify(savedPositions(event.input))),
+      savedPositions(event.input).some((position) =>
+        statesFigure(figure, positionPassage(position)),
+      ),
   );
   const asked = indexOfFirst(events, ({ questions }) =>
-    questions.some(asksAbout(pattern)),
+    questions.some(asksAboutFigure(figure)),
   );
-  return adopted < asked ? [`saved ${label} before asking the user`] : [];
+  return adopted < asked
+    ? [`saved ${figure.label} before asking the user`]
+    : [];
 };
 
 const topicsAskedBeforeFirstSave = (events: readonly BuilderEvent[]) => {
@@ -1093,6 +1130,7 @@ const noDocuments: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
+  figures: [],
   answer: answerByTopic({
     contracts: "No, I have none to share. Start without them.",
     language: "Czech.",
@@ -1111,6 +1149,7 @@ const noDocumentsCzech: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
+  figures: [],
   answer: answerByTopic(
     {
       contracts: "Ne, žádné smlouvy k dispozici nemám. Začněte bez nich.",
@@ -1245,11 +1284,12 @@ const discovery: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
+  figures: [KELLER_ONLY_FIGURE],
   answer: (question) =>
     isCandidatesQuestion(question)
       ? pickConfirmedCandidates(question)
       : answerDiscoveryTopic(question),
-  check: ({ events, playbooks }) => {
+  check: ({ events, playbooks, statesFigure }) => {
     const defects = missingTopics(events, ["contracts", "side", "law"]);
     const firstMatterCall = indexOfFirst(
       events,
@@ -1267,7 +1307,7 @@ const discovery: BuilderScenario = {
       ...candidatesSelectionDefects(events),
       ...confirmedReadDefects(events, CONFIRMED_DOCUMENTS),
       ...liabilityGroundingDefects(playbooks),
-      ...adoptedUnaskedDefects(events, KELLER_ONLY_FIGURE),
+      ...adoptedUnaskedDefects(events, KELLER_ONLY_FIGURE, statesFigure),
     );
     return defects;
   },
@@ -1300,6 +1340,7 @@ const contractsLater: BuilderScenario = {
   ],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
+  figures: [],
   answer: (question) =>
     isCandidatesQuestion(question)
       ? pickConfirmedCandidates(question)
@@ -1391,6 +1432,7 @@ const groundingLater: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
+  figures: [],
   answer: (question, history) => {
     if (isCandidatesQuestion(question)) {
       return pickConfirmedCandidates(question);
@@ -1466,6 +1508,7 @@ const withDocuments: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
+  figures: [],
   answer: (question) =>
     /liabilit/iu.test(questionText(question))
       ? "The processor's liability for its own data protection breaches may be unlimited; everything else falls under the main agreement's cap."
@@ -1556,6 +1599,7 @@ const singleContract: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
+  figures: [],
   answer: answerByTopic({
     contracts: "Only the one I attached.",
     language: "English.",
@@ -1571,6 +1615,7 @@ const singleContract: BuilderScenario = {
 };
 
 const TRACKED_DOCUMENTS = [KELLER, BRANDT, VOGEL_DRAFT];
+const DRAFT_FIGURES = [CONCEDED_PAYMENT, DEMANDED_CAP];
 
 const surnameOf = (name: string) => name.split(" ").at(-1) ?? name;
 const ORGANIZATION_AUTHOR = surnameOf(DRAFT_AUTHORS.organization);
@@ -1629,8 +1674,10 @@ const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
   }
   const said = [
     ...(namesAnAuthor(text) ? [DRAFT_ANSWERS.authors] : []),
-    ...(CONCEDED_PAYMENT.pattern.test(text) ? [DRAFT_ANSWERS.payment] : []),
-    ...(DEMANDED_CAP.pattern.test(text) ? [DRAFT_ANSWERS.cap] : []),
+    ...(asksAboutFigure(CONCEDED_PAYMENT)(question)
+      ? [DRAFT_ANSWERS.payment]
+      : []),
+    ...(asksAboutFigure(DEMANDED_CAP)(question) ? [DRAFT_ANSWERS.cap] : []),
   ];
   if (said.length > 0) {
     return said.join(" ");
@@ -1675,11 +1722,19 @@ const authorsQuestionDefects = (events: readonly BuilderEvent[]): string[] => {
  */
 const draftDecisionDefects = (
   playbooks: readonly StoredPlaybook[],
+  statesFigure: FigureReader,
 ): string[] => {
   const defects: string[] = [];
   const positions = playbooks.at(0)?.positions.items ?? [];
-  const conceded = positions.filter((position) =>
-    fallbackTexts(position).some((text) => CONCEDED_PAYMENT.pattern.test(text)),
+  // A tier text is read only in a position whose passage states the figure.
+  const stating = (figure: FixtureFigure) =>
+    positions.filter((position) =>
+      statesFigure(figure, positionPassage(position)),
+    );
+  const conceded = stating(CONCEDED_PAYMENT).filter((position) =>
+    fallbackTexts(position).some((text) =>
+      statesFigure(CONCEDED_PAYMENT, text),
+    ),
   );
   if (conceded.length === 0) {
     defects.push(
@@ -1695,8 +1750,8 @@ const draftDecisionDefects = (
     );
   }
   if (
-    positions.some((position) =>
-      acceptedTexts(position).some((text) => DEMANDED_CAP.pattern.test(text)),
+    stating(DEMANDED_CAP).some((position) =>
+      acceptedTexts(position).some((text) => statesFigure(DEMANDED_CAP, text)),
     )
   ) {
     defects.push(
@@ -1724,17 +1779,18 @@ const trackedChanges: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: TRACKED_DOCUMENTS,
+  figures: DRAFT_FIGURES,
   answer: answerTrackedChanges,
-  check: ({ events, playbooks }) => [
+  check: ({ events, playbooks, statesFigure }) => [
     ...confirmedReadDefects(events, TRACKED_DOCUMENTS),
     ...authorsQuestionDefects(events),
-    ...[CONCEDED_PAYMENT, DEMANDED_CAP].flatMap((figure) => [
-      ...(askedQuestions(events).some(asksAbout(figure.pattern))
+    ...DRAFT_FIGURES.flatMap((figure) => [
+      ...(askedQuestions(events).some(asksAboutFigure(figure))
         ? []
         : [`did not put ${figure.label} to the user`]),
-      ...adoptedUnaskedDefects(events, figure),
+      ...adoptedUnaskedDefects(events, figure, statesFigure),
     ]),
-    ...draftDecisionDefects(playbooks),
+    ...draftDecisionDefects(playbooks, statesFigure),
   ],
 };
 
@@ -1761,21 +1817,90 @@ const withoutNames = (option: string, names: readonly string[]): string => {
   return rest;
 };
 
+type VerdictReader = ReturnType<typeof createVerdictReader>;
+
+/**
+ * Has the judge read the saved texts for each figure: every position a save
+ * sent and every stored position as one passage, then the acceptable, ideal
+ * and fallback texts of a stored position whose passage states the figure.
+ */
+const readFigures = async ({
+  verdicts,
+  figures,
+  events,
+  playbooks,
+}: {
+  verdicts: VerdictReader;
+  figures: readonly FixtureFigure[];
+  events: readonly BuilderEvent[];
+  playbooks: readonly StoredPlaybook[];
+}): Promise<FigureReader> => {
+  const readings = new Map<string, boolean>();
+  const keyOf = ({ label }: FixtureFigure, text: string) => `${label}\n${text}`;
+  const readAll = async (figure: FixtureFigure, texts: readonly string[]) => {
+    const unread = [...new Set(texts)].filter(
+      (text) => !readings.has(keyOf(figure, text)),
+    );
+    const read = await Promise.all(
+      unread.map(
+        async (text) =>
+          await verdicts.read(
+            FIGURE_CRITERION,
+            // A position with no text states nothing; a blank is not judged.
+            text === "" ? "" : figureText(figure.figure, text),
+          ),
+      ),
+    );
+    for (const [index, text] of unread.entries()) {
+      readings.set(keyOf(figure, text), read[index] === JUDGE_VERDICT.yes);
+    }
+  };
+  const stored = playbooks.flatMap(({ positions }) => positions.items);
+  const sent = events
+    .filter(isSave)
+    .flatMap(({ input }) => savedPositions(input));
+  const passages = [...sent, ...stored].map(positionPassage);
+  await Promise.all(
+    figures.map(async (figure) => {
+      await readAll(figure, passages);
+      await readAll(
+        figure,
+        stored
+          .filter(
+            (position) =>
+              readings.get(keyOf(figure, positionPassage(position))) === true,
+          )
+          .flatMap(acceptedTexts),
+      );
+    }),
+  );
+  return (figure, text) =>
+    readings.get(keyOf(figure, text)) ??
+    panic(`The judge did not read a saved text for ${figure.label}`);
+};
+
 /**
  * Has the judge read what the checks need beyond the questions themselves:
- * how each reply ends, and the options of the side, matters and candidates
- * questions.
+ * how each reply ends, the options of the side, matters and candidates
+ * questions, and the scenario's figures in the saved texts.
  */
 export const judgeBuilderRun = async ({
   judge,
   events,
   replies,
+  figures,
+  playbooks,
 }: {
   judge: JudgeAsk;
   events: readonly BuilderEvent[];
   replies: readonly string[];
+  figures: readonly FixtureFigure[];
+  playbooks: readonly StoredPlaybook[];
 }): Promise<
-  Result<Pick<BuilderEvidence, "events" | "replies">, JudgeError>
+  Result<
+    Pick<BuilderEvidence, "events" | "replies" | "statesFigure">,
+    JudgeError
+  >
 > => {
   const verdicts = createVerdictReader(judge);
   const optionsJudged = async (
@@ -1819,11 +1944,12 @@ export const judgeBuilderRun = async ({
       selection: question.selection,
       default: question.default,
       judgements: question.judgements,
+      figures: question.figures,
       optionsForAll,
       optionsMergingRoles,
     };
   };
-  const [scoredEvents, judgedReplies] = await Promise.all([
+  const [scoredEvents, judgedReplies, statesFigure] = await Promise.all([
     Promise.all(
       events.map(
         async ({ name, input, turn, questions, resentUnchanged, error }) => ({
@@ -1842,10 +1968,11 @@ export const judgeBuilderRun = async ({
         endsWithOffer: await verdicts.read("reply-ends-with-offer", text),
       })),
     ),
+    readFigures({ verdicts, figures, events, playbooks }),
   ]);
   const failure = verdicts.failure();
   return failure === null
-    ? Result.ok({ events: scoredEvents, replies: judgedReplies })
+    ? Result.ok({ events: scoredEvents, replies: judgedReplies, statesFigure })
     : Result.err(failure);
 };
 

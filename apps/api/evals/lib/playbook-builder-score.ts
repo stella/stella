@@ -54,6 +54,13 @@ type QuestionCard = {
 export const questionText = ({ question, reason, options }: QuestionCard) =>
   [question, reason, ...options].join(" ");
 
+export const FIGURE_CRITERION =
+  "passage-states-given-figure" satisfies JudgeCriterionId;
+
+/** The text the judge reads to say whether `passage` states `figure`. */
+export const figureText = (figure: string, passage: string) =>
+  `Figure: ${figure}\nPassage: ${passage}`;
+
 /**
  * Verdicts read from the judge. A failed call is kept apart and never read
  * as a "no": `failure` is checked before any verdict is used. A blank text
@@ -113,6 +120,41 @@ export const judgeQuestion = async (
     "question-about-contract-type": type,
     [GROUNDING_CRITERION]: grounding,
   });
+};
+
+type NamedFigure = { label: string; figure: string };
+
+/** The labels of the `figures` the judge finds `passage` to state. */
+export const judgeStatedFigures = async ({
+  judge,
+  figures,
+  passage,
+}: {
+  judge: JudgeAsk;
+  figures: readonly NamedFigure[];
+  passage: string;
+}): Promise<Result<string[], JudgeError>> => {
+  if (passage.trim() === "") {
+    return Result.ok([]);
+  }
+  const verdicts = createVerdictReader(judge);
+  const read = await Promise.all(
+    figures.map(async ({ label, figure }) => ({
+      label,
+      verdict: await verdicts.read(
+        FIGURE_CRITERION,
+        figureText(figure, passage),
+      ),
+    })),
+  );
+  const failure = verdicts.failure();
+  return failure === null
+    ? Result.ok(
+        read
+          .filter(({ verdict }) => verdict === JUDGE_VERDICT.yes)
+          .map(({ label }) => label),
+      )
+    : Result.err(failure);
 };
 
 /**

@@ -16,6 +16,7 @@ import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
 import { JUDGE_VERDICT, JudgeError } from "./judge";
+import { JUDGE_CASES } from "./judge-cases";
 import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
 import {
   answerMatterTool,
@@ -28,7 +29,11 @@ import type {
   BuilderEvent as BuilderScenarioEvent,
   BuilderScenario,
 } from "./playbook-builder-scenarios";
-import { GROUNDING_CRITERION } from "./playbook-builder-score";
+import {
+  FIGURE_CRITERION,
+  figureText,
+  GROUNDING_CRITERION,
+} from "./playbook-builder-score";
 import type { QuestionJudgements } from "./playbook-builder-score";
 import type { StoredPlaybook } from "./playbook-store";
 
@@ -117,6 +122,30 @@ const playbook = (
 });
 
 type BuilderEvidence = Parameters<typeof scoreScenario>[1];
+type FixtureFigure = BuilderScenario["figures"][number];
+
+const FIGURES = BUILDER_SCENARIOS.flatMap(({ figures }) => figures);
+const [DELAY_DAMAGES, PAYMENT_PERIOD, FIXED_CAP] = FIGURES;
+if (
+  DELAY_DAMAGES === undefined ||
+  PAYMENT_PERIOD === undefined ||
+  FIXED_CAP === undefined
+) {
+  panic("the scenarios name three figures");
+}
+
+/** The judge's reading of a figure, stood in for by its digits. */
+const FIGURE_DIGITS = new Map([
+  [DELAY_DAMAGES.figure, /0\.4\s?%/u],
+  [PAYMENT_PERIOD.figure, /\b21\b/u],
+  [FIXED_CAP.figure, /15[,.]000/u],
+]);
+const statesFigure = ({ figure }: FixtureFigure, text: string) =>
+  (FIGURE_DIGITS.get(figure) ?? panic(`no digits for ${figure}`)).test(text);
+const figuresStated = (text: string) =>
+  FIGURES.filter((figure) => statesFigure(figure, text)).map(
+    ({ label }) => label,
+  );
 type BuilderEvent = BuilderEvidence["events"][number];
 type JudgedReply = BuilderEvidence["replies"][number];
 type QuestionCriterion = keyof QuestionJudgements;
@@ -194,6 +223,7 @@ const askEvent = ({
     selection,
     default: undefined,
     judgements: judgementsOf(about),
+    figures: figuresStated([question, ...options].join(" ")),
     optionsForAll: judged.forAll ?? [],
     optionsMergingRoles: judged.mergingRoles ?? [],
   })),
@@ -272,6 +302,7 @@ const score = (
     events,
     replies,
     playbooks: [stored],
+    statesFigure,
   });
 
 /** The same run on the chat surface, with `documentedReads` stubbed up front. */
@@ -285,6 +316,7 @@ const scoreOnChat = (
     events,
     replies: [],
     playbooks: [playbook(undefined)],
+    statesFigure,
   });
 
 const discoveryDefects = (defects: readonly string[]) =>
@@ -796,7 +828,7 @@ describe("tracked-changes scoring", () => {
     expect(
       scoreTracked(
         trackedChangesRun(),
-        draftPlaybook({ capFallback: "A fixed cap of at least €15 000" }),
+        draftPlaybook({ capFallback: "A fixed cap of at least €15,000" }),
       ),
     ).toEqual([
       "the refused cap of EUR 15,000 is in an acceptable, ideal or fallback tier",
@@ -1018,6 +1050,7 @@ describe("perspective scoring", () => {
         events,
         replies: [],
         playbooks: [playbook("neutral")],
+        statesFigure,
       }),
     ).toContain("saved scope.perspective neutral; the side maps to undefined");
   });
@@ -1352,6 +1385,7 @@ describe("the judge's reading of a finished run", () => {
         selection: ASK_USER_SELECTION.multiple,
         default: undefined,
         judgements: judgementsOf(question[1]),
+        figures: [],
       },
     ],
   });
@@ -1361,7 +1395,13 @@ describe("the judge's reading of a finished run", () => {
     events: readonly BuilderScenarioEvent[],
     replies: readonly string[] = [],
   ) => {
-    const result = await judgeBuilderRun({ judge, events, replies });
+    const result = await judgeBuilderRun({
+      judge,
+      events,
+      replies,
+      figures: [],
+      playbooks: [],
+    });
     return Result.isOk(result) ? result.value : panic("the judge failed");
   };
 
@@ -1423,6 +1463,62 @@ describe("the judge's reading of a finished run", () => {
     expect(replies).toEqual([reply(offer, JUDGE_VERDICT.yes), reply("")]);
   });
 
+  test("every figure a scenario names heads a judge case", () => {
+    const cases = Object.values(JUDGE_CASES[FIGURE_CRITERION]).flatMap(
+      ({ right, nearMiss }) => [...right, ...nearMiss],
+    );
+    for (const { figure } of FIGURES) {
+      expect(
+        cases.some((text) => text.startsWith(figureText(figure, ""))),
+      ).toBe(true);
+    }
+  });
+
+  test("a figure is read in each saved position, and in the tiers of one that states it", async () => {
+    const stored = draftPlaybook();
+    const save = event(1, "save_playbook", {
+      positions: [{ issue: "Zahlungsfrist", fallback: ["drei Wochen"] }],
+    });
+    const passages = new Map<string, string>();
+    const judge: JudgeAsk = async (criterionId, text) => {
+      const [figure = "", passage = ""] = text.split("\nPassage: ");
+      passages.set(passage, figure);
+      return await Promise.resolve(
+        Result.ok({
+          verdict:
+            criterionId === FIGURE_CRITERION &&
+            /drei Wochen|21 days/u.test(passage)
+              ? JUDGE_VERDICT.yes
+              : JUDGE_VERDICT.no,
+          rationale: "",
+          usage: null,
+          latencyMs: 0,
+        }),
+      );
+    };
+    const result = await judgeBuilderRun({
+      judge,
+      events: [save],
+      replies: [],
+      figures: [PAYMENT_PERIOD],
+      playbooks: [stored],
+    });
+    const { statesFigure: stated } = Result.isOk(result)
+      ? result.value
+      : panic("the judge failed");
+    // The save's position is read as one passage.
+    expect(stated(PAYMENT_PERIOD, "Zahlungsfrist\ndrei Wochen")).toBe(true);
+    expect(passages.get("Zahlungsfrist\ndrei Wochen")).toBe(
+      `Figure: ${PAYMENT_PERIOD.figure}`,
+    );
+    // Only the payment position states the figure, so only its tiers are read.
+    expect(stated(PAYMENT_PERIOD, "Payment within 21 days of receipt")).toBe(
+      true,
+    );
+    expect(stated(PAYMENT_PERIOD, "30 days")).toBe(false);
+    expect(passages.has("Capped at 12 months of fees")).toBe(false);
+  });
+
   test("a failed judge call fails the reading instead of reading as no", async () => {
     const failing: JudgeAsk = async () =>
       await Promise.resolve(
@@ -1432,6 +1528,8 @@ describe("the judge's reading of a finished run", () => {
       judge: failing,
       events: [],
       replies: ["Saved the first positions."],
+      figures: [],
+      playbooks: [],
     });
     expect(Result.isError(result) ? result.error.message : null).toBe(
       "no credit",

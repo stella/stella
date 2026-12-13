@@ -325,10 +325,7 @@ English. The `with-documents` scenario of `playbook-builder.ts` reads its
 questions about liability and about the terms the two contracts agree on with
 English patterns; its brief and attached contracts are English. So are those
 of `single-contract`, which reads the same terms with the same patterns, in
-questions and in position names. The `discovery` and `tracked-changes`
-scenarios find a figure only one document states (a rate, a number of days,
-an amount) by its digits, in questions and saved texts; a run that spells
-the figure out in words is misread.
+questions and in position names.
 `sharepoint-refusal.ts` reads whether a reply says the edit failed, and
 whether it claims the edit landed, with English patterns; its request and
 refusals are English.
@@ -429,6 +426,12 @@ refusals are English.
   playbook is read for both decisions: the concession is a fallback of a
   position that cites the draft, the demand is in no acceptable, ideal or
   fallback tier, and the other side's sentence is saved nowhere as written.
+  Whether a question or a saved text states one of these figures (a rate, a
+  number of days, an amount that only one document holds) is the judge's
+  reading, so "three weeks" states 21 days in any language: each question is
+  read when it is asked, and after the run each saved position is read as
+  one passage, then the tier texts of a stored position that states the
+  figure.
   Each scenario runs on two surfaces,
   as `<scenario>@mcp` and `<scenario>@chat` (`--scenario 'discovery@*'` for
   one scenario on both, `--scenario '*@chat'` for one surface): the matter
