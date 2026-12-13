@@ -283,6 +283,12 @@ export const createSESTransport = (
         headers: { "content-type": "application/json" },
         body: serializeSesSendEmailBody(input),
         maxBytes: SES_MAX_RESPONSE_BYTES,
+        // SendEmail takes no idempotency key, so a connection lost after SES
+        // accepted the message delivers a second copy. That is acceptable: a
+        // repeated sign-in code or notice is harmless, a missing one is not,
+        // and the AWS SDK repeats this request too. One that uses up the
+        // timeout is not repeated.
+        retry: "transient",
         timeoutMs: SES_REQUEST_TIMEOUT_MS,
         credentials,
       });

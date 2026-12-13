@@ -6,7 +6,7 @@ import { Temporal } from "@stll/time";
 
 import { sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
 import type { SqsQueue } from "@/api/lib/email/sqs-queue-url";
-import { errorTag } from "@/api/lib/errors/error-tag";
+import { errorSystemFields } from "@/api/lib/errors/utils";
 import type { logger as appLogger } from "@/api/lib/observability/logger";
 
 // SQS caps a message body at 256 KiB. A longer body did not come from the
@@ -91,6 +91,10 @@ export const sqsClientFor = ({ region }: SqsQueue): SqsClient => {
         },
         body,
         maxBytes: SQS_MAX_RESPONSE_BYTES,
+        // Every target may be repeated: deletes, releases and depth reads
+        // converge, and messages leased by a receive whose answer was lost
+        // return to the queue when their visibility timeout ends.
+        retry: "transient",
         timeoutMs,
         signal,
       });
@@ -281,7 +285,7 @@ export const drainSnsQueue = async ({
       deleteFailed += 1;
       logger.warn(`${logPrefix}.delete_failed`, {
         "queue.delivery_id": deliveryId,
-        "error.type": errorTag(deleted.error),
+        ...errorSystemFields(deleted.error),
       });
     }
   };
@@ -326,9 +330,9 @@ export const drainSnsQueue = async ({
       releaseFailed += 1;
       logger.warn(`${logPrefix}.release_failed`, {
         "queue.delivery_id": message?.MessageId ?? "unknown",
-        "error.type": released.isErr()
-          ? errorTag(released.error)
-          : "SqsBatchEntryError",
+        ...(released.isErr()
+          ? errorSystemFields(released.error)
+          : { "error.type": "SqsBatchEntryError" }),
       });
     }
   };

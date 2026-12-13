@@ -159,7 +159,7 @@ describe("resolveAwsRegion and resolveAwsDefaultCredentials", () => {
         `
           const { resolveAwsDefaultCredentials } = await import("./src/lib/aws/sigv4.ts");
           const resolved = await resolveAwsDefaultCredentials();
-          console.log(JSON.stringify(resolved.isOk() ? resolved.value : resolved.error.code));
+          console.log(JSON.stringify(resolved.isOk() ? resolved.value : resolved.error.reason));
         `,
       ],
       cwd: fileURLToPath(new URL("../../..", import.meta.url)),

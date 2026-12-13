@@ -93,6 +93,7 @@ const fetchCloudWatchMetricData = async (
       MetricDataQueries: input.MetricDataQueries,
     }),
     maxBytes: CLOUDWATCH_MAX_RESPONSE_BYTES,
+    retry: "transient",
     timeoutMs,
     signal: abortSignal,
   });
