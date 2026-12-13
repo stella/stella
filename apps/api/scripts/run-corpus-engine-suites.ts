@@ -94,6 +94,11 @@ export const CORPUS_ENGINE_TEST_SUITES = [
     handover: ["v09", "v093", "v09"],
   },
   {
+    file: "src/lib/legal-search/corpus-index-config-attestation.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.postgres,
+    handover: ["v09", "v093"],
+  },
+  {
     file: "src/lib/legal-search/corpus-index-replacement-gap.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
   },

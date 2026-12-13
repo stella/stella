@@ -540,6 +540,20 @@ describe("a suite whose engine keeps its metastore in Postgres", () => {
   });
 });
 
+test("the index configurations are attested on every engine build in use", () => {
+  const stages = planCorpusEngineSuites({
+    outputRoot: "unused",
+    runId: "attestation",
+  }).flatMap((suite) =>
+    suite.file.endsWith("corpus-index-config-attestation.contract.test.ts")
+      ? suite.stages
+      : [],
+  );
+  expect(new Set<string>(stages)).toEqual(
+    new Set(Object.keys(CORPUS_ENGINE_RUNTIMES)),
+  );
+});
+
 test("a handover passes one metastore and one data volume from build to build, each in a test process of its own", async () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "corpus-handover-"));
   const commands: SuiteCommand[] = [];
