@@ -307,6 +307,8 @@ const loadRecords = async (records: readonly BulkDecisionRecord[]) => {
             ...shard,
             manifest: { ...shard.manifest, decisions: records.length },
           },
+          location: TEST_OUTPUT_PREFIX,
+          versions: loaded.versions,
           quarantined: loaded.quarantined,
         }),
     )

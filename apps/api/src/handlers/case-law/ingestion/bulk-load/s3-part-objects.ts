@@ -11,8 +11,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import {
   addS3ObjectTag,
+  headBucketObjectVersion,
   listS3ObjectKeys,
   readBucketObjectBoundedIfPresent,
+  readBucketObjectVersionIfPresent,
 } from "@/api/lib/s3";
 
 /**
@@ -30,7 +32,7 @@ const BULK_OBJECT_MAX_BYTES = 1024 * 1024 * 1024;
 
 /**
  * Keys a listing may hold: every file of every shard one part can number. The
- * loader lists one part's shards, or one shard's files, never more.
+ * loader lists only one part to discover shard manifests.
  */
 const BULK_LISTING_KEYS_MAX =
   BULK_PART_SHARDS_MAX * Object.keys(BULK_SHARD_FILES).length;
@@ -68,7 +70,10 @@ export const s3BulkPartObjects = ({
   readExtractManifest: (
     input: BulkPartClaim["input"],
   ) => Promise<Uint8Array | null>;
-  tagLoaded: (keys: readonly string[]) => Promise<void>;
+  tagLoaded: (
+    key: string,
+    versionId: string,
+  ) => ReturnType<typeof addS3ObjectTag>;
 } => {
   const within = (operation: keyof typeof BULK_OBJECT_DEADLINE_MS) => {
     const operationSignal = AbortSignal.any([
@@ -85,10 +90,13 @@ export const s3BulkPartObjects = ({
   };
   return {
     objects: {
-      read: async (key) =>
-        await readBucketObjectBoundedIfPresent({
+      headVersion: async (key) =>
+        await headBucketObjectVersion({ bucket, key, ...within("read") }),
+      read: async (key, versionId) =>
+        await readBucketObjectVersionIfPresent({
           bucket,
           key,
+          ...(versionId && { versionId }),
           maxBytes: BULK_OBJECT_MAX_BYTES,
           ...within("read"),
         }),
@@ -120,19 +128,13 @@ export const s3BulkPartObjects = ({
         maxBytes: BULK_OBJECT_MAX_BYTES,
         ...within("read"),
       }),
-    // A shard has a handful of objects: tagged side by side.
-    tagLoaded: async (keys) => {
-      await Promise.all(
-        keys.map(
-          async (key) =>
-            await addS3ObjectTag({
-              bucket,
-              key,
-              tag: BULK_LOAD_LOADED_TAG,
-              ...within("tag"),
-            }),
-        ),
-      );
-    },
+    tagLoaded: async (key, versionId) =>
+      await addS3ObjectTag({
+        bucket,
+        key,
+        versionId,
+        tag: BULK_LOAD_LOADED_TAG,
+        ...within("tag"),
+      }),
   };
 };

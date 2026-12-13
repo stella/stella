@@ -131,6 +131,7 @@ const open = async (
     extract: string;
     part: string;
     shard: AdmittedBulkShard;
+    version: string;
     quarantined: BulkQuarantineRecord[];
   }> = {},
 ) =>
@@ -141,6 +142,13 @@ const open = async (
         extract: overrides.extract ?? TEST_EXTRACT,
         part: overrides.part ?? TEST_PART,
         shard: overrides.shard ?? shard,
+        location: TEST_EXTRACT,
+        versions: {
+          decisions: overrides.version ?? "original",
+          members: "original",
+          manifest: "original",
+          quarantine: "original",
+        },
         quarantined: overrides.quarantined ?? quarantined,
       }),
   );
@@ -171,6 +179,7 @@ test("a shard opens once with its quarantined records, and reopens where it stoo
     loaded: false,
     objectsMarked: false,
   });
+  expect((await open({ version: "changed" })).isErr()).toBe(true);
   const kept = await exceptionRows();
   expect(kept).toHaveLength(shard.manifest.quarantined);
   expect(kept).toContainEqual({

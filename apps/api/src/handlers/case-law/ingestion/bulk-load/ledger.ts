@@ -1,15 +1,7 @@
 import { panic, Result } from "better-result";
-import {
-  and,
-  asc,
-  eq,
-  isNotNull,
-  isNull,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { isDeepStrictEqual } from "node:util";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
@@ -22,6 +14,8 @@ import type { Transaction } from "@/api/db/types";
 import {
   type AdmittedBulkShard,
   BULK_PART_SHARDS_MAX,
+  type LoadedBulkShard,
+  validBulkVersion,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
@@ -107,6 +101,15 @@ const updateBulkLoadShardTx = async (
     .where(and(shardWhere(key), where))
     .returning(progressColumns);
 
+const completeVersions = (pins: LoadedBulkShard["versions"] | undefined) =>
+  pins &&
+  validBulkVersion(pins.manifest) &&
+  validBulkVersion(pins.members) &&
+  validBulkVersion(pins.decisions) &&
+  validBulkVersion(pins.quarantine)
+    ? pins
+    : undefined;
+
 /**
  * Open a shard's ledger row, or read the one an earlier attempt opened.
  *
@@ -125,7 +128,11 @@ export const openBulkLoadShardTx = async (
     part,
     shard,
     quarantined,
+    location,
+    versions,
   }: {
+    location: string;
+    versions: LoadedBulkShard["versions"];
     key: BulkLoadShardKey;
     extract: string;
     part: string;
@@ -134,6 +141,22 @@ export const openBulkLoadShardTx = async (
     quarantined: readonly BulkQuarantineRecord[];
   },
 ): Promise<Result<BulkLoadShardProgress, BulkLoadRefusedError>> => {
+  if (!completeVersions(versions)) {
+    return Result.err(
+      new BulkLoadRefusedError({
+        message: "missing-version",
+        refusal: { type: "ledger-mismatch" },
+      }),
+    );
+  }
+  const finalization = {
+    location,
+    manifest: shard.manifest,
+    versions,
+    pack: quarantined.some(({ raw }) => raw !== null)
+      ? ("shared" as const)
+      : ("disposable" as const),
+  };
   if (key.shardId !== shard.shardId) {
     return panic(`Ledger key ${key.shardId} opens shard ${shard.shardId}`);
   }
@@ -149,6 +172,7 @@ export const openBulkLoadShardTx = async (
       ...key,
       extract,
       part,
+      finalization,
       manifestSha256: shard.manifestSha256,
       decisions: shard.manifest.decisions,
       quarantined: shard.manifest.quarantined,
@@ -196,7 +220,10 @@ export const openBulkLoadShardTx = async (
     .where(shardWhere(key));
   const row =
     held.at(0) ?? panic(`Shard ${key.shardId}'s ledger row went away`);
+  const pinned = completeVersions(row.finalization?.versions);
   if (
+    (pinned && !isDeepStrictEqual(versions, pinned)) ||
+    (row.finalization !== null && row.finalization.location !== location) ||
     row.manifestSha256 !== shard.manifestSha256 ||
     row.extract !== extract ||
     row.part !== part ||
@@ -209,6 +236,26 @@ export const openBulkLoadShardTx = async (
         refusal: { type: "ledger-mismatch" },
       }),
     );
+  }
+  if (!pinned && row.loadedAt === null) {
+    const checkpoint = caseLawBulkLoadShards.finalization;
+    const updated = await updateBulkLoadShardTx(tx, key, {
+      values: { finalization },
+      where: and(
+        isNull(caseLawBulkLoadShards.loadedAt),
+        row.finalization === null
+          ? isNull(checkpoint)
+          : eq(checkpoint, row.finalization),
+      ),
+    });
+    if (!updated.length) {
+      return Result.err(
+        new BulkLoadRefusedError({
+          message: "Shard checkpoint changed during open",
+          refusal: { type: "ledger-mismatch" },
+        }),
+      );
+    }
   }
   return Result.ok(progressOf(row));
 };
@@ -328,33 +375,6 @@ export const recordBulkLoadChunkTx = async (
 };
 
 /**
- * Pin the verified manifest before any of this shard's objects can expire.
- * Two loaders at different locations cannot both acquire the same shard.
- */
-export const reserveBulkLoadShardFinalizationTx = async (
-  tx: Transaction,
-  key: BulkLoadShardKey,
-  { location, shard }: { location: string; shard: AdmittedBulkShard },
-): Promise<boolean> => {
-  const shards = caseLawBulkLoadShards;
-  const reserved = await updateBulkLoadShardTx(tx, key, {
-    values: {
-      finalization: { location, manifest: shard.manifest },
-      objectsMarkedAt: sql`CASE WHEN ${shards.finalization} IS NOT NULL THEN ${shards.objectsMarkedAt} END`,
-    },
-    where: and(
-      isNotNull(shards.loadedAt),
-      eq(shards.manifestSha256, shard.manifestSha256),
-      or(
-        isNull(shards.finalization),
-        sql`${shards.finalization}->>'location' = ${location}`,
-      ),
-    ),
-  });
-  return reserved.length === 1;
-};
-
-/**
  * Record that a loaded shard's objects carry the loaded tag, so their expiry
  * may take them. Only a shard whose every decision committed may be marked
  * (`case_law_bulk_load_shards_marked`); marking again keeps the first time.
@@ -363,12 +383,19 @@ export const reserveBulkLoadShardFinalizationTx = async (
 export const markBulkLoadShardObjectsTx = async (
   tx: Transaction,
   key: BulkLoadShardKey,
+  retained?: {
+    location: string;
+    manifest: unknown;
+    outcome: "retained-unversioned";
+  },
 ): Promise<boolean> => {
   const shards = caseLawBulkLoadShards;
   const marked = await updateBulkLoadShardTx(tx, key, {
-    values: {
-      objectsMarkedAt: sql`COALESCE(${shards.objectsMarkedAt}, now())`,
-    },
+    values: retained
+      ? { finalization: retained }
+      : {
+          objectsMarkedAt: sql`COALESCE(${shards.objectsMarkedAt}, now())`,
+        },
     where: isNotNull(shards.loadedAt),
   });
   return marked.length === 1;
@@ -418,7 +445,10 @@ export const readBulkLoadPartProgress = async (
         // The digest of the manifest the shard was opened from, for a caller
         // that skips a loaded shard only while its manifest is unchanged.
         manifestSha256: row.manifestSha256,
-        finalization: row.finalization,
+        finalization: row.finalization && {
+          ...row.finalization,
+          versions: completeVersions(row.finalization.versions),
+        },
         ...progressOf(row),
       }));
 };
