@@ -265,7 +265,7 @@ export const BULK_DECISION_RECORD = v.pipe(
 export type BulkDecisionRecord = v.InferOutput<typeof BULK_DECISION_RECORD>;
 
 const STATED = v.pipe(v.string(), v.regex(/\S/u));
-export const BULK_COURT = v.variant("type", [
+const BULK_COURT = v.variant("type", [
   v.strictObject({
     type: v.literal("known"),
     id: v.pipe(v.string(), v.regex(/^[a-z0-9_-]+$/iu)),
