@@ -60,8 +60,8 @@ export const readChatRevisionContextChanges = async ({
           messageId: chatMessageRevisions.messageId,
           revision: chatMessageRevisions.revision,
           content: chatMessageRevisions.content,
-          nextContent: nextRevision.content,
-          currentContent: chatMessages.content,
+          hasSuccessor: sql<boolean>`${nextRevision.id} is not null`,
+          afterContent: sql<PersistedChatMessageContent>`coalesce(${nextRevision.content}, ${chatMessages.content})`,
           currentRevision: chatMessages.revision,
         })
         .from(chatMessageRevisions)
@@ -115,10 +115,7 @@ export const readChatRevisionContextChanges = async ({
       ).content;
     // Prompt context uses only the newest page; earlier edits stay in history.
     return page.items.map((row) => {
-      if (
-        row.nextContent === null &&
-        row.revision + 1 !== row.currentRevision
-      ) {
+      if (!row.hasSuccessor && row.revision + 1 !== row.currentRevision) {
         return panic(
           "Accepted chat revision is missing its successor snapshot",
         );
@@ -127,9 +124,7 @@ export const readChatRevisionContextChanges = async ({
         messageId: row.messageId,
         revision: row.revision + 1,
         before: revisionText(maskedContent(row.content)),
-        after: revisionText(
-          maskedContent(row.nextContent ?? row.currentContent),
-        ),
+        after: revisionText(maskedContent(row.afterContent)),
       };
     });
   });
