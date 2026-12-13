@@ -13,4 +13,8 @@ export const columnWidth = (length: number | undefined): number =>
 export const fitsColumn = (
   column: { length: number | undefined },
   value: string,
-): boolean => characterCount(value) <= columnWidth(column.length);
+): boolean => {
+  const width = columnWidth(column.length);
+  // UTF-16 units are never fewer than characters, so most text needs no count.
+  return value.length <= width || characterCount(value) <= width;
+};

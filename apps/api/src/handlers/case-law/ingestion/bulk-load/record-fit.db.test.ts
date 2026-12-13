@@ -118,6 +118,23 @@ const SETTLED_BEFORE = [
   "sourceDocumentId",
 ] as const satisfies readonly DecisionColumn[];
 
+/** Every bounded column of the identifiers table, by its row key. */
+const IDENTIFIER_BOUNDED = Object.entries(
+  getColumns(caseLawDecisionIdentifiers),
+).filter(([, column]) => column.length !== undefined);
+
+type IdentifierColumn = keyof typeof caseLawDecisionIdentifiers.$inferSelect;
+
+/** Left to the column's own default, a closed list. */
+const IDENTIFIER_WRITER_FILLED = [
+  "independentClaims",
+] as const satisfies readonly IdentifierColumn[];
+
+/** Read through a closed list when the chunk is prepared. */
+const IDENTIFIER_SETTLED_BEFORE = [
+  "type",
+] as const satisfies readonly IdentifierColumn[];
+
 const named = (keys: readonly string[], key: string) => keys.includes(key);
 
 /** `length` characters, a quarter of them outside the basic plane. */
@@ -221,7 +238,6 @@ const recordsAtWidth = (excess: 0 | 1) => {
   const decisions = getTableName(caseLawDecisions);
   const identifiers = getTableName(caseLawDecisionIdentifiers);
   const identifier = template.identifierRows.at(0) ?? expect.unreachable();
-  const { value, normalizedValue } = getColumns(caseLawDecisionIdentifiers);
   return [
     ...BOUNDED.flatMap(([rowKey, column]) =>
       named(WRITER_FILLED, rowKey) || named(SETTLED_BEFORE, rowKey)
@@ -242,30 +258,32 @@ const recordsAtWidth = (excess: 0 | 1) => {
             },
           ],
     ),
-    ...[value, normalizedValue].map((column) => ({
-      bound: `${identifiers}.${column.name}`,
-      maximum: columnWidth(column.length),
-      recordFor: (id: string, text: string) => ({
-        ...recordOf(id),
-        identifierRows: [
-          {
-            ...identifier,
-            [column === value ? "value" : "normalizedValue"]: text,
-          },
-        ],
-      }),
-      storedText: async (id: string) =>
-        (
-          await db
-            .select({ text: sql<string>`${column}` })
-            .from(caseLawDecisionIdentifiers)
-            .innerJoin(
-              caseLawDecisions,
-              sql`${caseLawDecisions.id} = ${caseLawDecisionIdentifiers.decisionId}`,
-            )
-            .where(sql`${caseLawDecisions.sourceDocumentId} = ${id}`)
-        ).at(0)?.text,
-    })),
+    ...IDENTIFIER_BOUNDED.flatMap(([rowKey, column]) =>
+      named(IDENTIFIER_WRITER_FILLED, rowKey) ||
+      named(IDENTIFIER_SETTLED_BEFORE, rowKey)
+        ? []
+        : [
+            {
+              bound: `${identifiers}.${column.name}`,
+              maximum: columnWidth(column.length),
+              recordFor: (id: string, text: string) => ({
+                ...recordOf(id),
+                identifierRows: [{ ...identifier, [rowKey]: text }],
+              }),
+              storedText: async (id: string) =>
+                (
+                  await db
+                    .select({ text: sql<string>`${column}` })
+                    .from(caseLawDecisionIdentifiers)
+                    .innerJoin(
+                      caseLawDecisions,
+                      sql`${caseLawDecisions.id} = ${caseLawDecisionIdentifiers.decisionId}`,
+                    )
+                    .where(sql`${caseLawDecisions.sourceDocumentId} = ${id}`)
+                ).at(0)?.text,
+            },
+          ],
+    ),
   ].map(({ recordFor, ...entry }, index) => {
     const id = String(7_100_000 + index);
     const text = textOf(entry.maximum + excess);
@@ -350,7 +368,7 @@ const storedDocuments = async () =>
       .orderBy(caseLawDecisions.sourceDocumentId)
   ).map(({ id }) => id);
 
-test("every bounded column of a decision row is the record's or the writer's", () => {
+test("every bounded column of a decision or identifier row is the record's or the writer's", () => {
   expect(
     BOUNDED.map(([rowKey]) => rowKey)
       .filter((rowKey) => !(rowKey in template.row))
@@ -360,8 +378,22 @@ test("every bounded column of a decision row is the record's or the writer's", (
   expect(SETTLED_BEFORE.filter((rowKey) => !(rowKey in template.row))).toEqual(
     [],
   );
+  const identifier = template.identifierRows.at(0) ?? expect.unreachable();
+  expect(
+    IDENTIFIER_BOUNDED.map(([rowKey]) => rowKey).filter(
+      (rowKey) => !(rowKey in identifier),
+    ),
+  ).toEqual([...IDENTIFIER_WRITER_FILLED]);
+  expect(
+    IDENTIFIER_SETTLED_BEFORE.filter((rowKey) => !(rowKey in identifier)),
+  ).toEqual([]);
   expect(recordsAtWidth(0).length).toBe(
-    BOUNDED.length - WRITER_FILLED.length - SETTLED_BEFORE.length + 2,
+    BOUNDED.length -
+      WRITER_FILLED.length -
+      SETTLED_BEFORE.length +
+      IDENTIFIER_BOUNDED.length -
+      IDENTIFIER_WRITER_FILLED.length -
+      IDENTIFIER_SETTLED_BEFORE.length,
   );
 });
 

@@ -14,7 +14,6 @@ import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
-  CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH as SOURCE_DOCUMENT_ID_LENGTH,
   type CaseLawBulkLoadExceptionKind,
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
@@ -28,6 +27,7 @@ import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-loa
 import type { BulkQuarantineRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { fitsColumn } from "@/api/lib/db/column-width";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 
@@ -173,7 +173,10 @@ export const openBulkLoadShardTx = async (
           // the message still name the record.
           sourceDocumentId:
             record.sourceDocumentId !== null &&
-            record.sourceDocumentId.length <= SOURCE_DOCUMENT_ID_LENGTH
+            fitsColumn(
+              caseLawBulkLoadExceptions.sourceDocumentId,
+              record.sourceDocumentId,
+            )
               ? record.sourceDocumentId
               : null,
           kind: "quarantined" as const,
