@@ -20,6 +20,7 @@ const FIXTURE_FILE_SUFFIX =
   ".oxlint-plugins/__fixtures__/no-direct-legislation-revision-write.fixture.ts";
 export const LEGISLATION_PARTIAL_WRITERS = {
   "apps/api/src/handlers/legislation/withdrawal.ts": [
+    "sourceObservationOrder",
     "windowDisposition",
     "windowDispositionBasis",
   ],

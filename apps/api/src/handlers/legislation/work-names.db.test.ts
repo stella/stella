@@ -9,7 +9,6 @@ import {
   legislationSources,
   legislationWorkNames,
 } from "@/api/db/schema";
-import { processLegislationDocument } from "@/api/handlers/legislation/ingestion";
 import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import { backfillLegislationWorkNamesPage } from "@/api/handlers/legislation/work-name-backfill";
 import type { LegislationWorkNameBackfillPage } from "@/api/handlers/legislation/work-name-backfill";
@@ -17,6 +16,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -111,7 +111,7 @@ afterAll(async () => {
 
 describe("ingestion", () => {
   test("writes the names a version's title states, and rewrites them when it changes", async () => {
-    const result = await processLegislationDocument(
+    const result = await processSingleLegislationDocument(
       input(
         "2012/90",
         "90/2012 Sb., o obchodních společnostech a družstvech (zákon o obchodních korporacích)",
@@ -164,7 +164,7 @@ describe("ingestion", () => {
       },
     ]);
 
-    const retitled = await processLegislationDocument(
+    const retitled = await processSingleLegislationDocument(
       input("2012/90", "90/2012 Sb., o obchodních korporacích", "2014-01-01"),
       scopedDb,
       { corpus },

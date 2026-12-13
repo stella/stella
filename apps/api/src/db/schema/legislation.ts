@@ -152,6 +152,11 @@ export const legislationSources = p.pgTable(
     adapterKey: p.varchar("adapter_key", { length: 64 }).notNull(),
     name: p.varchar({ length: 256 }).notNull(),
     enabled: p.boolean().default(true).notNull(),
+    /** Allocated before uploads so completion order cannot decide which observation wins. */
+    observationOrder: p
+      .bigint("observation_order", { mode: "bigint" })
+      .default(0n)
+      .notNull(),
     syncCursor: p.text("sync_cursor"),
     lastSyncAt: timestamptz("last_sync_at"),
     config: jsonb().$type<Record<string, unknown>>().default({}),
@@ -276,6 +281,11 @@ export const legislationDocuments = p.pgTable(
     sourceUrl: p.varchar("source_url", { length: 2048 }),
     documentUrl: p.varchar("document_url", { length: 2048 }),
     metadata: jsonb().$type<Record<string, unknown>>().default({}),
+    /** Last accepted observation, including unchanged observations. */
+    sourceObservationOrder: p
+      .bigint("source_observation_order", { mode: "bigint" })
+      .default(0n)
+      .notNull(),
     sourceHash: p.varchar("source_hash", { length: 64 }),
     /**
      * Where the publisher's response for this Expression is kept, so

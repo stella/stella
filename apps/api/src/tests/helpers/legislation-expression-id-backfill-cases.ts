@@ -19,7 +19,6 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
-import { processLegislationDocument } from "@/api/handlers/legislation/ingestion";
 import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -38,6 +37,7 @@ import {
 } from "@/api/lib/scheduler/tasks/legislation-expression-id-backfill";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -508,7 +508,7 @@ export const registerExpressionBackfillCases = ({
           );
         },
       } satisfies LegislationCorpusDependencies;
-      const result = await processLegislationDocument(
+      const result = await processSingleLegislationDocument(
         {
           sourceId: SOURCE_ID,
           eli: "eli/cz/sb/2000/11",

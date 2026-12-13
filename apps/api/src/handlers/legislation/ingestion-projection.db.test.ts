@@ -1,7 +1,11 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -10,18 +14,21 @@ import {
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
-import {
-  type LegislationCorpusDependencies,
-  processLegislationDocument,
-} from "@/api/handlers/legislation/ingestion";
+import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
+import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
+import {
+  planCorpusDocumentWrite,
+  readCorpusText,
+  reclaimCorpusUpload,
+} from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -67,8 +74,7 @@ const input = (
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
-  scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+  scopedDb = transactionScopedDb(db);
 
   await db.insert(legislationSources).values({
     id: sourceId,
@@ -91,9 +97,13 @@ afterAll(async () => {
 });
 
 test("a settled legislation write advances desired state and replay is a fixed point", async () => {
-  const first = await processLegislationDocument(input("current"), scopedDb, {
-    corpus,
-  });
+  const first = await processSingleLegislationDocument(
+    input("current"),
+    scopedDb,
+    {
+      corpus,
+    },
+  );
   if (first.type !== "stored") {
     throw new Error(`expected stored legislation, got ${first.type}`);
   }
@@ -108,7 +118,7 @@ test("a settled legislation write advances desired state and replay is a fixed p
   ).at(0);
 
   const refreshedInput = input("repealed");
-  await processLegislationDocument(refreshedInput, scopedDb, { corpus });
+  await processSingleLegislationDocument(refreshedInput, scopedDb, { corpus });
   const refreshedState = (
     await db
       .select({
@@ -120,7 +130,7 @@ test("a settled legislation write advances desired state and replay is a fixed p
       .where(eq(corpusIndexProjectionStates.entityId, first.id))
   ).at(0);
 
-  await processLegislationDocument(refreshedInput, scopedDb, { corpus });
+  await processSingleLegislationDocument(refreshedInput, scopedDb, { corpus });
   const replay = (
     await db
       .select({
@@ -139,8 +149,8 @@ test("a settled legislation write advances desired state and replay is a fixed p
   expect(replay).toEqual({ epoch: 2n, status: "repealed" });
 });
 
-test("a failed corpus refresh advances erase state and a retry restores upsert", async () => {
-  const first = await processLegislationDocument(
+test("a failed upload leaves the previous projection intact until retry", async () => {
+  const first = await processSingleLegislationDocument(
     { ...input("current"), eli: "eli/cz/sb/2012/90" },
     scopedDb,
     { corpus },
@@ -160,10 +170,10 @@ test("a failed corpus refresh advances erase state and a retry restores upsert",
     fulltext: "§ 1 Nové znění.",
     rawHash: "publisher-changed",
   };
-  const failed = await processLegislationDocument(changed, scopedDb, {
+  const failed = await processSingleLegislationDocument(changed, scopedDb, {
     corpus: failingCorpus,
   });
-  const erased = (
+  const retained = (
     await db
       .select({
         action: corpusIndexProjectionStates.desiredAction,
@@ -173,7 +183,7 @@ test("a failed corpus refresh advances erase state and a retry restores upsert",
       .where(eq(corpusIndexProjectionStates.entityId, first.id))
   ).at(0);
 
-  const retried = await processLegislationDocument(changed, scopedDb, {
+  const retried = await processSingleLegislationDocument(changed, scopedDb, {
     corpus,
   });
   const restored = (
@@ -186,16 +196,10 @@ test("a failed corpus refresh advances erase state and a retry restores upsert",
       .where(eq(corpusIndexProjectionStates.entityId, first.id))
   ).at(0);
 
-  expect(failed).toMatchObject({
-    type: "stored",
-    corpusWriteFailed: true,
-  });
-  expect(erased).toEqual({ action: "erase", epoch: 2n });
-  expect(retried).toMatchObject({
-    type: "stored",
-    corpusWriteFailed: false,
-  });
-  expect(restored).toEqual({ action: "upsert", epoch: 3n });
+  expect(failed.type).toBe("corpus-write-failed");
+  expect(retained).toEqual({ action: "upsert", epoch: 1n });
+  expect(retried.type).toBe("stored");
+  expect(restored).toEqual({ action: "upsert", epoch: 2n });
 });
 
 const bodyState = async (documentId: SafeId<"legislationDocument">) =>
@@ -203,6 +207,10 @@ const bodyState = async (documentId: SafeId<"legislationDocument">) =>
     await db
       .select({
         title: legislationDocuments.title,
+        metadata: legislationDocuments.metadata,
+        sourceHash: legislationDocuments.sourceHash,
+        raw: legislationDocuments.sourceRawS3Key,
+        epoch: corpusIndexProjectionStates.desiredEpoch,
         fulltext: legislationDocuments.fulltext,
         textS3Key: legislationDocuments.textS3Key,
         astS3Key: legislationDocuments.astS3Key,
@@ -218,11 +226,6 @@ const bodyState = async (documentId: SafeId<"legislationDocument">) =>
       .where(eq(legislationDocuments.id, documentId))
   ).at(0);
 
-/**
- * Runs the corpus write only after `inspect` has seen the database as the
- * row's own commit left it, i.e. as a reader sees it while the object-storage
- * copy is still in flight (or never arrives because the process died).
- */
 const corpusWritingAfter = (
   inspect: () => Promise<void>,
 ): LegislationCorpusDependencies => ({
@@ -235,7 +238,7 @@ const corpusWritingAfter = (
 
 test("a changed body is never read through the previous body's corpus pointers", async () => {
   const eli = "eli/cz/sb/2012/91";
-  const first = await processLegislationDocument(
+  const first = await processSingleLegislationDocument(
     { ...input("current"), eli },
     scopedDb,
     { corpus },
@@ -255,26 +258,14 @@ test("a changed body is never read through the previous body's corpus pointers",
     rawHash: "publisher-new-wording",
   };
   const inFlight: Awaited<ReturnType<typeof bodyState>>[] = [];
-  await processLegislationDocument(changed, scopedDb, {
+  await processSingleLegislationDocument(changed, scopedDb, {
     corpus: corpusWritingAfter(async () => {
       inFlight.push(await bodyState(first.id));
     }),
   });
   const after = await bodyState(first.id);
 
-  // While the new body is not yet in object storage, the row's own columns
-  // carry it and no pointer names the old copy; search stops serving it.
-  expect(inFlight).toEqual([
-    {
-      title: changed.title,
-      fulltext: changed.fulltext,
-      textS3Key: null,
-      astS3Key: null,
-      normalizedS3Key: null,
-      contentHash: null,
-      action: "erase",
-    },
-  ]);
+  expect(inFlight).toEqual([settled]);
   expect(after?.title).toBe(changed.title);
   expect(after?.textS3Key).not.toBeNull();
   expect(after?.textS3Key).not.toBe(settled?.textS3Key);
@@ -284,7 +275,7 @@ test("a changed body is never read through the previous body's corpus pointers",
 
 test("a metadata-only refresh keeps serving its unchanged body from the corpus", async () => {
   const eli = "eli/cz/sb/2012/92";
-  const first = await processLegislationDocument(
+  const first = await processSingleLegislationDocument(
     { ...input("current"), eli },
     scopedDb,
     { corpus },
@@ -295,7 +286,7 @@ test("a metadata-only refresh keeps serving its unchanged body from the corpus",
   const settled = await bodyState(first.id);
 
   const inFlight: Awaited<ReturnType<typeof bodyState>>[] = [];
-  await processLegislationDocument(
+  await processSingleLegislationDocument(
     {
       ...input("current"),
       eli,
@@ -310,18 +301,18 @@ test("a metadata-only refresh keeps serving its unchanged body from the corpus",
     },
   );
 
-  // The same body: its pointers and hash stay, so nothing falls back to the
-  // columns and the projection keeps its upsert.
-  expect(inFlight).toMatchObject([
-    {
-      title: "Občanský zákoník (opravený název)",
-      textS3Key: settled?.textS3Key,
-      astS3Key: settled?.astS3Key,
-      normalizedS3Key: settled?.normalizedS3Key,
-      contentHash: settled?.contentHash,
-      action: "upsert",
-    },
-  ]);
+  expect(inFlight).toEqual([settled]);
+  const after = await bodyState(first.id);
+  if (!settled || !after) {
+    panic("Missing statute after title correction");
+  }
+  expect(after.sourceHash).not.toBe(settled.sourceHash);
+  expect(after).toEqual({
+    ...settled,
+    sourceHash: after.sourceHash,
+    epoch: 2n,
+    title: "Občanský zákoník (opravený název)",
+  });
 });
 
 const withdrawalState = async (documentId: SafeId<"legislationDocument">) =>
@@ -350,7 +341,9 @@ test("a replay keeps a withdrawn version's stored kind, so its payload revision 
   const live = { ...input("current"), eli: "eli/cz/sb/2012/92" };
   const replay = { ...live, origin: "stored-raw-replay" } as const;
 
-  const first = await processLegislationDocument(live, scopedDb, { corpus });
+  const first = await processSingleLegislationDocument(live, scopedDb, {
+    corpus,
+  });
   if (first.type !== "stored") {
     throw new Error(`expected stored legislation, got ${first.type}`);
   }
@@ -367,11 +360,15 @@ test("a replay keeps a withdrawn version's stored kind, so its payload revision 
     .where(eq(legislationDocuments.id, first.id));
   const withdrawn = await withdrawalState(first.id);
 
-  await processLegislationDocument(replay, scopedDb, { corpus });
+  await processSingleLegislationDocument(replay, scopedDb, { corpus });
   const afterReplay = await withdrawalState(first.id);
-  const replayedAgain = await processLegislationDocument(replay, scopedDb, {
-    corpus,
-  });
+  const replayedAgain = await processSingleLegislationDocument(
+    replay,
+    scopedDb,
+    {
+      corpus,
+    },
+  );
   const afterSecondReplay = await withdrawalState(first.id);
 
   expect(afterReplay).toMatchObject({
@@ -392,7 +389,9 @@ test("a withdrawn version erases, a replay of its stored payload keeps it withdr
   } as const;
   const replay = { ...live, origin: "stored-raw-replay" } as const;
 
-  const first = await processLegislationDocument(live, scopedDb, { corpus });
+  const first = await processSingleLegislationDocument(live, scopedDb, {
+    corpus,
+  });
   if (first.type !== "stored") {
     throw new Error(`expected stored legislation, got ${first.type}`);
   }
@@ -406,19 +405,23 @@ test("a withdrawn version erases, a replay of its stored payload keeps it withdr
     })
     .where(eq(legislationDocuments.id, first.id));
 
-  const replayed = await processLegislationDocument(replay, scopedDb, {
+  const replayed = await processSingleLegislationDocument(replay, scopedDb, {
     corpus,
   });
   const afterReplay = await withdrawalState(first.id);
-  const replayedAgain = await processLegislationDocument(replay, scopedDb, {
-    corpus,
-  });
+  const replayedAgain = await processSingleLegislationDocument(
+    replay,
+    scopedDb,
+    {
+      corpus,
+    },
+  );
   const afterSecondReplay = await withdrawalState(first.id);
-  const relisted = await processLegislationDocument(live, scopedDb, {
+  const relisted = await processSingleLegislationDocument(live, scopedDb, {
     corpus,
   });
   const restored = await withdrawalState(first.id);
-  const relistedAgain = await processLegislationDocument(live, scopedDb, {
+  const relistedAgain = await processSingleLegislationDocument(live, scopedDb, {
     corpus,
   });
 
@@ -448,102 +451,246 @@ test("a withdrawn version erases, a replay of its stored payload keeps it withdr
   });
   expect(relistedAgain).toMatchObject({ id: first.id, skipped: true });
 });
-
-test("refresh sequences keep database metadata and corpus text on one revision", async () => {
-  const eli = "revision-sequence-matrix";
-  const base = { ...input("current"), eli, metadata: { revision: "initial" } };
-  const first = await processLegislationDocument(base, scopedDb, { corpus });
-  if (first.type !== "stored") {
-    throw new Error(`expected stored legislation, got ${first.type}`);
-  }
-  const objects = new Map<string, string | null>();
-  const initial = await bodyState(first.id);
-  if (initial?.textS3Key) {
-    objects.set(initial.textS3Key, base.fulltext ?? null);
-  }
-  const steps = [
-    { input: base, failure: false },
-    {
-      input: {
-        ...base,
-        title: "Second",
-        fulltext: "Second text",
-        metadata: { revision: "second" },
-        rawHash: "second",
-      },
-      failure: false,
-    },
-    {
-      input: {
-        ...base,
-        title: "Third",
-        fulltext: "Third text",
-        metadata: { revision: "third" },
-        rawHash: "third",
-      },
-      failure: true,
-    },
-    {
-      input: {
-        ...base,
-        title: "Third",
-        fulltext: "Third text",
-        metadata: { revision: "third" },
-        rawHash: "third",
-      },
-      failure: false,
-    },
-    {
-      input: {
-        ...base,
-        title: "Corrected third title",
-        fulltext: "Third text",
-        metadata: { revision: "third-correction" },
-        rawHash: "third-correction",
-      },
-      failure: false,
-    },
-  ];
-  for (const step of steps) {
-    const result = await processLegislationDocument(step.input, scopedDb, {
-      corpus: {
-        ...corpus,
-        write: async (writeInput) => {
-          const inFlight = await bodyState(first.id);
-          expect(inFlight?.title).toBe(step.input.title);
-          expect(inFlight?.fulltext).toBe(step.input.fulltext);
-          if (inFlight?.textS3Key) {
-            expect(objects.get(inFlight.textS3Key)).toBe(step.input.fulltext);
-          }
-          if (step.failure) {
-            throw new Error("sequence corpus write failed");
-          }
-          const outcome = await corpusWrite(writeInput);
-          if (Result.isOk(outcome) && outcome.value.written) {
-            objects.set(outcome.value.written.textKey, writeInput.text);
-          }
-          return outcome;
-        },
-      },
-    });
-    expect(result).toMatchObject({
-      type: "stored",
-      corpusWriteFailed: step.failure,
-    });
-    const settled = await bodyState(first.id);
-    expect(settled?.title).toBe(step.input.title);
-    expect(settled?.fulltext).toBe(step.input.fulltext);
-    if (settled?.textS3Key) {
-      expect(objects.get(settled.textS3Key)).toBe(step.input.fulltext);
-    } else {
-      expect(step.failure).toBe(true);
-    }
-    const row = (
-      await db
-        .select({ metadata: legislationDocuments.metadata })
-        .from(legislationDocuments)
-        .where(eq(legislationDocuments.id, first.id))
-    ).at(0);
-    expect(row?.metadata).toEqual(step.input.metadata);
-  }
+const edition = (eli: string, version: number) => ({
+  ...input("current"),
+  eli,
+  title: `Zákon o obcích (znění ${version})`,
+  metadata: { version },
+  fulltext: `§ 1 Obec vede evidenci podle § ${version + 2}.`,
+  rawHash: `edition-${version}`,
 });
+
+const objectStore = () => {
+  const objects = new Map<string, Uint8Array>();
+  const write: LegislationCorpusDependencies["write"] = async (payload) => {
+    const plan = planCorpusDocumentWrite(payload);
+    if (plan.type === "put") {
+      const frames = await corpusPayloadFrames(payload);
+      objects.set(plan.written.textKey, frames.text);
+      objects.set(plan.written.sectionsKey, frames.sections);
+      objects.set(plan.written.astKey, frames.ast);
+    }
+    return await corpusWrite(payload);
+  };
+  const check = async (
+    id: SafeId<"legislationDocument">,
+    expected: ReturnType<typeof edition>,
+  ) => {
+    const row = await bodyState(id);
+    expect(row).toMatchObject({
+      title: expected.title,
+      fulltext: expected.fulltext,
+      metadata: expected.metadata,
+      action: "upsert",
+    });
+    if (
+      !row?.textS3Key ||
+      !row.astS3Key ||
+      !row.normalizedS3Key ||
+      !row.contentHash
+    ) {
+      return panic("A published statute lost a corpus pointer");
+    }
+    for (const key of [row.textS3Key, row.astS3Key, row.normalizedS3Key]) {
+      expect(key).toContain(`/${id}/${row.contentHash}/`);
+      expect(objects.has(key)).toBe(true);
+    }
+    expect(
+      await readCorpusText(row.textS3Key, {
+        readObject: async ({ key }) =>
+          objects.get(key) ?? panic("Missing statute text"),
+        readTombstones: async () => new Set<string>(),
+      }),
+    ).toBe(expected.fulltext);
+    return row;
+  };
+  const reclaimed: string[] = [];
+  const reclaim: typeof reclaimCorpusUpload = async (options) =>
+    await reclaimCorpusUpload({
+      ...options,
+      deleteObject: async (key) => {
+        objects.delete(key);
+        reclaimed.push(key);
+      },
+    });
+  return { write, check, reclaim, reclaimed };
+};
+
+test.each([
+  { first: "older", initial: "existing", number: 93 },
+  { first: "newer", initial: "existing", number: 94 },
+  { first: "older", initial: "absent", number: 95 },
+  { first: "newer", initial: "absent", number: 96 },
+] as const)(
+  "the newer observation wins when $first finishes first ($initial)",
+  async ({ first, initial, number }) => {
+    const eli = `eli/cz/sb/2012/${number}`;
+    const store = objectStore();
+    const base = edition(eli, 0);
+    const original =
+      initial === "existing"
+        ? await processSingleLegislationDocument(base, scopedDb, {
+            corpus: { ...corpus, write: store.write },
+          })
+        : undefined;
+    const pending = (version: number) => {
+      const started = Promise.withResolvers<undefined>();
+      const finish = Promise.withResolvers<undefined>();
+      const result = processSingleLegislationDocument(
+        edition(eli, version),
+        scopedDb,
+        {
+          corpus: {
+            ...corpus,
+            reclaim: store.reclaim,
+            write: async (payload) => {
+              const uploaded = await store.write(payload);
+              started.resolve(undefined);
+              await finish.promise;
+              return uploaded;
+            },
+          },
+        },
+      );
+      return { started: started.promise, finish: finish.resolve, result };
+    };
+    const older = pending(1);
+    await older.started;
+    const newer = pending(2);
+    await newer.started;
+    if (original?.type === "stored") {
+      await store.check(original.id, base);
+    } else {
+      expect(initial).toBe("absent");
+      expect(
+        await db
+          .select({ id: legislationDocuments.id })
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.eli, eli)),
+      ).toHaveLength(0);
+    }
+    const [early, late] = first === "older" ? [older, newer] : [newer, older];
+    early.finish(undefined);
+    const published = await early.result;
+    if (published.type !== "stored") {
+      panic("First upload did not publish");
+    }
+    await store.check(published.id, edition(eli, first === "older" ? 1 : 2));
+    late.finish(undefined);
+    expect(await late.result).toMatchObject({
+      type: "stored",
+      id: published.id,
+    });
+    const final = await store.check(published.id, edition(eli, 2));
+    expect(store.reclaimed).toHaveLength(initial === "absent" ? 3 : 0);
+    const startingEpoch = initial === "existing" ? 1n : 0n;
+    expect(final.epoch).toBe(startingEpoch + (first === "older" ? 2n : 1n));
+  },
+);
+
+test(
+  "statute observations and interrupted uploads publish only complete revisions",
+  async () => {
+    await assertProperty(
+      "statute observations and interrupted uploads publish only complete revisions",
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            version: fc.integer({ min: 1, max: 4 }),
+            fault: fc.constantFrom("none", "raw", "upload", "stop", "rollback"),
+          }),
+          { minLength: 2, maxLength: 6 },
+        ),
+        async (steps) => {
+          const eli = `eli/cz/sb/2012/${createSafeId<"legislationDocument">()}`;
+          const store = objectStore();
+          let expected = edition(eli, 0);
+          const first = await processSingleLegislationDocument(
+            expected,
+            scopedDb,
+            {
+              corpus: { ...corpus, write: store.write },
+            },
+          );
+          if (first.type !== "stored") {
+            panic("Missing initial edition");
+          }
+          const transaction = scopedDb;
+          let before = await store.check(first.id, expected);
+          for (const { version, fault } of steps) {
+            const next = edition(eli, version);
+            const progress = { uploaded: false };
+            const database: ScopedDb = async (operation) => {
+              if (progress.uploaded && fault === "stop") {
+                throw new Error("Stopped before publication");
+              }
+              return await transaction(async (tx) => {
+                const result = await operation(tx);
+                if (progress.uploaded && fault === "rollback") {
+                  throw new Error("Publication rolled back");
+                }
+                return result;
+              });
+            };
+            const attempt = processSingleLegislationDocument(
+              { ...next, sourceRaw: next.rawHash },
+              database,
+              {
+                writeSourceRaw: async ({ data }) => {
+                  if (fault === "raw") {
+                    throw new Error("Raw storage unavailable");
+                  }
+                  return `raw/${String(data)}`;
+                },
+                corpus: {
+                  ...corpus,
+                  write: async (payload) => {
+                    if (fault === "upload") {
+                      throw new Error("Corpus storage unavailable");
+                    }
+                    const result = await store.write(payload);
+                    progress.uploaded = true;
+                    return result;
+                  },
+                },
+              },
+            );
+            if (fault === "rollback" || fault === "stop") {
+              expect(await rejectionOf(attempt)).toMatchObject({
+                message:
+                  fault === "rollback"
+                    ? "Publication rolled back"
+                    : "Stopped before publication",
+              });
+              expect(progress.uploaded).toBe(true);
+            } else {
+              const result = await attempt;
+              const outcomes = {
+                raw: "source-raw-write-failed",
+                upload: "corpus-write-failed",
+                none: "stored",
+              } as const;
+              expect(result.type).toBe(outcomes[fault]);
+            }
+            if (fault === "none") {
+              expected = next;
+            }
+            const after = await store.check(first.id, expected);
+            if (fault !== "none") {
+              expect(after).toEqual(before);
+            } else {
+              expect(after.raw).toBe(`raw/${next.rawHash}`);
+              expect(after.epoch).toBe(
+                (before.epoch ?? 0n) +
+                  (before.fulltext === next.fulltext ? 0n : 1n),
+              );
+            }
+            before = after;
+          }
+        },
+      ),
+      { numRuns: 12, seed: 20_261_213 },
+    );
+  },
+  propertyTestTimeout(20_000),
+);
