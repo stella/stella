@@ -51,6 +51,7 @@ import {
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 import { coalescedGraphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import { keyReopenQuery } from "@/api/lib/case-law/citation-key-reopen-drain";
+import { hostReopenPageSql } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   DECISION_DATE_BANDS,
   type DecisionDateBand,
@@ -675,6 +676,21 @@ export const QUERY_PLAN_REGISTRY = [
     seed: "case-law",
     seededRows: "required",
     contract: planContracts["case-law.citation-key-reopen-contest"],
+  },
+  {
+    // One host drain page of the citations linked to a decision.
+    id: "case-law.citation-host-reopen-page",
+    class: "page",
+    role: "root",
+    build: () =>
+      hostReopenPageSql({
+        host: keyReopenSample.holderId,
+        cursor: keyReopenSample.incomingCursor,
+        size: KEY_REOPEN_PLAN_PAGE.size,
+      }),
+    seed: "case-law",
+    seededRows: "required",
+    contract: planContracts["case-law.citation-host-reopen-page"],
   },
   {
     // One page of the unlinked citations under a key.

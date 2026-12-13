@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] keep-links requeues go through the resolution transition; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] the host drain pages linked citations through their index; extracted citations are unchanged.
 /**
  * A citation's resolution lifecycle, owned by the transitions owner: the
  * resolver answers a pending row, and a change to what a decision is puts
@@ -11,8 +11,17 @@ import type { SQL } from "drizzle-orm";
 import { caseLawCitationHostReopens, caseLawCitations } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type {
+  CitationGraphTransaction,
+  ExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
+import {
+  BEFORE_FIRST_CITATION,
+  citationPageSql,
+  inCitationPageOrder,
+} from "@/api/lib/case-law/citation-page-read";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -63,7 +72,11 @@ export type ReopenedCitations = {
   queuedHosts: number;
 };
 
-/** The resolved citations of one host after a cursor, in id order. */
+/**
+ * The resolved citations after a cursor of a host the statement joins in. The
+ * planner cannot see which host that is and takes the cited index for it. A
+ * loop that pages one named host reads `hostReopenPageSql`.
+ */
 const hostPageSql = (host: SQL, after: SQL, limit: number): SQL => sql`
   SELECT c.id FROM ${caseLawCitations} c
    WHERE c.cited_decision_id IS NOT NULL
@@ -72,9 +85,6 @@ const hostPageSql = (host: SQL, after: SQL, limit: number): SQL => sql`
      AND c.id > ${after}
    ORDER BY c.id
    LIMIT ${limit}`;
-
-/** Sorts before every citation id: a host page from its first citation. */
-const BEFORE_FIRST_CITATION = "00000000-0000-0000-0000-000000000000";
 
 const reopenSelected = async <TTx extends CitationGraphTransaction>(
   tx: TTx,
@@ -335,17 +345,41 @@ export const withdrawCitationsResolvedTo = async <
 export type HostReopenPage = {
   reopened: number;
   citationIds: readonly SafeId<"caseLawCitation">[];
-  /** The newest citation reopened, or the cursor when none was. */
+  /** The last citation read, reopened or not; the same cursor when none was. */
   cursor: SafeId<"caseLawCitation">;
-  /** Whether resolved citations remain past `cursor`. */
+  /** Whether citations linked to the host remain past `cursor`. */
   more: boolean;
 };
 
+/** One page of every citation linked to a host, whatever its status. */
+export const hostReopenPageSql = ({
+  host,
+  cursor,
+  size,
+}: {
+  host: SafeId<"caseLawDecision">;
+  cursor: SafeId<"caseLawCitation">;
+  size: number;
+}): SQL =>
+  citationPageSql({
+    columns: sql`id::text AS id,
+             resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED} AS resolved`,
+    axis: sql`cited_decision_id`,
+    value: sql`${host}::uuid`,
+    after: sql`${cursor}::uuid`,
+    size,
+  });
+
 /**
- * Reopen the next `limit` resolved citations of a queued host after its
- * cursor, for the drain to settle in the same transaction.
+ * Read the next `limit` citations linked to a queued host after its cursor
+ * and reopen the resolved ones, for the drain to settle in the same
+ * transaction. The cursor passes the others too: a host whose remaining links
+ * wait for the walk still ends, one bounded page at a time. Exclusive
+ * admission keeps the page as read until its update.
  */
-export const reopenHostPage = async <TTx extends CitationGraphTransaction>(
+export const reopenHostPage = async <
+  TTx extends ExclusiveCitationGraphTransaction,
+>(
   tx: TTx,
   {
     host,
@@ -362,22 +396,40 @@ export const reopenHostPage = async <TTx extends CitationGraphTransaction>(
   if (!Number.isSafeInteger(limit) || limit < 1) {
     return panic("A host reopen page takes at least one citation");
   }
+  // One row past the page says whether another page follows.
+  const linked = executedRows(
+    await inCitationPageOrder(
+      tx,
+      async () =>
+        await tx.execute(hostReopenPageSql({ host, cursor, size: limit + 1 })),
+    ),
+  ).map((row) =>
+    isRecord(row) &&
+    typeof row["id"] === "string" &&
+    typeof row["resolved"] === "boolean"
+      ? {
+          id: brandPersistedCaseLawCitationId(row["id"]),
+          resolved: row["resolved"],
+        }
+      : panic("Malformed host citation page"),
+  );
+  const page = linked.slice(0, limit);
+  const resolved = page.flatMap((row) => (row.resolved ? [row.id] : []));
+  const more = linked.length > limit;
+  const ended = page.at(-1)?.id ?? cursor;
+  if (resolved.length === 0) {
+    return { reopened: 0, citationIds: [], cursor: ended, more };
+  }
   const { count, citationIds } = await reopenSelected(
     tx,
-    hostPageSql(sql`${host}::uuid`, sql`${cursor}::uuid`, limit),
-    limit,
+    sql`SELECT unnest(string_to_array(${resolved.join(",")}, ',')::uuid[])`,
+    resolved.length,
     recordReopened,
   );
-  const ended = citationIds.toSorted().at(-1) ?? cursor;
-  const remaining = await tx.execute(
-    hostPageSql(sql`${host}::uuid`, sql`${ended}::uuid`, 1),
-  );
-  return {
-    reopened: count,
-    citationIds,
-    cursor: ended,
-    more: executedRows(remaining).length > 0,
-  };
+  if (count !== resolved.length) {
+    return panic("Host citation page changed under the citation graph");
+  }
+  return { reopened: count, citationIds, cursor: ended, more };
 };
 
 /**

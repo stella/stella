@@ -21,7 +21,7 @@ import {
   normalizeDecisionIdentifier,
   normalizeDecisionIdentifierValue,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
@@ -31,6 +31,7 @@ import {
   drainHostReopenPage,
 } from "@/api/lib/case-law/citation-host-reopen-drain";
 import { enqueueCitationKeyReopens } from "@/api/lib/case-law/citation-key-reopen";
+import { BEFORE_FIRST_CITATION } from "@/api/lib/case-law/citation-page-read";
 import {
   type CitationResolutionCursor,
   classifyCitationsBeforeWrite,
@@ -1918,4 +1919,90 @@ test("a host cited past the write's budget is hidden from readers until the drai
   expect(await readerSees()).toBe(cited);
   // The last page recounted the host with every citation decided.
   expect(await hostCount()).toBe(counted);
+});
+
+test("the host drain passes links that wait for the walk in pages of its own size", async () => {
+  const host = createSafeId<"caseLawDecision">();
+  const hostCiting = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values([
+    {
+      ...base,
+      id: host,
+      caseNumber: "90 Cdo 2/2015",
+      citationKey: "90cdo/2/2015",
+      country: "CZE",
+      decisionDate: "2015-01-01",
+      slug: "waiting-host",
+      languageGroupKey: "waiting-host",
+    },
+    {
+      ...base,
+      id: hostCiting,
+      caseNumber: "91 Cdo 2/2023",
+      citationKey: "91cdo/2/2023",
+      country: "CZE",
+      decisionDate: "2023-01-01",
+      slug: "waiting-host-citing",
+      languageGroupKey: "waiting-host-citing",
+    },
+  ]);
+  const { RESOLVED, PENDING } = CITATION_RESOLUTION_STATUS;
+  // A keep-links requeue leaves pending rows linked to the host.
+  const before = [
+    ...[RESOLVED, RESOLVED, PENDING],
+    ...[PENDING, PENDING, PENDING],
+    ...[PENDING, RESOLVED, PENDING],
+  ];
+  const ids = before.map(() => createSafeId<"caseLawCitation">()).toSorted();
+  await db.insert(caseLawCitations).values(
+    before.map((resolutionStatus, index) => ({
+      id: ids[index] ?? expect.unreachable(),
+      citingDecisionId: hostCiting,
+      citedDecisionId: host,
+      citationText: "sp. zn. 90 Cdo 2/2015",
+      citationKey: citationFixtureKeyOf("90cdo/2/2015"),
+      resolutionStatus,
+      sectionIndex: index,
+    })),
+  );
+  await db.insert(caseLawCitationHostReopens).values({
+    hostDecisionId: host,
+    reason: "identity-moved",
+    cursorCitationId: toSafeId<"caseLawCitation">(BEFORE_FIRST_CITATION),
+  });
+  const pages: unknown[] = [];
+  const cursors: unknown[] = [];
+  for (let step = 0; step < 3; step += 1) {
+    // db-await-in-loop: each drain step commits its own page.
+    pages.push(
+      await db.transaction(async (tx) => {
+        const owner = testTransaction(tx);
+        const claim = await claimNextHostReopen(owner);
+        return claim === null
+          ? null
+          : await drainHostReopenPage(owner, claim, {
+              size: 3,
+              courtWeightEntries: [],
+            });
+      }),
+    );
+    const [queued] = await db
+      .select({ cursor: caseLawCitationHostReopens.cursorCitationId })
+      .from(caseLawCitationHostReopens);
+    cursors.push(queued?.cursor);
+  }
+  expect(pages).toEqual([
+    { type: "paged", reopened: 2, settled: 2, drained: false },
+    { type: "paged", reopened: 0, settled: 0, drained: false },
+    { type: "paged", reopened: 1, settled: 1, drained: true },
+  ]);
+  expect(cursors).toEqual([ids[2], ids[5], undefined]);
+  // What waited still waits: the drain decides only what was resolved.
+  expect(
+    await db
+      .select({ status: caseLawCitations.resolutionStatus })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.citingDecisionId, hostCiting))
+      .orderBy(caseLawCitations.id),
+  ).toEqual(before.map((status) => ({ status })));
 });
