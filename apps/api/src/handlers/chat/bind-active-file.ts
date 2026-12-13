@@ -1,0 +1,143 @@
+import { panic, Result } from "better-result";
+
+import {
+  CHAT_EDIT_APPLY_MODE,
+  type ChatEditApplyMode,
+} from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { IncomingActiveFile } from "@/api/handlers/chat/chat-schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-field";
+
+/** The active file as the turn's prompt and tools both read it. */
+type BoundActiveFile = IncomingActiveFile & {
+  /** Set only on a file bound to take an automatic edit. */
+  currentVersionId?: SafeId<"entityVersion">;
+};
+
+/** What an automatic edit of the open file binds to on this turn. */
+export const AUTOMATIC_EDIT_BINDING = {
+  /** The turn asks for no automatic edit: the file is left as sent. */
+  notAsked: "not_asked",
+  /** The edit binds to the current version, the one the client read. */
+  bound: "bound",
+  /** The client read no current Word file: no automatic edit this turn. */
+  withheld: "withheld",
+} as const;
+
+type AutomaticEditBinding =
+  | { type: typeof AUTOMATIC_EDIT_BINDING.notAsked }
+  | {
+      type: typeof AUTOMATIC_EDIT_BINDING.bound;
+      currentVersionId: SafeId<"entityVersion">;
+    }
+  | {
+      type: typeof AUTOMATIC_EDIT_BINDING.withheld;
+      /** The current version's field for the property, else the one sent. */
+      fileFieldId: SafeId<"field">;
+    };
+
+type BindAutomaticEditOptions = {
+  file: Pick<
+    IncomingActiveFile,
+    "entityId" | "fileFieldId" | "supportsDocxEdits"
+  >;
+  editApplyMode: ChatEditApplyMode;
+  safeDb: SafeDb;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/**
+ * Binds an automatic edit of the open file to the document as it stands. The
+ * send and the composer's skill menu both bind through here, so the menu
+ * offers the edit tools a send registers. The edit binds only to the Word
+ * file the client read, while it is still the current version's: the
+ * client's snapshot, which the prompt shows the model, describes that
+ * version. A version written since (a pulled SharePoint file, another
+ * member's save) holds its file in a field of its own; this turn then offers
+ * no automatic edit, and the client's next turn, on that version, does. A
+ * manual edit queues on the client's own document and is left as sent.
+ *
+ * Server-authoritative version binding for approval-gated automatic DOCX
+ * edits: the model must echo the version id in the tool input; a later
+ * approval request rebuilds the schema from the then-current version, so an
+ * old pending call fails validation instead of applying to a newer document.
+ */
+export const bindAutomaticEdit = async ({
+  file: { entityId, fileFieldId, supportsDocxEdits },
+  editApplyMode,
+  safeDb,
+  workspaceId,
+}: BindAutomaticEditOptions): Promise<
+  Result<AutomaticEditBinding, SafeDbError>
+> => {
+  if (
+    supportsDocxEdits !== true ||
+    fileFieldId === undefined ||
+    workspaceId === null ||
+    editApplyMode !== CHAT_EDIT_APPLY_MODE.auto
+  ) {
+    return Result.ok({ type: AUTOMATIC_EDIT_BINDING.notAsked });
+  }
+  const current = await safeDb(
+    async (tx) =>
+      await readCurrentFileField(tx, {
+        workspaceId,
+        entityId,
+        fieldId: fileFieldId,
+      }),
+  );
+  return current.map((field) =>
+    field?.fieldId === fileFieldId && field.mimeType === DOCX_MIME_TYPE
+      ? {
+          type: AUTOMATIC_EDIT_BINDING.bound,
+          currentVersionId: field.currentVersionId,
+        }
+      : {
+          type: AUTOMATIC_EDIT_BINDING.withheld,
+          fileFieldId: field?.fieldId ?? fileFieldId,
+        },
+  );
+};
+
+type BindActiveFileOptions = Omit<BindAutomaticEditOptions, "file"> & {
+  activeFile: IncomingActiveFile | undefined;
+};
+
+/** The send's active file, bound once for the prompt and the tools alike. */
+export const bindActiveFile = async ({
+  activeFile,
+  ...options
+}: BindActiveFileOptions): Promise<
+  Result<BoundActiveFile | undefined, SafeDbError>
+> => {
+  if (activeFile === undefined) {
+    return Result.ok(undefined);
+  }
+  const binding = await bindAutomaticEdit({ file: activeFile, ...options });
+  return binding.map((bound) => {
+    switch (bound.type) {
+      case AUTOMATIC_EDIT_BINDING.notAsked: {
+        return activeFile;
+      }
+      case AUTOMATIC_EDIT_BINDING.bound: {
+        return { ...activeFile, currentVersionId: bound.currentVersionId };
+      }
+      case AUTOMATIC_EDIT_BINDING.withheld: {
+        // The snapshot describes the version the client read, not this one.
+        return {
+          entityId: activeFile.entityId,
+          fileFieldId: bound.fileFieldId,
+          fileName: activeFile.fileName,
+          supportsDocxEdits: false,
+        };
+      }
+      default: {
+        bound satisfies never;
+        return panic("Unknown automatic edit binding");
+      }
+    }
+  });
+};

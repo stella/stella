@@ -1,16 +1,22 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
   CHAT_EDIT_APPLY_MODE,
   CHAT_SKILL_DOCUMENT,
+  type ChatEditApplyMode,
   DEFAULT_CHAT_EDIT_APPLY_MODE,
 } from "@stll/api-contract";
 import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 import { listSkillMetadata } from "@stll/skills";
 
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { AGENT_SKILL_SCOPES, agentSkills } from "@/api/db/schema";
+import {
+  AUTOMATIC_EDIT_BINDING,
+  bindAutomaticEdit,
+} from "@/api/handlers/chat/bind-active-file";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   CHAT_SKILL_AVAILABILITY_STATUS,
@@ -28,6 +34,7 @@ import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -148,6 +155,59 @@ const formatAvailabilityResponse = (
  * the composer's chat given, `unavailableHere` lists the skills that chat
  * cannot run although another could, with what it would have to change.
  */
+type BindOpenedFileOptions = {
+  editApplyMode: ChatEditApplyMode;
+  entityId: SafeId<"entity">;
+  fileFieldId: SafeId<"field"> | undefined;
+  safeDb: SafeDb;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/** The file a composer has open, bound as a send from it binds the file. */
+const bindOpenedFile = async ({
+  editApplyMode,
+  entityId,
+  fileFieldId,
+  safeDb,
+  workspaceId,
+}: BindOpenedFileOptions): Promise<
+  Result<ChatSkillContext["activeFile"], SafeDbError>
+> => {
+  // The composer opens only files whose edits it can show.
+  const opened = {
+    entityId,
+    ...(fileFieldId === undefined ? {} : { fileFieldId }),
+    supportsDocxEdits: true,
+  };
+  const binding = await bindAutomaticEdit({
+    file: opened,
+    editApplyMode,
+    safeDb,
+    workspaceId,
+  });
+  return binding.map((bound) => {
+    switch (bound.type) {
+      case AUTOMATIC_EDIT_BINDING.notAsked: {
+        return opened;
+      }
+      case AUTOMATIC_EDIT_BINDING.bound: {
+        return { ...opened, currentVersionId: bound.currentVersionId };
+      }
+      case AUTOMATIC_EDIT_BINDING.withheld: {
+        return {
+          entityId,
+          fileFieldId: bound.fileFieldId,
+          supportsDocxEdits: false,
+        };
+      }
+      default: {
+        bound satisfies never;
+        return panic("Unknown automatic edit binding");
+      }
+    }
+  });
+};
+
 export const createListUnavailableChatSkills = ({
   listBuiltInSkills = listSkillMetadata,
   loadWebSearchProviders,
@@ -226,13 +286,15 @@ export const createListUnavailableChatSkills = ({
             }),
           );
         }
+        const editApplyMode =
+          body.editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE;
         let activeFile: ChatSkillContext["activeFile"];
         if (documentId !== undefined) {
           const file = yield* Result.await(
             safeDb((tx) =>
               tx.query.entities.findFirst({
                 where: { id: { eq: documentId } },
-                columns: { currentVersionId: true, workspaceId: true },
+                columns: { workspaceId: true },
               }),
             ),
           );
@@ -245,16 +307,15 @@ export const createListUnavailableChatSkills = ({
               new HandlerError({ status: 404, message: "Document not found" }),
             );
           }
-          activeFile = {
-            entityId: documentId,
-            // A send binds the file's current version only inside a matter.
-            ...(workspaceId === null || file.currentVersionId === null
-              ? {}
-              : { currentVersionId: file.currentVersionId }),
-            ...(body.fileFieldId === undefined
-              ? {}
-              : { fileFieldId: body.fileFieldId }),
-          };
+          activeFile = yield* Result.await(
+            bindOpenedFile({
+              editApplyMode,
+              entityId: documentId,
+              fileFieldId: body.fileFieldId,
+              safeDb,
+              workspaceId,
+            }),
+          );
         }
         chatContext = {
           activeFile,
@@ -262,7 +323,7 @@ export const createListUnavailableChatSkills = ({
           browserExtension: body.browserExtension === true,
           contextMatterIds,
           document: body.document ?? null,
-          editApplyMode: body.editApplyMode ?? DEFAULT_CHAT_EDIT_APPLY_MODE,
+          editApplyMode,
           webSearch: body.webSearch === true,
           workspaceId,
         };

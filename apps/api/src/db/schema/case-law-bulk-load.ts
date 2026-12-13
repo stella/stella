@@ -14,6 +14,13 @@ const BULK_EXTRACT_LENGTH = 128;
 /** The longest publisher id a decision row stores (`case_law_decisions.source_document_id`). */
 export const CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH = 256;
 
+export type BulkShardVersions = {
+  manifest: string;
+  members: string;
+  decisions: string;
+  quarantine: string;
+};
+
 /**
  * Why a record of a loaded shard did not become a row. The first seven are
  * the pre-check's (`bulk-load/precheck.ts`), read before the chunk's write:
@@ -83,7 +90,14 @@ export const caseLawBulkLoadShards = p.pgTable(
     /** When the last decision's outcome committed. */
     loadedAt: timestamptz("loaded_at"),
     /** Verified inventory and location recorded before tagging the output for expiry. */
-    finalization: p.jsonb().$type<{ location: string; manifest: unknown }>(),
+    finalization: p.jsonb().$type<{
+      location: string;
+      manifest: unknown;
+      /** Absent on pre-inventory checkpoints. A shared raw pack is never eligible. */
+      versions?: BulkShardVersions;
+      pack?: "shared" | "disposable";
+      outcome?: "retained-unversioned";
+    }>(),
     /** When the shard's objects were marked loaded for expiry. */
     objectsMarkedAt: timestamptz("objects_marked_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),

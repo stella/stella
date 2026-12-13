@@ -58,6 +58,7 @@ import {
   resolveActiveChatSkillContext,
 } from "@/api/handlers/chat/active-skill-context";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
+import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
@@ -387,7 +388,6 @@ import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-men
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
-import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-field";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -2869,69 +2869,6 @@ const refreshAutomaticEditTarget = async ({
   }
 };
 
-type BindActiveFileOptions = {
-  activeFile: IncomingActiveFile | undefined;
-  safeDb: SafeDb;
-  workspaceId: SafeId<"workspace"> | null;
-};
-
-type BoundActiveFile = {
-  /** For the prompt: names the current version's file field. */
-  boundActiveFile: IncomingActiveFile | undefined;
-  /** For the tools: also names the current version. */
-  activeFileForTools: ChatToolsInput["activeFile"];
-};
-
-/**
- * Binds an editable active file to the document as it stands. The file field
- * the client read belongs to the version it read; a version written since (a
- * pulled SharePoint file, another member's save) holds the file in a field
- * of its own, so the version and its field are read together.
- *
- * Server-authoritative version binding for approval-gated automatic DOCX
- * edits: the model must echo the version id in the tool input; a later
- * approval request rebuilds the schema from the then-current version, so an
- * old pending call fails validation instead of applying to a newer document.
- */
-const bindActiveFile = async ({
-  activeFile,
-  safeDb,
-  workspaceId,
-}: BindActiveFileOptions): Promise<Result<BoundActiveFile, SafeDbError>> => {
-  const fieldId = activeFile?.fileFieldId;
-  if (
-    activeFile?.supportsDocxEdits !== true ||
-    fieldId === undefined ||
-    workspaceId === null
-  ) {
-    return Result.ok({
-      boundActiveFile: activeFile,
-      activeFileForTools: activeFile,
-    });
-  }
-  const current = await safeDb(
-    async (tx) =>
-      await readCurrentFileField(tx, {
-        workspaceId,
-        entityId: activeFile.entityId,
-        fieldId,
-      }),
-  );
-  return current.map((field) => {
-    if (field === null) {
-      return { boundActiveFile: activeFile, activeFileForTools: activeFile };
-    }
-    const boundActiveFile = { ...activeFile, fileFieldId: field.fieldId };
-    return {
-      boundActiveFile,
-      activeFileForTools: {
-        ...boundActiveFile,
-        currentVersionId: field.currentVersionId,
-      },
-    };
-  });
-};
-
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
 ) =>
@@ -3162,6 +3099,22 @@ export const createSendMessage = (
         requestedBody.docxEditRepresentation ??
         DEFAULT_DOCX_EDIT_REPRESENTATION;
       const activeFile = requestedBody.activeFile;
+      // An accepted command's retry is answered before anything checks the
+      // request against the thread, which the first attempt has changed, or
+      // pulls the document it names.
+      const command = yield* Result.await(
+        receiptedMemberCommand({
+          headers,
+          message: requestedBody.message,
+          rewritesHistory: requestedBody.turnIntent !== undefined,
+          safeDb,
+          threadId: requestedBody.threadId,
+        }).then((receipted) =>
+          receipted.mapError((error) =>
+            answeredSendRefusal(error, set.headers),
+          ),
+        ),
+      );
       await refreshAutomaticEditTarget({
         accessibleWorkspaceIds,
         activeFile,
@@ -3175,23 +3128,8 @@ export const createSendMessage = (
         workspaceId,
         workspaceStatusById,
       });
-      const { boundActiveFile, activeFileForTools } = yield* Result.await(
-        bindActiveFile({ activeFile, safeDb, workspaceId }),
-      );
-      // An accepted command's retry is answered before anything checks the
-      // request against the thread, which the first attempt has changed.
-      const command = yield* Result.await(
-        receiptedMemberCommand({
-          headers,
-          message: requestedBody.message,
-          rewritesHistory: requestedBody.turnIntent !== undefined,
-          safeDb,
-          threadId: requestedBody.threadId,
-        }).then((receipted) =>
-          receipted.mapError((error) =>
-            answeredSendRefusal(error, set.headers),
-          ),
-        ),
+      const boundActiveFile = yield* Result.await(
+        bindActiveFile({ activeFile, editApplyMode, safeDb, workspaceId }),
       );
       const validationThreadState = yield* Result.await(
         readThreadValidationState({
@@ -3320,7 +3258,7 @@ export const createSendMessage = (
             persistence: { recordAuditEvent, safeDb, scopedDb },
             prerequisites: {
               activeDraftContext,
-              activeFileForTools,
+              activeFileForTools: boundActiveFile,
               validationThreadState,
             },
             request: {
@@ -3671,7 +3609,7 @@ export const createSendMessage = (
         }
 
         const registeredDocxEditMode = resolveRegisteredDocxEditMode({
-          activeFile: activeFileForTools,
+          activeFile: boundActiveFile,
           editApplyMode,
           hasActiveDocxEditClient,
           memberRole,
@@ -3766,7 +3704,7 @@ export const createSendMessage = (
           userId: user.id,
           userEmail: user.email,
           toolWorkspaceIds,
-          activeFile: activeFileForTools,
+          activeFile: boundActiveFile,
           hasActiveDocxEditClient,
           hasActiveDocxFileClient,
           docxSuggestionSurface,

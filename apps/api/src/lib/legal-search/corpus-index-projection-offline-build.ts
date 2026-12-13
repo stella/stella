@@ -44,7 +44,10 @@ import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
-import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import {
+  type CorpusProjectionMaterial,
+  readReservedCorpusProjectionMaterialsTx,
+} from "@/api/lib/legal-search/corpus-index-projection-materials";
 import {
   CORPUS_PROJECTION_OFFLINE_MAX_WALK_PASSES,
   corpusProjectionOfflineBlockJoins,
@@ -110,6 +113,11 @@ import {
   reserveCorpusProjectionRoutePageTx,
   startCorpusProjectionOfflineRequestChunkTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import {
+  type CorpusProjectionShardPhase,
+  CorpusProjectionShardTimer,
+  type CorpusProjectionShardTimes,
+} from "@/api/lib/legal-search/corpus-projection-shard-timer";
 import {
   countStoredAstOutcome,
   emptyStoredAstReadCounts,
@@ -383,11 +391,26 @@ export type CorpusProjectionOfflineBuildOptions<Family extends CorpusFamily> = {
   testing?: {
     /** A clock aligned with the test database; also each statement's time. */
     clock: () => Promise<Date>;
+    /** Stands in for the monotonic clock shards are timed by. */
+    monotonicMs?: () => number;
     sleep: (milliseconds: number) => Promise<void>;
     payloadReader?: CorpusProjectionPayloadReader;
     newShardId?: () => string;
     rederive?: CorpusProjectionMismatchRederivation;
   };
+};
+
+/**
+ * One delivered or withheld shard, and where its time went. A shard that
+ * failed or held nothing reports no timing. A block that crossed a shard
+ * border counts its reservation, read and build for the shard that waited for
+ * them, not for the one that holds it.
+ */
+type CorpusProjectionOfflineShardTiming = CorpusProjectionShardTimes & {
+  shard: string;
+  slot: number;
+  revisions: number;
+  bytes: number;
 };
 
 /** What a run did, in revisions unless named otherwise. */
@@ -481,6 +504,11 @@ export type CorpusProjectionOfflineBuildProgress = {
     attemptedMs: number;
     /** The shard byte cap now; it halves after a shard killed too large. */
     shardByteCap: number;
+    /**
+     * The shard this report follows, once per shard; null in every report
+     * that follows a page or a pass instead.
+     */
+    timing: CorpusProjectionOfflineShardTiming | null;
   };
   recorded: number;
   /** Applied by this run's proof. */
@@ -735,6 +763,7 @@ const emptyProgress = (
     attemptedBytes: 0,
     attemptedMs: 0,
     shardByteCap,
+    timing: null,
   },
   recorded: 0,
   proved: 0,
@@ -774,6 +803,8 @@ type StartedShard = {
   entries: ShardEntry[];
   startedAt: Date;
   shardClass: number;
+  /** The clock the shard has run on since its slot wait. */
+  timer: CorpusProjectionShardTimer;
 };
 
 /** A recorded revision this run still has to see decided. */
@@ -912,6 +943,8 @@ class SlotPool {
 
 class OfflineRouteBuild<Family extends CorpusFamily> {
   readonly #options: CorpusProjectionOfflineBuildOptions<Family>;
+  /** The one clock every shard timing is read from. */
+  readonly #monotonicMs: () => number;
   readonly #manifest: CorpusIndexManifest;
   #plan: CorpusProjectionOfflinePlan;
   readonly #hold: CorpusProjectionOfflineBuildLockHold;
@@ -974,6 +1007,8 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     progress: CorpusProjectionOfflineBuildProgress,
   ) {
     this.#options = options;
+    this.#monotonicMs =
+      options.testing?.monotonicMs ?? (() => performance.now());
     this.#manifest = requireCorpusIndexManifest(
       options.family,
       options.generation,
@@ -1057,6 +1092,20 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     return await this.#options.admit(unit, work);
   }
 
+  /** `#admit` for one shard: its wait and its work are phases apart. */
+  async #admitTimed<Value>(
+    timer: CorpusProjectionShardTimer,
+    phase: CorpusProjectionShardPhase,
+    unit: CorpusProjectionOfflineWorkUnit,
+    work: () => Promise<Value>,
+  ): Promise<Value> {
+    return await timer.during(
+      "admission",
+      async () =>
+        await this.#admit(unit, async () => await timer.during(phase, work)),
+    );
+  }
+
   async run(): Promise<CorpusProjectionOfflineBuildOutcome["status"]> {
     let returned = false;
     // The first report interval starts with the run, not with its first page.
@@ -1112,17 +1161,26 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
           }
           continue;
         }
-        const slot = await slots.acquire();
-        // db-await-in-loop: one shard per pass: proofs due before more work is reserved, batched per census
-        await this.#proveDue();
-        // db-await-in-loop: one stop check per shard; it sweeps only every few shards
-        const stop = await this.#stopBeforeShard(stopReservingAtMs);
+        const timer = new CorpusProjectionShardTimer(this.#monotonicMs);
+        const slot = await timer.during(
+          "slotWait",
+          async () => await slots.acquire(),
+        );
+        // Proofs due come before more work is reserved; the stop check sweeps only every few shards.
+        const stop = await timer.during("settle", async () => {
+          await this.#proveDue();
+          return await this.#stopBeforeShard(stopReservingAtMs);
+        });
         if (stop !== null) {
           this.#stop = stop;
           slots.release(slot);
           break;
         }
-        const started = await this.#produceShard(slot, stopReservingAtMs);
+        const started = await this.#produceShard(
+          slot,
+          stopReservingAtMs,
+          timer,
+        );
         if (started === null) {
           slots.release(slot);
           continue;
@@ -1540,12 +1598,17 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
   async #produceShard(
     slot: number,
     stopReservingAtMs: number,
+    timer: CorpusProjectionShardTimer,
   ): Promise<StartedShard | null> {
     const shardId = this.#options.testing?.newShardId?.() ?? Bun.randomUUIDv7();
     const name = corpusProjectionOfflineShardName(this.#options.runId, shardId);
-    const staging = await openCorpusProjectionShardStaging(
-      this.#options.shardDirectory,
-      name,
+    const staging = await timer.during(
+      "write",
+      async () =>
+        await openCorpusProjectionShardStaging(
+          this.#options.shardDirectory,
+          name,
+        ),
     );
     let started: StartedShard | null = null;
     try {
@@ -1554,6 +1617,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         name,
         requestId: shardId,
         stopReservingAtMs,
+        timer,
       });
       if (started !== null) {
         this.#shardFiles.add(started.shard.path);
@@ -1574,28 +1638,40 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       name,
       requestId,
       stopReservingAtMs,
+      timer,
     }: {
       slot: number;
       name: string;
       /** The shard's identity, which its offline request carries. */
       requestId: string;
       stopReservingAtMs: number;
+      timer: CorpusProjectionShardTimer;
     },
   ): Promise<StartedShard | null> {
     const shardClass = corpusProjectionOfflineNextShardClass(
       this.#plan,
       this.#waiting.map((block) => block.shardClass),
     );
-    const entries = await this.#fill(staging, shardClass, stopReservingAtMs);
+    const entries = await this.#fill(staging, {
+      shardClass,
+      stopReservingAtMs,
+      timer,
+    });
     if (entries.length === 0) {
       return null;
     }
-    const started = await this.#start(entries, { shardClass, requestId });
+    const started = await this.#start(entries, {
+      shardClass,
+      requestId,
+      timer,
+    });
     if (started === null) {
       return null;
     }
-    const file = await staging.finish(
-      started.entries.map(({ range }) => range),
+    const file = await timer.during(
+      "write",
+      async () =>
+        await staging.finish(started.entries.map(({ range }) => range)),
     );
     const shard: StartedShardFile = {
       name,
@@ -1618,6 +1694,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       entries: started.entries,
       startedAt: started.startedAt,
       shardClass,
+      timer,
     };
   }
 
@@ -1630,8 +1707,15 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    */
   async #fill(
     staging: CorpusProjectionShardStaging,
-    shardClass: number,
-    stopReservingAtMs: number,
+    {
+      shardClass,
+      stopReservingAtMs,
+      timer,
+    }: {
+      shardClass: number;
+      stopReservingAtMs: number;
+      timer: CorpusProjectionShardTimer;
+    },
   ): Promise<ShardEntry[]> {
     const entries: ShardEntry[] = [];
     let earliestLeaseExpiresAtMs: number | null = null;
@@ -1670,7 +1754,10 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       }
       return left;
     };
-    this.#waiting = await placeAll(this.#waiting);
+    this.#waiting = await timer.during(
+      "write",
+      async () => await placeAll(this.#waiting),
+    );
     if (shardClass < this.#plan.shardRevisionCap) {
       return entries;
     }
@@ -1698,8 +1785,10 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         rederivedRevisions: this.#progress.canonicalInputMismatch.rederived,
       });
       // db-await-in-loop: a page walk: one reservation page of a bounded size per pass
-      const built = await this.#reserveAndBuildPage(limit);
-      this.#waiting.push(...(await placeAll(built)));
+      const built = await this.#reserveAndBuildPage(limit, timer);
+      this.#waiting.push(
+        ...(await timer.during("write", async () => await placeAll(built))),
+      );
       this.#progress.waitingPeak = Math.max(
         this.#progress.waitingPeak,
         this.#waiting.length,
@@ -1715,12 +1804,17 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    * shard's bytes are not kept: their reservations are handed back, so a
    * page never holds more than one shard in memory.
    */
-  async #reserveAndBuildPage(limit: number): Promise<CarriedBlock[]> {
+  async #reserveAndBuildPage(
+    limit: number,
+    timer: CorpusProjectionShardTimer,
+  ): Promise<CarriedBlock[]> {
     const { runInTransaction, family, generation, indexId, policy } =
       this.#options;
     const beforePage = this.#progress.cursor;
     const testNow = await this.#testNow();
-    const reserved = await this.#admit(
+    const reserved = await this.#admitTimed(
+      timer,
+      "reserve",
       { phase: "reserve", revisions: limit },
       async () => {
         const page = await runInTransaction(
@@ -1775,13 +1869,17 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     if (page.exhausted) {
       this.#passExhausted = true;
     }
-    const rejected = await settleRejectedCorpusProjectionMaterials({
-      runInTransaction,
-      rejected: materials.rejected,
-      policy,
-      testNow: await this.#testNow(),
-      rederive: this.#options.testing?.rederive,
-    });
+    const rejected = await timer.during(
+      "reserve",
+      async () =>
+        await settleRejectedCorpusProjectionMaterials({
+          runInTransaction,
+          rejected: materials.rejected,
+          policy,
+          testNow: await this.#testNow(),
+          rederive: this.#options.testing?.rederive,
+        }),
+    );
     this.#progress.notStarted.cancelled += rejected.cancelled;
     this.#progress.notStarted.leaseLost += rejected.leaseLost;
     this.#progress.notStarted.retryScheduled += rejected.retryScheduled;
@@ -1820,6 +1918,63 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       this.#beforeMismatchPages = null;
     }
 
+    const { blocks, overflow, failures } = await timer.during(
+      "read",
+      async () =>
+        await this.#readAndBuild({
+          ready: materials.ready,
+          caps,
+          singles,
+          timer,
+        }),
+    );
+    const classified = await timer.during(
+      "reserve",
+      async () =>
+        await classifyCorpusProjectionReservationFailures({
+          runInTransaction,
+          failures,
+          testNow: await this.#testNow(),
+        }),
+    );
+    this.#progress.notStarted.retryScheduled += classified.retryScheduled;
+    this.#progress.notStarted.blocked += classified.blocked;
+    this.#progress.notStarted.cancelled += classified.staleCancelled;
+    this.#progress.notStarted.leaseLost += classified.leaseLost;
+    await timer.during(
+      "reserve",
+      async () =>
+        await this.#handBack(overflow, {
+          counter: "handedBack",
+          reason: "overflow",
+          message: "offline projection page held more than one shard of bytes",
+        }),
+    );
+    await this.#reportPage();
+    return blocks;
+  }
+
+  /**
+   * Read a page's payloads and build their blocks, in reservation order.
+   * Blocks past one shard's bytes are not kept: their leases come back as
+   * `overflow`.
+   */
+  async #readAndBuild({
+    ready: readyMaterials,
+    caps,
+    singles,
+    timer,
+  }: {
+    ready: readonly CorpusProjectionMaterial[];
+    caps: ReadonlyMap<ProjectionRevision, number>;
+    singles: ReadonlySet<string>;
+    timer: CorpusProjectionShardTimer;
+  }): Promise<{
+    blocks: CarriedBlock[];
+    overflow: CorpusProjectionIntentLease[];
+    failures: CorpusProjectionReservationFailureOfLease[];
+  }> {
+    const { runInTransaction, policy } = this.#options;
     const payloadReader =
       this.#options.testing?.payloadReader ?? loadCorpusProjectionPayload;
     const blocks: CarriedBlock[] = [];
@@ -1827,7 +1982,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     const failures: CorpusProjectionReservationFailureOfLease[] = [];
     let pageBytes = 0;
     for await (const { material, built } of streamWithConcurrency({
-      items: materials.ready,
+      items: readyMaterials,
       limit: this.#plan.payloadReadConcurrency,
       lookAhead: this.#plan.payloadReadConcurrency,
       operation: async (ready) => ({
@@ -1835,7 +1990,8 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         built: await loadCorpusProjectionRevisionBlock({
           runInTransaction,
           material: ready,
-          recordBuildMs: () => undefined,
+          nowMs: this.#monotonicMs,
+          recordBuildMs: (elapsedMs) => timer.move("build", elapsedMs),
           payloadReader,
         }),
       }),
@@ -1895,22 +2051,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
               ),
       });
     }
-    const classified = await classifyCorpusProjectionReservationFailures({
-      runInTransaction,
-      failures,
-      testNow: await this.#testNow(),
-    });
-    this.#progress.notStarted.retryScheduled += classified.retryScheduled;
-    this.#progress.notStarted.blocked += classified.blocked;
-    this.#progress.notStarted.cancelled += classified.staleCancelled;
-    this.#progress.notStarted.leaseLost += classified.leaseLost;
-    await this.#handBack(overflow, {
-      counter: "handedBack",
-      reason: "overflow",
-      message: "offline projection page held more than one shard of bytes",
-    });
-    await this.#reportPage();
-    return blocks;
+    return { blocks, overflow, failures };
   }
 
   /**
@@ -1932,13 +2073,23 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    */
   async #start(
     entries: readonly ShardEntry[],
-    { shardClass, requestId }: { shardClass: number; requestId: string },
+    {
+      shardClass,
+      requestId,
+      timer,
+    }: {
+      shardClass: number;
+      requestId: string;
+      timer: CorpusProjectionShardTimer;
+    },
   ): Promise<{ entries: ShardEntry[]; startedAt: Date } | null> {
     const { runInTransaction } = this.#options;
     if (entries.length > shardClass) {
       return panic("An offline shard holds more revisions than its class");
     }
-    const attempt = await this.#admit(
+    const attempt = await this.#admitTimed(
+      timer,
+      "start",
       { phase: "start", revisions: entries.length },
       async () => {
         const nowMs = await this.#nowMs();
@@ -2012,24 +2163,26 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         return { expired, started, handBack, requestStartedAt };
       },
     );
-    await this.#handBack(
-      attempt.expired.map(({ lease }) => lease),
-      {
-        counter: "handedBack",
-        reason: "lease_expired",
-        message:
-          "projection reservation no longer covers an offline run before its start",
-      },
-    );
-    await this.#handBack(
-      attempt.handBack.map(({ lease }) => lease),
-      {
-        counter: "handedBack",
-        reason: "start_window",
-        message:
-          "offline request did not start this revision in its start window",
-      },
-    );
+    await timer.during("start", async () => {
+      await this.#handBack(
+        attempt.expired.map(({ lease }) => lease),
+        {
+          counter: "handedBack",
+          reason: "lease_expired",
+          message:
+            "projection reservation no longer covers an offline run before its start",
+        },
+      );
+      await this.#handBack(
+        attempt.handBack.map(({ lease }) => lease),
+        {
+          counter: "handedBack",
+          reason: "start_window",
+          message:
+            "offline request did not start this revision in its start window",
+        },
+      );
+    });
     this.#progress.started += attempt.started.length;
     this.#passStarted += attempt.started.length;
     if (attempt.requestStartedAt === null || attempt.started.length === 0) {
@@ -2113,31 +2266,55 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    * withdraws, uncharged.
    */
   async #deliverAndRecord(started: StartedShard): Promise<void> {
-    const { shard } = started;
+    const { shard, timer } = started;
     const shards = this.#progress.shards;
     if (started.shardClass < this.#plan.shardRevisionCap) {
       shards.capped += 1;
     }
-    const handoff = await this.#handoff(started);
+    const handoff = await timer.during(
+      "start",
+      async () => await this.#handoff(started),
+    );
     let fault: CorpusIndexAppendFault = "none";
     if (handoff.type === "deliver") {
       this.#inFlight.set(shard.name, shard.killDeadline);
       const outcome = validateDeliveryOutcome(
-        await this.#options.deliver(handoff.shard),
+        await timer.during(
+          "deliver",
+          async () => await this.#options.deliver(handoff.shard),
+        ),
       );
       this.#inFlight.delete(shard.name);
       shards.delivered += 1;
-      fault = await this.#classify(started, outcome, handoff.shard.killAfterMs);
+      fault = await timer.during(
+        "record",
+        async () =>
+          await this.#classify(started, outcome, handoff.shard.killAfterMs),
+      );
     } else {
       shards.infrastructureFailures += 1;
       this.#stop ??= handoff.stop;
     }
     await this.#record(started, fault);
-    await rm(shard.path, { force: true });
+    await timer.during(
+      "write",
+      async () => await rm(shard.path, { force: true }),
+    );
     this.#shardFiles.delete(shard.path);
     this.#shardsSinceSweep += 1;
-    await this.#proveDue();
-    this.#report();
+    await timer.during("settle", async () => await this.#proveDue());
+    shards.timing = {
+      shard: shard.name,
+      slot: shard.slot,
+      revisions: shard.revisionCount,
+      bytes: shard.bytes,
+      ...timer.times(),
+    };
+    try {
+      this.#report();
+    } finally {
+      shards.timing = null;
+    }
   }
 
   /**
@@ -2262,7 +2439,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
   }
 
   async #record(
-    { entries, startedAt }: StartedShard,
+    { entries, startedAt, timer }: StartedShard,
     fault: CorpusIndexAppendFault,
   ): Promise<void> {
     const requestSize = entries.length;
@@ -2280,7 +2457,9 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE,
     )) {
       const testNow = await this.#testNow();
-      const recorded = await this.#admit(
+      const recorded = await this.#admitTimed(
+        timer,
+        "record",
         { phase: "record", revisions: chunk.length },
         async () =>
           await runInTransaction(

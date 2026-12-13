@@ -267,7 +267,7 @@ describe("resolveS3Credentials", () => {
             read: () => store.objects.read("shard"),
             manifest: () => store.readExtractManifest({ part: "part", manifestVersionId: "version" }),
             list: () => store.objects.list("prefix/"),
-            tag: () => store.tagLoaded(["shard"]),
+            tag: () => store.tagLoaded("shard", "version"),
           }[kind];
           try {
             await operation();
