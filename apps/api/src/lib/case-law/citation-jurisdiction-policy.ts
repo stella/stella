@@ -235,6 +235,39 @@ export const graphCitationReachFor = ({
     : { citingCountries, courtCountryCues };
 };
 
+/**
+ * The reach of several holders of one jurisdiction whose dates were kept only
+ * as bounds. A cue every holder answers shares their common date bound. A
+ * historical cue is answered only by a holder known to be dated inside it, so
+ * its bound is the earliest known date, which an undated holder never opens.
+ */
+export const coalescedGraphCitationReachFor = ({
+  jurisdiction,
+  earliestKnownDate,
+}: {
+  jurisdiction: CaseLawJurisdiction;
+  earliestKnownDate: string | null;
+}) => {
+  const reach = graphCitationReachFor({
+    jurisdiction,
+    decisionDate: earliestKnownDate,
+  });
+  if (reach === null) {
+    return null;
+  }
+  const undated = new Set(
+    graphCitationReachFor({ jurisdiction, decisionDate: null })
+      ?.courtCountryCues,
+  );
+  return {
+    citingCountries: reach.citingCountries,
+    courtCountryCues: reach.courtCountryCues.filter((cue) => undated.has(cue)),
+    historicalCourtCountryCues: reach.courtCountryCues.filter(
+      (cue) => !undated.has(cue),
+    ),
+  };
+};
+
 type CitationReachesOptions = {
   citing: CaseLawJurisdiction;
   /** The state the citation's text marked the cited court as belonging to. */

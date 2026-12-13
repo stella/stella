@@ -239,6 +239,7 @@ test("a holder arriving under its key reopens and answers a citation printed the
     );
     await enqueueCitationKeyReopens(tx, [
       {
+        decisionId: arrived,
         citationKey: "c-920/20",
         jurisdiction: "EU",
         decisionDate: "2021-04-01",
@@ -248,12 +249,6 @@ test("a holder arriving under its key reopens and answers a citation printed the
   expect(await rowOf(lateKeyCitation)).toEqual(UNMATCHED);
   const reopened = await drainTestCitationKeyReopens(db);
   expect(reopened).toMatchObject({ reopened: 1 });
-  expect(await rowOf(lateKeyCitation)).toMatchObject({
-    status: CITATION_RESOLUTION_STATUS.PENDING,
-  });
-  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-    resolveCitationsForDecision(tx, polCiting),
-  );
   expect(await rowOf(lateKeyCitation)).toEqual(resolvedTo(arrived));
   // Nothing else the Polish judgment cites changed its answer.
   expect(await rowOf(otherNumberCitation)).toEqual(UNMATCHED);

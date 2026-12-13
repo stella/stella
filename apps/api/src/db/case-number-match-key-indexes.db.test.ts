@@ -102,10 +102,12 @@ test("the key reopen queue accepts only valid phase and cursor combinations", as
   const holder = "0198e331-e578-7000-8000-0000000004a0";
   const cursor = "0198e331-e578-7000-8000-0000000004a1";
   const day = "2020-05-07";
+  const activatedAt = "2026-12-12T12:00:00Z";
   const insert = async (
     key: string,
     fields: {
       phase: string;
+      activatedAt?: string;
       holderId?: string;
       country?: string;
       date?: string;
@@ -114,12 +116,13 @@ test("the key reopen queue accepts only valid phase and cursor combinations", as
   ) =>
     await client.query(
       `INSERT INTO case_law_citation_key_reopens
-         (match_key, jurisdiction, phase, holder_id, holder_country, holder_date, cursor_citation_id)
-       VALUES ($1, 'CZE', $2, $3, $4, $5, $6)
+         (match_key, jurisdiction, phase, activated_at, holder_id, holder_country, holder_date, cursor_citation_id)
+       VALUES ($1, 'CZE', $2, $3, $4, $5, $6, $7)
        RETURNING phase`,
       [
         key,
         fields.phase,
+        fields.activatedAt ?? null,
         fields.holderId ?? null,
         fields.country ?? null,
         fields.date ?? null,
@@ -129,15 +132,16 @@ test("the key reopen queue accepts only valid phase and cursor combinations", as
 
   const valid = [
     { phase: "queued" },
-    { phase: "contest", holderId: holder, country: "CZE" },
+    { phase: "contest", activatedAt, holderId: holder, country: "CZE" },
     {
       phase: "contest",
+      activatedAt,
       holderId: holder,
       country: "CZE",
       date: day,
       citation: cursor,
     },
-    { phase: "revive", citation: cursor },
+    { phase: "revive", activatedAt, citation: cursor },
   ];
   for (const [index, fields] of valid.entries()) {
     // db-await-in-loop: one fixture per legal queue checkpoint.
@@ -147,16 +151,19 @@ test("the key reopen queue accepts only valid phase and cursor combinations", as
   }
   const invalid = [
     { phase: "unknown" },
+    { phase: "queued", activatedAt },
     { phase: "queued", holderId: holder },
     { phase: "queued", country: "CZE" },
     { phase: "queued", date: day },
     { phase: "queued", citation: cursor },
-    { phase: "contest", holderId: holder },
-    { phase: "contest", country: "CZE" },
-    { phase: "revive" },
-    { phase: "revive", holderId: holder, citation: cursor },
-    { phase: "revive", country: "CZE", citation: cursor },
-    { phase: "revive", date: day, citation: cursor },
+    { phase: "contest", holderId: holder, country: "CZE" },
+    { phase: "contest", activatedAt, holderId: holder },
+    { phase: "contest", activatedAt, country: "CZE" },
+    { phase: "revive", citation: cursor },
+    { phase: "revive", activatedAt },
+    { phase: "revive", activatedAt, holderId: holder, citation: cursor },
+    { phase: "revive", activatedAt, country: "CZE", citation: cursor },
+    { phase: "revive", activatedAt, date: day, citation: cursor },
   ];
   for (const [index, fields] of invalid.entries()) {
     // db-await-in-loop: identify the rejected checkpoint shape.

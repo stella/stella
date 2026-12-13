@@ -3880,10 +3880,14 @@ export const caseLawCitationKeyReopens = p.pgTable(
     decisionDate: p.date("decision_date"),
     /** Historical court holdings require a dated witness even when the time bound is open. */
     earliestKnownDate: p.date("earliest_known_date"),
+    /** The only decision whose changes this event holds; null once several do. Its own links are already decided. */
+    soleHolderId: safeUuid<"caseLawDecision">("sole_holder_id"),
     phase: p
       .text("phase", { enum: KEY_REOPEN_PHASES })
       .default("queued")
       .notNull(),
+    /** When the scan began; a citation decided since reflects every change it holds. */
+    activatedAt: timestamptz("activated_at"),
     holderCountry: p.varchar("holder_country", { length: 3 }),
     holderDate: p.date("holder_date"),
     holderId: safeUuid<"caseLawDecision">("holder_id"),
@@ -3915,10 +3919,10 @@ export const caseLawCitationKeyReopens = p.pgTable(
     p.check(
       "case_law_citation_key_reopens_phase",
       sql`CASE ${t.phase}
-        WHEN 'queued' THEN ${t.holderId} IS NULL AND ${t.holderCountry} IS NULL
+        WHEN 'queued' THEN ${t.activatedAt} IS NULL AND ${t.holderId} IS NULL AND ${t.holderCountry} IS NULL
           AND ${t.holderDate} IS NULL AND ${t.cursorCitationId} IS NULL
-        WHEN 'contest' THEN ${t.holderId} IS NOT NULL AND ${t.holderCountry} IS NOT NULL
-        WHEN 'revive' THEN ${t.holderId} IS NULL AND ${t.holderCountry} IS NULL
+        WHEN 'contest' THEN ${t.activatedAt} IS NOT NULL AND ${t.holderId} IS NOT NULL AND ${t.holderCountry} IS NOT NULL
+        WHEN 'revive' THEN ${t.activatedAt} IS NOT NULL AND ${t.holderId} IS NULL AND ${t.holderCountry} IS NULL
           AND ${t.holderDate} IS NULL AND ${t.cursorCitationId} IS NOT NULL
         ELSE false
       END`,

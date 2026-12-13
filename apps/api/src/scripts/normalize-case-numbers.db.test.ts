@@ -9,7 +9,6 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";
 import {
   CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
@@ -229,12 +228,6 @@ test("the normalization splits the docket and decides its citations again", asyn
   ]);
   const { citationIds } = await drainTestCitationKeyReopens(db);
   expect(citationIds).toContain(ambiguous);
-  await runExclusiveCitationGraphTransaction(
-    transactionScopedDb(db),
-    async (tx) => {
-      await resolveCitationsForDecision(tx, citing);
-    },
-  );
   expect(await keyedCitation()).toEqual([
     { rule: null, status: CITATION_RESOLUTION_STATUS.UNMATCHED },
   ]);

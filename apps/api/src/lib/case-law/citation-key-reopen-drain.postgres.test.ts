@@ -13,17 +13,19 @@ import {
 } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { graphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { coalescedGraphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import { enqueueCitationKeyReopens } from "@/api/lib/case-law/citation-key-reopen";
 import {
   claimNextKeyReopen,
   drainKeyReopenPage,
   HOLDER_SEEK_SIZE,
+  inCitationPageOrder,
   keyReopenQuery,
 } from "@/api/lib/case-law/citation-key-reopen-drain";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
+import { isTimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   type GatedTestDb,
@@ -40,9 +42,10 @@ const TEST_WAIT_MS = 10_000;
 const PLAN_TEST_TIMEOUT_MS = 60_000;
 const PAGE_SIZE = 8;
 const HOT_ROWS = 128;
-// One holder draws a small share of all citations. At a sixteenth, walking the
-// primary key to the first page is the cheaper plan, and the planner takes it.
-const CORPUS_ROWS = HOT_ROWS * 64;
+// One holder draws a sixteenth of all citations, every one of them among the
+// oldest. At that share an equality on the holder ordered by id alone walks the
+// primary key, and its last page reads every younger citation.
+const CORPUS_ROWS = HOT_ROWS * 8;
 // Each row binds seven values, and one statement binds at most 65,535.
 const CITATION_INSERT_ROWS = 4096;
 
@@ -124,7 +127,12 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
           async (tx) =>
             asIngestionRole(tx, async () =>
               enqueueCitationKeyReopens(tx, [
-                { citationKey: key, jurisdiction: "CZE", decisionDate },
+                {
+                  decisionId: createSafeId<"caseLawDecision">(),
+                  citationKey: key,
+                  jurisdiction: "CZE",
+                  decisionDate,
+                },
               ]),
             ),
         );
@@ -295,9 +303,20 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
             // db-await-in-loop: first, interior and exhausted plans for each seek.
             const decisionDate = "2020-06-01";
             const reach =
-              graphCitationReachFor({ jurisdiction: "CZE", decisionDate }) ??
-              expect.unreachable();
+              coalescedGraphCitationReachFor({
+                jurisdiction: "CZE",
+                earliestKnownDate: decisionDate,
+              }) ?? expect.unreachable();
             const matchKey = key;
+            const instant: string = "2026-12-12 12:00:00+00";
+            const activatedAt = isTimestampCasToken(instant)
+              ? instant
+              : expect.unreachable();
+            const measurePage = async (query: SQL, index: string) =>
+              await inCitationPageOrder(
+                tx,
+                async () => await measure(query, index, cursor !== null),
+              );
             await measure(
               keyReopenQuery({
                 type: "holders",
@@ -306,12 +325,13 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
                   holderId: cursor === null ? null : indexedId(cursor),
                   holderCountry: cursor === null ? null : "CZE",
                   holderDate: cursor === null ? null : decisionDate,
+                  soleHolderId: null,
                 },
               }),
               "case_law_decisions_citation_match_key_all_idx",
               cursor !== null,
             );
-            await measure(
+            await measurePage(
               keyReopenQuery({
                 type: "citations",
                 targetId: holder,
@@ -320,13 +340,14 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
                 scan: {
                   matchKey,
                   decisionDate,
+                  earliestKnownDate: decisionDate,
+                  activatedAt,
                   cursorCitationId: cursor === null ? null : indexedId(cursor),
                 },
               }),
               "case_law_citations_cited_page_idx",
-              cursor !== null,
             );
-            await measure(
+            await measurePage(
               keyReopenQuery({
                 type: "citations",
                 targetId: null,
@@ -335,12 +356,13 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
                 scan: {
                   matchKey,
                   decisionDate,
+                  earliestKnownDate: decisionDate,
+                  activatedAt,
                   cursorCitationId:
                     cursor === null ? null : indexedId(CORPUS_ROWS + cursor),
                 },
               }),
               "case_law_citations_reopenable_match_key_page_idx",
-              cursor !== null,
             );
           }
         });

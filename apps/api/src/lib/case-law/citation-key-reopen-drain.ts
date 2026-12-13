@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { sql } from "drizzle-orm";
+import { getColumns, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
@@ -14,19 +14,24 @@ import { caseNumberMatchKeySql } from "@/api/lib/case-law/case-number-match-key"
 import { queueCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenFailure } from "@/api/lib/case-law/citation-host-reopen-consts";
-import { graphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { coalescedGraphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import { CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS } from "@/api/lib/case-law/citation-key-reopen-transitions";
 import {
   citationReopenBackoff,
   nextCitationReopen,
 } from "@/api/lib/case-law/citation-reopen-claim";
-import { reopenCitations } from "@/api/lib/case-law/citation-resolution";
+import {
+  reopenCitations,
+  settleReopenedCitations,
+} from "@/api/lib/case-law/citation-resolution";
 import {
   CITATION_RESOLUTION_STATUS,
   citationReopenableByKeySql,
 } from "@/api/lib/case-law/citation-resolution-status";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
+import { timestampPrecedesCasToken } from "@/api/lib/db/timestamp-cas";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { transitionScopedCount } from "@/api/lib/db/transitions";
 import {
   brandPersistedCaseLawCitationId,
@@ -123,31 +128,67 @@ export const HOLDER_SEEK_SIZE = 32;
 type KeyReopenQuery =
   | {
       type: "holders";
-      scan: Pick<Scan, "matchKey" | "holderCountry" | "holderDate"> & {
+      scan: Pick<
+        Scan,
+        "matchKey" | "holderCountry" | "holderDate" | "soleHolderId"
+      > & {
         holderId: string | null;
       };
     }
   | {
       type: "citations";
-      scan: Pick<Scan, "matchKey" | "decisionDate"> & {
+      scan: Pick<Scan, "matchKey" | "decisionDate" | "earliestKnownDate"> & {
         cursorCitationId: string | null;
+        activatedAt: TimestampCasToken;
       };
       targetId: string | null;
-      reach: NonNullable<ReturnType<typeof graphCitationReachFor>>;
+      reach: NonNullable<ReturnType<typeof coalescedGraphCitationReachFor>>;
       size: number;
     };
 
+/** Sorts before every citation id: a page from its first citation. */
+const BEFORE_FIRST_CITATION = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Read one citation page through its (key, id) index, whatever the statistics
+ * say. An index on the key alone needs a sort, and a planner that expects few
+ * rows takes it: it then reads every citation under the key for a page of any
+ * size. With sorts off, the index in page order is the one plan left.
+ */
+export const inCitationPageOrder = async <T>(
+  tx: Pick<Transaction, "execute">,
+  read: () => Promise<T>,
+): Promise<T> => {
+  await tx.execute(sql`
+    SELECT set_config('enable_sort', 'off', true),
+           set_config('enable_incremental_sort', 'off', true)
+  `);
+  const page = await read();
+  // A read that fails takes the settings with its transaction.
+  await tx.execute(sql`
+    SELECT set_config(name, reset_val, true) FROM pg_settings
+     WHERE name IN ('enable_sort', 'enable_incremental_sort')
+  `);
+  return page;
+};
+
+// A citation page is a range of its (key, id) index, ordered by both columns.
+// An equality on the key would leave `ORDER BY id` to the primary key too, and
+// a walk of that reads every later citation once the key's own rows run out.
+//
 // The match-key index orders null dates last. A tuple comparison with null
 // could lose every remaining undated holder, so seek each suffix separately.
 // A left join keeps uncited positions in the walk, including tombstones.
-// Only the target of an existing edge needs a contest page.
+// Only the target of an existing edge needs a contest page, and the sole
+// changed holder needs none: its own write decided its edges.
 export const keyReopenQuery = (options: KeyReopenQuery): SQL => {
   switch (options.type) {
     case "holders": {
       const { scan } = options;
       const { holderId, holderCountry, holderDate } = scan;
       const seek = (after: SQL) => sql`(
-    SELECT linked.country, linked.decision_date, linked.id, edge.cited_decision_id IS NOT NULL AS cited
+    SELECT linked.country, linked.decision_date, linked.id, edge.cited_decision_id IS NOT NULL
+           AND linked.id IS DISTINCT FROM ${scan.soleHolderId}::uuid AS cited
       FROM ${caseLawDecisions} linked
       LEFT JOIN LATERAL (
         SELECT cited_decision_id FROM ${caseLawCitations}
@@ -180,24 +221,41 @@ export const keyReopenQuery = (options: KeyReopenQuery): SQL => {
     }
     case "citations": {
       const { scan, targetId, reach, size } = options;
-      const probe =
+      const { axis, value, among } =
         targetId === null
-          ? sql`${caseNumberMatchKeySql(caseLawCitations.citationKey)} = ${scan.matchKey}
-       AND ${citationReopenableByKeySql(caseLawCitations.resolutionStatus)}`
-          : sql`cited_decision_id = ${targetId}::uuid`;
+          ? {
+              axis: caseNumberMatchKeySql(caseLawCitations.citationKey),
+              value: sql`${scan.matchKey}::text`,
+              among: sql`AND ${citationReopenableByKeySql(caseLawCitations.resolutionStatus)}`,
+            }
+          : {
+              axis: sql`cited_decision_id`,
+              value: sql`${targetId}::uuid`,
+              among: sql``,
+            };
+      const after = sql`${scan.cursorCitationId ?? BEFORE_FIRST_CITATION}::uuid`;
+      const citingNotBefore = (bound: string | null) =>
+        bound === null
+          ? sql``
+          : sql`AND (d.decision_date IS NULL OR d.decision_date >= ${bound}::date)`;
+      const cue = sql`(d.country || ':' || p.cited_court_country)`;
       return sql`
     WITH page AS MATERIALIZED (
-      SELECT id, citing_decision_id, cited_court_country, resolution_status
+      SELECT id, citing_decision_id, cited_court_country, resolution_status,
+             resolution_attempted_at
         FROM ${caseLawCitations}
-       WHERE ${probe}
-         ${scan.cursorCitationId === null ? sql`` : sql`AND id > ${scan.cursorCitationId}::uuid`}
-       ORDER BY id LIMIT ${size}
+       WHERE (${axis}, id) > (${value}, ${after}) AND ${axis} <= ${value}
+         ${among}
+       ORDER BY ${axis}, id LIMIT ${size}
     )
     SELECT p.id::text AS id, (
       ${targetId === null ? sql`true` : sql`p.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}`}
-      ${scan.decisionDate === null ? sql`` : sql`AND (d.decision_date IS NULL OR d.decision_date >= ${scan.decisionDate}::date)`}
-      AND ((p.cited_court_country IS NULL AND d.country = ANY(${reachArray(reach.citingCountries)}))
-           OR (d.country || ':' || p.cited_court_country) = ANY(${reachArray(reach.courtCountryCues)}))
+      AND ${timestampPrecedesCasToken(sql`p.resolution_attempted_at`, scan.activatedAt)}
+      AND ((((p.cited_court_country IS NULL AND d.country = ANY(${reachArray(reach.citingCountries)}))
+             OR ${cue} = ANY(${reachArray(reach.courtCountryCues)}))
+            ${citingNotBefore(scan.decisionDate)})
+        OR (${cue} = ANY(${reachArray(reach.historicalCourtCountryCues)})
+            ${citingNotBefore(scan.earliestKnownDate)}))
     ) IS TRUE AS eligible
     FROM page p CROSS JOIN LATERAL (
       SELECT country, decision_date FROM ${caseLawDecisions} citing
@@ -215,7 +273,7 @@ export const keyReopenQuery = (options: KeyReopenQuery): SQL => {
 // its final position so the next step cannot revisit it.
 const nextHolder = async (
   tx: ExclusiveCitationGraphTransaction,
-  scan: Scan,
+  scan: Omit<Scan, "activatedAt">,
 ) => {
   if (scan.phase === "revive") {
     return null;
@@ -262,21 +320,26 @@ const advance = async (
   claim: ClaimedKeyReopen,
   size: number,
 ) => {
-  // Consuming the version also locks the cursor. Rollback restores both.
+  // Consuming the version also locks the cursor. Rollback restores both. The
+  // first page is admitted after every change the event holds, so it dates
+  // the scan: a citation decided since is never decided twice for one event.
   const [scan] = await tx
     .update(caseLawCitationKeyReopens)
     .set({ claimVersion: sql`claim_version + 1` })
     .where(claimFence(claim))
-    .returning();
+    .returning({
+      ...getColumns(caseLawCitationKeyReopens),
+      activatedAt: sql<TimestampCasToken>`coalesce(activated_at, statement_timestamp())::text`,
+    });
   if (scan === undefined) {
     return { type: "gone" } as const;
   }
   if (!isCaseLawJurisdiction(scan.jurisdiction)) {
     return panic("Undeclared citation key jurisdiction");
   }
-  const reach = graphCitationReachFor({
+  const reach = coalescedGraphCitationReachFor({
     jurisdiction: scan.jurisdiction,
-    decisionDate: scan.earliestKnownDate,
+    earliestKnownDate: scan.earliestKnownDate,
   });
   const holder = reach === null ? null : await nextHolder(tx, scan);
   // The cursor follows the last raw ID even when reach rejects the entire page.
@@ -284,14 +347,18 @@ const advance = async (
     reach === null || holder?.hasEdges === false
       ? []
       : executedRows(
-          await tx.execute(
-            keyReopenQuery({
-              type: "citations",
-              scan,
-              targetId: holder?.holderId ?? null,
-              reach,
-              size,
-            }),
+          await inCitationPageOrder(
+            tx,
+            async () =>
+              await tx.execute(
+                keyReopenQuery({
+                  type: "citations",
+                  scan,
+                  targetId: holder?.holderId ?? null,
+                  reach,
+                  size,
+                }),
+              ),
           ),
         );
   const candidates = rows.map((row) =>
@@ -311,6 +378,13 @@ const advance = async (
   if (reopened !== citationIds.length) {
     return panic("Citation key page changed under exclusive admission");
   }
+  // Coalesced bounds can contest a link no single change could answer
+  // differently, so the page that clears a link also decides it again.
+  const { scanned: settled } = await settleReopenedCitations(
+    tx,
+    [{ reopened, citationIds, queuedHosts: 0 }],
+    size,
+  );
   const more = candidates.length === size;
   const drained = holder === null && !more;
   if (drained) {
@@ -326,6 +400,7 @@ const advance = async (
     `);
   } else {
     const position = {
+      activatedAt: sql`${scan.activatedAt}::timestamptz`,
       cursorCitationId: more ? candidates.at(-1)?.id : null,
       attempts: 0,
       lastFailure: null,
@@ -366,7 +441,7 @@ const advance = async (
       return panic("Citation key reopen moved without its claimed row");
     }
   }
-  return { type: "paged", reopened, citationIds, drained, settled: 0 } as const;
+  return { type: "paged", reopened, citationIds, drained, settled } as const;
 };
 
 export const drainKeyReopenPage = async (

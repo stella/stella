@@ -2,14 +2,16 @@ SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '10s';--> statement-breakpoint
 
 -- case_law_citations_reopenable_match_key_page_idx builds online.
--- Holder cursors survive removal. They are positions, not references.
+-- Holder ids survive removal. They are positions, not references.
 CREATE TABLE "case_law_citation_key_reopens" (
   "id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   "match_key" varchar(128) NOT NULL,
   "jurisdiction" varchar(3) NOT NULL,
   "decision_date" date,
   "earliest_known_date" date,
+  "sole_holder_id" uuid,
   "phase" text DEFAULT 'queued' NOT NULL,
+  "activated_at" timestamptz,
   "holder_country" varchar(3),
   "holder_date" date,
   "holder_id" uuid,
@@ -22,10 +24,10 @@ CREATE TABLE "case_law_citation_key_reopens" (
   "created_at" timestamptz DEFAULT now() NOT NULL,
   CONSTRAINT "case_law_citation_key_reopens_phase" CHECK (
     CASE "phase"
-      WHEN 'queued' THEN "holder_id" IS NULL AND "holder_country" IS NULL
+      WHEN 'queued' THEN "activated_at" IS NULL AND "holder_id" IS NULL AND "holder_country" IS NULL
         AND "holder_date" IS NULL AND "cursor_citation_id" IS NULL
-      WHEN 'contest' THEN "holder_id" IS NOT NULL AND "holder_country" IS NOT NULL
-      WHEN 'revive' THEN "holder_id" IS NULL AND "holder_country" IS NULL
+      WHEN 'contest' THEN "activated_at" IS NOT NULL AND "holder_id" IS NOT NULL AND "holder_country" IS NOT NULL
+      WHEN 'revive' THEN "activated_at" IS NOT NULL AND "holder_id" IS NULL AND "holder_country" IS NULL
         AND "holder_date" IS NULL AND "cursor_citation_id" IS NOT NULL
       ELSE false
     END

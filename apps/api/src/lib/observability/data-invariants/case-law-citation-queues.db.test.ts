@@ -36,6 +36,7 @@ test("oldest key and failing successor are visible independently until recovery"
     {
       ...key,
       phase: "revive",
+      activatedAt: new Date("2026-01-01T11:00:00Z"),
       cursorCitationId: createSafeId<"caseLawCitation">(),
       createdAt: new Date("2026-01-01T10:59:00Z"),
     },

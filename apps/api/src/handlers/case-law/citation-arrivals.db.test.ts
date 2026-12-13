@@ -55,7 +55,6 @@ import {
   reopenCitationsForArrivals,
   resolveCitationBatch,
   resolveCitationsForDecision,
-  settleReopenedCitations,
   tryResolveCitationBatch,
   UNKEYED_CITATIONS_REMAIN_SQL,
 } from "@/api/lib/case-law/citation-resolution";
@@ -1842,9 +1841,6 @@ test("only graph reach reopens a shared key and announces the new identifier", a
     const reopened = await drainTestCitationKeyReopens(db);
     expect(reopened.reopened).toBe(count * 2);
     expect(reopened.citationIds.toSorted()).toEqual(citationIds.toSorted());
-    await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      settleReopenedCitations(tx, [reopened]),
-    );
     expect(
       (await updates()).reduce((sum, { affected }) => sum + affected, 0),
     ).toBe(count * 4);
@@ -2001,7 +1997,7 @@ test("a decision stored under a held key contests only the citations not older t
     })),
   );
   expect(links.slice(olderCount)).toEqual([
-    { status: CITATION_RESOLUTION_STATUS.PENDING, cited: null },
+    { status: CITATION_RESOLUTION_STATUS.AMBIGUOUS, cited: null },
   ]);
 });
 
@@ -2169,15 +2165,16 @@ test("a departed key and identifier remain queued after the holder is deleted", 
     reopened: 1,
     citationIds: [citation],
   });
-  expect(await statusOf(citation)).toBe(CITATION_RESOLUTION_STATUS.PENDING);
+  const answered = {
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: remaining,
+  };
+  expect(await outcomeOf(citation)).toEqual(answered);
   expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
     drained: 1,
   });
   await resolveOwnCitations(citing);
-  expect(await outcomeOf(citation)).toEqual({
-    status: CITATION_RESOLUTION_STATUS.RESOLVED,
-    cited: remaining,
-  });
+  expect(await outcomeOf(citation)).toEqual(answered);
 });
 
 test("a holder input that moves reopens what resolved to it; other columns reopen nothing", async () => {

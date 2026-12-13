@@ -12,14 +12,11 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "@/api/lib/decision-date-bounds-sql";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { createDecisionDateCeilingRepair } from "./decision-date-ceiling-repair";
@@ -438,9 +435,6 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
   // competes with its twin for both citations.
   expect(await drainTestCitationKeyReopens(db)).toMatchObject({ reopened: 2 });
   expect(await queuedKeys()).toEqual([]);
-  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
-    await resolveCitationsForDecision(tx, citingId);
-  });
   expect((await snapshot(db)).citations).toEqual(
     repaired.citations.map((citation) =>
       citation.citationText === "d unmatched key" ||

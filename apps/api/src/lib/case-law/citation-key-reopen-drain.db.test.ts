@@ -11,10 +11,12 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
 import {
   runCitationGraphTransaction,
   setCitationGraphGateModeForTesting,
 } from "@/api/lib/case-law/citation-graph-transaction";
+import { citationReaches } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import { enqueueCitationKeyReopens } from "@/api/lib/case-law/citation-key-reopen";
 import {
   claimNextKeyReopen,
@@ -30,6 +32,7 @@ import {
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import {
   testTransaction,
   transactionScopedDb,
@@ -113,7 +116,12 @@ const writeHolder = async (ordinal: number, date: string | null) => {
 const enqueue = async (decisionDate = EARLY_DATE) =>
   await runCitationGraphTransaction(transactionScopedDb(db), async (tx) =>
     enqueueCitationKeyReopens(tx, [
-      { citationKey: HOT_KEY, jurisdiction: "CZE", decisionDate },
+      {
+        decisionId: decisionId(999),
+        citationKey: HOT_KEY,
+        jurisdiction: "CZE",
+        decisionDate,
+      },
     ]),
   );
 
@@ -270,8 +278,14 @@ test("bounded uncited batches advance to a cited holder and the negative tail", 
     citationIds: [],
     drained: false,
   });
+  // The contested link is ambiguous among these holders, so the negative
+  // tail holds it too, already decided.
   expect(await page(await claimed())).toMatchObject({
     citationIds: [citationId(2)],
+    drained: false,
+  });
+  expect(await page(await claimed())).toMatchObject({
+    citationIds: [],
     drained: true,
   });
   expect(await claim()).toBeNull();
@@ -304,7 +318,12 @@ test("an active scan keeps its cursor while a widened successor coalesces", asyn
     active,
     expect.objectContaining({ phase: "queued", decisionDate: EARLY_DATE }),
   ]);
-  expect(await drain()).toEqual([citationId(3)]);
+  expect(await page(await claimed())).toMatchObject({
+    citationIds: [citationId(3)],
+    drained: false,
+  });
+  // The successor starts over: its wider date can answer every link again.
+  expect(await drain()).toEqual(citations.map(({ id }) => id));
 });
 
 test("a holder removed between pages leaves the walk at its position and the finished key leaves the queue", async () => {
@@ -533,4 +552,214 @@ test("PGlite records the index size and the drain pauses while it is missing", a
   });
   expect(await queue()).toHaveLength(1);
   expect(await claimed()).toMatchObject({ version: 1 });
+});
+
+const redate = async (
+  holder: ReturnType<typeof decision>,
+  decisionDate: string,
+) =>
+  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) =>
+    writeDecisionResolution(tx, [holder.id], async (writeTx) => {
+      await writeTx
+        .update(caseLawDecisions)
+        .set({ decisionDate })
+        .where(eq(caseLawDecisions.id, holder.id));
+      return {
+        value: holder.id,
+        written: writtenDecisions([holder]),
+      };
+    }),
+  );
+
+const linksTo = async (ordinal: number) =>
+  await db
+    .select({
+      id: caseLawCitations.id,
+      status: caseLawCitations.resolutionStatus,
+    })
+    .from(caseLawCitations)
+    .where(eq(caseLawCitations.citedDecisionId, decisionId(ordinal)))
+    .orderBy(asc(caseLawCitations.id));
+
+test.each([
+  { name: "one changed holder", redatedTwin: false, contested: 0 },
+  { name: "several changed holders", redatedTwin: true, contested: 3 },
+])(
+  "a link that still holds never disappears between pages: $name",
+  async ({ redatedTwin, contested }) => {
+    const holder = decision(20, "2020-06-01", HOT_KEY);
+    // Only the first holder predates the citing decision, so every link holds.
+    const twin = decision(21, "2024-06-01", HOT_KEY);
+    await db
+      .insert(caseLawDecisions)
+      .values([decision(10, "2022-01-01", OTHER_KEY), holder, twin]);
+    const links = [linked(1, 10, 20), linked(2, 10, 20), linked(3, 10, 20)];
+    await db.insert(caseLawCitations).values(links);
+    await redate(holder, "2021-06-01");
+    if (redatedTwin) {
+      await redate(twin, "2024-07-01");
+    }
+    expect(await queue()).toMatchObject([
+      { soleHolderId: redatedTwin ? null : holder.id },
+    ]);
+    const kept = links.map(({ id }) => ({ id, status: STATUS.RESOLVED }));
+    expect(await linksTo(20)).toEqual(kept);
+    let reopened = 0;
+    for (
+      let reservation = await claim();
+      reservation !== null;
+      reservation = await claim()
+    ) {
+      // db-await-in-loop: a reader can look between any two committed pages.
+      const result = await page(reservation);
+      if (result.type !== "paged") {
+        return expect.unreachable(`Unexpected drain outcome: ${result.type}`);
+      }
+      expect(result.settled).toBe(result.reopened);
+      reopened += result.reopened;
+      expect(await linksTo(20)).toEqual(kept);
+    }
+    expect(reopened).toBe(contested);
+    expect(await queue()).toEqual([]);
+    return undefined;
+  },
+);
+
+test("a holder arriving beside an unchanged one contests its links", async () => {
+  await db
+    .insert(caseLawDecisions)
+    .values([
+      decision(10, "2024-01-01", OTHER_KEY),
+      decision(20, "2020-06-01", HOT_KEY),
+    ]);
+  await db.insert(caseLawCitations).values(linked(1, 10, 20));
+  await writeHolder(22, "2020-07-01");
+  expect(await drain()).toEqual([citationId(1)]);
+  expect(await linksTo(20)).toEqual([]);
+});
+
+test("coalesced holders reopen exactly what each could answer alone", async () => {
+  const dates = ["1970-01-01", "1980-01-01", "1993-01-01", "2000-01-01", null];
+  const citers = (["CZE", "SVK"] as const).flatMap((country, side) =>
+    ["1965-01-01", "1975-01-01", "1985-01-01", "1995-01-01", null].map(
+      (decisionDate, index) => ({
+        ...decision(100 + side * 10 + index, decisionDate, OTHER_KEY),
+        country,
+        language: country === "CZE" ? "cs" : "sk",
+      }),
+    ),
+  );
+  await db.insert(caseLawDecisions).values(citers);
+  const pairs = dates.flatMap((first, index) =>
+    dates.slice(index).map((second) => [first, second] as const),
+  );
+  const marks = [null, ...CITATION_COURT_COUNTRIES];
+  let ordinal = 0;
+  const cases = pairs.flatMap((holders, pair) =>
+    citers.flatMap((citer) =>
+      marks.map((courtCountry) => {
+        ordinal += 1;
+        return {
+          holders,
+          citer,
+          courtCountry,
+          row: {
+            ...negative(ordinal, 0, `41cdo/${pair + 1}/2020`),
+            citingDecisionId: citer.id,
+            citedCourtCountry: courtCountry,
+          },
+        };
+      }),
+    ),
+  );
+  await db.insert(caseLawCitations).values(cases.map(({ row }) => row));
+  for (const [pair, holders] of pairs.entries()) {
+    for (const [holder, decisionDate] of holders.entries()) {
+      // db-await-in-loop: each holder changes in a write of its own.
+      await runCitationGraphTransaction(transactionScopedDb(db), async (tx) =>
+        enqueueCitationKeyReopens(tx, [
+          {
+            decisionId: decisionId(1000 + holder),
+            citationKey: `41cdo/${pair + 1}/2020`,
+            jurisdiction: "CZE",
+            decisionDate,
+          },
+        ]),
+      );
+    }
+  }
+  expect(await queue()).toHaveLength(pairs.length);
+  const answered = cases.filter(({ holders, citer, courtCountry }) =>
+    holders.some(
+      (decisionDate) =>
+        citationReaches({
+          citing: citer.country,
+          courtCountry,
+          holder: { jurisdiction: "CZE", decisionDate },
+        }) &&
+        (decisionDate === null ||
+          citer.decisionDate === null ||
+          citer.decisionDate >= decisionDate),
+    ),
+  );
+  expect(answered.length).toBeGreaterThan(0);
+  expect(answered.length).toBeLessThan(cases.length);
+  const { citationIds } = await drainTestCitationKeyReopens(db);
+  expect(citationIds.toSorted()).toEqual(
+    answered.map(({ row }) => row.id).toSorted(),
+  );
+});
+
+test("a page leaves the planner settings as it found them", async () => {
+  await db
+    .insert(caseLawDecisions)
+    .values(decision(10, "2024-01-01", OTHER_KEY));
+  await db.insert(caseLawCitations).values(negative(1, 10));
+  await enqueue();
+  const reservation = await claimed();
+  await db.transaction(async (tx) => {
+    const settings = async () =>
+      (
+        await tx.execute(sql`
+          SELECT name, setting FROM pg_settings
+           WHERE name IN ('enable_sort', 'enable_incremental_sort') ORDER BY name
+        `)
+      ).rows;
+    const before = await settings();
+    expect(
+      await drainKeyReopenPage(testTransaction(tx), reservation, {
+        size: PAGE_SIZE,
+      }),
+    ).toMatchObject({ reopened: 1 });
+    expect(await settings()).toEqual(before);
+  });
+});
+
+test("a scan decides again only what was decided before it began, to the microsecond", async () => {
+  await db
+    .insert(caseLawDecisions)
+    .values([1, 2, 3].map((n) => decision(n + 9, "2024-01-01", OTHER_KEY)));
+  await db
+    .insert(caseLawCitations)
+    .values([1, 2, 3].map((n) => negative(n, n + 9)));
+  await enqueue();
+  const first = await db.transaction(async (tx) => {
+    const reservation = await claimNextKeyReopen(testTransaction(tx));
+    return reservation === null
+      ? expect.unreachable()
+      : await drainKeyReopenPage(testTransaction(tx), reservation, { size: 1 });
+  });
+  expect(first).toMatchObject({ citationIds: [citationId(1)], drained: false });
+  // The rest of the key, decided around the instant the scan recorded.
+  await db.execute(sql`
+    UPDATE case_law_citations c
+       SET resolution_attempted_at = s.activated_at
+           - CASE WHEN c.id = ${citationId(2)}::uuid
+                  THEN interval '1 microsecond' ELSE interval '0' END
+      FROM case_law_citation_key_reopens s
+     WHERE c.id IN (${citationId(2)}::uuid, ${citationId(3)}::uuid)
+  `);
+  expect((await drainTestCitationKeyReopens(db)).citationIds).toEqual([
+    citationId(2),
+  ]);
 });

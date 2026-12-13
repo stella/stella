@@ -35,6 +35,7 @@ import {
 } from "@/api/db/schema";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -61,6 +62,9 @@ const emptyContentHash =
 /** In seed order: decision `n` is in `SEEDED_COUNTRIES[n % 3]`. */
 const SEEDED_COUNTRIES = ["CZE", "SVK", "POL"] as const;
 
+/** Two Czech decisions published under one docket, so under one match key. */
+const SHARED_DOCKET = { first: 42, second: 57 } as const;
+
 /**
  * Decision `n`'s primary reference as a publisher prints it. Its docket
  * columns come from the ingestion writer (`decisionDocketColumns`), never a
@@ -72,6 +76,12 @@ const SEEDED_COUNTRIES = ["CZE", "SVK", "POL"] as const;
 const seededPrimaryReference = (
   n: number,
 ): { caseNumber: string; caseNumberType: DecisionPrimaryReferenceType } => {
+  if (n === SHARED_DOCKET.first || n === SHARED_DOCKET.second) {
+    return {
+      caseNumber: "2 Tdo 1/2001",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    };
+  }
   // Within each run of 30, two decisions of one country share a case file.
   const file = Math.floor(n / 30);
   switch (n % 5) {
@@ -106,6 +116,20 @@ const seededPrimaryReference = (
 const makeUuid = (prefix: string, number: number): string =>
   `${prefix}${String(number).padStart(12, "0")}`;
 
+/** Citation `n` names decision `1 + n % 250`. */
+const CITED_DECISIONS = 250;
+const citationId = (n: number) =>
+  toSafeId<"caseLawCitation">(makeUuid("00000000-0000-7000-a000-", n));
+/** The first citation of the shared docket's first holder; one per stride. */
+const SHARED_DOCKET_INCOMING_CITATION = SHARED_DOCKET.first - 1;
+/** The stride beside it names the shared docket but resolved to nothing. */
+const SHARED_DOCKET_UNMATCHED_CITATION = SHARED_DOCKET_INCOMING_CITATION - 1;
+const SHARED_DOCKET_KEY =
+  decisionDocketColumns({
+    ...seededPrimaryReference(SHARED_DOCKET.first),
+    country: "CZE",
+  }).citationKey ?? panic("The shared docket must have a citation key");
+
 export const QUERY_PLAN_SAMPLE = {
   caseLaw: {
     sourceId: toSafeId<"caseLawSource">("00000000-0000-7000-8000-000000000001"),
@@ -114,6 +138,22 @@ export const QUERY_PLAN_SAMPLE = {
       makeUuid(DECISION_ID_PREFIX, SAMPLE_DECISION_NUMBER),
     ),
     sharedEcli: "ECLI:EU:C:2024:12",
+    /** Positions a key reopen resumes from, with seeded rows on both sides. */
+    keyReopen: {
+      citationKey: SHARED_DOCKET_KEY,
+      holderId: toSafeId<"caseLawDecision">(
+        makeUuid(DECISION_ID_PREFIX, SHARED_DOCKET.first),
+      ),
+      holderDate: new Date(Date.UTC(2010, 0, 1 + SHARED_DOCKET.first))
+        .toISOString()
+        .slice(0, 10),
+      incomingCursor: citationId(
+        SHARED_DOCKET_INCOMING_CITATION + CITED_DECISIONS,
+      ),
+      unmatchedCursor: citationId(
+        SHARED_DOCKET_UNMATCHED_CITATION + CITED_DECISIONS,
+      ),
+    },
     /** The work and provision the seed's link rows concentrate on. */
     provisionWork: "/eli/cz/sb/2024/1",
     provisionAnchor: "section-1",
@@ -298,13 +338,21 @@ export const seedQueryPlanData = async (
 
   await db.execute(sql`
     INSERT INTO ${caseLawCitations}
-      (id, citing_decision_id, cited_decision_id, citation_text, kind)
+      (id, citing_decision_id, cited_decision_id, citation_text, kind,
+       citation_key, resolution_status)
     SELECT
       ('00000000-0000-7000-a000-' || lpad(n::text, 12, '0'))::uuid,
       (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad((1 + n % ${QUERY_PLAN_ROW_COUNT})::text, 12, '0'))::uuid,
-      (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad((1 + n % 250)::text, 12, '0'))::uuid,
+      CASE WHEN n % ${CITED_DECISIONS} <> ${SHARED_DOCKET_UNMATCHED_CITATION} THEN
+        (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad((1 + n % ${CITED_DECISIONS})::text, 12, '0'))::uuid
+      END,
       'Query plan citation ' || n::text,
-      'precedent'
+      'precedent',
+      CASE WHEN n % ${CITED_DECISIONS} = ${SHARED_DOCKET_UNMATCHED_CITATION}
+        THEN ${SHARED_DOCKET_KEY}::varchar END,
+      CASE WHEN n % ${CITED_DECISIONS} = ${SHARED_DOCKET_UNMATCHED_CITATION}
+        THEN ${CITATION_RESOLUTION_STATUS.UNMATCHED}
+        ELSE ${CITATION_RESOLUTION_STATUS.PENDING} END
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);
   await db.execute(sql`ANALYZE ${caseLawCitations}`);

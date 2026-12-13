@@ -546,13 +546,14 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
     // a waiting successor without rewinding a partially scanned key.
     await enqueueCitationKeyReopens(
       tx,
-      movedHolders.flatMap(({ before, after }) =>
+      movedHolders.flatMap(({ id, before, after }) =>
         [before, after].flatMap((state) =>
           state.present &&
           state.citationKey !== null &&
           isCaseLawJurisdiction(state.country)
             ? [
                 {
+                  decisionId: id,
                   citationKey: state.citationKey,
                   jurisdiction: state.country,
                   decisionDate: state.decisionDate,

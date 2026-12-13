@@ -52,10 +52,7 @@ import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipe
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import {
-  resolveCitationBatch,
-  settleReopenedCitations,
-} from "@/api/lib/case-law/citation-resolution";
+import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
 import type { CitationResolutionCursor } from "@/api/lib/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { CITATION_ARRIVAL_SETTLE_CAP } from "@/api/lib/case-law/citation-resolution-transitions";
@@ -592,14 +589,6 @@ const INLINE_CORPUS = {
   },
 } satisfies CaseLawCorpusDependencies;
 
-const drainAndSettleKeys = async () => {
-  const reopened = await drainTestCitationKeyReopens(db);
-  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) =>
-    settleReopenedCitations(tx, [reopened]),
-  );
-  return reopened;
-};
-
 /**
  * Write each decision as a page of the pipeline writes newly observed ones:
  * one row at a time through the decision row writer and its own resolution
@@ -622,7 +611,7 @@ const writeOneRowAtATime = async (count: number) => {
       )
     ).unwrap();
     expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
-    await drainAndSettleKeys();
+    await drainTestCitationKeyReopens(db);
   }
 };
 
@@ -718,7 +707,7 @@ test("a chunk answers the citations its decisions can answer as the pipeline's o
   const before = await graphAfter(citationIds);
   await write(rows, "off", docketIdentifiers);
   expect((await graphAfter(citationIds)).citations).toEqual(before.citations);
-  expect((await drainAndSettleKeys()).reopened).toBe(count);
+  expect((await drainTestCitationKeyReopens(db)).reopened).toBe(count);
   const chunk = await graphAfter(citationIds);
 
   await freshCitingCorpus(count, statuses);
@@ -748,7 +737,7 @@ test("a chunk answers the citations its decisions can answer as the pipeline's o
   );
 });
 
-test("a chunk updates zero hot-key citations in its transaction and capped settlement converges with the walk", async () => {
+test("a chunk updates zero hot-key citations in its transaction and its key pages answer each one once", async () => {
   const count = 3;
   // Each decision alone stays under the cap; the chunk together exceeds it.
   const perDecision = Math.ceil((CITATION_ARRIVAL_SETTLE_CAP + 10) / count);
@@ -790,23 +779,23 @@ test("a chunk updates zero hot-key citations in its transaction and capped settl
     await client.exec(
       "ALTER TABLE key_reopen_updates DROP CONSTRAINT decision_write_does_not_update_key_citations",
     );
-    const reopened = await drainAndSettleKeys();
+    const reopened = await drainTestCitationKeyReopens(db);
     expect(reopened.citationIds.toSorted()).toEqual(citationIds.toSorted());
-    expect(await affected()).toBe(
-      citationIds.length + CITATION_ARRIVAL_SETTLE_CAP,
-    );
+    // Each is reopened once and decided once, in the same page.
+    expect(await affected()).toBe(citationIds.length * 2);
+    // The pages leave the walk nothing to write, whatever a write's own cap.
+    await walkToEnd();
+    expect(await affected()).toBe(citationIds.length * 2);
   } finally {
     await client.exec(
       "DROP TRIGGER track_key_reopens ON case_law_citations; DROP FUNCTION pg_temp.track_key_reopens(); DROP TABLE key_reopen_updates",
     );
   }
-  const chunkSettled = statusCounts(await graphAfter(citationIds));
-  expect(chunkSettled[CITATION_RESOLUTION_STATUS.RESOLVED]).toHaveLength(
-    CITATION_ARRIVAL_SETTLE_CAP,
-  );
-  expect(chunkSettled[CITATION_RESOLUTION_STATUS.PENDING]).toHaveLength(
-    citationIds.length - CITATION_ARRIVAL_SETTLE_CAP,
-  );
+  expect(
+    statusCounts(await graphAfter(citationIds))[
+      CITATION_RESOLUTION_STATUS.RESOLVED
+    ],
+  ).toHaveLength(citationIds.length);
   await walkToEnd();
   const chunk = await graphAfter(citationIds);
 

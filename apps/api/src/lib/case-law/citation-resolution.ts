@@ -1119,7 +1119,9 @@ const resolutionStatement = (selection: SQL): SQL => sql`
        SET cited_decision_id = cls.decision_id,
            resolution_status = cls.status,
            resolution_rule_id = cls.rule_id,
-           resolution_attempted_at = now()
+           -- When this statement decided, under the gate: a transaction can
+           -- start long before it is admitted.
+           resolution_attempted_at = statement_timestamp()
       FROM classified cls
      WHERE target.id = cls.id
        AND cls.resolves_to IS NOT NULL

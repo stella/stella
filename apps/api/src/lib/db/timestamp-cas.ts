@@ -100,3 +100,12 @@ export const timestampMatchesCasToken = (
   column: AnyColumn,
   token: TimestampCasToken | null,
 ): SQL => sql`${column} IS NOT DISTINCT FROM ${token}::timestamptz`;
+
+/**
+ * WHERE fragment for a column strictly before a previously selected token, at
+ * the column's own precision. An unset column is before every instant.
+ */
+export const timestampPrecedesCasToken = (
+  column: AnyColumn | SQL,
+  token: TimestampCasToken,
+): SQL => sql`(${column} IS NULL OR ${column} < ${token}::timestamptz)`;
