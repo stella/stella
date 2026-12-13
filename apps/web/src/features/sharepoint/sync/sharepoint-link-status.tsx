@@ -19,6 +19,7 @@ import { SharepointAccessWarningDialog } from "@/features/sharepoint/sharepoint-
 import { isSharepointAccessWarningRefusal } from "@/features/sharepoint/sharepoint-access-warning.logic";
 import {
   SHAREPOINT_ACCESS,
+  SHAREPOINT_FILE_GRANT,
   type SharepointAccess,
   sharepointConnectionState,
 } from "@/features/sharepoint/sharepoint-access.logic";
@@ -53,16 +54,28 @@ import {
   type SharepointLinkKeeping,
   sharepointLinkSummary,
 } from "./sharepoint-link-status.logic";
+import { SharepointSaveDialog } from "./sharepoint-save-dialog";
+import {
+  SHAREPOINT_SAVE_OFFER,
+  sharepointSaveOffer,
+} from "./sharepoint-save.logic";
+
+type SharepointLinkStatusProps = SharepointDocumentRef & {
+  /** The current version's file name; null before the first publish. */
+  currentFileName: string | null;
+};
 
 /**
  * Where a document imported from SharePoint or OneDrive came from, who keeps
- * it up to date and what the last check found. Renders nothing for a document
- * without a link, or while the organization does not offer SharePoint.
+ * it up to date and what the last check found. A published document without
+ * a link offers to save it there instead. Renders nothing while the
+ * organization does not offer SharePoint.
  */
 export const SharepointLinkStatus = ({
   workspaceId,
   entityId,
-}: SharepointDocumentRef) => {
+  currentFileName,
+}: SharepointLinkStatusProps) => {
   const access = useSharepointAccess();
   if (
     access.type !== "items" ||
@@ -73,6 +86,7 @@ export const SharepointLinkStatus = ({
   return (
     <SharepointLinkRead
       access={access.items}
+      currentFileName={currentFileName}
       entityId={entityId}
       workspaceId={workspaceId}
     />
@@ -88,24 +102,76 @@ const SharepointLinkRead = ({
   access,
   workspaceId,
   entityId,
-}: SharepointDocumentRef & { access: EnabledAccess }) => {
+  currentFileName,
+}: SharepointLinkStatusProps & { access: EnabledAccess }) => {
   const view = queryView(
     useQuery(sharepointLinkOptions({ workspaceId, entityId })),
   );
   useQueryViewError(view, "SharepointLinkStatus:query");
-  if (
-    view.type !== "items" ||
-    view.items.type !== SHAREPOINT_LINK_READ.linked
-  ) {
+  if (view.type !== "items") {
+    return null;
+  }
+  switch (view.items.type) {
+    case SHAREPOINT_LINK_READ.linked:
+      return (
+        <SharepointLinkSection
+          access={access}
+          entityId={entityId}
+          link={view.items.link}
+          workspaceId={workspaceId}
+        />
+      );
+    case SHAREPOINT_LINK_READ.notLinked:
+      return (
+        <SharepointSaveEntry
+          access={access}
+          currentFileName={currentFileName}
+          entityId={entityId}
+          workspaceId={workspaceId}
+        />
+      );
+    default:
+      view.items satisfies never;
+      return panic("Unhandled SharePoint link read");
+  }
+};
+
+/** Saving a document without a link as a new SharePoint or OneDrive file. */
+const SharepointSaveEntry = ({
+  access,
+  workspaceId,
+  entityId,
+  currentFileName,
+}: SharepointLinkStatusProps & { access: EnabledAccess }) => {
+  const t = useTranslations();
+  const canUpdate = usePermissions({ entity: ["update"] });
+  const [open, setOpen] = useState(false);
+  const offer = sharepointSaveOffer({
+    sync: access.sync,
+    enabledCapabilities: access.enabledCapabilities,
+    canUpdate,
+    currentFileName,
+  });
+  if (offer.type === SHAREPOINT_SAVE_OFFER.hidden) {
     return null;
   }
   return (
-    <SharepointLinkSection
-      access={access}
-      entityId={entityId}
-      link={view.items.link}
-      workspaceId={workspaceId}
-    />
+    <section
+      aria-label={t("sharepoint.title")}
+      className="flex items-center justify-between gap-2 border-b px-3 py-2.5"
+    >
+      <h3 className="text-xs font-medium">{t("sharepoint.title")}</h3>
+      <Button onClick={() => setOpen(true)} size="xs" variant="outline">
+        {t("sharepoint.save.title")}
+      </Button>
+      <SharepointSaveDialog
+        entityId={entityId}
+        fileName={offer.fileName}
+        onOpenChange={setOpen}
+        open={open}
+        workspaceId={workspaceId}
+      />
+    </section>
   );
 };
 
@@ -287,7 +353,7 @@ const LinkActions = ({
         sync.mutate(document);
         return;
       case SHAREPOINT_LINK_ACTION.reconnect:
-        connect.mutate();
+        connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.read });
         return;
       case SHAREPOINT_LINK_ACTION.unlink:
         unlink.mutate(document);

@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -11,11 +10,12 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
-import { entities, fields } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { documentVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
-import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
+import {
+  readCurrentFile,
+  readDocumentLink,
+} from "@/api/handlers/sharepoint/file-links";
 import {
   documentLinkView,
   notLinkedError,
@@ -43,7 +43,6 @@ import {
   createSafeHandler,
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
-import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   authorizeDocumentWrite,
@@ -128,40 +127,6 @@ const failOnRefusal = (pushed: PushOutcome) =>
   pushed.type === PUSH_OUTCOME.refused
     ? Result.err(refusalError(pushed.refusal))
     : Result.ok(pushed);
-
-/** The document's current version and the field holding its file. */
-const readCurrentFile = async (
-  tx: Transaction,
-  {
-    workspaceId,
-    entityId,
-  }: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
-) => {
-  const rows = await tx
-    .select({ versionId: entities.currentVersionId, fieldId: fields.id })
-    .from(entities)
-    .innerJoin(
-      fields,
-      and(
-        eq(fields.entityVersionId, entities.currentVersionId),
-        eq(fields.workspaceId, workspaceId),
-      ),
-    )
-    .where(
-      and(
-        eq(entities.id, entityId),
-        eq(entities.workspaceId, workspaceId),
-        sql`${fields.content}->>'type' = 'file'`,
-      ),
-    )
-    .limit(1);
-  const row = rows.at(0);
-  if (row === undefined) {
-    return null;
-  }
-  const { versionId, fieldId } = row;
-  return versionId === null ? null : { versionId, fieldId };
-};
 
 /**
  * A version without a file, or with an empty one, holds nothing an upload

@@ -277,7 +277,13 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     changedEntity: "entityId",
   },
-  // Keeping both versions adds a document to the matter.
+  // Saving a document as a new SharePoint file links it.
+  createSharepointLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  // Keeping both versions adds a document to the matter, and may link it to
+  // a new SharePoint file.
   resolveSharepointConflict: {
     resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
     changedEntity: "entityId",
