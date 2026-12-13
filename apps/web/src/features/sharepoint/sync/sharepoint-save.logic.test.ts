@@ -59,20 +59,23 @@ describe("a copy's name beside its original", () => {
     )
     .map((parts) => parts.join(""));
 
-  assertProperty(
-    "sharepoint copy name keeps the extension and stays a name SharePoint takes",
-    fc.property(name, (original) => {
-      const copy = sharepointCopyName(original);
-      expect(copy).not.toBe(original);
-      expect(extensionOf(copy)).toBe(extensionOf(original));
-      if (
-        checkSharepointFileName(original).type === "valid" &&
-        original.length + COPY_SUFFIX_LENGTH <= SHAREPOINT_FILE_NAME_MAX_LENGTH
-      ) {
-        expect(checkSharepointFileName(copy).type).toBe("valid");
-      }
-    }),
-  );
+  test("sharepoint copy name keeps the extension and stays a name SharePoint takes", () => {
+    assertProperty(
+      "sharepoint copy name keeps the extension and stays a name SharePoint takes",
+      fc.property(name, (original) => {
+        const copy = sharepointCopyName(original);
+        expect(copy).not.toBe(original);
+        expect(extensionOf(copy)).toBe(extensionOf(original));
+        if (
+          checkSharepointFileName(original).type === "valid" &&
+          original.length + COPY_SUFFIX_LENGTH <=
+            SHAREPOINT_FILE_NAME_MAX_LENGTH
+        ) {
+          expect(checkSharepointFileName(copy).type).toBe("valid");
+        }
+      }),
+    );
+  });
 });
 
 describe("offering to save a document to SharePoint", () => {

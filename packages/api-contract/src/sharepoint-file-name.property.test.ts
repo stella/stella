@@ -60,7 +60,7 @@ const problemOf = (name: string) => {
 describe("SharePoint file names", () => {
   test("a name of allowed characters with clean ends is accepted as given", () => {
     assertProperty(
-      "sharepoint-file-name.valid-accepted",
+      "a name of allowed characters with clean ends is accepted as given",
       fc.property(validName, (name) => {
         expect(checkSharepointFileName(name)).toEqual({ type: "valid", name });
       }),
@@ -69,7 +69,7 @@ describe("SharePoint file names", () => {
 
   test("an accepted name holds no forbidden character, edge space or trailing dot", () => {
     assertProperty(
-      "sharepoint-file-name.accepted-invariant",
+      "an accepted name holds no forbidden character, edge space or trailing dot",
       fc.property(fc.string({ unit: "binary", maxLength: 300 }), (name) => {
         const checked = checkSharepointFileName(name);
         if (checked.type === "invalid") {
@@ -93,7 +93,7 @@ describe("SharePoint file names", () => {
 
   test("a forbidden character anywhere refuses the name", () => {
     assertProperty(
-      "sharepoint-file-name.forbidden-character",
+      "a forbidden character anywhere refuses the name",
       fc.property(validName, FORBIDDEN, fc.nat(), (name, character, at) => {
         expect(problemOf(insertAt(name, at, character))).toBe(
           SHAREPOINT_FILE_NAME_PROBLEM.forbiddenCharacter,
@@ -104,7 +104,7 @@ describe("SharePoint file names", () => {
 
   test("a space at either end or a trailing dot refuses the name", () => {
     assertProperty(
-      "sharepoint-file-name.edges",
+      "a space at either end or a trailing dot refuses the name",
       fc.property(validName, fc.integer({ min: 1, max: 3 }), (name, count) => {
         expect(problemOf(`${" ".repeat(count)}${name}`)).toBe(
           SHAREPOINT_FILE_NAME_PROBLEM.edgeSpace,
@@ -121,7 +121,7 @@ describe("SharePoint file names", () => {
 
   test("a name longer than the limit is refused whatever it holds", () => {
     assertProperty(
-      "sharepoint-file-name.too-long",
+      "a name longer than the limit is refused whatever it holds",
       fc.property(
         fc.string({
           unit: "binary",
@@ -140,7 +140,7 @@ describe("SharePoint file names", () => {
 
   test("reserved names are refused in any case, with or without an extension", () => {
     assertProperty(
-      "sharepoint-file-name.reserved",
+      "reserved names are refused in any case, with or without an extension",
       fc.property(
         fc.constantFrom(
           "CON",
