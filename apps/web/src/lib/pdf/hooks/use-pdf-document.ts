@@ -160,6 +160,7 @@ export const usePDFDocument = ({ key, context }: PDFDocumentOptionsInput) => {
     // remounts, which loads the document on a fresh PDF.js worker.
     retry: false,
     queryFn: async (): Promise<PDFDocumentQueryData> => {
+      installPDFDocumentCleanup(queryClient);
       const result = await loadPDF({
         fileId: key.fileId,
         buffer: context.buffer,

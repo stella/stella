@@ -1,7 +1,7 @@
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/normalization.ts"],
+  entry: ["src/index.ts", "src/normalization.ts", "src/transport-error.ts"],
   format: ["esm"],
   platform: "neutral",
   // Isolated declarations cannot express the TaggedError base classes, so tsrs emits the declarations.

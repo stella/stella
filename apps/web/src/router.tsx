@@ -27,7 +27,6 @@ import {
 import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
-import { installPDFDocumentCleanup } from "@/lib/pdf/hooks/use-pdf-document";
 import { createAppQueryClient } from "@/lib/react-query";
 import { isAuthFlowPathname } from "@/lib/redirect";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
@@ -47,7 +46,6 @@ export function getRouter() {
     analyticsValue.analytics,
   );
   const queryClient = createAppQueryClient();
-  installPDFDocumentCleanup(queryClient);
   installDocxDocumentCacheInvalidation(queryClient);
   installTableStoreReconcile(queryClient);
   installSessionCacheGuard(queryClient, {
