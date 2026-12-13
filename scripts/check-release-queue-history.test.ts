@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
-import { drawPropertySamples } from "@stll/property-testing";
+import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import {
   assertReleaseQueueHistory,
@@ -42,16 +42,25 @@ const pullRequest = (number: number, sha: string): FakePullRequest => ({
   title: `Change ${String(number)}`,
 });
 
-const QUEUED = ["AddedToMergeQueueEvent", "MergedEvent"] as const;
-const DIRECT = ["MergedEvent"] as const;
-const REMOVED = [
-  "AddedToMergeQueueEvent",
-  "RemovedFromMergeQueueEvent",
-  "MergedEvent",
-] as const;
+// `reason` is unknown so a test can return a value GitHub never should.
+type TimelineEvent = { __typename: string; reason?: unknown };
 
-const timelineItems = (events: readonly string[], hasPreviousPage = false) => ({
-  nodes: events.map((__typename) => ({ __typename })),
+const ADDED_EVENT: TimelineEvent = { __typename: "AddedToMergeQueueEvent" };
+const MERGED_EVENT: TimelineEvent = { __typename: "MergedEvent" };
+const removedEvent = (reason: unknown): TimelineEvent => ({
+  __typename: "RemovedFromMergeQueueEvent",
+  reason,
+});
+
+const QUEUED = [ADDED_EVENT, MERGED_EVENT];
+const DIRECT = [MERGED_EVENT];
+const REMOVED = [ADDED_EVENT, removedEvent("manual"), MERGED_EVENT];
+
+const timelineItems = (
+  events: readonly TimelineEvent[],
+  hasPreviousPage = false,
+) => ({
+  nodes: events,
   pageInfo: { hasPreviousPage },
 });
 
@@ -82,7 +91,7 @@ type FakeOptions = {
   heavySha?: string | null;
   missingPullRequestFor?: readonly string[];
   pullRequestsFor?: (sha: string, index: number) => FakePullRequest[];
-  eventsFor?: (number: number) => readonly string[];
+  eventsFor?: (number: number) => readonly TimelineEvent[];
   removed?: readonly number[];
   truncated?: readonly number[];
   dispatchPages?: readonly (readonly object[])[];
@@ -152,7 +161,7 @@ const fakeCommand = ({
     const number = DEFAULT_NUMBERS[sha];
     return number === undefined ? [] : [pullRequest(number, sha)];
   };
-  const eventsOf = (number: number): readonly string[] => {
+  const eventsOf = (number: number): readonly TimelineEvent[] => {
     if (eventsFor) {
       return eventsFor(number);
     }
@@ -730,12 +739,12 @@ const MODEL_TIMELINES = {
   queued: QUEUED,
   removed: REMOVED,
   requeued: [
-    "AddedToMergeQueueEvent",
-    "RemovedFromMergeQueueEvent",
-    "AddedToMergeQueueEvent",
-    "MergedEvent",
+    ADDED_EVENT,
+    removedEvent("failed_checks"),
+    ADDED_EVENT,
+    MERGED_EVENT,
   ],
-} as const;
+};
 
 const modelSha = (index: number) => (index + 1).toString(16).padStart(40, "c");
 const modelNumber = (index: number) => 1000 + index;
@@ -845,6 +854,103 @@ describe("batched release history", () => {
         Math.ceil(commits.length / 25),
       );
     }
+  });
+});
+
+// Every reason but "merged" ends the membership, known to GitHub today or not.
+const otherRemovalReason = fc.oneof(
+  fc.constantFrom("failed_checks", "manual", "merge_conflict", "MERGED"),
+  fc.string({ minLength: 1 }).filter((reason) => reason !== "merged"),
+);
+
+const UNEXPECTED_TIMELINE =
+  "Timeline for pull request #101 returned an unexpected payload";
+
+describe("merge queue membership", () => {
+  const historyOf = (events: readonly TimelineEvent[]) =>
+    check(
+      fakeCommand({
+        commits: [FIRST_SHA],
+        eventsFor: () => events,
+        successfulMergeGroupShas: [FIRST_SHA],
+      }),
+    );
+
+  test("the query reads why a pull request left the queue", () => {
+    expect(releaseCommitHistoryQuery([FIRST_SHA])).toContain(
+      "... on RemovedFromMergeQueueEvent { reason }",
+    );
+  });
+
+  test("depends on the removal reasons, not on the order of the final events", () => {
+    assertProperty(
+      "release queue membership follows removal reasons in any event order",
+      fc.property(
+        fc.array(otherRemovalReason, { maxLength: 4 }),
+        fc.oneof(
+          otherRemovalReason.chain((reason) =>
+            fc.constantFrom(
+              {
+                events: [ADDED_EVENT, removedEvent(reason), MERGED_EVENT],
+                queued: false,
+              },
+              {
+                events: [ADDED_EVENT, MERGED_EVENT, removedEvent(reason)],
+                queued: false,
+              },
+            ),
+          ),
+          fc.constantFrom(
+            { events: [MERGED_EVENT], queued: false },
+            { events: [removedEvent("merged"), MERGED_EVENT], queued: false },
+            { events: [ADDED_EVENT, MERGED_EVENT], queued: true },
+            {
+              events: [ADDED_EVENT, removedEvent("merged"), MERGED_EVENT],
+              queued: true,
+            },
+            {
+              events: [ADDED_EVENT, MERGED_EVENT, removedEvent("merged")],
+              queued: true,
+            },
+          ),
+        ),
+        (earlierRemovals, { events, queued }) => {
+          const report = historyOf([
+            ...earlierRemovals.flatMap((reason) => [
+              ADDED_EVENT,
+              removedEvent(reason),
+            ]),
+            ...events,
+          ]);
+          expect(report.validated).toBe(queued);
+          expect(
+            report.bypassingPullRequests.map(({ number }) => number),
+          ).toEqual(queued ? [] : [101]);
+        },
+      ),
+    );
+  });
+
+  test.each([undefined, null, "", 1, {}])(
+    "fails closed on the removal reason %p",
+    (reason) => {
+      for (const events of [
+        [ADDED_EVENT, removedEvent(reason), MERGED_EVENT],
+        [ADDED_EVENT, MERGED_EVENT, removedEvent(reason)],
+      ]) {
+        expect(() => historyOf(events)).toThrow(UNEXPECTED_TIMELINE);
+      }
+    },
+  );
+
+  test.each([
+    ["a second merge", MERGED_EVENT],
+    ["a queue entry", ADDED_EVENT],
+    ["an unknown event", { __typename: "ReopenedEvent" }],
+  ])("fails closed on %s after the merge", (_name, event) => {
+    expect(() => historyOf([ADDED_EVENT, MERGED_EVENT, event])).toThrow(
+      UNEXPECTED_TIMELINE,
+    );
   });
 });
 

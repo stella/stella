@@ -31,6 +31,8 @@ const CHECK_SUITE_PAGE_SIZE = 50;
 const MAX_CHECK_SUITE_PAGES = 20;
 // The GitHub Actions app on github.com; its check suites carry workflow runs.
 const GITHUB_ACTIONS_APP_ID = 15_368;
+// The reason GitHub gives for the removal that completes a queued merge.
+const MERGED_REMOVAL_REASON = "merged";
 const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
 const FULL_SHA = /^[0-9a-f]{40}$/u;
 const STABLE_VERSION = /^(\d+)\.(\d+)\.(\d+)$/u;
@@ -67,7 +69,10 @@ const RELEASE_COMMIT_FRAGMENT = `
           ]
         ) {
           pageInfo { hasPreviousPage }
-          nodes { __typename }
+          nodes {
+            __typename
+            ... on RemovedFromMergeQueueEvent { reason }
+          }
         }
       }
     }
@@ -470,6 +475,18 @@ const readCommitHistories = (
   return histories;
 };
 
+const unexpectedTimeline = ({ number }: MergedPullRequest) =>
+  new ReleaseQueueHistoryError(
+    `Timeline for pull request #${String(number)} returned an unexpected payload`,
+  );
+
+/**
+ * Whether the pull request was in the merge queue when it merged. GitHub
+ * records the merge and the removal that goes with it in either order, so the
+ * whole timeline is read: the removal that completes the merge keeps the
+ * membership, and a removal for any other reason ends it, even when it is
+ * listed after the merge.
+ */
 const wasMergedThroughQueue = (
   pullRequest: MergedPullRequest,
   timelineItems: unknown,
@@ -483,36 +500,48 @@ const wasMergedThroughQueue = (
     pageInfo["hasPreviousPage"] !== false ||
     !Array.isArray(nodes)
   ) {
-    throw new ReleaseQueueHistoryError(
-      `Timeline for pull request #${String(pullRequest.number)} returned an unexpected payload`,
-    );
+    throw unexpectedTimeline(pullRequest);
   }
 
   let inQueue = false;
+  let merged = false;
   for (const node of nodes) {
     if (!isRecord(node) || typeof node["__typename"] !== "string") {
-      throw new ReleaseQueueHistoryError(
-        `Timeline for pull request #${String(pullRequest.number)} returned an unexpected payload`,
-      );
+      throw unexpectedTimeline(pullRequest);
     }
     switch (node["__typename"]) {
       case "AddedToMergeQueueEvent":
+        if (merged) {
+          throw unexpectedTimeline(pullRequest);
+        }
         inQueue = true;
         break;
-      case "RemovedFromMergeQueueEvent":
-        inQueue = false;
+      case "RemovedFromMergeQueueEvent": {
+        const { reason } = node;
+        if (typeof reason !== "string" || reason === "") {
+          throw unexpectedTimeline(pullRequest);
+        }
+        if (reason !== MERGED_REMOVAL_REASON) {
+          inQueue = false;
+        }
         break;
+      }
       case "MergedEvent":
-        return inQueue;
+        if (merged) {
+          throw unexpectedTimeline(pullRequest);
+        }
+        merged = true;
+        break;
       default:
-        throw new ReleaseQueueHistoryError(
-          `Timeline for pull request #${String(pullRequest.number)} returned an unexpected payload`,
-        );
+        throw unexpectedTimeline(pullRequest);
     }
   }
-  throw new ReleaseQueueHistoryError(
-    `Timeline for merged pull request #${String(pullRequest.number)} did not include a merge event`,
-  );
+  if (!merged) {
+    throw new ReleaseQueueHistoryError(
+      `Timeline for merged pull request #${String(pullRequest.number)} did not include a merge event`,
+    );
+  }
+  return inQueue;
 };
 
 // A successful ci.yml run for the merge_group event whose head is the commit:
