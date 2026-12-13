@@ -455,7 +455,10 @@ import {
   isApiResourceClient,
   isMobileAppClient,
 } from "@/api/lib/oauth-resource-policy";
-import { bridgeOauthUiInteraction } from "@/api/lib/oauth-ui-fragment";
+import {
+  bridgeOauthUiInteraction,
+  shouldBridgeOauthUiPath,
+} from "@/api/lib/oauth-ui-fragment";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -1592,7 +1595,7 @@ const oauthUiFragmentBridgePlugin = {
     after: [
       {
         matcher: (ctx: HookEndpointContext) =>
-          ctx.path?.startsWith("/oauth2/") ?? false,
+          shouldBridgeOauthUiPath(ctx.path),
         handler: createAuthMiddleware(async (ctx) => {
           bridgeOauthUiInteraction(ctx.context, {
             authOrigin: env.BETTER_AUTH_URL,

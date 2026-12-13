@@ -8,6 +8,7 @@ import {
 import {
   bridgeOauthUiInteraction,
   bridgeOauthUiRedirect,
+  shouldBridgeOauthUiPath,
 } from "@/api/lib/oauth-ui-fragment";
 
 const authOrigin = "https://api.stella.example";
@@ -94,4 +95,39 @@ describe("OAuth UI fragment bridge", () => {
       bridgeOauthUiRedirect({ authOrigin, frontendUrl, location }),
     ).toBeNull();
   });
+
+  test("bridges absolute frontend-origin OAuth UI redirects from proxied requests", () => {
+    const bridged = bridgeOauthUiRedirect({
+      authOrigin,
+      frontendUrl,
+      location: `${frontendUrl}${OAUTH_UI_CONSENT_PATH}?${rawQuery}`,
+    });
+
+    expect(bridged).not.toBeNull();
+    const redirect = new URL(bridged ?? "http://invalid");
+    expect(`${redirect.origin}${redirect.pathname}`).toBe(
+      `${frontendUrl}/consent`,
+    );
+    expect(redirect.search).toBe("");
+    expect(new URLSearchParams(redirect.hash.slice(1)).get("oauth_query")).toBe(
+      rawQuery,
+    );
+  });
+
+  test.each([
+    "/oauth2/authorize",
+    "/oauth2/continue",
+    "/callback/google",
+    "/callback/apple",
+    "/callback/microsoft",
+    "/email-otp/sign-in",
+    "/sign-in/email",
+    "/sso/callback/okta",
+    "/two-factor/verify-totp",
+  ])(
+    "matches %s so post-sign-in OAuth redirects never leak raw /oauth-ui/* paths",
+    (path) => {
+      expect(shouldBridgeOauthUiPath(path)).toBe(true);
+    },
+  );
 });
