@@ -3,7 +3,7 @@ import * as v from "valibot";
 import {
   type OAuthConsentClient,
   VERIFIED_OAUTH_CLIENT_BRANDS,
-} from "@stll/api-contract";
+} from "@stll/api-contract/mcp";
 import { authorizationRequestOf } from "@stll/api-contract/oauth-signed-request";
 
 const OAUTH_SIGNATURE_PARAM = "sig";
