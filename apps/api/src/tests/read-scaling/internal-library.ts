@@ -5,6 +5,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import {
   legalReaderAnnotations,
   libraryCitationOccurrences,
+  libraryCollections,
   libraryEditions,
   libraryRevisions,
   librarySections,
@@ -223,6 +224,15 @@ export const seedInternalLibraryScaling = async (
       targetReferenceLabel: "25 Cdo 1234/2020",
     })),
   ]);
+
+  await db.insert(libraryCollections).values(
+    orgIds.map((organizationId, index) => ({
+      id: createSafeId<"libraryCollection">(),
+      organizationId,
+      name: `Civil Law ${String(index)}`,
+      createdBy: userId,
+    })),
+  );
 
   const safeDb = createSafeDb(markRlsDatabase(db), [], targetOrgId, userId);
 
