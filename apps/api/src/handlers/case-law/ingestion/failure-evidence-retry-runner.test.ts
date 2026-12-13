@@ -24,6 +24,7 @@ import {
   EVIDENCE_RETRY_HOLD_REASON,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
+import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -305,7 +306,7 @@ test("retained writes admit the graph before the source and reuse the same trans
   expect(order).toEqual(["graph", "source", "write", "commit"]);
 });
 
-test("retained corpus pack writes hold the source without the graph, so they may lock pack addresses", async () => {
+test("retained corpus pack writes lock pack addresses, then the source, without the graph", async () => {
   const statements: string[] = [];
   const stubTx = () => ({
     execute: async (query: SQL) => {
@@ -330,9 +331,16 @@ test("retained corpus pack writes hold the source without the graph, so they may
     });
   };
 
-  await guardRetainedFailureEvidenceCorpusDb(transact, guard)(lockAddress);
-  expect(statements.at(0)).toBe("source");
-  expect(statements.slice(1).join("\n")).toContain("hashtextextended");
+  await runTransactionAfter(
+    guardRetainedFailureEvidenceCorpusDb(transact, guard),
+    lockAddress,
+    async () => {
+      statements.push("write");
+      await Promise.resolve();
+    },
+  );
+  expect(statements.at(0)).toContain("hashtextextended");
+  expect(statements.slice(1)).toEqual(["source", "write"]);
 
   // Admitted to the graph first, the same lock breaks the declared order.
   expect(

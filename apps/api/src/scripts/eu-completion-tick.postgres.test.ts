@@ -34,7 +34,11 @@ import {
   euCompletionReceipts,
   euCompletionRequestHours,
 } from "@/api/db/schema";
-import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  createIngestionDb,
+  createReceiptedIngestionDb,
+  markRlsDatabase,
+} from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import { envDbLoadGate } from "@/api/env-db-load-gate";
 import sparqlFixture from "@/api/handlers/case-law/ingestion/adapters/__fixtures__/eu-ecj-sparql.json";
@@ -2329,40 +2333,35 @@ if (!databaseUrl || !enabled) {
               sourceId,
               leaseToken: lease.leaseToken,
             });
-            const writer = createIngestionDb(markRlsDatabase(db), {
-              maintenance: {
-                before: async (tx) => {
-                  expect(await store.assertApprovalTx(tx, receipt)).toBe(true);
-                  expect(
-                    await store.assertFetchedTx(tx, receipt.id),
-                  ).not.toBeNull();
-                },
-                after: async (tx) => {
-                  const written = (
-                    await tx
-                      .select({
-                        hash: caseLawDecisions.sourceHash,
-                        order: caseLawDecisions.sourceObservationOrder,
-                      })
-                      .from(caseLawDecisions)
-                      .where(eq(caseLawDecisions.id, row.id))
-                  ).at(0);
-                  if (
-                    written === undefined ||
-                    written.hash !== candidate.rawHash ||
-                    written.order !== observationOrder
-                  ) {
-                    return;
-                  }
-                  await store.markWrittenTx(tx, {
-                    id: receipt.id,
-                    decisionId: row.id,
-                  });
-                  testState.setEnv(
-                    "CASE_LAW_EU_COMPLETION_KILL_SWITCH",
-                    "true",
-                  );
-                },
+            const writer = createReceiptedIngestionDb(markRlsDatabase(db), {
+              before: async (tx) => {
+                expect(await store.assertApprovalTx(tx, receipt)).toBe(true);
+                expect(
+                  await store.assertFetchedTx(tx, receipt.id),
+                ).not.toBeNull();
+              },
+              after: async (tx) => {
+                const written = (
+                  await tx
+                    .select({
+                      hash: caseLawDecisions.sourceHash,
+                      order: caseLawDecisions.sourceObservationOrder,
+                    })
+                    .from(caseLawDecisions)
+                    .where(eq(caseLawDecisions.id, row.id))
+                ).at(0);
+                if (
+                  written === undefined ||
+                  written.hash !== candidate.rawHash ||
+                  written.order !== observationOrder
+                ) {
+                  return;
+                }
+                await store.markWrittenTx(tx, {
+                  id: receipt.id,
+                  decisionId: row.id,
+                });
+                testState.setEnv("CASE_LAW_EU_COMPLETION_KILL_SWITCH", "true");
               },
             });
             (
@@ -2449,23 +2448,19 @@ if (!databaseUrl || !enabled) {
           }
           roles.push(role);
         };
-        const guardedDb = createIngestionDb(markRlsDatabase(db), {
-          maintenance: {
-            before: async (tx) => {
-              await captureRole(tx);
-              expect(await store.assertApprovalTx(tx, receipt)).toBe(true);
-              expect(
-                await store.assertFetchedTx(tx, receipt.id),
-              ).not.toBeNull();
-            },
-            after: async (tx) => {
-              await captureRole(tx);
-              await store.markWrittenTx(tx, {
-                id: receipt.id,
-                decisionId: row.id,
-              });
-              panic("Fixture abort after canonical marker");
-            },
+        const guardedDb = createReceiptedIngestionDb(markRlsDatabase(db), {
+          before: async (tx) => {
+            await captureRole(tx);
+            expect(await store.assertApprovalTx(tx, receipt)).toBe(true);
+            expect(await store.assertFetchedTx(tx, receipt.id)).not.toBeNull();
+          },
+          after: async (tx) => {
+            await captureRole(tx);
+            await store.markWrittenTx(tx, {
+              id: receipt.id,
+              decisionId: row.id,
+            });
+            panic("Fixture abort after canonical marker");
           },
         });
         const outcome = await Result.tryPromise(

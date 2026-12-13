@@ -4,6 +4,9 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
+import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
+
 import {
   queueCitationGraphTransaction,
   runCitationGraphTransaction,
@@ -150,6 +153,36 @@ test("a walk whose wait runs out declines and leaves its transaction usable", as
   ]);
   expect(db.outcome()).toEqual({ committed: true, rolledBack: false });
 });
+
+test.each([true, false])(
+  "a walk on a fenced runner enters the fence only once admitted: %s",
+  async (locked) => {
+    const db = harness({ locked });
+    const fenced: TransactionRunner<typeof db.tx> = fenceTransactions({
+      open: db.transact,
+      enter: async () => {
+        db.statements.push("fence");
+        await Promise.resolve();
+      },
+    });
+    const value = await queueCitationGraphTransaction(fenced, async (tx) => {
+      await tx.domainWrite();
+      return "written";
+    });
+    expect(value).toBe(locked ? "written" : null);
+    expect(db.statements).toEqual([
+      READ_TIMEOUTS,
+      'SAVEPOINT "savepoint"',
+      SET_WAIT,
+      GATE_LOCK,
+      ...(locked ? [] : ['ROLLBACK TO SAVEPOINT "savepoint"']),
+      'RELEASE SAVEPOINT "savepoint"',
+      RESTORE_TIMEOUTS,
+      ...(locked ? ["fence", "domain-write"] : []),
+    ]);
+    expect(db.outcome()).toEqual({ committed: true, rolledBack: false });
+  },
+);
 
 test("a transaction admitted shared is never admitted exclusive", async () => {
   const restore = setCitationGraphGateModeForTesting("shared");

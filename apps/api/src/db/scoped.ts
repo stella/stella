@@ -23,6 +23,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
+  type FencedTransactionRunner,
+  fenceTransactions,
+} from "@/api/lib/db/fenced-transaction";
+import {
   DatabaseError,
   DatabaseRlsError,
 } from "@/api/lib/errors/tagged-errors";
@@ -605,14 +609,7 @@ export const createMembershipScopedDb = <
   );
 };
 
-export type CreateIngestionDbOptions<
-  TTransaction extends ScopedTransactionBase = ScopedTransactionBase,
-> = {
-  /** Owner-only maintenance receipts surround canonical role-scoped writes in the same transaction. */
-  maintenance?: {
-    before: (tx: TTransaction) => Promise<void>;
-    after: (tx: TTransaction) => Promise<void>;
-  };
+export type CreateIngestionDbOptions = {
   /**
    * How long a batch keeps trying to enter the corpus schema lane. Pass the
    * caller's own transaction budget: a batch that has outlived it must fail
@@ -637,47 +634,72 @@ export type CreateIngestionDbOptions<
 export const createIngestionDb =
   <TTransaction extends ScopedTransactionBase>(
     database: RlsDatabase<TTransaction>,
-    {
-      laneWaitMs,
-      signal,
-      maintenance,
-    }: CreateIngestionDbOptions<TTransaction> = {},
+    { laneWaitMs, signal }: CreateIngestionDbOptions = {},
   ) =>
   async <T>(
     fn: (tx: TTransaction) => Promise<T>,
-    options: Pick<
-      CreateIngestionDbOptions<TTransaction>,
-      "laneWaitMs" | "signal"
-    > = {},
+    options: CreateIngestionDbOptions = {},
   ): Promise<T> =>
     await runUnderCorpusSchemaLane({
       database,
       work: async (tx) => {
-        const ownerRow =
-          maintenance === undefined
-            ? null
-            : executedRows(
-                await tx.execute(sql`SELECT current_user AS role`),
-              ).at(0);
-        const owner = isRecord(ownerRow) ? ownerRow["role"] : null;
-        if (maintenance !== undefined && typeof owner !== "string") {
-          panic("Maintenance transaction has no owner role");
-        }
-        await maintenance?.before(tx);
-        await tx.execute(
-          sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
-        );
-        const value = await fn(tx);
-        if (maintenance !== undefined && typeof owner === "string") {
-          await tx.execute(sql`SELECT set_config('role', ${owner}, true)`);
-          await maintenance.after(tx);
-        }
-        return value;
+        await enterIngestionRole(tx);
+        return await fn(tx);
       },
       ...(laneWaitMs === undefined ? {} : { laneWaitMs }),
       ...(signal === undefined ? {} : { signal }),
       ...options,
     });
+
+const enterIngestionRole = async (tx: ScopedTransactionBase) => {
+  await tx.execute(
+    sql`SELECT set_config('role', '${sql.raw(stellaIngestion.name)}', true)`,
+  );
+};
+
+type ReceiptedIngestionDbOptions<TTransaction extends ScopedTransactionBase> =
+  CreateIngestionDbOptions & {
+    before: (tx: TTransaction) => Promise<void>;
+    after: (tx: TTransaction) => Promise<void>;
+  };
+
+/**
+ * The ingestion runner of a canonical write that keeps owner-only receipts in
+ * the same transaction: `before` and `after` run as the owner around the
+ * ingestion role. `before` locks the source and the decision the receipt is
+ * for, so it is the runner's fence: a write that takes the citation graph or
+ * its upload's addresses takes them first.
+ */
+export const createReceiptedIngestionDb = <
+  TTransaction extends ScopedTransactionBase,
+>(
+  database: RlsDatabase<TTransaction>,
+  { before, after, ...options }: ReceiptedIngestionDbOptions<TTransaction>,
+): FencedTransactionRunner<TTransaction> =>
+  fenceTransactions({
+    open: async (fn) =>
+      await runUnderCorpusSchemaLane({
+        database,
+        work: async (tx) => {
+          const row = executedRows(
+            await tx.execute(sql`SELECT current_user AS role`),
+          ).at(0);
+          const owner = isRecord(row) ? row["role"] : null;
+          if (typeof owner !== "string") {
+            return panic("Receipted transaction has no owner role");
+          }
+          const value = await fn(tx);
+          await tx.execute(sql`SELECT set_config('role', ${owner}, true)`);
+          await after(tx);
+          return value;
+        },
+        ...options,
+      }),
+    enter: async (tx) => {
+      await before(tx);
+      await enterIngestionRole(tx);
+    },
+  });
 
 const toSafeDbError = (cause: unknown): SafeDbError => {
   const code = getPgErrorCode(cause);

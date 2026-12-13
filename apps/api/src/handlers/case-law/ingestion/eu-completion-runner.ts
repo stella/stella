@@ -22,7 +22,7 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
+import { createReceiptedIngestionDb, markRlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import {
   ECJ_LANGUAGES,
@@ -864,26 +864,24 @@ const markCompletionWriteTx = async (
 // only needs to cover the re-entrant try, and a zero budget refuses even that.
 const COMPLETION_WRITE_LANE_WAIT_MS = 5000;
 const createCompletionWriteDb = (context: CompletionWriteContext) =>
-  createIngestionDb(
+  createReceiptedIngestionDb(
     markRlsDatabase({
       transaction: context.rootDb.transaction.bind(context.rootDb),
     }),
     {
       laneWaitMs: COMPLETION_WRITE_LANE_WAIT_MS,
-      maintenance: {
-        before: async (tx) => {
-          await context.beforeWriteFence?.();
-          const checked = await checkCompletionWriteTx(tx, context);
-          if (checked.isErr()) {
-            context.raiseFailure(checked.error);
-          }
-        },
-        after: async (tx) => {
-          const marked = await markCompletionWriteTx(tx, context);
-          if (marked.isErr()) {
-            context.raiseFailure(marked.error);
-          }
-        },
+      before: async (tx) => {
+        await context.beforeWriteFence?.();
+        const checked = await checkCompletionWriteTx(tx, context);
+        if (checked.isErr()) {
+          context.raiseFailure(checked.error);
+        }
+      },
+      after: async (tx) => {
+        const marked = await markCompletionWriteTx(tx, context);
+        if (marked.isErr()) {
+          context.raiseFailure(marked.error);
+        }
       },
     },
   );

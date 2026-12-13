@@ -22,6 +22,7 @@ import {
   EVIDENCE_RETRY_HOLD_REASON,
   type EvidenceRetryHoldReason,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
+import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -88,25 +89,29 @@ export const guardRetainedFailureEvidenceDb =
 /**
  * The same guard for the replay's own corpus pack batch, without the graph
  * admission: the batch reserves its pack under the pack's address locks,
- * which come before the graph (`CASE_LAW_CORPUS_LOCK_ORDER`). Settling a
- * payload stays on the graph-admitted runner; it takes no address lock. The
- * slot and the source lease hold as for every other write of the replay.
+ * which come before the graph and the source (`CASE_LAW_CORPUS_LOCK_ORDER`),
+ * so it takes them ahead of this fence. Settling a payload stays on the
+ * graph-admitted runner; it takes no address lock. The slot and the source
+ * lease hold as for every other write of the replay.
  */
-export const guardRetainedFailureEvidenceCorpusDb =
-  <TTx>(
-    scopedDb: ScopedDb<TTx>,
-    { assertSlot, lockSourceLease }: RetainedEvidenceDbGuard<TTx>,
-  ): ScopedDb<TTx> =>
-  async (work) =>
-    await scopedDb(async (tx) => {
-      await assertSlot();
+export const guardRetainedFailureEvidenceCorpusDb = <TTx>(
+  scopedDb: ScopedDb<TTx>,
+  { assertSlot, lockSourceLease }: RetainedEvidenceDbGuard<TTx>,
+): ScopedDb<TTx> =>
+  fenceTransactions({
+    open: async (work) =>
+      await scopedDb(async (tx) => {
+        await assertSlot();
+        const result = await work(tx);
+        // A slot lost during SQL locks or writes rolls back this transaction.
+        await assertSlot();
+        return result;
+      }),
+    enter: async (tx) => {
       await lockSourceLease(tx);
       await assertSlot();
-      const result = await work(tx);
-      // A slot lost during SQL locks or writes rolls back this transaction.
-      await assertSlot();
-      return result;
-    });
+    },
+  });
 
 /** Read only a live claim's capture. Oversized evidence stays in storage. */
 export const readReservedFailureEvidence = async (
