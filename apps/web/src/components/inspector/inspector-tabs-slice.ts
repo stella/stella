@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { current, type Draft } from "immer";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { forgetDocxDocuments } from "@/components/docx/docx-document-cache";
+import { preloadDocxEditor } from "@/components/docx/preload-docx-editor";
 import {
   CASE_DECISION_PLACEMENT,
   CASE_DECISION_VIEW,
@@ -424,6 +427,9 @@ export const createInspectorTabsSlice = (
     // reuse a mounted viewer whose layout never reports again.
     if (!get().tabs.some((existing) => existing.id === tab.id)) {
       documentOpenTiming.requested(tab.id, "inspector");
+    }
+    if (tab.mimeType === DOCX_MIME_TYPE) {
+      preloadDocxEditor();
     }
     openTabs(set, {
       targets: [{ type: "pdf", ...tab }],

@@ -8,6 +8,7 @@ import {
   documentReviewRunsOptions,
 } from "@/components/ai-suggestions/document-review-queries";
 import { readDocxDocument } from "@/components/docx/docx-document-cache";
+import { preloadDocxEditor } from "@/components/docx/preload-docx-editor";
 import { DOCUMENT_PANE_SEARCH_VALUES } from "@/components/inspector/document-pane";
 import { fileChatThreadOptions } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -157,6 +158,10 @@ export const Route = createFileRoute(
       field?.content.type === "file" &&
       field.content.mimeType === DOCX_MIME_TYPE;
     if (isDocxField) {
+      // Pre-warm the lazy Folio/ProseMirror editor and AI overlay chunks while
+      // file bytes and suggestions are in flight (safe on link-hover preload:
+      // pure JS chunk fetch, zero API calls or audited deliveries).
+      preloadDocxEditor();
       detached(
         prefetchRouteQuery(
           context.queryClient,
