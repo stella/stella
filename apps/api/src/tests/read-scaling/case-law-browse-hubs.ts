@@ -68,7 +68,11 @@ export const browseCalendarScalingScenario = {
   name: "public case-law browse calendar",
   definition: readBrowseCalendar,
   measure: async ({ size, db, createHandler }: CalendarMeasurementOptions) => {
-    await temporaryTables(db, ["case_law_sources", "case_law_decisions"]);
+    await temporaryTables(db, [
+      "case_law_sources",
+      "case_law_decisions",
+      "case_law_calendar_counts",
+    ]);
     await db.execute(caseLawPublishedDecisionsFixtureSql);
     await db.execute(caseLawUnredactedDecisionsFixtureSql);
     const sourceId = createSafeId<"caseLawSource">();
@@ -97,6 +101,13 @@ export const browseCalendarScalingScenario = {
           decision("Nejvyšší soud", index),
         ),
       ]);
+    await db.execute(sql`INSERT INTO case_law_calendar_counts
+      (country, court, granularity, period, source_id, total)
+      VALUES ('CZE', 'Krajský soud v Brně', 'month', date '2025-03-01', ${sourceId}::uuid, 1)`);
+    await db.execute(sql`INSERT INTO case_law_calendar_counts
+      (country, court, granularity, period, source_id, total)
+      SELECT 'CZE', 'Soud ' || lpad(n::text, 5, '0'), 'month', date '2025-03-01', ${sourceId}::uuid, 1
+      FROM generate_series(1, ${size}) n`);
     const route = createHandler(readDbOver(db));
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response = await route.handler(

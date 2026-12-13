@@ -223,6 +223,10 @@ const foldPopulation = async (database: GatedTestDb) => {
     database,
     sql`SELECT done FROM public.fold_case_law_population_counts(2048)`,
   );
+  await drainPopulation(
+    database,
+    sql`SELECT done FROM public.fold_case_law_calendar_counts(2048)`,
+  );
 };
 
 /**
@@ -242,6 +246,10 @@ const settle = async (database: GatedTestDb) => {
     sql`CLUSTER case_law_population_counts USING case_law_population_counts_pkey`,
   );
   await database.execute(sql`VACUUM (FULL) case_law_population_deltas`);
+  await database.execute(
+    sql`CLUSTER case_law_calendar_counts USING case_law_calendar_counts_pkey`,
+  );
+  await database.execute(sql`VACUUM (FULL) case_law_calendar_deltas`);
   await database.execute(sql`VACUUM (ANALYZE)`);
   await scaleTableToProfile(database, "case_law_decisions", {
     tables: SYNTHETIC_SCALE_PROFILE.tables,
@@ -279,6 +287,10 @@ export const seedRequestWorkCorpus = async (
   await drainPopulation(
     database,
     sql`SELECT done FROM public.seed_case_law_population_counts(2048)`,
+  );
+  await drainPopulation(
+    database,
+    sql`SELECT done FROM public.seed_case_law_calendar_counts(2048)`,
   );
   await database.insert(caseLawSources).values([
     caseLawSourceRow({
