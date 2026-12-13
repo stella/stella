@@ -1,9 +1,12 @@
 import { Stack, ThemeProvider, useRouter, useSegments } from "expo-router";
 import type { Href } from "expo-router";
+import { Platform } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { ActiveChatRunsProvider } from "@/components/active-chat-runs";
+import { stopActiveTurn } from "@/components/active-turn-stop";
 import { ChangesProvider } from "@/components/changes";
+import { DeviceLockGate } from "@/components/device-lock-gate";
 import {
   HeaderSearchProvider,
   useHeaderSearch,
@@ -52,6 +55,7 @@ export const ProtectedScreens = () => {
                       <KeyboardDictationHost />
                       <Screens />
                       <RunBanners />
+                      <DeviceLockGate />
                     </KeptDictationsProvider>
                   </ActiveChatRunsProvider>
                 </SelectionProvider>
@@ -113,6 +117,9 @@ const Screens = () => {
             <Stack.Screen
               name="(tabs)"
               options={{
+                ...(Platform.OS === "ios"
+                  ? { headerBlurEffect: "systemChromeMaterial" }
+                  : {}),
                 headerShadowVisible: false,
                 headerShown: true,
                 headerTintColor: colors.text,
@@ -448,6 +455,9 @@ function useShortcuts(
     } else if (id === "settings") {
       router.push("/settings");
     } else if (id === "close") {
+      if (stopActiveTurn()) {
+        return;
+      }
       if (router.canGoBack()) {
         router.back();
       }

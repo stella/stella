@@ -20,6 +20,12 @@ const USER_EVENTS_PATH = "/v1/notifications/events";
 const CONNECT_TIMEOUT_MS = 20_000;
 
 /**
+ * Faster first-connect timeout after the app wakes from background so a hung
+ * half-open socket fails over quickly instead of stalling live updates.
+ */
+export const WAKE_CONNECT_TIMEOUT_MS = 6000;
+
+/**
  * The server writes a heartbeat every 15 seconds while it has nothing to
  * say, so a minute without a byte means the connection died unnoticed.
  */
@@ -31,12 +37,14 @@ const SILENCE_TIMEOUT_MS = 60_000;
  * the stream, before any event; events this build does not know are skipped.
  */
 export const readUserEvents = async ({
+  connectTimeoutMs = CONNECT_TIMEOUT_MS,
   fetch,
   onEvent,
   onOpen,
   signal,
   source,
 }: {
+  readonly connectTimeoutMs?: number | undefined;
   readonly fetch: StreamFetch;
   readonly onEvent: (event: UserRealtimeEvent) => void;
   readonly onOpen: () => void;
@@ -56,7 +64,7 @@ export const readUserEvents = async ({
       controller.abort();
     };
     signal.addEventListener("abort", abort);
-    let timer = setTimeout(abort, CONNECT_TIMEOUT_MS);
+    let timer = setTimeout(abort, connectTimeoutMs);
     const heard = () => {
       clearTimeout(timer);
       timer = setTimeout(abort, SILENCE_TIMEOUT_MS);

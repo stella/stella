@@ -405,6 +405,7 @@
     "stepCount": "{count, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}}",
     "stop": "Zatrzymaj",
     "submitAnswers": "Wyślij odpowiedzi",
+    "takePhoto": "Zrób zdjęcie",
     "threadLoadFailed": "Nie udało się wczytać tej rozmowy.",
     "threadTitle": "Rozmowa",
     "tool": {
@@ -531,6 +532,17 @@
   "common": {
     "previewTruncated": "Pełny tekst nie jest dostępny w tym podglądzie."
   },
+  "devicePrivacy": {
+    "appLock": "Blokuj biometrią lub kodem",
+    "appLockHint": "Wymaga uwierzytelnienia po powrocie do aplikacji stella po jej opuszczeniu.",
+    "lockedHint": "Uwierzytelnij się, aby kontynuować.",
+    "lockedTitle": "Aplikacja stella jest zablokowana",
+    "privacyBlur": "Rozmyj w przełączniku aplikacji",
+    "privacyBlurHint": "Ukrywa Twoje sprawy i czaty w podglądach wielozadaniowości.",
+    "sectionTitle": "Prywatność urządzenia",
+    "unlock": "Odblokuj",
+    "unlockReason": "Odblokuj aplikację stella, aby kontynuować."
+  },
   "document": {
     "appearance": {
       "dark": "Wygląd: ciemny",
@@ -647,6 +659,11 @@
     "loadFailed": "Nie udało się wczytać tej pozycji.",
     "reference": "Sygnatura",
     "type": "Typ"
+  },
+  "errors": {
+    "reload": "Odśwież",
+    "unexpectedHint": "W aplikacji stella wystąpił nieoczekiwany problem. Odśwież ekran, aby kontynuować.",
+    "unexpectedTitle": "Nie udało się wyświetlić tego ekranu"
   },
   "fileParts": {
     "archiveUnreadable": "Nie udało się odczytać archiwum.",
@@ -994,6 +1011,8 @@
     "dictationCitationsHint": "Odesłania podyktowane po czesku lub słowacku są zapisywane jak w aktach prawnych: „paragraf dva odstavec jedna písmeno a” zmienia się w „§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Popraw za pomocą AI",
     "dictationCleanupHint": "Poprawia błędy rozpoznawania i wypowiedziane formatowanie, takie jak „nowa linia”. Tylko tekst, nie dźwięk, trafia przez stella do dostawcy AI Twojej organizacji; stella go nie przechowuje.",
+    "dictationEnabled": "Dyktowanie na tym urządzeniu",
+    "dictationEnabledHint": "Pokazuje przycisk mikrofonu w polu wiadomości na tym urządzeniu.",
     "dictationLearnedDelete": "Usuń to, czego nauczyła się stella",
     "dictationLearnedEmpty": "Brak wyuczonych poprawek.",
     "dictationLearnedFix": "{from} → {to}",

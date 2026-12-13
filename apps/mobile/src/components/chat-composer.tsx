@@ -9,9 +9,11 @@ import type { ChatLocalRunSteerRefusal } from "@stll/api-contract/chat-run-targe
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 import { Textarea } from "@stll/ui/textarea";
 
+import { registerActiveTurnStop } from "@/components/active-turn-stop";
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import { ChatAttachmentPreviewCard } from "@/components/chat-attachment-preview";
 import { ComposerAttachMenu } from "@/components/composer-attach-menu";
@@ -28,6 +30,7 @@ import { HOLD_TO_TALK_MS, useDictation } from "@/components/use-dictation";
 import type { DictationNotice } from "@/components/use-dictation";
 import { useDictationField } from "@/components/use-dictation-field";
 import { useSharedDraft } from "@/components/use-shared-draft";
+import { useSession } from "@/connection/session-provider";
 import {
   ArrowUpIcon,
   CheckIcon,
@@ -37,7 +40,8 @@ import {
   XIcon,
 } from "@/icons.gen";
 import type { LucideIcon } from "@/icons.gen";
-import { canScan } from "@/native/document-scanner";
+import { deviceAccountStore } from "@/native/account-store";
+import { canScan, canTakePhoto } from "@/native/document-scanner";
 import {
   asWrittenGetsPast,
   attachmentsSendable,
@@ -51,6 +55,7 @@ import type {
   SendRefusal,
 } from "@/state/chat-attachments";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
+import { readDictationChoice } from "@/state/dictation-preferences";
 import { sizeInUnits } from "@/state/scan-pages";
 import { useUiColors } from "@/theme";
 
@@ -129,6 +134,8 @@ export const ChatComposer = ({
   shareId: string | undefined;
 }) => {
   const t = useTranslations("chat");
+  const dictationEnabled = useDictationEnabled();
+  useActiveTurnStopRegistration(busy && canStop, onStop);
   const prompt = placeholder ?? t("composerPlaceholder");
   const [draft, setDraft] = useState(dictated ?? "");
   useImperativeHandle(handle, () => ({
@@ -234,47 +241,20 @@ export const ChatComposer = ({
   };
 
   // The round button: done while dictating, stop while an answer arrives,
-  // send once there is something to send, else the microphone.
-  let action: RoundButtonProps;
-  if (dictation.phase !== "idle") {
-    action = {
-      enabled: dictation.phase === "recording",
-      Icon: CheckIcon,
-      label: t("dictationFinish"),
-      onPress: dictation.finish,
-      onPressOut: dictation.release,
-    };
-  } else if (busy) {
-    action = {
-      enabled: canStop,
-      Icon: SquareIcon,
-      iconSize: 16,
-      label: t("stop"),
-      onPress: onStop,
-    };
-  } else if (hasDraft) {
-    action = {
-      enabled: canSend,
-      Icon: ArrowUpIcon,
-      label: t("send"),
-      onPress: () => {
-        send("as-thread");
-      },
-    };
-  } else {
-    action = {
-      enabled: true,
-      filled: false,
-      Icon: DictateIcon,
-      label: t("dictate"),
-      hint: t("dictateHoldHint"),
-      onPress: dictation.start,
-      // Held, the microphone records until let go; the done button that
-      // replaces it is the same press, so letting go there finishes.
-      onLongPress: dictation.hold,
-      onPressOut: dictation.release,
-    };
-  }
+  // send once there is something to send (or when dictation is off), else mic.
+  const action = composerAction({
+    busy,
+    canSend,
+    canStop,
+    dictation,
+    dictationEnabled,
+    hasDraft,
+    onSend: () => {
+      send("as-thread");
+    },
+    onStop,
+    t,
+  });
 
   // On iOS, Liquid Glass: the box is a glass capsule floating over the
   // screen, as the platform's own message fields are. Elsewhere it keeps the
@@ -333,6 +313,7 @@ export const ChatComposer = ({
             <ComposerAttachMenu
               onAttachFile={files.pickDocument}
               onScan={canScan() ? files.scanDocument : undefined}
+              onTakePhoto={canTakePhoto() ? files.takePhoto : undefined}
             />
           ) : (
             <RoundButton
@@ -645,3 +626,106 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
 });
+
+const useDictationEnabled = (): boolean => {
+  const { state } = useSession();
+  const session =
+    state.status === "signed-in" ? (state.source.session() ?? null) : null;
+  const [stored, setStored] = useState<{
+    readonly enabled: boolean;
+    readonly signInId: string;
+  } | null>(null);
+  useExternalSyncEffect(() => {
+    if (session === null) {
+      return undefined;
+    }
+    const guard = { cancelled: false };
+    void (async () => {
+      const outcome = await readDictationChoice(deviceAccountStore, session);
+      if (!guard.cancelled && outcome.isOk()) {
+        setStored({
+          enabled: outcome.value.enabled,
+          signInId: session.signInId,
+        });
+      }
+    })();
+    return () => {
+      guard.cancelled = true;
+    };
+  }, [session]);
+  return session !== null && stored?.signInId === session.signInId
+    ? stored.enabled
+    : true;
+};
+
+const composerAction = ({
+  busy,
+  canSend,
+  canStop,
+  dictation,
+  dictationEnabled,
+  hasDraft,
+  onSend,
+  onStop,
+  t,
+}: {
+  busy: boolean;
+  canSend: boolean;
+  canStop: boolean;
+  dictation: ReturnType<typeof useDictation>;
+  dictationEnabled: boolean;
+  hasDraft: boolean;
+  onSend: () => void;
+  onStop: () => void;
+  t: ReturnType<typeof useTranslations<"chat">>;
+}): RoundButtonProps => {
+  if (dictation.phase !== "idle") {
+    return {
+      enabled: dictation.phase === "recording",
+      Icon: CheckIcon,
+      label: t("dictationFinish"),
+      onPress: dictation.finish,
+      onPressOut: dictation.release,
+    };
+  }
+  if (busy) {
+    return {
+      enabled: canStop,
+      Icon: SquareIcon,
+      iconSize: 16,
+      label: t("stop"),
+      onPress: onStop,
+    };
+  }
+  if (hasDraft || !dictationEnabled) {
+    return {
+      enabled: canSend,
+      Icon: ArrowUpIcon,
+      label: t("send"),
+      onPress: onSend,
+    };
+  }
+  return {
+    enabled: true,
+    filled: false,
+    Icon: DictateIcon,
+    label: t("dictate"),
+    hint: t("dictateHoldHint"),
+    onPress: dictation.start,
+    onLongPress: dictation.hold,
+    onPressOut: dictation.release,
+  };
+};
+
+const useActiveTurnStopRegistration = (
+  active: boolean,
+  onStop: () => void,
+): void => {
+  const stopCurrentTurn = useLatestCallback(onStop);
+  useExternalSyncEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+    return registerActiveTurnStop(stopCurrentTurn);
+  }, [active, stopCurrentTurn]);
+};

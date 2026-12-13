@@ -96,7 +96,7 @@ SOFTWARE.
 ---
 
 Parts of the agent harness integration (packages/agent-engine,
-packages/api-contract and the desktop app) are ported or adapted from t3code
+packages/api-contract, the desktop app and the mobile app) are ported or adapted from t3code
 (https://github.com/pingdotgg/t3code), under the following license:
 
 MIT License
