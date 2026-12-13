@@ -43,6 +43,10 @@ pub struct RequestHeader {
   /// when the loaded model takes a vocabulary.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub vocabulary: Vec<String>,
+  /// Loads the model and touches its weights on silence so idle eviction does
+  /// not stall after key release.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub prewarm: bool,
 }
 
 /// What one transcription runs with besides the model and the audio.
@@ -50,6 +54,7 @@ pub struct RequestHeader {
 pub struct Run<'a> {
   pub language: Option<&'a str>,
   pub vocabulary: &'a [String],
+  pub prewarm: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +85,7 @@ pub fn write_request(
     samples: samples.len(),
     language: run.language.map(ToString::to_string),
     vocabulary: run.vocabulary.to_vec(),
+    prewarm: run.prewarm,
   };
   serde_json::to_writer(&mut *output, &header)?;
   output.write_all(b"\n")?;
@@ -89,6 +95,18 @@ pub fn write_request(
     .collect::<Vec<_>>();
   output.write_all(&bytes)?;
   output.flush()
+}
+
+pub fn write_prewarm(output: &mut impl Write, model_path: &Path) -> io::Result<()> {
+  write_request(
+    output,
+    model_path,
+    &[],
+    Run {
+      prewarm: true,
+      ..Run::default()
+    },
+  )
 }
 
 pub fn read_response(input: &mut impl BufRead) -> io::Result<Reply> {
@@ -133,6 +151,7 @@ fn serve(
       Run {
         language: header.language.as_deref(),
         vocabulary: &header.vocabulary,
+        prewarm: header.prewarm,
       },
     );
     let reply = Reply {
@@ -199,6 +218,11 @@ mod engine {
       let Some(loaded) = self.load(model_path) else {
         return (None, None);
       };
+      if run.prewarm {
+        const PREWARM_SILENCE: [f32; 4_800] = [0.0; 4_800];
+        let _ = loaded.session.run(&PREWARM_SILENCE, &RunOptions::default());
+        return (Some(String::new()), Some(loaded.backend.clone()));
+      }
       // A hint the model does not list would fail the run, so it is dropped.
       let language = run
         .language
@@ -367,6 +391,7 @@ mod tests {
       Run {
         language: Some("cs"),
         vocabulary: &[],
+        prewarm: false,
       },
     )
     .unwrap();
@@ -393,6 +418,7 @@ mod tests {
       Run {
         language: None,
         vocabulary: &terms,
+        prewarm: false,
       },
     )
     .unwrap();
@@ -429,5 +455,29 @@ mod tests {
   #[test]
   fn a_dead_worker_reads_as_an_error() {
     assert!(read_response(&mut Cursor::new(Vec::new())).is_err());
+  }
+
+  #[test]
+  fn prewarm_request_carries_empty_audio_and_prewarm_flag() {
+    let mut input = Vec::new();
+    write_prewarm(&mut input, Path::new("/model.gguf")).unwrap();
+    let mut output = Vec::new();
+    let mut saw = Vec::new();
+
+    serve(&mut Cursor::new(input), &mut output, |path, pcm, run| {
+      saw.push((path.to_path_buf(), pcm.len(), run.prewarm));
+      (Some(String::new()), Some("metal".to_string()))
+    })
+    .unwrap();
+
+    assert_eq!(saw, vec![(PathBuf::from("/model.gguf"), 0, true)]);
+    let reply = read_response(&mut Cursor::new(output)).unwrap();
+    assert_eq!(
+      reply,
+      Reply {
+        response: Response::Text(String::new()),
+        backend: Some("metal".to_string()),
+      }
+    );
   }
 }
