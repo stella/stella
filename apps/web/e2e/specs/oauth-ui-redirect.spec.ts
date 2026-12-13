@@ -4,6 +4,10 @@ import {
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import {
+  PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+} from "@stll/api-contract/professional-use";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/node";
 
 import { expect, test } from "../helpers/test";
@@ -116,7 +120,73 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
       }
     });
     expect(signedRequestUrls).toEqual([]);
+    const oauthUiRequestUrls = requestUrls.filter((url) => {
+      try {
+        return new URL(url).pathname.startsWith("/oauth-ui");
+      } catch {
+        return false;
+      }
+    });
+    expect(oauthUiRequestUrls).toEqual([]);
     expect(new URL(page.url()).hash).toBe(redirect.hash);
+
+    // Complete a real sign-in carrying the bridged oauth_query so the
+    // post-login continuation runs on a non-/oauth2/* endpoint and stays on
+    // frontend routes.
+    const email = `oauth-bridge-${token}@stella.dev`;
+    const sendOtp = await apiRequest.post(
+      `${AUTH_BASE_URL}/email-otp/send-verification-otp`,
+      { data: { email, type: "sign-in" } },
+    );
+    expect(sendOtp.ok(), await sendOtp.text()).toBe(true);
+    const otpResponse = await apiRequest.get(
+      `${API_BASE_URL}/dev-public/last-otp?email=${encodeURIComponent(email)}`,
+    );
+    expect(otpResponse.ok(), await otpResponse.text()).toBe(true);
+    const otpPayload: unknown = await otpResponse.json();
+    if (
+      typeof otpPayload !== "object" ||
+      otpPayload === null ||
+      !("otp" in otpPayload) ||
+      typeof otpPayload.otp !== "string"
+    ) {
+      throw new Error("The development OTP response had no OTP");
+    }
+
+    const signInResponse = await apiRequest.post(
+      `${AUTH_BASE_URL}/sign-in/email-otp`,
+      {
+        data: {
+          email,
+          otp: otpPayload.otp,
+          [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
+            PROFESSIONAL_USE_STATEMENT_VERSION,
+          oauth_query: bridgedQuery,
+        },
+      },
+    );
+    expect(signInResponse.ok(), await signInResponse.text()).toBe(true);
+    const signInPayload: unknown = await signInResponse.json();
+    expect(signInPayload).toEqual(
+      expect.objectContaining({
+        redirect: true,
+        url: expect.any(String),
+      }),
+    );
+    const redirectUrl =
+      typeof signInPayload === "object" &&
+      signInPayload !== null &&
+      "url" in signInPayload &&
+      typeof signInPayload.url === "string"
+        ? signInPayload.url
+        : "";
+    const postLoginUrl = new URL(redirectUrl, `${WEB_BASE_URL}/`);
+    expect(postLoginUrl.pathname.startsWith("/oauth-ui")).toBe(false);
+    expect(postLoginUrl.searchParams.has("sig")).toBe(false);
+    expect(["/consent", "/auth/organization"]).toContain(postLoginUrl.pathname);
+    expect(
+      new URLSearchParams(postLoginUrl.hash.slice(1)).get("oauth_query"),
+    ).not.toBeNull();
   } finally {
     await apiRequest.dispose();
   }

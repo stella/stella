@@ -1320,6 +1320,33 @@ describe("session token responses", () => {
       pluginIds.slice(pluginIds.indexOf("stella-session-token-redaction") + 1),
     ).toEqual(["stella-auth-refusal-log"]);
   });
+
+  test("the OAuth UI fragment bridge runs after oauth-provider on every session-setting auth path", () => {
+    const plugins = getAuth().options.plugins;
+    const pluginIds = plugins.map((plugin) => plugin.id);
+    const oauthProviderIndex = pluginIds.indexOf("oauth-provider");
+    const bridgeIndex = pluginIds.indexOf("stella-oauth-ui-fragment-bridge");
+    expect(oauthProviderIndex).toBeGreaterThanOrEqual(0);
+    expect(bridgeIndex).toBeGreaterThan(oauthProviderIndex);
+
+    const bridge: BetterAuthPlugin | undefined = plugins[bridgeIndex];
+    const after = bridge?.hooks?.after ?? [];
+    expect(after).toHaveLength(1);
+    expect(
+      after.every(({ matcher }) =>
+        [
+          "/oauth2/authorize",
+          "/oauth2/continue",
+          "/callback/google",
+          "/callback/apple",
+          "/sign-in/email-otp",
+          "/sign-in/email",
+          "/sso/callback/okta",
+          "/organization/set-active",
+        ].every((path) => matcher(fakeCtx(path))),
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("organization lifecycle hook wiring", () => {
