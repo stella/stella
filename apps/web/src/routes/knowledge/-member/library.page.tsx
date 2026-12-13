@@ -500,10 +500,11 @@ const LibraryWorkRow = ({
       <Button
         aria-pressed={isSelected}
         className="h-auto min-w-0 flex-1 justify-start"
-        onClick={onSelectInspect}
-        onDoubleClick={() => {
+        onClick={() => {
           if (canOpenReader) {
             onOpenReader();
+          } else {
+            onSelectInspect();
           }
         }}
         onKeyDown={onKeyDown}
@@ -581,48 +582,50 @@ const LibraryWorkRow = ({
         </span>
       </Button>
 
-      {canCreate || canDelete || canOpenReader ? (
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button
-                aria-label={t("common.actions")}
-                size="icon-xs"
-                variant="ghost"
-              />
-            }
-          >
-            <MoreHorizontalIcon className="size-3.5" />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            {canOpenReader ? (
-              <MenuItem
-                render={
-                  <Link
-                    params={{ editionId: primaryEdition.id, workId: work.id }}
-                    to="/knowledge/library/$workId/$editionId"
-                  />
-                }
-              >
-                <LibraryIcon className="size-3.5" />
-                {t("internalLibrary.openReader")}
-              </MenuItem>
-            ) : null}
-            {canCreate ? (
-              <MenuItem onClick={onUploadEdition}>
-                <UploadIcon className="size-3.5" />
-                {t("internalLibrary.uploadNewEdition")}
-              </MenuItem>
-            ) : null}
-            {canDelete ? (
-              <MenuItem onClick={onDeleteWork} variant="destructive">
-                <Trash2Icon className="size-3.5" />
-                {t("common.delete")}
-              </MenuItem>
-            ) : null}
-          </MenuPopup>
-        </Menu>
-      ) : null}
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("common.actions")}
+              size="icon-xs"
+              variant="ghost"
+            />
+          }
+        >
+          <MoreHorizontalIcon className="size-3.5" />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {canOpenReader ? (
+            <MenuItem
+              render={
+                <Link
+                  params={{ editionId: primaryEdition.id, workId: work.id }}
+                  to="/knowledge/library/$workId/$editionId"
+                />
+              }
+            >
+              <LibraryIcon className="size-3.5" />
+              {t("internalLibrary.openReader")}
+            </MenuItem>
+          ) : null}
+          <MenuItem onClick={onSelectInspect}>
+            <BookTextIcon className="size-3.5" />
+            {t("internalLibrary.bookDetailsTitle")}
+          </MenuItem>
+          {canCreate ? (
+            <MenuItem onClick={onUploadEdition}>
+              <UploadIcon className="size-3.5" />
+              {t("internalLibrary.uploadNewEdition")}
+            </MenuItem>
+          ) : null}
+          {canDelete ? (
+            <MenuItem onClick={onDeleteWork} variant="destructive">
+              <Trash2Icon className="size-3.5" />
+              {t("common.delete")}
+            </MenuItem>
+          ) : null}
+        </MenuPopup>
+      </Menu>
     </li>
   );
 };

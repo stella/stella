@@ -102,8 +102,8 @@ export const LibraryWorkInspector = ({
               ) : null}
             </div>
 
-            <div className="flex items-center gap-2">
-              {readableEdition ? (
+            {readableEdition ? (
+              <div className="flex items-center gap-2">
                 <Button
                   nativeButton={false}
                   render={
@@ -121,18 +121,8 @@ export const LibraryWorkInspector = ({
                   <LibraryIcon className="size-3.5" />
                   {t("internalLibrary.openReader")}
                 </Button>
-              ) : null}
-              {canCreate ? (
-                <Button
-                  onClick={() => onUploadEdition(work)}
-                  size="xs"
-                  variant="ghost"
-                >
-                  <UploadIcon className="size-3.5" />
-                  {t("internalLibrary.addEdition")}
-                </Button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
 
           {statuteChip ? (
@@ -219,6 +209,18 @@ export const LibraryWorkInspector = ({
                 })}
               </ul>
             )}
+            {canCreate ? (
+              <div className="pt-2.5">
+                <Button
+                  onClick={() => onUploadEdition(work)}
+                  size="xs"
+                  variant="ghost"
+                >
+                  <UploadIcon className="size-3.5" />
+                  {t("internalLibrary.addEdition")}
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       </ScrollArea>
