@@ -9,10 +9,7 @@ import type {
 } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { MatterIcon } from "@stll/ui/matter-icon";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import { ScrollArea } from "@stll/ui/scroll-area";
-import { SearchField } from "@stll/ui/search-field";
+import { MatterPickerPopover } from "@stll/ui/matter-picker-popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 export const MatterPicker = ({
@@ -70,78 +67,37 @@ export const MatterPicker = ({
       search.type === "ready" && search.query === query ? search.matters : [];
   }
   return (
-    <Popover
-      open={open}
-      onOpenChange={(value) => {
-        if (!disabled || !value) {
-          setOpen(value);
-        }
+    <MatterPickerPopover
+      align="start"
+      disabledReason={disabledReason}
+      emptyLabel={t("noMatters")}
+      errorLabel={t("errorMatterSearch")}
+      failed={failed}
+      matters={matters}
+      onChoose={(matter) => {
+        onChoose(matter);
+        setOpen(false);
       }}
-    >
-      <PopoverTrigger
-        render={
-          // A matter name can outrun the card; the trigger stays inside it.
-          <Button
-            className="max-w-full justify-start"
-            size="sm"
-            variant="outline"
-            disabled={disabled}
-            disabledReason={disabledReason}
-          />
-        }
-      >
-        <TruncatedText render={<bdi />}>{label}</TruncatedText>
-      </PopoverTrigger>
-      <PopoverPopup className="w-80" side="bottom" align="start">
-        <SearchField
-          aria-label={t("searchMatters")}
-          clearLabel={t("clearMatterSearch")}
-          onValueChange={setQuery}
+      onOpenChange={setOpen}
+      onQueryChange={setQuery}
+      open={open}
+      query={query}
+      searchClearLabel={t("clearMatterSearch")}
+      searching={searching}
+      searchingLabel={t("searchingMatters")}
+      searchPlaceholder={t("searchMatters")}
+      trigger={
+        // A matter name can outrun the card; the trigger stays inside it.
+        <Button
+          className="max-w-full justify-start"
           disabled={disabled}
           disabledReason={disabledReason}
-          value={query}
-          placeholder={t("searchMatters")}
-        />
-        {failed ? (
-          <p role="alert" className="text-destructive text-xs">
-            {t("errorMatterSearch")}
-          </p>
-        ) : null}
-        {searching ? (
-          <p role="status" className="text-muted-foreground text-xs">
-            {t("searchingMatters")}
-          </p>
-        ) : null}
-        <ScrollArea className="max-h-64">
-          <div className="flex flex-col">
-            {matters.map((matter) => (
-              <Button
-                className="justify-start"
-                disabled={disabled}
-                disabledReason={disabledReason}
-                variant="ghost"
-                size="row"
-                key={matter.id}
-                onClick={() => {
-                  onChoose(matter);
-                  setOpen(false);
-                }}
-              >
-                <MatterIcon matter={matter} className="size-4" />
-                <TruncatedText render={<bdi />}>{matter.name}</TruncatedText>
-                <span className="text-muted-foreground text-xs">
-                  {matter.reference}
-                </span>
-              </Button>
-            ))}
-            {!searching && matters.length === 0 ? (
-              <p className="text-muted-foreground py-2 text-xs">
-                {t("noMatters")}
-              </p>
-            ) : null}
-          </div>
-        </ScrollArea>
-      </PopoverPopup>
-    </Popover>
+          size="sm"
+          variant="outline"
+        >
+          <TruncatedText render={<bdi />}>{label}</TruncatedText>
+        </Button>
+      }
+    />
   );
 };

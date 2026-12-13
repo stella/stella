@@ -428,6 +428,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Loader` `size`: `lg`, `md`, `sm`
 - `Loader` `variant`: `decorative`, `status`
 - `MatterIcon` `variant`: `all`, `none`
+- `MatterPickerPopover` `align`: `end`, `start`
 - `OrientationGate`, `OrientationGateFace` `fit`: `container`, `free-space`
 - `OutcomeScreen` `surface`: `embedded`, `page`
 - `OutcomeScreen` `tone`: `error`, `success`

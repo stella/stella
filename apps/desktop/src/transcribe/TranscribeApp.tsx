@@ -816,16 +816,30 @@ const ChooseScreen = ({
       setChooseFailed(true);
     }
   };
+  const canChoose = usable && !choosing;
+  let dropZoneClassName =
+    "border-border bg-muted/20 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+  if (dragging) {
+    dropZoneClassName =
+      "border-foreground-disabled bg-muted/60 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+  } else if (canChoose) {
+    dropZoneClassName =
+      "border-border bg-muted/20 hover:border-foreground/25 hover:bg-muted/35 relative flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-7 py-6">
-      <section
-        aria-label={t("drop.title")}
-        className={
-          dragging
-            ? "border-foreground-disabled bg-muted/60 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
-            : "border-border bg-muted/20 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
-        }
-      >
+      <section aria-label={t("drop.title")} className={dropZoneClassName}>
+        {canChoose ? (
+          <Button
+            aria-hidden="true"
+            className="absolute inset-0"
+            onClick={() => {
+              void choose();
+            }}
+            tabIndex={-1}
+            variant="plain"
+          />
+        ) : null}
         <RecordingTile size="large" />
         <p className="text-base font-semibold text-balance">
           {dragging ? t("drop.release") : t("drop.title")}
@@ -834,6 +848,7 @@ const ChooseScreen = ({
           {t("drop.description")}
         </p>
         <Button
+          className="relative z-10"
           disabled={!usable || choosing}
           disabledReason={
             choosing ? t("waitingForFileSelection") : destinationDisabledReason
@@ -862,6 +877,7 @@ const ChooseScreen = ({
               {t("kept.ready", { name: kept.name })}
             </p>
             <Button
+              className="relative z-10"
               disabled={!usable}
               disabledReason={destinationDisabledReason}
               onClick={() => {

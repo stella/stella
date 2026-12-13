@@ -1742,6 +1742,8 @@
       "MatterIconLocaleProvider",
       "MattersNavIcon"
     ],
+    "./matter-option-label": ["MatterOptionLabel"],
+    "./matter-picker-popover": ["MatterPickerPopover"],
     "./menu": [
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -2408,6 +2410,7 @@
     "Loader.size": ["lg", "md", "sm"],
     "Loader.variant": ["decorative", "status"],
     "MatterIcon.variant": ["all", "none"],
+    "MatterPickerPopover.align": ["end", "start"],
     "MenuCheckboxItem.variant": ["default", "switch"],
     "MenuItem.variant": ["default", "destructive"],
     "MenuRadioItem.appearance": ["row", "segment"],

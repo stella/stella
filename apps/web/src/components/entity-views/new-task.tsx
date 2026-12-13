@@ -6,10 +6,10 @@ import { useTranslations } from "use-intl";
 
 import type { TaskStatus } from "@stll/api-contract";
 import { KanbanCellAction } from "@stll/ui/kanban";
+import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { MatterOptionLabel } from "@/components/matter-option-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -147,7 +147,13 @@ export const NewEntityViewTask = ({
               detached(create(workspace.id), "entity-view.create-task")
             }
           >
-            <MatterOptionLabel matter={workspace} />
+            <MatterOptionLabel
+              matter={{
+                color: workspace.color,
+                id: workspace.id,
+                name: workspace.name,
+              }}
+            />
           </MenuItem>
         ))}
       </MenuPopup>

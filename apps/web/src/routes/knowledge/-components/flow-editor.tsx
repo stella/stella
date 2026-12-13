@@ -28,6 +28,7 @@ import {
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
+import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import {
   Select,
   SelectItem,
@@ -52,7 +53,6 @@ import {
   type FlowStepKind,
   type FlowTriggerType,
 } from "@/components/flows/flow-meta";
-import { MatterOptionLabel } from "@/components/matter-option-label";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
 import { usePermissions } from "@/hooks/use-permissions";
