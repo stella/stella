@@ -251,9 +251,11 @@ export const dockedChatPagePayloads = ({
     headingLevel: 1,
     blocks: [
       {
+        id: "b-1",
         type: "paragraph",
         anchorId: "p-1",
         inlines: [{ type: "text", text: "Docked chat library fixture body." }],
+        plainText: "Docked chat library fixture body.",
       },
     ],
     notes: [],
@@ -263,6 +265,8 @@ export const dockedChatPagePayloads = ({
   } satisfies LibrarySectionDetailResponse;
   const librarySectionAnnotations = {
     items: [],
+    nextCursor: null,
+    limit: 50,
   } satisfies LibrarySectionAnnotationsResponse;
   const librarySectionCitations = {
     statutes: [],
