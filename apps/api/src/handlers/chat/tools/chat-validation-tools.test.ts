@@ -27,6 +27,7 @@ import {
   READ_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
   SEARCH_ALL_PAST_CHATS_TOOL_NAME,
@@ -442,11 +443,14 @@ describe("chat validation tool set", () => {
       }),
     ).toEqual([FETCH_URL_TOOL_NAME, WEB_SEARCH_TOOL_NAME]);
     expect(
-      missingAfter({ disabledNativeToolSlugs: ["boe", "infosoud"] }),
+      missingAfter({
+        disabledNativeToolSlugs: ["boe", "infosoud", "normattiva"],
+      }),
     ).toEqual(
       [
         ...Object.keys(createBoeTools()),
         ...Object.keys(createCourtProceedingTools("unobserved")),
+        ...Object.keys(createNormattivaTools()),
       ].toSorted(),
     );
   });

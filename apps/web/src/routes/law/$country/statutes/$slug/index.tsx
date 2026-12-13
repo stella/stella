@@ -1,10 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { publicStatuteSearchSchema } from "@/features/statutes/statute-page-search";
-import {
-  createPublicStatuteHead,
-  loadPublicStatuteRoute,
-} from "@/routes/law/-statute-detail.logic";
+import { loadPublicStatuteRoute } from "@/routes/law/-statute-detail.logic";
 import { PublicStatutePage } from "@/routes/law/-statute-detail.page";
 import { StatuteReaderPending } from "@/routes/law/-statute-detail.pending";
 
@@ -25,8 +22,14 @@ export const Route = createFileRoute("/law/$country/statutes/$slug/")({
       queryClient,
       search: deps,
     }),
-  head: ({ loaderData }) =>
-    loaderData ? createPublicStatuteHead(loaderData) : { meta: [] },
+  head: async ({ loaderData }) => {
+    if (!loaderData) {
+      return { meta: [] };
+    }
+    const { createPublicStatuteHead } =
+      await import("@/routes/law/-statute-detail.logic");
+    return createPublicStatuteHead(loaderData);
+  },
   component: PublicStatutePage,
   pendingComponent: StatuteReaderPending,
 });

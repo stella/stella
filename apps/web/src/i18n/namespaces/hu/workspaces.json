@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "A tulajdonosok, az adminisztrátorok és az ehhez az ügyhöz hozzárendelt személyek megnyithatják.",
+        "allMembers": "A csapat minden tagja, a külső felhasználók kivételével, megnyithatja ezt az ügyet, csakúgy, mint bárki, aki később csatlakozik a csapathoz. Mindannyian olvashatják majd ezeket a fájlokat.",
+        "assignedOnly": "Csak az ügyhöz hozzárendelt személyek nyithatják meg."
+      },
+      "description": "Mindenki, aki meg tudja nyitni ezt az ügyet, olvashatja majd az itteni fájlokat, azok is, akiknek a SharePoint nem engedi megnyitni őket.",
+      "more": "és {count, plural, one {még # személy} other {még # személy}}",
+      "readers": "Önön kívül:",
+      "title": "Ki olvashatja majd ezeket a fájlokat?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "A tagok a saját Microsoft-fiókjukkal importálnak fájlokat, az ügyben azonban mindenki olvashatja őket, aki meg tudja nyitni az ügyet. Válassza ki, hogy a tagoknak meg kell-e ezt erősíteniük, mielőtt importálnak vagy naprakészen tartanak egy fájlt.",
+        "off": "Nincs rákérdezés",
+        "title": "Megerősítés kérése arról, ki olvashatja az importált fájlokat",
+        "updated": "A SharePoint-importálási beállítás mentve.",
+        "warn": "Rákérdezés, ha mások is megnyithatják az ügyet"
+      },
       "description": "A tagok saját Microsoft-fiókjukat csatlakoztatják, és fájlokat importálnak az ügyekbe. A stella csak azt olvassa, amit az adott tag meg tud nyitni a Microsoft 365-ben.",
       "disableConfirm": "Kikapcsolás",
       "disableDescription": "Minden tag Microsoft-kapcsolata megszűnik, és a tárolt bejelentkezésük törlődik. A már importált dokumentumok az ügyeikben maradnak. A tagoknak újra csatlakozniuk kell, ha visszakapcsolja a funkciót.",

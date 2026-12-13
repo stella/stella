@@ -491,6 +491,7 @@
       "gcis": "Taiwani ettevõtete otsing 統一編號 (tongbian, maksukohustuslase number) või ärinime järgi majandusministeeriumi (MoEA) portaali Commerce Industrial Services avaandmete API-st.",
       "infosoud": "Tšehhi kohtuasjade otsing ja istungite kalender aadressilt infosoud.gov.cz. Otsi kohtuasja numbri, kohtu või poole järgi, et saada istungite ajad ja menetluse seis.",
       "krs": "Poola ettevõtete otsing KRS-numbri järgi justiitsministeeriumi Krajowy Rejestr Sądowy (KRS) avatud API-st. Hõlmab registreid Rejestr Przedsiębiorców (äriühingud) ja Rejestr Stowarzyszeń (ühingud ja sihtasutused).",
+      "normattiva": "Itaalia konsolideeritud õigusaktid Normattiva ametlikust avaandmete API-st: otsing, artikli tekst valitud kuupäeval kehtinud redaktsioonis ja õigusaktide liigid.",
       "orsr": "Slovakkia ettevõtete otsing IČO või ärinime järgi justiitsministeeriumi hallatava registri Obchodný register Slovenskej republiky JSON API-st.",
       "prh": "Soome ettevõtete otsing Y-tunnuse või ärinime järgi asutuse Patentti- ja rekisterihallitus (PRH) avatud API-st AvoinData v3.",
       "rechercheEntreprises": "Prantsuse ettevõtete otsing SIREN-i, SIRET-i või ärinime järgi avatud API-st recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",

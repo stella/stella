@@ -39,7 +39,7 @@ import {
 } from "./button.shared";
 import { Loader } from "./loader";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
-import { TruncatedText } from "./truncated-text";
+import { TruncatedTextFace } from "./truncated-text-face";
 
 /**
  * Disabled styling for a button that is only `aria-disabled`.
@@ -230,13 +230,12 @@ const containedLabel = (children: ReactNode): ReactNode => {
   const closeRun = () => {
     if (run.length > 0) {
       parts.push(
-        <TruncatedText
+        <TruncatedTextFace
           data-slot="button-label"
-          hint={false}
           key={`label:${String(parts.length)}`}
         >
           {run}
-        </TruncatedText>,
+        </TruncatedTextFace>,
       );
       run = [];
     }

@@ -1,4 +1,4 @@
-import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { panic } from "better-result";
 
 import {
@@ -7,38 +7,25 @@ import {
 } from "@stll/api-contract/case-law-decision-route";
 import { DEFAULT_SEARCH_EXCERPT } from "@stll/api-contract/search";
 
-import {
-  publicLawPageSearchValue,
-  publicLawPageSize,
-} from "@/components/public-law-table/public-law-route-pagination.logic";
+import { publicLawPageSize } from "@/components/public-law-table/public-law-route-pagination.logic";
 import { publicCaseLawHubPathFor } from "@/features/case-law/browse-hub-path";
 import {
   createCaseLawIndexPath,
   decisionDateRange,
-  hasActiveCaseLawFilter,
 } from "@/features/case-law/case-law-index-search.logic";
 import {
   caseLawCountryScope,
   publicCaseLawCountryFromParam,
-  toCaseLawCountryParam,
 } from "@/features/case-law/case-law-jurisdiction";
-import {
-  caseLawLandingPage,
-  caseLawPageEvidence,
-  caseLawPageNumber,
-} from "@/features/case-law/case-law-route-pages.logic";
+import { caseLawPageNumber } from "@/features/case-law/case-law-route-pages.logic";
 import type { Decision } from "@/features/case-law/components/decision-table";
 import {
   prefetchDecisionFacetsAfterSearch,
   prefetchSearchDescription,
 } from "@/features/case-law/decision-filter-facets";
 import { PUBLIC_LAW_SEARCH_STATE } from "@/features/case-law/public-law-results-state.logic";
-import {
-  decisionFilterValidationOptions,
-  decisionsPageOptions,
-} from "@/features/case-law/queries/decisions";
-import { getMessageLocale, getTranslator } from "@/i18n/i18n-store";
-import { resolveCaseLawRouteCountry } from "@/lib/case-law-route";
+import { decisionsPageOptions } from "@/features/case-law/queries/decisions";
+import { getTranslator } from "@/i18n/i18n-store";
 import { pageTitle } from "@/lib/page-title";
 import { SEARCH_UNAVAILABLE_STATUS } from "@/lib/public-law-api";
 import {
@@ -50,7 +37,6 @@ import { routeLoadMode } from "@/lib/query-view.logic";
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { ssrStatusHeaders } from "@/ssr-response-status";
 
-import { correctedCaseLawFilterSearch } from "./-case-law-filter-scope.logic";
 import { PublicCaseLawIndexError } from "./-case-law-index-error";
 import { PublicCaseLawIndex } from "./-case-law-index.page";
 import { PublicCaseLawIndexPending } from "./-case-law-index.pending";
@@ -103,139 +89,10 @@ export const Route = createFileRoute("/law/cases/")({
   // HTTP redirect for crawlers and no-JS clients. The blank-page race that
   // no-beforeload-redirect guards against is specific to the client-only
   // _protected subtree.
-  beforeLoad: async ({ context: { queryClient }, search }) => {
-    const country = resolveCaseLawRouteCountry({
-      country: search.country,
-      locale: getMessageLocale(),
-    });
-    if (country === null) {
-      notFound({ throw: true });
-      return;
-    }
-    const countryParam = toCaseLawCountryParam(country);
-
-    if (
-      search.court !== undefined ||
-      search.lang !== undefined ||
-      search.type !== undefined ||
-      search.sourceId !== undefined
-    ) {
-      const validation = await resultsOrOutage(
-        ensureRouteQueryData(
-          queryClient,
-          decisionFilterValidationOptions({
-            country,
-            court: search.court,
-            lang: search.lang,
-            type: search.type,
-            sourceId: search.sourceId,
-          }),
-        ),
-      );
-      if (validation !== null && validation.removed.length > 0) {
-        redirect({
-          to: "/law/cases",
-          search: (previous) =>
-            correctedCaseLawFilterSearch({
-              search: previous,
-              country,
-              validation,
-            }) ?? previous,
-          replace: true,
-          throw: true,
-        });
-      }
-    }
-
-    // Only a request that names nothing goes home; a jurisdiction alone is
-    // the browse slice the home's country links and the crawler follow.
-    if (
-      search.q === undefined &&
-      search.country === undefined &&
-      !hasActiveCaseLawFilter(search)
-    ) {
-      redirect({
-        to: "/law",
-        search: { country: countryParam },
-        replace: true,
-        throw: true,
-      });
-    }
-
-    // What this URL can actually serve: the jurisdiction spelled the way the
-    // links spell it, and a page the results reach. Any page up to the
-    // deepest is one request away, so a reload, a shared URL, a new tab and a
-    // crawler land on the page they name: a page past the deepest is the
-    // deepest, and a page past the results' end is the last that holds rows.
-    // One redirect for all of it, so the reader is corrected once.
-    const pageSize = publicLawPageSize(search.pageSize);
-    const wanted = caseLawPageNumber(search.page, pageSize);
-    let reached = wanted;
-    const { createDecisionFiltersFromSearch: filtersFromSearch } =
-      await loadDecisionSearch();
-    const filters = filtersFromSearch(
-      { ...search, country: countryParam },
-      // The excerpt length lives in the reader's browser, which the router
-      // cannot reach here. Priming the default keeps this read on the entry
-      // the reader's first page will read when they never changed it.
-      { excerpt: DEFAULT_SEARCH_EXCERPT },
-    );
-    const firstPageOptions = decisionsPageOptions({
-      filters,
-      page: 1,
-      pageSize,
-    });
-    // Every navigation to a page past the first checks that the page holds
-    // rows, a pager step as much as a cold arrival: the count may be an
-    // estimate that overstates the results, and an empty table is not a page.
-    // A page the pager prefetched is a cache read here; any other is the one
-    // request the page needs anyway, and the loader and the rows read it from
-    // the cache. The first page comes along for the count the walk back
-    // starts from where the page knows one; a search counts its result set in
-    // its description, which a deep arrival does not wait for, so the walk
-    // finds the last page from the pages' own evidence.
-    if (wanted > 1) {
-      // Leaves with the pages here, as it does in the loader.
-      prefetchSearchDescription({ filters, queryClient });
-      const readPage = async (page: number) =>
-        await resultsOrOutage(
-          ensureRouteQueryData(
-            queryClient,
-            decisionsPageOptions({ filters, page, pageSize }),
-          ),
-        );
-      const [firstPage] = await Promise.all([
-        resultsOrOutage(ensureRouteQueryData(queryClient, firstPageOptions)),
-        readPage(wanted),
-      ]);
-      // An outage proves nothing about which pages exist, so the URL keeps
-      // the page the reader linked to: the results region says the search is
-      // down, and correcting them to page one would lose the link to a
-      // failure that passes.
-      if (firstPage !== null) {
-        reached = await caseLawLandingPage({
-          // An outage, like a page the search could not place, proves nothing.
-          evidenceOn: async (page) => {
-            const read = await readPage(page);
-            return read === null
-              ? { type: "unknown" }
-              : caseLawPageEvidence(read);
-          },
-          pageSize,
-          total: firstPage.total,
-          wanted,
-        });
-      }
-    }
-    const page = publicLawPageSearchValue(reached);
-    if (search.country !== countryParam || search.page !== page) {
-      redirect({
-        to: "/law/cases",
-        search: { ...search, country: countryParam, page },
-        replace: true,
-        throw: true,
-      });
-    }
+  beforeLoad: async ({ context, search }) => {
+    const { beforeLoadPublicCaseLawIndex } =
+      await import("./-case-law-before-load");
+    await beforeLoadPublicCaseLawIndex({ context, search });
   },
   loader: async ({ cause, context: { queryClient }, deps }) => {
     const scope =

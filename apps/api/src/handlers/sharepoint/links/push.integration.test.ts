@@ -1839,18 +1839,21 @@ describe("a write whose answer never came", () => {
     const entityId = await seedUnpushedDocument();
     graph.failFragments({ type: "lose_answer" });
     // Graph throttles the session started again, before its tag is checked.
+    let throttled = 0;
     const throttleRestart: typeof globalThis.fetch = Object.assign(
       async (
         input: Parameters<typeof globalThis.fetch>[0],
         init?: RequestInit,
       ) => {
         const url = input instanceof Request ? input.url : input.toString();
-        return url.endsWith("/createUploadSession") && uploadSessions() > 0
-          ? new Response(null, {
-              status: 429,
-              headers: { "retry-after": "30" },
-            })
-          : await graph.fetch(input, init);
+        if (url.endsWith("/createUploadSession") && uploadSessions() > 0) {
+          throttled += 1;
+          return new Response(null, {
+            status: 429,
+            headers: { "retry-after": "30" },
+          });
+        }
+        return await graph.fetch(input, init);
       },
       { preconnect: globalThis.fetch.preconnect },
     );
@@ -1860,6 +1863,7 @@ describe("a write whose answer never came", () => {
       await pushCallWith(entityId, () => PUSH_ORIGIN.ours),
     );
 
+    expect(throttled).toBe(1);
     expect(graph.writes()).toBe(1);
     expect(outcome).toEqual({ type: "pushed" });
     expect((await storedLink(entityId)).remoteEtag).toBe(

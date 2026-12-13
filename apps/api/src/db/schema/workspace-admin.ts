@@ -17,6 +17,10 @@ import {
   LOCAL_RUN_NETWORK_MAX_DOMAINS,
   LOCAL_RUN_NETWORK_MODES,
 } from "@stll/api-contract/local-run-network";
+import {
+  DEFAULT_SHAREPOINT_ACCESS_POLICY,
+  SHAREPOINT_ACCESS_POLICIES,
+} from "@stll/api-contract/sharepoint-access";
 import type { TimeZoneId } from "@stll/time";
 
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
@@ -116,6 +120,10 @@ export const DEFAULT_TIME_NARRATIVE_REQUIRED = true;
 
 const DOCUMENT_PROCESSING_MODE_SQL_VALUES = DOCUMENT_PROCESSING_MODES.map(
   (mode) => sql.raw(`'${mode}'`),
+);
+
+const SHAREPOINT_ACCESS_POLICY_SQL_VALUES = SHAREPOINT_ACCESS_POLICIES.map(
+  (policy) => sql.raw(`'${policy}'`),
 );
 
 export const matterCounters = p.pgTable(
@@ -420,6 +428,15 @@ export const organizationSettings = p.pgTable(
       .notNull()
       .default(false),
     /**
+     * Whether bringing a SharePoint file into a matter asks the member to
+     * confirm who will be able to read it there. Kept while SharePoint is
+     * turned off, so turning it on again restores the organization's choice.
+     */
+    sharepointAccessPolicy: p
+      .text("sharepoint_access_policy", { enum: SHAREPOINT_ACCESS_POLICIES })
+      .notNull()
+      .default(DEFAULT_SHAREPOINT_ACCESS_POLICY),
+    /**
      * Whether stella may run background memory extraction over this
      * organization's compacted chat threads. Off by default so the
      * background AI spend on the organization's own provider key stays
@@ -499,6 +516,10 @@ export const organizationSettings = p.pgTable(
     p.check(
       "organization_settings_sharepoint_file_write_check",
       sql`NOT ${table.sharepointFileWriteEnabled} OR ${table.sharepointConnectionEnabled}`,
+    ),
+    p.check(
+      "organization_settings_sharepoint_access_policy_check",
+      sql`${table.sharepointAccessPolicy} IN (${sql.join(SHAREPOINT_ACCESS_POLICY_SQL_VALUES, sql`, `)})`,
     ),
     p.check(
       "organization_settings_document_processing_mode_check",

@@ -23,10 +23,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tauri::{Emitter as _, Manager as _};
 
-use crate::{
-  config::APP_DATA_DIR_NAME,
-  http_client::{DesktopHttpClient, HttpClientOptions},
-};
+use crate::http_client::{DesktopHttpClient, HttpClientOptions};
 
 /// The largest picture kept, decoded.
 pub(crate) const MAX_AVATAR_BYTES: usize = 256 * 1024;
@@ -214,8 +211,7 @@ pub(crate) struct AvatarCache {
 impl AvatarCache {
   pub(crate) fn in_app_data() -> Self {
     Self {
-      path: dirs::data_dir()
-        .map(|dir| dir.join(APP_DATA_DIR_NAME).join(CACHE_FILE_NAME)),
+      path: crate::app_data::root_dir().map(|dir| dir.join(CACHE_FILE_NAME)),
     }
   }
 

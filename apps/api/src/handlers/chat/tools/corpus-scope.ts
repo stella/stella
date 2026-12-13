@@ -137,6 +137,9 @@ export const PUBLIC_SOURCE_JURISDICTIONS = {
   borme_get_summary: { corpus: "legislation", country: "ESP" },
   search_boe_legislation: { corpus: "legislation", country: "ESP" },
   lookup_court_proceeding: { corpus: "case_law", country: "CZE" },
+  normattiva_search_legislation: { corpus: "legislation", country: "ITA" },
+  normattiva_get_act: { corpus: "legislation", country: "ITA" },
+  normattiva_list_act_types: { corpus: "legislation", country: "ITA" },
 } as const satisfies Record<string, { corpus: ChatCorpus; country: string }>;
 
 const isPublicSourceName = (

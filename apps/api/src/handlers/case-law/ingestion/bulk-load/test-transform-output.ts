@@ -194,7 +194,12 @@ export const testExtractManifest = (clusters: number): Uint8Array => {
 export const mapObjects = (
   objects: ReadonlyMap<string, Uint8Array>,
 ): BulkPartObjects => ({
-  read: async (key) => await Promise.resolve(objects.get(key) ?? null),
+  read: async (key) => {
+    const bytes = objects.get(key);
+    return await Promise.resolve(
+      bytes ? { bytes, versionId: "original" } : null,
+    );
+  },
   list: async (prefix) =>
     await Promise.resolve(
       Result.ok([...objects.keys()].filter((key) => key.startsWith(prefix))),

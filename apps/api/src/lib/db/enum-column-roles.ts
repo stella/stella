@@ -716,6 +716,7 @@ export const ENUM_COLUMN_ROLES = {
     managed_ai_residency: ATTRIBUTE,
     personal_api_key_policy: ATTRIBUTE,
     sanctions_monitoring_mode: ATTRIBUTE,
+    sharepoint_access_policy: ATTRIBUTE,
   },
   pdf_signing_sessions: {
     close_reason: ATTRIBUTE,

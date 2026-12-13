@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import { MICROSOFT365_CAPABILITIES } from "@stll/api-contract/microsoft365";
+import { DEFAULT_SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 
 import { sharepointConnections } from "@/api/db/schema";
 import {
@@ -42,11 +43,14 @@ const sharepointConnectionStatus = createSafeRootHandler(
       }),
     );
 
-    const policy = yield* Result.await(
+    const settings = yield* Result.await(
       safeDb((tx) =>
         tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: session.activeOrganizationId } },
-          columns: SHAREPOINT_POLICY_COLUMNS,
+          columns: {
+            ...SHAREPOINT_POLICY_COLUMNS,
+            sharepointAccessPolicy: true,
+          },
         }),
       ),
     );
@@ -78,9 +82,14 @@ const sharepointConnectionStatus = createSafeRootHandler(
     );
 
     const connection = rows.at(0);
-    const currentPolicy = policy ?? NO_SHAREPOINT_POLICY;
+    const { sharepointAccessPolicy: accessPolicy, ...currentPolicy } =
+      settings ?? {
+        ...NO_SHAREPOINT_POLICY,
+        sharepointAccessPolicy: DEFAULT_SHAREPOINT_ACCESS_POLICY,
+      };
     return Result.ok({
       policy: currentPolicy,
+      accessPolicy,
       enabledCapabilities: MICROSOFT365_CAPABILITIES.filter((capability) =>
         capabilityEnabled(currentPolicy, capability),
       ),

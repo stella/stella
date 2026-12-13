@@ -144,7 +144,7 @@ fn load_desktop_id(path: &Path) -> std::io::Result<Uuid> {
 
 /// The installation id presence reports; the runner socket names it too.
 pub(crate) fn desktop_id() -> std::io::Result<Uuid> {
-  let root = dirs::data_dir().ok_or_else(|| {
+  let root = crate::app_data::system_data_dir().ok_or_else(|| {
     std::io::Error::new(std::io::ErrorKind::NotFound, "no data directory")
   })?;
   load_desktop_id(&desktop_id_path(&root))
@@ -304,7 +304,7 @@ async fn report(handle: &AppHandle) {
       return;
     }
   };
-  let Some(root) = dirs::data_dir() else {
+  let Some(root) = crate::app_data::system_data_dir() else {
     tracing::warn!("desktop presence has no data directory");
     return;
   };

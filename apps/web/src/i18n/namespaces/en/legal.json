@@ -491,6 +491,7 @@
       "gcis": "Taiwanese company lookup by 統一編號 (tongbian / tax ID) or company name from the Ministry of Economic Affairs (MoEA) Commerce Industrial Services Portal open data API.",
       "infosoud": "Czech court case lookup and hearing calendar from infosoud.gov.cz. Search by case reference number, court, or party to pull hearing dates and case status.",
       "krs": "Polish company lookup by KRS number from the Ministry of Justice's Krajowy Rejestr Sądowy (KRS) open API. Covers both Rejestr Przedsiębiorców (commercial companies) and Rejestr Stowarzyszeń (associations / foundations).",
+      "normattiva": "Italian consolidated legislation from the official Normattiva open-data API: search, article text as in force on a chosen date, and act types.",
       "orsr": "Slovak company lookup by IČO or company name from the Obchodný register Slovenskej republiky JSON API operated by the Ministry of Justice.",
       "prh": "Finnish company lookup by Y-tunnus or company name from the Patentti- ja rekisterihallitus (PRH) AvoinData v3 open API.",
       "rechercheEntreprises": "French company lookup by SIREN, SIRET, or company name from the recherche-entreprises.api.gouv.fr open API (data.gouv.fr / Etalab, Licence Ouverte 2.0).",

@@ -8,15 +8,6 @@ import {
 } from "@stll/api-contract/statute-route";
 
 import {
-  publicLawPageNumber,
-  publicLawPageSearchValue,
-  publicLawPageSize,
-  publicLawPagesToWalk,
-  reachablePublicLawPage,
-} from "@/components/public-law-table/public-law-pagination.logic";
-import { statutesInfiniteOptions } from "@/features/statutes/queries/statutes";
-import {
-  readStatuteIntent,
   type StatutesIndexSearch,
   statutesIndexSearchSchema,
 } from "@/features/statutes/statute-index-search.logic";
@@ -27,12 +18,8 @@ import {
   createPublicLawCanonicalUrl,
   createPublicLawHead,
 } from "@/lib/public-law-seo";
-import { ensureRouteInfiniteQueryData } from "@/lib/react-query";
 import { isPublicStatuteCountry } from "@/lib/statutes/statute-route";
-import {
-  createStatuteListFilters,
-  loadPublicStatutesIndex,
-} from "@/routes/law/-statutes-index.logic";
+import { loadPublicStatutesIndex } from "@/routes/law/-statutes-index.logic";
 
 import { PublicStatutesIndex } from "./-index.page";
 import { PublicStatutesIndexPending } from "./-index.pending";
@@ -58,29 +45,13 @@ export const Route = createFileRoute("/law/$country/statutes/")({
       notFound({ throw: true });
       return;
     }
-    if (readStatuteIntent(params.country, search.q).type === "text") {
-      return;
-    }
-    const options = statutesInfiniteOptions(
-      createStatuteListFilters(params.country, search),
-      publicLawPageSize(search.pageSize),
-    );
-    const walked =
-      queryClient.getQueryData(options.queryKey)?.pages.length ?? 0;
-    const wanted = publicLawPageNumber(search.page);
-    // Only a deep arrival pays for the walk; the loader decides whether any
-    // other navigation is worth awaiting.
-    let reached = walked;
-    if (wanted > 1 && wanted > walked) {
-      const chain = await ensureRouteInfiniteQueryData(queryClient, {
-        ...options,
-        pages: publicLawPagesToWalk(wanted, walked),
-      });
-      reached = chain.pages.length;
-    }
-    const page = publicLawPageSearchValue(
-      reachablePublicLawPage(wanted, reached),
-    );
+    const { resolveReachableStatutesIndexPage } =
+      await import("@/routes/law/-statutes-index.logic");
+    const page = await resolveReachableStatutesIndexPage({
+      country: params.country,
+      queryClient,
+      search,
+    });
     if (search.page !== page) {
       redirect({
         to: "/law/$country/statutes",

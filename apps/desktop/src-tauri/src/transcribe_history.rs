@@ -896,8 +896,7 @@ fn now_ms() -> i64 {
 }
 
 fn history_root() -> Option<PathBuf> {
-  dirs::data_dir()
-    .map(|data| data.join(crate::config::APP_DATA_DIR_NAME).join(DIRECTORY))
+  crate::app_data::root_dir().map(|data| data.join(DIRECTORY))
 }
 
 fn memory_only() -> bool {

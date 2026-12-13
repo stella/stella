@@ -78,6 +78,7 @@ export const sharepointAccessOptions = ({
           type: SHAREPOINT_ACCESS.enabled,
           connection: response.data.connection,
           sync: response.data.sync,
+          accessPolicy: response.data.accessPolicy,
         };
       },
     }),
@@ -313,5 +314,44 @@ export const sharepointConflictsOptions = ({
     {
       resources: [RESOURCE_TYPE.ENTITY],
       scope: { type: "workspace", workspaceId },
+    },
+  );
+
+/**
+ * Everyone besides the viewer who can open a matter, read when a member is
+ * asked to confirm who will read files brought in from SharePoint.
+ */
+export const sharepointMatterReadersOptions = ({
+  viewer: { organizationId, userId },
+  workspaceId,
+}: {
+  viewer: SharepointViewer;
+  workspaceId: string;
+}) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...sharepointKeys.viewer({ organizationId, userId }),
+        "readers",
+        workspaceId,
+      ],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.sharepoint
+            .readers({ workspaceId })
+            .get({ fetch: { signal } }),
+        ),
+      // Asked each time the confirmation opens: assignments change at any time.
+      staleTime: 0,
+    }),
+    // The matter's visibility and assignments decide who is listed; the
+    // organization's members, their names and its policy fill the answer.
+    {
+      resources: [RESOURCE_TYPE.WORKSPACE],
+      scope: { type: "workspace", workspaceId },
+      organizationReads: {
+        organizationId,
+        resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
+      },
     },
   );

@@ -616,6 +616,7 @@
       "sellerLogoUnsupportedType": "Logotipam jābūt SVG, PNG vai JPEG attēlam. Augšupielādējiet failu kādā no šiem formātiem.",
       "sellerLogoUploadUnavailable": "Logotipa augšupielādes termiņš beidzās vai fails nenonāca pilnībā. Augšupielādējiet logotipu vēlreiz.",
       "sharepointAccessDenied": "Microsoft liedza piekļuvi šai vietnei, bibliotēkai vai failam.",
+      "sharepointAccessWarningUnconfirmed": "Apstipriniet, kas varēs lasīt šos failus, un mēģiniet vēlreiz.",
       "sharepointConflictAwaitingPull": "SharePoint versija šajā dokumentā vēl nav. Saglabājiet pakalpojumā SharePoint vēlreiz, kad fails būs aizvērts, vai gaidiet nākamo atjauninājumu.",
       "sharepointConflictNotComparable": "Salīdzināt var tikai Word dokumentus (DOCX). Paturiet abas versijas vai SharePoint versiju.",
       "sharepointConflictNotFound": "Šim dokumentam šī SharePoint konflikta vairs nav.",

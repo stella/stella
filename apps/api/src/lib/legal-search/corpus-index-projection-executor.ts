@@ -426,6 +426,8 @@ const planProjectionRevisionRequest = ({
 type BuildPreparedEntryOptions = {
   runInTransaction: ProjectionTransactionRunner;
   material: CorpusProjectionMaterial;
+  /** The clock the caller times the payload window with. */
+  nowMs: () => number;
   /** Records the synchronous build's share of the payload window. */
   recordBuildMs: (elapsedMs: number) => void;
   payloadReader: CorpusProjectionPayloadReader;
@@ -1299,6 +1301,7 @@ const processPreparedStream = async ({
       prepared: await buildPreparedEntry({
         runInTransaction,
         material,
+        nowMs: () => Temporal.Now.instant().epochMilliseconds,
         recordBuildMs: (elapsedMs) => {
           result.timing.documentBuildMs += elapsedMs;
         },

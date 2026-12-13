@@ -388,7 +388,8 @@ enum Next {
 /// homes: the development app's data folder, the only place its private
 /// files may go, one folder per checkout state.
 fn data_folder(state: &Path) -> Result<PathBuf, String> {
-  let data = dirs::data_dir().ok_or("this computer has no data folder")?;
+  let data =
+    crate::app_data::system_data_dir().ok_or("this computer has no data folder")?;
   let checkout = hex::encode(Sha256::digest(state.as_os_str().as_encoded_bytes()));
   Ok(
     data

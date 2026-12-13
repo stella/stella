@@ -420,6 +420,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/desktop-ai-actions",
     },
   ],
+  setSharepointAccessPolicy: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/sharepoint/access-policy",
+    },
+  ],
   saveOrganizationSsoPolicy: [
     {
       type: "handler-route",

@@ -616,6 +616,7 @@
       "sellerLogoUnsupportedType": "A logónak SVG-, PNG- vagy JPEG-képnek kell lennie. Töltsön fel egy ilyen formátumú fájlt.",
       "sellerLogoUploadUnavailable": "A logó feltöltése lejárt, vagy nem érkezett meg hiánytalanul. Töltse fel újra a logót.",
       "sharepointAccessDenied": "A Microsoft megtagadta a hozzáférést ehhez a webhelyhez, dokumentumtárhoz vagy fájlhoz.",
+      "sharepointAccessWarningUnconfirmed": "Erősítse meg, ki olvashatja majd ezeket a fájlokat, majd próbálja újra.",
       "sharepointConflictAwaitingPull": "A SharePoint-verzió még nincs ebben a dokumentumban. Mentse újra a SharePointba, amikor a fájl már be van zárva, vagy várja meg a következő frissítést.",
       "sharepointConflictNotComparable": "Csak Word-dokumentumok (DOCX) hasonlíthatók össze. Tartsa meg mindkét verziót, vagy a SharePoint-verziót.",
       "sharepointConflictNotFound": "Ez a SharePoint-ütközés már nem létezik ennél a dokumentumnál.",

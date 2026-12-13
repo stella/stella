@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "Ją gali atidaryti savininkai, administratoriai ir prie šios bylos priskirti žmonės.",
+        "allMembers": "Šią bylą gali atidaryti visi komandos nariai, išskyrus išorinius naudotojus, ir visi, kurie prie komandos prisijungs vėliau. Jie visi galės skaityti šiuos failus.",
+        "assignedOnly": "Ją gali atidaryti tik prie šios bylos priskirti žmonės."
+      },
+      "description": "Visi, kurie gali atidaryti šią bylą, galės skaityti čia esančius failus, net ir tie, kuriems SharePoint neleidžia jų atidaryti.",
+      "more": "ir dar {count, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
+      "readers": "Be jūsų:",
+      "title": "Kas galės skaityti šiuos failus?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Nariai importuoja failus savo Microsoft paskyra, tačiau byloje juos skaito visi, kurie gali ją atidaryti. Pasirinkite, ar nariai turi tai patvirtinti prieš importuodami failą arba įjungdami jo nuolatinį atnaujinimą.",
+        "off": "Neklausti",
+        "title": "Patvirtinimas, kas gali skaityti importuotus failus",
+        "updated": "SharePoint importavimo nustatymas išsaugotas.",
+        "warn": "Klausti, kai bylą gali atidaryti ir kiti"
+      },
       "description": "Nariai prijungia savo Microsoft paskyrą ir importuoja failus į bylas. stella skaito tik tai, ką kiekvienas narys gali atidaryti Microsoft 365.",
       "disableConfirm": "Išjungti",
       "disableDescription": "Visų narių Microsoft ryšys bus pašalintas, o jų išsaugotas prisijungimas ištrintas. Jau importuoti dokumentai liks savo bylose. Jei vėl įjungsite šią funkciją, nariams reikės prisijungti iš naujo.",

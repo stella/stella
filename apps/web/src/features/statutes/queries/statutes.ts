@@ -166,19 +166,22 @@ export const statutesInfiniteOptions = (
   filters: StatuteListFilters,
   pageSize: PublicLawPageSize = DEFAULT_PUBLIC_LAW_PAGE_SIZE,
 ) =>
-  infiniteQueryOptions({
-    queryKey: statuteKeys.list({ ...filters, pageSize }),
-    queryFn: async ({ pageParam, signal }) =>
-      await readStatutesPage({
-        cursor: pageParam,
-        filters,
-        pageSize,
-        signal,
-      }),
-    initialPageParam: nullableStringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: statuteKeys.list({ ...filters, pageSize }),
+      queryFn: async ({ pageParam, signal }) =>
+        await readStatutesPage({
+          cursor: pageParam,
+          filters,
+          pageSize,
+          signal,
+        }),
+      initialPageParam: nullableStringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /** Public section search stays bounded independently of the Work list. */
 const PUBLIC_STATUTE_SEARCH_PAGE_SIZE = PUBLIC_STATUTE_SEARCH_PAGE_SIZE_MAX;
@@ -237,20 +240,26 @@ export const statuteSearchInfiniteOptions = (filters: StatuteSearchFilters) =>
  * statute list's type filter.
  */
 export const statuteFacetsOptions = (country: string) =>
-  queryOptions({
-    queryKey: statuteKeys.facets(country),
-    queryFn: async ({ signal }) => {
-      const response = await api.law.statutes.facets.get({
-        query: { country },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: statuteKeys.facets(country),
+      queryFn: async ({ signal }) => {
+        const response = await api.law.statutes.facets.get({
+          query: { country },
+          fetch: { signal },
+        });
 
-      const data = unwrapPublicLawResponse(response, "readPublicStatuteFacets");
+        const data = unwrapPublicLawResponse(
+          response,
+          "readPublicStatuteFacets",
+        );
 
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+        return data;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * The law home's legislation shelf: what came into force lately and what

@@ -98,6 +98,9 @@ export const BUILT_IN_CHAT_TOOL_POLICY_KINDS = {
   // registry projection, but remains approval-gated like every other write.
   fill_template: CHAT_TOOL_POLICY_KIND.mutation,
   lookup_court_proceeding: CHAT_TOOL_POLICY_KIND.publicOfficial,
+  normattiva_get_act: CHAT_TOOL_POLICY_KIND.publicOfficial,
+  normattiva_list_act_types: CHAT_TOOL_POLICY_KIND.publicOfficial,
+  normattiva_search_legislation: CHAT_TOOL_POLICY_KIND.external,
   list_templates: CHAT_TOOL_POLICY_KIND.internal,
   "load-skill": CHAT_TOOL_POLICY_KIND.internal,
   "read-skill-resource": CHAT_TOOL_POLICY_KIND.internal,

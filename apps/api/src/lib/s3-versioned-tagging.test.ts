@@ -13,6 +13,7 @@ import {
   configureS3ForTesting,
   listS3ObjectKeys,
   readBucketObjectBoundedIfPresent,
+  readBucketObjectVersionIfPresent,
   resetS3ForTesting,
 } from "@/api/lib/s3";
 
@@ -23,7 +24,7 @@ type SeenRequest = {
   body: string;
 };
 
-type Answer = { status: number; body: string | Uint8Array };
+type Answer = { versionId?: string; status: number; body: string | Uint8Array };
 
 const bodyOf = async (request: IncomingMessage): Promise<string> => {
   const chunks: Uint8Array[] = [];
@@ -52,8 +53,9 @@ const withStore = async (
       body,
     };
     requests.push(seen);
-    const { status, body: answered } = answer(seen);
+    const { status, body: answered, versionId } = answer(seen);
     response.writeHead(status, {
+      ...(versionId ? { "x-amz-version-id": versionId } : {}),
       "content-type":
         typeof answered === "string"
           ? "application/xml"
@@ -116,6 +118,23 @@ test("refuses a truncated listing without a token and accepts a complete empty l
 });
 
 describe("versioned object reads", () => {
+  test("the version accompanies the bounded bytes in the same response", async () => {
+    const bytes = new Uint8Array([5, 6]);
+    await withStore(
+      () => ({ status: 200, body: bytes, versionId: "v1" }),
+      async (requests) => {
+        expect(
+          await readBucketObjectVersionIfPresent({
+            bucket,
+            key,
+            maxBytes: 2,
+            signal: new AbortController().signal,
+          }),
+        ).toEqual({ bytes, versionId: "v1" });
+        expect(requests).toHaveLength(1);
+      },
+    );
+  });
   test("a pinned version is read by its id, and a version the store no longer has reads as absent", async () => {
     const held = new Uint8Array([1, 2, 3]);
     await withStore(
@@ -175,19 +194,106 @@ describe("versioned object reads", () => {
 });
 
 describe("adding one object tag", () => {
+  test.each([404, 405, 403, 412])(
+    "cleanup handles HTTP %d on each tagging request",
+    async (status) => {
+      for (const step of [1, 2, 3]) {
+        let calls = 0;
+        await withStore(
+          () =>
+            ++calls === step
+              ? { status, body: "<Error><Code>StoreError</Code></Error>" }
+              : {
+                  status: 200,
+                  versionId: "loaded",
+                  body: "<Tagging><TagSet/></Tagging>",
+                },
+          async () => {
+            const tagged = addS3ObjectTag({
+              bucket,
+              key,
+              versionId: "loaded",
+              tag: { Key: "stella:loaded", Value: "true" },
+              signal: new AbortController().signal,
+            });
+            if (status === 404 || status === 405) {
+              expect(await tagged).toBe("expired");
+            } else {
+              expect(await rejectionOf(tagged)).toMatchObject({
+                name: "StoreError",
+              });
+            }
+          },
+        );
+      }
+    },
+  );
+  test.each(["changed", "null", undefined])(
+    "retains a replaced or unversioned key (%s)",
+    async (versionId) => {
+      await withStore(
+        () => ({
+          status: 200,
+          ...(versionId ? { versionId } : {}),
+          body: "<Tagging><TagSet/></Tagging>",
+        }),
+        async (requests) => {
+          expect(
+            await addS3ObjectTag({
+              bucket,
+              key,
+              versionId: "loaded",
+              tag: { Key: "stella:loaded", Value: "true" },
+              signal: new AbortController().signal,
+            }),
+          ).toBe(
+            versionId === "changed" ? "changed-version" : "missing-version",
+          );
+          expect(requests.map(({ method }) => method)).toEqual(["GET"]);
+        },
+      );
+    },
+  );
+
+  test("a tag the store does not show afterwards is unconfirmed", async () => {
+    await withStore(
+      () => ({
+        status: 200,
+        versionId: "loaded",
+        body: "<Tagging><TagSet/></Tagging>",
+      }),
+      async () => {
+        expect(
+          await addS3ObjectTag({
+            bucket,
+            key,
+            versionId: "loaded",
+            tag: { Key: "stella:loaded", Value: "true" },
+            signal: new AbortController().signal,
+          }),
+        ).toBe("unconfirmed");
+      },
+    );
+  });
+
   test("keeps the object's other tags and replaces the tag's earlier value", async () => {
     await withStore(
-      ({ method }) =>
+      ({ method, query }) =>
         method === "GET"
           ? {
               status: 200,
-              body: "<Tagging><TagSet><Tag><Key>owner</Key><Value>transform</Value></Tag><Tag><Key>stella:loaded</Key><Value>false</Value></Tag></TagSet></Tagging>",
+              versionId: "loaded",
+              body:
+                query["versionId"] === "loaded"
+                  ? "<Tagging><TagSet><Tag><Key>stella:loaded</Key><Value>true</Value></Tag></TagSet></Tagging>"
+                  : "<Tagging><TagSet><Tag><Key>owner</Key><Value>transform</Value></Tag><Tag><Key>stella:loaded</Key><Value>false</Value></Tag></TagSet></Tagging>",
             }
           : { status: 200, body: "" },
       async (requests) => {
         await addS3ObjectTag({
           bucket,
           key: "shards/0001/decisions.jsonl.zst",
+          versionId: "loaded",
           tag: { Key: "stella:loaded", Value: "true" },
           signal: new AbortController().signal,
         });
@@ -196,10 +302,17 @@ describe("adding one object tag", () => {
             method,
             path,
             "tagging" in query,
+            query["versionId"],
           ]),
         ).toEqual([
-          ["GET", `/${bucket}/shards/0001/decisions.jsonl.zst`, true],
-          ["PUT", `/${bucket}/shards/0001/decisions.jsonl.zst`, true],
+          [
+            "GET",
+            `/${bucket}/shards/0001/decisions.jsonl.zst`,
+            true,
+            undefined,
+          ],
+          ["PUT", `/${bucket}/shards/0001/decisions.jsonl.zst`, true, "loaded"],
+          ["GET", `/${bucket}/shards/0001/decisions.jsonl.zst`, true, "loaded"],
         ]);
         const put = requests[1]?.body ?? "";
         expect(

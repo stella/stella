@@ -1,0 +1,30 @@
+{
+  "name": "@stll/normattiva",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Request construction and response parsing for the Normattiva OpenData API (Italian consolidated legislation)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "bun test src",
+    "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
+    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/normattiva",
+    "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/normattiva"
+  },
+  "dependencies": {
+    "@stll/agent-input": "workspace:*",
+    "better-result": "catalog:"
+  },
+  "devDependencies": {
+    "@stll/property-testing": "workspace:*",
+    "@stll/typescript-config": "workspace:*",
+    "bun-types": "catalog:",
+    "fast-check": "catalog:"
+  }
+}

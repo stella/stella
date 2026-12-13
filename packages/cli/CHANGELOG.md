@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.3.7
+
+### Patch Changes
+
+- [#11026](https://github.com/stella/stella/pull/11026) [`ae9606f`](https://github.com/stella/stella/commit/ae9606f6a97d4a3d89bfa03baf4d137ecb24f9a6) Thanks [@andreadorizza](https://github.com/andreadorizza)! - `capability sharepoint` gains `readers-list`: list who besides the caller can open a matter, and so read every file imported into it from SharePoint, whatever SharePoint allows them. When the organization asks for it, `imports-create`, and a `links-update` that turns on `mode: synced`, are refused with `sharepoint_access_warning_unconfirmed` until they are sent again with `confirmAccessWarning: true`; confirm with the user first.
+
 ## 9.3.6
 
 ### Patch Changes

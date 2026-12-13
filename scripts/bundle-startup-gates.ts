@@ -414,6 +414,9 @@ export const startupCatalogs = (graph: StartupGraph): StartupCatalog[] =>
 const DEFERRED_STARTUP_MODULES = new Set([
   "src/lib/auth-client.ts",
   "src/components/app-hotkeys-provider.tsx",
+  "src/features/case-law/queries/decisions.ts",
+  "src/features/case-law/research/question-columns.logic.ts",
+  "src/features/statutes/queries/statutes.ts",
 ]);
 const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
   readonly target: string;

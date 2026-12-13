@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/atto/dettaglio-atto-urn",
+    "body": {
+      "urn": "urn:nir:stato:regio.decreto:1942-03-16;262~art1751"
+    }
+  },
+  "status": 404,
+  "body": {
+    "message": "dataPubblicazioneGazzetta:Sat Apr 04 00:00:00 CEST 1942 codiceRedazionale:042U0262 idArticolo:1751 idSottoArticolo:1 idSottoArticolo1:null artP:0",
+    "code": null
+  }
+}

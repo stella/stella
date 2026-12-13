@@ -72,12 +72,13 @@ export type ChatSkillAvailabilityContext = {
  * open file have already been authorized.
  */
 export type ChatSkillContext = {
-  /** The open file, as a send's `activeFile` reaches the tool set. */
+  /** The open file, bound as a send binds its `activeFile`. */
   activeFile?:
     | {
         currentVersionId?: SafeId<"entityVersion"> | undefined;
         entityId: SafeId<"entity">;
         fileFieldId?: SafeId<"field"> | undefined;
+        supportsDocxEdits: boolean;
       }
     | undefined;
   anonymized: boolean;
@@ -288,10 +289,7 @@ const chatContextToolNames = (
     browserExtension: browserExtensionPolicy(browserExtension).toolOffered
       ? browserExtension
       : undefined,
-    activeFile:
-      hasOpenFile && chatContext.activeFile !== undefined
-        ? { ...chatContext.activeFile, supportsDocxEdits: true }
-        : undefined,
+    activeFile: hasOpenFile ? chatContext.activeFile : undefined,
     ...resolveChatDocumentClients({
       activeFileSupportsDocxEdits: hasOpenFile,
       hasActiveDraft: chatContext.document === CHAT_SKILL_DOCUMENT.draft,

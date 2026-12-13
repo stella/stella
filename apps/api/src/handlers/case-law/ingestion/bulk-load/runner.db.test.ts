@@ -51,7 +51,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
  * twice; a chunk that overran its lease is halved, and one that still
  * overruns at the floor stops the run; the shared load governor's stop
  * stops it before any decision is written; a dry run writes nothing; and
- * once every shard is loaded, every object of the part is tagged and its
+ * once every shard is loaded, only disposable loaded files are tagged and each
  * shard marked.
  */
 
@@ -152,9 +152,10 @@ const runOptions = (
   const tagged: string[] = [];
   return {
     objects: part.store,
-    tagLoaded: async (keys) => {
-      tagged.push(...keys);
-      await Promise.resolve();
+    tagLoaded: async (key, versionId) => {
+      expect(versionId).toBe("original");
+      tagged.push(key);
+      return await Promise.resolve("tagged" as const);
     },
     readExtractManifest: part.readExtractManifest,
     outputBucket: "fixture-output",
@@ -299,10 +300,12 @@ test("a run killed after a committed chunk resumes from the ledger, loads every 
     expect.objectContaining({ loaded: true, marked: true }),
     expect.objectContaining({ loaded: true, marked: true }),
   ]);
-  // Every object of both shards, and nothing else, carries the tag.
+  // The manifest and quarantine are evidence, including for a resumed load.
   expect(resumed.tagged.toSorted()).toEqual(
     [...part.objects.keys()]
-      .filter((objectKey) => objectKey.includes("/shards/"))
+      .filter((objectKey) =>
+        /\/(decisions\.jsonl\.zst|members\.bin)$/u.test(objectKey),
+      )
       .toSorted(),
   );
   // A run of a loaded, tagged part writes and tags nothing more, and reads
@@ -414,6 +417,7 @@ test("a record its columns cannot hold is set aside once, its part loads, and a 
   preparing = [];
   const resumed = runOptions({ ...reads, prepare });
   expect((await runBulkLoadPart(resumed)).type).toBe("loaded");
+  expect(resumed.tagged).toEqual([]);
   expect(preparing.length).toBeGreaterThan(0);
   expect(preparing).not.toContain(overlong);
   expect(
@@ -453,15 +457,227 @@ test("a record its columns cannot hold is set aside once, its part loads, and a 
   });
 });
 
+test("cleanup retains an unrelated sibling and a pack shared with quarantine", async () => {
+  const held = quarantinedCluster("9005678");
+  const decision = planned.find((item) => item.type === "admitted");
+  if (held.type !== "quarantined" || !decision) {
+    throw new Error("Expected an admitted record and a quarantine record");
+  }
+  const shared = await writeTestPart({
+    shards: [
+      [
+        decision,
+        {
+          type: "quarantined",
+          record: { ...held.record, raw: decision.record.raw },
+        },
+      ],
+    ],
+  });
+  const key = [...shared.objects.keys()].find((name) =>
+    name.endsWith("/decisions.jsonl.zst"),
+  );
+  if (!key) {
+    throw new Error("Expected a decisions file");
+  }
+  shared.objects.set(`${key}.extra`, new Uint8Array([1]));
+  const run = runOptions({
+    objects: shared.store,
+    readExtractManifest: shared.readExtractManifest,
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(run.tagged).toEqual([key]);
+});
+
+test("restart after one tag keeps the original inventory and reports a changed version", async () => {
+  const interruption = new Error("Tag checkpoint interrupted");
+  const tags = new Map<string, string>();
+  const first = runOptions({
+    tagLoaded: async (key, version) => {
+      if (tags.size) {
+        throw interruption;
+      }
+      tags.set(key, version);
+      return await Promise.resolve("tagged" as const);
+    },
+  });
+  expect(await rejectionOf(runBulkLoadPart(first))).toBe(interruption);
+  expect(tags.size).toBe(1);
+  const resumed = runOptions({
+    tagLoaded: async (key, version) => {
+      expect(version).toBe("original");
+      return await Promise.resolve(
+        tags.has(key) ? ("tagged" as const) : ("changed-version" as const),
+      );
+    },
+  });
+  expect(await runBulkLoadPart(resumed)).toMatchObject({
+    type: "stopped",
+    stop: { message: expect.stringContaining("changed-version") },
+  });
+  expect(await ledger()).toMatchObject([{ marked: false }, { marked: false }]);
+  const retry = runOptions();
+  expect((await runBulkLoadPart(retry)).type).toBe("loaded");
+  expect(retry.tagged).toHaveLength(4);
+});
+
+test.each([null, "", "  ", "null"])(
+  "missing version %s in the last shard refuses before any writes",
+  async (versionId) => {
+    const run = runOptions({
+      objects: {
+        list: part.store.list,
+        read: async (key) => {
+          const file = await part.store.read(key);
+          return file && key.endsWith(`${TEST_PART}-00001/members.bin`)
+            ? { bytes: file.bytes, versionId }
+            : file;
+        },
+      },
+    });
+    expect(await runBulkLoadPart(run)).toMatchObject({
+      type: "stopped",
+      stop: { message: expect.stringContaining("missing-version") },
+    });
+    expect(run.tagged).toEqual([]);
+    expect(await storedDocuments()).toEqual([]);
+    expect(await ledger()).toEqual([]);
+  },
+);
+
+const pauseFirstShard = async () => {
+  let writes = 0;
+  const run = runOptions({
+    write: async (work) => {
+      if (++writes >= 3) {
+        return { type: "busy" };
+      }
+      return await opened(work);
+    },
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("stopped");
+  expect(await ledger()).toMatchObject([{ nextRecord: 3, loaded: false }]);
+};
+
+test.each(["identical", "different"])(
+  "resume pins the first read after replacement with %s bytes",
+  async (mode) => {
+    await pauseFirstShard();
+    const seen: string[] = [];
+    const run = runOptions({
+      objects: {
+        list: part.store.list,
+        read: async (key, version) => {
+          const file = await part.store.read(key);
+          if (!file || !key.includes(`/${TEST_PART}-00000/`)) {
+            return file;
+          }
+          if (version === "original") {
+            seen.push(key);
+            return file;
+          }
+          return {
+            versionId: "replacement",
+            bytes: mode === "identical" ? file.bytes : new Uint8Array(),
+          };
+        },
+      },
+      tagLoaded: async () => await Promise.resolve("changed-version" as const),
+    });
+    expect(await runBulkLoadPart(run)).toMatchObject({
+      type: "stopped",
+      stop: { message: expect.stringContaining("changed-version") },
+    });
+    expect(new Set(seen).size).toBe(4);
+    expect(await storedDocuments()).toEqual(plannedDocuments());
+  },
+);
+
+const checkpoint = caseLawBulkLoadShards.finalization;
+test.each(["null", "missing", "absent-member", "null-member"])(
+  "legacy %s resumes an open shard and retains a loaded one",
+  async (mode) => {
+    await pauseFirstShard();
+    const legacy = new Map([
+      ["null", null],
+      ["missing", sql`${checkpoint} - 'versions'`],
+      ["absent-member", sql`${checkpoint} #- '{versions,members}'`],
+      [
+        "null-member",
+        sql`jsonb_set(${checkpoint},'{versions,members}','null'::jsonb)`,
+      ],
+    ]).get(mode);
+    if (legacy === undefined) {
+      expect.unreachable();
+    }
+    await db
+      .update(caseLawBulkLoadShards)
+      .set({ finalization: legacy })
+      .where(sql`true`);
+    const interrupted = runOptions({
+      tagLoaded: async () => await Promise.resolve("changed-version" as const),
+    });
+    expect(await runBulkLoadPart(interrupted)).toMatchObject({
+      type: "stopped",
+      stop: { message: expect.stringContaining("changed-version") },
+    });
+    const snapshots = await db
+      .select({ checkpoint })
+      .from(caseLawBulkLoadShards);
+    expect(
+      snapshots.every(
+        (row) => row.checkpoint?.versions?.members === "original",
+      ),
+    ).toBe(true);
+    await db
+      .update(caseLawBulkLoadShards)
+      .set({ finalization: legacy })
+      .where(sql`true`);
+    const resumed = runOptions();
+    expect((await runBulkLoadPart(resumed)).type).toBe("loaded");
+    expect(resumed.tagged).toEqual([]);
+    expect(
+      await db.select({ checkpoint }).from(caseLawBulkLoadShards),
+    ).toMatchObject([
+      { checkpoint: { outcome: "retained-unversioned" } },
+      { checkpoint: { outcome: "retained-unversioned" } },
+    ]);
+    expect(await runBulkLoadPart(runOptions())).toMatchObject({
+      type: "loaded",
+      summary: { shardsMarked: 0 },
+    });
+  },
+);
+
+test("marked checkpoints need no inventory and expired objects count as cleaned", async () => {
+  const run = runOptions({
+    tagLoaded: async () => await Promise.resolve("expired" as const),
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(run.logs.filter(({ fields }) => fields["expired"] === 2)).toHaveLength(
+    2,
+  );
+  await db
+    .update(caseLawBulkLoadShards)
+    .set({ finalization: null })
+    .where(sql`true`);
+  const resumed = runOptions();
+  expect(await runBulkLoadPart(resumed)).toMatchObject({
+    type: "loaded",
+    summary: { shardsMarked: 0 },
+  });
+  expect(resumed.tagged).toEqual([]);
+});
+
 test("finalization resumes after expiry and refuses a different output location", async () => {
   const interruption = new Error("Tagging the second shard was interrupted");
   const firstShard = `/shards/${TEST_PART}-00000/`;
   const initial = runOptions({
-    tagLoaded: async (keys) => {
-      await Promise.resolve();
-      if (!keys.every((key) => key.includes(firstShard))) {
+    tagLoaded: async (key) => {
+      if (!key.includes(firstShard)) {
         throw interruption;
       }
+      return await Promise.resolve("tagged" as const);
     },
   });
   expect(await rejectionOf(runBulkLoadPart(initial))).toBe(interruption);
@@ -521,7 +737,9 @@ test("finalization resumes after expiry and refuses a different output location"
     summary: { inserted: 0, shardsMarked: 1 },
   });
   expect(resumed.tagged.toSorted()).toEqual(
-    [...remaining.keys()].filter((key) => key.includes("/shards/")).toSorted(),
+    [...remaining.keys()]
+      .filter((key) => /\/(decisions\.jsonl\.zst|members\.bin)$/u.test(key))
+      .toSorted(),
   );
   expect(storageReads).toBe(0);
   expect(await ledger()).toMatchObject([

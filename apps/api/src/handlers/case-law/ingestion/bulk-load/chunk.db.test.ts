@@ -159,6 +159,8 @@ beforeEach(async () => {
           extract: TEST_EXTRACT,
           part: TEST_PART,
           shard,
+          location: TEST_OUTPUT_PREFIX,
+          versions: loaded.versions,
           quarantined: loaded.quarantined,
         }),
     )

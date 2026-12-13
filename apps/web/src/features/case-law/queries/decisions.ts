@@ -327,21 +327,27 @@ export type CaseLawBrowseFacets = PublicLawData<
 
 /** Facets of the whole corpus, or of one jurisdiction when `country` is given. */
 export const decisionFacetsOptions = (country: string) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.facets(country),
-    queryFn: async ({ signal }) => {
-      const response = await api.case.decisions.facets.get({
-        query: { country },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.facets(country),
+      queryFn: async ({ signal }) => {
+        const response = await api.case.decisions.facets.get({
+          query: { country },
+          fetch: { signal },
+        });
 
-      const data = unwrapPublicLawResponse(response, "listPublicCaseLawFacets");
+        const data = unwrapPublicLawResponse(
+          response,
+          "listPublicCaseLawFacets",
+        );
 
-      return data;
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    retry: shouldRetryAPIRequest,
-  });
+        return data;
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      retry: shouldRetryAPIRequest,
+    }),
+    { type: "independent" },
+  );
 
 type DecisionFilterValidationOptions = CaseLawScopedFilters & {
   country: string;
@@ -349,18 +355,24 @@ type DecisionFilterValidationOptions = CaseLawScopedFilters & {
 export const decisionFilterValidationOptions = (
   filters: DecisionFilterValidationOptions,
 ) =>
-  queryOptions({
-    queryKey: ["case-law", "filter-validation", filters],
-    queryFn: async ({ signal }) => {
-      const response = await api.case.decisions["filter-validation"].get({
-        query: filters,
-        fetch: { signal },
-      });
-      return unwrapPublicLawResponse(response, "validatePublicCaseLawFilters");
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    retry: shouldRetryAPIRequest,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["case-law", "filter-validation", filters],
+      queryFn: async ({ signal }) => {
+        const response = await api.case.decisions["filter-validation"].get({
+          query: filters,
+          fetch: { signal },
+        });
+        return unwrapPublicLawResponse(
+          response,
+          "validatePublicCaseLawFilters",
+        );
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      retry: shouldRetryAPIRequest,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * The newest decisions of a jurisdiction's largest courts: the browse page's
@@ -447,148 +459,151 @@ export const decisionsPageOptions = ({
   pageSize = DEFAULT_PUBLIC_LAW_PAGE_SIZE,
   readingLanguages = defaultCaseLawReadingLanguages(),
 }: DecisionsPageOptionsInput) =>
-  queryOptions({
-    queryKey: caseLawDecisionKeys.page({
-      ...filters,
-      page,
-      pageSize,
-      readingLanguages:
-        filters.search === undefined ? readingLanguages : undefined,
-    }),
-    queryFn: async ({ signal }) => {
-      const offset = (page - 1) * pageSize;
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.page({
+        ...filters,
+        page,
+        pageSize,
+        readingLanguages:
+          filters.search === undefined ? readingLanguages : undefined,
+      }),
+      queryFn: async ({ signal }) => {
+        const offset = (page - 1) * pageSize;
 
-      if (filters.search !== undefined) {
-        const { excerpt, ...searchFilters } = filters;
-        // The hits alone: the facets and the total are the description's,
-        // asked beside this page (`searchDescriptionOptions`).
-        const response = await api.case.decisions.search.post(
-          {
-            query: searchFilters.search,
+        if (filters.search !== undefined) {
+          const { excerpt, ...searchFilters } = filters;
+          // The hits alone: the facets and the total are the description's,
+          // asked beside this page (`searchDescriptionOptions`).
+          const response = await api.case.decisions.search.post(
+            {
+              query: searchFilters.search,
+              limit: pageSize,
+              ...(offset > 0 && { offset }),
+              excerpt,
+              ...searchRequestFilters(searchFilters),
+            },
+            {
+              fetch: {
+                signal: AbortSignal.any([
+                  signal,
+                  AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+                ]),
+              },
+            },
+          );
+
+          const data = unwrapPublicLawResponse(
+            response.error === null
+              ? response
+              : {
+                  ...response,
+                  error: withRetryAfterDetail(response.error, response.headers),
+                },
+            "searchPublicCaseLawDecisions",
+          );
+
+          return {
+            decisions: data.hits.map((h) => ({
+              id: toSafeId<"caseLawDecision">(h.decisionId),
+              caseNumber: h.caseNumber,
+              caseNumberType: h.caseNumberType,
+              slug: h.slug,
+              ecli: h.ecli,
+              identifiers: h.identifiers,
+              court: h.court,
+              courtAbbreviation: h.courtAbbreviation,
+              courtTier: h.courtTier,
+              country: h.country,
+              language: h.language,
+              languageAlternates: h.languageAlternates,
+              decisionDate: h.decisionDate,
+              decisionType: h.decisionType,
+              decisionTypeKind: h.decisionTypeKind,
+              sourceUrl: h.sourceUrl,
+              headnote: h.headnote,
+              headline: h.headline,
+              textAvailability: h.textAvailability,
+              match: h.match,
+              missingTerms: h.missingTerms,
+              anchorId: h.anchorId,
+              citationCount: h.citationCount,
+              createdAt: h.createdAt,
+            })),
+            // What follows the page, from everything the search answered: a
+            // missing cursor alone never proves the results ended.
+            end: searchPageEnd({
+              nextCursor: data.nextCursor,
+              paginationOutcome: data.paginationOutcome,
+              reach: data.pageReach,
+            }),
+            total: data.total,
+            relaxedHitCount: data.relaxedHitCount,
+            // What the search answered, beside what it found: the query it
+            // required and what it did not require of the one it was given.
+            answered: { queryUsed: data.queryUsed, warnings: data.warnings },
+          };
+        }
+
+        const response = await api.case.decisions.get({
+          query: {
             limit: pageSize,
             ...(offset > 0 && { offset }),
-            excerpt,
-            ...searchRequestFilters(searchFilters),
+            sort: filters.sort,
+            ...(filters.court !== undefined && {
+              court: filters.court,
+            }),
+            country: filters.country,
+            ...(filters.sourceId !== undefined && {
+              sourceId: filters.sourceId,
+            }),
+            ...(filters.dateFrom !== undefined && {
+              dateFrom: filters.dateFrom,
+            }),
+            ...(filters.dateTo !== undefined && {
+              dateTo: filters.dateTo,
+            }),
+            ...(filters.decisionType !== undefined && {
+              decisionType: filters.decisionType,
+            }),
+            ...(filters.language !== undefined && {
+              language: filters.language,
+            }),
+            readingLanguages: readingLanguages.join(","),
           },
-          {
-            fetch: {
-              signal: AbortSignal.any([
-                signal,
-                AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
-              ]),
-            },
+          fetch: {
+            signal: AbortSignal.any([
+              signal,
+              AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+            ]),
           },
-        );
+        });
 
         const data = unwrapPublicLawResponse(
-          response.error === null
-            ? response
-            : {
-                ...response,
-                error: withRetryAfterDetail(response.error, response.headers),
-              },
-          "searchPublicCaseLawDecisions",
+          response,
+          "listPublicCaseLawDecisions",
         );
 
         return {
-          decisions: data.hits.map((h) => ({
-            id: toSafeId<"caseLawDecision">(h.decisionId),
-            caseNumber: h.caseNumber,
-            caseNumberType: h.caseNumberType,
-            slug: h.slug,
-            ecli: h.ecli,
-            identifiers: h.identifiers,
-            court: h.court,
-            courtAbbreviation: h.courtAbbreviation,
-            courtTier: h.courtTier,
-            country: h.country,
-            language: h.language,
-            languageAlternates: h.languageAlternates,
-            decisionDate: h.decisionDate,
-            decisionType: h.decisionType,
-            decisionTypeKind: h.decisionTypeKind,
-            sourceUrl: h.sourceUrl,
-            headnote: h.headnote,
-            headline: h.headline,
-            textAvailability: h.textAvailability,
-            match: h.match,
-            missingTerms: h.missingTerms,
-            anchorId: h.anchorId,
-            citationCount: h.citationCount,
-            createdAt: h.createdAt,
-          })),
-          // What follows the page, from everything the search answered: a
-          // missing cursor alone never proves the results ended.
+          decisions: data.items,
+          // The listing reads a keyset in one statement: no budget can stop it.
           end: searchPageEnd({
             nextCursor: data.nextCursor,
-            paginationOutcome: data.paginationOutcome,
-            reach: data.pageReach,
+            paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+            reach: SEARCH_PAGE_REACH.REACHED,
           }),
-          total: data.total,
-          relaxedHitCount: data.relaxedHitCount,
-          // What the search answered, beside what it found: the query it
-          // required and what it did not require of the one it was given.
-          answered: { queryUsed: data.queryUsed, warnings: data.warnings },
+          total: SEARCH_TOTAL_NOT_COUNTED,
+          relaxedHitCount: 0,
+          // A listing answers no query, so there is nothing it could have
+          // required less of and nothing to report about it.
+          answered: null,
         };
-      }
-
-      const response = await api.case.decisions.get({
-        query: {
-          limit: pageSize,
-          ...(offset > 0 && { offset }),
-          sort: filters.sort,
-          ...(filters.court !== undefined && {
-            court: filters.court,
-          }),
-          country: filters.country,
-          ...(filters.sourceId !== undefined && {
-            sourceId: filters.sourceId,
-          }),
-          ...(filters.dateFrom !== undefined && {
-            dateFrom: filters.dateFrom,
-          }),
-          ...(filters.dateTo !== undefined && {
-            dateTo: filters.dateTo,
-          }),
-          ...(filters.decisionType !== undefined && {
-            decisionType: filters.decisionType,
-          }),
-          ...(filters.language !== undefined && {
-            language: filters.language,
-          }),
-          readingLanguages: readingLanguages.join(","),
-        },
-        fetch: {
-          signal: AbortSignal.any([
-            signal,
-            AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
-          ]),
-        },
-      });
-
-      const data = unwrapPublicLawResponse(
-        response,
-        "listPublicCaseLawDecisions",
-      );
-
-      return {
-        decisions: data.items,
-        // The listing reads a keyset in one statement: no budget can stop it.
-        end: searchPageEnd({
-          nextCursor: data.nextCursor,
-          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-          reach: SEARCH_PAGE_REACH.REACHED,
-        }),
-        total: SEARCH_TOTAL_NOT_COUNTED,
-        relaxedHitCount: 0,
-        // A listing answers no query, so there is nothing it could have
-        // required less of and nothing to report about it.
-        answered: null,
-      };
-    },
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    retry: shouldRetrySearch,
-  });
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      retry: shouldRetrySearch,
+    }),
+    { type: "independent" },
+  );
 
 type UsePrefetchedDecisionPageInput = Omit<
   DecisionsPageOptionsInput,

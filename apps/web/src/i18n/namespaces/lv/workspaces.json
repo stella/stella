@@ -311,7 +311,25 @@
     }
   },
   "sharepoint": {
+    "accessWarning": {
+      "audience": {
+        "adminsAndAssigned": "To var atvērt īpašnieki, administratori un šai lietai piešķirtie cilvēki.",
+        "allMembers": "Šo lietu var atvērt visi komandas dalībnieki, izņemot ārējos lietotājus, kā arī ikviens, kas komandai pievienosies vēlāk. Visi viņi varēs lasīt šos failus.",
+        "assignedOnly": "To var atvērt tikai šai lietai piešķirtie cilvēki."
+      },
+      "description": "Visi, kas var atvērt šo lietu, varēs lasīt šeit esošos failus, arī tie, kuriem SharePoint neļauj tos atvērt.",
+      "more": "un vēl {count, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
+      "readers": "Izņemot jūs:",
+      "title": "Kas varēs lasīt šos failus?"
+    },
     "admin": {
+      "accessPolicy": {
+        "description": "Dalībnieki importē failus ar savu Microsoft kontu, taču lietā tos lasa visi, kas var lietu atvērt. Izvēlieties, vai dalībniekiem tas jāapstiprina, pirms viņi importē failu vai sāk to uzturēt aktuālu.",
+        "off": "Nejautāt",
+        "title": "Apstiprināt, kas var lasīt importētos failus",
+        "updated": "SharePoint importēšanas iestatījums saglabāts.",
+        "warn": "Jautāt, ja lietu var atvērt arī citi"
+      },
       "description": "Dalībnieki pievieno savu Microsoft kontu un importē failus lietās. stella nolasa tikai to, ko katrs dalībnieks var atvērt pakalpojumā Microsoft 365.",
       "disableConfirm": "Izslēgt",
       "disableDescription": "Visu dalībnieku Microsoft savienojums tiks noņemts, un viņu saglabātā pieslēgšanās dzēsta. Jau importētie dokumenti paliks savās lietās. Ja šo funkciju ieslēgsiet atkal, dalībniekiem būs jāpievienojas vēlreiz.",

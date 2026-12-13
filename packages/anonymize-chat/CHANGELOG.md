@@ -1,5 +1,11 @@
 # @stll/anonymize-chat
 
+## 0.3.5
+
+### Patch Changes
+
+- [#10872](https://github.com/stella/stella/pull/10872) [`8e6b7a1`](https://github.com/stella/stella/commit/8e6b7a1bc486e732be7bd098f1132f9619f15de7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Index resolved entities by original text and normalized label during chat anonymization result assembly and exclusion reversion.
+
 ## 0.3.4
 
 ### Patch Changes

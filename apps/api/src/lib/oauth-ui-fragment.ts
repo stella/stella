@@ -44,10 +44,12 @@ export const bridgeOauthUiRedirect = ({
   location,
 }: BridgeOauthUiRedirectOptions): string | null => {
   const trustedAuthOrigin = new URL(authOrigin).origin;
+  const trustedFrontendOrigin = new URL(frontendUrl).origin;
   const source = new URL(location, `${trustedAuthOrigin}/`);
 
   if (
-    source.origin !== trustedAuthOrigin ||
+    (source.origin !== trustedAuthOrigin &&
+      source.origin !== trustedFrontendOrigin) ||
     !isOauthUiPath(source.pathname) ||
     !source.searchParams.has(OAUTH_SIGNATURE_PARAM)
   ) {
@@ -63,6 +65,16 @@ export const bridgeOauthUiRedirect = ({
   redirect.hash = fragment.toString();
   return redirect.toString();
 };
+
+/**
+ * Every Better Auth endpoint that can establish a session (social callbacks,
+ * email OTP, password sign-in, SSO callbacks, 2FA, and `/oauth2/*`) can trigger
+ * `@better-auth/oauth-provider`'s post-sign-in `after` hook and emit an
+ * `/oauth-ui/*` redirect. Matching every auth path ensures no endpoint leaks
+ * an unrewritten `/oauth-ui/*` redirect to the frontend host.
+ */
+export const shouldBridgeOauthUiPath = (_path: string | undefined): boolean =>
+  true;
 
 type OauthUiInteraction = {
   responseHeaders?: Headers | undefined;

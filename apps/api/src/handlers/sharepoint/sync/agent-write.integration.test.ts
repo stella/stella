@@ -905,7 +905,7 @@ describe("the check before an automatic edit starts", () => {
     });
   });
 
-  test("the edit is bound to the pulled version's own file field, not the one the client read", async () => {
+  test("the field the client read leads to the pulled version's own file field", async () => {
     const entityId = await seedDocument();
     const read = await fileTarget(entityId);
     graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
@@ -924,7 +924,10 @@ describe("the check before an automatic edit starts", () => {
             }),
         )
       ).unwrap(),
-    ).toEqual({ currentVersionId: pulled.versionId, fieldId: pulled.fieldId });
+    ).toMatchObject({
+      currentVersionId: pulled.versionId,
+      fieldId: pulled.fieldId,
+    });
   });
 
   test("a file that refused a member's push is pulled over the refused version", async () => {

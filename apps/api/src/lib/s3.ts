@@ -1352,14 +1352,14 @@ type BoundedS3ReadOptions = {
  * when the store declares a larger (or no) length. See
  * {@link readCorpusS3BytesBounded} for why the declared length is the bound.
  */
-export const readS3ObjectBounded = async ({
+const readBoundedObjectVersion = async ({
   bucket,
   key,
   versionId,
   maxBytes,
   signal,
   s3Policy,
-}: BoundedS3ReadOptions): Promise<Uint8Array> =>
+}: BoundedS3ReadOptions) =>
   await documentsCredentials.run(async () => {
     const operation = new AbortController();
     try {
@@ -1383,12 +1383,42 @@ export const readS3ObjectBounded = async ({
           message: "S3 returned an object without a response body",
         });
       }
-      return meterStorageRead(await response.Body.transformToByteArray());
+      return {
+        bytes: meterStorageRead(await response.Body.transformToByteArray()),
+        versionId: response.VersionId ?? null,
+      };
     } finally {
       // Header refusal must close the unread SDK body without aborting its caller.
       operation.abort();
     }
   }, s3Policy);
+
+export const readS3ObjectBounded = async (options: BoundedS3ReadOptions) =>
+  (await readBoundedObjectVersion(options)).bytes;
+
+export const headBucketObjectVersion = async ({
+  bucket,
+  key,
+  signal,
+  s3Policy,
+}: Pick<BoundedS3ReadOptions, "bucket" | "key" | "signal" | "s3Policy">) =>
+  (
+    await presentOrNull(
+      async () =>
+        await documentsCredentials.run(
+          async () =>
+            await getAbortableS3().send(
+              new HeadObjectCommand({ Bucket: bucket, Key: key }),
+              { abortSignal: signal },
+            ),
+          s3Policy,
+        ),
+    )
+  )?.VersionId ?? null;
+
+export const readBucketObjectVersionIfPresent = async (
+  options: BoundedS3ReadOptions,
+) => await presentOrNull(async () => await readBoundedObjectVersion(options));
 
 /**
  * {@link readS3ObjectBounded}, or `null` when the store confirms it holds no
@@ -1406,22 +1436,45 @@ export const readBucketObjectBoundedIfPresent = async (
 export const addS3ObjectTag = async ({
   bucket,
   key,
+  versionId,
   tag,
   signal,
   s3Policy,
 }: {
   bucket: string;
   key: string;
+  versionId: string;
   tag: { Key: string; Value: string };
   signal: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
-}): Promise<void> =>
-  await documentsCredentials.run(async () => {
+}) => {
+  const attempted = documentsCredentials.run(async () => {
     const client = getAbortableS3();
-    const held = await client.send(
-      new GetObjectTaggingCommand({ Bucket: bucket, Key: key }),
-      { abortSignal: signal },
+    // Check the current version before touching tags. Pin the mutation even
+    // if another writer replaces the key after this read.
+    const held = await presentOrNull(
+      async () =>
+        await client.send(
+          new GetObjectTaggingCommand({ Bucket: bucket, Key: key }),
+          { abortSignal: signal },
+        ),
     );
+    if (held === null) {
+      return "expired" as const;
+    }
+    if (!held.VersionId || held.VersionId === "null") {
+      return "missing-version" as const;
+    }
+    if (held.VersionId !== versionId) {
+      return "changed-version" as const;
+    }
+    if (
+      held.TagSet?.some(
+        ({ Key, Value }) => Key === tag.Key && Value === tag.Value,
+      )
+    ) {
+      return "tagged" as const;
+    }
     // The SDK omits an empty tag set.
     const kept =
       held.TagSet === undefined
@@ -1431,11 +1484,45 @@ export const addS3ObjectTag = async ({
       new PutObjectTaggingCommand({
         Bucket: bucket,
         Key: key,
+        VersionId: versionId,
         Tagging: { TagSet: [...kept, tag] },
       }),
       { abortSignal: signal },
     );
+    const verified = await client.send(
+      new GetObjectTaggingCommand({
+        Bucket: bucket,
+        Key: key,
+        VersionId: versionId,
+      }),
+      { abortSignal: signal },
+    );
+    if (
+      verified.VersionId !== versionId ||
+      !verified.TagSet?.some(
+        ({ Key, Value }) => Key === tag.Key && Value === tag.Value,
+      )
+    ) {
+      return "unconfirmed" as const;
+    }
+    return "tagged" as const;
   }, s3Policy);
+  const outcome = await Result.tryPromise({
+    try: async () => await attempted,
+    catch: (cause) => cause,
+  });
+  if (outcome.isOk()) {
+    return outcome.value;
+  }
+  const metadata = isRecord(outcome.error) && outcome.error["$metadata"];
+  if (
+    isRecord(metadata) &&
+    (metadata["httpStatusCode"] === 404 || metadata["httpStatusCode"] === 405)
+  ) {
+    return "expired" as const;
+  }
+  return await attempted;
+};
 
 // The signed URL is consumed by the very next statement, so it only has to
 // outlive one read.
