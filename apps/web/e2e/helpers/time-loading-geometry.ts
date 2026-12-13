@@ -313,11 +313,11 @@ export const measureLoadingGeometry = async ({
               );
               const busy = page.locator(surface.busy);
               await expect(busy).toHaveCount(0);
-              const rowSelector =
-                "firstRow" in surface.landmarks
-                  ? surface.landmarks.firstRow
-                  : surface.landmarks.heading;
-              await expect(page.locator(rowSelector).first()).toBeVisible();
+              // No busy marker also holds before a surface starts to load, so
+              // every landmark the capture reads once is awaited first.
+              for (const landmark of Object.values(surface.landmarks)) {
+                await expect(page.locator(landmark).first()).toBeVisible();
+              }
               await expect(busy).toHaveCount(0);
               const loaded = await captureLandmarks(page, surface.landmarks);
 
