@@ -159,9 +159,12 @@ export const Route = createFileRoute(
       field.content.mimeType === DOCX_MIME_TYPE;
     if (isDocxField) {
       // Pre-warm the lazy Folio/ProseMirror editor and AI overlay chunks while
-      // file bytes and suggestions are in flight (safe on link-hover preload:
-      // pure JS chunk fetch, zero API calls or audited deliveries).
-      preloadDocxEditor();
+      // file bytes and suggestions are in flight on navigation. Skip link-hover
+      // preloads so a stale deploy cannot trigger Vite's global reload recovery
+      // before the user actually clicks.
+      if (cause !== "preload") {
+        preloadDocxEditor();
+      }
       detached(
         prefetchRouteQuery(
           context.queryClient,
