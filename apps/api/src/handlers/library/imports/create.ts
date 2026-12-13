@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -38,6 +38,8 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { createFileKey } from "@/api/lib/file-key";
+import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import {
   assembleMultiPartLibraryRevision,
   type MultiPartRevisionInput,
@@ -176,10 +178,66 @@ const parseManifest = (raw: string) => {
   return Result.ok(parsed.output);
 };
 
+type ExistingRevisionPart = {
+  sourceFileId: SafeId<"librarySourceFile">;
+  logicalPartId: string;
+  ordinal: number;
+  partLabel: string | null;
+  volumeLabel: string | null;
+  objectKey: string;
+  sha256Hex: string;
+  mime: string;
+  filename: string;
+};
+
 type ResolvedImportTarget = {
   targetWorkId: SafeId<"libraryWork">;
   targetEditionId: SafeId<"libraryEdition">;
   nextRevisionNumber: number;
+  existingParts: ExistingRevisionPart[];
+};
+
+const loadExistingRevisionPartInputs = async ({
+  organizationId,
+  existingParts,
+}: {
+  organizationId: SafeId<"organization">;
+  existingParts: readonly ExistingRevisionPart[];
+}): Promise<Result<MultiPartRevisionInput[], HandlerError>> => {
+  if (existingParts.length === 0) {
+    return Result.ok([]);
+  }
+  const loaded = await Result.tryPromise({
+    try: async () =>
+      await Promise.all(
+        existingParts.map(async (part, idx) => {
+          const file = await readTenantStoredFile({
+            key: createFileKey(part.objectKey),
+            mimeType: part.mime,
+            fileName: sanitizeFilename(part.filename),
+            scope: { organizationId },
+            signal: AbortSignal.timeout(30_000),
+          });
+          return {
+            sourceFileId: part.sourceFileId,
+            logicalPartId: part.logicalPartId,
+            ordinal: idx,
+            partLabel: part.partLabel,
+            volumeLabel: part.volumeLabel,
+            sha256Hex: part.sha256Hex,
+            file,
+          } satisfies MultiPartRevisionInput;
+        }),
+      ),
+    catch: (cause) =>
+      new HandlerError({
+        status: 500,
+        code: "LIBRARY_APPEND_SOURCE_READ_FAILED",
+        message: "Failed to load previously imported parts for append.",
+        cause,
+      }),
+  });
+  return loaded;
 };
 
 const resolveImportTarget = async ({
@@ -205,6 +263,7 @@ const resolveImportTarget = async ({
       targetWorkId: createSafeId<"libraryWork">(),
       targetEditionId: createSafeId<"libraryEdition">(),
       nextRevisionNumber: 1,
+      existingParts: [],
     });
   }
 
@@ -248,6 +307,7 @@ const resolveImportTarget = async ({
       targetWorkId: existingWork.value.id,
       targetEditionId: createSafeId<"libraryEdition">(),
       nextRevisionNumber: 1,
+      existingParts: [],
     });
   }
 
@@ -263,7 +323,11 @@ const resolveImportTarget = async ({
   }
   const existingEdition = await safeDb(async (tx) => {
     const [row] = await tx
-      .select({ id: libraryEditions.id, workId: libraryEditions.workId })
+      .select({
+        id: libraryEditions.id,
+        workId: libraryEditions.workId,
+        activeRevisionId: libraryEditions.activeRevisionId,
+      })
       .from(libraryEditions)
       .where(
         and(
@@ -276,7 +340,10 @@ const resolveImportTarget = async ({
       return null;
     }
     const [latestRev] = await tx
-      .select({ revisionNumber: libraryRevisions.revisionNumber })
+      .select({
+        id: libraryRevisions.id,
+        revisionNumber: libraryRevisions.revisionNumber,
+      })
       .from(libraryRevisions)
       .where(
         and(
@@ -286,9 +353,46 @@ const resolveImportTarget = async ({
       )
       .orderBy(desc(libraryRevisions.revisionNumber))
       .limit(1);
+    const baseRevisionId = row.activeRevisionId ?? latestRev?.id ?? null;
+    const existingParts: ExistingRevisionPart[] =
+      baseRevisionId === null
+        ? []
+        : await tx
+            .select({
+              sourceFileId: libraryRevisionParts.sourceFileId,
+              logicalPartId: libraryRevisionParts.logicalPartId,
+              ordinal: libraryRevisionParts.ordinal,
+              partLabel: libraryRevisionParts.partLabel,
+              volumeLabel: libraryRevisionParts.volumeLabel,
+              objectKey: librarySourceFiles.objectKey,
+              sha256Hex: librarySourceFiles.sha256Hex,
+              mime: librarySourceFiles.mime,
+              filename: librarySourceFiles.filename,
+            })
+            .from(libraryRevisionParts)
+            .innerJoin(
+              librarySourceFiles,
+              and(
+                eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
+                eq(
+                  librarySourceFiles.organizationId,
+                  libraryRevisionParts.organizationId,
+                ),
+              ),
+            )
+            .where(
+              and(
+                eq(libraryRevisionParts.organizationId, organizationId),
+                eq(libraryRevisionParts.editionId, row.id),
+                eq(libraryRevisionParts.revisionId, baseRevisionId),
+              ),
+            )
+            .orderBy(asc(libraryRevisionParts.ordinal))
+            .limit(200);
     return {
       edition: row,
       nextRevisionNumber: (latestRev?.revisionNumber ?? 0) + 1,
+      existingParts,
     };
   });
   if (Result.isError(existingEdition)) {
@@ -307,6 +411,7 @@ const resolveImportTarget = async ({
     targetWorkId: existingEdition.value.edition.workId,
     targetEditionId: existingEdition.value.edition.id,
     nextRevisionNumber: existingEdition.value.nextRevisionNumber,
+    existingParts: existingEdition.value.existingParts,
   });
 };
 
@@ -430,10 +535,14 @@ const commitLibraryImport = createSafeRootHandler(
     const rawFiles = Array.isArray(body.files) ? body.files : [body.files];
     yield* validateManifestFileIndices(manifest, rawFiles.length);
 
-    const { targetWorkId, targetEditionId, nextRevisionNumber } =
+    const { targetWorkId, targetEditionId, nextRevisionNumber, existingParts } =
       yield* Result.await(
         resolveImportTarget({ safeDb, organizationId, manifest }),
       );
+
+    const existingAssemblyInputs = yield* Result.await(
+      loadExistingRevisionPartInputs({ organizationId, existingParts }),
+    );
 
     const preparedParts = yield* Result.await(
       prepareImportParts({
@@ -519,19 +628,31 @@ const commitLibraryImport = createSafeRootHandler(
         citationStatus: "pending",
       });
 
-      await tx.insert(libraryRevisionParts).values(
-        preparedParts.map((part) => ({
-          id: createSafeId<"libraryRevisionPart">(),
-          organizationId,
-          editionId: targetEditionId,
-          revisionId,
-          sourceFileId: part.sourceFileId,
-          logicalPartId: part.logicalPartId,
-          ordinal: part.ordinal,
-          partLabel: part.partLabel,
-          volumeLabel: part.volumeLabel,
-        })),
-      );
+      const existingPartRows = existingParts.map((part, idx) => ({
+        id: createSafeId<"libraryRevisionPart">(),
+        organizationId,
+        editionId: targetEditionId,
+        revisionId,
+        sourceFileId: part.sourceFileId,
+        logicalPartId: part.logicalPartId,
+        ordinal: idx,
+        partLabel: part.partLabel,
+        volumeLabel: part.volumeLabel,
+      }));
+      const newPartRows = preparedParts.map((part, idx) => ({
+        id: createSafeId<"libraryRevisionPart">(),
+        organizationId,
+        editionId: targetEditionId,
+        revisionId,
+        sourceFileId: part.sourceFileId,
+        logicalPartId: part.logicalPartId,
+        ordinal: existingParts.length + idx,
+        partLabel: part.partLabel,
+        volumeLabel: part.volumeLabel,
+      }));
+      await tx
+        .insert(libraryRevisionParts)
+        .values([...existingPartRows, ...newPartRows]);
 
       await tx.insert(libraryIngestionJobs).values({
         id: jobId,
@@ -585,17 +706,18 @@ const commitLibraryImport = createSafeRootHandler(
       return persisted;
     }
 
-    const assemblyInputs: MultiPartRevisionInput[] = preparedParts.map(
-      (part) => ({
+    const assemblyInputs: MultiPartRevisionInput[] = [
+      ...existingAssemblyInputs,
+      ...preparedParts.map((part, idx) => ({
         sourceFileId: part.sourceFileId,
         logicalPartId: part.logicalPartId,
-        ordinal: part.ordinal,
+        ordinal: existingParts.length + idx,
         partLabel: part.partLabel,
         volumeLabel: part.volumeLabel,
         sha256Hex: part.scanned.sha256Hex,
         file: part.scanned.file,
-      }),
-    );
+      })),
+    ];
 
     const assembled = await assembleMultiPartLibraryRevision({
       safeDb,
@@ -614,10 +736,11 @@ const commitLibraryImport = createSafeRootHandler(
       workId: targetWorkId,
       editionId: targetEditionId,
       revisionId,
-      partCount: preparedParts.length,
+      partCount: assemblyInputs.length,
       parseStatus: Result.isOk(assembled)
         ? assembled.value.parseStatus
         : "failed",
+      parseError: Result.isError(assembled) ? assembled.error.message : null,
       sectionCount: Result.isOk(assembled) ? assembled.value.sectionCount : 0,
     });
   },

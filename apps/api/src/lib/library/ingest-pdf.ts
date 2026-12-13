@@ -266,7 +266,10 @@ export const ingestPdfPages = (
           `${missingPageCount} of ${pages.length} page(s) contained no extractable text and may require OCR.`,
         ]
       : [];
-  const truncated = missingPageCount > 0;
+  // Ordinary books frequently contain blank separator or verso pages; only
+  // mark the revision truncated/incomplete when >20% of pages lack text.
+  const truncated =
+    missingPageCount > 0 && nonEmptyPageCount / pages.length < 0.8;
 
   const completenessManifest: LibraryCompletenessManifest = {
     sourceFormat: "pdf",

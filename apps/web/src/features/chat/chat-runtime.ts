@@ -2793,6 +2793,13 @@ const applyChatContext = ({
   if (activeLibraryEdition) {
     body.activeLibraryEdition = {
       editionId: toSafeId<"libraryEdition">(activeLibraryEdition.editionId),
+      ...(activeLibraryEdition.sectionId === undefined
+        ? {}
+        : {
+            sectionId: toSafeId<"librarySection">(
+              activeLibraryEdition.sectionId,
+            ),
+          }),
     };
   }
 

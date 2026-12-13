@@ -30,11 +30,14 @@ type LegalDocumentChatContextArgs = {
    * than sending an id the field cannot resolve.
    */
   readDocumentKey: () => LegalDocumentChatKey | undefined;
+  /** Optional current section id when the bound document is a library edition. */
+  readLibrarySectionId?: (() => string | undefined) | undefined;
 };
 
 export const legalDocumentChatContext = ({
   documentKey,
   readDocumentKey,
+  readLibrarySectionId,
 }: LegalDocumentChatContextArgs): LegalDocumentChatContext => {
   const document = parseLegalDocumentChatKey(documentKey);
   if (document === null) {
@@ -55,9 +58,13 @@ export const legalDocumentChatContext = ({
       return {
         getActiveLibraryEdition: () => {
           const latest = parseLegalDocumentChatKey(readDocumentKey());
-          return latest?.corpus === LEGAL_DOCUMENT_CHAT_CORPUS.libraryEdition
+          if (latest?.corpus !== LEGAL_DOCUMENT_CHAT_CORPUS.libraryEdition) {
+            return undefined;
+          }
+          const sectionId = readLibrarySectionId?.();
+          return sectionId === undefined
             ? { editionId: latest.id }
-            : undefined;
+            : { editionId: latest.id, sectionId };
         },
       };
     }

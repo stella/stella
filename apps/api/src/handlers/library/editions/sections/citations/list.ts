@@ -13,7 +13,6 @@ import {
 import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -162,22 +161,21 @@ const listLibrarySectionCitations = createSafeRootHandler(
           return null;
         }
 
-        const rowsRead = await readBounded(
-          tx
-            .select(CITATION_OCCURRENCE_COLUMNS)
-            .from(libraryCitationOccurrences)
-            .where(
-              and(
-                eq(libraryCitationOccurrences.organizationId, organizationId),
-                eq(libraryCitationOccurrences.editionId, editionId),
-                eq(libraryCitationOccurrences.revisionId, section.revisionId),
-                eq(libraryCitationOccurrences.sectionId, section.id),
-              ),
-            )
-            .orderBy(asc(libraryCitationOccurrences.startOffset)),
-          MAX_OCCURRENCES_PER_SECTION,
-        );
-        const rows = rowsRead.type === "complete" ? rowsRead.rows : [];
+        const occurrenceRows = await tx
+          .select(CITATION_OCCURRENCE_COLUMNS)
+          .from(libraryCitationOccurrences)
+          .where(
+            and(
+              eq(libraryCitationOccurrences.organizationId, organizationId),
+              eq(libraryCitationOccurrences.editionId, editionId),
+              eq(libraryCitationOccurrences.revisionId, section.revisionId),
+              eq(libraryCitationOccurrences.sectionId, section.id),
+            ),
+          )
+          .orderBy(asc(libraryCitationOccurrences.startOffset))
+          .limit(MAX_OCCURRENCES_PER_SECTION + 1);
+        const truncated = occurrenceRows.length > MAX_OCCURRENCES_PER_SECTION;
+        const rows = occurrenceRows.slice(0, MAX_OCCURRENCES_PER_SECTION);
 
         const uniqueElis = [
           ...new Set(
@@ -238,7 +236,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
           }
         }
 
-        return { rows, statuteByEli, decisionById };
+        return { rows, truncated, statuteByEli, decisionById };
       }),
     );
 
@@ -319,6 +317,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
         (a, b) => b.occurrenceCount - a.occurrenceCount,
       ),
       occurrences,
+      truncated: loaded.truncated,
     });
   },
 );

@@ -1167,13 +1167,13 @@ const useLibraryReaderSectionSelection = ({
   onSectionChanged: () => void;
 }) => {
   const queryClient = useQueryClient();
-  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(
-    null,
-  );
+  const navigate = useNavigate();
+  const urlSectionId = routeApi.useSearch({
+    select: (search) => search.section ?? null,
+  });
   const resolvedSelectedId =
-    selectedSectionId !== null &&
-    sections.some((s) => s.id === selectedSectionId)
-      ? selectedSectionId
+    urlSectionId !== null && sections.some((s) => s.id === urlSectionId)
+      ? urlSectionId
       : null;
   const activeSectionId = resolvedSelectedId ?? sections.at(0)?.id ?? null;
   const activeSectionIndex = sections.findIndex(
@@ -1189,7 +1189,14 @@ const useLibraryReaderSectionSelection = ({
       : null;
 
   const selectSection = (sectionId: string) => {
-    setSelectedSectionId(sectionId);
+    detached(
+      navigate({
+        replace: true,
+        search: (previous) => ({ ...previous, section: sectionId }),
+        to: ".",
+      }),
+      "library.select-section",
+    );
     onSectionChanged();
     const idx = sections.findIndex((s) => s.id === sectionId);
     const adjacent = sections.at(idx + 1);
@@ -1580,7 +1587,8 @@ const MemberLibraryReaderPage = () => {
           activeLegal={{
             type: "library-edition",
             editionId,
-            title: work.title,
+            sectionId: activeSectionId ?? undefined,
+            title: sectionQuery.data?.title || work.title,
           }}
           aiMode="enabled"
           className="min-w-0 flex-1"

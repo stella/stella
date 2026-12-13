@@ -710,7 +710,16 @@ export const LibraryImportStagingDialog = ({
         return;
       }
       await onCommitted();
-      stellaToast.success(title.trim() || t("internalLibrary.title"));
+      if (result.parseStatus === "failed") {
+        notifyUserError(
+          new Error(result.parseError ?? t("internalLibrary.statusFailed")),
+          t("internalLibrary.statusFailed"),
+        );
+      } else if (result.parseStatus === "incomplete") {
+        stellaToast.warning(t("internalLibrary.statusIncomplete"));
+      } else {
+        stellaToast.success(title.trim() || t("internalLibrary.title"));
+      }
       onClose();
     },
     onError: (error) => {

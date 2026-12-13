@@ -59,6 +59,7 @@ type ActiveDecisionContext = {
  */
 type ActiveLibraryEditionContext = {
   editionId: string;
+  sectionId?: string | undefined;
 };
 
 type ActiveStatuteContext = {

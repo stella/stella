@@ -35,7 +35,9 @@ export type ActiveLegalDocument =
       type: "library-edition";
       /** The internal library edition the send endpoint resolves server-side. */
       editionId: string;
-      /** The book's title, which the composer labels it with. */
+      /** Currently open section id in the reader, if any. */
+      sectionId?: string | undefined;
+      /** The section or book title, which the composer labels it with. */
       title: string;
     }
   | {

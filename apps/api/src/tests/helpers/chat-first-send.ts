@@ -302,18 +302,20 @@ export const createFirstSendHarness = async ({
     title: LIBRARY_WORK_TITLE,
     workKind: "commentary",
     authors: ["Fixture Author"],
-    createdById: ids.userA1,
+    createdBy: ids.userA1,
   });
   await testDb.insert(libraryEditions).values({
     id: libraryEditionId,
     organizationId: ids.orgA,
     workId: libraryWorkId,
     editionLabel: "1st edition",
-    sourceFormat: "docx",
     sourceFilename: "commentary.docx",
-    sourceStorageKey: `${ids.orgA}/library/${libraryEditionId}/commentary.docx`,
-    sourceSha256: "0".repeat(64),
-    createdById: ids.userA1,
+    sourceMime:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    sourceByteSize: 1024,
+    sourceObjectKey: `${ids.orgA}/library/${libraryEditionId}/commentary.docx`,
+    sourceSha256Hex: "0".repeat(64),
+    createdBy: ids.userA1,
   });
 
   // The assistant turn that produced an unsaved generated draft, in a thread

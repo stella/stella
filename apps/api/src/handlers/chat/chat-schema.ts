@@ -233,6 +233,7 @@ export const activeStatuteSchema = activeContextSchema({
  */
 export const activeLibraryEditionSchema = activeContextSchema({
   editionId: resourceIdSchema("libraryEdition"),
+  sectionId: v.exactOptional(resourceIdSchema("librarySection")),
 });
 
 export const activeExternalSchema = activeContextSchema({

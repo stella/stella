@@ -54,6 +54,7 @@ const LibraryBacklinksList = ({
             <Link
               className="hover:bg-muted/60 flex flex-col gap-0.5 rounded-md border px-2.5 py-2 text-xs"
               params={{ editionId: item.editionId, workId: item.workId }}
+              search={{ section: item.sectionId }}
               to="/knowledge/library/$workId/$editionId"
             >
               <div className="flex items-center justify-between gap-2">

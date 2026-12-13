@@ -57,7 +57,7 @@ const buildLibraryEditionObjectKey = ({
   editionId: SafeId<"libraryEdition">;
   fileName: string;
 }): string =>
-  `${organizationId}/library/${editionId}/${sanitizeFilenamePreservingExtension(fileName)}`;
+  `${organizationId}/library/${editionId}/${Bun.randomUUIDv7()}-${sanitizeFilenamePreservingExtension(fileName)}`;
 
 /**
  * Validate source format admission (DOCX, text-native PDF, and EPUB).

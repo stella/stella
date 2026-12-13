@@ -1,9 +1,14 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, notExists } from "drizzle-orm";
 
 import { LIBRARY_WORK_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
-import { libraryEditions, libraryWorks } from "@/api/db/schema";
+import {
+  libraryEditions,
+  libraryRevisionParts,
+  librarySourceFiles,
+  libraryWorks,
+} from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -47,7 +52,7 @@ const deleteLibraryWork = createSafeRootHandler(
 
     // Snapshot object keys and reserve durable cleanup intents before deleting
     // DB rows so transient S3 failures are reconciled asynchronously.
-    const existingKeys = yield* Result.await(
+    const existingAssets = yield* Result.await(
       safeDb(async (tx) => {
         const [work] = await tx
           .select({ id: libraryWorks.id })
@@ -63,7 +68,10 @@ const deleteLibraryWork = createSafeRootHandler(
           return null;
         }
         const editions = await tx
-          .select({ sourceObjectKey: libraryEditions.sourceObjectKey })
+          .select({
+            id: libraryEditions.id,
+            sourceObjectKey: libraryEditions.sourceObjectKey,
+          })
           .from(libraryEditions)
           .where(
             and(
@@ -71,11 +79,50 @@ const deleteLibraryWork = createSafeRootHandler(
               eq(libraryEditions.workId, workId),
             ),
           );
-        return editions.map((e) => e.sourceObjectKey);
+        const editionIds = editions.map((e) => e.id);
+        const partSources =
+          editionIds.length > 0
+            ? await tx
+                .select({
+                  sourceFileId: librarySourceFiles.id,
+                  objectKey: librarySourceFiles.objectKey,
+                })
+                .from(libraryRevisionParts)
+                .innerJoin(
+                  librarySourceFiles,
+                  and(
+                    eq(
+                      librarySourceFiles.id,
+                      libraryRevisionParts.sourceFileId,
+                    ),
+                    eq(
+                      librarySourceFiles.organizationId,
+                      libraryRevisionParts.organizationId,
+                    ),
+                  ),
+                )
+                .where(
+                  and(
+                    eq(libraryRevisionParts.organizationId, organizationId),
+                    inArray(libraryRevisionParts.editionId, editionIds),
+                  ),
+                )
+            : [];
+
+        const objectKeys = [
+          ...new Set([
+            ...editions.map((e) => e.sourceObjectKey),
+            ...partSources.map((p) => p.objectKey),
+          ]),
+        ];
+        const sourceFileIds = [
+          ...new Set(partSources.map((p) => p.sourceFileId)),
+        ];
+        return { objectKeys, sourceFileIds };
       }),
     );
 
-    if (existingKeys === null) {
+    if (existingAssets === null) {
       return Result.err(
         new HandlerError({
           status: 404,
@@ -86,7 +133,7 @@ const deleteLibraryWork = createSafeRootHandler(
     }
 
     const reservedResults = await Promise.all(
-      existingKeys.map(async (objectKey) => ({
+      existingAssets.objectKeys.map(async (objectKey) => ({
         objectKey,
         // db-await-in-loop: each edition S3 object reserves its own cleanup intent before cascade delete
         result: await reserveObjectCleanupIntentsForKey({
@@ -143,6 +190,29 @@ const deleteLibraryWork = createSafeRootHandler(
               eq(libraryWorks.organizationId, organizationId),
             ),
           );
+
+        if (existingAssets.sourceFileIds.length > 0) {
+          await tx.delete(librarySourceFiles).where(
+            and(
+              eq(librarySourceFiles.organizationId, organizationId),
+              inArray(librarySourceFiles.id, existingAssets.sourceFileIds),
+              notExists(
+                tx
+                  .select({ id: libraryRevisionParts.id })
+                  .from(libraryRevisionParts)
+                  .where(
+                    and(
+                      eq(libraryRevisionParts.organizationId, organizationId),
+                      eq(
+                        libraryRevisionParts.sourceFileId,
+                        librarySourceFiles.id,
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          );
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,

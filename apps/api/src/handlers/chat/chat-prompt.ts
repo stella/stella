@@ -3164,6 +3164,7 @@ const readActiveStatuteFulltext = async (
 };
 
 const ACTIVE_LIBRARY_OUTLINE_LIMIT = 40;
+const ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS = 6000;
 
 type ActiveLibraryEditionSectionProps = {
   activeLibraryEdition: IncomingActiveLibraryEdition | undefined;
@@ -3233,7 +3234,29 @@ const buildActiveLibraryEditionSection = async ({
                 )
                 .orderBy(asc(librarySections.sectionIndex))
                 .limit(ACTIVE_LIBRARY_OUTLINE_LIMIT);
-        return { outline, row };
+        const currentSection =
+          row.activeRevisionId !== null &&
+          activeLibraryEdition.sectionId !== undefined
+            ? ((
+                await tx
+                  .select({
+                    id: librarySections.id,
+                    plainText: librarySections.plainText,
+                    title: librarySections.title,
+                  })
+                  .from(librarySections)
+                  .where(
+                    and(
+                      eq(librarySections.organizationId, organizationId),
+                      eq(librarySections.editionId, row.editionId),
+                      eq(librarySections.revisionId, row.activeRevisionId),
+                      eq(librarySections.id, activeLibraryEdition.sectionId),
+                    ),
+                  )
+                  .limit(1)
+              ).at(0) ?? null)
+            : null;
+        return { currentSection, outline, row };
       }),
     );
 
@@ -3241,7 +3264,7 @@ const buildActiveLibraryEditionSection = async ({
       return Result.ok("");
     }
 
-    const { outline, row } = resolved;
+    const { currentSection, outline, row } = resolved;
     const metadataParts: string[] = [`Work kind: ${row.workKind}`];
     if (row.authors.length > 0) {
       metadataParts.push(`Authors: ${row.authors.join(", ")}`);
@@ -3259,8 +3282,18 @@ const buildActiveLibraryEditionSection = async ({
     const lines = [
       `The user is currently reading the internal library book "${row.title}" (${row.editionLabel}, editionId=${row.editionId}).`,
       `${metadataParts.join("; ")}.`,
-      `Use the library tools with editionId "${row.editionId}" to search or read specific sections accurately before quoting.`,
+      `Use the library tools with editionId "${row.editionId}" to search or read other sections of this book before quoting.`,
     ];
+    if (currentSection) {
+      const excerpt =
+        currentSection.plainText.length > ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS
+          ? `${currentSection.plainText.slice(0, ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS)}…`
+          : currentSection.plainText;
+      lines.push(
+        `Currently open section: "${currentSection.title}" (sectionId=${currentSection.id}):`,
+        excerpt,
+      );
+    }
     if (outline.length > 0) {
       lines.push("Outline:");
       for (const section of outline) {

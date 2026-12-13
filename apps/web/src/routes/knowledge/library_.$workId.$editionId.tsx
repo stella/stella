@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import * as v from "valibot";
 
 import { libraryEditionOptions } from "@/features/library/library-queries";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -9,7 +10,12 @@ import { routePresentation } from "@/routes/-route-presentation";
 import { LibraryReaderPage } from "@/routes/knowledge/-member/library-reader.page";
 import { LibraryReaderPending } from "@/routes/knowledge/-member/library-reader.pending";
 
+const libraryReaderSearchSchema = v.object({
+  section: v.optional(v.fallback(v.string(), undefined)),
+});
+
 export const Route = createFileRoute("/knowledge/library_/$workId/$editionId")({
+  validateSearch: libraryReaderSearchSchema,
   loader: ({ context, params }) => {
     if (context.user === undefined) {
       return;

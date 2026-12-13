@@ -321,7 +321,11 @@ const extractDominantActEli = (
 
 const extractFilenameSignals = (filename: string) => {
   const stem = stripExtension(filename);
-  const readable = normalizeWhitespace(stem.replaceAll(/[_]+/gu, " "));
+  const readable = normalizeWhitespace(
+    stem.includes(" ")
+      ? stem.replaceAll(/_+/gu, " ")
+      : stem.replaceAll(/[_-]+/gu, " "),
+  );
 
   const volumeMatch = VOLUME_PATTERN.exec(readable);
   const volWord = volumeMatch?.[1];
