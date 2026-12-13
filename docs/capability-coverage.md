@@ -335,6 +335,10 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- |
 | `library.backlinks.decisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-decisions-list` |
 | `library.backlinks.provisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-provisions-list` |
+| `library.collections.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-create` |
+| `library.collections.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library collections-delete` |
+| `library.collections.list` | read | stella:read | — | generic invoke → `stella capability library collections-list` |
+| `library.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-update` |
 | `library.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library create` |
 | `library.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library delete` |
 | `library.editions.annotations.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-create` |
@@ -352,6 +356,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. No JSON-transport alternative: Library import inspection requires uploaded source files. |
 | `library.list` | read | stella:read | — | generic invoke → `stella capability library list` |
 | `library.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library update` |
+| `library.works.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library works-collections-update` |
 
 ## lists
 

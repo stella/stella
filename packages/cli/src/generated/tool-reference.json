@@ -1853,6 +1853,34 @@
   },
   {
     "access": "write",
+    "command": ["capability", "library", "collections-create"],
+    "description": "Create an internal library collection (or nested subcollection) for the active organization.",
+    "name": "capability:library.collections.create",
+    "title": "library.collections.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "library", "collections-delete"],
+    "description": "Delete an internal library collection and its subcollections without deleting any books.",
+    "name": "capability:library.collections.delete",
+    "title": "library.collections.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "collections-list"],
+    "description": "List all Zotero-style internal library collections for the active organization.",
+    "name": "capability:library.collections.list",
+    "title": "library.collections.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "collections-update"],
+    "description": "Rename or move an internal library collection within the active organization.",
+    "name": "capability:library.collections.update",
+    "title": "library.collections.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "library", "create"],
     "description": "Create an internal library work (statutory commentary, monograph, textbook, or manual) for the active organization.",
     "name": "capability:library.create",
@@ -1948,6 +1976,13 @@
     "description": "Update bibliographic metadata (title, authors, kind, language, jurisdiction, primary act ELI) for an internal library work.",
     "name": "capability:library.update",
     "title": "library.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "works-collections-update"],
+    "description": "Set the exact list of Zotero-style collections an internal library work belongs to.",
+    "name": "capability:library.works.collections.update",
+    "title": "library.works.collections.update"
   },
   {
     "access": "write",

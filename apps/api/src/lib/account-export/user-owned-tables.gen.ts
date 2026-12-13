@@ -87,6 +87,8 @@ export const USER_OWNED_TABLE_NAMES = [
   "legal_reader_annotations",
   "legal_reader_answers",
   "legislation_matter_links",
+  "library_collection_works",
+  "library_collections",
   "library_editions",
   "library_editorial_coverages",
   "library_source_files",
