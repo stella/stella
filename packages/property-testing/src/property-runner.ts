@@ -1,8 +1,6 @@
 /** The script that runs a workspace's property tests, preload included. */
 export const PROPERTY_SCRIPT = "test:property";
 
-export const PROPERTY_PRELOAD = "@stll/property-testing/preload";
-
 // This package tests the property runner itself, so its properties stay in
 // its ordinary suite and it has no property script.
 const PROPERTY_TESTING_WORKSPACE = "packages/property-testing";

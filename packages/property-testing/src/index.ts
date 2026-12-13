@@ -15,11 +15,7 @@ import {
 import { failureFingerprint } from "./failure-fingerprint";
 import { PROPERTY_SEEDS_FILE, readPinnedSeeds } from "./pinned-seeds";
 import type { PinnedSeed } from "./pinned-seeds";
-import {
-  PROPERTY_PRELOAD,
-  PROPERTY_SCRIPT,
-  propertyRunnerOf,
-} from "./property-runner";
+import { PROPERTY_SCRIPT, propertyRunnerOf } from "./property-runner";
 import type { PropertyRunner } from "./property-runner";
 import { PropertyTestConfigError } from "./property-test-config-error";
 
@@ -282,11 +278,11 @@ const testTitlePattern = (id: string): string =>
 const runnerCommand = (runner: PropertyRunner): string => {
   switch (runner.type) {
     case "root":
-      return `bun test --preload ${PROPERTY_PRELOAD}`;
+      return "bun test --preload @stll/property-testing/preload";
     case "property-script":
       return `bun run --cwd ${shellQuote(runner.workspace)} ${PROPERTY_SCRIPT}`;
     case "test-script":
-      return `bun run --cwd ${shellQuote(runner.workspace)} test --preload ${PROPERTY_PRELOAD}`;
+      return `bun run --cwd ${shellQuote(runner.workspace)} test --preload @stll/property-testing/preload`;
     default:
       runner satisfies never;
       return panic("Unhandled property runner");
