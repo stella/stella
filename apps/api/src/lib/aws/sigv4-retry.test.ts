@@ -83,7 +83,7 @@ const fixtureRuntime = ({
         ...request,
         addresses: [{ address: "127.0.0.1", family: 4 }],
         url: new URL(`http://127.0.0.1:${port}${pathname}${search}`),
-        timeoutMs: timeout.ms,
+        timeoutMs: timeout.ms, // timeout: the request's own remaining budget
         timeoutPolicy: timeout.type,
         redirect,
       });
@@ -384,7 +384,11 @@ describe("the caller's budget", () => {
     const { runtime } = fixtureRuntime({ port: service.server.port ?? 0 });
 
     const sent = await sendSignedAwsRequest(
-      { ...request, retry: "transient", timeoutMs: 1000 },
+      {
+        ...request,
+        retry: "transient",
+        timeoutMs: 1000, // timeout under test
+      },
       runtime,
     );
 
