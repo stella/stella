@@ -1742,6 +1742,49 @@ const canonicalJson = (value: unknown): string => {
 export const corpusIndexContractDigest = (value: unknown): string =>
   hashSha256Hex(canonicalJson(value));
 
+/**
+ * What a generation's digest covers: the whole manifest up to `case_law_v12`
+ * and for legislation, whose registered digests it must keep matching. From
+ * `case_law_v13` on, without the split target and the merge policy. The engine
+ * changes both on an existing index and neither changes a document or when an
+ * ingest publishes, so a new value asks for no rebuild. The commit window and the indexing memory stay covered: publish fences and the
+ * offline build's shards are sized by them.
+ */
+const digestedManifest = (manifest: CorpusIndexManifest): unknown => {
+  switch (manifest.generation) {
+    case "case_law_v5":
+    case "case_law_v6":
+    case "case_law_v7":
+    case "case_law_v8":
+    case "case_law_v9":
+    case "case_law_v10":
+    case "case_law_v11":
+    case "case_law_v12":
+    case "legislation_v2":
+    case "legislation_v3":
+      return manifest;
+    case "case_law_v13": {
+      const { engine, ...contract } = manifest;
+      const { indexing_settings: settings, ...config } = engine.indexConfig;
+      const {
+        merge_policy: _mergePolicy,
+        split_num_docs_target: _splitTarget,
+        ...covered
+      } = settings;
+      return {
+        ...contract,
+        engine: {
+          ...engine,
+          indexConfig: { ...config, indexing_settings: covered },
+        },
+      };
+    }
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
+
 const manifestDigestByIdentity = new WeakMap<CorpusIndexManifest, string>();
 
 export const corpusIndexManifestDigest = (
@@ -1751,7 +1794,7 @@ export const corpusIndexManifestDigest = (
   if (cachedDigest !== undefined) {
     return cachedDigest;
   }
-  const digest = corpusIndexContractDigest(manifest);
+  const digest = corpusIndexContractDigest(digestedManifest(manifest));
   manifestDigestByIdentity.set(manifest, digest);
   return digest;
 };

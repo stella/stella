@@ -249,7 +249,7 @@ const FROZEN_CONTRACTS = {
   case_law_v13: {
     groups: "a698bc1115f74f4028e5270f4d7031d0893c3c92d92a5c6400ae31176170a085",
     fingerprints:
-      "68005cccc8392e33a0b3f2c0be7455f4a3ea7faa59a5d11c69b8ef57cb7e07ab",
+      "326a43c387dd4e14f2e92cfbaa216f73c8231f1419b9bac493174a0125cc2b7e",
     documents:
       "8368b0e431a33ca7d161e7265a9aea091b6936d67dd83d1f42e53102ce9cdb4a",
   },

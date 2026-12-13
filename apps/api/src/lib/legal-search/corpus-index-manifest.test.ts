@@ -11,6 +11,7 @@ import {
   CITATION_AUTHORITY_BUCKETS,
 } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
+  type CorpusIndexConfig,
   DECISION_TERMS_FIELD,
   DECISION_TERMS_PARTIAL_FIELD,
   DECISION_TIMESTAMP_FIELD,
@@ -64,7 +65,7 @@ const EXPECTED_DIGESTS = {
   case_law_v12:
     "e5823ae6f0db6d8640b79a1363c1b53d53220f57d81f2104e38b5c56ac0feb95",
   case_law_v13:
-    "a2b1a80ac1fb600e08b449b20c831bab88d327d72853a12f28102b3d488246fa",
+    "742c63da7eabaa160b69849a7b02e494d684ed221f455c24cf816a6d45e8ccbb",
   legislation_v2:
     "dc252d8635081d8037e7f9b1aca6713181a27390e8eb6dda54139ae6a1e68583",
   legislation_v3:
@@ -286,6 +287,44 @@ test("revision retrieval capability follows each manifest mapping", () => {
   expect(() => corpusIndexRevisionRetrieval(malformed)).toThrow(
     "Corpus manifest does not map its projection revision field",
   );
+});
+
+test("only case_law_v13's split target and merge policy can move without its digest", () => {
+  type IndexingSettings = CorpusIndexConfig["indexing_settings"];
+  const changes = {
+    split_num_docs_target: (settings: IndexingSettings) => {
+      settings.split_num_docs_target = 1;
+    },
+    merge_policy: (settings: IndexingSettings) => {
+      settings.merge_policy.maturation_period = "4h";
+    },
+    commit_timeout_secs: (settings: IndexingSettings) => {
+      settings.commit_timeout_secs = 1;
+    },
+    resources: (settings: IndexingSettings) => {
+      settings.resources = { heap_size: 1 };
+    },
+    docstore_blocksize: (settings: IndexingSettings) => {
+      settings.docstore_blocksize = 1;
+    },
+  };
+  for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
+    const free = Object.entries(changes).flatMap(([name, change]) => {
+      const changed = structuredClone(manifest);
+      change(changed.engine.indexConfig.indexing_settings);
+      expect(changed).not.toEqual(manifest);
+      return corpusIndexManifestDigest(changed) ===
+        corpusIndexManifestDigest(manifest)
+        ? [name]
+        : [];
+    });
+    expect([manifest.generation, free]).toEqual([
+      manifest.generation,
+      manifest.generation === "case_law_v13"
+        ? ["split_num_docs_target", "merge_policy"]
+        : [],
+    ]);
+  }
 });
 
 test("manifest digests pin every semantic array and ignore object key order", () => {
