@@ -619,7 +619,10 @@ const declareRouteSmokeGroup = ({
         [...networkResults.entries()]
           .toSorted(([a], [b]) => a.localeCompare(b))
           .map(([route, metrics]) => {
-            const criticalDepthChain = criticalDepthChainOf(metrics.depthChain);
+            const criticalDepthChain = criticalDepthChainOf(
+              metrics.depthChain,
+              route,
+            );
             return [
               route,
               {

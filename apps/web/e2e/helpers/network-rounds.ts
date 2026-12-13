@@ -95,8 +95,28 @@ const BACKGROUND_WATERFALL_ENDPOINTS = new Set([
   "GET /v1/chat/threads/grouped",
 ]);
 
-export const isBackgroundWaterfallEndpoint = (key: string): boolean =>
-  BACKGROUND_WATERFALL_ENDPOINTS.has(key);
+/**
+ * Endpoints that are ambient background chrome on most routes, but supply
+ * primary page content on specific routes where they must stay in the
+ * critical depth chain.
+ */
+const ROUTE_PRIMARY_ENDPOINTS: Readonly<Record<string, ReadonlySet<string>>> = {
+  "/chat/history": new Set([
+    "GET /v1/chat/threads",
+    "GET /v1/chat/threads/grouped",
+  ]),
+  "/settings/organization/tools": new Set(["GET /v1/mcp/connectors"]),
+};
+
+export const isBackgroundWaterfallEndpoint = (
+  key: string,
+  route?: string,
+): boolean => {
+  if (route !== undefined && ROUTE_PRIMARY_ENDPOINTS[route]?.has(key)) {
+    return false;
+  }
+  return BACKGROUND_WATERFALL_ENDPOINTS.has(key);
+};
 
 /**
  * Projects a full round chain down to rounds that carry at least one
@@ -104,7 +124,10 @@ export const isBackgroundWaterfallEndpoint = (key: string): boolean =>
  */
 export const criticalDepthChainOf = (
   depthChain: readonly (readonly string[])[],
+  route?: string,
 ): string[][] =>
   depthChain
-    .map((round) => round.filter((key) => !isBackgroundWaterfallEndpoint(key)))
+    .map((round) =>
+      round.filter((key) => !isBackgroundWaterfallEndpoint(key, route)),
+    )
     .filter((round) => round.length > 0);

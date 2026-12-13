@@ -1215,5 +1215,19 @@ describe("per-request scale evidence", () => {
       ["GET /v1/workspaces/:id"],
       ["GET /v1/entities/:id"],
     ]);
+    expect(criticalDepthChainOf(chain, "/chat/history")).toEqual([
+      ["GET /api/auth/get-session"],
+      ["GET /v1/workspaces/:id"],
+      ["GET /v1/entities/:id"],
+      ["GET /v1/chat/threads"],
+    ]);
+    expect(criticalDepthChainOf(chain, "/settings/organization/tools")).toEqual(
+      [
+        ["GET /api/auth/get-session"],
+        ["GET /v1/workspaces/:id"],
+        ["GET /v1/mcp/connectors"],
+        ["GET /v1/entities/:id"],
+      ],
+    );
   });
 });
