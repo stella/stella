@@ -27,7 +27,7 @@ options=()
 files=()
 while (($# > 0)); do
   case "$1" in
-    -t | --test-name-pattern | --timeout | --preload | --reporter | --reporter-outfile)
+    -t | --test-name-pattern | --timeout | --reporter | --reporter-outfile)
       if (($# < 2)); then
         echo "$1 needs a value" >&2
         exit 2
