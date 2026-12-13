@@ -122,7 +122,8 @@ before it is read, and a subagent cannot ask them.
 
 As soon as you know the name, the side, and the first position, create the
 playbook: `name`, a one-line `description`, and that one position, all in
-the playbook's language. Never send `scope` unless the user chose buyer, seller
+the playbook's language. A position section 4 has you ask about is not known
+until the user answers. Never send `scope` unless the user chose buyer, seller
 or neutral themselves, in any language; an option you wrote is your word, not
 theirs. A customer is not a buyer and a supplier is not a seller: a
 customer, supplier, recipient, discloser, controller, or processor gets no
@@ -157,9 +158,11 @@ For each graded position, fill every field that applies:
 
 Ask the user only where the organization's stance changes a tier (a liability
 cap, a term, exclusivity, and the like), batched, with your drafted position
-as the offered answer. With contracts, ask only where they disagree with each
-other or are silent; where they agree, take the position from them without
-asking.
+as the offered answer. With contracts, take a position without asking only
+where at least two signed contracts the user picked agree on it. Where they
+disagree, where they are silent, or where only one contract supports the
+position, ask, with the position the contracts suggest as the offered answer,
+and save it only once the user has answered.
 
 If the contract type matches one of stella's starter playbooks (NDA, DPA, MSA,
 SaaS), mention that the user can start from it on the playbooks page instead.
