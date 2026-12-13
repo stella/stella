@@ -62,6 +62,7 @@ import {
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { DefaultPendingComponent } from "@/components/route-components";
 import { useAnalytics } from "@/lib/analytics/provider";
+import type { DocumentTimingSurface } from "@/lib/analytics/types";
 import { detached } from "@/lib/detached";
 import { findDocumentSearchResult } from "@/lib/document-search";
 import type { DocumentSearchResult } from "@/lib/document-search";
@@ -170,6 +171,7 @@ type PeekPdfViewerProps = {
   /** Offered when the file has no preview; without it the state is text only. */
   onDownload?: (() => void) | undefined;
   colorMode?: PDFColorMode | undefined;
+  timingSurface?: DocumentTimingSurface | undefined;
 };
 
 export const PeekPdfViewer = (props: PeekPdfViewerProps) => {
@@ -221,6 +223,7 @@ const PeekPdfViewerContent = ({
   pdfPageSource,
   onDownload,
   colorMode = "system",
+  timingSurface,
 }: PeekPdfViewerProps) => {
   const isImageOrigin = mimeType?.startsWith("image/") ?? false;
   const pendingPdfPageScroll = useInspectorCommandStore(
@@ -318,6 +321,7 @@ const PeekPdfViewerContent = ({
             ? searchText
             : { type: "passage", text: pdfPassage.text }
         }
+        timingSurface={timingSurface}
         underOverlayBar={underOverlayBar}
       />
     </>
@@ -369,6 +373,7 @@ type PeekPdfViewportProps = {
   onSearchMatchSummaryChange?:
     ((summary: SearchMatchSummary) => void) | undefined;
   renderPageOverlay?: ((pageId: string) => ReactNode) | undefined;
+  timingSurface?: DocumentTimingSurface | undefined;
 };
 
 /**
@@ -384,6 +389,7 @@ export const PeekPdfViewport = ({
   isImageOrigin = false,
   pageSource,
   renderPageOverlay,
+  timingSurface,
   underOverlayBar,
   ...props
 }: PeekPdfViewportProps) => (
@@ -399,7 +405,11 @@ export const PeekPdfViewport = ({
     invertColors={resolvePDFInvertColors({ colorMode, isImageOrigin })}
     pageSource={pageSource}
     renderPage={(pageProps) => (
-      <PDFPage {...pageProps} renderOverlay={renderPageOverlay} />
+      <PDFPage
+        {...pageProps}
+        renderOverlay={renderPageOverlay}
+        timingSurface={timingSurface}
+      />
     )}
   />
 );
