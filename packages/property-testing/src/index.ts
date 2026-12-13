@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import fc from "fast-check";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,8 @@ import {
 import { failureFingerprint } from "./failure-fingerprint";
 import { PROPERTY_SEEDS_FILE, readPinnedSeeds } from "./pinned-seeds";
 import type { PinnedSeed } from "./pinned-seeds";
+import { PROPERTY_SCRIPT, propertyRunnerOf } from "./property-runner";
+import type { PropertyRunner } from "./property-runner";
 import { PropertyTestConfigError } from "./property-test-config-error";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
@@ -271,6 +274,21 @@ const testTitlePattern = (id: string): string =>
     (_placeholder: string, format?: string) => (format === "%" ? "%" : ".*"),
   );
 
+/** The command, run at the repository root, that starts a file's runner. */
+const runnerCommand = (runner: PropertyRunner): string => {
+  switch (runner.type) {
+    case "root":
+      return "bun test --preload @stll/property-testing/preload";
+    case "property-script":
+      return `bun run --cwd ${shellQuote(runner.workspace)} ${PROPERTY_SCRIPT}`;
+    case "test-script":
+      return `bun run --cwd ${shellQuote(runner.workspace)} test --preload @stll/property-testing/preload`;
+    default:
+      runner satisfies never;
+      return panic("Unhandled property runner");
+  }
+};
+
 export class PropertyAssertionError extends Error {
   readonly _tag = "PropertyAssertionError";
 
@@ -323,9 +341,8 @@ export function runProperty<Ts>({
     );
     const factorEnv =
       factor === 1 ? "" : ` PROPERTY_TEST_NUM_RUNS_FACTOR=${factor}`;
-    const workspace = file.split("/").slice(0, 2).join("/");
-    const testFile = `./${repoRelativePath(workspace, file)}`;
-    const replay = `PROPERTY_TEST_SEED=${details.seed} PROPERTY_TEST_PATH=${shellQuote(details.counterexamplePath ?? "")}${factorEnv} bun run --cwd ${shellQuote(workspace)} test --preload @stll/property-testing/preload ${shellQuote(testFile)} -t ${shellQuote(testTitlePattern(id))}`;
+    const runner = propertyRunnerOf(file);
+    const replay = `PROPERTY_TEST_SEED=${details.seed} PROPERTY_TEST_PATH=${shellQuote(details.counterexamplePath ?? "")}${factorEnv} ${runnerCommand(runner)} ${shellQuote(runner.testFile)} -t ${shellQuote(testTitlePattern(id))}`;
     const error =
       details.errorInstance instanceof Error
         ? details.errorInstance.message
