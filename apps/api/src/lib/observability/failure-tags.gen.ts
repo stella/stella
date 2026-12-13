@@ -513,6 +513,8 @@ export const FAILURE_TAGS = [
   "S3ObjectBudgetError",
   "S3ObjectMissingError",
   "S3ObjectReadError",
+  "S3ObjectRefusedError",
+  "S3ObjectTooLargeError",
   "S3PresignError",
   "SSEBroadcastError",
   "SafeOutboundFetchError",

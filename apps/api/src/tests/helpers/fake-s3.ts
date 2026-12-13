@@ -40,6 +40,8 @@ export type FakeS3Request = {
   readonly range: string | null;
   /** The `If-None-Match` header a PUT carried; `null` for an unconditional one. */
   readonly ifNoneMatch: string | null;
+  /** The access key the request was signed with; `null` when presigned. */
+  readonly accessKeyId: string | null;
 };
 
 export type FakeS3Failure = {
@@ -301,7 +303,33 @@ const listResponse = ({
   );
 };
 
+const signingAccessKeyId = (request: Request): string | null =>
+  /Credential=([^/]+)\//u.exec(
+    request.headers.get("authorization") ?? "",
+  )?.[1] ?? null;
+
+/** HeadObject has no body, so its failure carries no error code. */
+const failureResponse = (
+  method: FakeS3Method,
+  { code, status }: Pick<FakeS3Failure, "code" | "status">,
+  key: string,
+): Response =>
+  method === "HEAD"
+    ? new Response(null, { status })
+    : errorResponse(code, status, key);
+
+const ACCESS_DENIED = { code: "AccessDenied", status: 403 };
+
 export type FakeS3Options = {
+  /**
+   * Answer 403 for a request the signing credential has no grant for, before
+   * anything else about it is considered; every request is granted by default.
+   */
+  readonly isRefused?: (
+    request: Pick<FakeS3Request, "accessKeyId" | "key" | "method"> & {
+      exists: boolean;
+    },
+  ) => boolean;
   /** Override a successful whole-object GET to exercise transport body faults. */
   readonly readResponse?: (input: {
     object: FakeS3Object;
@@ -322,6 +350,7 @@ export type FakeS3Options = {
  */
 export const startFakeS3 = ({
   delayMs = 0,
+  isRefused = () => false,
   readResponse = ({ object, headers }) =>
     new Response(object.bytes, { status: 200, headers }),
 }: FakeS3Options = {}): FakeS3 => {
@@ -410,7 +439,9 @@ export const startFakeS3 = ({
     const range = method === "GET" ? request.headers.get("range") : null;
     const ifNoneMatch =
       method === "PUT" ? request.headers.get("if-none-match") : null;
+    const accessKeyId = signingAccessKeyId(request);
     requests.push({
+      accessKeyId,
       method,
       bucket,
       key,
@@ -420,9 +451,14 @@ export const startFakeS3 = ({
       ifNoneMatch,
     });
 
+    const exists = objects.has(objectId(bucket, key));
+    if (isRefused({ accessKeyId, exists, key, method })) {
+      return failureResponse(method, ACCESS_DENIED, key);
+    }
+
     const failure = takeFailure(method, key, copySourceKey);
     if (failure !== null) {
-      return errorResponse(failure.code, failure.status, key);
+      return failureResponse(method, failure, key);
     }
 
     const holdIndex = holds.findIndex(

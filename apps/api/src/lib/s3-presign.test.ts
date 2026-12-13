@@ -18,6 +18,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Base64 as hashSha256Base64 } from "@stll/sha256/node";
 import { Temporal } from "@stll/time";
 
+import { envBase } from "@/api/env-base";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { getS3 } from "@/api/lib/s3";
 import {
@@ -29,12 +30,16 @@ import {
   headObject,
   isS3KeyInSigningScope,
   issueDownloadLink,
+  isUnexplainedS3Refusal,
+  openTenantS3ObjectStream,
   presignDownloadUrl,
   presignUploadUrl,
   prewarmScopedDownloadSigning,
   readTenantS3ArrayBuffer,
+  readTenantS3ObjectMetadata,
   readTenantS3ObjectSize,
   resetAwsS3ClientForTesting,
+  S3ObjectRefusedError,
   SCOPED_CLIENT_CACHE_MAX_ENTRIES,
   setScopedS3ClientFactoryForTesting,
   setScopedSigningEnabledForTesting,
@@ -48,6 +53,7 @@ import type {
 import { SYNTHETIC_PRINCIPAL } from "@/api/lib/synthetic-principal/constants";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { startScopedOnlyS3 } from "@/api/tests/helpers/scoped-s3";
 
 const parseSignedHeaders = (url: string): Set<string> => {
   const parsed = new URL(url);
@@ -597,7 +603,8 @@ describe("scoped object operations", () => {
       Bucket: "stella",
       Key: "org_1/ws_1/file.pdf",
     });
-    expect(call?.at(2)).toBe(signal);
+    expect(call?.[2].signal).toBe(signal);
+    expect(call?.[2].maxBytes).toBe(FILE_SIZE_LIMIT_BYTES.document);
   });
 
   test("sizes an allowed tenant object through the read session", async () => {
@@ -943,8 +950,8 @@ describe("scoped object operations over the S3 wire protocol", () => {
             : undefined,
         ]);
         expect(failure).toMatchObject({
-          _tag: "S3PresignError",
-          message: "S3 object length does not satisfy the document byte limit",
+          _tag:
+            length === "oversized" ? "S3ObjectTooLargeError" : "S3PresignError",
         });
         expect(requests).toEqual([{ method: "GET", path: `/stella/${key}` }]);
         expect(controller.signal.aborted).toBe(false);
@@ -1149,3 +1156,212 @@ describe.skipIf(!rustfsReachable)(
     });
   },
 );
+
+describe("tenant operations the store does not serve", () => {
+  const scope = { organizationId: "org_1", workspaceId: "ws_1" };
+  const key = "org_1/ws_1/smlouva.pdf";
+  const signal = AbortSignal.timeout(10_000);
+  const operations = {
+    read: async () => await readTenantS3ArrayBuffer({ key, scope, signal }),
+    open: async () => await openTenantS3ObjectStream({ key, scope, signal }),
+    size: async () => await readTenantS3ObjectSize({ key, scope, signal }),
+    metadata: async () =>
+      await readTenantS3ObjectMetadata({ key, scope, signal }),
+  };
+  const bodyOperations = ["read", "open"] as const;
+  const headOperations = ["size", "metadata"] as const;
+  const write = async () =>
+    await writeTenantS3Object({
+      contentType: "application/pdf",
+      data: HELLO_BYTES,
+      key,
+      scope,
+      signal,
+    });
+
+  afterEach(() => {
+    resetAwsS3ClientForTesting();
+  });
+
+  test.each(bodyOperations)(
+    "a %s without the right to list cannot tell a withheld key from an absent one",
+    async (name) => {
+      const store = startScopedOnlyS3();
+      try {
+        expect(await rejectionOf(operations[name]())).toMatchObject({
+          _tag: "S3ObjectRefusedError",
+          established: "refused_or_missing",
+        });
+      } finally {
+        store.stop();
+      }
+    },
+  );
+
+  // HeadObject names no reason, so a refusal, an absence and an expired
+  // credential look alike there and none of them is a verdict.
+  test.each(headOperations)(
+    "a %s the store refuses says nothing about the object",
+    async (name) => {
+      const store = startScopedOnlyS3();
+      try {
+        const error = await rejectionOf(operations[name]());
+        expect(isUnexplainedS3Refusal(error)).toBe(true);
+        expect(S3ObjectRefusedError.is(error)).toBe(false);
+      } finally {
+        store.stop();
+      }
+    },
+  );
+
+  test("a body read refused without a reason says nothing about the object", async () => {
+    const refusal = Object.assign(new Error("UnknownError"), {
+      name: "Unknown",
+      $metadata: { httpStatusCode: 403 },
+    });
+    setTenantS3OperationHooksForTesting({
+      readObject: async () => await Promise.reject(refusal),
+    });
+    expect(await rejectionOf(operations.read())).toBe(refusal);
+  });
+
+  test.each([...bodyOperations, ...headOperations])(
+    "a %s the store answers with absence is missing",
+    async (name) => {
+      const store = startFakeS3();
+      try {
+        expect(await rejectionOf(operations[name]())).toMatchObject({
+          _tag: "S3ObjectMissingError",
+        });
+      } finally {
+        store.stop();
+      }
+    },
+  );
+
+  test("a refused write is a refusal, not a missing object", async () => {
+    const store = startFakeS3({ isRefused: () => true });
+    try {
+      expect(await rejectionOf(write())).toMatchObject({
+        _tag: "S3ObjectRefusedError",
+        established: "refused",
+      });
+    } finally {
+      store.stop();
+    }
+  });
+
+  test("a refused session is a refusal before any object is asked for", async () => {
+    const store = startFakeS3();
+    setScopedSigningEnabledForTesting(() => true);
+    const refusal = Object.assign(new Error("Not authorized to assume role"), {
+      name: "AccessDenied",
+      $metadata: { httpStatusCode: 403 },
+    });
+    setScopedS3ClientFactoryForTesting(
+      async () => await Promise.reject(refusal),
+    );
+    try {
+      expect(await rejectionOf(operations.read())).toMatchObject({
+        _tag: "S3ObjectRefusedError",
+        established: "refused",
+        cause: refusal,
+      });
+      expect(store.requests).toEqual([]);
+    } finally {
+      store.stop();
+    }
+  });
+
+  test.each([
+    ["InvalidAccessKeyId", 403],
+    ["SignatureDoesNotMatch", 403],
+    ["RequestTimeTooSkewed", 403],
+    ["AllAccessDisabled", 403],
+    ["InternalError", 500],
+    // The replay on a fresh client is refused alike.
+    ["ExpiredToken", 400],
+    ["ExpiredToken", 403],
+    ["ExpiredTokenException", 403],
+    ["RequestExpired", 403],
+    ["TokenRefreshRequired", 403],
+  ] as const)(
+    "%s with status %i says nothing about the object",
+    async (code, status) => {
+      const store = startFakeS3();
+      store.put(envBase.S3_BUCKET, key, HELLO_BYTES);
+      store.failNext({ code, method: "GET", status, times: 10 });
+      try {
+        expect(await rejectionOf(operations.read())).toMatchObject({
+          name: code,
+        });
+      } finally {
+        store.stop();
+      }
+    },
+  );
+
+  test.each([
+    ["ExpiredTokenException", 403],
+    ["InvalidClientTokenId", 403],
+    // An answer from something in front of the service.
+    ["Unknown", 403],
+  ] as const)(
+    "a session that fails with %s is no refusal",
+    async (name, httpStatusCode) => {
+      setScopedSigningEnabledForTesting(() => true);
+      const failure = Object.assign(new Error("The session did not open"), {
+        name,
+        $metadata: { httpStatusCode },
+      });
+      setScopedS3ClientFactoryForTesting(
+        async () => await Promise.reject(failure),
+      );
+      expect(await rejectionOf(operations.read())).toBe(failure);
+    },
+  );
+
+  test("reads to the caller's limit and refuses a byte more", async () => {
+    const store = startFakeS3();
+    store.put(envBase.S3_BUCKET, key, HELLO_BYTES);
+    const readUpTo = async (maxBytes: number) =>
+      await readTenantS3ArrayBuffer({ key, maxBytes, scope, signal });
+    try {
+      expect(new Uint8Array(await readUpTo(HELLO_BYTES.byteLength))).toEqual(
+        HELLO_BYTES,
+      );
+      expect(
+        await rejectionOf(readUpTo(HELLO_BYTES.byteLength - 1)),
+      ).toMatchObject({ _tag: "S3ObjectTooLargeError" });
+    } finally {
+      store.stop();
+    }
+  });
+
+  test("streams an object of its own scope and refuses any other key unasked", async () => {
+    const store = startScopedOnlyS3();
+    const foreignKey = "org_1/ws_2/smlouva.pdf";
+    for (const stored of [key, foreignKey]) {
+      store.put(envBase.S3_BUCKET, stored, HELLO_BYTES);
+    }
+    try {
+      const { chunks, sizeBytes } = await operations.open();
+      expect(sizeBytes).toBe(HELLO_BYTES.byteLength);
+      expect(Buffer.concat(await Array.fromAsync(chunks))).toEqual(
+        Buffer.from(HELLO_BYTES),
+      );
+      const asked = store.requests.length;
+      expect(
+        await rejectionOf(
+          openTenantS3ObjectStream({ key: foreignKey, scope, signal }),
+        ),
+      ).toMatchObject({
+        message: "S3 key is outside the requested signing scope",
+      });
+      expect(store.requests).toHaveLength(asked);
+      expect(store.ownerRequests()).toEqual([]);
+    } finally {
+      store.stop();
+    }
+  });
+});

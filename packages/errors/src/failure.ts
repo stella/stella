@@ -178,6 +178,12 @@ export const FAILURE_REASON_GRADE = {
   // refused the user itself (NOAUTH, WRONGPASS). No retry clears it: the
   // grant or the credential has to change.
   redis_access_denied: "defect",
+  // parser-output-unchanged: stored-object refusals grade telemetry only; no parser reads them.
+  // The object store refused a tenant object to its session, or cannot tell
+  // it from an absent one. No retry clears it: a grant or the key has to change.
+  storage_access_denied: "defect",
+  // The object store holds nothing under a key a live row names.
+  storage_object_missing: "defect",
   // 22007, 22008, 22P02: Postgres could not read a value as its column type.
   // A value that fails there passed input validation, so the gap is a defect.
   pg_invalid_input: "defect",

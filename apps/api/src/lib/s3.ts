@@ -1331,7 +1331,7 @@ export type S3ObjectStream = {
   chunks: AsyncIterable<Uint8Array>;
 };
 
-const readableChunks = async function* (
+export const readableChunks = async function* (
   stream: ReadableStream<unknown>,
 ): AsyncGenerator<Uint8Array> {
   const reader = stream.getReader();
