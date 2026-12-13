@@ -7655,6 +7655,8 @@
         "column:public.sharepoint_push_attempts.entity_feature_workspace_ids:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.sharepoint_push_attempts.entity_feature_workspace_ids:UPDATE:EFFECTIVE",
         "column:public.sharepoint_push_attempts.entity_feature_workspace_ids:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.sharepoint_push_attempts.entity_id:SELECT:EFFECTIVE",
+        "column:public.sharepoint_push_attempts.entity_id:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.sharepoint_push_attempts.entity_version_id:SELECT:EFFECTIVE",
         "column:public.sharepoint_push_attempts.entity_version_id:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.sharepoint_push_attempts.id:SELECT:EFFECTIVE",

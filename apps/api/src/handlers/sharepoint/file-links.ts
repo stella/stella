@@ -14,7 +14,12 @@ import {
 } from "@stll/api-contract/sharepoint";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { entityVersions, sharepointFileLinks } from "@/api/db/schema";
+import {
+  entities,
+  entityVersions,
+  fields,
+  sharepointFileLinks,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -570,6 +575,40 @@ export const keepLinkUpToDate = async (
     }),
   );
   return true;
+};
+
+/** The document's current version and the field holding its file. */
+export const readCurrentFile = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+  }: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
+) => {
+  const rows = await tx
+    .select({ versionId: entities.currentVersionId, fieldId: fields.id })
+    .from(entities)
+    .innerJoin(
+      fields,
+      and(
+        eq(fields.entityVersionId, entities.currentVersionId),
+        eq(fields.workspaceId, workspaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(entities.id, entityId),
+        eq(entities.workspaceId, workspaceId),
+        sql`${fields.content}->>'type' = 'file'`,
+      ),
+    )
+    .limit(1);
+  const row = rows.at(0);
+  if (row === undefined) {
+    return null;
+  }
+  const { versionId, fieldId } = row;
+  return versionId === null ? null : { versionId, fieldId };
 };
 
 /** A document's link as the link API reads and returns it. */

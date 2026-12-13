@@ -203,6 +203,7 @@
     "./oauth-callback-error": "./src/oauth-callback-error.ts",
     "./sharepoint": "./src/sharepoint.ts",
     "./sharepoint-access": "./src/sharepoint-access.ts",
+    "./sharepoint-file-name": "./src/sharepoint-file-name.ts",
     "./mobile-updates": "./src/mobile-updates.ts",
     "./desktop-account-link": "./src/desktop-account-link.ts",
     "./desktop-registry": "./src/desktop-registry.ts",

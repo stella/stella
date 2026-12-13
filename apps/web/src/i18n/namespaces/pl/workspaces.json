@@ -346,6 +346,7 @@
       "choose": "Wybierz",
       "compareDescription": "Zapisz porównanie wersji z SharePoint z wersją zapisaną tutaj jako wersję do przejrzenia. Bieżąca wersja się nie zmienia.",
       "compared": "Porównanie zapisano jako wersję {versionNumber, number}.",
+      "copyNotSaved": "Kopia nie została zapisana w SharePoint",
       "dismiss": "Zachowaj bieżącą wersję",
       "dismissDescription": "Dokument pozostaje w obecnej postaci. Twoja wersja pozostaje w historii wersji.",
       "dismissWaitingDescription": "Dokument pozostaje w obecnej postaci, dopóki ktoś go edytuje; potem zostanie do niego dodana wersja z SharePoint. Twoja wersja pozostaje w historii wersji.",
@@ -354,6 +355,7 @@
       "keepBothDescription": "Skopiuj wersję zapisaną tutaj do nowego dokumentu w tej sprawie. Ten dokument pozostaje w obecnej postaci.",
       "keepBothWaitingDescription": "Skopiuj wersję zapisaną tutaj do nowego dokumentu w tej sprawie. Wersja z SharePoint zostanie dodana do tego dokumentu, gdy nikt nie będzie go edytować.",
       "keptBoth": "Twoja wersja została skopiowana do nowego dokumentu.",
+      "keptBothSaved": "Twoja wersja została skopiowana do nowego dokumentu i zapisana w SharePoint obok oryginalnego pliku.",
       "later": "Zdecyduj później",
       "locked": "Plik jest zablokowany w SharePoint, na przykład otwarty w programie Word lub wyewidencjonowany. Twoja wersja została zachowana tutaj i nie została wysłana do SharePoint.",
       "notSavedTitle": "Nie zapisano w SharePoint",
@@ -361,6 +363,7 @@
       "notice": "Wersja zapisana tutaj nie dotarła do SharePoint.",
       "pushFailed": "Nie udało się zapisać w SharePoint",
       "refusedTitle": "SharePoint zachował swoją wersję",
+      "saveCopyBeside": "Zapisz kopię także w SharePoint, obok oryginalnego pliku",
       "title": "Wybierz, co zachować",
       "waiting": "Plik zmienił się w SharePoint, zanim dotarła tam wersja zapisana tutaj. Wersja z SharePoint zostanie dodana do dokumentu, gdy nikt nie będzie go edytować; wersja zapisana tutaj pozostaje w historii wersji."
     },
@@ -445,6 +448,24 @@
       "title": "Importuj z usługi SharePoint lub OneDrive"
     },
     "reconnectRequired": "Logowanie wygasło",
+    "save": {
+      "chooseFolder": "Wybierz ten folder",
+      "confirm": "Zapisać bieżącą wersję jako nowy plik w folderze <bdi>{folder}</bdi>?",
+      "description": "Wybierz folder dla <bdi>{fileName}</bdi>. Kolejne wersje tego dokumentu są zapisywane w tym samym pliku.",
+      "failed": "Nie udało się zapisać w SharePoint lub OneDrive",
+      "fileName": "Nazwa pliku",
+      "nameProblem": {
+        "edgeSpace": "Usuń spacje na początku lub na końcu nazwy.",
+        "empty": "Wpisz nazwę nowego pliku.",
+        "forbiddenCharacter": "Nazwa pliku nie może zawierać {characters} ani znaków sterujących.",
+        "reservedName": "Ta nazwa jest zarezerwowana przez SharePoint i Windows. Wybierz inną nazwę.",
+        "trailingDot": "Nazwa pliku nie może kończyć się kropką."
+      },
+      "openFolderFirst": "Najpierw otwórz Mój OneDrive lub bibliotekę dokumentów.",
+      "saved": "Zapisano w SharePoint lub OneDrive i połączono z tym dokumentem.",
+      "title": "Zapisz w SharePoint lub OneDrive",
+      "writeNotGranted": "Aby zapisać tutaj, połącz ponownie swoje konto Microsoft i zezwól aplikacji stella na zapisywanie plików."
+    },
     "sync": {
       "consent": "stella odczytuje w tle pliki aktualizowane na bieżąco za pomocą Twojego konta Microsoft, także podczas Twojej nieobecności.",
       "keepUpToDate": "Aktualizuj na bieżąco"

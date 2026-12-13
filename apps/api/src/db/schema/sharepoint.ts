@@ -422,6 +422,19 @@ const SHAREPOINT_PUSH_ATTEMPT_STATUSES = [
   SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
   SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
 ] as const;
+/** What one attempt writes. */
+export const SHAREPOINT_PUSH_ATTEMPT_KIND = {
+  /** A version replaces the content of the document's linked file. */
+  update: "update",
+  /** The document becomes a new file in a folder, and is linked to it. */
+  create: "create",
+} as const;
+export type SharepointPushAttemptKind =
+  (typeof SHAREPOINT_PUSH_ATTEMPT_KIND)[keyof typeof SHAREPOINT_PUSH_ATTEMPT_KIND];
+const SHAREPOINT_PUSH_ATTEMPT_KINDS = [
+  SHAREPOINT_PUSH_ATTEMPT_KIND.update,
+  SHAREPOINT_PUSH_ATTEMPT_KIND.create,
+] as const;
 const SHAREPOINT_WRITE_REFUSALS = [
   SHAREPOINT_WRITE_REFUSAL.remoteChanged,
   SHAREPOINT_WRITE_REFUSAL.remoteLocked,
@@ -431,11 +444,13 @@ const SHAREPOINT_WRITE_REFUSALS = [
   SHAREPOINT_WRITE_REFUSAL.reconnectRequired,
   SHAREPOINT_WRITE_REFUSAL.throttled,
   SHAREPOINT_WRITE_REFUSAL.upstream,
+  SHAREPOINT_WRITE_REFUSAL.nameTaken,
 ] as const;
 
-// One write of one document version to its linked file. The row commits
-// before the upload starts, so a crash between the upload and the link update
-// leaves a record the next write resolves.
+// One write of one document version to SharePoint: to its linked file
+// (`update`), or to a new file the document is then linked to (`create`). The
+// row commits before the upload starts, so a crash between the upload and the
+// link write leaves a record the next write resolves.
 export const sharepointPushAttempts = p.pgTable(
   "sharepoint_push_attempts",
   {
@@ -447,13 +462,30 @@ export const sharepointPushAttempts = p.pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
-    linkId: safeUuid<"sharepointFileLink">("link_id")
+    kind: p
+      .text("kind", { enum: SHAREPOINT_PUSH_ATTEMPT_KINDS })
       .notNull()
-      .references(() => sharepointFileLinks.id, { onDelete: "cascade" }),
+      .default(SHAREPOINT_PUSH_ATTEMPT_KIND.update)
+      .$type<SharepointPushAttemptKind>(),
+    /** `update`: the link whose file is written. */
+    linkId: safeUuid<"sharepointFileLink">("link_id").references(
+      () => sharepointFileLinks.id,
+      { onDelete: "cascade" },
+    ),
     /** The document version being written. */
     entityVersionId: safeUuid<"entityVersion">("entity_version_id").notNull(),
-    /** The file's ETag the write was conditioned on (`if-match`). */
-    baseEtag: p.text("base_etag").notNull(),
+    /** `update`: the file's ETag the write was conditioned on (`if-match`). */
+    baseEtag: p.text("base_etag"),
+    /** `create`: the document saved as a new file. */
+    entityId: safeUuid<"entity">("entity_id"),
+    /** `create`: Microsoft Graph id of the drive the new file goes to. */
+    driveId: p.text("drive_id"),
+    /** `create`: Microsoft Graph id of the folder the new file goes to. */
+    parentItemId: p.text("parent_item_id"),
+    /** `create`: the new file's name in that folder. */
+    fileName: p.text("file_name"),
+    /** `create`: SHA-256 (lowercase hex) of the bytes sent. */
+    contentHash: p.varchar("content_hash", { length: 64 }),
     status: p
       .text("status", { enum: SHAREPOINT_PUSH_ATTEMPT_STATUSES })
       .notNull()
@@ -491,10 +523,25 @@ export const sharepointPushAttempts = p.pgTable(
       .on(table.entityVersionId),
     p.index("sharepoint_push_attempts_actor_user_idx").on(table.actorUserId),
     p
+      .index("sharepoint_push_attempts_workspace_entity_idx")
+      .on(table.workspaceId, table.entityId),
+    // One new file per document is uploading at a time.
+    p
+      .uniqueIndex("sharepoint_push_attempts_started_create_uidx")
+      .on(table.workspaceId, table.entityId)
+      .where(sql`${table.kind} = 'create' AND ${table.status} = 'started'`),
+    p
       .foreignKey({
         columns: [table.workspaceId, table.organizationId],
         foreignColumns: [workspaces.id, workspaces.organizationId],
         name: "sharepoint_push_attempts_workspace_organization_fk",
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        columns: [table.entityId, table.workspaceId],
+        foreignColumns: [entities.id, entities.workspaceId],
+        name: "sharepoint_push_attempts_entity_workspace_fk",
       })
       .onDelete("cascade"),
     p
@@ -518,6 +565,44 @@ export const sharepointPushAttempts = p.pgTable(
         sql`, `,
       )})`,
     ),
+    p.check(
+      "sharepoint_push_attempts_kind_check",
+      sql`${table.kind} IN (${sql.join(
+        SHAREPOINT_PUSH_ATTEMPT_KINDS.map((kind) => sql`${kind}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "sharepoint_push_attempts_content_hash_check",
+      sql`${table.contentHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    // A create names no link: the link is written once the file exists.
+    stateFieldsCheck({
+      name: "sharepoint_push_attempts_kind_fields_check",
+      state: table.kind,
+      rules: {
+        update: {
+          required: [table.linkId, table.baseEtag],
+          absent: [
+            table.entityId,
+            table.driveId,
+            table.parentItemId,
+            table.fileName,
+            table.contentHash,
+          ],
+        },
+        create: {
+          required: [
+            table.entityId,
+            table.driveId,
+            table.parentItemId,
+            table.fileName,
+            table.contentHash,
+          ],
+          absent: [table.linkId, table.baseEtag],
+        },
+      },
+    }),
     stateFieldsCheck({
       name: "sharepoint_push_attempts_status_fields_check",
       state: table.status,
@@ -546,6 +631,7 @@ export const sharepointPushAttempts = p.pgTable(
           table.entityVersionId,
           { target: "entity_versions", kind: "owned-content" },
         ],
+        [table.entityId, { target: "entities", kind: "owned-content" }],
       ]),
     }),
   ],

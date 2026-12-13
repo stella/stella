@@ -3,8 +3,10 @@ import { describe, expect, test } from "bun:test";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_CONNECTION_STATE,
+  SHAREPOINT_WRITE_ACCESS,
   sharepointAccessFromRefusal,
   sharepointConnectionState,
+  sharepointWriteAccess,
 } from "./sharepoint-access.logic";
 
 describe("SharePoint gate", () => {
@@ -46,5 +48,34 @@ describe("SharePoint connection state", () => {
     expect(sharepointConnectionState({ status: "reconnect_required" })).toBe(
       SHAREPOINT_CONNECTION_STATE.reconnectRequired,
     );
+  });
+});
+
+describe("SharePoint write access", () => {
+  test("writes only with a connection that granted file writes", () => {
+    expect(
+      sharepointWriteAccess({
+        status: "connected",
+        capabilities: ["files.read", "files.readwrite"],
+      }),
+    ).toBe(SHAREPOINT_WRITE_ACCESS.granted);
+    expect(
+      sharepointWriteAccess({
+        status: "connected",
+        capabilities: ["files.read"],
+      }),
+    ).toBe(SHAREPOINT_WRITE_ACCESS.notGranted);
+  });
+
+  test("a missing or expired sign-in comes before the grant", () => {
+    expect(sharepointWriteAccess(null)).toBe(
+      SHAREPOINT_WRITE_ACCESS.notConnected,
+    );
+    expect(
+      sharepointWriteAccess({
+        status: "reconnect_required",
+        capabilities: ["files.read", "files.readwrite"],
+      }),
+    ).toBe(SHAREPOINT_WRITE_ACCESS.reconnectRequired);
   });
 });

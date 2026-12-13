@@ -119,6 +119,8 @@ const CORRESPONDENCE_EMAIL = `INSERT INTO correspondence (${EMAIL_COLUMNS}) VALU
 const CORRESPONDENCE_DATA_BOX = `INSERT INTO correspondence (id, organization_id, workspace_id, channel, source, source_entity_id, message_id, original_signature, data_box_envelope, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'data_box', 'upload', '${ENTITY_ID}', 'message', '{"status":"unverified"}', '{"messageId":"message"}', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'open')`;
 /** A synced SharePoint link of the fixture entity, checked by the fixture user. */
 const SHAREPOINT_FILE_LINK_INSERT = `INSERT INTO sharepoint_file_links (id, organization_id, workspace_id, entity_id, drive_id, item_id, web_url, remote_etag, remote_content_hash, mode, sync_user_id, next_check_at, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', 'drive', 'item', 'https://example.sharepoint.com/file', 'etag', repeat('c', 64), 'synced', 'user', '2026-12-09T00:00:00Z', 'open')`;
+/** A started create of the fixture entity as a new SharePoint file. */
+const SHAREPOINT_CREATE_ATTEMPT_INSERT = `INSERT INTO sharepoint_push_attempts (id, organization_id, workspace_id, kind, entity_id, entity_version_id, drive_id, parent_item_id, file_name, content_hash, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'create', '${ENTITY_ID}', '${ID_2}', 'drive', 'folder', 'Brief.docx', repeat('d', 64), 'open')`;
 /** An uploaded certified email; its source entity is the fixture entity. */
 const CORRESPONDENCE_PEC = `INSERT INTO correspondence (id, organization_id, workspace_id, direction, channel, source, source_entity_id, original_signature, certified_email_envelope, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'in', 'pec', 'upload', '${ENTITY_ID}', '{"status":"unverified"}', '{"system":"pec"}', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'open')`;
 /** A chat turn its owner handed over, waiting for another task to adopt it. */
@@ -2401,6 +2403,36 @@ const SEEDS = {
     "sharepoint_file_links_failure_code_check",
     SHAREPOINT_FILE_LINK_INSERT,
     { parents: withFixtureEntity },
+  ),
+  sharepoint_push_attempts_entity_workspace_fk: noRowSeed(
+    "sharepoint_push_attempts",
+    "sharepoint_push_attempts_entity_workspace_fk",
+    SHAREPOINT_CREATE_ATTEMPT_INSERT,
+    { parents: withFixtureEntity, scoped: true },
+  ),
+  sharepoint_push_attempts_content_hash_check: noRowSeed(
+    "sharepoint_push_attempts",
+    "sharepoint_push_attempts_content_hash_check",
+    SHAREPOINT_CREATE_ATTEMPT_INSERT,
+    { parents: withFixtureEntity, scoped: true },
+  ),
+  sharepoint_push_attempts_kind_check: noRowSeed(
+    "sharepoint_push_attempts",
+    "sharepoint_push_attempts_kind_check",
+    SHAREPOINT_CREATE_ATTEMPT_INSERT,
+    { parents: withFixtureEntity, scoped: true },
+  ),
+  sharepoint_push_attempts_kind_fields_check: noRowSeed(
+    "sharepoint_push_attempts",
+    "sharepoint_push_attempts_kind_fields_check",
+    SHAREPOINT_CREATE_ATTEMPT_INSERT,
+    { parents: withFixtureEntity, scoped: true },
+  ),
+  sharepoint_push_attempts_error_code_check: noRowSeed(
+    "sharepoint_push_attempts",
+    "sharepoint_push_attempts_error_code_check",
+    SHAREPOINT_CREATE_ATTEMPT_INSERT,
+    { parents: withFixtureEntity, scoped: true },
   ),
   document_review_runs_entity_workspace_fk: noRowSeed(
     "document_review_runs",

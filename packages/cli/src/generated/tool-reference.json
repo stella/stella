@@ -3264,6 +3264,13 @@
     "title": "sharepoint.imports.create"
   },
   {
+    "access": "write",
+    "command": ["capability", "sharepoint", "links-create"],
+    "description": "Save a document that has no SharePoint file as a new file in a SharePoint or OneDrive folder, with the caller's own Microsoft account, which must have granted file write access, and keep the document up to date with it. The file holds the document's current version. A folder that already holds the name is refused and nothing is replaced. Returns the link as sharepoint.links.get does. Refused while the matter is archived.",
+    "name": "capability:sharepoint.links.create",
+    "title": "sharepoint.links.create"
+  },
+  {
     "access": "destructive",
     "command": ["capability", "sharepoint", "links-delete"],
     "description": "Unlink a document from its SharePoint file. The document and its versions stay; it is no longer kept up to date. Importing the file again links it to the same document.",

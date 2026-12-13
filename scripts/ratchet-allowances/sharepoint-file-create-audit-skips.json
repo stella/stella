@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 4,
+  "reason": "Saving a document as a new SharePoint file records its attempt row before the upload and settles or refuses it after; the attempt is the save's own record with its actor, a claim that finds the document linked withdraws the attempt it recorded before anything is sent, a refused save changes nothing in SharePoint or the document, and the link it inserts is audited with its mode and keeper in the same transaction."
+}

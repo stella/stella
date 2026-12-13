@@ -5,12 +5,16 @@ import * as v from "valibot";
 
 import {
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_ROOT_ITEM_ID,
   SHAREPOINT_WRITE_REFUSAL,
   type SharepointWriteRefusalKind,
 } from "@stll/api-contract/sharepoint";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  createDriveItemWithContent,
+  createRefusalError,
+  type SharepointCreateRefusal,
   type SharepointWriteRefusal,
   UPLOAD_COMMIT_WINDOW_MS,
   UPLOAD_FAILURE,
@@ -565,6 +569,186 @@ describe("writing a linked file to SharePoint", () => {
   });
 });
 
+const FOLDER_ID = "01MATTERS";
+const FILE_NAME = "Lease review (2).docx";
+
+const folderWith = () => {
+  const graph = createFakeGraph();
+  graph.putFolder(DRIVE_ID, FOLDER_ID);
+  return graph;
+};
+
+const create = async (
+  graph: FakeGraph,
+  bytes: Uint8Array,
+  {
+    parentItemId = FOLDER_ID,
+    fetch = graph.fetch,
+  }: { parentItemId?: string; fetch?: typeof globalThis.fetch } = {},
+) =>
+  await withTestFetch(fetch, async () =>
+    createDriveItemWithContent({
+      accessToken,
+      driveId: DRIVE_ID,
+      parentItemId,
+      fileName: FILE_NAME,
+      bytes,
+    }),
+  );
+
+const createRefusalOf = (
+  result: Result<unknown, UploadFailure<SharepointCreateRefusal>>,
+): SharepointWriteRefusalKind | "created" =>
+  Result.isError(result) ? result.error.refusal.kind : "created";
+
+describe("creating a new file in a SharePoint folder", () => {
+  test("a free name becomes a file holding the bytes, through a session that fails on a taken name", async () => {
+    const graph = folderWith();
+    const bytes = fileOf(2 * UPLOAD_FRAGMENT_BYTES + 99);
+
+    const created = (await create(graph, bytes)).unwrap();
+
+    const stored = graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME);
+    expect(stored?.itemId).toBe(created.id);
+    expect(created.eTag).toBe(stored?.item.eTag ?? "");
+    expect(created.webUrl).toStartWith("https://contoso.sharepoint.com/");
+    expect(sameBytes(stored?.item.bytes ?? new Uint8Array(), bytes)).toBe(true);
+    expect(graph.requests.at(0)).toEqual({
+      kind: FAKE_GRAPH_REQUEST.createSession,
+      driveId: DRIVE_ID,
+      parentId: FOLDER_ID,
+      name: FILE_NAME,
+      conflictBehavior: "fail",
+      authorization: "Bearer graph-write-token-a1",
+    });
+    expect(
+      uploadHostRequests(graph).every(
+        ({ authorization }) => authorization === null,
+      ),
+    ).toBe(true);
+  });
+
+  test("the drive's root takes a new file by its own path", async () => {
+    const graph = createFakeGraph();
+
+    const created = await create(graph, fileOf(10), {
+      parentItemId: SHAREPOINT_ROOT_ITEM_ID,
+    });
+
+    expect(createRefusalOf(created)).toBe("created");
+    expect(graph.child(DRIVE_ID, SHAREPOINT_ROOT_ITEM_ID, FILE_NAME)).not.toBe(
+      null,
+    );
+  });
+
+  test("a taken name is refused before any byte is sent, and the file there is kept", async () => {
+    const graph = folderWith();
+    graph.put(DRIVE_ID, "01THEIRS", {
+      ...ORIGINAL,
+      name: FILE_NAME,
+      parentId: FOLDER_ID,
+    });
+
+    const created = await create(graph, fileOf(10));
+
+    expect(createRefusalOf(created)).toBe(SHAREPOINT_WRITE_REFUSAL.nameTaken);
+    expect(uploadHostRequests(graph)).toEqual([]);
+    expect(graph.item(DRIVE_ID, "01THEIRS").eTag).toBe(ORIGINAL.eTag);
+  });
+
+  test("a file of the name that appears during the upload refuses the commit", async () => {
+    const graph = folderWith();
+    let raced = false;
+    const racing: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const answer = await graph.fetch(input, init);
+        if (!raced && uploadHostRequests(graph).length > 0) {
+          raced = true;
+          graph.put(DRIVE_ID, "01THEIRS", {
+            ...EDITED_ELSEWHERE,
+            name: FILE_NAME,
+            parentId: FOLDER_ID,
+          });
+        }
+        return answer;
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const created = await create(graph, fileOf(UPLOAD_FRAGMENT_BYTES + 5), {
+      fetch: racing,
+    });
+
+    expect(createRefusalOf(created)).toBe(SHAREPOINT_WRITE_REFUSAL.nameTaken);
+    expect(graph.item(DRIVE_ID, "01THEIRS").eTag).toBe(EDITED_ELSEWHERE.eTag);
+  });
+
+  test("after the commit's answer is lost, the session started again meets the new file: unconfirmed, not refused", async () => {
+    const graph = folderWith();
+    graph.failFragments({ type: "lose_answer" });
+
+    const created = await create(graph, fileOf(10));
+
+    expect(createRefusalOf(created)).toBe(SHAREPOINT_WRITE_REFUSAL.nameTaken);
+    expect(Result.isError(created) && created.error.type).toBe(
+      UPLOAD_FAILURE.unconfirmed,
+    );
+    const file = graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME);
+    expect(file !== null && sameBytes(file.item.bytes, fileOf(10))).toBe(true);
+  });
+
+  test.each([
+    ["no address", { eTag: '"{NEW},1"' }],
+    ["no tag", { id: "01NEW" }],
+  ])(
+    "a commit answer naming %s fails unconfirmed, because the file landed",
+    async (_, answer) => {
+      const graph = folderWith();
+      const unusableCommitAnswer: typeof globalThis.fetch = Object.assign(
+        async (
+          input: Parameters<typeof globalThis.fetch>[0],
+          init?: RequestInit,
+        ) => {
+          const response = await graph.fetch(input, init);
+          return init?.method === "PUT" && response.status === 201
+            ? Response.json(answer, { status: 201 })
+            : response;
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+
+      const created = await create(graph, fileOf(10), {
+        fetch: unusableCommitAnswer,
+      });
+
+      expect(Result.isError(created) && created.error.type).toBe(
+        UPLOAD_FAILURE.unconfirmed,
+      );
+      const file = graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME);
+      expect(file !== null && sameBytes(file.item.bytes, fileOf(10))).toBe(
+        true,
+      );
+    },
+  );
+
+  test("a folder the member may not add to, or that is gone, names the folder", async () => {
+    const denied = folderWith();
+    denied.setState(DRIVE_ID, FOLDER_ID, "denied");
+    const gone = folderWith();
+    gone.setState(DRIVE_ID, FOLDER_ID, "deleted");
+
+    expect(createRefusalOf(await create(denied, fileOf(10)))).toBe(
+      SHAREPOINT_WRITE_REFUSAL.accessDenied,
+    );
+    expect(createRefusalOf(await create(gone, fileOf(10)))).toBe(
+      SHAREPOINT_WRITE_REFUSAL.remoteUnavailable,
+    );
+  });
+});
+
 describe("answering a refused write", () => {
   const REFUSALS = {
     [SHAREPOINT_WRITE_REFUSAL.remoteChanged]: {
@@ -603,8 +787,30 @@ describe("answering a refused write", () => {
       code: "upstream_unavailable",
     },
   } satisfies Record<
-    SharepointWriteRefusalKind,
+    SharepointWriteRefusal["kind"],
     { refusal: SharepointWriteRefusal; code: HandlerErrorCode }
+  >;
+  const CREATE_REFUSALS = {
+    [SHAREPOINT_WRITE_REFUSAL.nameTaken]: {
+      refusal: { kind: SHAREPOINT_WRITE_REFUSAL.nameTaken },
+      code: SHAREPOINT_REFUSAL_CODE.nameTaken,
+    },
+    [SHAREPOINT_WRITE_REFUSAL.accessDenied]: {
+      refusal: { kind: SHAREPOINT_WRITE_REFUSAL.accessDenied },
+      code: SHAREPOINT_REFUSAL_CODE.destinationDenied,
+    },
+    [SHAREPOINT_WRITE_REFUSAL.remoteUnavailable]: {
+      refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteUnavailable },
+      code: SHAREPOINT_REFUSAL_CODE.notFound,
+    },
+    [SHAREPOINT_WRITE_REFUSAL.remoteLocked]: REFUSALS.remote_locked,
+    [SHAREPOINT_WRITE_REFUSAL.quotaExceeded]: REFUSALS.quota_exceeded,
+    [SHAREPOINT_WRITE_REFUSAL.reconnectRequired]: REFUSALS.reconnect_required,
+    [SHAREPOINT_WRITE_REFUSAL.throttled]: REFUSALS.throttled,
+    [SHAREPOINT_WRITE_REFUSAL.upstream]: REFUSALS.upstream,
+  } satisfies Record<
+    SharepointCreateRefusal["kind"],
+    { refusal: SharepointCreateRefusal; code: HandlerErrorCode }
   >;
 
   test("every refusal answers with its own code, and a refusal the member can act on names the step", () => {
@@ -619,8 +825,16 @@ describe("answering a refused write", () => {
         expect(error.hint).toBeString();
       }
     }
-    expect(Object.keys(REFUSALS).toSorted()).toEqual(
-      Object.values(SHAREPOINT_WRITE_REFUSAL).toSorted(),
-    );
+    for (const { refusal, code } of Object.values(CREATE_REFUSALS)) {
+      expect(createRefusalError(refusal).code).toBe(code);
+    }
+    const kinds: SharepointWriteRefusalKind[] = [
+      ...Object.values(SHAREPOINT_WRITE_REFUSAL),
+    ];
+    expect(
+      [
+        ...new Set([...Object.keys(REFUSALS), ...Object.keys(CREATE_REFUSALS)]),
+      ].toSorted(),
+    ).toEqual(kinds.toSorted());
   });
 });
