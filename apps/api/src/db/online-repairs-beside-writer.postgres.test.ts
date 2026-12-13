@@ -1837,6 +1837,14 @@ const SEEDS = {
     },
     { ingestion: true },
   ),
+  case_law_decision_identifiers_type_values:
+    EARLIER_NOT_VALID_ROWS.case_law_decision_identifiers(
+      "case_law_decision_identifiers_type_values",
+    ),
+  case_law_decisions_case_number_type_values:
+    EARLIER_NOT_VALID_ROWS.case_law_decisions(
+      "case_law_decisions_case_number_type_values",
+    ),
   case_law_index_jobs_erasure_reason_values: typedNoRowSeed(
     caseLawIndexJobs,
     "case_law_index_jobs_erasure_reason_values",
