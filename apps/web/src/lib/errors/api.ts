@@ -70,6 +70,7 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
+import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 import {
   SSO_SETTINGS_REFUSAL_CODE,
   SSO_SIGN_IN_REQUIRED_CODE,
@@ -518,6 +519,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.matterContactCapacityExceeded",
   [MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE]:
     "errors.apiCodes.matterVisibilityWideningUnconfirmed",
+  [SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE]:
+    "errors.apiCodes.sharepointAccessWarningUnconfirmed",
   [MATTER_STEWARD_HANDOVER_REQUIRED_CODE]:
     "errors.apiCodes.matterStewardHandoverRequired",
   [CORRESPONDENCE_SOURCE_CHANGED_CODE]:

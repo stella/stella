@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import { Fragment, type ReactNode, useId, useRef, useState } from "react";
 
 import {
   useInfiniteQuery,
@@ -83,6 +83,8 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
+import { SharepointMatterReaders } from "./sharepoint-access-warning-dialog";
+import { isSharepointAccessWarningRefusal } from "./sharepoint-access-warning.logic";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_CONNECTION_STATE,
@@ -358,11 +360,14 @@ const postImportRound = async ({
   parentId,
   files,
   mode,
+  confirmAccessWarning,
 }: {
   workspaceId: string;
   parentId: string | null;
   files: readonly SharepointSelectedFile[];
   mode: SharepointFileLinkMode;
+  /** The member confirmed who will be able to read the files. */
+  confirmAccessWarning: boolean;
 }) => {
   const { results } = await invokeAppOnlyWrite(
     "sharepoint.imports.create",
@@ -373,6 +378,7 @@ const postImportRound = async ({
             items: files.map(({ driveId, itemId }) => ({ driveId, itemId })),
             parentId,
             mode,
+            ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
           },
           { fetch: { timeoutMs: SHAREPOINT_IMPORT_TIMEOUT_MS } },
         ),
@@ -397,6 +403,7 @@ type ImportRoundsInput = {
   workspaceId: string;
   parentId: string | null;
   mode: SharepointFileLinkMode;
+  confirmAccessWarning: boolean;
   /** Every picked file, in pick order. */
   files: readonly SharepointSelectedFile[];
   /** The files the last round sent. */
@@ -428,6 +435,7 @@ const continueImport = async ({
         workspaceId: input.workspaceId,
         parentId: input.parentId,
         mode: input.mode,
+        confirmAccessWarning: input.confirmAccessWarning,
         files: deferred,
       }),
     catch: (cause) =>
@@ -448,6 +456,15 @@ const continueImport = async ({
     results: [...results, ...round.value],
   });
 };
+
+type ImportRequest = {
+  files: readonly SharepointSelectedFile[];
+  confirmAccessWarning: boolean;
+};
+
+type AccessWarningState =
+  | { type: "closed" }
+  | { type: "confirming"; files: readonly SharepointSelectedFile[] };
 
 const SharepointBrowser = ({
   workspaceId,
@@ -503,9 +520,15 @@ const SharepointBrowser = ({
       ? mode
       : SHAREPOINT_FILE_LINK_MODE.snapshot;
 
+  // The files waiting for the member to confirm who will read them.
+  const [accessWarning, setAccessWarning] = useState<AccessWarningState>({
+    type: "closed",
+  });
+  const accessWarningTitleId = useId();
+
   const importFiles = useMutation({
     mutationKey: sharepointImportMutationKey(workspaceId),
-    mutationFn: async (files: readonly SharepointSelectedFile[]) => {
+    mutationFn: async ({ files, confirmAccessWarning }: ImportRequest) => {
       setSettledCount(0);
       const runMode = effectiveMode;
       // The first round's failure is the import's failure; later rounds keep
@@ -515,18 +538,20 @@ const SharepointBrowser = ({
         parentId,
         files,
         mode: runMode,
+        confirmAccessWarning,
       });
       return await continueImport({
         workspaceId,
         parentId,
         mode: runMode,
+        confirmAccessWarning,
         files,
         sent: files,
         results: first,
         onProgress: setSettledCount,
       });
     },
-    onSuccess: async ({ results, interruption }, files) => {
+    onSuccess: async ({ results, interruption }, { files }) => {
       const summary = summarizeSharepointImport(files, results);
       if (interruption !== null) {
         await reportFailure(interruption);
@@ -539,7 +564,15 @@ const SharepointBrowser = ({
       }
       onImported(summary);
     },
-    onError: reportFailure,
+    onError: async (error, { files, confirmAccessWarning }) => {
+      // The organization asks who will read the files: nothing was
+      // imported, so the member confirms and the same files go again.
+      if (!confirmAccessWarning && isSharepointAccessWarningRefusal(error)) {
+        setAccessWarning({ type: "confirming", files });
+        return;
+      }
+      await reportFailure(error);
+    },
   });
 
   const footerStatus = () => {
@@ -564,6 +597,49 @@ const SharepointBrowser = ({
       setSelection(change.selection);
     }
   };
+
+  // Asked in place of the picker: a second modal over this one would fight
+  // it for focus.
+  if (accessWarning.type === "confirming") {
+    const { files } = accessWarning;
+    return (
+      <>
+        <DialogFormState dirty />
+        <DialogPanel className="flex min-h-80 flex-col gap-3">
+          <section
+            aria-labelledby={accessWarningTitleId}
+            className="flex flex-col gap-2 text-sm"
+          >
+            <h3 className="font-medium" id={accessWarningTitleId}>
+              {t("sharepoint.accessWarning.title")}
+            </h3>
+            <p className="text-pretty">
+              {t("sharepoint.accessWarning.description")}
+            </p>
+            <SharepointMatterReaders workspaceId={workspaceId} />
+          </section>
+        </DialogPanel>
+        <DialogFooter>
+          <Button
+            onClick={() => {
+              setAccessWarning({ type: "closed" });
+            }}
+            variant="ghost"
+          >
+            {t("common.back")}
+          </Button>
+          <Button
+            onClick={() => {
+              setAccessWarning({ type: "closed" });
+              importFiles.mutate({ files, confirmAccessWarning: true });
+            }}
+          >
+            {t("common.import")}
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
 
   return (
     <>
@@ -651,7 +727,12 @@ const SharepointBrowser = ({
           disabled={selection.length === 0}
           disabledReason={t("common.selectAtLeastOneFile")}
           loading={importFiles.isPending}
-          onClick={() => importFiles.mutate(selection)}
+          onClick={() =>
+            importFiles.mutate({
+              files: selection,
+              confirmAccessWarning: false,
+            })
+          }
         >
           {t("common.import")}
         </Button>

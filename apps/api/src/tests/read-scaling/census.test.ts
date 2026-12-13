@@ -110,6 +110,10 @@ import {
   scenarioMembershipViolations,
 } from "./scenario-membership";
 import { readScalingScenarios } from "./scenarios";
+import {
+  sharepointAccessPolicyScalingScenario,
+  sharepointMatterReadersScalingScenario,
+} from "./sharepoint-access";
 import { sharepointBrowseScalingScenarios } from "./sharepoint-browse";
 import { sharepointCapabilitiesScalingScenario } from "./sharepoint-capabilities";
 import { sharepointConflictScalingScenario } from "./sharepoint-conflicts";
@@ -236,6 +240,8 @@ const measuredApiScenarios = [
   ...sharepointBrowseScalingScenarios,
   sharepointLinkScalingScenario,
   sharepointConflictScalingScenario,
+  sharepointMatterReadersScalingScenario,
+  sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
   ...rateCardScalingScenarios,
 ];

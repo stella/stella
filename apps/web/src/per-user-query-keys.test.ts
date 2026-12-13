@@ -25,6 +25,7 @@ import {
   sharepointAccessOptions,
   sharepointChildrenOptions,
   sharepointDrivesOptions,
+  sharepointMatterReadersOptions,
   sharepointSitesOptions,
 } from "@/features/sharepoint/sharepoint-queries";
 import { timeTimersOptions } from "@/features/time-timers/queries";
@@ -801,6 +802,17 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "sharepoint/oauth-callback.ts": {
     kind: "not-per-user",
     reason: OAUTH_REDIRECT,
+  },
+  "sharepoint/readers/list.ts": {
+    kind: "keyed",
+    calls: ["api.sharepoint.readers().get"],
+    files: [SHAREPOINT_QUERIES],
+    keys: () => [
+      sharepointMatterReadersOptions({
+        viewer: SHAREPOINT_VIEWER,
+        workspaceId: WORKSPACE,
+      }).queryKey,
+    ],
   },
   "sharepoint/sites/list.ts": {
     kind: "keyed",

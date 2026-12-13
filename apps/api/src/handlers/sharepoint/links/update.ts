@@ -8,10 +8,16 @@ import {
   SHAREPOINT_LINK_KEEPER,
   SHAREPOINT_REFUSAL_CODE,
 } from "@stll/api-contract/sharepoint";
+import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/sharepoint-access";
 
 import { sharepointConnections, sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import {
+  type AccessWarningOutcome,
+  confirmAccessWarningSchema,
+  sharepointAccessWarning,
+} from "@/api/handlers/sharepoint/access-warning";
 import {
   assertSharepointConnectionEnabled,
   requireSharepointSync,
@@ -66,6 +72,7 @@ const requestBody = v.variant("mode", [
       ),
       SHAREPOINT_LINK_KEEPER.current,
     ),
+    confirmAccessWarning: confirmAccessWarningSchema,
   }),
 ]);
 
@@ -77,7 +84,10 @@ const config = {
     "date. synced checks the file in the background with the Microsoft " +
     "account of the member who keeps it and adds each new SharePoint " +
     "version as a document version; snapshot stops that. Returns the link " +
-    "as sharepoint.links.get does.",
+    "as sharepoint.links.get does. When the organization asks members to " +
+    "confirm who can read files from SharePoint and anyone else can open " +
+    "the matter, turning synced on changes nothing and returns " +
+    `${SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE} unless confirmAccessWarning is set.`,
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityRealtimeUpdates,
@@ -256,6 +266,7 @@ const linkChanged = () =>
     hint: "Read the link with sharepoint.links.get, then send this again.",
   });
 
+const NO_WARNING = { type: "clear" } as const satisfies AccessWarningOutcome;
 const NOT_LINKED = Symbol("not-linked");
 const LINK_CHANGED = Symbol("link-changed");
 
@@ -301,6 +312,21 @@ const updateSharepointLink = createSafeHandler(
             }
             break;
           case SHAREPOINT_FILE_LINK_MODE.synced: {
+            // Only turning it on asks: a document already kept up to date
+            // was confirmed when it started following its file.
+            const warning =
+              link.mode === SHAREPOINT_FILE_LINK_MODE.synced
+                ? NO_WARNING
+                : await sharepointAccessWarning(tx, {
+                    organizationId,
+                    workspaceId,
+                    callerId: user.id,
+                    confirmed: body.confirmAccessWarning === true,
+                    subject: { type: "keep_up_to_date", entityId },
+                  });
+            if (warning.type === "unconfirmed") {
+              return warning.refusal;
+            }
             const current = await currentLinkKeeper(tx, {
               link,
               organizationId,
@@ -332,6 +358,9 @@ const updateSharepointLink = createSafeHandler(
               }))
             ) {
               return LINK_CHANGED;
+            }
+            if (warning.type === "confirmed") {
+              await recordAuditEvent(tx, warning.audit);
             }
             mutated = true;
             break;
