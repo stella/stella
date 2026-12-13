@@ -11,8 +11,9 @@
 
 import { CASE_LAW_RESEARCH_COLUMNS_PER_ORGANIZATION_MAX } from "@stll/api-contract";
 
-import { NO_QUESTION_COLUMNS } from "@/features/case-law/research/question-columns.logic";
 import type { QuestionColumn } from "@/features/case-law/research/question-columns.logic";
+
+const NO_QUESTION_COLUMNS: readonly QuestionColumn[] = [];
 
 /** Longer than any column id; a longer entry is typed junk, not an id. */
 const QUESTION_ID_MAX_LENGTH = 64;
