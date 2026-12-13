@@ -250,57 +250,133 @@ test("publisher spelling and printed citations converge on one section", () => {
   );
 });
 
-test("line numbers around section signs leave the cited work and path intact", () => {
+const targets = (text: string) =>
+  locateUsCodeCitations(text).map(({ work }) => usCodeWorkIdentifier(work));
+
+test("short runs retain ordinary wrapped sections and list entries", () => {
+  for (const [text, expected] of [
+    ["9 U.S.C. §\n4\n2020", ["9 U.S.C. 4"]],
+    ["9 U.S.C. §\n4 28 U.S.C. § 1291", ["9 U.S.C. 4", "28 U.S.C. 1291"]],
+    ["See 9 U.S.C. §\n4\n\nNext paragraph.", ["9 U.S.C. 4"]],
+    ["9 U.S.C. §\n16\n28 U.S.C. § 1291", ["9 U.S.C. 16", "28 U.S.C. 1291"]],
+    [
+      "under 9 U.S.C. §\n4 of the FAA.\n5 U.S.C. § 706",
+      ["9 U.S.C. 4", "5 U.S.C. 706"],
+    ],
+    ["1. See 9 U.S.C. §\n1.\n2 See also Smith.", ["9 U.S.C. 1"]],
+    ["28 U.S.C. §§ 1331,\n19 1332", ["28 U.S.C. 1331", "28 U.S.C. 19"]],
+    ["28 U.S.C. §§ 1331 and\n19 1332", ["28 U.S.C. 1331", "28 U.S.C. 19"]],
+    ["28 U.S.C. §\n28 The court held\n1 Next page.", ["28 U.S.C. 28"]],
+    ["28 U.S.C.\n2020", ["28 U.S.C. 2020"]],
+    ["28 U.S.C.\n19 § 1391", ["28 U.S.C. 1391"]],
+    ["section 1915A of title 28, United States Code", ["28 U.S.C. 1915a"]],
+    ["15 U.S.C. § 168111", []],
+  ] as const) {
+    expect(targets(text)).toEqual([...expected]);
+  }
+});
+
+test("numbered runs span gaps and page resets", () => {
+  const paragraphs =
+    "1\nFacts\n2\nAnalysis\n3\nRecord\n4\nOrder\n5\n6 U.S.C. § 101";
+  expect(targets(paragraphs)).toEqual(["6 U.S.C. 101"]);
+  const prefix = "24 Order\n25 Background\n\nHeading\n26 Facts\n27 ";
+  expect(
+    targets(`${prefix}28 U.S.C. §\n28 The court held\n1 Next page.`),
+  ).toEqual([]);
+  expect(targets(`${prefix}28 U.S.C. §\n28 The court held`)).toEqual([
+    "28 U.S.C. 28",
+  ]);
+  for (const separator of [",", " and"]) {
+    const text = `14 Order\n15 Facts\n16 Findings\n17 Discussion\n18 28 U.S.C. §§ 1331${separator}\n19 1332`;
+    expect(targets(text)).toEqual(["28 U.S.C. 1331", "28 U.S.C. 1332"]);
+    const last = locateUsCodeCitations(text).at(-1);
+    expect(text.slice(last?.start, last?.end)).toBe("1332");
+  }
+});
+
+test("a short run preserves the printed section and its span", () => {
   assertProperty(
-    "line numbers around section signs leave the cited work and path intact",
+    "a short run preserves the printed section and its span",
     fc.property(
-      generated,
       fc.integer({ min: 1, max: 99 }),
-      ({ code, title, spelling, section, path: labels }, line) => {
-        const prefix = `${String(title)} ${spelling}`;
-        const suffix = `§ ${section}${labels.map((label) => `(${label})`).join("")}`;
-        for (const text of [
-          `${prefix}\n${suffix}`,
-          `${prefix}\n${String(line)} ${suffix}`,
-          `${prefix}\r\n  ${String(line)}\t${suffix}`,
-          `${prefix} §\n${String(line)} ${suffix.slice(2)}`,
-          `${prefix} §\n${suffix.slice(2)}`,
-          `${prefix}\n${String(line)} || ${suffix}`,
-          `${prefix}\n${String(line)}\n\n${suffix}`,
+      fc.integer({ min: 0, max: 4 }),
+      fc.constantFrom(" 2020", "\n2020", "\n\nNext paragraph.", " of the Act."),
+      (number, count, after) => {
+        const prefix = Array.from(
+          { length: count },
+          (_, i) => `${String(number + i)} Findings\n`,
+        ).join("");
+        const section = String(number + count);
+        const printed = `9 U.S.C. §\n${section}`;
+        expect(locateUsCodeCitations(`${prefix}${printed}${after}`)).toEqual([
+          {
+            work: { code: "usc", title: 9, section },
+            start: prefix.length,
+            end: prefix.length + printed.length,
+            path: [],
+            openEnded: false,
+          },
+        ]);
+      },
+    ),
+  );
+});
+
+test("numbering every line preserves citation targets", () => {
+  assertProperty(
+    "numbering every line preserves citation targets",
+    fc.property(
+      fc.array(generated, { minLength: 3, maxLength: 10 }),
+      fc.integer({ min: 1, max: 28 }),
+      (items, first) => {
+        const lines = items.flatMap(
+          ({ title, spelling, section, path: labels }, index) => [
+            `See ${String(title)} ${spelling}${index % 2 === 0 ? " §" : ""}`,
+            `${section}${labels.map((label) => `(${label})`).join("")}.`,
+          ],
+        );
+        lines.push("28 U.S.C. §§ 1331 and", "1332.");
+        const expected = items.map(
+          ({ code, title, section, path: labels }) => ({
+            identifier: `${String(title)} ${code} ${section}`,
+            path: labels,
+            openEnded: false,
+          }),
+        );
+        for (const section of ["1331", "1332"]) {
+          expected.push({
+            identifier: `28 U.S.C. ${section}`,
+            path: [],
+            openEnded: false,
+          });
+        }
+        for (const page of [
+          lines,
+          lines.map(
+            (line, i) => `${String(((first + i - 1) % 28) + 1)} ${line}`,
+          ),
         ]) {
-          expect(locateUsCodeCitations(text)).toEqual([
-            {
-              work: { code: code === "U.S.C." ? "usc" : "cfr", title, section },
-              path: labels,
-              openEnded: false,
-              start: 0,
-              end: text.length,
-            },
-          ]);
+          expect(
+            locateUsCodeCitations(page.join("\n")).map(
+              ({ work, path: labels, openEnded }) => ({
+                identifier: usCodeWorkIdentifier(work),
+                path: labels,
+                openEnded,
+              }),
+            ),
+          ).toEqual(expected);
         }
       },
     ),
   );
 });
 
-test("numbered interruptions and ordinary wrapped sections stay distinct", () => {
-  for (const text of [
-    "28 U.S.C. §\n27\n\n1 The motion was granted.",
-    "28 U.S.C.\n8 The district court held\n9 otherwise.",
-    "28 U.S.C. §\n19 ||",
-    "15 U.S.C. § 168111",
-  ]) {
-    expect(locateUsCodeCitations(text)).toEqual([]);
-  }
-  for (const text of [
-    "9 U.S.C. §\n\n4.",
-    "9 U.S.C.\n4 applies.",
-    "9 U.S.C. §\n4\nprovides",
-  ]) {
-    expect(locateUsCodeCitations(text).map(({ work }) => work.section)).toEqual(
-      ["4"],
-    );
-  }
+test("range endpoints cannot form a single work", () => {
+  const work = { code: "usc", title: 42, section: "1981-1983" } as const;
+  expect(isUsCodeWork(work)).toBe(false);
+  expect(parseUsCodeWorkIdentifier(usCodeWorkIdentifier(work))).toBeNull();
+  expect(usSectionIdentity("/us/usc/t42/s1981-1983").type).toBe("refused");
 });
 
 describe("US code citation properties", () => {

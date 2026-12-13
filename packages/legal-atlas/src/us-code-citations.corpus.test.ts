@@ -14,7 +14,11 @@ import { sha256Hex } from "@stll/sha256/node";
 import {
   locateUsCodeCitations,
   US_CODE_READER_REVISION,
+  usCodeAnchor,
+  usCodeReference,
+  usCodeWorkEli,
   usCodeWorkIdentifier,
+  usSectionIdentity,
 } from "./us-code-citations";
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
@@ -55,6 +59,10 @@ const golden = v.parse(
 );
 
 const revisionCases = [
+  "16 U.S.C. § 1a-10",
+  "section 1915A of title 28, United States Code",
+  "42 U.S.C. §§ 1981-1983",
+  "24 Order\n25 Discussion\n26 28 U.S.C. §§ 1331,\n27 1332 and\n28 1391(a)\n1 Conclusion",
   "28 U.S.C.\n19 § 1391(a)(1)",
   "28 U.S.C. §\n19 1391(a)(1)",
   "28 U.S.C.\n19(a)",
@@ -70,14 +78,46 @@ const revisionCases = [
   "42 U.S.C. § 2000e–2 et seq.",
 ];
 
-const readerDigests = {
-  1: "bba44e2ca2fcf53e8ac4302fd890abdc1a086ff7347bd061d5a7ff371aa11780",
+const revisionFixture = {
+  texts: [...revisionCases, ...snippets.map(({ text }) => text)],
+  addresses: [
+    "/us/usc/t16/s1a–10",
+    "/us/usc/t28/s1915A",
+    "/us/usc/t36/s100101",
+    "/us/usc/t54/s100301",
+    "/us/usc/t5/s3598",
+    "/us/usc/t5/s3598/other",
+    "/us/usc/t5/s4306...4308",
+    "/us/usc/t18a/pl/96/456/s9A",
+    "/us/usc/t42/s1981-1983",
+    "/us/usc/t55/s1",
+    "/us/usc/t5/ch1",
+    "unknown",
+    "https://www.ecfr.gov/current/title-26/section-1.409A-1",
+    "https://www.ecfr.gov/current/title-12/part-14/appendix-Appendix%20A",
+    "https://www.ecfr.gov/current/title-8/section-103.20-103.36",
+  ],
 };
 
-test("the reader revision pins full citation output including offsets", () => {
-  const inputs = [...revisionCases, ...snippets.map(({ text }) => text)];
-  const output = inputs.map((text) => locateUsCodeCitations(text));
-  expect(sha256Hex(JSON.stringify(output))).toBe(
+const readerDigests = {
+  2: "2c3d7f4063694da4e93b256f367d3968379ce5715666d1982c110bff4f0e7a73",
+};
+
+test("the revision pins citation spans, targets and publisher identities", () => {
+  const citations = revisionFixture.texts.map((text) =>
+    locateUsCodeCitations(text).map((citation) => {
+      const reference = usCodeReference(citation);
+      return {
+        citation,
+        identifier: usCodeWorkIdentifier(citation.work),
+        eli: usCodeWorkEli(citation.work),
+        reference,
+        anchor: reference === null ? null : usCodeAnchor(reference),
+      };
+    }),
+  );
+  const identities = revisionFixture.addresses.map(usSectionIdentity);
+  expect(sha256Hex(JSON.stringify({ citations, identities }))).toBe(
     readerDigests[US_CODE_READER_REVISION],
   );
 });

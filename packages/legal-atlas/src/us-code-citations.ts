@@ -87,6 +87,7 @@ export const isUsCodeWork = (work: UsCodeWork): boolean =>
   work.title >= 1 &&
   work.title <= US_CODES[work.code].maxTitle &&
   SECTION_PATTERNS[work.code].test(work.section) &&
+  readDesignator(work.code, work.section, 0)?.end === work.section.length &&
   // Elsewhere six digits can be a section with a footnote call attached.
   (work.code !== "usc" ||
     !/^\d{6}/u.test(work.section) ||
@@ -130,7 +131,7 @@ export const usCodeWorkEli = (work: UsCodeWork): string =>
     ? `/us/usc/t${String(work.title)}/s${work.section}`
     : `https://www.ecfr.gov/current/title-${String(work.title)}/section-${encodeURIComponent(work.section)}`;
 
-export const US_CODE_READER_REVISION = 1;
+export const US_CODE_READER_REVISION = 2;
 
 type UsSectionIdentity =
   | { type: "section"; work: UsCodeWork; eli: string }
@@ -161,15 +162,13 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
   if (title > US_CODES[code].maxTitle) {
     return { type: "refused", reason: "title" };
   }
-  if (code === "usc") {
-    const appendix = USLM_APPENDIX.exec(tail)?.groups?.["section"];
-    if (
-      appendix !== undefined &&
-      USC_SECTION.test(canonicalSection(code, appendix))
-    ) {
-      return { type: "appendix" };
-    }
-  } else if (ECFR_APPENDIX.test(tail)) {
+  const appendix = USLM_APPENDIX.exec(tail)?.groups?.["section"];
+  if (
+    code === "usc"
+      ? appendix !== undefined &&
+        USC_SECTION.test(canonicalSection(code, appendix))
+      : ECFR_APPENDIX.test(tail)
+  ) {
     return { type: "appendix" };
   }
   const parts = (code === "usc" ? USLM_SECTION : ECFR_SECTION).exec(
@@ -188,10 +187,7 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
     }
   }
   const work = { code, title, section } satisfies UsCodeWork;
-  if (
-    !isUsCodeWork(work) ||
-    readDesignator(code, section, 0)?.end !== section.length
-  ) {
+  if (!isUsCodeWork(work)) {
     return { type: "refused", reason: "section" };
   }
   return { type: other ? "shared" : "section", work, eli: usCodeWorkEli(work) };
@@ -199,8 +195,46 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
 
 // --- Reading --------------------------------------------------------------
 
-/** Whitespace between the parts of a citation, the no-break kinds included. */
-const GAP = String.raw`[\s\u00a0\u202f]`;
+// Figure spaces keep offsets while counting a blanked margin with its newline
+// as one gap, even in a list or a tightly spaced code token.
+const GAP = String.raw`(?:\n\u2007*(?!\u2007)|[^\S\n])`;
+
+const blankMargins = (text: string): string => {
+  const lines = text.split("\n");
+  const run: [number, string, number][] = [];
+  let previous = 0;
+  let nonblank = 0;
+  for (const [index, line] of lines.entries()) {
+    if (!line.trim()) {
+      continue;
+    }
+    nonblank += 1;
+    const digits = /^[^\S\r\n]*([1-9]\d{0,3})(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
+    if (digits === undefined) {
+      continue;
+    }
+    const number = Number(digits);
+    if (number !== previous + 1 && !(number === 1 && previous > 1)) {
+      run.length = 0;
+    }
+    previous = number;
+    run.push([index, line, nonblank]);
+    // Six consecutive numbers with at most three intervening lines of prose.
+    if (run.length < 6) {
+      continue;
+    }
+    const first = run.shift();
+    if (first !== undefined && nonblank - first[2] <= 8) {
+      for (const [row, original] of [first, ...run]) {
+        lines[row] = original.replace(
+          /^[^\S\r\n]*\d+[ \t]*(?:[|}\]]+[ \t]*)?/u,
+          (margin) => "\u2007".repeat(margin.length),
+        );
+      }
+    }
+  }
+  return lines.join("\n");
+};
 const DASH = String.raw`[\-\u2010\u2011\u2013]`;
 
 const USC_TOKEN = String.raw`(?:U\.${GAP}{0,2}S\.${GAP}{0,2}C\.(?:${GAP}?[ASU]\.)?(?![\p{L}])|(?<![\p{L}\p{N}])USC[AS]?(?![\p{L}\p{N}])|U\.${GAP}?S\.${GAP}{1,2}Code(?:${GAP}{1,2}(?:Annotated|Service))?|United${GAP}{1,2}States${GAP}{1,2}Code(?:${GAP}{1,2}(?:Annotated|Service))?)`;
@@ -240,18 +274,10 @@ const SECTION_SIGN = String.raw`(?:§${GAP}?§|§|\[§§?\])`;
  * and a word with a sign after it (`Section § 3742`).
  */
 const MARKER = sticky(
-  String.raw`${INTERPOSED},?${GAP}{0,16}(?:${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
-);
-/** A court-paper margin may include a scanned vertical rule. A line
- * containing only its number can also precede a page break or a footnote. */
-const MARGIN = sticky(
-  String.raw`\d{1,2}(?:[^\S\n]{0,8}[|}\]]{1,3}[^\S\n]{0,8}|[^\S\n]{1,16}(?=\d)|\s{0,16}(?=§)|\s{1,4}(?=\d{3})|(?<interrupted>[^\S\n]{0,8}\n(?=\s{0,8}\d{1,2}\s|[^\S\n]{0,8}\n)))`,
+  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:\d{1,6}[^\S\n]{0,16}(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
 );
 /** No marker at all: `28 U.S.C. 1331`, `12 CFR 1026.18`. */
-const MARKER_GAP = sticky(
-  String.raw`${INTERPOSED},?(?:${GAP}{0,3}\n[^\S\n]{0,16}(?=${MARGIN.source})|${GAP}{1,3})`,
-);
-
+const MARKER_GAP = sticky(String.raw`${INTERPOSED},?${GAP}{1,3}`);
 /** A code that carries no section here: its appendix, a part, a chapter. */
 const NOT_A_SECTION = sticky(
   String.raw`,?${GAP}{0,3}(?:[Aa]pp\.|[Pp](?:ar)?ts?\.?(?![\p{L}])|Subpart|[Cc]h\.|[Cc]hapter)`,
@@ -317,19 +343,9 @@ const pathLabels = (printed: string): string[] =>
     match[1] === undefined ? [] : [match[1]],
   );
 
-/**
- * A section number at `index`, and where it ends.
- *
- * A dash continues the number only where the Code itself numbers that way:
- * an inserted section's number is shorter than the one it follows
- * (`2000e-2`, `78j-1`, `300gg-11`, typeset with an en dash too), so a dash
- * before an equally long number opens a range (`1981-1983`,
- * `2000e-2000e-17`). A one-digit section with letters has no shorter number
- * to insert (`1a-2`, `1a-10`). A descending pair also cannot open an
- * ascending range (`8-1`, `300ff-101`). A CFR number continues only with the short tail a
- * Treasury, FAR or temporary rule carries, never with another section
- * (`1026.18-1026.20`).
- */
+/** A shorter tail usually marks an insertion (`2000e-2`). One-digit bases
+ * with letters (`1a-10`) and descending pairs (`8-1`, `300ff-101`) also
+ * admit insertions. A second full CFR number always starts a range. */
 const readDesignator = (
   code: UsCode,
   text: string,
@@ -550,38 +566,13 @@ const readSections = (code: UsCode, text: string, index: number): Element[] => {
   if (matchAt(NOT_A_SECTION, text, index) !== null) {
     return [];
   }
-  const initial =
+  const marker =
     matchAt(MARKER, text, index) ?? matchAt(MARKER_GAP, text, index);
-  if (initial === null) {
-    return [];
-  }
-  const wrapped = /\n[^\S\n]*$/u.test(initial[0]);
-  const margin = wrapped ? matchAt(MARGIN, text, endOf(initial)) : null;
-  if (margin?.groups?.["interrupted"] !== undefined) {
-    return [];
-  }
-  const following =
-    margin === null ? null : matchAt(MARKER, text, endOf(margin));
-  const first = readElement(code, text, endOf(following ?? margin ?? initial));
+  const first = marker === null ? null : readElement(code, text, endOf(marker));
   if (first === null) {
     return [];
   }
-  // A short, otherwise plausible section may itself be the margin when
-  // the next numbered line continues the sequence.
-  if (
-    wrapped &&
-    margin === null &&
-    /^\d{1,2}$/u.test(first.section) &&
-    first.path.length === 0
-  ) {
-    const next = /^[^\n]{0,160}\n\s{0,8}(\d{1,2})\s/u.exec(
-      text.slice(first.end, first.end + 175),
-    );
-    if (next !== null && wholeNumber(next[1]) === Number(first.section) + 1) {
-      return [];
-    }
-  }
-  const plural = PLURAL_MARKER.test((following ?? initial)[0]);
+  const plural = marker !== null && PLURAL_MARKER.test(marker[0]);
   const elements: Element[] = [first];
   let last = first;
   for (;;) {
@@ -636,7 +627,7 @@ const codeHitAt = (text: string, match: RegExpExecArray): CodeHit | null => {
 
 /** `section 1983 of title 42, United States Code`: the statutes' own form. */
 const PHRASE = new RegExp(
-  String.raw`(?<![\p{L}])[Ss]ection${GAP}{1,16}(?<section>${USC_NUMBER}[a-z]{0,4}(?:${DASH}\d{1,3}[a-z]{0,3}){0,2})(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)${GAP}{1,16}of${GAP}{1,16}(?:(?:[Tt]itle|TITLE)${GAP}{1,16})?(?<title>[1-9]\d?)(?:,|${GAP}{1,16}of${GAP}{1,2}the)?${GAP}{1,16}(?:United${GAP}{1,2}States${GAP}{1,2}Code|U\.${GAP}?S\.${GAP}?C\.)`,
+  String.raw`(?<![\p{L}])[Ss]ection${GAP}{1,16}(?<section>${USC_NUMBER}[a-zA-Z]{0,4}(?:${DASH}\d{1,4}[a-zA-Z]{0,3}){0,2})(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)${GAP}{1,16}of${GAP}{1,16}(?:(?:[Tt]itle|TITLE)${GAP}{1,16})?(?<title>[1-9]\d?)(?:,|${GAP}{1,16}of${GAP}{1,2}the)?${GAP}{1,16}(?:United${GAP}{1,2}States${GAP}{1,2}Code|U\.${GAP}?S\.${GAP}?C\.)`,
   "gu",
 );
 
@@ -663,8 +654,9 @@ const located = (
  * further listed section spans its own number.
  */
 export const locateUsCodeCitations = (
-  text: string,
+  input: string,
 ): LocatedUsCodeCitation[] => {
+  const text = blankMargins(input);
   const citations: LocatedUsCodeCitation[] = [];
   for (const match of text.matchAll(CODE_TOKEN)) {
     const hit = codeHitAt(text, match);
