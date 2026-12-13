@@ -19,7 +19,7 @@
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/sanctions",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/sanctions",
-    "test:property": "./scripts/test-property.sh --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')"
+    "test:property": "./scripts/test-property.sh --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts') --"
   },
   "dependencies": {
     "@stll/country-codes": "workspace:*",
