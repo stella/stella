@@ -251,7 +251,9 @@ const createRepository = (directory: string) => {
   publishPullRequests(proof, [mergedPullRequest]);
   // Pull request #1 reached main through the merge queue unless a test says
   // otherwise; an admin merge has no queue events.
-  const publishQueueTimeline = (events: readonly string[]) => {
+  const publishQueueTimeline = (
+    events: readonly { __typename: string; reason?: string }[],
+  ) => {
     writeFileSync(
       path.join(responses, "timeline-1"),
       JSON.stringify({
@@ -260,7 +262,7 @@ const createRepository = (directory: string) => {
             pullRequest: {
               timelineItems: {
                 pageInfo: { hasPreviousPage: false },
-                nodes: events.map((__typename) => ({ __typename })),
+                nodes: events,
               },
             },
           },
@@ -268,7 +270,10 @@ const createRepository = (directory: string) => {
       }),
     );
   };
-  publishQueueTimeline(["AddedToMergeQueueEvent", "MergedEvent"]);
+  publishQueueTimeline([
+    { __typename: "AddedToMergeQueueEvent" },
+    { __typename: "MergedEvent" },
+  ]);
   writeFileSync(
     path.join(responses, "pull-files"),
     JSON.stringify([
@@ -1171,7 +1176,7 @@ describe("merge-group receipt and the history since the previous release", () =>
     async () =>
       withRepository((fixture) => {
         receiptOnly(fixture);
-        fixture.publishQueueTimeline(["MergedEvent"]);
+        fixture.publishQueueTimeline([{ __typename: "MergedEvent" }]);
         const refused = fixture.checkHealth(true);
         expect(refused.exitCode).not.toBe(0);
         expect(refused.stderr.toString()).toContain(
@@ -1198,9 +1203,9 @@ describe("merge-group receipt and the history since the previous release", () =>
     withRepository((fixture) => {
       receiptOnly(fixture);
       fixture.publishQueueTimeline([
-        "AddedToMergeQueueEvent",
-        "RemovedFromMergeQueueEvent",
-        "MergedEvent",
+        { __typename: "AddedToMergeQueueEvent" },
+        { __typename: "RemovedFromMergeQueueEvent", reason: "manual" },
+        { __typename: "MergedEvent" },
       ]);
       const health = fixture.checkHealth(true);
       expect(health.exitCode).not.toBe(0);
@@ -1239,7 +1244,7 @@ describe("merge-group receipt and the history since the previous release", () =>
       withRepository((fixture) => {
         fixture.publishStatuses();
         fixture.publishReceipts(fixture.target);
-        fixture.publishQueueTimeline(["MergedEvent"]);
+        fixture.publishQueueTimeline([{ __typename: "MergedEvent" }]);
         // Green main/heavy and main/pr-depth, but tested on another main base.
         const statusesPath = path.join(
           fixture.responses,
@@ -1276,7 +1281,10 @@ describe("merge-group receipt and the history since the previous release", () =>
         // Discovery may still name the release head; validation refuses it.
         expect(fixture.checkHealth(true).exitCode).not.toBe(0);
         // Once the queue validated the history, the receipt replaces them.
-        fixture.publishQueueTimeline(["AddedToMergeQueueEvent", "MergedEvent"]);
+        fixture.publishQueueTimeline([
+          { __typename: "AddedToMergeQueueEvent" },
+          { __typename: "MergedEvent" },
+        ]);
         const covered = fixture.checkHealth();
         expect(covered.exitCode, covered.stderr.toString()).toBe(0);
         expect(fixture.discoverProof().stdout.toString().trim()).toBe(
