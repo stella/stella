@@ -11,7 +11,10 @@ import type { SQL } from "drizzle-orm";
 import { caseLawCitationHostReopens, caseLawCitations } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type {
+  CitationGraphTransaction,
+  ExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
 import {
   BEFORE_FIRST_CITATION,
@@ -371,9 +374,12 @@ export const hostReopenPageSql = ({
  * Read the next `limit` citations linked to a queued host after its cursor
  * and reopen the resolved ones, for the drain to settle in the same
  * transaction. The cursor passes the others too: a host whose remaining links
- * wait for the walk still ends, one bounded page at a time.
+ * wait for the walk still ends, one bounded page at a time. Exclusive
+ * admission keeps the page as read until its update.
  */
-export const reopenHostPage = async <TTx extends CitationGraphTransaction>(
+export const reopenHostPage = async <
+  TTx extends ExclusiveCitationGraphTransaction,
+>(
   tx: TTx,
   {
     host,
