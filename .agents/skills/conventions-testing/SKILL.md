@@ -124,17 +124,20 @@ production fails at that boundary.
 
 - **Proxy and origin parity:** Do not add dev-only or E2E-only reverse-proxy
   routes that production edges do not serve. Assert that redirects and browser
-  navigations stay on paths the production origin actually routes. [review]
+  navigations stay on paths the production origin actually routes.
+  [test: apps/web/vite.config.test.ts]
 - **Mounted route and plugin wiring:** When correctness or security depends on
   route registration, middleware (`bodyMode`, payload size caps, rate limits),
   or plugin hook ordering and path matchers, test through the mounted route or
   configured framework instance (not only the inner helper) and exercise the
   refusal branch. Do not maintain test-only copies of production request or
-  principal builders; call the production resolver. [review]
+  principal builders; call the production resolver.
+  [test: apps/api/src/lib/auth.test.ts]
 - **Complete auth and handoff journeys:** Browser specs for sign-in, OAuth, and
   session handoffs must cross the real session-creation step and assert the
   post-login continuation, not stop at the initial redirect or mock the auth
-  endpoint with `page.route`. [review]
+  endpoint with `page.route`.
+  [test: apps/web/e2e/specs/oauth-ui-redirect.spec.ts]
 
 ## Cross-runtime contracts
 

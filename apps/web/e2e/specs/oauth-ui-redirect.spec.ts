@@ -173,7 +173,9 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
     const postLoginUrl = new URL(redirectUrl, `${WEB_BASE_URL}/`);
     expect(postLoginUrl.pathname.startsWith("/oauth-ui")).toBe(false);
     expect(postLoginUrl.searchParams.has("sig")).toBe(false);
-    expect(["/consent", "/auth/organization"]).toContain(postLoginUrl.pathname);
+    expect(["/auth", "/consent", "/auth/organization"]).toContain(
+      postLoginUrl.pathname,
+    );
     expect(
       new URLSearchParams(postLoginUrl.hash.slice(1)).get("oauth_query"),
     ).not.toBeNull();
@@ -182,10 +184,12 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
       waitUntil: "domcontentloaded",
     });
     expect(continuationResponse?.status()).toBe(200);
+    await expect(page).toHaveURL(/\/(consent|auth\/organization)(#|$)/u, {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
     await expect(page.getByRole("heading").first()).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
-    expect(new URL(page.url()).pathname).toBe(postLoginUrl.pathname);
 
     const signedRequestUrls = requestUrls.filter((url) => {
       try {
