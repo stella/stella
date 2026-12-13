@@ -180,9 +180,10 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
       new URLSearchParams(postLoginUrl.hash.slice(1)).get("oauth_query"),
     ).not.toBeNull();
 
-    const continuationResponse = await page.goto(postLoginUrl.toString(), {
-      waitUntil: "domcontentloaded",
-    });
+    const continuationResponse =
+      (await page.goto(postLoginUrl.toString(), {
+        waitUntil: "domcontentloaded",
+      })) ?? (await page.reload({ waitUntil: "domcontentloaded" }));
     expect(continuationResponse?.status()).toBe(200);
     await expect(page).toHaveURL(/\/(consent|auth\/organization)(#|$)/u, {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
