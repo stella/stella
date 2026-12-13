@@ -15,6 +15,7 @@ import path from "node:path";
 import { isCanonicalFailureCancellation } from "./ci-cancellation-contract";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { definitelyFalse, hasStatusCheckFunction } from "./github-expression";
+import { lexShell } from "./install-free-ci";
 import {
   NETWORK_DEPTH_METHOD,
   prepareComparisonBaseline,
@@ -242,6 +243,7 @@ type WorkflowJob = {
   needs?: string | string[];
   permissions?: unknown;
   outputs?: Record<string, string>;
+  env?: unknown;
   steps: readonly {
     id?: string;
     name?: string;
@@ -279,14 +281,32 @@ const stepText = (
   return typeof value === "string" ? value : "";
 };
 
-/** A step that reads the budget the preparation writes. */
+/** Workflow, job and step `env`, outermost first: the innermost value wins. */
+const effectiveEnv = (scopes: readonly unknown[]): Record<string, unknown> =>
+  Object.assign({}, ...scopes.filter(isRecord));
+
+/** The words a shell step passes to its commands, whatever their quoting. */
+const shellWords = (run: string): string[] =>
+  lexShell(run).flatMap((event) => {
+    if (event.type === "command") {
+      return [...event.words];
+    }
+    // Source the lexer cannot read is searched as a whole.
+    return event.type === "unparsed" ? [run] : [];
+  });
+
+/** A step, with its effective env, that reads the budget the preparation writes. */
 const readsPreparedBaseline = (step: Record<string, unknown>): boolean => {
-  const env = step["env"];
+  const words = shellWords(stepText(step, "run"));
+  const profile = effectiveEnv([step["env"]])["E2E_EXECUTION_PROFILE"];
   return (
-    (isRecord(env) && env["E2E_EXECUTION_PROFILE"] === "network-baseline") ||
-    /test:e2e -- route-smoke\.spec\.ts|\.network-baseline-context\.json/u.test(
-      stepText(step, "run"),
-    )
+    words.some(
+      (word) =>
+        word.includes("route-smoke.spec.ts") ||
+        word.includes(".network-baseline-context.json"),
+    ) ||
+    // An inherited profile also reaches steps that run no browser tests.
+    (profile === "network-baseline" && words.includes("test:e2e"))
   );
 };
 
@@ -342,13 +362,20 @@ const runsWithoutPreparation = ({
 type PreparedBaselineProblemsOptions = {
   job: string;
   steps: Record<string, unknown>[];
+  /** The workflow's and the job's `env`. */
+  inheritedEnv?: readonly unknown[];
 };
 
 /** Readers of the prepared budget that can run although it was not prepared. */
 const preparedBaselineProblems = ({
   job,
-  steps,
+  steps: declaredSteps,
+  inheritedEnv = [],
 }: PreparedBaselineProblemsOptions): string[] => {
+  const steps = declaredSteps.map((step): Record<string, unknown> => ({
+    ...step,
+    env: effectiveEnv([...inheritedEnv, step["env"]]),
+  }));
   const prepare = steps.findIndex(
     (step) => step["uses"] === PREPARE_BASELINE_ACTION,
   );
@@ -567,18 +594,26 @@ describe("network baseline workflows", () => {
     const users: string[] = [];
     const problems = readdirSync(directory)
       .filter((file) => /\.ya?ml$/u.test(file))
-      .flatMap((file) =>
-        Object.entries(readWorkflowJobs(file)).flatMap(([name, { steps }]) => {
-          const job = `${file}:${name}`;
-          const flattened = flattenWorkflowSteps(steps);
-          if (
-            flattened.some((step) => step["uses"] === PREPARE_BASELINE_ACTION)
-          ) {
-            users.push(job);
-          }
-          return preparedBaselineProblems({ job, steps: flattened });
-        }),
-      );
+      .flatMap((file) => {
+        const workflow: unknown = Bun.YAML.parse(workflowSource(file));
+        const workflowEnv = isRecord(workflow) ? workflow["env"] : undefined;
+        return Object.entries(readWorkflowJobs(file)).flatMap(
+          ([name, { steps, env }]) => {
+            const job = `${file}:${name}`;
+            const flattened = flattenWorkflowSteps(steps);
+            if (
+              flattened.some((step) => step["uses"] === PREPARE_BASELINE_ACTION)
+            ) {
+              users.push(job);
+            }
+            return preparedBaselineProblems({
+              job,
+              steps: flattened,
+              inheritedEnv: [workflowEnv, env],
+            });
+          },
+        );
+      });
     expect(problems).toEqual([]);
     expect(users.toSorted()).toEqual([
       "ci.yml:ci-checks-rest",
@@ -668,6 +703,80 @@ describe("network baseline workflows", () => {
     expect(problems(prepare, { name: "Other", run: "true" })).toEqual([
       "job: no step is known to read the prepared baseline",
     ]);
+  });
+
+  test("an early comparison is reported however its profile or spec is written", () => {
+    const profile = { E2E_EXECUTION_PROFILE: "network-baseline" };
+    const other = { E2E_EXECUTION_PROFILE: "standard" };
+    const prepare = { id: "budget", uses: PREPARE_BASELINE_ACTION };
+    const command = "bun --filter @stll/web test:e2e --";
+    const compare = {
+      name: "Compare",
+      run: `${command} route-smoke.spec.ts`,
+      env: profile,
+    };
+    const problems = (
+      early: Record<string, unknown>,
+      ...inheritedEnv: unknown[]
+    ) =>
+      preparedBaselineProblems({
+        job: "job",
+        steps: [{ name: "Early", ...early }, prepare, compare],
+        inheritedEnv,
+      });
+    const reported = ['job: "Early" runs before the baseline preparation'];
+    for (const run of [
+      `${command} route-smoke.spec.ts`,
+      `${command} "route-smoke.spec.ts"`,
+      `${command} 'e2e/specs/route-smoke.spec.ts'`,
+      `${command} route-smoke".spec.ts"`,
+      `${command} \\\n  route-smoke.spec.ts`,
+      `args=("route-smoke.spec.ts")\n${command} "\${args[@]}"`,
+      `${command} "route-smoke.spec.ts`,
+    ]) {
+      expect(problems({ run }), run).toEqual(reported);
+    }
+    // The selected specs are unknown here: only the profile marks the step.
+    const run = `${command} "\${specs[@]}"`;
+    expect(problems({ run })).toEqual([]);
+    expect(problems({ run, env: profile })).toEqual(reported);
+    expect(problems({ run }, undefined, profile)).toEqual(reported);
+    expect(problems({ run }, profile, undefined)).toEqual(reported);
+    expect(problems({ run }, other, profile)).toEqual(reported);
+    expect(problems({ run }, profile, other)).toEqual([]);
+    expect(problems({ run, env: other }, profile, profile)).toEqual([]);
+    expect(problems({ run, env: profile }, other, other)).toEqual(reported);
+    // A step that runs no browser tests may inherit the profile.
+    expect(problems({ run: "bun run build" }, profile, undefined)).toEqual([]);
+  });
+
+  test("an inner env decides whether a step records the baseline", () => {
+    const write = { E2E_NETWORK_BASELINE: "write" };
+    const compared = { E2E_NETWORK_BASELINE: "" };
+    const problems = (env: unknown, ...inheritedEnv: unknown[]) =>
+      preparedBaselineProblems({
+        job: "job",
+        steps: [
+          { id: "budget", uses: PREPARE_BASELINE_ACTION, if: "inputs.seed" },
+          {
+            name: "Compare",
+            run: "bun --filter @stll/web test:e2e -- route-smoke.spec.ts",
+            env,
+          },
+        ],
+        inheritedEnv,
+      });
+    const reported = [
+      'job: "Compare" runs after a baseline preparation: skipped',
+    ];
+    expect(problems(undefined, write, undefined)).toEqual([]);
+    expect(problems(undefined, undefined, write)).toEqual([]);
+    expect(problems(write, undefined, compared)).toEqual([]);
+    expect(problems(undefined, write, compared)).toEqual(reported);
+    expect(problems(compared, write, write)).toEqual(reported);
+    expect(problems({ E2E_NETWORK_BASELINE: null }, write, write)).toEqual(
+      reported,
+    );
   });
 
   test("both comparison jobs load the merge-base budget before measuring", () => {
