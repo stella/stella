@@ -176,8 +176,24 @@ const PDFPageLayers = ({
     rendered.textLayerDiv.setAttribute(TEXT_LAYER_ATTRIBUTE, pageId);
     canvasRef.current?.append(rendered.canvas);
     textRef.current?.append(rendered.textLayerDiv);
-    if (timingSurface !== undefined) {
-      documentOpenTiming.pdfReady(fieldId, timingSurface);
+    if (timingSurface !== undefined && canvasRef.current !== null) {
+      const viewportEl = canvasRef.current.closest(
+        SCROLL_AREA_VIEWPORT_SELECTOR,
+      );
+      if (viewportEl === null) {
+        documentOpenTiming.pdfReady(fieldId, timingSurface);
+      } else {
+        const pageRect = canvasRef.current.getBoundingClientRect();
+        const viewportRect = viewportEl.getBoundingClientRect();
+        const intersectsViewport =
+          pageRect.bottom > viewportRect.top &&
+          pageRect.top < viewportRect.bottom &&
+          pageRect.right > viewportRect.left &&
+          pageRect.left < viewportRect.right;
+        if (intersectsViewport) {
+          documentOpenTiming.pdfReady(fieldId, timingSurface);
+        }
+      }
     }
     return () => {
       rendered.canvas.remove();
