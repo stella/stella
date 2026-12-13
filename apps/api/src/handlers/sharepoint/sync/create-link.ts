@@ -54,6 +54,11 @@ export const CREATE_OUTCOME = {
   busy: "busy",
   /** The document has a link already, or gained one meanwhile. */
   linked: "linked",
+  /**
+   * An earlier save of another version landed and is now the document's
+   * link; this save sent nothing, so its version is not in the file.
+   */
+  recovered: "recovered",
   /** Another request settled this save's attempt first. */
   superseded: "superseded",
   /** SharePoint did not create the file; the folder is as it was. */
@@ -64,6 +69,7 @@ export type CreateOutcome =
   | { type: typeof CREATE_OUTCOME.created }
   | { type: typeof CREATE_OUTCOME.busy }
   | { type: typeof CREATE_OUTCOME.linked }
+  | { type: typeof CREATE_OUTCOME.recovered }
   | { type: typeof CREATE_OUTCOME.superseded }
   | { type: typeof CREATE_OUTCOME.refused; refusal: SharepointCreateRefusal };
 
@@ -488,16 +494,22 @@ export const createLinkedFile = async ({
   }
   let claim = first.value;
   if (claim.type === CLAIM.unresolved) {
+    const stale = claim.attempt;
     const resolved = await resolveStaleCreate({
       accessToken,
       writer,
-      attempt: claim.attempt,
+      attempt: stale,
     });
     if (Result.isError(resolved)) {
       return Result.err(resolved.error);
     }
     if (resolved.value !== null) {
-      return Result.ok(resolved.value);
+      return Result.ok(
+        resolved.value.type === CREATE_OUTCOME.created &&
+          stale.entityVersionId !== version.id
+          ? { type: CREATE_OUTCOME.recovered }
+          : resolved.value,
+      );
     }
     const again = await claimCreate(options);
     if (Result.isError(again)) {

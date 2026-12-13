@@ -315,6 +315,16 @@ const createSharepointLink = createSafeHandler(
         break;
       case CREATE_OUTCOME.linked:
         return Result.err(alreadyLinkedError());
+      case CREATE_OUTCOME.recovered:
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: SHAREPOINT_REFUSAL_CODE.alreadyLinked,
+            message:
+              "An earlier save of the document landed first and is now its link; its file holds the version that save sent, not the current one",
+            hint: "Read the link with sharepoint.links.get; write the current version to its file with sharepoint.links.push.",
+          }),
+        );
       case CREATE_OUTCOME.busy:
       case CREATE_OUTCOME.superseded:
         return Result.err(

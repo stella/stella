@@ -58,6 +58,7 @@ import {
   connectSharepointMember,
   currentDocumentFile,
   importSharepointDocument,
+  writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
@@ -587,6 +588,37 @@ describe("a save whose answer never came", () => {
     await create(entityId);
 
     expect((await storedLink(entityId))?.itemId).toBe("01LANDED");
+    expect(createSessions()).toEqual([]);
+    expect(graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME)).toBe(null);
+  });
+
+  test("a save that settles an earlier save of an older version links that version's file and does not report the current one as saved", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    const { versionId: earlier } = await currentDocumentFile(fixture, entityId);
+    await seedOpenAttempt({
+      entityId,
+      fileName: "Engagement letter.docx",
+      updatedAt: anHourAgo(),
+    });
+    graph.put(DRIVE_ID, "01LANDED", {
+      ...SOURCE_TAGS,
+      bytes: DOCUMENT_BYTES(),
+      name: "Engagement letter.docx",
+      parentId: FOLDER_ID,
+    });
+    await writeLocalVersion(fixture, entityId);
+
+    const refusal = refusalOf(await create(entityId));
+
+    expect(refusal).toMatchObject({
+      status: 409,
+      body: { code: SHAREPOINT_REFUSAL_CODE.alreadyLinked },
+    });
+    expect(await storedLink(entityId)).toMatchObject({
+      itemId: "01LANDED",
+      syncedVersionId: earlier,
+    });
     expect(createSessions()).toEqual([]);
     expect(graph.child(DRIVE_ID, FOLDER_ID, FILE_NAME)).toBe(null);
   });
