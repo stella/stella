@@ -148,6 +148,7 @@ const SharepointSaveEntry = ({
   const [open, setOpen] = useState(false);
   const offer = sharepointSaveOffer({
     sync: access.sync,
+    enabledCapabilities: access.enabledCapabilities,
     canUpdate,
     currentFileName,
   });

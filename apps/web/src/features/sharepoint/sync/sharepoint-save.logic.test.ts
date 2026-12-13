@@ -81,6 +81,7 @@ describe("a copy's name beside its original", () => {
 describe("offering to save a document to SharePoint", () => {
   const OFFERED = {
     sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+    enabledCapabilities: ["files.read", "files.readwrite"],
     canUpdate: true,
     currentFileName: "Engagement letter.docx",
   } as const;
@@ -98,6 +99,10 @@ describe("offering to save a document to SharePoint", () => {
     [
       "where files are not kept up to date",
       { sync: SHAREPOINT_SYNC_AVAILABILITY.unavailable },
+    ],
+    [
+      "where the organization does not allow saving files",
+      { enabledCapabilities: ["files.read"] },
     ],
   ] as const)("is hidden %s", (_case, change) => {
     expect(sharepointSaveOffer({ ...OFFERED, ...change })).toEqual({

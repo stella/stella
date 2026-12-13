@@ -1,3 +1,4 @@
+import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
@@ -8,6 +9,7 @@ import {
   type SharepointFileNameProblem,
 } from "@stll/api-contract/sharepoint-file-name";
 
+import { sharepointWriteAllowed } from "@/features/sharepoint/sharepoint-access.logic";
 import type { TranslationKey } from "@/i18n/types";
 
 /** The field message for each name SharePoint refuses. */
@@ -51,21 +53,25 @@ export type SharepointSaveOffer =
 
 /**
  * Whether a document without a link offers to save it as a new SharePoint
- * file: only where files are kept up to date, for a member who may change the
- * document, once a version holds a file. The dialog asks for a connection or
- * a write grant itself.
+ * file: only where files are kept up to date and the organization allows
+ * saving them, for a member who may change the document, once a version
+ * holds a file. The dialog asks for a connection or a write grant itself.
  */
 export const sharepointSaveOffer = ({
   sync,
+  enabledCapabilities,
   canUpdate,
   currentFileName,
 }: {
   sync: SharepointSyncAvailability;
+  /** What the organization lets members grant. */
+  enabledCapabilities: readonly Microsoft365Capability[];
   canUpdate: boolean;
   /** The current version's file name; null before the first publish. */
   currentFileName: string | null;
 }): SharepointSaveOffer =>
   sync === SHAREPOINT_SYNC_AVAILABILITY.available &&
+  sharepointWriteAllowed(enabledCapabilities) &&
   canUpdate &&
   currentFileName !== null
     ? { type: SHAREPOINT_SAVE_OFFER.offered, fileName: currentFileName }
