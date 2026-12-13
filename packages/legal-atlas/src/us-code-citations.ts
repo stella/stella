@@ -199,6 +199,13 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
 // as one gap, even in a list or a tightly spaced code token.
 const GAP = String.raw`(?:\n\u2007*(?!\u2007)|[^\S\n])`;
 
+const OPENS_SECTION_LIST = /§[^\S\n]*$/u;
+const CONTINUES_SECTION_LIST = /(?:[,;&§]|\b(?:and|or|to|through))[^\S\n]*$/iu;
+// A list's own number is followed by what a list prints; on numbered paper
+// prose or the section itself follows.
+const LISTED_SECTION =
+  /^[^\S\r\n]*[1-9]\d?[^\S\r\n]*(?:[,;&.(]|(?:and|or|to|through)\b)/iu;
+
 // A page's line numbers stay within two digits; a column of years or of
 // section numbers does not.
 const blankMargins = (text: string): string => {
@@ -206,11 +213,17 @@ const blankMargins = (text: string): string => {
   const run: [number, string, number][] = [];
   let previous = 0;
   let nonblank = 0;
+  let listOpen = false;
   for (const [index, line] of lines.entries()) {
     if (!line.trim()) {
       continue;
     }
     nonblank += 1;
+    if (listOpen && LISTED_SECTION.test(line)) {
+      listOpen = CONTINUES_SECTION_LIST.test(line);
+      continue;
+    }
+    listOpen = OPENS_SECTION_LIST.test(line);
     const digits = /^[^\S\r\n]*([1-9]\d?)(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
     if (digits === undefined) {
       continue;

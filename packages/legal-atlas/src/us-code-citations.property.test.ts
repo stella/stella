@@ -295,6 +295,32 @@ test("numbered runs span gaps and page resets", () => {
   }
 });
 
+test("an open section list keeps the small numbers its lines start with", () => {
+  assertProperty(
+    "an open section list keeps the small numbers its lines start with",
+    fc.property(
+      fc.integer({ min: 1, max: 80 }),
+      fc.integer({ min: 2, max: 12 }),
+      fc.constantFrom(" and", ",", ";"),
+      (first, count, separator) => {
+        const numbers = Array.from({ length: count }, (_, i) => first + i);
+        const text = `9 U.S.C. §§\n${numbers.join(`${separator}\n`)}.`;
+        expect(targets(text)).toEqual(
+          numbers.map((number) => `9 U.S.C. ${String(number)}`),
+        );
+      },
+    ),
+  );
+  const explained = [1, 2, 3, 4, 5, 6].map((n) => `${String(n)} (text),`);
+  expect(targets(`9 U.S.C. §§\n${explained.join("\n")}`).at(0)).toBe(
+    "9 U.S.C. 1",
+  );
+  // The margin's own number is still no section.
+  const numbered =
+    "1 Order\n2 Facts\n3 Findings\n4 Analysis\n5 9 U.S.C. §§\n6 10 and\n7 11.";
+  expect(targets(numbered)).toEqual(["9 U.S.C. 10", "9 U.S.C. 11"]);
+});
+
 test("a code at the margin uses the preceding title only when it wraps", () => {
   const prefix = "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 ";
   expect(targets(`${prefix}See\n28 U.S.C. § 2255`)).toEqual(["28 U.S.C. 2255"]);
