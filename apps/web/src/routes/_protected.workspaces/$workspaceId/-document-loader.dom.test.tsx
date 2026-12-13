@@ -15,6 +15,7 @@ const { documentReviewPartiesOptions, documentReviewRunsOptions } =
   await import("@/components/ai-suggestions/document-review-queries");
 const { forgetDocxDocuments, writeDocxDocument } =
   await import("@/components/docx/docx-document-cache");
+const { fileChatThreadOptions } = await import("@/features/chat/queries");
 const { fileOptions } = await import("@/lib/files/queries");
 const { mcpConnectorsOptions } = await import("@/lib/knowledge/queries");
 const { overviewOptions } = await import("@/lib/workspaces/queries");
@@ -35,9 +36,10 @@ const invokeRouteHook = (
 
 const workspaceId = "00000000-0000-4000-8000-000000000001";
 const organizationId = "org-a";
+const userId = "user-a";
 const target = { workspaceId, entityId: "entity-a", fileFieldId: "field-a" };
 const params = { workspaceId, viewId: "view-a" };
-const user = { activeOrganizationId: organizationId };
+const user = { activeOrganizationId: organizationId, id: userId };
 
 for (const pane of [undefined, "margin", "review"]) {
   test(`DOCX open with ${pane ?? "default"} pane starts only visible queries`, async () => {
@@ -65,6 +67,18 @@ for (const pane of [undefined, "margin", "review"]) {
           workspaceId,
           fieldId: target.fileFieldId,
           purpose: "native-display",
+        }).queryKey,
+      );
+      expect(keys).toContainEqual(
+        fileChatThreadOptions({
+          activeOrganizationId: organizationId,
+          key: {
+            entityId: target.entityId,
+            fieldId: target.fileFieldId,
+            userId,
+            workspaceId,
+          },
+          hasDocxEditSurface: true,
         }).queryKey,
       );
       expect(keys).not.toContainEqual(

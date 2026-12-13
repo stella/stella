@@ -11,12 +11,12 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { InlineEdit } from "@/components/inline-edit";
+import { useChatThreadScopeKey } from "@/features/chat/hooks/use-chat-thread-scope-key";
 import { useRenameChatThread } from "@/features/chat/hooks/use-rename-chat-thread";
 import { useSuggestChatThreadTitle } from "@/features/chat/hooks/use-suggest-chat-thread-title";
 import { useChatRenameCommandStore } from "@/features/chat/lib/chat-rename-command-store";
 import { useInlineRename } from "@/hooks/use-inline-rename";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 
 type ChatTitleSuggestButtonProps = {
@@ -137,13 +137,12 @@ type ChatTitleRenameProps = {
 export const ChatTitleRename = ({
   threadRef,
   ...props
-}: ChatTitleRenameProps) => (
-  <ChatTitleRenameSession
-    key={getChatThreadKey(threadRef)}
-    threadRef={threadRef}
-    {...props}
-  />
-);
+}: ChatTitleRenameProps) => {
+  const scopeKey = useChatThreadScopeKey(threadRef);
+  return (
+    <ChatTitleRenameSession key={scopeKey} threadRef={threadRef} {...props} />
+  );
+};
 
 const ChatTitleRenameSession = ({
   threadRef,

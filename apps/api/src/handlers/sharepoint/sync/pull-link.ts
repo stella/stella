@@ -53,6 +53,10 @@ import {
 } from "@/api/lib/entities/buffer-write-authority";
 import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  moveSavedFolioCollabRoom,
+  readSavedFolioCollabRoom,
+} from "@/api/lib/folio-collab-rooms";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 
 /** The link as the pull read it; every write is fenced on `generation`. */
@@ -74,9 +78,10 @@ type PullTrigger =
   | { type: "refresh" }
   /**
    * SharePoint refused a push of the current version because its file
-   * changed: the file replaces that version at once, as a member's upload
-   * would, so the editor that published it reloads on SharePoint's file. A
-   * newer version defers it to the next check.
+   * changed. A file whose content is unchanged settles the link's tags even
+   * while the document is edited, so the push can write again; changed
+   * content waits, as at a check, until nobody edits the document. A newer
+   * version defers it to the next check.
    */
   | { type: "refused-push"; versionId: SafeId<"entityVersion"> };
 
@@ -127,6 +132,11 @@ type DocumentTarget =
       expectedCurrentVersionId: SafeId<"entityVersion">;
       filePropertyId: SafeId<"property">;
     }
+  /**
+   * Open for editing after a refused push: SharePoint's tags may settle,
+   * changed content waits.
+   */
+  | { type: "edited" }
   /** Open for editing, read-only, newer or gone: the next check tries again. */
   | { type: "held" }
   /** The current version holds no file to replace. */
@@ -174,33 +184,40 @@ const readDocumentTarget = async (
   if (currentVersionId === null || filePropertyId === null) {
     return { type: "no-file" };
   }
+  if (
+    trigger.type === "refused-push" &&
+    currentVersionId !== trigger.versionId
+  ) {
+    return { type: "held" };
+  }
+  // A pull never moves the file under an editor, a collaboration room
+  // included: its next version would start from a version that is no
+  // longer current. The next check pulls once nobody edits it.
+  const edited = await hasOpenDocxEditSession({
+    tx,
+    workspaceId,
+    entityId,
+    filePropertyId,
+  });
+  if (!edited) {
+    return {
+      type: "writable",
+      expectedCurrentVersionId: currentVersionId,
+      filePropertyId,
+    };
+  }
   switch (trigger.type) {
+    // A check spares the download.
     case "refresh":
-      if (
-        await hasOpenDocxEditSession({
-          tx,
-          workspaceId,
-          entityId,
-          filePropertyId,
-        })
-      ) {
-        return { type: "held" };
-      }
-      break;
+      return { type: "held" };
+    // A push refused over unchanged content writes again once the link
+    // holds SharePoint's tags.
     case "refused-push":
-      if (currentVersionId !== trigger.versionId) {
-        return { type: "held" };
-      }
-      break;
+      return { type: "edited" };
     default:
       trigger satisfies never;
       return panic("Unhandled SharePoint pull trigger");
   }
-  return {
-    type: "writable",
-    expectedCurrentVersionId: currentVersionId,
-    filePropertyId,
-  };
 };
 
 type RemoteRecord = {
@@ -437,6 +454,65 @@ const inspectFailureOutcome = async (
   return Result.ok({ type: PULL_OUTCOME.retry, error });
 };
 
+/** SharePoint's file holds the content the link last matched. */
+const settleUnchanged = async (
+  writer: PullWriter,
+  link: PullableLink,
+  remote: RemoteRecord,
+): Promise<Result<PullOutcome, SafeDbError>> => {
+  const settled = await writer.safeDb(async (tx) => {
+    await authorizeBufferWrite(writer.authority, tx);
+    return await settleInSync({ tx, writer, link, remote, version: null });
+  });
+  return settled.map((inSync) =>
+    inSync ? { type: PULL_OUTCOME.inSync } : SUPERSEDED,
+  );
+};
+
+/**
+ * A collaboration room idle on the version a pull replaces moves on with
+ * it, so its next editor starts from SharePoint's file and can publish
+ * again. The room is read before the write; the step this returns runs in
+ * the version's transaction.
+ */
+type ReadRoomMoveOptions = {
+  writer: PullWriter;
+  link: PullableLink;
+  writable: { filePropertyId: SafeId<"property"> };
+  signal: AbortSignal | undefined;
+};
+
+const readRoomMove = async ({
+  writer,
+  link,
+  writable,
+  signal,
+}: ReadRoomMoveOptions) => {
+  const room = await readSavedFolioCollabRoom({
+    safeDb: writer.safeDb,
+    organizationId: writer.organizationId,
+    workspaceId: writer.workspaceId,
+    entityId: link.entityId,
+    propertyId: writable.filePropertyId,
+    signal,
+  });
+  return room.map(
+    (saved) => async (tx: Transaction, versionId: SafeId<"entityVersion">) => {
+      if (saved === null) {
+        return;
+      }
+      await moveSavedFolioCollabRoom({
+        tx,
+        room: saved,
+        versionId,
+        organizationId: writer.organizationId,
+        workspaceId: writer.workspaceId,
+        recordAuditEvent: writer.recordAuditEvent,
+      });
+    },
+  );
+};
+
 /** The version's transaction was rolled back: the link moved meanwhile. */
 const ROLLED_BACK_SUPERSEDED = Symbol("rolled-back-superseded");
 
@@ -448,32 +524,6 @@ type PullLinkOptions = {
   now: Date;
   retryAfterMaxMs?: number | undefined;
   signal?: AbortSignal | undefined;
-};
-
-/** How the version writer replaces the document for a trigger. */
-const pullWritePolicy = (
-  trigger: PullTrigger,
-  {
-    expectedCurrentVersionId,
-    filePropertyId,
-  }: Extract<DocumentTarget, { type: "writable" }>,
-) => {
-  switch (trigger.type) {
-    case "refresh":
-      return {
-        type: "linked-file-pull",
-        expectedCurrentVersionId,
-        filePropertyId,
-      } as const;
-    case "refused-push":
-      return {
-        type: "replace-current-file-from-version",
-        expectedCurrentVersionId,
-      } as const;
-    default:
-      trigger satisfies never;
-      return panic("Unhandled SharePoint pull trigger");
-  }
 };
 
 /**
@@ -581,16 +631,7 @@ export const pullLink = async ({
   const contentHash = sha256Hex(bytes.value);
   const remote = { remoteEtag: eTag, remoteCtag: cTag, webUrl };
   if (contentHash === link.remoteContentHash) {
-    const settled = await writer.safeDb(async (tx) => {
-      await authorizeBufferWrite(writer.authority, tx);
-      return await settleInSync({ tx, writer, link, remote, version: null });
-    });
-    if (Result.isError(settled)) {
-      return Result.err(settled.error);
-    }
-    return Result.ok(
-      settled.value ? { type: PULL_OUTCOME.inSync } : SUPERSEDED,
-    );
+    return await settleUnchanged(writer, link, remote);
   }
 
   const inspected = await inspectDriveItemBytes({
@@ -604,6 +645,10 @@ export const pullLink = async ({
   if (signal?.aborted) {
     return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
+  // Changed content waits until nobody edits the document.
+  if (writable.type === "edited") {
+    return Result.ok(DEFERRED_AFTER_DOWNLOAD);
+  }
 
   const source = {
     kind: "sharepoint",
@@ -613,6 +658,13 @@ export const pullLink = async ({
     webUrl,
     contentHash,
   } satisfies SharepointSource;
+  const moveRoom = await readRoomMove({ writer, link, writable, signal });
+  if (Result.isError(moveRoom)) {
+    return Result.err(moveRoom.error);
+  }
+  if (signal?.aborted) {
+    return Result.ok(DEFERRED_AFTER_DOWNLOAD);
+  }
   const rolledBack = { superseded: false };
   const written = await storeOrFail(
     DRIVE_ITEM_SURFACE.pull,
@@ -628,7 +680,11 @@ export const pullLink = async ({
         name,
         inspected: inspected.value,
         source,
-        writePolicy: pullWritePolicy(trigger, writable),
+        writePolicy: {
+          type: "linked-file-pull",
+          expectedCurrentVersionId: writable.expectedCurrentVersionId,
+          filePropertyId: writable.filePropertyId,
+        },
         afterWrite: async (tx, { entityVersionId }) => {
           const settled = await settleInSync({
             tx,
@@ -647,6 +703,7 @@ export const pullLink = async ({
             localVersionId: writable.expectedCurrentVersionId,
             remoteVersionId: entityVersionId,
           });
+          await moveRoom.value(tx, entityVersionId);
         },
       }),
     // The writer's safeDb reports the hook's rollback as an unhandled

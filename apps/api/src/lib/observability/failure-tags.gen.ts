@@ -27,6 +27,7 @@ export const FAILURE_TAGS = [
   "AsicParseError",
   "AttachmentCopyFailed",
   "AuthorizedWorkspaceReadError",
+  "AwsCredentialEndpointError",
   "AwsRequestError",
   "BackfillFailedError",
   "BackfillHeldError",

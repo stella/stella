@@ -34,8 +34,9 @@ import {
 export type SharepointPublishSync = {
   /**
    * Writes a version just published to the document's SharePoint file.
-   * `leaveRoom` runs when SharePoint's file became the current version
-   * instead, so the editor stops editing the version it replaced.
+   * `leaveRoom` runs when SharePoint's file changed first: its version
+   * replaces the published one once nobody edits the document, so the
+   * editor stops editing.
    */
   pushPublishedVersion: (leaveRoom: () => void) => void;
   /** Opened when SharePoint refused a version because its file changed. */

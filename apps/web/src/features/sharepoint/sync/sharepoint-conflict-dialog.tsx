@@ -45,7 +45,6 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import {
-  SHAREPOINT_CONFLICT_PROMPT,
   SHAREPOINT_EDITOR_NOTICE,
   sharepointConflictPrompt,
   sharepointEditorNotice,
@@ -138,15 +137,11 @@ const useConflictDecision = (onDecided: () => void) => {
               .resolve.post({ resolution: decision }, request),
           ),
       );
-      return {
-        decision,
-        result: resolved.result,
-        comparedVersion,
-        keptDocument: resolved.keptDocument,
-      };
+      return { decision, comparedVersion, result: resolved.result };
     },
-    onSuccess: ({ decision, result, comparedVersion }) => {
+    onSuccess: ({ decision, comparedVersion, result }) => {
       if (result === SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved) {
+        // Another decision closed it first: this one changed nothing.
         stellaToast.add({
           type: "info",
           title: t("sharepoint.conflict.nothingOpen"),
@@ -192,9 +187,9 @@ const useConflictDecision = (onDecided: () => void) => {
 };
 
 /**
- * Asks what to keep when SharePoint did not take a version: compare the two,
- * keep both, or keep SharePoint's alone. Every choice keeps both versions in
- * the document's history.
+ * Asks what to do about a version that did not reach SharePoint: compare it
+ * with SharePoint's, copy it into a new document, or keep the current
+ * version. Every choice keeps both versions in the document's history.
  */
 export const SharepointConflictDialog = ({
   workspaceId,
@@ -273,42 +268,34 @@ const ConflictChoices = ({
 }) => {
   const t = useTranslations();
   const prompt = sharepointConflictPrompt(conflict);
-  switch (prompt.type) {
-    case SHAREPOINT_CONFLICT_PROMPT.waiting:
-      return <p className="text-sm">{t(prompt.messageKey)}</p>;
-    case SHAREPOINT_CONFLICT_PROMPT.decide:
-      return (
-        <>
-          <p className="text-sm">{t(prompt.messageKey)}</p>
-          <ul className="flex flex-col gap-2">
-            {prompt.choices.map((choice) => (
-              <li
-                key={choice.decision}
-                className="flex items-start justify-between gap-3 rounded-md border p-3"
-              >
-                <p className="text-muted-foreground text-xs">
-                  {t(choice.descriptionKey)}
-                </p>
-                <Button
-                  className="shrink-0"
-                  disabled={pending !== null && pending !== choice.decision}
-                  disabledReason={t("common.saving")}
-                  loading={pending === choice.decision}
-                  onClick={() => decide(choice.decision)}
-                  size="sm"
-                  variant="outline"
-                >
-                  {t(choice.labelKey)}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
-      );
-    default:
-      prompt satisfies never;
-      return panic("Unhandled SharePoint conflict prompt");
-  }
+  return (
+    <>
+      <p className="text-sm">{t(prompt.messageKey)}</p>
+      <ul className="flex flex-col gap-2">
+        {prompt.choices.map((choice) => (
+          <li
+            key={choice.decision}
+            className="flex items-start justify-between gap-3 rounded-md border p-3"
+          >
+            <p className="text-muted-foreground text-xs">
+              {t(choice.descriptionKey)}
+            </p>
+            <Button
+              className="shrink-0"
+              disabled={pending !== null && pending !== choice.decision}
+              disabledReason={t("common.saving")}
+              loading={pending === choice.decision}
+              onClick={() => decide(choice.decision)}
+              size="sm"
+              variant="outline"
+            >
+              {t(choice.labelKey)}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 };
 
 /**
@@ -362,15 +349,26 @@ const LinkedEditorNotice = ({
     }),
   );
   useQueryViewError(conflicts, "SharepointEditorNotice:conflicts");
-  if (
-    linked === null ||
-    (conflicts.type !== "items" && conflicts.type !== "empty")
-  ) {
+  const openConflicts = (() => {
+    switch (conflicts.type) {
+      case "items":
+        return conflicts.items.length;
+      case "empty":
+        return 0;
+      case "pending":
+      case "error":
+        return null;
+      default:
+        conflicts satisfies never;
+        return panic("Unhandled query view");
+    }
+  })();
+  if (linked === null || openConflicts === null) {
     return null;
   }
   const notice = sharepointEditorNotice({
     status: linked.status,
-    openConflicts: conflicts.type === "items" ? conflicts.items.length : 0,
+    openConflicts,
   });
   return (
     <>

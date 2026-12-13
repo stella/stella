@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 
 import type {
@@ -15,6 +16,7 @@ import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type ChatToolGrantsKey = {
   activeOrganizationId: string;
@@ -32,17 +34,23 @@ export const chatToolGrantsOptions = ({
   threadId,
   userId,
 }: ChatToolGrantsKey) =>
-  queryOptions({
-    queryKey: chatKeys.toolGrants(activeOrganizationId, userId, threadId),
-    queryFn: async ({ signal }) => {
-      const response = await api.chat["tool-grants"].get({
-        query: { threadId: toSafeId<"chatThread">(threadId) },
-        fetch: { signal },
-      });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.toolGrants(activeOrganizationId, userId, threadId),
+      queryFn: async ({ signal }) => {
+        const response = await api.chat["tool-grants"].get({
+          query: { threadId: toSafeId<"chatThread">(threadId) },
+          fetch: { signal },
+        });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CHAT_THREAD],
+      scope: { type: "organization", organizationId: activeOrganizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export type ChatToolGrantsResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof chatToolGrantsOptions>["queryFn"]>>

@@ -13,6 +13,7 @@ import type { FailureReason } from "@stll/errors";
 import { declareFailureClass } from "@stll/errors";
 
 import { resolveAwsRegion, sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
+import type { AwsRequestRuntime } from "@/api/lib/aws/sigv4";
 
 type VisualPreviewModelContentOptions = {
   title: string;
@@ -102,6 +103,7 @@ type PreviewVisualOptions = {
   functionArn: string | undefined;
   invoke?: (invocation: PreviewInvocation) => Promise<PreviewReply>;
   timeoutMs?: number;
+  requestRuntime?: AwsRequestRuntime;
 };
 
 const MAX_VISUAL_PREVIEW_REPLY_BYTES =
@@ -117,12 +119,19 @@ const regionFromLambdaArn = (functionArn: string): string | undefined => {
   return region === undefined || region === "" ? undefined : region;
 };
 
-// Each tool call gets a single attempt so retries cannot multiply rendering work.
-const invokeLambda = async (
-  functionArn: string,
-  { input, signal }: PreviewInvocation,
-  timeoutMs: number,
-): Promise<Result<PreviewReply, VisualPreviewError>> => {
+type InvokeLambdaOptions = PreviewInvocation & {
+  functionArn: string;
+  timeoutMs: number;
+  requestRuntime: AwsRequestRuntime | undefined;
+};
+
+const invokeLambda = async ({
+  functionArn,
+  input,
+  signal,
+  timeoutMs,
+  requestRuntime,
+}: InvokeLambdaOptions): Promise<Result<PreviewReply, VisualPreviewError>> => {
   const arnRegion = regionFromLambdaArn(functionArn);
   const region =
     arnRegion === undefined ? resolveAwsRegion() : Result.ok(arnRegion);
@@ -135,20 +144,26 @@ const invokeLambda = async (
       }),
     );
   }
-  const response = await sendSignedAwsRequest({
-    method: "POST",
-    url: `https://lambda.${region.value}.amazonaws.com/2015-03-31/functions/${encodeURIComponent(functionArn)}/invocations`,
-    region: region.value,
-    service: "lambda",
-    headers: {
-      "content-type": "application/json",
-      "x-amz-invocation-type": "RequestResponse",
+  const response = await sendSignedAwsRequest(
+    {
+      method: "POST",
+      url: `https://lambda.${region.value}.amazonaws.com/2015-03-31/functions/${encodeURIComponent(functionArn)}/invocations`,
+      region: region.value,
+      service: "lambda",
+      headers: {
+        "content-type": "application/json",
+        "x-amz-invocation-type": "RequestResponse",
+      },
+      body: new TextEncoder().encode(JSON.stringify(input)),
+      maxBytes: MAX_VISUAL_PREVIEW_REPLY_BYTES + 1,
+      // Each tool call gets a single attempt so retries cannot multiply
+      // rendering work.
+      retry: "none",
+      timeoutMs,
+      signal,
     },
-    body: new TextEncoder().encode(JSON.stringify(input)),
-    maxBytes: MAX_VISUAL_PREVIEW_REPLY_BYTES + 1,
-    timeoutMs,
-    signal,
-  });
+    requestRuntime,
+  );
   if (response.isErr()) {
     return Result.err(
       new VisualPreviewError({
@@ -170,6 +185,7 @@ export const previewVisual = async ({
   document,
   functionArn,
   invoke,
+  requestRuntime,
   timeoutMs = VISUAL_PREVIEW_LIMITS.invocationTimeoutMs,
 }: PreviewVisualOptions) => {
   const parsed = v.safeParse(visualPreviewInputSchema, {
@@ -213,14 +229,13 @@ export const previewVisual = async ({
   );
   const invocation =
     invoke === undefined
-      ? invokeLambda(
+      ? invokeLambda({
           functionArn,
-          {
-            input: parsed.output,
-            signal: controller.signal,
-          },
+          input: parsed.output,
+          signal: controller.signal,
           timeoutMs,
-        )
+          requestRuntime,
+        })
       : Result.tryPromise({
           try: async () =>
             await invoke({

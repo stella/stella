@@ -524,7 +524,11 @@ const settlePushed = async ({
     if (moved.type !== "transitioned") {
       return SUPERSEDED;
     }
-    await resolvePushedConflicts(tx, { recorder: writer, link });
+    await resolvePushedConflicts(tx, {
+      recorder: writer,
+      link,
+      pushedVersionId: versionId,
+    });
     return { type: PUSH_OUTCOME.pushed };
   }, defaultDatabaseRetry);
 

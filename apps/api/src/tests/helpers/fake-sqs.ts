@@ -160,7 +160,8 @@ export const createFakeSqsQueue = (): FakeSqsQueue => {
       const outcome = await Promise.resolve(dispatch());
       if (outcome.statusCode >= 400) {
         throw new AwsRequestError({
-          code: "http-error",
+          reason: "http-error",
+          serviceCode: "InternalError",
           status: outcome.statusCode,
           message: `AWS sqs request failed with HTTP ${outcome.statusCode}`,
         });

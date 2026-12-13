@@ -994,7 +994,9 @@ export const readLegislationSearchHits = definePublicLawSharedQuery(
       ${pinnedWorks}
     ),
     page AS (
-      SELECT works.*
+      SELECT
+        works.*,
+        ROW_NUMBER() OVER (ORDER BY works.score DESC, works.key_id DESC) AS page_row
       FROM works
       ${cursorFilter}
       ORDER BY works.score DESC, works.key_id DESC
@@ -1016,7 +1018,7 @@ export const readLegislationSearchHits = definePublicLawSharedQuery(
       d.version_valid_from::text AS version_valid_from,
       d.version_valid_to::text AS version_valid_to,
       d.source_url,
-      CASE WHEN page.matched THEN ts_headline(
+      CASE WHEN page.matched AND page.page_row <= ${limit} THEN ts_headline(
         ${headlineRegconfig},
         left(
           coalesce(nullif(d.fulltext, ''), sd.searchable_text),

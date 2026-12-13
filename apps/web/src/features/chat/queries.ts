@@ -760,59 +760,68 @@ export const fileChatThreadOptions = ({
   key,
   hasDocxEditSurface,
 }: FileChatThreadOptionsArgs) =>
-  // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- `hasDocxEditSurface` deliberately excluded from this query's key: the file-thread identity it resolves is the same regardless of docx-vs-pdf, it only steers which sibling `chatThreadOptions` cache key the queryFn seeds below.
-  queryOptions({
-    staleTime: STALE_TIME.FIVETEEN.MINUTES,
-    gcTime: STALE_TIME.FIVETEEN.MINUTES,
-    queryKey: chatKeys.fileThread(activeOrganizationId, key),
-    queryFn: async ({ client }): Promise<FileChatThreadBinding> => {
-      const fetched = await fetchFileChatThread(key);
+  resourceQueryOptions(
+    // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- `hasDocxEditSurface` deliberately excluded from this query's key: the file-thread identity it resolves is the same regardless of docx-vs-pdf, it only steers which sibling `chatThreadOptions` cache key the queryFn seeds below.
+    queryOptions({
+      staleTime: STALE_TIME.FIVETEEN.MINUTES,
+      gcTime: STALE_TIME.FIVETEEN.MINUTES,
+      queryKey: chatKeys.fileThread(activeOrganizationId, key),
+      queryFn: async ({ client }): Promise<FileChatThreadBinding> => {
+        const fetched = await fetchFileChatThread(key);
 
-      // No thread yet: mount the overlay on a local draft id (same pattern
-      // as a fresh /chat/new thread). Nothing is persisted until the first
-      // send calls `materializeFileChatThread` with this same id. A refetch
-      // must reuse the draft id already bound for this key: the composer
-      // keys its unsent draft on the thread id, so minting a fresh one here
-      // would remount the overlay and orphan typed-but-unsent text.
-      const previous = client.getQueryData(
-        fileChatThreadOptions({ activeOrganizationId, key, hasDocxEditSurface })
-          .queryKey,
-      );
-      const threadId =
-        fetched.threadId ??
-        (previous !== undefined && !previous.threadExists
-          ? previous.threadId
-          : createChatThreadId());
-
-      seedFileThreadMessageCache({
-        activeOrganizationId,
-        client,
-        fetched,
-        hasDocxEditSurface,
-        threadId,
-        workspaceId: key.workspaceId,
-      });
-
-      // The tool grants of this thread load with the binding, not after the
-      // overlay mounts: a draft thread has none, and a persisted one starts
-      // its read as soon as its id is known.
-      const grantsOptions = chatToolGrantsOptions({
-        activeOrganizationId,
-        threadId,
-        userId: key.userId,
-      });
-      if (fetched.threadId === null) {
-        client.setQueryData(grantsOptions.queryKey, { grants: [] });
-      } else {
-        detached(
-          client.query(grantsOptions),
-          "chat-queries.prefetch-file-thread-tool-grants",
+        // No thread yet: mount the overlay on a local draft id (same pattern
+        // as a fresh /chat/new thread). Nothing is persisted until the first
+        // send calls `materializeFileChatThread` with this same id. A refetch
+        // must reuse the draft id already bound for this key: the composer
+        // keys its unsent draft on the thread id, so minting a fresh one here
+        // would remount the overlay and orphan typed-but-unsent text.
+        const previous = client.getQueryData(
+          fileChatThreadOptions({
+            activeOrganizationId,
+            key,
+            hasDocxEditSurface,
+          }).queryKey,
         );
-      }
+        const threadId =
+          fetched.threadId ??
+          (previous !== undefined && !previous.threadExists
+            ? previous.threadId
+            : createChatThreadId());
 
-      return { threadId, threadExists: fetched.threadId !== null };
+        seedFileThreadMessageCache({
+          activeOrganizationId,
+          client,
+          fetched,
+          hasDocxEditSurface,
+          threadId,
+          workspaceId: key.workspaceId,
+        });
+
+        // The tool grants of this thread load with the binding, not after the
+        // overlay mounts: a draft thread has none, and a persisted one starts
+        // its read as soon as its id is known.
+        const grantsOptions = chatToolGrantsOptions({
+          activeOrganizationId,
+          threadId,
+          userId: key.userId,
+        });
+        if (fetched.threadId === null) {
+          client.setQueryData(grantsOptions.queryKey, { grants: [] });
+        } else {
+          detached(
+            client.query(grantsOptions),
+            "chat-queries.prefetch-file-thread-tool-grants",
+          );
+        }
+
+        return { threadId, threadExists: fetched.threadId !== null };
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.CHAT_THREAD],
+      scope: { type: "workspace", workspaceId: key.workspaceId },
     },
-  });
+  );
 
 type MaterializeFileChatThreadArgs = {
   activeOrganizationId: string;

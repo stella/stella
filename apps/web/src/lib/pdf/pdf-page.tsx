@@ -9,6 +9,8 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { SEARCH_HIT_MARK, textMarkClass } from "@stll/ui/text-mark";
 import { cn } from "@stll/ui/utils";
 
+import { documentOpenTiming } from "@/lib/analytics/document-open-timing";
+import type { DocumentTimingSurface } from "@/lib/analytics/types";
 import {
   PAGE_ID_ATTRIBUTE,
   SCROLL_AREA_VIEWPORT_SELECTOR,
@@ -50,6 +52,9 @@ export type PDFPageProps = {
    *  letting PDFPage skip unnecessary renders. */
   renderOverlay?: ((pageId: string) => ReactNode) | undefined;
   fallback?: PDFPageFallback | undefined;
+  /** When set, ends a pending `pdf-open` key-action timing once the first
+   *  visible page canvas mounts into the DOM. */
+  timingSurface?: DocumentTimingSurface | undefined;
 };
 
 const EMPTY_SEARCH_MATCHES: readonly PDFPageSearchMatch[] = [];
@@ -60,6 +65,7 @@ export const PDFPage = ({
   searchMatches = EMPTY_SEARCH_MATCHES,
   renderOverlay,
   fallback,
+  timingSurface,
 }: PDFPageProps) => {
   const [page, renderPromise] = usePDFStore(
     useShallow((s) => [
@@ -97,7 +103,11 @@ export const PDFPage = ({
         <Suspense fallback={fallback?.suspense ?? <PDFPageSkeleton />}>
           {deferredPromise ? (
             <>
-              <PDFPageContent pageId={pageId} renderPromise={deferredPromise} />
+              <PDFPageContent
+                pageId={pageId}
+                renderPromise={deferredPromise}
+                timingSurface={timingSurface}
+              />
               <PDFSearchHighlights
                 activeMatchIndex={activeSearchMatchIndex}
                 matches={searchMatches}
@@ -121,9 +131,14 @@ const PDFPageSkeleton = () => (
 type PDFPageContentProps = {
   pageId: string;
   renderPromise: Promise<RenderPageResult>;
+  timingSurface?: DocumentTimingSurface | undefined;
 };
 
-const PDFPageContent = ({ pageId, renderPromise }: PDFPageContentProps) => {
+const PDFPageContent = ({
+  pageId,
+  renderPromise,
+  timingSurface,
+}: PDFPageContentProps) => {
   const result = use(renderPromise);
 
   if (Result.isError(result)) {
@@ -141,6 +156,7 @@ const PDFPageContent = ({ pageId, renderPromise }: PDFPageContentProps) => {
       pageId={pageId}
       renderPromise={renderPromise}
       rendered={result.value}
+      timingSurface={timingSurface}
     />
   );
 };
@@ -149,7 +165,9 @@ const PDFPageLayers = ({
   pageId,
   renderPromise,
   rendered,
+  timingSurface,
 }: PDFPageContentProps & { rendered: RenderedPage }) => {
+  const fieldId = usePDFStore((s) => s.fieldId);
   const isRenderPromiseStale = usePDFStore((s) => s.isRenderPromiseStale);
   const canvasRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -158,6 +176,25 @@ const PDFPageLayers = ({
     rendered.textLayerDiv.setAttribute(TEXT_LAYER_ATTRIBUTE, pageId);
     canvasRef.current?.append(rendered.canvas);
     textRef.current?.append(rendered.textLayerDiv);
+    if (timingSurface !== undefined && canvasRef.current !== null) {
+      const viewportEl = canvasRef.current.closest(
+        SCROLL_AREA_VIEWPORT_SELECTOR,
+      );
+      if (viewportEl === null) {
+        documentOpenTiming.pdfReady(fieldId, timingSurface);
+      } else {
+        const pageRect = canvasRef.current.getBoundingClientRect();
+        const viewportRect = viewportEl.getBoundingClientRect();
+        const intersectsViewport =
+          pageRect.bottom > viewportRect.top &&
+          pageRect.top < viewportRect.bottom &&
+          pageRect.right > viewportRect.left &&
+          pageRect.left < viewportRect.right;
+        if (intersectsViewport) {
+          documentOpenTiming.pdfReady(fieldId, timingSurface);
+        }
+      }
+    }
     return () => {
       rendered.canvas.remove();
       rendered.textLayerDiv.remove();
@@ -166,7 +203,14 @@ const PDFPageLayers = ({
         rendered.canvas.height = 0;
       }
     };
-  }, [isRenderPromiseStale, pageId, renderPromise, rendered]);
+  }, [
+    fieldId,
+    isRenderPromiseStale,
+    pageId,
+    renderPromise,
+    rendered,
+    timingSurface,
+  ]);
 
   return (
     <>

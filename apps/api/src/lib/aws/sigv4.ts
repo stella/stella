@@ -1,11 +1,19 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
+import { backoffDelay } from "@stll/concurrency/backoff-delay";
+import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { type AwsRuntimeEnv, readAwsRuntimeEnv } from "@/api/env-aws";
-import { safeAwsServiceFetchBytes } from "@/api/lib/safe-outbound-fetch";
+import { resolveAwsRuntimeCredentials } from "@/api/lib/aws/runtime-credentials";
+import {
+  isOutboundTransportFailure,
+  safeAwsServiceFetchBytes,
+  SafeOutboundFetchError,
+} from "@/api/lib/safe-outbound-fetch";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
+import { isRecord } from "@/api/lib/type-guards";
 
 type AwsCredentials = {
   accessKeyId: string;
@@ -13,26 +21,36 @@ type AwsCredentials = {
   sessionToken?: string;
 };
 
-type AwsRuntimeCredentialResolver = (options: {
-  runtimeEnv: AwsRuntimeEnv;
-  signal?: AbortSignal;
-}) => Promise<AwsCredentials | null>;
+type AwsRequestFailureReason =
+  | "missing-credentials"
+  | "credentials-unavailable"
+  | "missing-region"
+  | "transport"
+  | "http-error";
 
-let runtimeCredentialResolver: AwsRuntimeCredentialResolver | undefined;
-
-/** Registers the runtime (ECS/IMDS) credential provider without coupling SigV4 to S3 env-base. */
-export const registerAwsRuntimeCredentialResolver = (
-  resolver: AwsRuntimeCredentialResolver,
-): void => {
-  runtimeCredentialResolver = resolver;
-};
-
-export class AwsRequestError extends TaggedError("AwsRequestError")<{
-  code: "missing-credentials" | "missing-region" | "transport" | "http-error";
+type AwsRequestErrorProps = {
+  reason: AwsRequestFailureReason;
   status?: number;
   message: string;
   cause?: unknown;
-}> {}
+};
+
+export class AwsRequestError extends TaggedError("AwsRequestError")<
+  AwsRequestErrorProps & {
+    /**
+     * What log sinks read: the service's own error code when its answer named
+     * one (`ThrottlingException`, `AccessDeniedException`), else the reason.
+     */
+    code: string;
+  }
+> {
+  constructor({
+    serviceCode,
+    ...props
+  }: AwsRequestErrorProps & { serviceCode?: string | undefined }) {
+    super({ ...props, code: serviceCode ?? props.reason });
+  }
+}
 
 const AWS4_ALGORITHM = "AWS4-HMAC-SHA256";
 const EMPTY_PAYLOAD_SHA256 =
@@ -232,48 +250,41 @@ export const resolveAwsDefaultCredentials = async ({
     });
   }
 
-  const resolver = runtimeCredentialResolver;
-  if (resolver === undefined) {
-    return Result.err(
-      new AwsRequestError({
-        code: "missing-credentials",
-        message: "AWS credentials are not configured",
-      }),
-    );
-  }
-
   const runtime = await Result.tryPromise({
-    try: async (): Promise<AwsCredentials | null> =>
-      await resolver({
-        runtimeEnv,
-        ...(signal === undefined ? {} : { signal }),
-      }),
+    try: async () => await resolveAwsRuntimeCredentials({ runtimeEnv, signal }),
     catch: (cause) =>
       new AwsRequestError({
-        code: "missing-credentials",
-        message: "Failed to resolve AWS runtime credentials",
+        reason: "credentials-unavailable",
+        message: "AWS runtime credentials could not be read",
         cause,
       }),
   });
   if (runtime.isErr()) {
     return runtime;
   }
-  if (runtime.value === null) {
-    return Result.err(
-      new AwsRequestError({
-        code: "missing-credentials",
-        message: "AWS credentials are not configured",
-      }),
-    );
+  const outcome = runtime.value;
+  switch (outcome.type) {
+    case "loaded":
+      return Result.ok(outcome.credentials);
+    case "container-unavailable":
+      return Result.err(
+        new AwsRequestError({
+          reason: "credentials-unavailable",
+          message: `AWS container credentials could not be read: ${outcome.reason}`,
+          cause: outcome.cause,
+        }),
+      );
+    case "not-found":
+      return Result.err(
+        new AwsRequestError({
+          reason: "missing-credentials",
+          message: "AWS credentials are not configured",
+        }),
+      );
+    default:
+      outcome satisfies never;
+      return panic("Unhandled runtime credentials outcome");
   }
-  return Result.ok({
-    accessKeyId: runtime.value.accessKeyId,
-    secretAccessKey: runtime.value.secretAccessKey,
-    ...(runtime.value.sessionToken === undefined ||
-    runtime.value.sessionToken === ""
-      ? {}
-      : { sessionToken: runtime.value.sessionToken }),
-  });
 };
 
 export const resolveAwsRegion = (
@@ -285,12 +296,144 @@ export const resolveAwsRegion = (
   if (region === undefined || region === "") {
     return Result.err(
       new AwsRequestError({
-        code: "missing-region",
+        reason: "missing-region",
         message: "AWS region is not configured",
       }),
     );
   }
   return Result.ok(region);
+};
+
+const SERVICE_ERROR_CODE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/u;
+
+/**
+ * The error code a service answered with, or undefined when it named none.
+ * JSON services put it in the body, REST ones in a header, either of them with
+ * a namespace before it (`com.amazonaws.sqs#QueueDoesNotExist`) or a URL after
+ * it (`ThrottlingException:http://...`). Nothing else of the body is kept.
+ */
+const serviceErrorCode = ({
+  body,
+  headers,
+}: SafeOutboundFetchResponse): string | undefined => {
+  const parsed = Result.try((): unknown =>
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)),
+  );
+  const document =
+    parsed.isOk() && isRecord(parsed.value) ? parsed.value : undefined;
+  for (const named of [
+    headers.get("x-amzn-errortype"),
+    document?.["__type"],
+    document?.["Code"],
+    document?.["code"],
+  ]) {
+    const code =
+      typeof named === "string"
+        ? named.split(":").at(0)?.split("#").at(-1)?.trim()
+        : undefined;
+    if (code !== undefined && SERVICE_ERROR_CODE.test(code)) {
+      return code;
+    }
+  }
+  return undefined;
+};
+
+const AWS_REQUEST_ATTEMPTS = { none: 1, transient: 3 } as const;
+
+/**
+ * Whether a failed request is sent again. `transient` repeats it after
+ * throttling, a 5xx answer, a transport failure or a failed container
+ * credential read. A transport failure can hide a request the service
+ * completed, so a caller picks `transient` only where a repeated request is
+ * acceptable.
+ */
+type AwsRetryPolicy = keyof typeof AWS_REQUEST_ATTEMPTS;
+
+const RETRYABLE_STATUSES: ReadonlySet<number | undefined> = new Set([
+  429, 500, 502, 503, 504,
+]);
+
+/** The codes AWS SDKs treat as throttling; JSON services send them with a 400. */
+const THROTTLING_CODES: ReadonlySet<string> = new Set([
+  "BandwidthLimitExceeded",
+  "EC2ThrottledException",
+  "LimitExceededException",
+  "PriorRequestNotComplete",
+  "ProvisionedThroughputExceededException",
+  "RequestLimitExceeded",
+  "RequestThrottled",
+  "RequestThrottledException",
+  "SlowDown",
+  "ThrottledException",
+  "Throttling",
+  "ThrottlingException",
+  "TooManyRequestsException",
+  "TransactionInProgressException",
+]);
+
+const RETRY_BASE_DELAY_MS = { transient: 100, throttled: 500 } as const;
+
+const retryKindOf = (
+  error: AwsRequestError,
+): keyof typeof RETRY_BASE_DELAY_MS | "final" => {
+  switch (error.reason) {
+    case "missing-credentials":
+    case "missing-region":
+      return "final";
+    case "credentials-unavailable":
+      return "transient";
+    case "transport":
+      // The rest are the client's own refusals: a blocked target, a redirect,
+      // an answer over the size limit.
+      return SafeOutboundFetchError.is(error.cause) &&
+        isOutboundTransportFailure(error.cause)
+        ? "transient"
+        : "final";
+    case "http-error": {
+      const retryable = RETRYABLE_STATUSES.has(error.status);
+      if (
+        error.status === 429 ||
+        (THROTTLING_CODES.has(error.code) &&
+          (retryable || error.status === 400))
+      ) {
+        return "throttled";
+      }
+      return retryable ? "transient" : "final";
+    }
+    default:
+      error.reason satisfies never;
+      return panic("Unhandled AWS request failure reason");
+  }
+};
+
+type AwsTransportRequest = {
+  method: string;
+  url: string | URL;
+  headers: Record<string, string>;
+  body: string | Uint8Array | undefined;
+  maxBytes: number;
+  timeout: { type: "headers"; ms: number };
+  signal: AbortSignal;
+  redirect: "error";
+};
+
+/** What a request reads from its process. */
+export type AwsRequestRuntime = {
+  env: () => AwsRuntimeEnv;
+  now: () => number;
+  random: () => number;
+  sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  send: (
+    request: AwsTransportRequest,
+  ) => ReturnType<typeof safeAwsServiceFetchBytes>;
+};
+
+const processRuntime: AwsRequestRuntime = {
+  env: readAwsRuntimeEnv,
+  now: () => Temporal.Now.instant().epochMilliseconds,
+  random: Math.random,
+  sleep: sleepUntilAborted,
+  send: safeAwsServiceFetchBytes,
 };
 
 type SendSignedAwsRequestOptions = {
@@ -301,60 +444,69 @@ type SendSignedAwsRequestOptions = {
   headers?: Record<string, string> | undefined;
   body?: string | Uint8Array | undefined;
   maxBytes: number;
+  retry: AwsRetryPolicy;
+  /**
+   * Bounds the whole call: credential reads, every attempt and the waits
+   * between them. An attempt may use all that is left, so one that hangs ends
+   * the call instead of being repeated, and retries never outlast the caller's
+   * own budget.
+   */
   timeoutMs: number;
   signal?: AbortSignal | undefined;
   credentials?: AwsCredentials | undefined;
-  runtimeEnv?: AwsRuntimeEnv | undefined;
   doubleEncodePath?: boolean | undefined;
 };
 
-export const sendSignedAwsRequest = async ({
-  method,
-  url,
-  region: explicitRegion,
-  service,
-  headers,
-  body,
-  maxBytes,
-  timeoutMs,
-  signal,
-  credentials: explicitCredentials,
-  runtimeEnv = readAwsRuntimeEnv(),
-  doubleEncodePath = true,
-}: SendSignedAwsRequestOptions): Promise<
-  Result<SafeOutboundFetchResponse, AwsRequestError>
-> => {
-  const region =
-    explicitRegion === undefined
-      ? resolveAwsRegion(runtimeEnv)
-      : Result.ok(explicitRegion);
-  if (region.isErr()) {
-    return region;
-  }
+type SendOnceOptions = Omit<
+  SendSignedAwsRequestOptions,
+  "region" | "retry" | "signal"
+> & {
+  region: string;
+  signal: AbortSignal;
+};
 
+/** One attempt, with its own credentials, timestamp and signature. */
+const sendOnce = async (
+  {
+    method,
+    url,
+    region,
+    service,
+    headers,
+    body,
+    maxBytes,
+    timeoutMs,
+    signal,
+    credentials: explicitCredentials,
+    doubleEncodePath = true,
+  }: SendOnceOptions,
+  runtime: AwsRequestRuntime,
+): Promise<Result<SafeOutboundFetchResponse, AwsRequestError>> => {
   const credentials =
     explicitCredentials === undefined
-      ? await resolveAwsDefaultCredentials({ runtimeEnv, signal })
+      ? await resolveAwsDefaultCredentials({
+          runtimeEnv: runtime.env(),
+          signal,
+        })
       : Result.ok(explicitCredentials);
   if (credentials.isErr()) {
     return credentials;
   }
 
-  const signedHeaders = signAwsV4Request({
-    method,
-    url,
-    region: region.value,
-    service,
-    credentials: credentials.value,
-    headers,
-    body,
-    doubleEncodePath,
-  });
-
-  const response = await safeAwsServiceFetchBytes({
+  const response = await runtime.send({
     url,
     method,
-    headers: signedHeaders,
+    headers: signAwsV4Request({
+      method,
+      url,
+      region,
+      service,
+      credentials: credentials.value,
+      headers,
+      body,
+      nowMs: runtime.now(),
+      doubleEncodePath,
+    }),
     body,
     maxBytes,
     timeout: { type: "headers", ms: timeoutMs },
@@ -364,7 +516,7 @@ export const sendSignedAwsRequest = async ({
   if (response.isErr()) {
     return Result.err(
       new AwsRequestError({
-        code: "transport",
+        reason: "transport",
         message: response.error.message,
         cause: response.error,
       }),
@@ -373,11 +525,72 @@ export const sendSignedAwsRequest = async ({
   if (!response.value.ok) {
     return Result.err(
       new AwsRequestError({
-        code: "http-error",
+        reason: "http-error",
         status: response.value.status,
+        serviceCode: serviceErrorCode(response.value),
         message: `AWS ${service} request failed with HTTP ${response.value.status}`,
       }),
     );
   }
   return Result.ok(response.value);
+};
+
+export const sendSignedAwsRequest = async (
+  {
+    region: explicitRegion,
+    retry,
+    timeoutMs,
+    signal: callerSignal,
+    ...request
+  }: SendSignedAwsRequestOptions,
+  runtime: AwsRequestRuntime = processRuntime,
+): Promise<Result<SafeOutboundFetchResponse, AwsRequestError>> => {
+  const region =
+    explicitRegion === undefined
+      ? resolveAwsRegion(runtime.env())
+      : Result.ok(explicitRegion);
+  if (region.isErr()) {
+    return region;
+  }
+
+  const deadline = runtime.now() + timeoutMs;
+  const expiry = AbortSignal.timeout(timeoutMs);
+  const signal =
+    callerSignal === undefined
+      ? expiry
+      : AbortSignal.any([callerSignal, expiry]);
+
+  // Read through a call: the signal can abort during any await, so a narrowed
+  // `signal.aborted` would be stale.
+  const stopped = () => signal.aborted;
+
+  for (let attempt = 1; ; attempt += 1) {
+    const outcome = await sendOnce(
+      {
+        ...request,
+        region: region.value,
+        timeoutMs: Math.max(1, deadline - runtime.now()),
+        signal,
+      },
+      runtime,
+    );
+    if (outcome.isOk() || stopped() || attempt >= AWS_REQUEST_ATTEMPTS[retry]) {
+      return outcome;
+    }
+    const kind = retryKindOf(outcome.error);
+    if (kind === "final") {
+      return outcome;
+    }
+    const delayMs = backoffDelay(attempt - 1, {
+      baseMs: RETRY_BASE_DELAY_MS[kind],
+      jitter: { type: "full", random: runtime.random() },
+    });
+    if (delayMs >= deadline - runtime.now()) {
+      return outcome;
+    }
+    await runtime.sleep(delayMs, signal);
+    if (stopped()) {
+      return outcome;
+    }
+  }
 };

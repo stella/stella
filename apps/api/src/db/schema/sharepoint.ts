@@ -593,8 +593,9 @@ export const sharepointSyncConflicts = p.pgTable(
      */
     remoteVersionId: safeUuid<"entityVersion">("remote_version_id"),
     /**
-     * The member whose push SharePoint refused. Null when a pull found the
-     * version never pushed, and once the member is deleted.
+     * The member whose push SharePoint refused; null when a pull found the
+     * version never pushed. Account deletion keeps the anonymised user row,
+     * so a deleted member's conflicts still name it.
      */
     userId: p
       .text("user_id")
@@ -629,9 +630,16 @@ export const sharepointSyncConflicts = p.pgTable(
     p
       .index("sharepoint_sync_conflicts_link_status_idx")
       .on(table.linkId, table.status),
+    // The document's conflict list, newest first, pages in this order.
     p
       .index("sharepoint_sync_conflicts_workspace_entity_status_idx")
-      .on(table.workspaceId, table.entityId, table.status),
+      .on(
+        table.workspaceId,
+        table.entityId,
+        table.status,
+        table.createdAt,
+        table.id,
+      ),
     p
       .index("sharepoint_sync_conflicts_workspace_organization_idx")
       .on(table.workspaceId, table.organizationId),

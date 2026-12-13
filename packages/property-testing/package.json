@@ -13,6 +13,7 @@
     "./dom-environment": "./src/dom-environment.ts",
     "./external-state": "./src/external-state.ts",
     "./fake-timers": "./src/fake-timers.ts",
+    "./loopback-certificate": "./src/loopback-certificate.ts",
     "./preload": "./src/preload.ts",
     "./rejection": "./src/rejection.ts",
     "./response-order": "./src/response-order.ts"
