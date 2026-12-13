@@ -37,7 +37,7 @@ const PART_LINK = /\/files\/[^/]+\/url\/([^/?]+)\?(.*)$/u;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (url.endsWith("/v1/search")) {
+    if (url.endsWith("/v1/search/hits")) {
       return Response.json({ hits: [], nextCursor: null });
     }
     if (url.endsWith("/organization-settings")) {

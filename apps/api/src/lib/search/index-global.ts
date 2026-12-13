@@ -84,7 +84,9 @@ import type {
   ChatGlobalSearchHit,
   ContactGlobalSearchHit,
   FacetBucket,
+  GlobalSearchAggregationsResult,
   GlobalSearchHit,
+  GlobalSearchHitsResult,
   GlobalSearchResult,
   GlobalSearchResultType,
   MatterGlobalSearchHit,
@@ -654,53 +656,91 @@ const buildSearchFilterFragments = ({
   };
 };
 
-const readGlobalSearch = async (
-  {
+export type GlobalSearchAggregationsQuery = Omit<
+  GlobalSearchQuery,
+  "cursor" | "limit"
+>;
+
+const EMPTY_GLOBAL_SEARCH_AGGREGATIONS: GlobalSearchAggregationsResult = {
+  facets: {
+    type: [],
+    workspace: [],
+    editor: [],
+    mimeType: [],
+  },
+  totalCount: 0,
+};
+
+const parseGlobalSearchPagination = (cursor: string | undefined) => {
+  const parsedCursor = parseGlobalSearchCursor(cursor);
+  switch (parsedCursor.type) {
+    case "initial":
+      return {
+        isFirstPage: true,
+        searchCursor: null,
+        seen: 0,
+      };
+    case "keyset":
+      return {
+        isFirstPage: false,
+        searchCursor: parsedCursor.cursor,
+        seen: parsedCursor.cursor.seen,
+      };
+    case "invalid":
+      return panic("searchGlobal received an invalid cursor");
+    default: {
+      parsedCursor satisfies never;
+      return panic(`Unhandled parsed cursor: ${String(parsedCursor)}`);
+    }
+  }
+};
+
+const buildGlobalSearchPlan = ({
+  query,
+  types,
+  grantedScopes,
+  editedByUserIds,
+  mimeTypes,
+  updatedFrom,
+  updatedTo,
+}: GlobalSearchAggregationsQuery) => {
+  const filters = buildSearchFilterFragments({
+    query,
+    types,
+    permittedTypes: permittedSearchResultTypes(grantedScopes),
+    editedByUserIds,
+    mimeTypes,
+    updatedFrom,
+    updatedTo,
+  });
+  const selectedFileFieldJoin = fileFieldJoin(mimeTypes);
+  const allFileFieldJoin = fileFieldJoin([]);
+  return {
+    ...filters,
+    selectedFileFieldJoin,
+    allFileFieldJoin,
+  };
+};
+
+type GlobalSearchPlan = ReturnType<typeof buildGlobalSearchPlan>;
+
+const readGlobalSearchHits = async (
+  queryInput: GlobalSearchQuery,
+  database: SearchReadTransaction,
+  plan: GlobalSearchPlan = buildGlobalSearchPlan(queryInput),
+): Promise<Result<GlobalSearchHitsResult, ArtefactProvenanceDecodeError>> => {
+  const {
     query,
     organizationId,
     userId,
     accessibleWorkspaceIds,
     selectedWorkspaceIds,
-    types,
-    grantedScopes,
-    editedByUserIds,
-    mimeTypes,
-    updatedFrom,
-    updatedTo,
     cursor,
     limit,
-  }: GlobalSearchQuery,
-  database: SearchReadTransaction,
-): Promise<Result<GlobalSearchResult, ArtefactProvenanceDecodeError>> => {
-  const parsedCursor = parseGlobalSearchCursor(cursor);
-  const pagination = (() => {
-    switch (parsedCursor.type) {
-      case "initial":
-        return {
-          isFirstPage: true,
-          searchCursor: null,
-          seen: 0,
-        };
-      case "keyset":
-        return {
-          isFirstPage: false,
-          searchCursor: parsedCursor.cursor,
-          seen: parsedCursor.cursor.seen,
-        };
-      case "invalid":
-        return panic("searchGlobal received an invalid cursor");
-      default: {
-        parsedCursor satisfies never;
-        return panic(`Unhandled parsed cursor: ${String(parsedCursor)}`);
-      }
-    }
-  })();
-  const { isFirstPage, searchCursor, seen } = pagination;
+  } = queryInput;
+  const { searchCursor, seen } = parseGlobalSearchPagination(cursor);
   const pageLimit = Math.min(limit, GLOBAL_SEARCH_RESULT_LIMIT - seen);
   const fetchLimit = pageLimit + 1;
-  // Counts and facets are computed only on the first page. Subsequent
-  // pages reuse the values the client already has, saving ~7 of the
-  // 15 SQL round-trips per request.
   const {
     selected,
     restrictToEntities,
@@ -722,35 +762,23 @@ const readGlobalSearch = async (
     searchOrderBy,
     hasSearchQuery,
     entityTypeFilter,
-    entityTypeFacetFilter,
-  } = buildSearchFilterFragments({
-    query,
-    types,
-    permittedTypes: permittedSearchResultTypes(grantedScopes),
-    editedByUserIds,
-    mimeTypes,
-    updatedFrom,
-    updatedTo,
-  });
+    selectedFileFieldJoin,
+  } = plan;
   const entityWorkspaceFilter = searchDocumentsAccessSql({
     accessibleWorkspaceIds,
     selectedWorkspaceIds,
   });
-  const entityWorkspaceFacetFilter = searchDocumentsAccessSql({
-    accessibleWorkspaceIds,
-    selectedWorkspaceIds: [],
-  });
-  const selectedFileFieldJoin = fileFieldJoin(mimeTypes);
-  const allFileFieldJoin = fileFieldJoin([]);
   const matterWorkspaceFilter = workspaceSearchDocumentsAccessSql({
     accessibleWorkspaceIds,
     selectedWorkspaceIds,
   });
-  const matterWorkspaceFacetFilter = workspaceSearchDocumentsAccessSql({
-    accessibleWorkspaceIds,
-    selectedWorkspaceIds: [],
-  });
   const contactWorkspaceFilter = contactWorkspaceAccessSql({
+    organizationId,
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds,
+  });
+  const chatScope = chatThreadScopeSql({
+    userId,
     organizationId,
     accessibleWorkspaceIds,
     selectedWorkspaceIds,
@@ -881,13 +909,6 @@ const readGlobalSearch = async (
       ),
   );
 
-  const chatScope = chatThreadScopeSql({
-    userId,
-    organizationId,
-    accessibleWorkspaceIds,
-    selectedWorkspaceIds,
-  });
-
   const chatSourceOrder = hasSearchQuery
     ? sql`ms.created_at, ms.message_id`
     : sql`ms.created_at DESC, ms.message_id DESC`;
@@ -966,10 +987,107 @@ const readGlobalSearch = async (
     },
   );
 
+  const [entityRows, matterRows, contactRows, chatRead] = await Promise.all([
+    entityPromise,
+    matterPromise,
+    contactPromise,
+    chatPromise,
+  ]);
+
+  const projectedChatRows = await projectChatSearchCandidates({
+    database,
+    rows: chatRead.rows,
+    query,
+    cursor: searchCursor,
+    limit: fetchLimit,
+  });
+  if (projectedChatRows.isErr()) {
+    return Result.err(projectedChatRows.error);
+  }
+  const scoredHits = [
+    ...entityRows.map(mapEntityHit),
+    ...matterRows.map(mapMatterHit),
+    ...contactRows.map(mapContactHit),
+    ...projectedChatRows.value.map(mapChatHit),
+    // hit.id tiebreak for deterministic ranking, not display text
+  ].toSorted(compareScoredSearchHits);
+
+  const page = paginateScoredSearchHits({
+    scoredHits,
+    limit: pageLimit,
+    seen,
+  });
+
+  return Result.ok({
+    hits: page.items,
+    nextCursor: page.nextCursor,
+    chatCoverage: chatRead.coverage,
+  });
+};
+
+const readGlobalSearchAggregations = async (
+  queryInput: GlobalSearchAggregationsQuery,
+  database: SearchReadTransaction,
+  plan: GlobalSearchPlan = buildGlobalSearchPlan(queryInput),
+): Promise<GlobalSearchAggregationsResult> => {
+  const {
+    organizationId,
+    userId,
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds,
+    updatedFrom,
+  } = queryInput;
+  const {
+    selected,
+    restrictToEntities,
+    entityEditorFilter,
+    entityMimeFilter,
+    entityUpdatedFilter,
+    matterUpdatedFilter,
+    contactUpdatedFilter,
+    chatUpdatedFilter,
+    entityTextSearchFilter,
+    matterTextSearchFilter,
+    contactTextSearchFilter,
+    chatTextSearchFilter,
+    hasSearchQuery,
+    entityTypeFilter,
+    entityTypeFacetFilter,
+    selectedFileFieldJoin,
+    allFileFieldJoin,
+  } = plan;
+  const entityWorkspaceFilter = searchDocumentsAccessSql({
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds,
+  });
+  const entityWorkspaceFacetFilter = searchDocumentsAccessSql({
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds: [],
+  });
+  const matterWorkspaceFilter = workspaceSearchDocumentsAccessSql({
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds,
+  });
+  const matterWorkspaceFacetFilter = workspaceSearchDocumentsAccessSql({
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds: [],
+  });
+  const contactWorkspaceFilter = contactWorkspaceAccessSql({
+    organizationId,
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds,
+  });
+  const chatScope = chatThreadScopeSql({
+    userId,
+    organizationId,
+    accessibleWorkspaceIds,
+    selectedWorkspaceIds,
+  });
+
   const hasAlternativeFacetPredicate =
     hasSearchQuery || updatedFrom !== undefined;
   const countPromises = [
-    countWhen(isFirstPage && hasSelectedEntityType(selected), () =>
+    countWhen(hasSelectedEntityType(selected), () =>
       database.execute(
         sql`
         SELECT count(*)::int AS total
@@ -989,13 +1107,9 @@ const readGlobalSearch = async (
         "objects",
       ),
     ),
-    countWhen(
-      isFirstPage &&
-        !restrictToEntities &&
-        shouldSearchType(selected, "matter"),
-      () =>
-        database.execute(
-          sql`
+    countWhen(!restrictToEntities && shouldSearchType(selected, "matter"), () =>
+      database.execute(
+        sql`
         SELECT count(*)::int AS total
         FROM workspace_search_documents wsd
         WHERE wsd.organization_id = ${organizationId}
@@ -1003,12 +1117,11 @@ const readGlobalSearch = async (
           ${matterTextSearchFilter}
           ${matterWorkspaceFilter}
       `,
-          "objects",
-        ),
+        "objects",
+      ),
     ),
     countWhen(
-      isFirstPage &&
-        !restrictToEntities &&
+      !restrictToEntities &&
         accessibleWorkspaceIds.length > 0 &&
         shouldSearchType(selected, "contact"),
       () =>
@@ -1024,11 +1137,9 @@ const readGlobalSearch = async (
           "objects",
         ),
     ),
-    countWhen(
-      isFirstPage && !restrictToEntities && shouldSearchType(selected, "chat"),
-      () =>
-        database.execute(
-          sql`
+    countWhen(!restrictToEntities && shouldSearchType(selected, "chat"), () =>
+      database.execute(
+        sql`
         SELECT count(*)::int AS total
         FROM chat_thread_search_documents cst
         JOIN chat_threads t ON t.id = cst.thread_id
@@ -1039,16 +1150,14 @@ const readGlobalSearch = async (
           ${chatUpdatedFilter}
           ${chatTextSearchFilter}
       `,
-          "objects",
-        ),
+        "objects",
+      ),
     ),
   ] as const;
 
-  const entityTypeFacetPromise = rowsWhen(
-    isFirstPage && hasSelectedEntityType(selected),
-    () =>
-      database.execute(
-        sql`
+  const entityTypeFacetPromise = rowsWhen(hasSelectedEntityType(selected), () =>
+    database.execute(
+      sql`
       SELECT sd.kind AS value, count(*)::int AS count
       FROM search_documents sd
       LEFT JOIN entities e
@@ -1066,8 +1175,8 @@ const readGlobalSearch = async (
       ORDER BY count DESC, sd.kind ASC
       LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
     `,
-        "objects",
-      ),
+      "objects",
+    ),
   );
 
   // The primary count already covers a selected type (or every type when no
@@ -1076,7 +1185,6 @@ const readGlobalSearch = async (
   const shouldCountAlternativeTypeFacet = (
     type: GlobalSearchResultType,
   ): boolean =>
-    isFirstPage &&
     !restrictToEntities &&
     selected.permitted.has(type) &&
     !shouldSearchType(selected, type) &&
@@ -1166,8 +1274,7 @@ const readGlobalSearch = async (
       : emptyWorkspaceFacetQuery;
 
   const workspaceFacetPromise = rowsWhen(
-    isFirstPage &&
-      (hasSelectedEntityType(selected) || shouldSearchType(selected, "matter")),
+    hasSelectedEntityType(selected) || shouldSearchType(selected, "matter"),
     () =>
       database.execute(
         sql`
@@ -1188,11 +1295,9 @@ const readGlobalSearch = async (
   // Editor facet drops its own filter so picking one editor still
   // shows the others as toggleable options. The inner join leaves out
   // documents whose editor profile the caller cannot see.
-  const editorFacetPromise = rowsWhen(
-    isFirstPage && hasSelectedEntityType(selected),
-    () =>
-      database.execute(
-        sql`
+  const editorFacetPromise = rowsWhen(hasSelectedEntityType(selected), () =>
+    database.execute(
+      sql`
       SELECT editor.id AS value, editor.name AS label, count(*)::int AS count
       FROM search_documents sd
       LEFT JOIN entities e
@@ -1210,16 +1315,14 @@ const readGlobalSearch = async (
       ORDER BY count DESC, editor.name ASC
       LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
     `,
-        "objects",
-      ),
+      "objects",
+    ),
   );
 
   // Mime facet drops its own filter for the same reason.
-  const mimeTypeFacetPromise = rowsWhen(
-    isFirstPage && hasSelectedEntityType(selected),
-    () =>
-      database.execute(
-        sql`
+  const mimeTypeFacetPromise = rowsWhen(hasSelectedEntityType(selected), () =>
+    database.execute(
+      sql`
       SELECT mime_type.value AS value, mime_type.value AS label, count(*)::int AS count
       FROM search_documents sd
       LEFT JOIN entities e
@@ -1239,15 +1342,11 @@ const readGlobalSearch = async (
       ORDER BY count DESC, mime_type.value ASC
       LIMIT ${GLOBAL_SEARCH_FACET_LIMIT}
     `,
-        "objects",
-      ),
+      "objects",
+    ),
   );
 
   const [
-    entityRows,
-    matterRows,
-    contactRows,
-    chatRead,
     entityCount,
     matterCount,
     contactCount,
@@ -1260,10 +1359,6 @@ const readGlobalSearch = async (
     editorFacetRows,
     mimeTypeFacetRows,
   ] = await Promise.all([
-    entityPromise,
-    matterPromise,
-    contactPromise,
-    chatPromise,
     ...countPromises,
     entityTypeFacetPromise,
     matterTypeFacetCountPromise,
@@ -1274,29 +1369,6 @@ const readGlobalSearch = async (
     mimeTypeFacetPromise,
   ]);
 
-  const projectedChatRows = await projectChatSearchCandidates({
-    database,
-    rows: chatRead.rows,
-    query,
-    cursor: searchCursor,
-    limit: fetchLimit,
-  });
-  if (projectedChatRows.isErr()) {
-    return Result.err(projectedChatRows.error);
-  }
-  const scoredHits = [
-    ...entityRows.map(mapEntityHit),
-    ...matterRows.map(mapMatterHit),
-    ...contactRows.map(mapContactHit),
-    ...projectedChatRows.value.map(mapChatHit),
-    // hit.id tiebreak for deterministic ranking, not display text
-  ].toSorted(compareScoredSearchHits);
-
-  const page = paginateScoredSearchHits({
-    scoredHits,
-    limit: pageLimit,
-    seen,
-  });
   const totalEntities = totalFrom(entityCount);
   const totalMatters = totalFrom(matterCount);
   const totalContacts = totalFrom(contactCount);
@@ -1330,8 +1402,7 @@ const readGlobalSearch = async (
   const editorFacetMap = toStringFacetMap(editorFacetRows);
   const mimeTypeFacetMap = toMimeTypeFacetMap(mimeTypeFacetRows);
 
-  return Result.ok({
-    hits: page.items,
+  return {
     facets: {
       type: facetBuckets(typeFacetMap),
       workspace: facetBuckets(workspaceFacetMap),
@@ -1339,8 +1410,30 @@ const readGlobalSearch = async (
       mimeType: facetBuckets(mimeTypeFacetMap),
     },
     totalCount,
-    nextCursor: page.nextCursor,
-    chatCoverage: chatRead.coverage,
+  };
+};
+
+const readGlobalSearch = async (
+  query: GlobalSearchQuery,
+  database: SearchReadTransaction,
+): Promise<Result<GlobalSearchResult, ArtefactProvenanceDecodeError>> => {
+  const { isFirstPage } = parseGlobalSearchPagination(query.cursor);
+  const plan = buildGlobalSearchPlan(query);
+  // Counts and facets are computed only on the first page. Subsequent
+  // pages reuse the values the client already has, saving ~7 of the
+  // 15 SQL round-trips per request.
+  const [hitsResult, aggregations] = await Promise.all([
+    readGlobalSearchHits(query, database, plan),
+    isFirstPage
+      ? readGlobalSearchAggregations(query, database, plan)
+      : Promise.resolve(EMPTY_GLOBAL_SEARCH_AGGREGATIONS),
+  ]);
+  if (hitsResult.isErr()) {
+    return Result.err(hitsResult.error);
+  }
+  return Result.ok({
+    ...hitsResult.value,
+    ...aggregations,
   });
 };
 
@@ -1362,6 +1455,26 @@ export const searchGlobal = async (
   { scopedDb }: SearchGlobalReaders,
 ): Promise<Result<GlobalSearchResult, ArtefactProvenanceDecodeError>> =>
   await scopedDb(async (tx) => await readGlobalSearch(query, tx));
+
+/**
+ * Ranked hits and pagination only, skipping facet and total-count queries.
+ * Used by the web search dialog's critical path and AI search callers.
+ */
+export const searchGlobalHits = async (
+  query: GlobalSearchQuery,
+  { scopedDb }: SearchGlobalReaders,
+): Promise<Result<GlobalSearchHitsResult, ArtefactProvenanceDecodeError>> =>
+  await scopedDb(async (tx) => await readGlobalSearchHits(query, tx));
+
+/**
+ * Facet buckets and total count only, skipping ranked hit queries.
+ * Paired with `searchGlobalHits` so first-page hits render before facets settle.
+ */
+export const searchGlobalAggregations = async (
+  query: GlobalSearchAggregationsQuery,
+  { scopedDb }: SearchGlobalReaders,
+): Promise<GlobalSearchAggregationsResult> =>
+  await scopedDb(async (tx) => await readGlobalSearchAggregations(query, tx));
 
 // ---------------------------------------------------------------------------
 // Per-facet bucket search — used when a user types in a facet's search box

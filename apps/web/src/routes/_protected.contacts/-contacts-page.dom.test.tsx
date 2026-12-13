@@ -106,7 +106,7 @@ const serve = (contacts: readonly ContactItem[]) => {
           nativeTools: [],
         });
       }
-      if (url.pathname.endsWith("/search") && request.method === "POST") {
+      if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
         return Response.json({ hits: [], nextCursor: null });
       }
       unexpected.push(`${request.method} ${url.pathname}`);

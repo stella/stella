@@ -103,7 +103,7 @@ const serve = (workspaces: readonly Workspace[]) => {
           matterNumberingEnabled: false,
         } satisfies Pick<OrganizationSettings, "matterNumberingEnabled">);
       }
-      if (url.pathname.endsWith("/search") && request.method === "POST") {
+      if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
         return Response.json({ hits: [], nextCursor: null });
       }
       unexpected.push(`${request.method} ${url.pathname}`);

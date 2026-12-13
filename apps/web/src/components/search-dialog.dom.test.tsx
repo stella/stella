@@ -136,9 +136,12 @@ const citationResponse = {
 } satisfies PublicLawData<typeof api.case.decisions.search.post>;
 
 const searchRequestBodies: unknown[] = [];
+const searchAggregationsRequestBodies: unknown[] = [];
 const caseLawSectionRequestBodies: unknown[] = [];
 let searchHits: readonly GlobalSearchHit[] = [hit];
 let searchResponseGate: Promise<void> | null = null;
+let searchAggregationsGate: Promise<unknown> | null = null;
+let searchAggregationsTotalCount = 1;
 let searchChatCoverage: GlobalSearchChatCoverage =
   GLOBAL_SEARCH_CHAT_COVERAGE.COMPLETE;
 let citationHits = citationResponse.hits;
@@ -183,7 +186,7 @@ globalThis.fetch = Object.assign(
       caseLawSectionRequestBodies.push(await request.json());
       return Response.json({ hits: [supplementalHit], nextCursor: null });
     }
-    if (url.pathname.endsWith("/search")) {
+    if (url.pathname.endsWith("/search/hits")) {
       const body: { types?: string[] } = await request.json();
       searchRequestBodies.push(body);
       await searchResponseGate;
@@ -191,9 +194,16 @@ globalThis.fetch = Object.assign(
         hits: searchHits,
         nextCursor: null,
         chatCoverage: searchChatCoverage,
-        totalCount: 1,
-        facets: { editor: [], mimeType: [], type: [], workspace: [] },
         previewLocatorCandidates: [],
+      });
+    }
+    if (url.pathname.endsWith("/search/aggregations")) {
+      const body: { types?: string[] } = await request.json();
+      searchAggregationsRequestBodies.push(body);
+      await searchAggregationsGate;
+      return Response.json({
+        totalCount: searchAggregationsTotalCount,
+        facets: { editor: [], mimeType: [], type: [], workspace: [] },
       });
     }
     throw new TypeError(
@@ -246,9 +256,12 @@ afterEach(() => {
   }
   clients.length = 0;
   searchRequestBodies.length = 0;
+  searchAggregationsRequestBodies.length = 0;
   caseLawSectionRequestBodies.length = 0;
   searchHits = [hit];
   searchResponseGate = null;
+  searchAggregationsGate = null;
+  searchAggregationsTotalCount = 1;
   harnessInitialQuery = "";
   searchChatCoverage = GLOBAL_SEARCH_CHAT_COVERAGE.COMPLETE;
   citationHits = citationResponse.hits;
@@ -693,4 +706,28 @@ test("highlighting a citation clears the selected supplemental case-law preview"
   await testing.waitFor(() =>
     expect(supplemental.getAttribute("aria-pressed")).toBe("false"),
   );
+});
+
+test("renders ranked hits immediately while aggregations are still in flight", async () => {
+  const aggregationsGate = Promise.withResolvers<undefined>();
+  searchAggregationsGate = aggregationsGate.promise;
+  searchAggregationsTotalCount = 42;
+
+  await mount();
+  await typeQuery(hit.title, "employment");
+
+  expect(searchRequestBodies.length).toBeGreaterThanOrEqual(1);
+  expect(searchAggregationsRequestBodies.length).toBeGreaterThanOrEqual(1);
+  expect(testing.screen.queryByText(/0 results/iu)).toBeNull();
+  expect(testing.screen.queryByText(/42 results/iu)).toBeNull();
+
+  await testing.act(async () => {
+    aggregationsGate.resolve(undefined);
+    await aggregationsGate.promise;
+  });
+
+  await testing.waitFor(() => {
+    expect(testing.screen.getByText(/42 results/iu)).toBeTruthy();
+  });
+  expect(testing.screen.getAllByText(hit.title).length).toBeGreaterThan(0);
 });

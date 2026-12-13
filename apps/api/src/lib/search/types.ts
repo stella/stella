@@ -276,3 +276,13 @@ export type GlobalSearchResult = {
   nextCursor: string | null;
   chatCoverage: GlobalSearchChatCoverage;
 };
+
+export type GlobalSearchHitsResult = Pick<
+  GlobalSearchResult,
+  "hits" | "nextCursor" | "chatCoverage"
+>;
+
+export type GlobalSearchAggregationsResult = Pick<
+  GlobalSearchResult,
+  "facets" | "totalCount"
+>;

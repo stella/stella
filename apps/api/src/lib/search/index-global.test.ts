@@ -10,7 +10,11 @@ import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-s
 import { chatThreadScopeSql } from "@/api/lib/search/chat-thread-scope-sql";
 import { contactWorkspaceAccessSql } from "@/api/lib/search/contact-workspace-access-sql";
 import { mapEntityHit } from "@/api/lib/search/global-search-mappers";
-import { searchGlobal as searchGlobalWithDatabase } from "@/api/lib/search/index-global";
+import {
+  searchGlobal as searchGlobalWithDatabase,
+  searchGlobalAggregations as searchGlobalAggregationsWithDatabase,
+  searchGlobalHits as searchGlobalHitsWithDatabase,
+} from "@/api/lib/search/index-global";
 import {
   decodeGlobalSearchCursor,
   encodeGlobalSearchCursor,
@@ -614,5 +618,58 @@ describe("global search SQL scope", () => {
         compiled.sql.includes("file_field.property_id AS file_property_id"),
       ),
     ).toBeTrue();
+  });
+
+  test("searchGlobalHits skips all count and facet SQL statements while searchGlobalAggregations runs only aggregates", async () => {
+    const baseQuery = {
+      query: "indemnity",
+      organizationId: toSafeId<"organization">("org_1"),
+      userId: toSafeId<"user">("user_1"),
+      accessibleWorkspaceIds: [toSafeId<"workspace">("ws_1")],
+      selectedWorkspaceIds: [],
+      types: [],
+      grantedScopes: undefined,
+      editedByUserIds: [],
+      mimeTypes: [],
+      limit: 10,
+    } as const;
+    const dialect = new PgDialect();
+
+    const hitsOnly = (
+      await searchGlobalHitsWithDatabase(baseQuery, { scopedDb })
+    ).unwrap();
+    const hitStatements = rootDbExecuteMock.mock.calls.map(
+      ([query]) => dialect.sqlToQuery(query).sql,
+    );
+    expect(hitStatements).toHaveLength(4);
+    expect(
+      hitStatements.filter((sqlText) => /\bcount\s*\(/iu.test(sqlText)),
+    ).toHaveLength(0);
+
+    clearRootDbMocks();
+    rootDbExecuteMock.mockResolvedValue([]);
+
+    const aggregationsOnly = await searchGlobalAggregationsWithDatabase(
+      baseQuery,
+      { scopedDb },
+    );
+    const aggregationStatements = rootDbExecuteMock.mock.calls.map(
+      ([query]) => dialect.sqlToQuery(query).sql,
+    );
+    expect(aggregationStatements).toHaveLength(8);
+    expect(
+      aggregationStatements.every((sqlText) => /\bcount\s*\(/iu.test(sqlText)),
+    ).toBeTrue();
+
+    clearRootDbMocks();
+    rootDbExecuteMock.mockResolvedValue([]);
+
+    const combined = (
+      await searchGlobalWithDatabase(baseQuery, { scopedDb })
+    ).unwrap();
+    expect(combined).toEqual({
+      ...hitsOnly,
+      ...aggregationsOnly,
+    });
   });
 });

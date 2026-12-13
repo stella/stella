@@ -52,6 +52,7 @@ import { notificationsOptions } from "@/lib/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import {
+  searchAggregationsOptions,
   searchFacetOptions,
   searchInfiniteOptions,
   searchPreviewOptions,
@@ -761,12 +762,23 @@ const PER_USER_READS: Record<string, PerUserRead> = {
         .queryKey,
     ],
   },
-  "search/results/list.ts": {
+  "search/results/aggregations.ts": {
     kind: "keyed",
-    calls: ["api.search.post"],
+    calls: ["api.search.aggregations.post"],
+    files: ["lib/search.ts"],
+    opaqueKeys: { "searchKeys.aggregations(params)": KEY_TYPE_HAS_USER },
+    keys: () => [searchAggregationsOptions(SEARCH_PROBE).queryKey],
+  },
+  "search/results/hits.ts": {
+    kind: "keyed",
+    calls: ["api.search.hits.post"],
     files: ["lib/search.ts"],
     opaqueKeys: { "searchKeys.query(params)": KEY_TYPE_HAS_USER },
     keys: () => [searchInfiniteOptions(SEARCH_PROBE).queryKey],
+  },
+  "search/results/list.ts": {
+    kind: "no-web-caller",
+    calls: ["api.search.post"],
   },
   "sharepoint/conflicts/resolve.ts": { kind: "not-per-user", reason: WRITE },
   "sharepoint/drives/items/list.ts": {
