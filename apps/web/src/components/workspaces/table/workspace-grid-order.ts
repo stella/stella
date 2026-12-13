@@ -28,10 +28,26 @@ export const getOrderedColumns = <TColumn extends ColumnLike>({
 ];
 
 export const getOrderedCells = <TCell extends CellLike>(
-  cells: readonly TCell[],
+  cells: TCell[],
   columns: readonly ColumnLike[],
 ): TCell[] => {
-  const cellsByColumnId = new Map(cells.map((cell) => [cell.column.id, cell]));
+  if (cells.length === columns.length) {
+    let alreadyOrdered = true;
+    for (let i = 0; i < cells.length; i += 1) {
+      if (cells[i]?.column.id !== columns[i]?.id) {
+        alreadyOrdered = false;
+        break;
+      }
+    }
+    if (alreadyOrdered) {
+      return cells;
+    }
+  }
+
+  const cellsByColumnId = new Map<string, TCell>();
+  for (const cell of cells) {
+    cellsByColumnId.set(cell.column.id, cell);
+  }
   const orderedCells: TCell[] = [];
 
   for (const column of columns) {

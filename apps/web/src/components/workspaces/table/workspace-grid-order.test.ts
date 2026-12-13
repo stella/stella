@@ -57,6 +57,16 @@ describe("workspace grid column ordering", () => {
     ]);
   });
 
+  test("reuses the source cells array without allocating when already aligned with columns", () => {
+    const orderedColumns = [
+      column("select"),
+      column("documents"),
+      column("status"),
+    ];
+    const alignedCells = [cell("select"), cell("documents"), cell("status")];
+    expect(getOrderedCells(alignedCells, orderedColumns)).toBe(alignedCells);
+  });
+
   test("grid template has no hidden slot for a pinned column's original position", () => {
     const orderedColumns = getOrderedColumns({
       startColumns: [column("select", 48), column("documents", 240)],
