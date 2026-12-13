@@ -1,0 +1,11 @@
+{
+  "timer": "Timer",
+  "running": "In esecuzione",
+  "paused": "In pausa",
+  "noMatter": "Nessuna pratica",
+  "noDescription": "Nessuna descrizione",
+  "more": "{count, plural, one {# altro timer} other {# altri timer}}",
+  "startedElsewhere": "Un timer avviato su un altro dispositivo",
+  "pause": "Pausa",
+  "resume": "Riprendi"
+}

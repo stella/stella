@@ -37,6 +37,8 @@ const MARKS_BY_LANGUAGE = {
   fr: SPACED_ANGLE_MARKS,
   // A magyar helyesírás szabályai (AkH. 12).
   hu: LOW_RIGHT_MARKS,
+  // Italian typography (Treccani; UNI guidance); “…” marks a nested quotation.
+  it: ANGLE_MARKS,
   // Valstybinė lietuvių kalbos komisija.
   lt: LOW_HIGH_MARKS,
   // Latvian usage; «…» is also common.

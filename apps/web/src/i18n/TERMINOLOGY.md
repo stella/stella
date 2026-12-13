@@ -14,6 +14,7 @@ Rules for maintaining consistent translations across all locales.
 | et    | Estonian            | one, other                       |
 | fr    | French              | one, many, other                 |
 | hu    | Hungarian           | one, other                       |
+| it    | Italian             | one, many, other                 |
 | lt    | Lithuanian          | one, few (2–9), many, other      |
 | lv    | Latvian             | zero, one, other                 |
 | pl    | Polish              | one, few (2–4), many, other      |
@@ -121,21 +122,21 @@ Romance:
 
 <!-- glossary-gen:verbs-romance start -->
 
-| Verb         | Spanish        | French         | Brazilian Portuguese |
-| ------------ | -------------- | -------------- | -------------------- |
-| **Save**     | Guardar        | Enregistrer    | Salvar               |
-| **Cancel**   | Cancelar       | Annuler        | Cancelar             |
-| **Confirm**  | Confirmar      | Confirmer      | Confirmar            |
-| **Delete**   | Eliminar       | Supprimer      | Excluir              |
-| **Remove**   | Eliminar       | Supprimer      | Remover              |
-| **Add**      | Añadir         | Ajouter        | Adicionar            |
-| **Edit**     | Editar         | Modifier       | Editar               |
-| **Close**    | Cerrar         | Fermer         | Fechar               |
-| **Send**     | Enviar         | Envoyer        | Enviar               |
-| **Download** | Descargar      | Télécharger    | Baixar               |
-| **Export**   | Exportar       | Exporter       | Exportar             |
-| **Sign in**  | Iniciar sesión | Se connecter   | Faça login           |
-| **Sign out** | Cerrar sesión  | Se déconnecter | Sair                 |
+| Verb         | Spanish        | French         | Italian  | Brazilian Portuguese |
+| ------------ | -------------- | -------------- | -------- | -------------------- |
+| **Save**     | Guardar        | Enregistrer    | Salva    | Salvar               |
+| **Cancel**   | Cancelar       | Annuler        | Annulla  | Cancelar             |
+| **Confirm**  | Confirmar      | Confirmer      | Conferma | Confirmar            |
+| **Delete**   | Eliminar       | Supprimer      | Elimina  | Excluir              |
+| **Remove**   | Eliminar       | Supprimer      | Rimuovi  | Remover              |
+| **Add**      | Añadir         | Ajouter        | Aggiungi | Adicionar            |
+| **Edit**     | Editar         | Modifier       | Modifica | Editar               |
+| **Close**    | Cerrar         | Fermer         | Chiudi   | Fechar               |
+| **Send**     | Enviar         | Envoyer        | Invia    | Enviar               |
+| **Download** | Descargar      | Télécharger    | Scarica  | Baixar               |
+| **Export**   | Exportar       | Exporter       | Esporta  | Exportar             |
+| **Sign in**  | Iniciar sesión | Se connecter   | Accedi   | Faça login           |
+| **Sign out** | Cerrar sesión  | Se déconnecter | Esci     | Sair                 |
 
 <!-- glossary-gen:verbs-romance end -->
 
@@ -185,7 +186,7 @@ Polish additionally requires `many` (5–21, 25–31, …):
 ```
 
 German, Hungarian, Estonian, and English use `one` and `other`.
-Spanish and French use `one`, `many`, and `other`.
+Spanish, French, and Italian use `one`, `many`, and `other`.
 Lithuanian uses `one`, `few` (2–9), `many`, and `other`.
 Latvian uses `zero`, `one`, and `other`.
 Brazilian Portuguese uses `one`, `many`, and `other`; in normal UI
@@ -244,7 +245,7 @@ locale's marks, not the ASCII `"…"` from the English source:
 | de         | `„…"`   | U+201E … U+201C |
 | et, lt     | `„…"`   | U+201E … U+201C |
 | hu, pl, lv | `„…”`   | U+201E … U+201D |
-| es         | `«…»`   | U+00AB … U+00BB |
+| es, it     | `«…»`   | U+00AB … U+00BB |
 | fr         | `« … »` | U+00AB … U+00BB |
 | pt-BR      | `“…”`   | U+201C … U+201D |
 
@@ -299,6 +300,10 @@ locale, then pass the result as an interpolation variable.
   workspace", not "Create New Workspace". Exception: German nouns
   (capitalized per grammar). The product name is spelled **stella**
   (lowercase) in all user-facing text.
+- **Italian agreement and elision**: words agreeing with stella take the
+  feminine (l’app, la piattaforma): "stella non è riuscita", "stella
+  desktop è connessa". Elisions use the typographic apostrophe (`l’atto`);
+  the ASCII `'` stays only in ICU escapes.
 - **No trailing punctuation** on button labels: "Save changes",
   not "Save changes."
 - **Ellipsis for loading states**: "Uploading files...", not
@@ -356,26 +361,26 @@ Romance:
 
 <!-- glossary-gen:legal-romance start -->
 
-| Concept               | Spanish                          | French              | Brazilian Portuguese    |
-| --------------------- | -------------------------------- | ------------------- | ----------------------- |
-| **Matter**            | Asunto                           | Dossier             | Caso                    |
-| **Team**              | Equipo                           | Équipe              | Equipe                  |
-| **Case law**          | Jurisprudencia                   | Jurisprudence       | Jurisprudência          |
-| **Court**             | Tribunal                         | Juridiction         | Tribunal                |
-| **Party**             | Parte                            | Partie              | Parte                   |
-| **Clause**            | Cláusula                         | Clause              | Cláusula                |
-| **Template**          | Plantilla                        | Modèle              | Modelo                  |
-| **View**              | Vista                            | Vue                 | Visualização            |
-| **Preset**            | Preajuste                        | Préréglage          | Predefinição            |
-| **Folder**            | Carpeta                          | Dossier             | Pasta                   |
-| **Tag**               | Etiqueta                         | Étiquette           | Etiqueta                |
-| **Draft**             | Borrador                         | Brouillon           | Rascunho                |
-| **Contact**           | Contacto                         | Contact             | Contato                 |
-| **Playbook**          | Playbook                         | Playbook            | Playbook                |
-| **Due diligence**     | Diligencia debida                | Due diligence       | Devida diligência       |
-| **Escalation**        | Escalado                         | Escalade            | Escalonamento           |
-| **Rationale**         | Justificación                    | Justification       | Justificativa           |
-| **Signed-in devices** | Dispositivos con sesión iniciada | Appareils connectés | Dispositivos conectados |
+| Concept               | Spanish                          | French              | Italian              | Brazilian Portuguese    |
+| --------------------- | -------------------------------- | ------------------- | -------------------- | ----------------------- |
+| **Matter**            | Asunto                           | Dossier             | Pratica              | Caso                    |
+| **Team**              | Equipo                           | Équipe              | Team                 | Equipe                  |
+| **Case law**          | Jurisprudencia                   | Jurisprudence       | Giurisprudenza       | Jurisprudência          |
+| **Court**             | Tribunal                         | Juridiction         | Autorità giudiziaria | Tribunal                |
+| **Party**             | Parte                            | Partie              | Parte                | Parte                   |
+| **Clause**            | Cláusula                         | Clause              | Clausola             | Cláusula                |
+| **Template**          | Plantilla                        | Modèle              | Modello              | Modelo                  |
+| **View**              | Vista                            | Vue                 | Vista                | Visualização            |
+| **Preset**            | Preajuste                        | Préréglage          | Preimpostazione      | Predefinição            |
+| **Folder**            | Carpeta                          | Dossier             | Cartella             | Pasta                   |
+| **Tag**               | Etiqueta                         | Étiquette           | Etichetta            | Etiqueta                |
+| **Draft**             | Borrador                         | Brouillon           | Bozza                | Rascunho                |
+| **Contact**           | Contacto                         | Contact             | Contatto             | Contato                 |
+| **Playbook**          | Playbook                         | Playbook            | Playbook             | Playbook                |
+| **Due diligence**     | Diligencia debida                | Due diligence       | Due diligence        | Devida diligência       |
+| **Escalation**        | Escalado                         | Escalade            | Escalation           | Escalonamento           |
+| **Rationale**         | Justificación                    | Justification       | Motivazione          | Justificativa           |
+| **Signed-in devices** | Dispositivos con sesión iniciada | Appareils connectés | Dispositivi connessi | Dispositivos conectados |
 
 <!-- glossary-gen:legal-romance end -->
 

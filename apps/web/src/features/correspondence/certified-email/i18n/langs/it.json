@@ -1,0 +1,40 @@
+{
+  "certifiedEmail": {
+    "certifiedAt": "Certificato il",
+    "deliveredTo": "Consegnato a",
+    "error": "Errore segnalato",
+    "errors": {
+      "noDomain": "Dominio errato",
+      "noRecipient": "Destinatario errato",
+      "other": "Errore generico",
+      "virus": "Virus informatico"
+    },
+    "handedOverFor": "Preso in carico per",
+    "kinds": {
+      "acceptance": "Ricevuta di accettazione (PEC)",
+      "delivery": "Ricevuta di avvenuta consegna (PEC)",
+      "deliveryError": "Avviso di mancata consegna (PEC)",
+      "deliveryErrorWarning": "Avviso di mancata consegna per superamento dei tempi massimi (PEC)",
+      "nonAcceptance": "Avviso di non accettazione (PEC)",
+      "takenInCharge": "Ricevuta di presa in carico (PEC)",
+      "transport": "Messaggio di posta certificata (PEC)",
+      "virusDetected": "Avviso di rilevazione virus informatico (PEC)"
+    },
+    "messageId": "ID messaggio PEC",
+    "notDeliveredTo": "Non consegnato a",
+    "ordinaryMailbox": "Casella di posta ordinaria",
+    "originalNotIncluded": "Questo file non include il messaggio originale.",
+    "provider": "Gestore PEC",
+    "receipt": "Ricevuta richiesta",
+    "receiptTypes": {
+      "full": "Ricevuta completa",
+      "short": "Ricevuta breve",
+      "summary": "Ricevuta sintetica"
+    },
+    "recipients": "Destinatari dichiarati",
+    "sender": "Mittente dichiarato",
+    "signatureNotVerified": "La firma del gestore viene conservata con il file e non è verificata.",
+    "signedBy": "Firmato da {name}",
+    "statedInFile": "Come dichiarato nel file"
+  }
+}

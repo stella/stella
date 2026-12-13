@@ -17,6 +17,7 @@ const collectionAttributionCatalog = defineFeatureCatalog({
   et: async () => (await import("./i18n/langs/et.json")).default,
   fr: async () => (await import("./i18n/langs/fr.json")).default,
   hu: async () => (await import("./i18n/langs/hu.json")).default,
+  it: async () => (await import("./i18n/langs/it.json")).default,
   lt: async () => (await import("./i18n/langs/lt.json")).default,
   lv: async () => (await import("./i18n/langs/lv.json")).default,
   pl: async () => (await import("./i18n/langs/pl.json")).default,

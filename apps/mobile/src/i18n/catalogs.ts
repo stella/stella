@@ -10,6 +10,7 @@ import es from "./langs/es.json";
 import et from "./langs/et.json";
 import fr from "./langs/fr.json";
 import hu from "./langs/hu.json";
+import it from "./langs/it.json";
 import lt from "./langs/lt.json";
 import lv from "./langs/lv.json";
 import pl from "./langs/pl.json";
@@ -44,6 +45,7 @@ export const CATALOGS = {
   et: withShared(et, "et"),
   fr: withShared(fr, "fr"),
   hu: withShared(hu, "hu"),
+  it: withShared(it, "it"),
   lt: withShared(lt, "lt"),
   lv: withShared(lv, "lv"),
   pl: withShared(pl, "pl"),

@@ -1,0 +1,11 @@
+{
+  "manualRedaction": {
+    "hint": "Trascina su una pagina per coprire ciò che il rilevamento ha omesso. Il PDF anonimizzato oscura ogni area contrassegnata.",
+    "markingSurface": "Trascina per contrassegnare un’area da oscurare",
+    "pageArea": "Area a pagina {page}",
+    "removeArea": "Rimuovi l’area contrassegnata a pagina {page}",
+    "startMarking": "Contrassegna aree",
+    "stopMarking": "Contrassegno completato",
+    "title": "Aree contrassegnate"
+  }
+}

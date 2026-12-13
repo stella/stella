@@ -35,6 +35,7 @@ const fixtureCatalog = defineFeatureCatalog({
   et: loader("et"),
   fr: loader("fr"),
   hu: loader("hu"),
+  it: loader("it"),
   lt: loader("lt"),
   lv: loader("lv"),
   pl: loader("pl"),

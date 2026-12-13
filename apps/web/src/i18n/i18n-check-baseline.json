@@ -303,6 +303,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -326,6 +327,7 @@
       "cs",
       "de",
       "es",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -334,6 +336,9 @@
     ],
     "auth.emailPlaceholder": [
       "ar"
+    ],
+    "auth.password": [
+      "it"
     ],
     "avt.mode.graph": [
       "de"
@@ -356,19 +361,30 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
       "pt-BR",
       "sk"
     ],
+    "billing.decimalHours": [
+      "it"
+    ],
     "billing.total": [
       "es",
       "fr",
       "pt-BR"
     ],
+    "caseLaw.analysis.aiLayer": [
+      "it"
+    ],
+    "caseLaw.provision.article": [
+      "it"
+    ],
     "caseLaw.research.answers.no": [
-      "es"
+      "es",
+      "it"
     ],
     "caseLaw.results.excerpt.long": [
       "fr"
@@ -379,6 +395,9 @@
     "catalogue.filter.skills": [
       "de"
     ],
+    "catalogue.setup.account": [
+      "it"
+    ],
     "chat.contextMeter.conversation": [
       "fr"
     ],
@@ -387,7 +406,8 @@
     ],
     "chat.folioCitationFallback": [
       "es",
-      "fr"
+      "fr",
+      "it"
     ],
     "chat.landing.skills": [
       "de"
@@ -396,7 +416,11 @@
       "fr"
     ],
     "chat.pastedText.fromPromptFallback": [
-      "de"
+      "de",
+      "it"
+    ],
+    "chat.requestSecret.kind.token": [
+      "it"
     ],
     "chat.runOn.agent": [
       "cs",
@@ -410,10 +434,20 @@
       "cs",
       "de",
       "fr",
+      "it",
       "sk"
     ],
     "chat.suggestionSeverity.style": [
       "fr"
+    ],
+    "chat.toolCall.input": [
+      "it"
+    ],
+    "chat.toolCall.output": [
+      "it"
+    ],
+    "chat.toolCall.patternInPath": [
+      "it"
     ],
     "chat.webSearch.sources": [
       "fr"
@@ -477,8 +511,14 @@
     "common.documentation": [
       "fr"
     ],
+    "common.documentPage": [
+      "it"
+    ],
     "common.documents": [
       "fr"
+    ],
+    "common.email": [
+      "it"
     ],
     "common.filter": [
       "et"
@@ -487,6 +527,7 @@
       "pl"
     ],
     "common.formula": [
+      "it",
       "lv"
     ],
     "common.metadata": [
@@ -524,6 +565,9 @@
     "common.type": [
       "fr"
     ],
+    "common.urlIdentifier": [
+      "it"
+    ],
     "common.version": [
       "de",
       "fr"
@@ -554,6 +598,7 @@
       "es",
       "fr",
       "hu",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -569,13 +614,27 @@
     "docxReview.applyDirect": [
       "fr"
     ],
+    "emailViewer.cc": [
+      "it"
+    ],
+    "feedback.area": [
+      "it"
+    ],
+    "feedback.kinds.bug": [
+      "it"
+    ],
+    "feedback.kinds.idea": [
+      "it"
+    ],
     "feedback.trigger": [
       "de",
+      "it",
       "pt-BR"
     ],
     "fileDetail.base": [
       "es",
       "fr",
+      "it",
       "pt-BR"
     ],
     "fileDetail.compareVersions": [
@@ -588,6 +647,7 @@
     "flows.steps.prompt": [
       "cs",
       "de",
+      "it",
       "pl",
       "sk"
     ],
@@ -604,6 +664,9 @@
       "fr",
       "pt-BR"
     ],
+    "guides.minutes": [
+      "it"
+    ],
     "inspector.metadata.documentProperties.keys.manager": [
       "de"
     ],
@@ -613,6 +676,12 @@
     "inspector.metadata.documentProperties.keys.slides": [
       "pt-BR"
     ],
+    "inspector.review.export.docx": [
+      "it"
+    ],
+    "inspector.review.export.xlsx": [
+      "it"
+    ],
     "inspector.review.passagesToggle": [
       "fr"
     ],
@@ -621,15 +690,21 @@
       "es",
       "fr",
       "hu",
+      "it",
       "pl",
       "pt-BR",
       "sk"
     ],
+    "inspector.review.presence.absent": [
+      "it"
+    ],
     "inspector.review.standardColumn": [
-      "cs"
+      "cs",
+      "it"
     ],
     "inspector.review.standardColumnFrom": [
-      "cs"
+      "cs",
+      "it"
     ],
     "knowledge.agentSkills.newFileFilenamePlaceholder": [
       "ar",
@@ -654,7 +729,8 @@
       "sk"
     ],
     "knowledge.agentSkills.urlPlaceholder": [
-      "ar"
+      "ar",
+      "it"
     ],
     "knowledge.agentSkills.version": [
       "de"
@@ -669,12 +745,14 @@
       "et",
       "fr",
       "hu",
+      "it",
       "pl",
       "pt-BR",
       "sk"
     ],
     "knowledge.library.kinds.skills.item": [
-      "de"
+      "de",
+      "it"
     ],
     "knowledge.mcp.auth.bearer": [
       "cs",
@@ -692,6 +770,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -711,6 +790,9 @@
       "es",
       "pt-BR"
     ],
+    "knowledge.playbooks.negotiation.escalationLabel": [
+      "it"
+    ],
     "knowledge.playbooks.optionsLabel": [
       "fr"
     ],
@@ -721,6 +803,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "pl",
       "pt-BR",
       "sk"
@@ -747,6 +830,7 @@
       "cs",
       "de",
       "es",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -761,10 +845,15 @@
       "fr"
     ],
     "onboarding.stepOrganization": [
-      "de"
+      "de",
+      "it"
+    ],
+    "organization.aiConfig.anthropicWorkspaceId": [
+      "it"
     ],
     "organization.aiConfig.endpoint": [
       "cs",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -777,12 +866,14 @@
       "sk"
     ],
     "organization.aiConfig.provider": [
-      "de"
+      "de",
+      "it"
     ],
     "organization.aiConfig.roles.chat": [
       "cs",
       "de",
       "es",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -797,6 +888,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -811,11 +903,18 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
       "pt-BR",
       "sk"
+    ],
+    "publicTools.contribute.form.repoLabel": [
+      "it"
+    ],
+    "publicTools.contribute.form.slugLabel": [
+      "it"
     ],
     "publicTools.documentation": [
       "fr"
@@ -830,6 +929,7 @@
       "cs",
       "de",
       "es",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -851,7 +951,11 @@
       "pt-BR"
     ],
     "settings.account.desktop": [
-      "de"
+      "de",
+      "it"
+    ],
+    "settings.account.desktopCardDevice": [
+      "it"
     ],
     "settings.account.security.desktopApp": [
       "ar",
@@ -861,11 +965,15 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
       "pt-BR",
       "sk"
+    ],
+    "settings.account.title": [
+      "it"
     ],
     "settings.organization.auditResourceKinds.playbook": [
       "cs",
@@ -873,9 +981,13 @@
       "et",
       "fr",
       "hu",
+      "it",
       "pl",
       "pt-BR",
       "sk"
+    ],
+    "settings.organization.dictation.exportFileName": [
+      "it"
     ],
     "settings.organization.sso.active.providerDomains": [
       "de"
@@ -908,6 +1020,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -928,6 +1041,15 @@
       "pt-BR",
       "sk"
     ],
+    "styleSets.editor.legal": [
+      "it"
+    ],
+    "styleSets.editor.letter": [
+      "it"
+    ],
+    "styleSets.editor.points": [
+      "it"
+    ],
     "styleSets.stellaStyle": [
       "ar",
       "cs",
@@ -936,6 +1058,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -951,7 +1074,8 @@
       "pt-BR"
     ],
     "templates.conditionDecidedNo": [
-      "es"
+      "es",
+      "it"
     ],
     "templates.conditionOperator": [
       "de",
@@ -986,6 +1110,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -1013,6 +1138,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -1050,6 +1176,9 @@
     "workspaces.lead": [
       "de"
     ],
+    "workspaces.overview.activity.details.webhook": [
+      "it"
+    ],
     "workspaces.overview.activity.fields.status": [
       "pl",
       "pt-BR"
@@ -1084,8 +1213,12 @@
     "workspaces.pdf.selection.pageLocator": [
       "es",
       "fr",
+      "it",
       "lt",
       "pt-BR"
+    ],
+    "workspaces.pdf.selection.pageRangeLocator": [
+      "it"
     ],
     "workspaces.properties.chipSingle": [
       "pl"
@@ -1113,12 +1246,14 @@
       "de",
       "es",
       "fr",
+      "it",
       "pt-BR"
     ],
     "workspaces.properties.sortDescendingText": [
       "de",
       "es",
       "fr",
+      "it",
       "pt-BR"
     ],
     "workspaces.sections.parties": [
@@ -1131,7 +1266,8 @@
       "fr"
     ],
     "workspaces.team": [
-      "de"
+      "de",
+      "it"
     ],
     "workspaces.views.calendar.addDates": [
       "fr"

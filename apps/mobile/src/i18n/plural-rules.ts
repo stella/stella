@@ -15,6 +15,7 @@ import "@formatjs/intl-pluralrules/locale-data/es.js";
 import "@formatjs/intl-pluralrules/locale-data/et.js";
 import "@formatjs/intl-pluralrules/locale-data/fr.js";
 import "@formatjs/intl-pluralrules/locale-data/hu.js";
+import "@formatjs/intl-pluralrules/locale-data/it.js";
 import "@formatjs/intl-pluralrules/locale-data/lt.js";
 import "@formatjs/intl-pluralrules/locale-data/lv.js";
 import "@formatjs/intl-pluralrules/locale-data/pl.js";

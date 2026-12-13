@@ -96,9 +96,8 @@ fn format_activity_hours(total_ms: u64, locale: &str) -> String {
   let separator = match locale {
     "en" => '.',
     "ar" => '٫',
-    "cs" | "de" | "es" | "et" | "fr" | "hu" | "lt" | "lv" | "pl" | "pt-BR" | "sk" => {
-      ','
-    }
+    "cs" | "de" | "es" | "et" | "fr" | "hu" | "it" | "lt" | "lv" | "pl" | "pt-BR"
+    | "sk" => ',',
     _ => panic!("activity tray requires a shipped locale"),
   };
   locale_digits(
@@ -1113,7 +1112,7 @@ mod tests {
     assert_eq!(format_activity_hours(179_999, "en"), "0.0");
     assert_eq!(format_activity_hours(180_000, "en"), "0.1");
     for locale in [
-      "cs", "de", "es", "et", "fr", "hu", "lt", "lv", "pl", "pt-BR", "sk",
+      "cs", "de", "es", "et", "fr", "hu", "it", "lt", "lv", "pl", "pt-BR", "sk",
     ] {
       assert_eq!(format_activity_hours(18_720_000, locale), "5,2");
     }

@@ -10,6 +10,7 @@ import es from "./messages/es.json";
 import et from "./messages/et.json";
 import fr from "./messages/fr.json";
 import hu from "./messages/hu.json";
+import it from "./messages/it.json";
 import lt from "./messages/lt.json";
 import lv from "./messages/lv.json";
 import pl from "./messages/pl.json";
@@ -30,6 +31,7 @@ export const catalogs: Record<Locale, LocaleMessages> = {
   et,
   fr,
   hu,
+  it,
   lt,
   lv,
   pl,

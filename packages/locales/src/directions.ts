@@ -18,6 +18,7 @@ export const UI_LOCALE_DIRECTIONS: UiLocaleDirections = {
   et: "ltr",
   fr: "ltr",
   hu: "ltr",
+  it: "ltr",
   lt: "ltr",
   lv: "ltr",
   pl: "ltr",

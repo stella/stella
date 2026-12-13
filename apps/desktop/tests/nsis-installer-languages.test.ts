@@ -21,6 +21,7 @@ const NSIS_LANGUAGE_BY_LOCALE = {
   et: "Estonian",
   fr: "French",
   hu: "Hungarian",
+  it: "Italian",
   lt: "Lithuanian",
   lv: "Latvian",
   pl: "Polish",

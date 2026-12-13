@@ -46,6 +46,7 @@ const DEFAULT_COUNTRY_BY_LOCALE = {
   et: null,
   fr: null,
   hu: "HUN",
+  it: null,
   lt: null,
   lv: null,
   pl: "POL",

@@ -27,6 +27,7 @@ const EXPECTED_QUOTATION_BY_LANGUAGE = {
   et: "„text“",
   fr: "«\u202Ftext\u202F»",
   hu: "„text”",
+  it: "«text»",
   lt: "„text“",
   lv: "„text“",
   pl: "„text”",
