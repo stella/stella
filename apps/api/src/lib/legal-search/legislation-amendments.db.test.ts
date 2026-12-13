@@ -322,9 +322,7 @@ const projectedRow = (entries: Contributions) => {
 };
 
 describe("publisher amendment snapshots", () => {
-  const property =
-    "channel observations preserve newer evidence and write only changed relations";
-  test(property, async () => {
+  test("channel observations preserve newer evidence and write only changed relations", async () => {
     const writes: string[] = [];
     const tracked = drizzle({
       client,
@@ -347,7 +345,7 @@ describe("publisher amendment snapshots", () => {
       second: fc.boolean(),
     });
     await assertProperty(
-      property,
+      "channel observations preserve newer evidence and write only changed relations",
       fc.asyncProperty(
         delivery,
         fc.array(delivery, { minLength: 4, maxLength: 10 }),
