@@ -534,7 +534,7 @@
       "manualVerification": {
         "artifactsHash": "be40a6f150f73073a901f4bec07d90138daf79af87ec9624ed9c966d0e1656ca",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "11483267fe75222255d6e9ff72488b46836bbefc60bac2aef77ca866e6bd74f8"
+        "watchedPathsHash": "cd67ea506a98ec7fb21744c305ec6e51b513cd60f039f80fb852323bc16ae01d"
       }
     },
     {
@@ -567,7 +567,7 @@
       "manualVerification": {
         "artifactsHash": "8d5224dfcd00e767390ebe643d2b6aedcd8803994be03dc351d58a6a3faf569f",
         "reason": "Patch release, UX diff negligible",
-        "watchedPathsHash": "11483267fe75222255d6e9ff72488b46836bbefc60bac2aef77ca866e6bd74f8"
+        "watchedPathsHash": "cd67ea506a98ec7fb21744c305ec6e51b513cd60f039f80fb852323bc16ae01d"
       }
     },
     {
