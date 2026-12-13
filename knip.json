@@ -121,10 +121,7 @@
       ],
       // Retained for one PR while origin/main still imports them during
       // merge-base CLI contract and runtime packaging parity checks.
-      "ignoreDependencies": [
-        "@aws-sdk/client-sesv2",
-        "@aws-sdk/client-sqs"
-      ]
+      "ignoreDependencies": ["@aws-sdk/client-sesv2", "@aws-sdk/client-sqs"]
     },
     "apps/web": {
       "entry": [
