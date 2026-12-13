@@ -31,7 +31,7 @@ const defaultAfterPaint: PaintScheduler = (callback) => {
 };
 
 const defaultIsHidden = (): boolean =>
-  typeof document !== "undefined" && document.visibilityState === "hidden";
+  globalThis.document?.visibilityState === "hidden";
 
 /**
  * Measures client-side SPA route transitions from navigation start until the
