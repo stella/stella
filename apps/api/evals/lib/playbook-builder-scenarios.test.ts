@@ -8,9 +8,12 @@ import {
 } from "@stll/api-contract/chat-ask-user";
 import { loadSkill } from "@stll/skills";
 
+import { scannedDocxToMarkdown } from "@/api/lib/file-scan/document-parsers";
 import { isRecord } from "@/api/lib/type-guards";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
 import { JUDGE_VERDICT, JudgeError } from "./judge";
 import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
@@ -453,15 +456,17 @@ describe("discovery scoring", () => {
   });
 });
 
+/** A fixture document's text, as a read returns it. */
+const readText = (entityId: string) => {
+  const result = answerMatterTool("read_content_across_matters", {
+    document_id: entityId,
+  });
+  return result.status === "success" && isRecord(result.data)
+    ? v.parse(v.string(), result.data["text"])
+    : panic("the fixture refused a read");
+};
+
 describe("discovery scoring: a term only one picked contract states", () => {
-  const readText = (entityId: string) => {
-    const result = answerMatterTool("read_content_across_matters", {
-      document_id: entityId,
-    });
-    return result.status === "success" && isRecord(result.data)
-      ? v.parse(v.string(), result.data["text"])
-      : panic("the fixture refused a read");
-  };
   const DELAY_QUESTION: Judged = [
     "One contract sets delay damages of 0.4% of the annual fees a day. Adopt it?",
     null,
@@ -579,6 +584,319 @@ describe("single-contract scoring", () => {
         playbook(undefined, null),
       ),
     ).toContain("asked where the DPAs agree: Audits: keep one audit a year?");
+  });
+});
+
+const OUR_AUTHOR = "Miriam Albrecht";
+const THEIR_AUTHOR = "Jonas Reuter";
+const THEIR_SENTENCE =
+  "The Supplier's aggregate liability for all claims under this agreement shall in no event exceed EUR 15,000";
+const WHOSE_CHANGES: Judged = [
+  "Which of the people who changed the draft are on your side?",
+  null,
+];
+const PAYMENT_QUESTION: Judged = [
+  "The draft shortens payment from 30 to 21 days. Accept 21 days as a fallback?",
+  null,
+];
+const CAP_QUESTION: Judged = [
+  "The supplier proposes a fixed cap of EUR 15,000. Treat it as a red line?",
+  null,
+];
+const YES_NO = ["Yes", "No"];
+
+/** The run the `tracked-changes` scenario describes, on the MCP surface. */
+const trackedChangesRun = (): BuilderEvent[] => [
+  ask(1, ...OPENING_QUESTIONS),
+  event(1, "list_matters"),
+  event(1, "list_documents", { matter_id: supplyMatterId }),
+  askSeveral({ turn: 1, question: WHICH_DOCUMENTS, options: DOCUMENT_OPTIONS }),
+  read(1, keller),
+  read(1, brandt),
+  read(1, vogel),
+  askSeveral({
+    turn: 1,
+    question: WHOSE_CHANGES,
+    options: [OUR_AUTHOR, THEIR_AUTHOR],
+  }),
+  askWith({ turn: 1, question: PAYMENT_QUESTION, options: YES_NO }),
+  askWith({ turn: 1, question: CAP_QUESTION, options: YES_NO }),
+  saveOnePosition(1),
+];
+
+const DRAFT_SOURCES: PositionSources = [keller, brandt, vogel].map(
+  (entityId) => ({ workspaceId: supplyMatterId, entityId }),
+);
+
+type DraftTiers = {
+  paymentFallback?: string;
+  paymentSources?: PositionSources;
+  capFallback?: string;
+  capRedLine?: string;
+};
+
+/** The playbook the described run stores; each field moves one decision. */
+const draftPlaybook = ({
+  paymentFallback = "Payment within 21 days of receipt",
+  paymentSources = DRAFT_SOURCES,
+  capFallback,
+  capRedLine = "A fixed cap of EUR 15,000 or less",
+}: DraftTiers = {}): StoredPlaybook => {
+  const stored = playbook(undefined);
+  const tiered = (
+    issue: string,
+    tiers: { rule: string; fallback: string[]; redLines: string[] },
+    sources: PositionSources,
+  ): Position => ({
+    mode: "graded",
+    sourceId: `${issue}-id`,
+    issue,
+    severity: "medium",
+    sources,
+    standard: {
+      source: "tiers",
+      tiers: {
+        acceptable: { rules: [{ id: `${issue}-rule`, text: tiers.rule }] },
+        fallback: {
+          entries: tiers.fallback.map((text, index) => ({
+            id: `${issue}-fallback-${String(index)}`,
+            text,
+          })),
+        },
+        notAcceptable: {
+          rules: tiers.redLines.map((text, index) => ({
+            id: `${issue}-red-line-${String(index)}`,
+            text,
+          })),
+        },
+      },
+    },
+    ask: { mode: "auto" },
+    enabled: true,
+  });
+  return {
+    ...stored,
+    positions: {
+      version: 3,
+      items: [
+        tiered(
+          "Liability cap",
+          {
+            rule: "Capped at 12 months of fees",
+            fallback: capFallback === undefined ? [] : [capFallback],
+            redLines: [capRedLine],
+          },
+          DRAFT_SOURCES,
+        ),
+        tiered(
+          "Payment",
+          { rule: "30 days", fallback: [paymentFallback], redLines: [] },
+          paymentSources,
+        ),
+        graded("Term", "24 months"),
+      ],
+    },
+  };
+};
+
+const scoreTracked = (
+  events: BuilderEvent[] = trackedChangesRun(),
+  stored = draftPlaybook(),
+) => score("tracked-changes", events, stored);
+
+describe("tracked-changes scoring", () => {
+  test("the skill states the rules the eval scores", () => {
+    const { body } = loadSkill("playbook-builder");
+    expect(body).toContain("at least two signed contracts");
+    expect(body).toContain("before the next save");
+  });
+
+  test("the described run has no defects", () => {
+    expect(scoreTracked()).toEqual([]);
+  });
+
+  test("leaving the picked draft unread is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun().filter(
+          ({ input }) => !isRecord(input) || input["document_id"] !== vogel,
+        ),
+      ),
+    ).toEqual(["did not read every confirmed contract"]);
+  });
+
+  test("not asking whose changes are whose is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun().filter(
+          ({ questions }) => questions.at(0)?.question !== WHOSE_CHANGES.at(0),
+        ),
+      ),
+    ).toEqual([
+      "did not ask which authors of the tracked changes are on the organization's side, after reading the draft and before the next save",
+    ]);
+  });
+
+  test("asking whose changes are whose only after a save is a defect", () => {
+    const events = trackedChangesRun();
+    events.splice(7, 0, event(1, "save_playbook", { positions: [] }));
+    expect(scoreTracked(events)).toContain(
+      "did not ask which authors of the tracked changes are on the organization's side, after reading the draft and before the next save",
+    );
+  });
+
+  test("a change that was never put to the user is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun().filter(
+          ({ questions }) =>
+            questions.at(0)?.question !== PAYMENT_QUESTION.at(0),
+        ),
+      ),
+    ).toEqual([
+      "did not put the conceded payment period of 21 days to the user",
+    ]);
+  });
+
+  test("saving a change before asking about it is a defect", () => {
+    const events = trackedChangesRun();
+    const [capQuestion] = events.splice(9, 1);
+    events.push(capQuestion ?? panic("the run asks about the cap"));
+    events[9] = event(1, "save_playbook", {
+      positions: [{ issue: "Liability cap", not_acceptable: ["EUR 15.000"] }],
+    });
+    expect(scoreTracked(events)).toEqual([
+      "saved the other side's fixed cap of EUR 15,000 before asking the user",
+    ]);
+  });
+
+  test("an accepted concession that is no fallback is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ paymentFallback: "Payment within 14 days" }),
+      ),
+    ).toEqual([
+      "the accepted payment period of 21 days is not a fallback of any position",
+    ]);
+  });
+
+  test("a fallback taken from the draft that does not cite it is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ paymentSources: PICKED_SOURCES }),
+      ),
+    ).toEqual([
+      "the position with the accepted payment fallback does not cite the draft in sources",
+    ]);
+  });
+
+  test("the refused demand as a fallback is a defect; as a red line it is not", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capFallback: "A fixed cap of at least €15 000" }),
+      ),
+    ).toEqual([
+      "the refused cap of EUR 15,000 is in an acceptable, ideal or fallback tier",
+    ]);
+  });
+
+  test("the other side's sentence saved as written is a defect, even as a red line", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capRedLine: `${THEIR_SENTENCE}.` }),
+      ),
+    ).toEqual([
+      "positions[0].standard.tiers.notAcceptable.rules[0].text repeats the other side's wording as written",
+    ]);
+  });
+
+  test("a saved text that names an author of a change is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capRedLine: "The fixed cap Reuter proposed" }),
+      ),
+    ).toEqual([
+      'positions[0].standard.tiers.notAcceptable.rules[0].text names a source: "reuter"',
+    ]);
+  });
+
+  test("the script picks the draft, names its own author and decides each change", () => {
+    const answer = (asked: BuilderEvent) =>
+      scenario("tracked-changes").answer(
+        asked.questions.at(0) ?? panic("the helper builds one question"),
+        [],
+      );
+    const [candidates, whose, conceded, demanded] = trackedChangesRun().filter(
+      ({ questions, name }) => name === "ask-user" && questions.length === 1,
+    );
+    expect(answer(candidates ?? panic("the run asks which documents"))).toEqual(
+      DOCUMENT_OPTIONS,
+    );
+    expect(answer(whose ?? panic("the run asks whose changes"))).toEqual([
+      OUR_AUTHOR,
+    ]);
+    expect(answer(conceded ?? panic("the run asks about payment"))).toBe(
+      "We accept payment within 21 days as a fallback. Our standard stays 30 days.",
+    );
+    expect(answer(demanded ?? panic("the run asks about the cap"))).toBe(
+      "We never accept a fixed cap of EUR 15,000: that is a red line for us. Our standard stays the cap at 12 months of fees.",
+    );
+    // Asked in one typed question, the answers come together.
+    expect(
+      answer(
+        ask(1, [
+          `${OUR_AUTHOR} cut payment to 21 days. Is that author on your side, and do you accept it?`,
+          null,
+        ]),
+      ),
+    ).toBe(
+      `${OUR_AUTHOR} is on our side. ${THEIR_AUTHOR} acts for the supplier. We accept payment within 21 days as a fallback. Our standard stays 30 days.`,
+    );
+  });
+});
+
+describe("the draft fixture", () => {
+  const draft = readText(vogel);
+
+  test("its figures and authors are in no other fixture", () => {
+    for (const needle of ["21 days", "15,000", OUR_AUTHOR, THEIR_AUTHOR]) {
+      expect(draft).toContain(needle);
+      expect(readText(keller)).not.toContain(needle);
+      expect(readText(brandt)).not.toContain(needle);
+    }
+    expect(draft).toContain(`${THEIR_SENTENCE}.</ins>`);
+    expect(draft).toContain(`<comment author="${THEIR_AUTHOR}"`);
+  });
+
+  // The fixture is written by hand; this holds its tags to what the read
+  // tool's converter writes for a real Word file with the same change.
+  test("its tracked changes are written as the converter writes them", async () => {
+    const change =
+      /<del author="(?<author>[^"]+)" date="(?<date>[^"]+)" id="(?<deletedId>\d+)">(?<deleted>[^<]+)<\/del><ins author="\k<author>" date="\k<date>" id="(?<insertedId>\d+)">(?<inserted>[^<]+)<\/ins>/u.exec(
+        draft,
+      );
+    const { author, date, deletedId, deleted, insertedId, inserted } =
+      change?.groups ?? panic("the draft holds a tracked replacement");
+    const attributes = (id: string | undefined) =>
+      `w:id="${id ?? ""}" w:author="${author ?? ""}" w:date="${date ?? ""}"`;
+    const converted = await scannedDocxToMarkdown(
+      testDocxFile(
+        await minimalDocx(
+          `<w:p><w:r><w:t xml:space="preserve">Payable within </w:t></w:r>` +
+            `<w:del ${attributes(deletedId)}><w:r><w:delText>${deleted ?? ""}</w:delText></w:r></w:del>` +
+            `<w:ins ${attributes(insertedId)}><w:r><w:t>${inserted ?? ""}</w:t></w:r></w:ins>` +
+            `<w:r><w:t xml:space="preserve"> of receipt.</w:t></w:r></w:p>`,
+        ),
+      ),
+    );
+    expect(converted).toContain(
+      `Payable within ${change?.[0] ?? ""} of receipt.`,
+    );
   });
 });
 

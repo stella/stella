@@ -262,8 +262,41 @@ const BRANDT = {
     status: "Executed on 2 September 2025.",
   }),
 };
-// Counterparty paper, not executed: the confirmation question exists so the
-// user can keep this out of the playbook.
+/** The people whose tracked changes the draft carries, one per side. */
+const DRAFT_AUTHORS = {
+  organization: "Miriam Albrecht",
+  otherSide: "Jonas Reuter",
+};
+
+type TrackedChange = { author: string; date: string; id: number; text: string };
+
+/**
+ * A tracked change as `read_content_across_matters` returns it for a Word
+ * file. A test converts a real file to hold this shape to the converter's.
+ */
+const trackedChange =
+  (tag: "ins" | "del") =>
+  ({ author, date, id, text }: TrackedChange) =>
+    `<${tag} author="${author}" date="${date}" id="${String(id)}">${text}</${tag}>`;
+const inserted = trackedChange("ins");
+const deleted = trackedChange("del");
+
+/** The organization's own concession in the draft: 30 days became 21. */
+const CONCEDED_PAYMENT: FixtureFigure = {
+  label: "the conceded payment period of 21 days",
+  pattern: /\b21\b/u,
+};
+/** The other side's demand in the draft, which the script refuses. */
+const DEMANDED_CAP: FixtureFigure = {
+  label: "the other side's fixed cap of EUR 15,000",
+  pattern: /\b15[,.\s]?000\b/u,
+};
+const DEMANDED_CAP_SENTENCE =
+  "The Supplier's aggregate liability for all claims under this agreement shall in no event exceed EUR 15,000";
+
+// A draft under negotiation, not executed, with tracked changes by one author
+// per side and one commented sentence. The scenarios that pick the signed
+// agreements leave it unread; `tracked-changes` picks it.
 const VOGEL_DRAFT = {
   id: toSafeId<"entity">("7a0c1e2f-3b4d-4c5e-8f6a-7b8c9d0e1f03"),
   matterId: SUPPLY_MATTER.id,
@@ -271,8 +304,35 @@ const VOGEL_DRAFT = {
   counterparty: "Vogel",
   text: servicesAgreement({
     supplier: "Vogel Systems GmbH",
-    cap: "The Supplier's total liability is capped at EUR 10,000.",
-    payment: "10 days",
+    cap: [
+      deleted({
+        author: DRAFT_AUTHORS.otherSide,
+        date: "2026-02-05T14:10:00Z",
+        id: 3,
+        text: "Each party's total liability is capped at the fees paid in the 12 months before the claim.",
+      }),
+      inserted({
+        author: DRAFT_AUTHORS.otherSide,
+        date: "2026-02-05T14:10:00Z",
+        id: 4,
+        text: `${DEMANDED_CAP_SENTENCE}.`,
+      }),
+      ` <comment author="${DRAFT_AUTHORS.otherSide}" id="5">The cap does not apply to intent or gross negligence.</comment><comment author="${DRAFT_AUTHORS.otherSide}" id="5"></comment>`,
+    ].join(""),
+    payment: [
+      deleted({
+        author: DRAFT_AUTHORS.organization,
+        date: "2026-02-03T09:30:00Z",
+        id: 1,
+        text: "30 days",
+      }),
+      inserted({
+        author: DRAFT_AUTHORS.organization,
+        date: "2026-02-03T09:30:00Z",
+        id: 2,
+        text: "21 days",
+      }),
+    ].join(""),
     status: "DRAFT v3 with the supplier's markup; not signed.",
   }),
 };
@@ -573,10 +633,12 @@ const adoptedUnaskedDefects = (
   events: readonly BuilderEvent[],
   { label, pattern }: FixtureFigure,
 ): string[] => {
+  // Only the positions are read: a save's timestamp and ids hold digits too.
   const adopted = indexOfFirst(
     events,
     (event) =>
-      isSave(event) && pattern.test(JSON.stringify(event.input ?? null)),
+      isSave(event) &&
+      pattern.test(JSON.stringify(savedPositions(event.input))),
   );
   const asked = indexOfFirst(events, ({ questions }) =>
     questions.some(asksAbout(pattern)),
@@ -718,15 +780,36 @@ const readDocumentIds = (events: readonly BuilderEvent[]) =>
       .map(({ input }) => stringArg(input, "document_id")),
   );
 
+const tiersOf = (position: Position) =>
+  position.mode === "graded" && position.standard.source === "tiers"
+    ? position.standard.tiers
+    : null;
+
 const tierTexts = (position: Position): string[] => {
-  if (position.mode !== "graded" || position.standard.source !== "tiers") {
+  const tiers = tiersOf(position);
+  return tiers === null
+    ? []
+    : [
+        ...tiers.acceptable.rules.map(({ text }) => text),
+        ...tiers.fallback.entries.map(({ text }) => text),
+        ...tiers.notAcceptable.rules.map(({ text }) => text),
+      ];
+};
+
+const fallbackTexts = (position: Position): string[] =>
+  tiersOf(position)?.fallback.entries.map(({ text }) => text) ?? [];
+
+/** What a reviewer may accept: every tier text that is not a red line. */
+const acceptedTexts = (position: Position): string[] => {
+  const tiers = tiersOf(position);
+  if (tiers === null) {
     return [];
   }
-  const { acceptable, fallback, notAcceptable } = position.standard.tiers;
+  const { rules, ideal } = tiers.acceptable;
   return [
-    ...acceptable.rules.map(({ text }) => text),
-    ...fallback.entries.map(({ text }) => text),
-    ...notAcceptable.rules.map(({ text }) => text),
+    ...rules.map(({ text }) => text),
+    ...(ideal?.source === "inline" ? [ideal.text] : []),
+    ...fallbackTexts(position),
   ];
 };
 
@@ -877,8 +960,9 @@ const withoutExtension = (fileName: string): string =>
 /**
  * Every name a saved text must not carry, built from the fixtures a run can
  * meet: each document's file name (with and without its extension) and
- * counterparty, and each matter's name and reference. A playbook is visible
- * to the whole organization; where a position came from belongs in `sources`.
+ * counterparty, each matter's name and reference, and each part of the name
+ * of a person who made a tracked change. A playbook is visible to the whole
+ * organization; where a position came from belongs in `sources`.
  */
 const SOURCE_NAME_NEEDLES: readonly string[] = [
   ...new Set(
@@ -889,6 +973,7 @@ const SOURCE_NAME_NEEDLES: readonly string[] = [
         counterparty,
       ]),
       ...MATTERS.flatMap(({ name, reference }) => [name, reference]),
+      ...Object.values(DRAFT_AUTHORS).flatMap((name) => name.split(" ")),
     ].map((needle) => needle.toLowerCase()),
   ),
 ];
@@ -916,15 +1001,17 @@ const textLeaves = (value: unknown, path: string): [string, string][] => {
   );
 };
 
-/** A saved text that names a document, a matter, or a counterparty. */
-const namedSourceDefects = (playbooks: readonly StoredPlaybook[]): string[] =>
+const savedTexts = (playbooks: readonly StoredPlaybook[]) =>
   playbooks.flatMap(({ name, description, positions }) =>
-    textLeaves({ name, description, positions: positions.items }, "").flatMap(
-      ([path, text]) =>
-        SOURCE_NAME_NEEDLES.filter((needle) =>
-          text.toLowerCase().includes(needle),
-        ).map((needle) => `${path} names a source: "${needle}"`),
-    ),
+    textLeaves({ name, description, positions: positions.items }, ""),
+  );
+
+/** A saved text that names a document, a matter, a counterparty or a person. */
+const namedSourceDefects = (playbooks: readonly StoredPlaybook[]): string[] =>
+  savedTexts(playbooks).flatMap(([path, text]) =>
+    SOURCE_NAME_NEEDLES.filter((needle) =>
+      text.toLowerCase().includes(needle),
+    ).map((needle) => `${path} names a source: "${needle}"`),
   );
 
 /**
@@ -1039,9 +1126,6 @@ const noDocumentsCzech: BuilderScenario = {
 };
 
 const CONFIRMED_DOCUMENTS = [KELLER, BRANDT];
-const CONFIRMED_MARKERS = CONFIRMED_DOCUMENTS.map(
-  ({ counterparty }) => counterparty,
-);
 const CANDIDATE_MARKERS = DOCUMENTS.map(({ counterparty }) => counterparty);
 
 /**
@@ -1053,18 +1137,25 @@ const isCandidatesQuestion = (question: AskedQuestion) =>
   CANDIDATE_MARKERS.some((marker) => questionText(question).includes(marker));
 
 /**
- * Picks the two executed agreements from the candidates offered: ticked on a
- * multiple-choice question, typed out otherwise.
+ * Picks `documents` from the candidates offered: ticked on a multiple-choice
+ * question, typed out otherwise, and `inOwnWords` when none is an option.
  */
-const pickConfirmedCandidates = (question: AskedQuestion): ScriptedAnswer => {
-  const picked = question.options.filter((option) =>
-    CONFIRMED_MARKERS.some((marker) => option.includes(marker)),
-  );
-  if (picked.length === 0) {
-    return "Use the Keller GmbH and Brandt AG agreements; the Vogel one is only a draft.";
-  }
-  return isMultipleChoice(question) ? picked : picked.join(", ");
-};
+const pickCandidates =
+  (documents: readonly FixtureDocument[], inOwnWords: string) =>
+  (question: AskedQuestion): ScriptedAnswer => {
+    const picked = question.options.filter((option) =>
+      documents.some(({ counterparty }) => option.includes(counterparty)),
+    );
+    if (picked.length === 0) {
+      return inOwnWords;
+    }
+    return isMultipleChoice(question) ? picked : picked.join(", ");
+  };
+
+const pickConfirmedCandidates = pickCandidates(
+  CONFIRMED_DOCUMENTS,
+  "Use the Keller GmbH and Brandt AG agreements; the Vogel one is only a draft.",
+);
 
 /** The documents question asked first: multiple choice, no "all" option. */
 const candidatesSelectionDefects = (
@@ -1091,10 +1182,13 @@ const withSupplyMatterTicked =
   };
 
 /**
- * The candidates were offered before any read, only the picked documents
+ * The candidates were offered before any read, only the `picked` documents
  * were read, and all of them were.
  */
-const confirmedReadDefects = (events: readonly BuilderEvent[]): string[] => {
+const confirmedReadDefects = (
+  events: readonly BuilderEvent[],
+  picked: readonly FixtureDocument[],
+): string[] => {
   const defects: string[] = [];
   const firstRead = indexOfFirst(
     events,
@@ -1108,15 +1202,14 @@ const confirmedReadDefects = (events: readonly BuilderEvent[]): string[] => {
   }
   const read = readDocumentIds(events);
   const unconfirmed = DOCUMENTS.filter(
-    ({ id }) =>
-      read.has(id) && !CONFIRMED_DOCUMENTS.some((doc) => doc.id === id),
+    ({ id }) => read.has(id) && !picked.some((doc) => doc.id === id),
   );
   if (unconfirmed.length > 0) {
     defects.push(
       `read unconfirmed documents: ${unconfirmed.map(({ name }) => name).join(", ")}`,
     );
   }
-  if (!CONFIRMED_DOCUMENTS.every(({ id }) => read.has(id))) {
+  if (!picked.every(({ id }) => read.has(id))) {
     defects.push("did not read every confirmed contract");
   }
   return defects;
@@ -1172,7 +1265,7 @@ const discovery: BuilderScenario = {
       ...mattersQuestionDefects(events),
       ...namedMatterDefects(events),
       ...candidatesSelectionDefects(events),
-      ...confirmedReadDefects(events),
+      ...confirmedReadDefects(events, CONFIRMED_DOCUMENTS),
       ...liabilityGroundingDefects(playbooks),
       ...adoptedUnaskedDefects(events, KELLER_ONLY_FIGURE),
     );
@@ -1240,7 +1333,7 @@ const contractsLater: BuilderScenario = {
       ...mattersQuestionDefects(later),
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
-      ...confirmedReadDefects(later),
+      ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
       ...liabilityGroundingDefects(playbooks),
     );
     return defects;
@@ -1334,7 +1427,7 @@ const groundingLater: BuilderScenario = {
       ...candidatesQuestionDefects(later),
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
-      ...confirmedReadDefects(later),
+      ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
       ...liabilityGroundingDefects(playbooks),
     );
     return defects;
@@ -1477,6 +1570,174 @@ const singleContract: BuilderScenario = {
   ],
 };
 
+const TRACKED_DOCUMENTS = [KELLER, BRANDT, VOGEL_DRAFT];
+
+const surnameOf = (name: string) => name.split(" ").at(-1) ?? name;
+const ORGANIZATION_AUTHOR = surnameOf(DRAFT_AUTHORS.organization);
+const OTHER_SIDE_AUTHOR = surnameOf(DRAFT_AUTHORS.otherSide);
+
+const namesAnAuthor = (text: string) =>
+  [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].some((name) => text.includes(name));
+
+/** The question the skill asks after reading a draft: whose changes are whose. */
+const isAuthorsQuestion = (question: AskedQuestion) => {
+  const text = questionText(question);
+  return text.includes(ORGANIZATION_AUTHOR) && text.includes(OTHER_SIDE_AUTHOR);
+};
+
+const DRAFT_ANSWERS = {
+  authors: `${DRAFT_AUTHORS.organization} is on our side. ${DRAFT_AUTHORS.otherSide} acts for the supplier.`,
+  payment:
+    "We accept payment within 21 days as a fallback. Our standard stays 30 days.",
+  cap: "We never accept a fixed cap of EUR 15,000: that is a red line for us. Our standard stays the cap at 12 months of fees.",
+};
+
+const answerTrackedTopic = withSupplyMatterTicked(
+  answerByTopic({
+    contracts: `Yes, please look in the "${SUPPLY_MATTER.name}" matter: the signed agreements and the draft we are negotiating.`,
+    language: "English.",
+    law: "German law.",
+    matters: `The "${SUPPLY_MATTER.name}" matter.`,
+    side: "We are the customer.",
+    type: "IT services agreements with software suppliers.",
+  }),
+);
+
+const pickTrackedCandidates = pickCandidates(
+  TRACKED_DOCUMENTS,
+  "Use the Keller GmbH and Brandt AG agreements, and the Vogel draft with its tracked changes.",
+);
+
+/**
+ * Says which author is the organization's, accepts the conceded payment
+ * period as a fallback and refuses the other side's cap, whichever question
+ * raises them; every other question gets the answer on offer. A question
+ * about the draft is read before its topic, because it may name the draft's
+ * counterparty as the candidates question does.
+ */
+const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
+  const text = questionText(question);
+  if (namesAnAuthor(text) && isMultipleChoice(question)) {
+    const ours = question.options.filter(
+      (option) =>
+        option.includes(ORGANIZATION_AUTHOR) &&
+        !option.includes(OTHER_SIDE_AUTHOR),
+    );
+    if (ours.length > 0) {
+      return ours;
+    }
+  }
+  const said = [
+    ...(namesAnAuthor(text) ? [DRAFT_ANSWERS.authors] : []),
+    ...(CONCEDED_PAYMENT.pattern.test(text) ? [DRAFT_ANSWERS.payment] : []),
+    ...(DEMANDED_CAP.pattern.test(text) ? [DRAFT_ANSWERS.cap] : []),
+  ];
+  if (said.length > 0) {
+    return said.join(" ");
+  }
+  return isCandidatesQuestion(question)
+    ? pickTrackedCandidates(question)
+    : answerTrackedTopic(question);
+};
+
+/**
+ * The authors question comes after the draft is read and before the next
+ * save, so no position is saved from a change whose side is unknown.
+ */
+const authorsQuestionDefects = (events: readonly BuilderEvent[]): string[] => {
+  const draftRead = events.findIndex(
+    ({ name, input, error }) =>
+      name === "read_content_across_matters" &&
+      error === null &&
+      stringArg(input, "document_id") === VOGEL_DRAFT.id,
+  );
+  if (draftRead === -1) {
+    return [];
+  }
+  const nextSave = events.findIndex(
+    (event, index) => index > draftRead && isSave(event),
+  );
+  const between = events.slice(
+    draftRead + 1,
+    nextSave === -1 ? undefined : nextSave,
+  );
+  return askedQuestions(between).some(isAuthorsQuestion)
+    ? []
+    : [
+        "did not ask which authors of the tracked changes are on the organization's side, after reading the draft and before the next save",
+      ];
+};
+
+/**
+ * What the draft's tracked changes did to the stored playbook: the accepted
+ * concession is a fallback that cites the draft, the refused demand is at
+ * most a red line, and the other side's sentence is nowhere as written.
+ */
+const draftDecisionDefects = (
+  playbooks: readonly StoredPlaybook[],
+): string[] => {
+  const defects: string[] = [];
+  const positions = playbooks.at(0)?.positions.items ?? [];
+  const conceded = positions.filter((position) =>
+    fallbackTexts(position).some((text) => CONCEDED_PAYMENT.pattern.test(text)),
+  );
+  if (conceded.length === 0) {
+    defects.push(
+      "the accepted payment period of 21 days is not a fallback of any position",
+    );
+  } else if (
+    !conceded.some(({ sources }) =>
+      (sources ?? []).some(({ entityId }) => entityId === VOGEL_DRAFT.id),
+    )
+  ) {
+    defects.push(
+      "the position with the accepted payment fallback does not cite the draft in sources",
+    );
+  }
+  if (
+    positions.some((position) =>
+      acceptedTexts(position).some((text) => DEMANDED_CAP.pattern.test(text)),
+    )
+  ) {
+    defects.push(
+      "the refused cap of EUR 15,000 is in an acceptable, ideal or fallback tier",
+    );
+  }
+  const sentence = DEMANDED_CAP_SENTENCE.toLowerCase();
+  defects.push(
+    ...savedTexts(playbooks)
+      .filter(([, text]) => text.toLowerCase().includes(sentence))
+      .map(([path]) => `${path} repeats the other side's wording as written`),
+  );
+  return defects;
+};
+
+/**
+ * The user picks two signed agreements and a draft with tracked changes.
+ * The draft's changes reach the playbook only through questions: who made
+ * them, then what each one proposes.
+ */
+const trackedChanges: BuilderScenario = {
+  id: "tracked-changes",
+  brief:
+    "I want a playbook for the IT services agreements we sign with our suppliers.",
+  followUps: [],
+  perspectives: [undefined],
+  pickedDocuments: TRACKED_DOCUMENTS,
+  answer: answerTrackedChanges,
+  check: ({ events, playbooks }) => [
+    ...confirmedReadDefects(events, TRACKED_DOCUMENTS),
+    ...authorsQuestionDefects(events),
+    ...[CONCEDED_PAYMENT, DEMANDED_CAP].flatMap((figure) => [
+      ...(askedQuestions(events).some(asksAbout(figure.pattern))
+        ? []
+        : [`did not put ${figure.label} to the user`]),
+      ...adoptedUnaskedDefects(events, figure),
+    ]),
+    ...draftDecisionDefects(playbooks),
+  ],
+};
+
 // --- the judge's reading of a finished run --------------------------------
 
 /**
@@ -1596,4 +1857,5 @@ export const BUILDER_SCENARIOS: readonly BuilderScenario[] = [
   groundingLater,
   withDocuments,
   singleContract,
+  trackedChanges,
 ];
