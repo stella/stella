@@ -18,6 +18,7 @@ import {
   summarizeCapture,
   waitForQuietPeriod,
 } from "../helpers/network";
+import { criticalDepthChainOf } from "../helpers/network-rounds";
 
 const UUID = "11111111-2222-4333-8444-555555555555";
 const UUID_UPPER = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
@@ -1198,5 +1199,21 @@ describe("per-request scale evidence", () => {
       new Map([["/contacts", makeMetrics({ [key]: 2 })]]),
     );
     expect(merged["/contacts"]?.dbTransactions).toEqual({ [key]: 2 });
+  });
+
+  test("criticalDepthChainOf excludes ambient background-only rounds", () => {
+    const chain = [
+      ["GET /api/auth/get-session", "GET /health"],
+      ["GET /v1/workspaces/:id", "GET /v1/notifications"],
+      ["GET /v1/signals/count", "GET /v1/mcp/connectors"],
+      ["GET /v1/entities/:id"],
+      ["GET /v1/chat/threads"],
+    ];
+
+    expect(criticalDepthChainOf(chain)).toEqual([
+      ["GET /api/auth/get-session"],
+      ["GET /v1/workspaces/:id"],
+      ["GET /v1/entities/:id"],
+    ]);
   });
 });
