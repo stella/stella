@@ -124,6 +124,8 @@ export type ChatTimingSurface = FollowupSurface | "template-studio";
 export type KeyActionMeasure =
   // Click on a document until its editor accepts input.
   | { action: "document-open"; surface: DocumentTimingSurface }
+  // Click on a PDF until its first visible page paints.
+  | { action: "pdf-open"; surface: DocumentTimingSurface }
   // A checkpoint save from snapshot to the server's confirmation.
   | { action: "document-save"; surface: DocumentTimingSurface }
   // A changed search query until its first result page is on screen.

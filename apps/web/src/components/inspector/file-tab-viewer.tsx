@@ -584,6 +584,7 @@ const FileTabViewerComponent = ({
                   : undefined
               }
               scaleOffset={scaleOffset}
+              timingSurface="inspector"
               underOverlayBar={isZoomOverlayVisible}
               viewId={peekPdfViewId}
               workspaceId={tab.workspaceId}
