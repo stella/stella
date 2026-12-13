@@ -620,6 +620,28 @@ test("a document naming a foreign source is stored under the source being run", 
   expect(rows).toEqual([{ sourceId: runnerSourceId }]);
 });
 
+test("the last of two listings of one version on a page is the stored one", async () => {
+  const listed = runnerDocument("SVK/act/6", `${PUBLISHER_ORIGIN}/act/6`);
+  await runLegislationIngestion({
+    adapter: runnerAdapter({
+      documents: [
+        { ...listed, title: "First listing" },
+        { ...listed, title: "Last listing" },
+      ],
+      nextCursor: null,
+    }),
+    source: { id: runnerSourceId, syncCursor: null },
+    scopedDb,
+    signal: new AbortController().signal,
+  });
+
+  const rows = await db
+    .select({ title: legislationDocuments.title })
+    .from(legislationDocuments)
+    .where(eq(legislationDocuments.eli, "SVK/act/6"));
+  expect(rows).toEqual([{ title: "Last listing" }]);
+});
+
 test("a page the runner fetched is a live listing, so it restores a version withdrawn for being unlisted", async () => {
   const run = async () =>
     await runLegislationIngestion({

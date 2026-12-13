@@ -749,7 +749,8 @@ const commitLegislationVersion = async ({
       await lockExpressionIdentity(tx, input, publisherId);
     }
     const row = await findStoredVersionTx(tx, revision, true);
-    if (row !== undefined && row.sourceObservationOrder >= order) {
+    // Documents of one page share its order and are written in page order.
+    if (row !== undefined && row.sourceObservationOrder > order) {
       return { type: "skipped", id: row.id } as const;
     }
     const refusal = await observeStoredCountryTx(tx, row, input);
@@ -960,6 +961,34 @@ type ProcessLegislationDocumentOptions = {
   writeSourceRaw?: WriteRawSourcePayload | undefined;
 };
 
+type AllocatedObservation = Pick<
+  typeof legislationSources.$inferSelect,
+  "identityMode"
+> & { order: bigint; sourceId: SafeId<"legislationSource"> };
+
+/** Only `allocateLegislationObservation` makes one, so no caller states an order. */
+class LegislationObservation {
+  readonly #allocated: AllocatedObservation;
+
+  constructor(allocated: AllocatedObservation) {
+    this.#allocated = allocated;
+  }
+
+  get identityMode() {
+    return this.#allocated.identityMode;
+  }
+
+  get order() {
+    return this.#allocated.order;
+  }
+
+  get sourceId() {
+    return this.#allocated.sourceId;
+  }
+}
+
+export type { LegislationObservation };
+
 /** Reserve one order before fetching a page or census batch. */
 export const allocateLegislationObservation = async (
   sourceId: SafeId<"legislationSource">,
@@ -982,12 +1011,8 @@ export const allocateLegislationObservation = async (
     if (!source) {
       return panic("Legislation source disappeared before observation");
     }
-    return source;
+    return new LegislationObservation(source);
   });
-
-export type LegislationObservation = Awaited<
-  ReturnType<typeof allocateLegislationObservation>
->;
 
 /**
  * Store + upsert one legislation document. Deduplicates by a source hash
