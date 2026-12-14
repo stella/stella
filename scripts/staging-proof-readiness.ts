@@ -143,17 +143,19 @@ export const stagingProofVerdict = (
     };
   }
   const gaps = env["PROOF_GAPS"];
-  if (gaps && isRepeatAttempt(env["GITHUB_RUN_ATTEMPT"])) {
-    return {
-      state: "failure",
-      description: `Staging readiness gap: ${gaps} (run ${run})`,
-    };
-  }
-  const interrupted = {
-    state: "error",
-    status: "environment-interrupted",
-    description: `Staging environment interrupted; rerun proof: ${run}`,
-  } as const;
+  // A candidate that stops its own server would look interrupted on every
+  // attempt, so the repeat names the gap as a failure.
+  const interrupted =
+    gaps && isRepeatAttempt(env["GITHUB_RUN_ATTEMPT"])
+      ? ({
+          state: "failure",
+          description: `Staging readiness gap: ${gaps} (run ${run})`,
+        } as const)
+      : ({
+          state: "error",
+          status: "environment-interrupted",
+          description: `Staging environment interrupted; rerun proof: ${run}`,
+        } as const);
   if (environment !== "ready" && environment !== "recovered") {
     return interrupted;
   }

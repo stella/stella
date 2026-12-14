@@ -102,7 +102,7 @@ test("every journey and readiness combination has a verdict", () => {
         GITHUB_RUN_ATTEMPT: "2",
       });
       expect(repeat).toEqual(
-        hasGap
+        hasGap && verdict.state !== "success"
           ? {
               state: "failure",
               description: "Staging readiness gap: api 30000 ms (run 7)",

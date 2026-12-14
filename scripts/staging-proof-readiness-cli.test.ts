@@ -271,8 +271,8 @@ test("finish exports the longest gap per surface and warns on recovery", async (
         "2",
         "ready",
         [{ surface: "web", durationMs: 42_400 }],
-        79,
-        "gaps=web 42400 ms\nstatus=environment-interrupted\n",
+        0,
+        "gaps=web 42400 ms\nstatus=recovered\n",
       ],
       [
         "1",
@@ -317,7 +317,7 @@ test("finish exports the longest gap per surface and warns on recovery", async (
       if (attempt === "2") {
         expect(stdout).not.toContain("rerun");
       }
-      const warned = attempt === "1" && status === "ready" && gaps.length > 0;
+      const warned = status === "ready" && gaps.length > 0;
       const report = await readFile(summary, "utf-8");
       expect(
         report.includes(

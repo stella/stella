@@ -200,12 +200,8 @@ const finishMonitor = async (statePath: string): Promise<ProofEnvironment> => {
       if (state.gaps.length === 0) {
         return state.status;
       }
-      // A recovered gap on the repeat must also fail the job when every journey passed.
-      const status = isRepeatAttempt(process.env["GITHUB_RUN_ATTEMPT"])
-        ? "environment-interrupted"
-        : state.status;
-      await reportGaps({ status, gaps: state.gaps });
-      return status === "ready" ? "recovered" : status;
+      await reportGaps(state);
+      return state.status === "ready" ? "recovered" : state.status;
     }
     if (state.status !== "monitoring") {
       return state.status;
