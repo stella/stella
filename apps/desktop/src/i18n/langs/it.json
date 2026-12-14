@@ -1564,6 +1564,7 @@
       "description": "File di dittafono, memo vocali, messaggi vocali, registrazioni di riunioni o l’audio di un video.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR e video MP4 o MOV. Fino a 4 ore.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR e video MP4 o MOV. Fino a 4 ore.",
+      "record": "Registra",
       "release": "Rilascia per trascrivere",
       "title": "Trascina qui una registrazione"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "Il file {name} è pronto. Controlla qui sopra come verrà trascritto, poi avvia.",
       "start": "Avvia la trascrizione"
+    },
+    "live": {
+      "failed": "Impossibile aprire il microfono. Controlla l’autorizzazione del microfono e riprova.",
+      "finish": "Fine",
+      "format": "Dal vivo",
+      "starting": "Avvio del microfono…",
+      "title": "Dettatura vocale"
     },
     "matter": {
       "clearSearch": "Cancella ricerca",

@@ -1540,6 +1540,23 @@ impl Drop for StopOnDrop {
   }
 }
 
+/// Handle that stops the capture thread immediately without waiting for the
+/// consumer loop to drain downstream backpressure.
+pub(crate) struct CaptureStop(Mutex<Option<Sender<CaptureSignal>>>);
+
+impl CaptureStop {
+  pub(crate) fn stop(&self) {
+    let sender = self
+      .0
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner)
+      .take();
+    if let Some(sender) = sender {
+      drop(sender.send(CaptureSignal::Stop));
+    }
+  }
+}
+
 /// The audio stream is tied to the thread that built it, so a thread holds it
 /// for exactly as long as the key is down, while the dictation thread takes
 /// its audio as it arrives.
@@ -1548,7 +1565,7 @@ pub(crate) struct Recorder {
   thread: JoinHandle<()>,
   tape: Shared,
   pub(crate) channels: usize,
-  rate: u32,
+  pub(crate) rate: u32,
   /// The samples the stream records at most, all channels counted.
   limit: usize,
   /// The input device's name, as the OS shows it.
@@ -1622,6 +1639,28 @@ impl Recorder {
   /// The audio captured since the last take, in whole frames.
   pub(crate) fn take(&self) -> Vec<f32> {
     take_frames(&mut lock(&self.tape), self.channels)
+  }
+
+  /// Latest peak microphone level in dBFS since the last read, if any.
+  pub(crate) fn take_level(&self) -> Option<f32> {
+    lock(&self.tape).take_level()
+  }
+
+  /// Returns a handle that immediately stops the underlying capture thread.
+  pub(crate) fn stop_handle(&self) -> CaptureStop {
+    CaptureStop(Mutex::new(Some(self.stop.0.clone())))
+  }
+
+  /// Whether capture stopped on its own (device lost or length limit reached).
+  pub(crate) fn has_ended(&self) -> bool {
+    self.ended().is_some()
+  }
+
+  /// Stops the stream and returns any remaining captured frames along with
+  /// whether capture failed or lost its device before stopping.
+  pub(crate) fn finish_capture(self) -> (Vec<f32>, bool) {
+    let finished = self.finish();
+    (finished.last, finished.lost)
   }
 
   /// Whole frames captured and not taken yet, left on the tape.

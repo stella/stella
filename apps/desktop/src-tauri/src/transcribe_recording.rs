@@ -42,6 +42,10 @@ pub(crate) const TRANSCRIBE_WINDOW_LABEL: &str = "transcribe";
 const FILE_EVENT: &str = "transcribe-file";
 const PIECE_EVENT: &str = "transcribe-piece";
 const FINISHED_EVENT: &str = "transcribe-finished";
+const LIVE_LEVEL_EVENT: &str = "transcribe-live-level";
+/// How often the live microphone loop drains captured audio into the pause
+/// segmenter and updates the window's loudness meter.
+const LIVE_POLL_INTERVAL: Duration = Duration::from_millis(90);
 /// Pieces sent to stella AI at once. Every request holds the one account
 /// lease while it runs, so more would only queue behind each other, and a
 /// live dictation started meanwhile would wait behind all of them.
@@ -139,6 +143,16 @@ pub struct StartRequest {
   model_ticket: Option<u64>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartLiveRequest {
+  destination: Destination,
+  matter_id: Option<String>,
+  /// The ticket of the stella AI model the window showed, with its warning
+  /// where its provider keeps the audio.
+  model_ticket: Option<u64>,
+}
+
 /// The stella AI model as the window shows it, with the ticket a start
 /// names it back by: native code keeps what the ticket stands for, model
 /// and account both, so the webview never holds the account.
@@ -209,9 +223,27 @@ struct Chosen {
   choice: FileChoice,
 }
 
+struct LiveStop {
+  flag: Arc<AtomicBool>,
+  #[cfg(dictation)]
+  capture: crate::dictation_engine::CaptureStop,
+}
+
+impl LiveStop {
+  /// Stops microphone capture immediately and returns `true` on the first call.
+  fn trigger(&self) -> bool {
+    #[cfg(dictation)]
+    self.capture.stop();
+    !self.flag.swap(true, Ordering::SeqCst)
+  }
+}
+
 struct Job {
   id: u64,
   stop: Arc<AtomicBool>,
+  /// For live microphone recording: stops capture cleanly so the final spoken
+  /// stretch still finishes transcribing and emits `Finished::Done`.
+  recording_stop: Option<LiveStop>,
   workers: Arc<LocalWorkers>,
   task: tauri::async_runtime::JoinHandle<()>,
 }
@@ -220,6 +252,9 @@ impl Job {
   /// Ends the job now, the speech model's child included even while it is
   /// in the middle of a piece.
   fn end_now(&self) {
+    if let Some(recording_stop) = &self.recording_stop {
+      recording_stop.trigger();
+    }
     self.stop.store(true, Ordering::SeqCst);
     self.task.abort();
     self.workers.kill();
@@ -773,6 +808,7 @@ pub async fn transcribe_start(
     inner.job = Some(Job {
       id: job,
       stop,
+      recording_stop: None,
       workers,
       task,
     });
@@ -790,7 +826,115 @@ pub async fn transcribe_start(
   })
 }
 
-/// Stops a transcription; the text so far stays in the window.
+/// Starts a live microphone dictation inside the Transcribe window, streaming
+/// each pause-bounded stretch through the same transcription pipeline.
+#[tauri::command]
+pub async fn transcribe_start_live(
+  app: AppHandle,
+  window: Window,
+  request: StartLiveRequest,
+) -> Result<Started, String> {
+  require_window(&window)?;
+  require_available(&app)?;
+  #[cfg(not(dictation))]
+  {
+    let _ = request;
+    return Err("live recording is not available in this build".to_string());
+  }
+  #[cfg(dictation)]
+  {
+    let matter_id = request
+      .matter_id
+      .filter(|id| !id.is_empty())
+      .map(|id| valid_id(&id).map(|()| id))
+      .transpose()?;
+    let model = match request.destination {
+      Destination::Cloud => {
+        if !dictation::cloud_available(&app) {
+          return Err("stella AI transcription is not available".to_string());
+        }
+        let model = dictation_cloud::recording_model(&app).await?;
+        app
+          .state::<TranscribeState>()
+          .update(|inner| inner.acknowledged(request.model_ticket, &model))?;
+        Some(model)
+      }
+      Destination::Local => {
+        if dictation::installed_model().is_none() {
+          return Err("the speech model is not on this computer".to_string());
+        }
+        None
+      }
+    };
+    let account = crate::dictation_words::dictation_namespace(&app)
+      .ok_or_else(|| "recording transcription has no linked account".to_string())?;
+    let auto_cleanup =
+      request.destination == Destination::Cloud || dictation::cleanup_enabled(&app);
+
+    let recorder =
+      crate::dictation_engine::Recorder::start(dictation::microphone_choice())
+        .ok_or_else(|| "the microphone could not be opened".to_string())?;
+    let state = app.state::<TranscribeState>();
+    let job = state.next_job.fetch_add(1, Ordering::SeqCst) + 1;
+    let stop = Arc::new(AtomicBool::new(false));
+    let recording_stop = Arc::new(AtomicBool::new(false));
+    let workers = Arc::new(LocalWorkers::default());
+    let plan = Plan {
+      job,
+      destination: request.destination,
+      model: model.clone(),
+      account: account.clone(),
+      matter_id,
+      language: dictation::language(&app).hint,
+      vocabulary: crate::dictation_words::local_vocabulary(
+        &crate::dictation_words::stored_for(&account),
+      )
+      .into(),
+      workers: Arc::clone(&workers),
+    };
+    state.update(|inner| {
+      if inner.job.is_some() {
+        return Err("another transcription is already running".to_string());
+      }
+      // Clear any previous file choice so saving to a matter does not attach
+      // an unrelated file from an earlier run.
+      inner.file = None;
+      let capture_stop = recorder.stop_handle();
+      let task = tauri::async_runtime::spawn(run_live(
+        app.clone(),
+        recorder,
+        plan,
+        Arc::clone(&recording_stop),
+        Arc::clone(&stop),
+      ));
+      inner.job = Some(Job {
+        id: job,
+        stop,
+        recording_stop: Some(LiveStop {
+          flag: recording_stop,
+          capture: capture_stop,
+        }),
+        workers,
+        task,
+      });
+      inner.holds_result = true;
+      inner.result_account = Some((job, account));
+      inner.transcribed_ms = 0;
+      inner.finished = false;
+      Ok::<(), String>(())
+    })?;
+    crate::activity::refresh_tray(&app);
+    Ok(Started {
+      job,
+      model,
+      auto_cleanup,
+    })
+  }
+}
+
+/// Stops a transcription; the text so far stays in the window. For a live
+/// microphone recording, the first stop ends capture cleanly so the final
+/// spoken stretch still transcribes and finishes; a second stop aborts now.
 #[tauri::command]
 pub fn transcribe_stop(
   app: AppHandle,
@@ -801,6 +945,14 @@ pub fn transcribe_stop(
   require_window(&window)?;
   let running = state.update(|inner| {
     if inner.job.as_ref().is_some_and(|running| running.id == job) {
+      if let Some(recording_stop) = inner
+        .job
+        .as_ref()
+        .and_then(|running| running.recording_stop.as_ref())
+        && recording_stop.trigger()
+      {
+        return None;
+      }
       inner.job.take()
     } else {
       None
@@ -937,6 +1089,185 @@ async fn transcribe(
     .name("transcribe-decode".to_string())
     .spawn(move || decode(&path, format, &sender, &decoding))
     .map_err(|_error| Failure::Unreadable)?;
+  transcribe_stream(app, receiver, plan).await
+}
+
+#[cfg(dictation)]
+async fn run_live(
+  app: AppHandle,
+  recorder: crate::dictation_engine::Recorder,
+  plan: Plan,
+  recording_stop: Arc<AtomicBool>,
+  stop: Arc<AtomicBool>,
+) {
+  let job = plan.job;
+  let finished =
+    match transcribe_live(&app, recorder, &plan, &recording_stop, &stop).await {
+      Ok(duration_ms) => Finished::Done { job, duration_ms },
+      Err(failure) => Finished::Failed { job, failure },
+    };
+  let done = matches!(finished, Finished::Done { .. });
+  let current = app.state::<TranscribeState>().update(|inner| {
+    let current = inner.job.as_ref().is_some_and(|running| running.id == job);
+    if current {
+      inner.job = None;
+      inner.finished = done;
+    }
+    current
+  });
+  if current && !stop.load(Ordering::SeqCst) {
+    announce(&app, &finished);
+  }
+  if current {
+    crate::activity::refresh_tray(&app);
+  }
+}
+
+#[cfg(dictation)]
+async fn transcribe_live(
+  app: &AppHandle,
+  recorder: crate::dictation_engine::Recorder,
+  plan: &Plan,
+  recording_stop: &Arc<AtomicBool>,
+  stop: &Arc<AtomicBool>,
+) -> Result<u64, Failure> {
+  let (sender, receiver) = tokio::sync::mpsc::channel(PIECES_AHEAD);
+  let capture_stop = Arc::clone(recording_stop);
+  let abort = Arc::clone(stop);
+  let meter_app = app.clone();
+  std::thread::Builder::new()
+    .name("transcribe-live-mic".to_string())
+    .spawn(move || {
+      capture_live_mic(&meter_app, recorder, &sender, &capture_stop, &abort);
+    })
+    .map_err(|_error| Failure::Unreadable)?;
+  transcribe_stream(app, receiver, plan).await
+}
+
+#[cfg(dictation)]
+fn capture_live_mic(
+  app: &AppHandle,
+  recorder: crate::dictation_engine::Recorder,
+  sender: &tokio::sync::mpsc::Sender<Decoded>,
+  recording_stop: &AtomicBool,
+  abort: &AtomicBool,
+) {
+  let rate = recorder.rate.max(1);
+  let channels = recorder.channels.max(1);
+  let mut segmenter = crate::dictation_pauses::Segmenter::new(rate);
+  let mut total_frames: u64 = 0;
+  let mut index: usize = 0;
+  let mut last_end_ms: u64 = 0;
+
+  let send_stretch = |stretch: &[f32],
+                      index: &mut usize,
+                      start_ms: u64,
+                      end_ms: u64,
+                      last_end_ms: &mut u64,
+                      speech: crate::dictation_audio::Speech|
+   -> bool {
+    let samples = crate::dictation_audio::resample(stretch, rate, PIECE_SAMPLE_RATE);
+    if !crate::dictation_audio::holds_speech(&samples, speech) {
+      return true;
+    }
+    let pause_before_ms = if *index == 0 {
+      0
+    } else {
+      start_ms.saturating_sub(*last_end_ms)
+    };
+    *last_end_ms = end_ms;
+    let piece = Ready {
+      index: *index,
+      start_ms,
+      end_ms,
+      pause_before_ms,
+      speech: true,
+      samples,
+    };
+    *index += 1;
+    sender.blocking_send(Decoded::Piece(piece)).is_ok()
+  };
+
+  let sample_ms = |sample: u64| sample.saturating_mul(1_000) / u64::from(rate);
+
+  while !recording_stop.load(Ordering::SeqCst)
+    && !abort.load(Ordering::SeqCst)
+    && !recorder.has_ended()
+  {
+    std::thread::sleep(LIVE_POLL_INTERVAL);
+    if let Some(dbfs) = recorder.take_level() {
+      drop(app.emit_to(TRANSCRIBE_WINDOW_LABEL, LIVE_LEVEL_EVENT, dbfs));
+    }
+    let raw = recorder.take();
+    if raw.is_empty() {
+      continue;
+    }
+    let mono = crate::dictation_audio::to_mono(&raw, channels);
+    total_frames = total_frames.saturating_add(mono.len() as u64);
+    for stretch in segmenter.push_spanned(&mono) {
+      let start_ms = sample_ms(stretch.start_sample);
+      let end_ms = sample_ms(stretch.end_sample);
+      if !send_stretch(
+        &stretch.samples,
+        &mut index,
+        start_ms,
+        end_ms,
+        &mut last_end_ms,
+        crate::dictation_audio::Speech::Sustained,
+      ) {
+        return;
+      }
+    }
+  }
+
+  let (tail_raw, lost) = recorder.finish_capture();
+  if abort.load(Ordering::SeqCst) {
+    return;
+  }
+  if lost {
+    drop(sender.blocking_send(Decoded::Failed(Failure::Unreadable)));
+    return;
+  }
+  if !tail_raw.is_empty() {
+    let mono = crate::dictation_audio::to_mono(&tail_raw, channels);
+    total_frames = total_frames.saturating_add(mono.len() as u64);
+    for stretch in segmenter.push_spanned(&mono) {
+      let start_ms = sample_ms(stretch.start_sample);
+      let end_ms = sample_ms(stretch.end_sample);
+      if !send_stretch(
+        &stretch.samples,
+        &mut index,
+        start_ms,
+        end_ms,
+        &mut last_end_ms,
+        crate::dictation_audio::Speech::Sustained,
+      ) {
+        return;
+      }
+    }
+  }
+  let rest = segmenter.finish();
+  let duration_ms = sample_ms(total_frames);
+  if !rest.samples.is_empty() {
+    let start_ms = sample_ms(rest.start_sample);
+    let end_ms = sample_ms(rest.start_sample.saturating_add(rest.samples.len() as u64));
+    let _ = send_stretch(
+      &rest.samples,
+      &mut index,
+      start_ms,
+      end_ms,
+      &mut last_end_ms,
+      rest.speech(),
+    );
+  }
+  drop(sender.blocking_send(Decoded::End { duration_ms }));
+}
+
+async fn transcribe_stream(
+  app: &AppHandle,
+  receiver: tokio::sync::mpsc::Receiver<Decoded>,
+  plan: &Plan,
+) -> Result<u64, Failure> {
   let decoded = stream::unfold(receiver, |mut receiver| async move {
     receiver.recv().await.map(|item| (item, receiver))
   });
@@ -1746,6 +2077,7 @@ mod tests {
     Job {
       id,
       stop: Arc::new(AtomicBool::new(false)),
+      recording_stop: None,
       workers: Arc::new(LocalWorkers::default()),
       task: tauri::async_runtime::spawn(async {}),
     }

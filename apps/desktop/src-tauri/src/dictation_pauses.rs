@@ -48,12 +48,23 @@ pub struct Segmenter {
   gate: FrameGate,
   /// Samples of quiet frames since the last loud one, across cuts.
   quiet_run: usize,
+  /// Absolute sample offset of `pending[0]` from the start of the stream.
+  offset: u64,
+}
+
+/// A completed speech stretch together with its exact sample span in the stream.
+pub struct SpannedStretch {
+  pub samples: Vec<f32>,
+  pub start_sample: u64,
+  pub end_sample: u64,
 }
 
 /// What is left once recording stops.
 pub struct Rest {
   /// The audio after the last cut.
   pub samples: Vec<f32>,
+  /// Absolute sample offset of `samples[0]` from the start of the stream.
+  pub start_sample: u64,
   /// Whether the microphone delivered anything but exact zeros, which a
   /// denied microphone delivers instead of an error.
   pub signal: bool,
@@ -93,11 +104,22 @@ impl Segmenter {
       signal: false,
       gate: FrameGate::default(),
       quiet_run: 0,
+      offset: 0,
     }
   }
 
   /// Adds captured audio and returns every stretch it completes, in order.
   pub fn push(&mut self, samples: &[f32]) -> Vec<Vec<f32>> {
+    self
+      .push_spanned(samples)
+      .into_iter()
+      .map(|stretch| stretch.samples)
+      .collect()
+  }
+
+  /// Adds captured audio and returns every stretch it completes together with
+  /// its exact sample span from the start of the stream.
+  pub fn push_spanned(&mut self, samples: &[f32]) -> Vec<SpannedStretch> {
     self.signal |= samples.iter().any(|sample| *sample != 0.0);
     self.pending.extend_from_slice(samples);
     let mut stretches = Vec::new();
@@ -132,7 +154,7 @@ impl Segmenter {
     self.quiet_since = None;
   }
 
-  fn on_quiet(&mut self, start: usize, stretches: &mut Vec<Vec<f32>>) {
+  fn on_quiet(&mut self, start: usize, stretches: &mut Vec<SpannedStretch>) {
     if !self.heard {
       // Silence before any speech is dropped in whole seconds as it
       // arrives, so a silent hold never piles up audio.
@@ -151,16 +173,24 @@ impl Segmenter {
   }
 
   /// Hands out the audio before `at` and keeps the rest.
-  fn cut(&mut self, at: usize) -> Vec<f32> {
-    let stretch = self.pending.drain(..at).collect();
+  fn cut(&mut self, at: usize) -> SpannedStretch {
+    let start_sample = self.offset;
+    let end_sample = start_sample.saturating_add(at as u64);
+    let samples = self.pending.drain(..at).collect();
+    self.offset = end_sample;
     self.judged -= at;
     self.quiet_since = self.quiet_since.map(|since| since.saturating_sub(at));
-    stretch
+    SpannedStretch {
+      samples,
+      start_sample,
+      end_sample,
+    }
   }
 
   fn drop_front(&mut self, count: usize) {
     if count > 0 {
       self.pending.drain(..count);
+      self.offset = self.offset.saturating_add(count as u64);
       self.judged -= count;
     }
   }
@@ -191,7 +221,7 @@ impl Segmenter {
     if !self.heard || self.judged - since < self.pause {
       return None;
     }
-    let stretch = self.cut(since + self.pause / 2);
+    let stretch = self.cut(since + self.pause / 2).samples;
     self.heard = false;
     self.loud = 0;
     Some(stretch)
@@ -217,6 +247,7 @@ impl Segmenter {
   pub fn finish(self) -> Rest {
     Rest {
       samples: self.pending,
+      start_sample: self.offset,
       signal: self.signal,
       heard: self.loud >= self.gated_speech,
     }
@@ -548,5 +579,37 @@ mod tests {
     assert!(!rest.heard);
     assert_eq!(rest.speech(), Speech::Sustained);
     assert!(!holds_speech(&rest.samples, rest.speech()));
+  }
+
+  #[test]
+  fn push_spanned_assigns_monotonic_non_overlapping_boundaries() {
+    let mut audio = Vec::new();
+    audio.extend(tone(0, millis(1_200)));
+    audio.extend(std::iter::repeat_n(0.0, millis(2_500)));
+    audio.extend(tone(0, millis(1_200)));
+    audio.extend(std::iter::repeat_n(0.0, millis(800)));
+    audio.extend(tone(0, millis(600)));
+
+    let mut segmenter = Segmenter::new(RATE);
+    let stretches = segmenter.push_spanned(&audio);
+    assert_eq!(stretches.len(), 2);
+    assert_eq!(
+      stretches[0].end_sample - stretches[0].start_sample,
+      stretches[0].samples.len() as u64
+    );
+    assert_eq!(
+      stretches[1].end_sample - stretches[1].start_sample,
+      stretches[1].samples.len() as u64
+    );
+    assert!(
+      stretches[1].start_sample > stretches[0].end_sample,
+      "pause between stretches must advance start_sample past previous end_sample"
+    );
+    let rest = segmenter.finish();
+    assert!(rest.start_sample >= stretches[1].end_sample);
+    assert_eq!(
+      rest.start_sample + rest.samples.len() as u64,
+      audio.len() as u64
+    );
   }
 }
