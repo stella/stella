@@ -1,13 +1,18 @@
 import { Result } from "better-result";
 
-// parser-output-unchanged: the existing canonical corpus payload moves unchanged into a pure owner.
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { segmentDecision } from "@stll/case-law-parsers/segment-decision";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 
-import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
+import {
+  STORED_CORPUS_VALIDATION_CODE,
+  StoredCorpusValidationError,
+} from "@/api/lib/errors/tagged-errors";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
-import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
+import {
+  type CorpusPayload,
+  decisionBodyState,
+} from "@/api/lib/legal-search/corpus-content-hash";
 
 export const decisionSections = (
   result: Pick<IngestionResult, "sections" | "fulltext">,
@@ -34,9 +39,32 @@ export const caseLawCanonicalPayload = (
   if (prepared.isErr()) {
     return prepared;
   }
-  return Result.ok({
+  const payload = {
     ast: prepared.value.ast,
     sections: sections.length > 0 ? sections : null,
-    text: result.fulltext ?? null,
-  });
+    text: result.fulltext?.trim() ? result.fulltext : null,
+  };
+  const body = decisionBodyState(payload);
+  if (body.type === "present") {
+    return Result.ok(payload);
+  }
+  if (body.reason === "empty") {
+    return Result.ok({
+      text: null,
+      sections: null,
+      ast:
+        payload.ast !== null &&
+        "blocks" in payload.ast &&
+        payload.ast.blocks.length > 0
+          ? null
+          : payload.ast,
+    });
+  }
+  return Result.err(
+    new StoredCorpusValidationError({
+      message: "Publisher response contains no decision body",
+      code: STORED_CORPUS_VALIDATION_CODE,
+      paths: [`body.${body.reason}`],
+    }),
+  );
 };

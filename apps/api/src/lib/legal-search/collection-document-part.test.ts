@@ -156,3 +156,50 @@ test("source extensions cannot bypass the canonical descriptor projection", () =
   expect(canonical).toEqual(section);
   expect(canonical).not.toHaveProperty("publisherBody");
 });
+
+test("a complete collection needs decision text in every populated representation", () => {
+  const part = {
+    extent: COLLECTION_DOCUMENT_EXTENT.COMPLETE,
+    legalSentence: null,
+    keywords: [],
+  } as const;
+  const empty = { text: null, sections: null, ast: null };
+  for (const text of [
+    "  ",
+    "N/A",
+    "—",
+    "404 Not Found",
+    "503 Service Unavailable",
+    "<html><body>N/A</body></html>",
+  ]) {
+    const blocks = ast.blocks.map((block) => ({
+      ...block,
+      plainText: text,
+      inlines: [{ type: "text", text } as const],
+    }));
+    for (const candidate of [
+      { ...empty, text },
+      {
+        ...empty,
+        sections: [{ index: 0, type: "unknown" as const, title: null, text }],
+      },
+      { ...empty, ast: { ...ast, blocks } },
+    ]) {
+      expect(validateCollectionDocumentPart(part, candidate).isErr()).toBe(
+        true,
+      );
+    }
+    expect(
+      validateCollectionDocumentPart(section, {
+        ...payload,
+        ast: { ...ast, blocks },
+      }).isErr(),
+    ).toBe(true);
+  }
+  expect(
+    validateCollectionDocumentPart(part, {
+      ...empty,
+      text: "The notice said 404 Not Found.",
+    }).isOk(),
+  ).toBe(true);
+});

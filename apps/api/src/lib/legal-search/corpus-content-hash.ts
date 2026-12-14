@@ -1,3 +1,9 @@
+import {
+  absentTextComparison,
+  SOURCE_ABSENT_TEXT,
+} from "@stll/case-law-ingestion-core/decision-text";
+import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+import { load } from "@stll/html";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
@@ -10,13 +16,103 @@ export type CorpusPayload = {
   ast: DocumentAst | EmptyAst | null;
 };
 
-/** Metadata in an AST envelope does not make its empty document readable. */
-export const payloadCarriesDocument = ({
+const BODY_MARKERS = new Set(
+  SOURCE_ABSENT_TEXT.map(({ text }) => absentTextComparison(text)),
+);
+const MAX_MARKER_CHARS = Math.max(
+  128,
+  ...Array.from(BODY_MARKERS, (marker) => marker.length),
+);
+const ERROR_PAGE =
+  /^(?:(?:http(?: error)?\s*)?[45]\d\d(?:\s*[-:–.]?\s*)?)?(?:bad request|unauthorized|forbidden|access denied|(?:page )?not found|internal server error|bad gateway|service unavailable|gateway time(?:out| out))\.?$/iu;
+
+type BodyState =
+  | { type: "present" }
+  | { type: "absent"; reason: "empty" | "placeholder" | "error-page" };
+
+const bodyTextState = (raw: string): BodyState => {
+  let text = raw.trim();
+  if (/^<(?:!doctype\s+html|html\b|body\b)/iu.test(text)) {
+    const $ = load(text);
+    if (ERROR_PAGE.test(absentTextComparison($("title").text()))) {
+      return { type: "absent", reason: "error-page" };
+    }
+    text = visibleHtmlText($("body")).trim();
+  }
+  if (!text) {
+    return { type: "absent", reason: "empty" };
+  }
+  if (!/[\p{L}\p{N}]/u.test(text)) {
+    return { type: "absent", reason: "placeholder" };
+  }
+  // Ordinary prose exceeds any whole-field signature. Only collapse
+  // whitespace on candidates, since fulltext can be several MB.
+  if (
+    text.length > MAX_MARKER_CHARS &&
+    !/\s{2}/u.test(text.slice(0, MAX_MARKER_CHARS + 1))
+  ) {
+    return { type: "present" };
+  }
+  const compact = absentTextComparison(text);
+  if (
+    /^(?:n\s*\/\s*a|null|none)$/iu.test(compact) ||
+    BODY_MARKERS.has(compact)
+  ) {
+    return { type: "absent", reason: "placeholder" };
+  }
+  return ERROR_PAGE.test(compact)
+    ? { type: "absent", reason: "error-page" }
+    : { type: "present" };
+};
+
+type BodyPiece = string | DecisionSection | DocumentAst["blocks"][number];
+
+const bodyPieceText = (piece: BodyPiece): string => {
+  if (typeof piece === "string") {
+    return piece;
+  }
+  return "plainText" in piece ? piece.plainText : piece.text;
+};
+
+/** A nonempty array alone says nothing about the body it carries. */
+export const decisionBodyState = ({
   text,
   sections,
   ast,
-}: CorpusPayload): boolean =>
-  (text ?? "") !== "" || hasUsableAst(ast) || (sections?.length ?? 0) > 0;
+}: CorpusPayload): BodyState => {
+  let state: BodyState = { type: "absent", reason: "empty" };
+  const blocks = hasUsableAst(ast) ? ast.blocks : [];
+  const channels: readonly (readonly BodyPiece[])[] = [
+    text === null ? [] : [text],
+    sections ?? [],
+    blocks,
+  ];
+  for (const pieces of channels) {
+    if (pieces.length === 0) {
+      continue;
+    }
+    let channel: BodyState = { type: "absent", reason: "empty" };
+    for (const piece of pieces) {
+      const reading = bodyTextState(bodyPieceText(piece));
+      if (reading.type === "present") {
+        channel = reading;
+        break;
+      }
+      if (reading.reason !== "empty") {
+        channel = reading;
+      }
+    }
+    if (channel.type === "present") {
+      state = channel;
+    } else if (channel.reason !== "empty") {
+      return channel;
+    }
+  }
+  return state;
+};
+
+export const payloadCarriesDocument = (payload: CorpusPayload): boolean =>
+  decisionBodyState(payload).type === "present";
 
 /**
  * Separates the payload's fields inside the hash, so a document whose

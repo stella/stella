@@ -111,7 +111,18 @@ export const validateCollectionDocumentPart = (
       if (
         !hasUsableAst(payload.ast) ||
         parsed.output.firstBlock >= parsed.output.afterLastBlock ||
-        parsed.output.afterLastBlock > payload.ast.blocks.length
+        parsed.output.afterLastBlock > payload.ast.blocks.length ||
+        !payloadCarriesDocument({
+          text: null,
+          sections: null,
+          ast: {
+            ...payload.ast,
+            blocks: payload.ast.blocks.slice(
+              parsed.output.firstBlock,
+              parsed.output.afterLastBlock,
+            ),
+          },
+        })
       ) {
         return Result.err(
           new CollectionDocumentPartInvalid({
