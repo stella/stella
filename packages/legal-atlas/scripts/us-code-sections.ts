@@ -23,7 +23,8 @@ const ADDRESS = /^\/us\/usc\/t(?<title>[1-9]\d?)\/s(?<section>[^/]+)$/u;
 const SECTION_TAG = /<section\b[^>]*?\sidentifier="(?<addresses>[^"]+)"/gu;
 const RELEASE_POINT =
   /<docPublicationName>[^<@]*@(?<point>[^<]+)<\/docPublicationName>/u;
-const COUNTED = /^(?<head>.*?)(?<digits>\d+)(?<letters>[a-z]*)$/u;
+/** The last number of a section and its letters: `3` and `b` of `270-3b`. */
+const COUNTED = /(?<!\d)(?<digits>\d+)(?<letters>[a-z]*)$/u;
 const FIRST_INSERTED = /^-(?<last>\d+)$/u;
 
 /** Between the ends of a run that cannot be counted through. */
@@ -70,12 +71,18 @@ export const sectionsOfRun = (first: string, last: string): string[] => {
     ];
   }
   const ends = [first, UNCOUNTED, last];
-  const from = COUNTED.exec(first)?.groups;
-  const to = COUNTED.exec(last)?.groups;
-  if (from === undefined || to === undefined || from["head"] !== to["head"]) {
+  const opening = COUNTED.exec(first);
+  const closing = COUNTED.exec(last);
+  const from = opening?.groups;
+  const to = closing?.groups;
+  const head = first.slice(0, opening?.index);
+  if (
+    from === undefined ||
+    to === undefined ||
+    head !== last.slice(0, closing?.index)
+  ) {
     return ends;
   }
-  const head = from["head"] ?? "";
   const [start, end] = [Number(from["digits"]), Number(to["digits"])];
   const [letter, lastLetter] = [
     placeOfLetters(from["letters"] ?? ""),

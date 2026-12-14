@@ -7,6 +7,8 @@
  * in the browser reads citations without it.
  */
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import type { UsCodeSectionList } from "./us-code-section-range";
 import { US_CODE_SECTIONS } from "./us-code-sections";
 
@@ -17,6 +19,9 @@ import { US_CODE_SECTIONS } from "./us-code-sections";
 const UNCOUNTED = "*";
 /** `1331~1349`: whole numbers printed one after another. */
 const NUMBERS = /^(?<first>\d+)~(?<last>\d+)$/u;
+
+const wholeNumber = (digits: string | undefined): number | null =>
+  parseIntegerToken(digits, { sign: "unsigned" }).unwrapOr(null);
 
 type TitleSections = {
   order: readonly string[];
@@ -36,9 +41,11 @@ const decode = (printed: string): TitleSections => {
     uncounted.push(runs);
   };
   for (const token of printed.split(" ")) {
-    const { first, last } = NUMBERS.exec(token)?.groups ?? {};
-    if (first !== undefined && last !== undefined) {
-      for (let number = Number(first); number <= Number(last); number += 1) {
+    const run = NUMBERS.exec(token)?.groups;
+    const first = wholeNumber(run?.["first"]);
+    const last = wholeNumber(run?.["last"]);
+    if (first !== null && last !== null) {
+      for (let number = first; number <= last; number += 1) {
         add(String(number));
       }
     } else if (token === UNCOUNTED) {
@@ -60,11 +67,8 @@ const decode = (printed: string): TitleSections => {
   };
 };
 
-const PRINTED = new Map<number, string>(
-  Object.entries(US_CODE_SECTIONS.titles).map(([title, printed]) => [
-    Number(title),
-    printed,
-  ]),
+const PRINTED = new Map<string, string>(
+  Object.entries(US_CODE_SECTIONS.titles),
 );
 const decoded = new Map<number, TitleSections>();
 
@@ -73,7 +77,7 @@ const titleSections = (title: number): TitleSections | null => {
   if (known !== undefined) {
     return known;
   }
-  const printed = PRINTED.get(title);
+  const printed = PRINTED.get(String(title));
   if (printed === undefined) {
     return null;
   }
