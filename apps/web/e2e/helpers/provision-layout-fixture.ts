@@ -346,6 +346,7 @@ export const installProvisionLayoutFixture = async (
           nextCursor: null,
           limit: 50,
           snapshot: null,
+          tracking: "tracked",
         }),
       );
       return;
