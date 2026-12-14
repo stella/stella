@@ -9,8 +9,8 @@ import {
 import { roles } from "@stll/permissions";
 
 import { aiColumnRunScope } from "@/components/workspaces/ai-column-run.logic";
-import cs from "@/i18n/langs/cs.json";
-import en from "@/i18n/langs/en.json";
+import cs from "@/i18n/namespaces/cs/inspector.json";
+import en from "@/i18n/namespaces/en/inspector.json";
 
 import {
   allowedColumnActions,
@@ -82,9 +82,12 @@ const answer = (
 
 const columns = [column("c1"), column("c2")];
 const page = ["d1", "d2", "d3"];
+const english = createTranslator({
+  locale: "en",
+  messages: { aiColumns: en.aiColumns },
+});
 
 test("header labels name the page or selected rows with the actual scoped count", () => {
-  const t = createTranslator({ locale: "en", messages: en });
   for (const [selectedRowIds, expected] of [
     [[], "Run for 3 rows on this page"],
     [["d2"], "Run for 1 selected row"],
@@ -92,7 +95,7 @@ test("header labels name the page or selected rows with the actual scoped count"
   ] satisfies [string[], string][]) {
     const scope = aiColumnRunScope({ pageRowIds: page, selectedRowIds });
     expect(
-      t(
+      english(
         scope.type === "selection"
           ? "aiColumns.runSelectedRows"
           : "aiColumns.runPageRows",
@@ -104,11 +107,11 @@ test("header labels name the page or selected rows with the actual scoped count"
     pageRowIds: page,
     selectedRowIds: ["d1", "d2"],
   });
-  expect(t("aiColumns.selectedRun", { count: scope.count })).toBe(
+  expect(english("aiColumns.selectedRun", { count: scope.count })).toBe(
     "Run AI columns for 2 rows",
   );
   expect(
-    t("aiColumns.countSummary", {
+    english("aiColumns.countSummary", {
       columns: columns.length,
       rows: scope.count,
       answers: columns.length * scope.count,
@@ -117,8 +120,10 @@ test("header labels name the page or selected rows with the actual scoped count"
 });
 
 test("the selection count inflects each dimension independently", () => {
-  const english = createTranslator({ locale: "en", messages: en });
-  const czech = createTranslator({ locale: "cs", messages: cs });
+  const czech = createTranslator({
+    locale: "cs",
+    messages: { aiColumns: cs.aiColumns },
+  });
 
   expect(
     english("aiColumns.countSummary", { columns: 1, rows: 1, answers: 1 }),

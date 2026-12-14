@@ -25,13 +25,22 @@ const Fixture = () => (
   <DirectionProvider direction={DIRECTION}>
     <TooltipProvider>
       <main className="flex flex-col gap-4 p-4">
-        <section data-testid="narrow" className="w-10">
+        {/* The query uses the badge's character width, which varies by font. */}
+        <section
+          data-testid="narrow"
+          className="text-3xs font-mono font-semibold tabular-nums"
+          style={{ width: "7ch" }}
+        >
           <DocumentIdentityBadge
             identity={{ kind: "statute", number: "172", year: "2026" }}
             title={TITLE}
           />
         </section>
-        <section data-testid="room" className="w-[52px]">
+        <section
+          data-testid="room"
+          className="text-3xs font-mono font-semibold tabular-nums"
+          style={{ width: "9ch" }}
+        >
           <DocumentIdentityBadge
             identity={{ kind: "statute", number: "172", year: "2026" }}
             title={TITLE}

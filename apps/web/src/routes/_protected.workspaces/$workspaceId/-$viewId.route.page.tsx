@@ -14,7 +14,7 @@ import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view
 import { hasViewToolbar } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-chrome.logic";
 import { ViewSwitcher } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-switcher";
 import {
-  TableSelectionActions,
+  SelectionActions,
   ViewToolbar,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar";
 
@@ -116,7 +116,7 @@ function ViewShell({ activeView, workspaceId }: ViewContentProps) {
     <ViewShellFace
       selection={
         activeView.layout.type === "table" && (
-          <TableSelectionActions view={activeView} workspaceId={workspaceId} />
+          <SelectionActions view={activeView} workspaceId={workspaceId} />
         )
       }
       bodyAnchor={

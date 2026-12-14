@@ -719,7 +719,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   return (
     <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
       {/* Stella logo header */}
-      <SidebarHeader className="h-12 shrink-0 gap-0 border-b p-0">
+      <SidebarHeader className="h-12 shrink-0 border-b p-0">
         <div
           className={cn(
             "flex h-full items-center",
@@ -734,6 +734,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
             render={
               <InspectorRailIconButton
                 aria-label={sidebarToggleLabel}
+                data-sidebar="trigger"
                 disabled={!mounted}
                 onClick={toggleSidebar}
               />

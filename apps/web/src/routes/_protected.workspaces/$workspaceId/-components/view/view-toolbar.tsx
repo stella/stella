@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
@@ -89,6 +90,7 @@ import {
   propertiesKeys,
   propertiesOptions,
 } from "@/lib/workspaces/queries/properties";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { useTableStore } from "@/lib/workspaces/table-store";
 import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
@@ -131,7 +133,12 @@ type ViewToolbarProps = {
 };
 
 function useViewActions(view: WorkspaceView, workspaceId: string) {
-  const propertiesQuery = useQuery(propertiesOptions(workspaceId));
+  const propertiesQuery = useQuery(
+    resourceQueryOptions(propertiesOptions(workspaceId), {
+      resources: [RESOURCE_TYPE.PROPERTY],
+      scope: { type: "workspace", workspaceId },
+    }),
+  );
   const propertiesView = queryView(propertiesQuery);
   const properties =
     propertiesView.type === "items" ? propertiesView.items : [];
@@ -342,7 +349,7 @@ export const ViewToolbar = ({
   );
 };
 
-export const TableSelectionActions = ({
+export const SelectionActions = ({
   view,
   workspaceId,
 }: Pick<ViewToolbarProps, "view" | "workspaceId">) => {

@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
+import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Label } from "@stll/ui/label";
@@ -130,7 +131,7 @@ export const useMessageExport = ({
         });
         const { downloadUrl, fileName } = unwrapApiResponse(response);
         const file = await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
-          timeoutMs: DOWNLOAD_TIMEOUT_MS,
+          timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
         });
         if (!file.ok) {
           throw new APIError({
@@ -138,7 +139,13 @@ export const useMessageExport = ({
             message: `Export download failed (HTTP ${file.status}).`,
           });
         }
-        downloads.push({ blob: await file.blob(), fileName });
+        const bytes = await readBodyWithIdleDeadline(file, {
+          idleMs: DOWNLOAD_TIMEOUT_MS,
+        });
+        const blob = new Blob([Uint8Array.from(bytes).buffer], {
+          type: file.headers.get("content-type") ?? "",
+        });
+        downloads.push({ blob, fileName });
       }
 
       if (includeArtifact && artifact !== undefined) {

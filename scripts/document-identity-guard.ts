@@ -38,6 +38,11 @@ const statementsOf = (file: ParsedSource) =>
   );
 
 const BADGE_OWNER = "packages/ui/src/components/document-identity-badge.tsx";
+const BADGE_NAMES = ["DocumentIdentityBadge", "DocumentRailReference"];
+const BADGE_RENDERER_IDS = new Set(
+  BADGE_NAMES.map((name) => `${BADGE_OWNER}#${name}`),
+);
+const BADGE_JSX_TAG = new RegExp(`<(/?)(?:${BADGE_NAMES.join("|")})\\b`, "gu");
 export const REQUIRED_DOCUMENT_IDENTITY_SURFACES = [
   "apps/web/src/features/statutes/statute-inspector-registration.tsx#StatuteRailIcon",
   "apps/web/src/features/statutes/components/statute-search-results.tsx#StatuteSearchResults",
@@ -518,8 +523,7 @@ const documentIdentityResult = (
         reachesRenderer({
           id: dependencyId,
           renderers,
-          matches: (target) =>
-            target === `${BADGE_OWNER}#DocumentIdentityBadge`,
+          matches: (target) => BADGE_RENDERER_IDS.has(target),
         });
       if (!usesBadge(id)) {
         return true;
@@ -805,16 +809,22 @@ export const missingRequiredSurfaces = (
  */
 const withUnsharedBadges = (sources: ReadonlyMap<string, string>) =>
   new Map(
-    [...sources].map(([filename, source]) => [
-      filename,
-      source.includes("<DocumentIdentityBadge")
-        ? `${source.replaceAll("<DocumentIdentityBadge", "<UnsharedDocumentIdentityBadge")}
+    [...sources].map(([filename, source]) => {
+      const mutated = source.replaceAll(
+        BADGE_JSX_TAG,
+        "<$1UnsharedDocumentIdentityBadge",
+      );
+      return [
+        filename,
+        mutated === source
+          ? source
+          : `${mutated}
             const UnsharedDocumentIdentityBadge = ({ identity }) =>
               identity.kind === "decision"
                 ? <span>{identity.courtAbbreviation}</span>
-                : <span>{identity.number}/{identity.year}</span>;`
-        : source,
-    ]),
+                : <span>{identity.number}/{identity.year}</span>;`,
+      ];
+    }),
   );
 
 /** Discovered surfaces whose badge removal the guard would not report. */
@@ -843,7 +853,7 @@ if (import.meta.main) {
   }
   for (const violation of result.violations) {
     console.error(
-      `Document row or rail must render DocumentIdentityBadge: ${violation}`,
+      `Document row or rail must render a shared document badge: ${violation}`,
     );
   }
   for (const surface of missing) {
