@@ -497,6 +497,8 @@ const versionFields = {
 };
 const statuteVersionSchema = v.object({
   ...versionFields,
+  /** The version list tests no date, so no row here is `dated_wording`. */
+  wordingCheck: wordingCheckSchema,
   isDefault: v.boolean(),
   amendedBy: v.union([statuteAmendmentPageSchema, v.null()]),
   /**
@@ -650,11 +652,12 @@ export const provisionPreviewSuccessResponseSchema = v.object(
 );
 
 type Version = v.InferOutput<typeof statuteVersionSchema>;
-type VersionRow = Omit<Version, "amendedBy" | "changes"> & {
+type VersionRow = Omit<Version, "wordingCheck" | "amendedBy" | "changes"> & {
   amendedBy?: StatuteAmendmentPage | null;
   changes?: StatuteChangeCounts | null;
 };
 export const projectStatuteVersion = (row: VersionRow): Version => ({
+  wordingCheck: wordingCheck(row, null),
   amendedBy: row.amendedBy ?? null,
   changes: row.changes ?? null,
   id: row.id,

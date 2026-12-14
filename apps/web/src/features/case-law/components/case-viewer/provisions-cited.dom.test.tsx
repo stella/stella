@@ -3,6 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { resolvedCitedWork } from "@/features/case-law/queries/cited-statute.fixture";
 import { toSafeId } from "@/lib/safe-id";
 import type { provisionPreviewOptions } from "@/lib/statutes/provision-preview";
 
@@ -92,24 +93,16 @@ const mount = (items: ReturnType<typeof provision>[], resolveTitle = false) => {
   if (resolveTitle) {
     const work = { asOf: "2024-01-01", country: "CZE", eli: workEli };
     const resolved = [
-      {
-        ...work,
-        unresolvedReason: null,
-        statute: {
-          country: "CZE",
-          eli: workEli,
-          id: toSafeId<"legislationDocument">(
-            "00000000-0000-4000-8000-000000000003",
-          ),
-          language: "cs",
-          slug: "40-1964-sb",
-          title,
-          versionValidFrom: "1964-01-01",
-          versionValidTo: null,
-          expressionKind: "consolidation",
-          windowDisposition: "effective",
-        },
-      },
+      resolvedCitedWork(work, {
+        id: toSafeId<"legislationDocument">(
+          "00000000-0000-4000-8000-000000000003",
+        ),
+        language: "cs",
+        slug: "40-1964-sb",
+        title,
+        versionValidFrom: "1964-01-01",
+        versionValidTo: null,
+      }),
     ] satisfies ResolvedWorks;
     client.setQueryData(statutesResolveOptions([work]).queryKey, resolved);
   }

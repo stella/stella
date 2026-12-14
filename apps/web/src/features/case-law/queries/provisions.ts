@@ -204,7 +204,7 @@ const fetchStatutesResolveChunk = async (
   return unwrapPublicLawResponse(response, "resolvePublicStatutes").items;
 };
 
-type ResolvedCitedWork = Awaited<
+export type ResolvedCitedWork = Awaited<
   ReturnType<typeof fetchStatutesResolveChunk>
 >[number];
 

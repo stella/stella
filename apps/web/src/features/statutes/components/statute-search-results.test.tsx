@@ -13,6 +13,8 @@ import messages from "@/i18n/langs/en.json";
 
 const hit = {
   match: { type: "strict" },
+  // An undated search tests no date.
+  wordingCheck: "date_unchecked",
   documentId: "act-1",
   eli: "eli/cz/sb/2012/89",
   slug: null,

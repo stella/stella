@@ -10,6 +10,7 @@ import type {
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
+import { fixtureWordingCheck } from "@/__fixtures__/wording-check";
 import {
   publicStatuteOptions,
   statuteBySlugOptions,
@@ -32,6 +33,8 @@ import {
 const SLUG = "89-2012-sb-obcansky-zakonik";
 const COUNTRY_SEGMENT = "cze";
 const JUMP = "§ 2079";
+/** The legal day a read without a date tests. */
+const TODAY = "2026-01-01";
 
 const CURRENT_ID = toSafeId<"legislationDocument">(
   "00000000-0000-4000-8000-000000000001",
@@ -51,13 +54,26 @@ type StatuteSeed = {
   windowDispositionBasis?: LegislationWindowDispositionBasis;
 };
 
-const statute = ({
-  id,
-  versionValidFrom,
-  versionValidTo,
-  windowDisposition = "effective",
-  windowDispositionBasis,
-}: StatuteSeed): PublicStatute => ({
+/** `asOf` is the date the read tested; null when it named a document. */
+const statute = (
+  {
+    id,
+    versionValidFrom,
+    versionValidTo,
+    windowDisposition = "effective",
+    windowDispositionBasis,
+  }: StatuteSeed,
+  asOf: string | null = null,
+): PublicStatute => ({
+  wordingCheck: fixtureWordingCheck(
+    {
+      expressionKind: "consolidation",
+      windowDisposition,
+      versionValidFrom,
+      versionValidTo,
+    },
+    asOf,
+  ),
   expressionKind: "consolidation",
   windowDisposition,
   windowDispositionBasis: windowDispositionBasis ?? null,
@@ -139,7 +155,7 @@ const seedWork = (queryClient: QueryClient): void => {
 
   queryClient.setQueryData(
     statuteBySlugOptions({ country: COUNTRY_SEGMENT, slug: SLUG }).queryKey,
-    statute(CURRENT),
+    statute(CURRENT, TODAY),
   );
 };
 
@@ -151,7 +167,7 @@ const seedDay = (
   queryClient.setQueryData(
     statuteBySlugOptions({ asOf, country: COUNTRY_SEGMENT, slug: SLUG })
       .queryKey,
-    statute(seed),
+    statute(seed, asOf),
   );
 };
 
@@ -202,7 +218,7 @@ describe("the address a statute consolidation is canonical at", () => {
     // A cached slug result belongs to another Work and must never be reached.
     queryClient.setQueryData(
       statuteBySlugOptions({ country: COUNTRY_SEGMENT, slug: SLUG }).queryKey,
-      statute(OPEN_OLDER),
+      statute(OPEN_OLDER, TODAY),
     );
     const route = createStatuteRouteParams({
       country: addressed.country,

@@ -7,6 +7,7 @@ import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-s
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
+import { citedStatute } from "@/features/case-law/queries/cited-statute.fixture";
 import {
   allowsLegacyProvisionFallback,
   citedWorkAtDateKey,
@@ -17,22 +18,22 @@ import {
   statutesResolveOptions,
 } from "@/features/case-law/queries/provisions";
 import { APIError } from "@/lib/errors/api";
+import { toSafeId } from "@/lib/safe-id";
 
 const LISTINA_ELI = "https://www.e-sbirka.cz/eli/cz/sb/1993/2";
 const previousFetch = globalThis.fetch;
 
-const statute = {
+const statute = citedStatute({
+  asOf: "2011-03-22",
   country: "CZE",
   eli: LISTINA_ELI,
-  id: "01a02a37-1111-7111-8111-111111111111",
+  id: toSafeId<"legislationDocument">("01a02a37-1111-7111-8111-111111111111"),
   language: "cs",
   slug: "2-1993-sb",
   title: "2/1993 Sb., Listina základních práv a svobod",
   versionValidFrom: "1993-01-01",
   versionValidTo: null,
-  expressionKind: "consolidation",
-  windowDisposition: "effective",
-};
+});
 
 afterEach(() => {
   globalThis.fetch = previousFetch;
