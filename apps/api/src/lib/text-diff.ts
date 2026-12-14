@@ -192,6 +192,15 @@ const alignSimilarLines = (
   return pairs;
 };
 
+export const buildWordDiffRuns = (
+  oldLine: string,
+  newLine: string,
+): VersionDiffRun[] =>
+  diffWordsWithSpace(oldLine, newLine).map((part) => ({
+    kind: toRunKind(part),
+    text: part.value,
+  }));
+
 /**
  * Diff two texts line-by-line, then word-by-word within changed line
  * pairs. Returns an empty array when nothing changed; otherwise
@@ -231,6 +240,28 @@ export const buildLineDiffSegments = (
     segments.push(bounded);
   };
 
+  const pushLineSlice = (
+    kind: "removed" | "added",
+    lines: readonly string[],
+  ): void => {
+    let chunk: string[] = [];
+    let chunkLen = 0;
+    for (const line of lines) {
+      const addedLen = chunk.length === 0 ? line.length : line.length + 1;
+      if (chunk.length > 0 && chunkLen + addedLen > MAX_SEGMENT_CHARS) {
+        push({ kind, text: chunk.join("\n") });
+        chunk = [line];
+        chunkLen = line.length;
+      } else {
+        chunk.push(line);
+        chunkLen += addedLen;
+      }
+    }
+    if (chunk.length > 0) {
+      push({ kind, text: chunk.join("\n") });
+    }
+  };
+
   const pushWordDiffPair = (oldLine: string, newLine: string): void => {
     if (oldLine.length + newLine.length > MAX_SEGMENT_CHARS) {
       push({ kind: "removed", text: oldLine });
@@ -239,10 +270,7 @@ export const buildLineDiffSegments = (
     }
     push({
       kind: "changed",
-      runs: diffWordsWithSpace(oldLine, newLine).map((part) => ({
-        kind: toRunKind(part),
-        text: part.value,
-      })),
+      runs: buildWordDiffRuns(oldLine, newLine),
     });
   };
 
@@ -265,10 +293,10 @@ export const buildLineDiffSegments = (
         pushWordDiffPair(oldLine, newLines.at(i) ?? "");
       }
       if (oldLines.length > pairCount) {
-        push({ kind: "removed", text: oldLines.slice(pairCount).join("\n") });
+        pushLineSlice("removed", oldLines.slice(pairCount));
       }
       if (newLines.length > pairCount) {
-        push({ kind: "added", text: newLines.slice(pairCount).join("\n") });
+        pushLineSlice("added", newLines.slice(pairCount));
       }
       return;
     }
@@ -278,26 +306,20 @@ export const buildLineDiffSegments = (
     let newCursor = 0;
     for (const { oldIndex, newIndex } of pairs) {
       if (oldIndex > oldCursor) {
-        push({
-          kind: "removed",
-          text: oldLines.slice(oldCursor, oldIndex).join("\n"),
-        });
+        pushLineSlice("removed", oldLines.slice(oldCursor, oldIndex));
       }
       if (newIndex > newCursor) {
-        push({
-          kind: "added",
-          text: newLines.slice(newCursor, newIndex).join("\n"),
-        });
+        pushLineSlice("added", newLines.slice(newCursor, newIndex));
       }
       pushWordDiffPair(oldLines[oldIndex] ?? "", newLines[newIndex] ?? "");
       oldCursor = oldIndex + 1;
       newCursor = newIndex + 1;
     }
     if (oldCursor < oldLines.length) {
-      push({ kind: "removed", text: oldLines.slice(oldCursor).join("\n") });
+      pushLineSlice("removed", oldLines.slice(oldCursor));
     }
     if (newCursor < newLines.length) {
-      push({ kind: "added", text: newLines.slice(newCursor).join("\n") });
+      pushLineSlice("added", newLines.slice(newCursor));
     }
   };
 

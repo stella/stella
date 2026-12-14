@@ -210,6 +210,33 @@ describe("buildLineDiffSegments", () => {
     expect(totalChars).toBeLessThanOrEqual(60_000 + 10_000 + "\n…".length);
     expect(segments.at(-1)).toEqual({ kind: "gap", text: "" });
   });
+
+  test("splits unmatched runs at line boundaries before hitting the per-segment cap", () => {
+    const oldLines = [
+      `alpha ${"a".repeat(3900)}`,
+      `beta ${"b".repeat(3900)}`,
+      `gamma ${"c".repeat(3900)}`,
+    ];
+    const newLines = [
+      `delta ${"d".repeat(3900)}`,
+      `epsilon ${"e".repeat(3900)}`,
+      `zeta ${"f".repeat(3900)}`,
+    ];
+    const segments = buildLineDiffSegments(
+      oldLines.join("\n"),
+      newLines.join("\n"),
+    );
+    const removed = segments
+      .filter((s) => s.kind === "removed")
+      .map((s) => s.text)
+      .join("\n");
+    const added = segments
+      .filter((s) => s.kind === "added")
+      .map((s) => s.text)
+      .join("\n");
+    expect(removed).toBe(oldLines.join("\n"));
+    expect(added).toBe(newLines.join("\n"));
+  });
 });
 
 describe("diffSegmentsToText", () => {
