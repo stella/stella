@@ -463,16 +463,9 @@ const ORDINAL = /^\d?[23]d$/u;
 const ORDINAL_NOUN = sticky(
   String.raw`${GAP}{1,3}(?!(?:and|or|et|through|thru|to)(?![\p{L}]))\p{L}`,
 );
-/** What a number measures: time, money, a share, size, a count of people. */
-const UNIT = String.raw`(?:per${GAP}?cent(?:age)?|per${GAP}{1,3}(?:hour|day|diem|week|month|year|annum|mile|pound|acre|unit|person|capita|share)|(?:dollar|cent|euro|second|minute|hour|day|night|week|month|quarter|year|decade|mile|yard|inche?|acre|hectare|pound|ounce|ton|tonne|gram|kilogram|milligram|kilo|gallon|liter|litre|barrel|met(?:er|re)|kilomet(?:er|re)|centimet(?:er|re)|degree|time|unit|level|point|page|mi|mo|yr|hr|wk|min|sec|lb|kg|mg|km|oz|ft)s?|feet|foot|people|persons?|individuals|employees|members)(?![\p{L}])`;
-/** Words printed between a number and its unit (`120 calendar days`). */
-const UNIT_QUALIFIER = String.raw`(?:or${GAP}{1,3}(?:more|fewer|less)|and${GAP}{1,3}(?:a|one)(?:${GAP}{1,3}|-)half|calendar|business|working|court|judicial|school|fiscal|full|whole|entire|total|additional|further|extra|more|consecutive|concurrent|successive|straight|continuous|hundred|thousand|million|billion|square|cubic|metric|nautical|short|long|different|separate)`;
-/** `500 dollars`, `120 (one hundred twenty) months`, `120-month`, `5 %`. */
-const QUANTITY = String.raw`(?:${GAP}{0,3}%|(?:${GAP}{0,3}\([\p{L}\s\-]{3,60}\))?(?:${GAP}{1,3}|${DASH})(?:${UNIT_QUALIFIER}(?:${GAP}{1,3}|-)){0,2}${UNIT})`;
-const QUANTITY_AFTER = sticky(QUANTITY);
-/** `120 to 150 months`: a quantity given by its two ends. */
-const QUANTITY_RANGE_AFTER = sticky(
-  String.raw`${GAP}{0,2}(?:through|thru|to|${DASH})${GAP}{0,2}(?<upper>\d{1,6})${QUANTITY}`,
+/** `120 months`, `10-year`: the length of a term, which is no section. */
+const TERM_AFTER = sticky(
+  String.raw`(?:${GAP}{1,3}|${DASH})(?:month|year)s?(?![\p{L}])`,
 );
 const YEAR = /^(?:18|19|20)\d{2}$/u;
 const COMMA_ONLY = /^\s*,\s*$/u;
@@ -533,22 +526,6 @@ type SectionPlace = {
   closesRange?: true;
 };
 
-/** Whether what is printed up to `end` counts something, as `120 months` does. */
-const countsSomething = (
-  text: string,
-  { section, end }: Pick<Element, "section" | "end">,
-): boolean => {
-  if (matchAt(QUANTITY_AFTER, text, end) !== null) {
-    return true;
-  }
-  const upper = matchAt(QUANTITY_RANGE_AFTER, text, end)?.groups?.["upper"];
-  return (
-    upper !== undefined &&
-    /^\d+$/u.test(section) &&
-    (wholeNumber(upper) ?? 0) > leadNumber(section)
-  );
-};
-
 /** Whether a dash is set off by space on both sides, as one between words is. */
 const isSetOff = ({ groups }: RegExpExecArray): boolean =>
   groups?.["before"] !== "" && groups?.["after"] !== "";
@@ -556,7 +533,7 @@ const isSetOff = ({ groups }: RegExpExecArray): boolean =>
 /**
  * A section's number as printed, in canonical form. A dash and digits after it
  * belong to it where `isDashedSection` says so; a dash set off from the number
- * never does where the digits go on as a sentence or a quantity.
+ * never does where the digits go on as a sentence.
  */
 const readUscDesignator = (
   { sections, title, announced, closesRange }: SectionPlace,
@@ -581,7 +558,7 @@ const readUscDesignator = (
     const setOff = isSetOff(dash);
     if (
       matchAt(TITLE_AFTER, text, endOf(dash)) !== null ||
-      (setOff && readsOn(text, { section: printed, end: endOf(dash) })) ||
+      (setOff && readsOn(text, { end: endOf(dash) })) ||
       !isDashedSection({
         sections,
         title,
@@ -599,7 +576,40 @@ const readUscDesignator = (
   return matchAt(DESIGNATOR_END, text, end) === null ? null : { value, end };
 };
 
+/**
+ * Titles that number sections with a dash and more digits than one, at any
+ * height: the Treasury's, the labor, environment, shipping and acquisition
+ * rules (`1.1502-20`, `2560.503-10`, `86.007-15`, `31.205-41`).
+ */
+const CFR_DASHED_TITLES: ReadonlySet<number> = new Set([26, 29, 40, 46, 48]);
+/** `404.1545-46`: a bare number, a dash and at least two digits. */
+const CFR_SHORTENED = sticky(
+  String.raw`\d+\.(?<near>\d+)${GAP}{0,2}${DASH}${AFTER_DASH}(?<far>\d{2,4})(?!\d)`,
+);
+
+/**
+ * Whether a dash can stand between the ends of a range: what follows it runs
+ * past the digits it would replace (`404.1545-46`). No list of the
+ * regulations' sections is at hand to tell such a range from a section
+ * (`31.205-41`), so it is a section only in a title that prints many, after
+ * a sign for one.
+ */
+const opensCfrRange = (
+  { title, announced }: SectionPlace,
+  text: string,
+  index: number,
+): boolean => {
+  const { near, far } = matchAt(CFR_SHORTENED, text, index)?.groups ?? {};
+  return (
+    near !== undefined &&
+    far !== undefined &&
+    (wholeNumber(far) ?? 0) > (wholeNumber(near.slice(-far.length)) ?? 0) &&
+    (announced === "several" || !CFR_DASHED_TITLES.has(title))
+  );
+};
+
 const readCfrDesignator = (
+  place: SectionPlace,
   text: string,
   index: number,
 ): { value: string; end: number } | null => {
@@ -607,19 +617,24 @@ const readCfrDesignator = (
   if (base === null) {
     return null;
   }
-  const continuation = matchAt(CFR_CONTINUATION, text, endOf(base));
+  const ranges = opensCfrRange(place, text, index);
+  const continuation = ranges
+    ? null
+    : matchAt(CFR_CONTINUATION, text, endOf(base));
   const end = endOf(continuation ?? base);
   if (matchAt(DESIGNATOR_END, text, end) === null) {
     return null;
   }
   const value = canonicalSection("cfr", text.slice(index, end));
   const parted =
-    continuation === null ? matchAt(CFR_PARTED_TAIL, text, end) : null;
+    continuation === null && !ranges
+      ? matchAt(CFR_PARTED_TAIL, text, end)
+      : null;
   const tail = parted?.groups?.["tail"];
   if (parted === null || tail === undefined) {
     return { value, end };
   }
-  const number = { section: tail, end: endOf(parted) };
+  const number = { end: endOf(parted) };
   return matchAt(PATH, text, number.end) !== null ||
     (endsItem(text, number.end) && !readsOn(text, number))
     ? { value: canonicalSection("cfr", `${value}-${tail}`), end: number.end }
@@ -657,7 +672,7 @@ const readElement = (
   const designator =
     code === "usc"
       ? readUscDesignator(place, text, index)
-      : readCfrDesignator(text, index);
+      : readCfrDesignator(place, text, index);
   if (designator === null) {
     return null;
   }
@@ -790,29 +805,34 @@ const opensGroup = (
 
 /**
  * Whether a bare number stands in a list as a section does, rather than as
- * part of a date, a docket number, an edition, a quantity, a heading or a
- * sentence of its own.
+ * part of a date, a docket number, an edition, a term, a heading or a sentence
+ * of its own. One that reads on as a sentence must be a section of the title.
  */
 const standsAsItem = (
+  { sections, code, title }: SectionPlace,
   text: string,
   last: Element,
   item: PrintedItem,
 ): boolean => {
   const { element: next, end } = item;
+  const prose = matchAt(PROSE_AFTER, text, end) !== null;
   return (
     endsItem(text, end) &&
     matchAt(COMPOUND_AFTER, text, end) === null &&
     matchAt(DOCKET_TAIL, text, next.start) === null &&
     matchAt(DOCKET_KIND_AFTER, text, end) === null &&
     !opensGroup(text, item) &&
-    !countsSomething(text, { section: next.section, end }) &&
+    matchAt(TERM_AFTER, text, end) === null &&
     !(
       ORDINAL.test(next.section) && matchAt(ORDINAL_NOUN, text, end) !== null
     ) &&
     !opensHeading(text, last, item) &&
     !readsAsYear(text, last, item) &&
-    (matchAt(PROSE_AFTER, text, end) === null ||
-      leadDigits(next.section) >= leadDigits(last.section))
+    !(
+      prose &&
+      (leadDigits(next.section) < leadDigits(last.section) ||
+        (code === "usc" && !sections.names(title, next.section)))
+    )
   );
 };
 
@@ -848,14 +868,10 @@ const sharesNumber = (code: UsCode, left: string, right: string): boolean =>
   leadNumber(left) === leadNumber(right) &&
   (code === "cfr" || /^\d+[a-zA-Z-]/u.test(right));
 
-/** Whether a number reads on as prose, a quantity or a docket number. */
-const readsOn = (
-  text: string,
-  number: Pick<Element, "section" | "end">,
-): boolean =>
+/** Whether a number reads on as prose or a docket number. */
+const readsOn = (text: string, number: Pick<Element, "end">): boolean =>
   matchAt(PROSE_AFTER, text, number.end) !== null ||
-  matchAt(COMPOUND_AFTER, text, number.end) !== null ||
-  countsSomething(text, number);
+  matchAt(COMPOUND_AFTER, text, number.end) !== null;
 
 type DashAfter = {
   last: Element;
@@ -866,9 +882,10 @@ type DashAfter = {
 
 /**
  * Whether the dash after `last` leaves open which section stands before it:
- * `1331-2` and `2201-02` are no section the title lists and no range for
- * certain, `2000(e)-17` can be a misprint of 2000e-17, and `1331-32-33` ends
- * nowhere. A path otherwise closes a section's number and a sign opens a new
+ * `2000-5` is no section the title lists and no range for certain,
+ * `2000(e)-17` can be a misprint of 2000e-17, and `1331-32-33` ends nowhere.
+ * Two digits or more after a plain number end a range (`2201-02`), so the
+ * section before them stands, whatever the far end is. A path otherwise closes a section's number and a sign opens a new
  * one. A number as long as the one before the dash is no part of it
  * (`3829-3732`), nor is one that reads on after a dash set off from it.
  */
@@ -893,10 +910,17 @@ const leavesOpen = (
   if (sections.names(title, `${last.section}-${tail.section}`)) {
     return true;
   }
-  return far === null
-    ? leadDigits(tail.section) < leadDigits(last.section) &&
-        !(isSetOff(range) && readsOn(text, tail))
-    : shortened && matchAt(GROUP_AFTER, text, tail.end) !== null;
+  const runsOn = matchAt(GROUP_AFTER, text, tail.end) !== null;
+  if (far !== null) {
+    return shortened && runsOn;
+  }
+  const endsRange =
+    /^\d+$/u.test(last.section) && leadDigits(tail.section) > 1 && !runsOn;
+  return (
+    leadDigits(tail.section) < leadDigits(last.section) &&
+    !endsRange &&
+    !(isSetOff(range) && readsOn(text, tail))
+  );
 };
 
 /** What stands after `last` where a range opens and no section closes it. */
@@ -911,11 +935,9 @@ const withoutFarSection = (
       : null;
   if (parted !== null) {
     // `1026.18 – 12 claims` ends before the dash; `1026.18—12 claims` may not.
-    const tail = {
-      section: parted.groups?.["tail"] ?? "",
-      end: endOf(parted),
-    };
-    return isSetOff(parted) && readsOn(text, tail) ? UNPROVEN : UNDECIDED;
+    return isSetOff(parted) && readsOn(text, { end: endOf(parted) })
+      ? UNPROVEN
+      : UNDECIDED;
   }
   // `1331-32.5`: digits joined to the section that are no section's.
   return matchAt(GROUP_AFTER, text, last.end) === null &&
@@ -929,14 +951,16 @@ const withoutFarSection = (
  *
  * It is one where it carries a sign or a path, the citation announced several,
  * or it is joined to the near end as one printed number is (`1981-1983`,
- * `1981 through 1988`), it lies after the near end, and it counts nothing.
+ * `1981 through 1988`), and it lies after the near end. `to` also leads to a
+ * length or a count (`§§ 2 and 111(a) to 120 months`), so a bare number after
+ * it that reads on as a sentence is no section.
  */
 const readFarSection = (
   place: SectionPlace,
   text: string,
   last: Element,
 ): Continuation => {
-  const { sections, code, title, announced } = place;
+  const { code, announced } = place;
   const range = matchAt(RANGE, text, last.end);
   if (range === null) {
     return NO_CONTINUATION;
@@ -952,22 +976,21 @@ const readFarSection = (
   if (matchAt(NEXT_CITATION, text, tail.end) !== null) {
     return NO_CONTINUATION;
   }
-  if (countsSomething(text, tail)) {
+  const { word, sign } = range.groups ?? {};
+  if (
+    matchAt(TERM_AFTER, text, tail.end) !== null ||
+    (word === "to" &&
+      sign === undefined &&
+      !endsInPath(text, tail) &&
+      matchAt(PROSE_AFTER, text, tail.end) !== null)
+  ) {
     return UNPROVEN;
   }
   const far = farEndOf(place, last, tail);
   if (code === "usc" && leavesOpen(place, text, { last, range, tail, far })) {
     return UNDECIDED;
   }
-  const { word, sign } = range.groups ?? {};
-  if (
-    far === null ||
-    // `§§ 2 to 120 people`: what the title does not list may be a count.
-    (code === "usc" &&
-      word === "to" &&
-      !sections.names(title, far) &&
-      matchAt(PROSE_AFTER, text, tail.end) !== null)
-  ) {
+  if (far === null) {
     return UNPROVEN;
   }
   const element: Element = {
@@ -1062,7 +1085,7 @@ const readListed = (
     ((here.announced === "several" ||
       sharesNumber(place.code, last.section, next.section) ||
       REGULATION_NUMBER.test(next.section)) &&
-      standsAsItem(text, last, item));
+      standsAsItem(here, text, last, item));
   return proven ? { type: "element", element: next } : UNPROVEN;
 };
 
@@ -1124,7 +1147,7 @@ const opensCitation = (
   if (endsInPath(text, first)) {
     return true;
   }
-  if (!endsItem(text, first.end) || countsSomething(text, first)) {
+  if (!endsItem(text, first.end)) {
     return false;
   }
   if (/^\d+(?:\.\d+)?(?:[a-zA-Z]|-)/u.test(first.section)) {

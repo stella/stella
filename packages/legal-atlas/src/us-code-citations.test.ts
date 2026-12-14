@@ -583,7 +583,7 @@ describe("sections announced", () => {
       ["42 U.S.C. §§ 300aa-10 to 34", "300aa-10 300aa-34", 0],
       // A sign inside a list speaks for what follows it.
       ["43 U.S.C. §§ 942-3, § 270-3", "942-3 270-3", 0],
-      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332", 1],
+      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332 2201", 1],
       ["15 U.S.C. §§ 1 and 2, § 3 of the Clayton Act", "1 2", 1],
       ["28 U.S.C. § 1331, §§ 101-02 of the Clayton Act", "1331", 1],
       // Open which section is cited, so none is.
@@ -596,6 +596,15 @@ describe("sections announced", () => {
       ["Treas. Reg. § 1.117-\n\n        3(c).", "1.117-3(c)", 0],
       ["42 U.S.C. § 2000e-\n   5(f)", "2000e-5(f)", 0],
       ["12 C.F.R. § 1026.18—12 claims", "", 1],
+      // Digits past those they would replace: a range, or a section of a
+      // title that prints such sections, after a sign for one.
+      ["20 C.F.R. 404.1545-46", "", 1],
+      ["20 C.F.R. §§ 404.1545-46", "", 1],
+      ["20 C.F.R. § 416.971-76", "", 1],
+      ["20 C.F.R. §§ 404.1520, 404.1571-76, 416.920", "404.1520", 1],
+      ["48 C.F.R. §§ 31.205-41", "", 1],
+      ["48 C.F.R. § 31.205-41", "31.205-41", 0],
+      ["Treas. Reg. § 1.1502-20", "1.1502-20", 0],
       ["12 C.F.R. § 1026.18 – 12 claims", "1026.18", 1],
       ["18 U.S.C. § 45-6-204", "", 1],
       ["42 U.S.C. §§ 2000e-5-2000e-9", "2000e-5 2000e-9", 0],
@@ -610,10 +619,12 @@ describe("sections announced", () => {
       ["28 U.S.C. §§ 1331, 1343, A court", "1331 1343", 0],
       ["28 U.S.C. §§ 1291, 1 F.3d 2", "1291", 0],
       ["42 U.S.C. § 1983-28 U.S.C. § 1343", "1983", 0],
-      ["42 U.S.C. § 1983-85", "", 1],
+      ["42 U.S.C. § 1983-85", "1983", 1],
+      ["42 U.S.C. § 2000-5(e)", "", 1],
       ["28 U.S.C. § 1331-2", "", 1],
-      ["28 U.S.C. § 2201-02", "", 1],
-      ["41 U.S.C. §§ 601-13", "", 1],
+      ["28 U.S.C. § 2201-02", "2201", 1],
+      ["41 U.S.C. §§ 601-13", "601", 1],
+      ["15 U.S.C. §§ 1691-169U", "1691", 1],
       // Several announced and both ends listed.
       ["28 U.S.C. §§ 1331-2", "1331 1332", 0],
       ["28 U.S.C. §§ 2201-02", "2201 2202", 0],
@@ -628,6 +639,14 @@ describe("sections announced", () => {
       ["18 U.S.C. §§ 1343-44 months", "1343", 1],
       ["18 U.S.C. § 924(c) to 60 consecutive months", "924(c)", 1],
       ["18 U.S.C. §§ 1343, 1344 to 46 months", "1343 1344", 1],
+      ["21 U.S.C. §§ 841(a)(1), 846, and 120 months", "841(a)(1) 846", 1],
+      ["18 U.S.C. §§ 251 to 262 inch", "251", 1],
+      ["18 U.S.C. §§ 4201 to 4218 are", "4201", 1],
+      // A number that reads on as a sentence is a section the title lists.
+      ["42 U.S.C. §§ 1981 and 19833 for", "1981", 1],
+      ["42 U.S.C. §§ 1981 and 1983 for", "1981 1983", 0],
+      // What follows the first section never takes it away.
+      ["42 U.S.C. 1983 months", "1983", 0],
       ["42 U.S.C. §§ 1981 and 1983 claims", "1981 1983", 0],
       ["42 U.S.C. §§ 1981 and 1983 per the court", "1981 1983", 0],
       // A connector or an em dash against the number; any other word.

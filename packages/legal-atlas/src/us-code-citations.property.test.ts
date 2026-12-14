@@ -139,12 +139,15 @@ const rangeEnds = fc
 const leadOf = (section: string): number =>
   Number(/^\d+/u.exec(section)?.[0] ?? 0);
 
-/** A CFR section number: part, point, section, and a FAR or Treasury tail. */
+/**
+ * A CFR section number: part, point, section, and a FAR or Treasury tail. A
+ * tail of two digits can end a range, which has a property of its own.
+ */
 const cfrSection = fc
   .record({
     part: fc.integer({ min: 1, max: 9999 }),
     section: fc.integer({ min: 1, max: 9999 }),
-    tail: fc.option(fc.integer({ min: 1, max: 99 }), { nil: undefined }),
+    tail: fc.option(fc.integer({ min: 1, max: 9 }), { nil: undefined }),
   })
   .map(
     ({ part, section, tail }) =>
@@ -764,12 +767,14 @@ describe("US code citation properties", () => {
             );
             const read = citations.map(({ work }) => work.section);
             const one = `${near}-${printed}`;
-            // Digits as long as the number before them are no part of it.
+            // Digits as long as the number before them are no part of it, and
+            // two after a plain number end a range.
             const nearAlone = read.length === 1 && read[0] === near;
             if (nearAlone) {
               expect([
                 text,
-                printed.length >= String(leadOf(near)).length,
+                printed.length >= String(leadOf(near)).length ||
+                  (/^\d+$/u.test(near) && printed.length > 1),
               ]).toEqual([text, true]);
             } else if (read.length === 1) {
               // Number, dash and number is a section only by the list.
@@ -805,10 +810,46 @@ describe("US code citation properties", () => {
   );
 
   test(
-    "a number that counts something is no section, and the sections before it stay",
+    "digits past those they would replace are a regulation's section only after a sign for one",
     () => {
       assertProperty(
-        "a number that counts something is no section, and the sections before it stay",
+        "digits past those they would replace are a regulation's section only after a sign for one",
+        fc.property(
+          fc.constantFrom(20, 26, 28, 29, 40, 42, 46, 48, 49),
+          fc.integer({ min: 1, max: 9999 }),
+          fc.integer({ min: 1, max: 99 }),
+          fc.integer({ min: 0, max: 98 }),
+          fc.integer({ min: 1, max: 99 }),
+          fc.constantFrom(" § ", " §§ ", " "),
+          fc.constantFrom("-", "\u2013", "\u2014"),
+          (title, part, hundreds, near, step, marker, dash) => {
+            const far = Math.min(near + step, 99);
+            const section = `${String(part)}.${String(hundreds * 100 + near)}`;
+            const tail = String(far).padStart(2, "0");
+            fc.pre(!tail.startsWith("0"));
+            const { citations, unproven } = readUsCodeCitations(
+              `${String(title)} C.F.R.${marker}${section}${dash}${tail}.`,
+              US_CODE_SECTION_LIST,
+            );
+            const single =
+              marker !== " §§ " && [26, 29, 40, 46, 48].includes(title);
+            expect([
+              citations.map(({ work }) => work.section),
+              unproven,
+            ]).toEqual(single ? [[`${section}-${tail}`], 0] : [[], 1]);
+          },
+        ),
+        { numRuns: 1000, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "a term or a count after a citation is no section, and the sections before it stay",
+    () => {
+      assertProperty(
+        "a term or a count after a citation is no section, and the sections before it stay",
         fc.property(
           fc.constantFrom(" §§ 2 and ", " §§ 2, 3, and ", " § "),
           fc.constantFrom(
@@ -818,45 +859,25 @@ describe("US code citation properties", () => {
             ["1956", "(h)"],
           ),
           fc.boolean(),
-          fc.constantFrom(...SEPARATORS, ", ", " and ", " or "),
-          fc.integer({ min: 1, max: 9999 }),
-          fc.constantFrom("", " to 9999", "-9999", " (one hundred and twenty)"),
-          fc.constantFrom("", "calendar ", "or more ", "consecutive ", "full "),
-          fc.constantFrom(
-            "months",
-            "years",
-            "year",
-            "days",
-            "hours",
-            "weeks",
-            "minutes",
-            "dollars",
-            "percent",
-            "per cent",
-            "miles",
-            "pounds",
-            "grams",
-            "feet",
-            "people",
-            "pages",
+          fc.oneof(
+            fc.tuple(
+              fc.constantFrom(...SEPARATORS, ", ", " and ", " or "),
+              fc.constantFrom(" months", " years", " year", "-month", "-year"),
+            ),
+            fc.tuple(
+              fc.constant(" to "),
+              fc.constantFrom(" days", " people", " consecutive months"),
+            ),
           ),
-          (
-            marker,
-            [section, sectionPath],
-            bare,
-            separator,
-            count,
-            more,
-            how,
-            unit,
-          ) => {
+          fc.integer({ min: 1, max: 9999 }),
+          (marker, [section, sectionPath], bare, [separator, unit], count) => {
             const labels = bare && marker === " § " ? "" : sectionPath;
             for (const number of [
               String(count),
               // As a far end shortened from the section would be.
               String(Number(section) + 1).slice(-2),
             ]) {
-              const text = `18 U.S.C.${marker}${section}${labels}${separator}${number}${more} ${how}${unit} in prison.`;
+              const text = `18 U.S.C.${marker}${section}${labels}${separator}${number}${unit} in prison.`;
               const { citations } = readUsCodeCitations(
                 text,
                 US_CODE_SECTION_LIST,
