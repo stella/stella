@@ -21,7 +21,8 @@ import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors
 import { corpusIndexDecisionTerms } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   buildCorpusProjectionDocuments,
-  legislationNeedsPassages,
+  type LegislationCut,
+  legislationCutOf,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import {
   type CorpusProjectionCanonicalInvalid,
@@ -925,13 +926,13 @@ export const loadCorpusProjectionPayload = async (
     }
     const text = await textPromise;
     if (
-      !legislationNeedsPassages({
+      legislationCutOf({
         manifest: material.manifest,
         input: material.input,
         projectionEpoch: material.projectionEpoch,
         text,
         revision: material.lease.intentId,
-      })
+      }) === null
     ) {
       return Result.ok({ text, ...NO_STORED_AST });
     }
@@ -1049,7 +1050,59 @@ export type CorpusProjectionRevisionBlock = {
    * unreadable AST never passes a run silently.
    */
   storedAst: StoredAstOutcome;
+  /** Why a statute version is in several documents, or null where it is not. */
+  legislationCut: LegislationCut | null;
 };
+
+/**
+ * Statute versions written in several documents, by what put them over the
+ * cap on one. `stems` are those whose text alone would have fitted.
+ */
+export type LegislationCutCounts = Record<LegislationCut, number>;
+
+export const emptyLegislationCutCounts = (): LegislationCutCounts => ({
+  text: 0,
+  stems: 0,
+});
+
+/** Count a built revision's cut and name the version, once per build. */
+export const countLegislationCut = (
+  counts: LegislationCutCounts,
+  {
+    lease: { entityId, generation, indexId },
+    cut,
+  }: {
+    lease: CorpusProjectionIntentLease;
+    cut: LegislationCut | null;
+  },
+): void => {
+  if (cut === null) {
+    return;
+  }
+  counts[cut] += 1;
+  logger.info("corpus_projection.legislation_cut", {
+    entity: entityId,
+    generation,
+    indexId,
+    cut,
+  });
+};
+
+/** A version in one document was not cut, so only the rest are judged again. */
+const legislationCutWritten = (
+  material: CorpusProjectionMaterial,
+  text: string,
+  documentCount: number,
+): LegislationCut | null =>
+  material.family === "legislation" && documentCount > 1
+    ? legislationCutOf({
+        manifest: material.manifest,
+        input: material.input,
+        projectionEpoch: material.projectionEpoch,
+        text,
+        revision: material.lease.intentId,
+      })
+    : null;
 
 type CorpusProjectionDecisionTermsWritten = "not_mapped" | "whole" | "prefix";
 
@@ -1156,6 +1209,11 @@ const buildCorpusProjectionRevisionBlock = (
     parts: [first, ...rest],
     decisionTerms: decisionTermsWritten(material, entry.documents),
     storedAst: payload.storedAst,
+    legislationCut: legislationCutWritten(
+      material,
+      payload.text,
+      entry.documents.length,
+    ),
   });
 };
 

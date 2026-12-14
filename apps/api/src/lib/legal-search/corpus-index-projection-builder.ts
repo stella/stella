@@ -75,7 +75,10 @@ import {
   CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
-import { legislationIndexWindow } from "@/api/lib/legal-search/legislation-index-window";
+import {
+  legislationIndexEffectiveDate,
+  legislationIndexWindow,
+} from "@/api/lib/legal-search/legislation-index-window";
 import { LIMITS } from "@/api/lib/limits";
 
 type ProjectionRevision = SafeId<"corpusIndexProjectionIntent">;
@@ -772,7 +775,10 @@ const legislationV4Writer = ({
     source: input.sourceId,
     language: input.language,
     status,
-    effective_date: input.effectiveDate ?? undefined,
+    effective_date: legislationIndexEffectiveDate(
+      manifest.projection.window,
+      input.effectiveDate,
+    ),
     ...legislationIndexWindow(manifest.projection.window, input),
   };
   return ({ seq, text, passageCount }) => {
@@ -836,37 +842,60 @@ const requireLegislationWriter = (options: LegislationWriterOptions) => {
     : Result.ok(legislationWriter(options, stemLanguage.value));
 };
 
-/** The version as one document, or null where it is over the engine's cap. */
-const legislationWholeDocument = <TDocument>(
+/**
+ * What puts a version over the engine's cap on one document: its own text, or
+ * only the stems written beside it.
+ */
+export type LegislationCut = "text" | "stems";
+
+type LegislationDocument = { text: string; text_stem?: string | undefined };
+
+type LegislationWhole<TDocument> =
+  { type: "whole"; document: TDocument } | { type: "cut"; by: LegislationCut };
+
+const overSingleDocument = (line: string): boolean =>
+  Buffer.byteLength(line, "utf-8") > LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES;
+
+/** The version as one document, or why it has to be cut into several. */
+const legislationWholeDocument = <TDocument extends LegislationDocument>(
   write: WriteLegislationPassage<TDocument>,
   text: string,
-): TDocument | null => {
-  if (
-    Buffer.byteLength(text, "utf-8") > LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES
-  ) {
-    return null;
+): LegislationWhole<TDocument> => {
+  if (overSingleDocument(text)) {
+    return { type: "cut", by: "text" };
   }
   const document = write({ seq: 0, text, passageCount: 1 });
-  return Buffer.byteLength(JSON.stringify(document), "utf-8") >
-    LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES
-    ? null
-    : document;
+  if (!overSingleDocument(JSON.stringify(document))) {
+    return { type: "whole", document };
+  }
+  return {
+    type: "cut",
+    by: overSingleDocument(
+      JSON.stringify({ ...document, text_stem: undefined }),
+    )
+      ? "text"
+      : "stems",
+  };
 };
 
 /**
- * Whether the version is written in more than one document, which cuts at the
- * headings of its stored AST and so asks for it.
+ * Why the version is written in more than one document, which cuts at the
+ * headings of its stored AST and so asks for it, or null where it is whole.
  */
-export const legislationNeedsPassages = ({
+export const legislationCutOf = ({
   text,
   ...options
-}: LegislationWriterOptions & { text: string }): boolean => {
+}: LegislationWriterOptions & { text: string }): LegislationCut | null => {
   const writer = requireLegislationWriter(options);
   // A version no writer exists for is refused by the build, AST or none.
-  return writer.isOk() && legislationWholeDocument(writer.value, text) === null;
+  if (writer.isErr()) {
+    return null;
+  }
+  const whole = legislationWholeDocument(writer.value, text);
+  return whole.type === "cut" ? whole.by : null;
 };
 
-const buildLegislationDocuments = <TDocument>(
+const buildLegislationDocuments = <TDocument extends LegislationDocument>(
   write: WriteLegislationPassage<TDocument>,
   payload: CorpusDocumentPayload,
 ): Result<TDocument[], ChunkBudgetError> => {
@@ -880,9 +909,9 @@ const buildLegislationDocuments = <TDocument>(
       }),
     );
   }
-  const document = legislationWholeDocument(write, payload.text);
-  if (document !== null) {
-    return Result.ok([document]);
+  const whole = legislationWholeDocument(write, payload.text);
+  if (whole.type === "whole") {
+    return Result.ok([whole.document]);
   }
   const chunks = Result.try({
     try: () =>

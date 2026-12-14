@@ -36,7 +36,7 @@ import {
   buildCorpusProjectionDocuments,
   buildLegislationV2ProjectionDocuments,
   LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES,
-  legislationNeedsPassages,
+  legislationCutOf,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import type {
   CaseLawProjectionInput,
@@ -1232,7 +1232,7 @@ test("an oversized version is one copy whose passages say how many it has", () =
 });
 
 test("the read of an act's structure is asked for exactly when the act is cut", () => {
-  // With its stems beside it, a v4 text reaches the ceiling first.
+  // Over the cap with its stems beside it, within it on its own.
   const text = "ustanovení ".repeat(
     Math.ceil(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES / 18),
   );
@@ -1254,19 +1254,76 @@ test("the read of an act's structure is asked for exactly when the act is cut", 
       }).unwrap();
       expect([
         manifest.generation,
-        legislationNeedsPassages({ ...options, text: candidate }),
+        legislationCutOf({ ...options, text: candidate }) !== null,
       ]).toEqual([manifest.generation, documents.length > 1]);
     }
   }
-  expect(
-    legislationNeedsPassages({
-      manifest: CORPUS_INDEX_MANIFESTS.legislation_v4,
-      input: LEGISLATION_INPUT,
-      revision: REVISION,
-      projectionEpoch: 1n,
-      text,
-    }),
-  ).toBe(true);
+});
+
+test("an act cut only because of its stems is told from one whose text is too long", () => {
+  const word = "ustanovení ";
+  const textOf = (bytes: number) =>
+    word.repeat(Math.ceil(bytes / Buffer.byteLength(word, "utf-8")));
+  const cutsOf = (text: string) =>
+    Object.fromEntries(
+      Object.values(CORPUS_INDEX_MANIFESTS).flatMap((manifest) =>
+        manifest.family === "legislation"
+          ? [
+              [
+                manifest.generation,
+                legislationCutOf({
+                  manifest,
+                  input: LEGISLATION_INPUT,
+                  revision: REVISION,
+                  projectionEpoch: 1n,
+                  text,
+                }),
+              ],
+            ]
+          : [],
+      ),
+    );
+  expect(cutsOf("§ 1")).toEqual({
+    legislation_v2: null,
+    legislation_v3: null,
+    legislation_v4: null,
+  });
+  expect(cutsOf(textOf(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES * 0.7))).toEqual({
+    legislation_v2: null,
+    legislation_v3: null,
+    legislation_v4: "stems",
+  });
+  // Within the cap as text, over it as the line that carries it.
+  expect(cutsOf("\n".repeat(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES))).toEqual({
+    legislation_v2: "text",
+    legislation_v3: "text",
+    legislation_v4: "text",
+  });
+  expect(cutsOf(textOf(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES + 1))).toEqual({
+    legislation_v2: "text",
+    legislation_v3: "text",
+    legislation_v4: "text",
+  });
+});
+
+test("legislation v4 holds an effective date within the engine's range, and the one before it as stated", () => {
+  const { floor } = CORPUS_INDEX_MANIFESTS.legislation_v4.projection.window;
+  const datesOf = (effectiveDate: string | null) =>
+    [
+      buildLegislationV4({ ...LEGISLATION_INPUT, effectiveDate }),
+      buildCorpusProjectionDocuments({
+        family: "legislation",
+        manifest: CORPUS_INDEX_MANIFESTS.legislation_v3,
+        input: { ...LEGISLATION_INPUT, effectiveDate },
+        payload: { text: "§ 1", ast: null },
+        revision: REVISION,
+        projectionEpoch: 1n,
+      }),
+    ].map((built) => built.unwrap().at(0)?.["effective_date"]);
+  expect(datesOf("2014-01-01")).toEqual(["2014-01-01", "2014-01-01"]);
+  expect(datesOf("0500-01-01")).toEqual([floor, "0500-01-01"]);
+  expect(datesOf("9999-12-31")).toEqual(["2199-12-31", "9999-12-31"]);
+  expect(datesOf(null)).toEqual([undefined, undefined]);
 });
 
 test("a key set at the cap fits a passage and one past it is refused", () => {

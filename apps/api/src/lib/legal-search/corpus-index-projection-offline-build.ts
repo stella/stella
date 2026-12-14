@@ -90,6 +90,9 @@ import {
   type CorpusProjectionPayloadReader,
   type CorpusProjectionReservationFailureOfLease,
   corpusProjectionRevisionBuildFailure,
+  countLegislationCut,
+  emptyLegislationCutCounts,
+  type LegislationCutCounts,
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
   settleCorpusProjectionReservations,
@@ -486,6 +489,8 @@ export type CorpusProjectionOfflineBuildProgress = {
    * (`case_law.stored_ast_degraded`); these say how many a run met.
    */
   storedAst: StoredAstReadCounts;
+  /** Statute versions written in several documents, by what cut them. */
+  legislationCuts: LegislationCutCounts;
   shards: {
     delivered: number;
     ingested: number;
@@ -768,6 +773,7 @@ const emptyProgress = (
   started: 0,
   decisionTermsPartial: 0,
   storedAst: emptyStoredAstReadCounts(),
+  legislationCuts: emptyLegislationCutCounts(),
   shards: {
     delivered: 0,
     ingested: 0,
@@ -2024,6 +2030,10 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         continue;
       }
       countStoredAstOutcome(this.#progress.storedAst, built.value.storedAst);
+      countLegislationCut(this.#progress.legislationCuts, {
+        lease: material.lease,
+        cut: built.value.legislationCut,
+      });
       this.#options.onStoredAstOutcome?.({
         documentId: material.input.documentId,
         jurisdiction: material.input.jurisdiction,
