@@ -63,7 +63,7 @@ const key = {
 const eligible = {
   ...key,
   documentReady: true,
-  sourceAllowsDerivedAi: true,
+  textAllowsDerivedAi: true,
   mode: "enabled",
 } as const;
 const analysis = {
@@ -287,7 +287,7 @@ describe("shared lazy decision analysis", () => {
       description: "source disallows derived AI",
       authenticated: true,
       available: true,
-      options: { ...eligible, sourceAllowsDerivedAi: false },
+      options: { ...eligible, textAllowsDerivedAi: false },
     },
     {
       description: "document not ready",

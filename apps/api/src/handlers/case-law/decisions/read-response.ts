@@ -1,6 +1,9 @@
 import * as v from "valibot";
 
-import { decisionBodySourceSchema } from "@stll/api-contract/case-law-body-source";
+import {
+  decisionAiUseSchema,
+  decisionBodySourceSchema,
+} from "@stll/api-contract/case-law-body-source";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
@@ -313,8 +316,8 @@ const readableDecisionResponseSchema = v.object({
     id: resourceIdSchema("caseLawSource"),
     name: boundedString(256 * 4),
     adapterKey: boundedString(64 * 4),
-    allowsDerivedAi: v.boolean(),
   }),
+  aiUse: decisionAiUseSchema,
   judges: v.pipe(
     v.array(
       v.object({
@@ -642,6 +645,7 @@ export const projectDecisionReader = (
       name: truncateTextBytes(decision.source.name, 256 * 4),
       adapterKey: truncateTextBytes(decision.source.adapterKey, 64 * 4),
     },
+    aiUse: decision.aiUse,
     judges: decision.judges.slice(0, JUDGES_MAX).map((judge) => ({
       role: judge.role,
       judgeId: judge.judgeId,
