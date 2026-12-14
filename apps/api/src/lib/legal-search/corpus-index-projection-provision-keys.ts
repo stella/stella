@@ -6,6 +6,7 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   PROVISION_LINK_READ_MAX_ROWS,
+  type ProvisionKeyLink,
   provisionKeysOfLinks,
 } from "@/api/lib/case-law/provision-keys";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -17,10 +18,8 @@ type ProvisionKeyDecision = {
   jurisdiction: string;
 };
 
-type ProvisionLinkRow = {
+type ProvisionLinkRow = ProvisionKeyLink & {
   decisionId: SafeId<"caseLawDecision">;
-  workIdentifier: string;
-  anchor: string;
 };
 
 /**
@@ -37,6 +36,7 @@ const readProvisionLinkRows = async (
   const ranked = tx
     .select({
       decisionId: link.decisionId,
+      jurisdiction: link.jurisdiction,
       workIdentifier: link.workIdentifier,
       anchor: link.anchor,
       spanStart: link.spanStart,
@@ -51,6 +51,7 @@ const readProvisionLinkRows = async (
     tx
       .select({
         decisionId: ranked.decisionId,
+        jurisdiction: ranked.jurisdiction,
         workIdentifier: ranked.workIdentifier,
         anchor: ranked.anchor,
       })
