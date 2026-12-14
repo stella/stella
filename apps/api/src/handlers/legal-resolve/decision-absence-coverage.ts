@@ -378,8 +378,21 @@ const absenceText = ({ basis, reason }: DecisionAbsence): string => {
       return "The court named was not recognized, so no stored entry could be matched to it.";
     case "other_kind_held":
       return "The stored entries for this identifier are of another kind.";
-    default:
+    case "after_last_wording":
+    case "before_first_wording":
+    case "document_unavailable":
+    case "no_exact_identity":
+    case "no_stored_wording":
+    case "promulgated_only":
+    case "publisher_window_inconsistent":
+    case "unknown_document":
+    case "unknown_section":
+    case "unparsed_section":
+    case "wording_gap":
       return "No stored entry matched this identifier.";
+    default:
+      reason satisfies never;
+      return panic("Unhandled not-found reason");
   }
 };
 

@@ -387,7 +387,7 @@ describe("what a citation answers to", () => {
     const reads = readCitedDecision("30 Cdo 3130/2021");
     const [first, second] = reads;
     if (first === undefined || second === undefined) {
-      return panic("The docket must read in two corpora");
+      panic("The docket must read in two corpora");
     }
     const held = stored("7", "30 Cdo 3130/2021", { country: first.country });
     const unrelated = stored("8", "30 Cdo 3131/2021", {
