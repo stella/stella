@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Confirmar tiempo",
       "discard": "Descartar temporizador",
+      "discardConfirmAction": "Descartar temporizador",
+      "discardConfirmDescription": "Esto elimina el temporizador y el tiempo registrado sin guardar un registro de tiempo.",
+      "discardConfirmTitle": "¿Descartar este temporizador?",
+      "durationSummary": "Trabajado {elapsed} · {billedMinutes} min facturados",
       "matterInaccessible": "Elige un asunto al que tengas acceso.",
       "narrativeRequired": "Añade una descripción antes de confirmar el tiempo.",
       "pause": "Pausar",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Importe total",
       "totalEntries": "{count, plural, one {# registro} other {# registros} many {# registros}}",
+      "unsavedLineEdits": "Guarda o restablece los cambios sin guardar de las líneas antes de finalizar.",
       "void": "Anular"
     },
     "loading": "Cargando…",

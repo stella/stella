@@ -301,28 +301,53 @@ export const InvoiceComposer = ({
       expenses.length === 0)
   ) {
     return (
-      <div className="text-muted-foreground flex flex-col items-start gap-2 p-6 text-sm">
-        <p>{t("billing.invoiceComposer.nothingToBill")}</p>
-        {pendingApprovalCount > 0 ? (
-          <Link
-            className="text-foreground underline underline-offset-4"
-            params={{ workspaceId }}
-            search={{ view: "approvals" }}
-            to="/workspaces/$workspaceId/timesheets"
-          >
-            {t("billing.invoiceComposer.pendingApprovals", {
-              count: pendingApprovalCount,
-            })}
-          </Link>
-        ) : (
-          <Link
-            className="text-foreground underline underline-offset-4"
-            params={{ workspaceId }}
-            to="/workspaces/$workspaceId/timesheets"
+      <div className="text-muted-foreground flex flex-col items-start gap-3 p-6 text-sm">
+        <p className="text-pretty">
+          {t("billing.invoiceComposer.nothingToBill")}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {pendingApprovalCount > 0 && (
+            <Button
+              render={
+                <Link
+                  params={{ workspaceId }}
+                  search={{ view: "approvals" }}
+                  to="/workspaces/$workspaceId/timesheets"
+                />
+              }
+              size="sm"
+              variant="default"
+            >
+              {t("billing.invoiceComposer.pendingApprovals", {
+                count: pendingApprovalCount,
+              })}
+            </Button>
+          )}
+          <Button
+            render={
+              <Link
+                params={{ workspaceId }}
+                to="/workspaces/$workspaceId/timesheets"
+              />
+            }
+            size="sm"
+            variant={pendingApprovalCount > 0 ? "outline" : "default"}
           >
             {t("billing.timesheets")}
-          </Link>
-        )}
+          </Button>
+          <Button
+            render={
+              <Link
+                params={{ workspaceId }}
+                to="/workspaces/$workspaceId/expenses"
+              />
+            }
+            size="sm"
+            variant="outline"
+          >
+            {t("common.expenses")}
+          </Button>
+        </div>
       </div>
     );
   }

@@ -200,21 +200,27 @@ export const resolvedRateOptions = ({
   date,
   activityCode,
 }: ResolvedRateOptions) =>
-  queryOptions({
-    queryKey: ratesKeys.resolve({ workspaceId, userId, date, activityCode }),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .resolve.get({
-          query: {
-            userId: toSafeId<"user">(userId),
-            date,
-            ...(activityCode && { activityCode }),
-          },
-          fetch: { signal },
-        });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ratesKeys.resolve({ workspaceId, userId, date, activityCode }),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .resolve.get({
+            query: {
+              userId: toSafeId<"user">(userId),
+              date,
+              ...(activityCode && { activityCode }),
+            },
+            fetch: { signal },
+          });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      enabled: userId.length > 0 && date.length > 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+      scope: { type: "workspace", workspaceId },
     },
-    enabled: userId.length > 0 && date.length > 0,
-  });
+  );
