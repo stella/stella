@@ -1323,7 +1323,7 @@ describe("title lines and the footnote list", () => {
       (block) => block.type === "heading" && block.role === "decision-title",
     );
     expect(titles.map((block) => block.plainText)).toEqual([
-      "OPINION OF ADVOCATE GENERAL KOKOTT delivered on 26 April 2018 (1)",
+      "OPINION OF ADVOCATE GENERAL\nKOKOTT\ndelivered on 26 April 2018 (1)",
     ]);
     const [title] = titles;
     expect(
@@ -1344,7 +1344,7 @@ describe("title lines and the footnote list", () => {
       (block) => block.type === "heading" && block.role === "decision-title",
     );
     expect(titles.map((block) => block.plainText)).toEqual([
-      "JUDGMENT OF THE COURT (Fourth Chamber) 16 July 2020",
+      "JUDGMENT OF THE COURT (Fourth Chamber)\n16 July 2020",
     ]);
   });
 
