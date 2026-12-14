@@ -398,7 +398,7 @@ const importClosure = (
 ) => {
   const canonicalRoot = realpathSync(root);
   const seen = new Set<string>();
-  const pending = [entry];
+  const pending: string[] = [entry];
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     if (seen.has(file)) {
       continue;
@@ -412,7 +412,7 @@ const importClosure = (
         .join("\n");
       for (const [named] of shell.matchAll(/[\w./-]+\.(?:sh|ts)\b/gu)) {
         // The path as written, then relative to the script, then a sibling.
-        const candidates = [
+        const candidates: string[] = [
           named,
           path.join(path.dirname(file), named),
           path.join(path.dirname(file), path.basename(named)),
