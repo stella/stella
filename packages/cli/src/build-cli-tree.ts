@@ -64,6 +64,8 @@ import {
   runLeafCommand,
 } from "./run-leaf-command.js";
 import { runResourceCommand } from "./run-resource-command.js";
+import { SELLER_LOGO_CAPABILITIES } from "./set-seller-logo.js";
+import { UPLOAD_DOCUMENT_CAPABILITY_IDS } from "./upload-document.js";
 
 /** A stricli routing target: a leaf command or a nested route map. */
 type RoutingTarget = Command<Context> | RouteMap<Context>;
@@ -637,7 +639,9 @@ const HELP_FORMATTING = {
   caseStyle: "convert-camel-to-kebab",
 } as const;
 
-const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
+const buildHandwrittenRouteDescriptors = (
+  tree: RouteNode,
+): Readonly<Record<string, HandwrittenCliCommandDescriptor>> => {
   const toolsListCommand = buildCommand<
     { readonly server: string | undefined },
     [],
@@ -662,24 +666,98 @@ const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
     routes: { list: toolsListCommand },
   });
 
+  return {
+    auth: {
+      route: authRoute,
+      transport: "oauth",
+      capabilities: [],
+    },
+    batch: {
+      route: buildBatchCommand(tree),
+      transport: "mcp-capabilities",
+      capabilities: [],
+    },
+    compatibility: {
+      route: compatibilityRoute,
+      transport: "local",
+      capabilities: [],
+    },
+    doctor: {
+      route: doctorCommand,
+      transport: "local",
+      capabilities: [],
+    },
+    update: {
+      route: updateCommand,
+      transport: "local",
+      capabilities: [],
+    },
+    upload: {
+      route: uploadCommand,
+      transport: "mcp-presigned-upload",
+      capabilities: UPLOAD_DOCUMENT_CAPABILITY_IDS,
+    },
+    "seller-profile": {
+      route: buildRouteMap({
+        docs: { brief: "Issuer profile files" },
+        routes: { "set-logo": setSellerLogoCommand },
+      }),
+      transport: "mcp-presigned-upload",
+      capabilities: Object.values(SELLER_LOGO_CAPABILITIES),
+    },
+    tools: {
+      route: toolsRoute,
+      transport: "local",
+      capabilities: [],
+    },
+    reference: {
+      route: buildResourceRoutes(generatedResourceTree),
+      transport: "mcp-capabilities",
+      capabilities: [],
+    },
+  };
+};
+
+type HandwrittenCliTransport =
+  "local" | "oauth" | "mcp-capabilities" | "mcp-presigned-upload";
+
+type HandwrittenCliCommandDescriptor = {
+  readonly route: RoutingTarget;
+  readonly transport: HandwrittenCliTransport;
+  readonly capabilities: readonly string[];
+};
+
+type HandwrittenCliCommandMetadata = {
+  readonly transport: HandwrittenCliTransport;
+  readonly capabilities: readonly string[];
+};
+
+export const getHandwrittenCliCommands = (
+  tree: RouteNode,
+): Readonly<Record<string, HandwrittenCliCommandMetadata>> =>
+  Object.fromEntries(
+    Object.entries(buildHandwrittenRouteDescriptors(tree)).map(
+      ([name, { transport, capabilities }]) => [
+        name,
+        { transport, capabilities },
+      ],
+    ),
+  );
+
+const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
+  const handwrittenRoutes = Object.fromEntries(
+    Object.entries(buildHandwrittenRouteDescriptors(tree)).map(
+      ([name, { route }]) => [name, route],
+    ),
+  );
+
   return buildRouteMap({
     docs: {
       brief: "Stella command-line client",
       fullDescription: rootFullDescription(),
     },
     routes: {
-      auth: authRoute,
-      batch: buildBatchCommand(tree),
-      compatibility: compatibilityRoute,
-      doctor: doctorCommand,
-      update: updateCommand,
-      upload: uploadCommand,
-      "seller-profile": buildRouteMap({
-        docs: { brief: "Issuer profile files" },
-        routes: { "set-logo": setSellerLogoCommand },
-      }),
-      tools: toolsRoute,
-      reference: buildResourceRoutes(generatedResourceTree),
+      ...handwrittenRoutes,
       ...buildGeneratedRoutes(tree),
     },
   });
