@@ -1682,7 +1682,9 @@ export {
   COMBINED_TOOLS_AND_SCHEMA_PROVIDERS,
   getCombinedToolsAndSchema,
   getOpenAIMidConversationChannels,
+  getOpenRouterJsonObjectOnly,
   OPENAI_MID_CONVERSATION_CHANNELS,
+  OPENROUTER_JSON_OBJECT_ONLY,
 } from "./adapter-model-metadata";
 export type {
   CombinedToolsAndSchemaProvider,

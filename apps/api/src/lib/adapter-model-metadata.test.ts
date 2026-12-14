@@ -19,6 +19,7 @@ import {
   getCombinedToolsAndSchema,
   getModelReasoningEfforts,
   getOpenAIMidConversationChannels,
+  getOpenRouterJsonObjectOnly,
   shouldEmitTemperature,
 } from "@stll/ai-catalog";
 
@@ -169,7 +170,10 @@ describe("OpenRouter tools and schema in one request", () => {
     { responseFormat: { type: "json_object" } },
     { text: { format: { type: "json_object" } } },
     { variant: "nitro" },
+    { variant: "free" },
     { models: [listedFallback] },
+    { models: [`${listedFallback}:nitro`] },
+    { models: [`${listedFallback}:free`] },
     { models: [jsonOnly] },
   ];
 
@@ -192,6 +196,57 @@ describe("OpenRouter tools and schema in one request", () => {
         ) !== getCombinedToolsAndSchema({ provider: "openrouter", modelId }),
     );
     expect(disagreements).toEqual([]);
+  });
+
+  test("JSON mode follows the adapter's table for every offered model and its variants", () => {
+    const offered: readonly string[] = BYOK_MODEL_OPTIONS.openrouter;
+    expect(
+      offered.filter(
+        (modelId) =>
+          getOpenRouterJsonObjectOnly(modelId) !==
+          OPENROUTER_JSON_OBJECT_ONLY_MODELS.has(modelId),
+      ),
+    ).toEqual([]);
+    // The adapter judges an offered model's `:variant` by the catalog's entry
+    // for the model, so no variant may take JSON mode on its own.
+    expect(
+      [...OPENROUTER_JSON_OBJECT_ONLY_MODELS].filter((modelId) => {
+        const variantIndex = modelId.indexOf(":");
+        return (
+          variantIndex !== -1 &&
+          offered.includes(modelId.slice(0, variantIndex))
+        );
+      }),
+    ).toEqual([]);
+  });
+
+  test("a model only the catalog offers combines with a fallback the adapter's table names", () => {
+    const catalogOnly = BYOK_MODEL_OPTIONS.openrouter.find(
+      (modelId) => !listed(OPENROUTER_CHAT_MODELS, modelId),
+    );
+    const listedJsonOnly = OPENROUTER_CHAT_MODELS.find((modelId) =>
+      OPENROUTER_JSON_OBJECT_ONLY_MODELS.has(modelId),
+    );
+    const combinedFallback = OPENROUTER_CHAT_MODELS.find(
+      (modelId) =>
+        getCombinedToolsAndSchema({ provider: "openrouter", modelId }) ===
+          undefined &&
+        createOpenRouterText(modelId, KEY).supportsCombinedToolsAndSchema({}),
+    );
+    if (
+      catalogOnly === undefined ||
+      combinedFallback === undefined ||
+      listedJsonOnly === undefined
+    ) {
+      throw new Error("No model only the catalog offers, or no fallback");
+    }
+    const adapter = createStellaOpenRouterText(catalogOnly, KEY);
+    expect(
+      adapter.supportsCombinedToolsAndSchema({ models: [combinedFallback] }),
+    ).toBe(true);
+    expect(
+      adapter.supportsCombinedToolsAndSchema({ models: [listedJsonOnly] }),
+    ).toBe(false);
   });
 
   test("every model the adapter lists gets the adapter's answer for every option shape", () => {

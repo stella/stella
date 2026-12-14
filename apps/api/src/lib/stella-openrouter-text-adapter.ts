@@ -9,7 +9,6 @@ import type {
   createOpenRouterText,
   OpenRouterConfig,
 } from "@tanstack/ai-openrouter";
-import { OPENROUTER_JSON_OBJECT_ONLY_MODELS } from "@tanstack/ai-openrouter/model-meta";
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { Result } from "better-result";
 
@@ -17,6 +16,7 @@ import { withOptionalsNullable } from "@stll/agent-input";
 import {
   BYOK_MODEL_OPTIONS,
   getCombinedToolsAndSchema,
+  getOpenRouterJsonObjectOnly,
 } from "@stll/ai-catalog";
 import { Temporal } from "@stll/time";
 
@@ -58,14 +58,12 @@ const withoutVariant = (id: string): string => {
   return variantIndex === -1 ? id : id.slice(0, variantIndex);
 };
 
-/** Whether `set` holds `id`, or the id without its `:variant`, as the
- *  adapter's catalog lookup reads it. */
-const inOpenRouterSet = (set: ReadonlySet<string>, id: string): boolean =>
-  set.has(id) || set.has(withoutVariant(id));
-
 /** Every model a request may route to, as the adapter reads them: the
  *  model with its `variant` suffix, then the `models` fallbacks. */
-const routedModelIds = (model: string, options: unknown): string[] => {
+const routedModelIds = (
+  model: string,
+  options: unknown,
+): [primary: string, ...fallbacks: string[]] => {
   const record = isRecord(options) ? options : {};
   const variant = record["variant"];
   const models = record["models"];
@@ -79,39 +77,42 @@ const routedModelIds = (model: string, options: unknown): string[] => {
   ];
 };
 
-const declaredCombined = (modelId: string): boolean | undefined =>
-  getCombinedToolsAndSchema({ provider: "openrouter", modelId });
-
-/** The catalog's declaration for an offered id, else the adapter's table;
- *  each checked for the full id first, then the id without its `:variant`. */
-const combinesToolsAndSchema = (id: string): boolean => {
-  const exact = declaredCombined(id);
-  if (exact !== undefined) {
-    return exact;
-  }
-  if (OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(id)) {
-    return true;
-  }
-  const base = withoutVariant(id);
-  return (
-    base !== id &&
-    (declaredCombined(base) ??
-      OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(base))
-  );
+/** The catalog's answer for an offered id: it combines tools and a schema
+ *  and takes more than JSON mode. */
+const declaredForId = (modelId: string): boolean | undefined => {
+  const combined = getCombinedToolsAndSchema({
+    provider: "openrouter",
+    modelId,
+  });
+  const jsonObjectOnly = getOpenRouterJsonObjectOnly(modelId);
+  return combined === undefined || jsonObjectOnly === undefined
+    ? undefined
+    : combined && !jsonObjectOnly;
 };
+
+/** The catalog's answer for an offered id, or for an offered model with a
+ *  `:variant`; `undefined` for any other id. */
+const declaredCombined = (id: string): boolean | undefined => {
+  const base = withoutVariant(id);
+  return declaredForId(id) ?? (base === id ? undefined : declaredForId(base));
+};
+
+/** Whether the adapter's table names the id, or its model without the
+ *  `:variant`, as the adapter reads it. */
+const inCombinedTable = (id: string): boolean =>
+  OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(id) ||
+  OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(withoutVariant(id));
 
 const formatType = (format: unknown): unknown =>
   isRecord(format) ? format["type"] : undefined;
 
-/** JSON mode, which never combines: asked for, or forced by a routed
- *  model that takes no JSON Schema. */
-const usesJsonObject = (options: unknown, routed: readonly string[]) => {
+/** Whether the caller asked for JSON mode, which never combines. */
+const asksForJsonObject = (options: unknown): boolean => {
   const record = isRecord(options) ? options : {};
   const text = record["text"];
   return (
     formatType(record["responseFormat"]) === "json_object" ||
-    formatType(isRecord(text) ? text["format"] : undefined) === "json_object" ||
-    routed.some((id) => inOpenRouterSet(OPENROUTER_JSON_OBJECT_ONLY_MODELS, id))
+    formatType(isRecord(text) ? text["format"] : undefined) === "json_object"
   );
 };
 
@@ -215,16 +216,49 @@ export class StellaOpenRouterTextAdapter extends OpenRouterTextAdapter<OpenRoute
 
   /**
    * The adapter's rule (no JSON mode; every routed model combines tools and
-   * a schema), with each offered model's support taken from the catalog,
-   * which declares it for every offered model.
+   * a schema), with each offered model's answer taken from the catalog.
+   * The adapter judges every other id. Only when the model is one its table
+   * does not name, a fallback is judged by that table alone, and a
+   * `:variant` the table names only by its base model does not combine:
+   * that variant may take JSON mode only.
    */
   override supportsCombinedToolsAndSchema(
     modelOptions?: OpenRouterCombinedOptions,
   ): boolean {
-    const routed = routedModelIds(this.model, modelOptions);
-    return (
-      !usesJsonObject(modelOptions, routed) &&
-      routed.every(combinesToolsAndSchema)
+    if (asksForJsonObject(modelOptions)) {
+      return false;
+    }
+    const [primary, ...fallbacks] = routedModelIds(this.model, modelOptions);
+    const declared = fallbacks.map(declaredCombined);
+    if (declared.includes(false)) {
+      return false;
+    }
+    const undeclared = fallbacks.filter(
+      (_, index) => declared[index] === undefined,
+    );
+    const primaryDeclared = declaredCombined(primary);
+    if (primaryDeclared === false) {
+      return false;
+    }
+    if (primaryDeclared === true && undeclared.length === 0) {
+      return true;
+    }
+    // The adapter judges the model with every fallback the catalog leaves
+    // open. For an offered model the table names, its answer for the model
+    // matches the catalog's (adapter-model-metadata.test.ts).
+    if (primaryDeclared === undefined || inCombinedTable(primary)) {
+      const open = new Set(undeclared);
+      return super.supportsCombinedToolsAndSchema(
+        modelOptions === undefined || undeclared.length === fallbacks.length
+          ? modelOptions
+          : {
+              ...modelOptions,
+              models: (modelOptions.models ?? []).filter((id) => open.has(id)),
+            },
+      );
+    }
+    return undeclared.every((id) =>
+      OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(id),
     );
   }
 

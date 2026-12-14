@@ -109,6 +109,40 @@ export const COMBINED_TOOLS_AND_SCHEMA = {
   >;
 };
 
+/**
+ * OpenRouter models that take JSON mode (`json_object`) and no JSON Schema
+ * output. Such a model never combines tools and a schema, and a request
+ * that routes to one runs in JSON mode.
+ */
+export const OPENROUTER_JSON_OBJECT_ONLY = {
+  "openai/gpt-6.2-astra": false,
+  "openai/gpt-6.2-sol": false,
+  "openai/gpt-6.3-astra": false,
+  "openai/gpt-6.1-sol": false,
+  "openai/gpt-6.1-terra": false,
+  "openai/gpt-6-astra": false,
+  "openai/gpt-6-sol": false,
+  "openai/gpt-6-luna": false,
+  "openai/gpt-5.6-sol": false,
+  "openai/gpt-5.6-terra": false,
+  "openai/gpt-5.6-luna": false,
+  "google/gemini-4-neon": false,
+  "google/gemini-4-hydrogen": false,
+  "google/gemini-4-carbon": false,
+  "google/gemini-3.8-flash": false,
+  "google/gemini-3.6-flash": false,
+  "google/gemini-3.5-flash-lite": false,
+  "google/gemini-3.1-pro-preview": false,
+  "anthropic/claude-haiku-5.5": false,
+  "anthropic/claude-sonnet-5.5": false,
+  "anthropic/claude-sonnet-5": false,
+  "anthropic/claude-opus-5": false,
+  "anthropic/claude-opus-4.8": false,
+  "anthropic/claude-sonnet-4.6": false,
+  "openai/gpt-5.5": false,
+  "openai/gpt-5.4-mini": false,
+} as const satisfies Record<BYOKModelIdByProvider["openrouter"], boolean>;
+
 const OPENAI_MID_CONVERSATION_CHANNELS_BY_ID: Readonly<
   Record<string, MidConversationChannelsDeclaration>
 > = OPENAI_MID_CONVERSATION_CHANNELS;
@@ -145,3 +179,18 @@ export const getCombinedToolsAndSchema = ({
   const declared = COMBINED_TOOLS_AND_SCHEMA_BY_ID[provider];
   return Object.hasOwn(declared, modelId) ? declared[modelId] : undefined;
 };
+
+const OPENROUTER_JSON_OBJECT_ONLY_BY_ID: Readonly<Record<string, boolean>> =
+  OPENROUTER_JSON_OBJECT_ONLY;
+
+/**
+ * Whether an offered OpenRouter model takes JSON mode only, or `undefined`
+ * for an id the catalog does not offer, which keeps the adapter's own
+ * answer. The id is matched exactly.
+ */
+export const getOpenRouterJsonObjectOnly = (
+  modelId: string,
+): boolean | undefined =>
+  Object.hasOwn(OPENROUTER_JSON_OBJECT_ONLY_BY_ID, modelId)
+    ? OPENROUTER_JSON_OBJECT_ONLY_BY_ID[modelId]
+    : undefined;
