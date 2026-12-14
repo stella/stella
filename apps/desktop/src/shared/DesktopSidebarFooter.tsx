@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -8,7 +6,6 @@ import type { StatusTone } from "@stll/ui/list";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { AccountAvatar } from "../mainview/AccountAvatar";
-import { DesktopAppearanceMenuButton } from "./DesktopAppearanceMenu";
 
 /** What the footer shows of the linked account: a name, a picture and one
  *  status word. Settings and Transcribe each say it from what they read. */
@@ -22,8 +19,8 @@ export type SidebarAccount = {
 
 /**
  * The sidebar's foot in every desktop window that has one: who this computer
- * is linked as (opening where the account is managed) and the appearance.
- * The status is one word with its dot, so it reads whole in the narrowest
+ * is linked as, opening where the account is managed. Appearance is chosen
+ * on General only. The status is one word with its dot, so it reads whole in the narrowest
  * sidebar; the host is on General.
  */
 export const DesktopSidebarFooter = ({
@@ -34,11 +31,10 @@ export const DesktopSidebarFooter = ({
   onOpenAccount: () => void;
 }) => {
   const t = useTranslations("settings");
-  const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const name = account.name ?? t("stellaDesktop");
   return (
     <div
-      className="border-sidebar-border flex shrink-0 flex-col gap-0.5 border-t pt-2"
+      className="border-sidebar-border flex shrink-0 flex-col border-t pt-2"
       data-slot="sidebar-footer"
     >
       <Button
@@ -64,12 +60,6 @@ export const DesktopSidebarFooter = ({
           )}
         </span>
       </Button>
-      <DesktopAppearanceMenuButton onError={setAppearanceError} />
-      {appearanceError === null ? null : (
-        <p className="text-destructive-foreground px-2 text-xs" role="alert">
-          {appearanceError}
-        </p>
-      )}
     </div>
   );
 };

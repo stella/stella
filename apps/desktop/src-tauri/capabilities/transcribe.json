@@ -6,7 +6,6 @@
     "allow-account-record-use",
     "allow-account-get-display-identity",
     "allow-get-desktop-appearance",
-    "allow-set-desktop-appearance",
     "allow-get-desktop-language",
     "allow-set-desktop-language",
     "allow-desktop-report-error",

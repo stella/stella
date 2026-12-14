@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { invoke } from "@tauri-apps/api/core";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -16,7 +18,8 @@ import {
   isDesktopAppearance,
 } from "../shared/desktop-appearance";
 import type { DesktopAppearance } from "../shared/desktop-appearance";
-import { useChooseDesktopAppearance } from "../shared/DesktopAppearanceMenu";
+import { useDesktopAppearance } from "../shared/use-desktop-appearance";
+import { commandErrorMessage } from "./command-error";
 
 /**
  * Light, dark or the system's appearance for every window. The native side
@@ -25,10 +28,28 @@ import { useChooseDesktopAppearance } from "../shared/DesktopAppearanceMenu";
  */
 export const AppearanceSetting = () => {
   const t = useTranslations("settings");
-  const { appearance, choose } = useChooseDesktopAppearance();
+  const { adopt, appearance } = useDesktopAppearance();
   const [error, setError] = useState<string | null>(null);
   const ids = settingsRowIds("desktop-appearance");
   const label = (value: DesktopAppearance) => t(`appearance.choices.${value}`);
+
+  const choose = async (next: DesktopAppearance) => {
+    const result = await Result.tryPromise(async () =>
+      invoke("set_desktop_appearance", { appearance: next }),
+    );
+    if (Result.isError(result)) {
+      setError(
+        commandErrorMessage(result.error.cause, t("errorUpdateAppearance")),
+      );
+      return;
+    }
+    if (!isDesktopAppearance(result.value)) {
+      setError(t("errorUpdateAppearance"));
+      return;
+    }
+    adopt(result.value);
+    setError(null);
+  };
 
   return (
     <SettingsRow
@@ -45,7 +66,7 @@ export const AppearanceSetting = () => {
       <Select
         onValueChange={(value) => {
           if (isDesktopAppearance(value) && value !== appearance) {
-            void choose(value).then(setError);
+            void choose(value);
           }
         }}
         value={appearance}

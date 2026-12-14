@@ -413,7 +413,6 @@ const open = async (
           name: "Eva Novak",
           avatar: null,
         }),
-        set_desktop_appearance: (args) => args["appearance"] ?? "system",
         transcribe_open_settings: () => null,
         transcribe_pause: () => null,
         transcribe_resume: () => null,
@@ -1484,32 +1483,16 @@ test("tray live-dictation request auto-starts live recording in an open window",
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
-test("sidebar footer shows the signed-in user, switches appearance, and opens settings", async ({
+test("sidebar footer shows the signed-in user and opens settings", async ({
   page,
 }) => {
   const { pageErrors } = await open(page, "light");
-  const accountButton = page.locator("button[data-sidebar-account]");
+  const footer = page.locator("[data-slot=sidebar-footer]");
+  const accountButton = footer.locator("button[data-sidebar-account]");
   await expect(accountButton).toContainText("Eva Novak");
   await expect(accountButton).toContainText(en.settings.accountLinked);
-
-  const appearance = page
-    .locator("[data-slot=sidebar-footer]")
-    .getByRole("button", { name: en.settings.appearance.title });
-  await expect(appearance).not.toContainText(
-    en.settings.appearance.choices.dark,
-  );
-  await appearance.click();
-  await page
-    .getByRole("menuitemradio", { name: en.settings.appearance.choices.dark })
-    .click();
-  expect(await lastCall(page, "set_desktop_appearance")).toMatchObject({
-    appearance: "dark",
-  });
-  // The row names the choice the native side saved.
-  await expect(appearance).toHaveAccessibleName(
-    `${en.settings.appearance.title}: ${en.settings.appearance.choices.dark}`,
-  );
-  await expect(appearance).toContainText(en.settings.appearance.choices.dark);
+  // The footer is the account alone; appearance is chosen on General.
+  await expect(footer.getByRole("button")).toHaveCount(1);
 
   await accountButton.click();
   expect(await lastCall(page, "transcribe_open_settings")).toBeTruthy();

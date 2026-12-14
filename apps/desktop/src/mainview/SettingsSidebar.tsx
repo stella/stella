@@ -26,7 +26,7 @@ import type { SettingsPage } from "./settings-pages";
 
 /**
  * The Settings window's navigation: one entry per page, then who this
- * computer is linked as and the appearance at the bottom. The pages scroll
+ * computer is linked as at the bottom. The pages scroll
  * when the window is too short to hold them all.
  */
 export const SettingsSidebar = ({

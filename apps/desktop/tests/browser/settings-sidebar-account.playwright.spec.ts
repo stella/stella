@@ -86,6 +86,10 @@ for (const { name, account } of ACCOUNT_STATES) {
       expect(line.lines).toBeLessThanOrEqual(2);
       // The host is on General, never in the sidebar.
       expect(line.text).not.toContain(LONG_HOST);
+      // The footer is the account alone; appearance is chosen on General.
+      await expect(
+        page.locator("[data-slot=sidebar-footer]").getByRole("button"),
+      ).toHaveCount(1);
     });
   }
 }

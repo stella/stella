@@ -56,7 +56,6 @@ const SHELL_WINDOW_MODULES: Record<string, readonly string[]> = {
     "src/mainview/ShortcutSetting.tsx",
     "src/mainview/SigningDriverSection.tsx",
     "src/mainview/UpdateCheck.tsx",
-    "src/shared/DesktopAppearanceMenu.tsx",
     "src/shared/DesktopSidebarFooter.tsx",
     "src/shared/ShortcutRecorder.tsx",
     "src/shared/use-clipboard-shortcut.ts",
@@ -66,7 +65,6 @@ const SHELL_WINDOW_MODULES: Record<string, readonly string[]> = {
     "src/onboarding/AccessibilityGuideApp.tsx",
   ],
   "src-tauri/capabilities/transcribe.json": [
-    "src/shared/DesktopAppearanceMenu.tsx",
     "src/shared/DesktopSidebarFooter.tsx",
     "src/transcribe/TranscribeApp.tsx",
     "src/transcribe/TranscribeSidebar.tsx",
