@@ -70,6 +70,7 @@ import {
 } from "@/api/tests/helpers/corpus-flip-fixture";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -402,33 +403,36 @@ describe("corpus generation operator command", () => {
     expect(unregistered.err).toContain("refused (registry: not_registered)");
 
     await db.insert(corpusIndexGenerations).values(
-      (["case_law_v9", "legislation_v2"] as const).map((generation) => {
-        const manifest = CORPUS_INDEX_MANIFESTS[generation];
-        return {
-          family: manifest.family,
-          generation,
-          cluster: "q09" as const,
-          manifestDigest: corpusIndexManifestDigest(manifest),
-          status: "building" as const,
-        };
-      }),
+      (["case_law_v9", "legislation_v3", "legislation_v4"] as const).map(
+        (generation) => {
+          const manifest = CORPUS_INDEX_MANIFESTS[generation];
+          return {
+            family: manifest.family,
+            generation,
+            cluster: "q09" as const,
+            manifestDigest: corpusIndexManifestDigest(manifest),
+            status: "building" as const,
+          };
+        },
+      ),
     );
     const partial = await run({ args: caseLaw("serve", "case_law_v9") });
     expect(partial.code).toBe(10);
     expect(partial.err).toContain("refused (registry: partial_generation)");
-    // Legislation routes per jurisdiction: no route set to prove, so it
-    // never flips through this guard.
-    const legislation = await run({
-      args: [
-        "serve",
-        "--family",
-        "legislation",
-        "--generation",
-        "legislation_v2",
-      ],
-    });
-    expect(legislation.code).toBe(11);
-    expect(legislation.err).toContain("no closed route set");
+    // An open legislation generation is judged on the routes its states name,
+    // and it has none yet; one that records its countries needs each.
+    const serveLegislation = async (generation: string) =>
+      await run({
+        args: ["serve", "--family", "legislation", "--generation", generation],
+      });
+    const open = await serveLegislation("legislation_v3");
+    expect(open.code).toBe(11);
+    expect(open.err).toContain("names a route this flip could prove");
+    const recorded = await serveLegislation("legislation_v4");
+    expect(recorded.code).toBe(11);
+    for (const country of ["cze", "svk", "usa"]) {
+      expect(recorded.err).toContain(`legislation_v4_${country}: never proven`);
+    }
 
     const missingEndpoint = await run({
       args: caseLaw("serve", "case_law_v9"),
@@ -481,7 +485,7 @@ describe("corpus generation operator command", () => {
       expect(refused.code).toBe(1);
       expect(refused.err).toContain("Usage:");
     }
-    expect(await registryRows()).toHaveLength(2);
+    expect(await registryRows()).toHaveLength(3);
     expect(await auditCounts()).toEqual([]);
   });
 
@@ -556,6 +560,121 @@ describe("corpus generation operator command", () => {
     expect(replay.code).toBe(0);
     expect(replay.out).toContain("already serving");
     await fixture.removeCanonical();
+  });
+
+  test("serve --give-up flips back to a generation that routes any country, names the loss and records it", async () => {
+    const fixture = createCorpusFlipFixture(
+      async (work) =>
+        await db.transaction(async (tx) => await work(testTransaction(tx))),
+    );
+    await fixture.register("legislation_v4", "serving");
+    await fixture.register("legislation_v3", "building");
+    // Both generations are handed one statute of each country; the one going
+    // back is still owed the American one.
+    await db.insert(corpusIndexProjectionStates).values(
+      (["legislation_v4", "legislation_v3"] as const).flatMap((generation) =>
+        (["cze", "usa"] as const).map((country) => ({
+          family: "legislation" as const,
+          generation,
+          entityId: toSafeId<"legislationDocument">(
+            `0198e331-e578-7000-8000-00000000a${country === "cze" ? "001" : "002"}`,
+          ),
+          desiredAction: "upsert" as const,
+          desiredEpoch: 1n,
+          desiredFingerprint: "a".repeat(64),
+          desiredIndexId: `${generation}_${country}`,
+        })),
+      ),
+    );
+    await fixture.applySeeded("legislation_v4");
+    await fixture.applySeeded("legislation_v3", "legislation_v3_usa");
+    await fixture.seedRoutes("legislation_v4");
+    // No document names a country here: the states alone say which routes
+    // have to be seeded.
+    await fixture.seedRoutes("legislation_v3");
+    fixture.incarnations.set("legislation_v3_cze", "legislation_v3_cze:01J");
+    expect(
+      await fixture.proveRoute("legislation_v3", "legislation_v3_cze"),
+    ).toBe("proven");
+    const serve = async (...flags: string[]) =>
+      await run({
+        args: [
+          "serve",
+          "--family",
+          "legislation",
+          "--generation",
+          "legislation_v3",
+          ...flags,
+        ],
+        flipEngine: fixture.engineClient,
+      });
+    const unnamed = await serve();
+    expect(unnamed.code).toBe(11);
+    expect(unnamed.err).toContain("legislation_v3_usa: never proven");
+    expect(unnamed.err).toContain("can be given up by name");
+    for (const [country, reason] of [
+      ["CZE", "country_held"],
+      ["SVK", "country_not_named"],
+    ] as const) {
+      // db-await-in-loop: one refused command per reason
+      const mistaken = await serve("--give-up", "USA", "--give-up", country);
+      expect(mistaken.code).toBe(15);
+      expect(mistaken.err).toContain(`refused (give_up: ${reason})`);
+    }
+    const givenUp = "given up by the operator, recorded in the receipt: USA";
+    const dry = await serve("--give-up", "USA");
+    expect(dry.err).toBe("");
+    expect(dry.code).toBe(0);
+    expect(dry.out).toContain(givenUp);
+    expect(await statusOf("legislation_v3")).toBe("building");
+    const applied = await serve(
+      "--give-up",
+      "USA",
+      "--apply",
+      "--replacing",
+      "legislation_v4",
+      "--actor",
+      "operator:test",
+      "--reason",
+      "go back",
+    );
+    expect(applied.err).toBe("");
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain(givenUp);
+    expect(await statusOf("legislation_v3")).toBe("serving");
+    expect(
+      await db
+        .select({
+          givenUp: sql`${corpusIndexGenerationFlips.evidence} -> 'givenUp'`,
+        })
+        .from(corpusIndexGenerationFlips)
+        .where(eq(corpusIndexGenerationFlips.toGeneration, "legislation_v3")),
+    ).toEqual([{ givenUp: [{ country: "USA", lostCopies: 1 }] }]);
+    for (const command of [
+      ["serve", "--give-up", "usa"],
+      ["serve", "--give-up", "United States"],
+      ["parity", "--give-up", "USA"],
+      ["prove", "--give-up", "USA"],
+      ["retire", "--give-up", "USA"],
+    ]) {
+      const [name = "", ...flags] = command;
+      // db-await-in-loop: parsing refuses before any database is opened
+      const refused = await run({
+        args: [
+          name,
+          "--family",
+          "legislation",
+          "--generation",
+          "legislation_v3",
+          ...flags,
+        ],
+        database: async () =>
+          panic("a malformed command must not open the database"),
+      });
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain("--give-up");
+      expect(refused.err).toContain("Usage:");
+    }
   });
 
   test("serve takes an older unrevoked proof only when the operator names the acceptance, on the dry run and the apply alike, and the receipt records it", async () => {
@@ -877,6 +996,16 @@ describe("corpus generation operator command", () => {
       caseLaw("parity", "case_law_v10", "--apply"),
       caseLaw("parity", "case_law_v10", "--exempt-minutes", "1441"),
       caseLaw("parity", "case_law_v10", "--exempt-minutes", "-1"),
+      // Legislation flips exempt no lag, so they take no watermark.
+      [
+        "parity",
+        "--family",
+        "legislation",
+        "--generation",
+        "legislation_v2",
+        "--exempt-minutes",
+        "0",
+      ],
       caseLaw("parity", "case_law_v10", "--coverage-pages", "20001"),
       caseLaw("parity", "case_law_v10", "--coverage-from", "case_law_v7_cs_sk"),
       caseLaw("parity", "case_law_v10", "--coverage-from", "end"),

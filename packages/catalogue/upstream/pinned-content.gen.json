@@ -85,7 +85,7 @@
           "items": [
             {
               "path": "skills/argentine-supreme-court-analysis-adrian-lerer/README.md",
-              "size": 247,
+              "size": 932,
               "type": "file"
             },
             {
@@ -99,10 +99,10 @@
       ],
       "resources": [
         {
-          "byteLength": 247,
+          "byteLength": 932,
           "path": "skills/argentine-supreme-court-analysis-adrian-lerer/README.md",
-          "sha256": "aed6783bf055a163834f243d7a7047ae7ab96fda9763100532c5e92548808962",
-          "utf16Length": 247
+          "sha256": "7520498be95cf35be56fc46b4e96c2d80ede10294e48c8e12d0595913da8a882",
+          "utf16Length": 930
         }
       ],
       "skill": {
@@ -141,12 +141,12 @@
         "directory": "skills/argentine-supreme-court-analysis-adrian-lerer",
         "license": "CC-BY-4.0",
         "repo": "lawve-ai/awesome-legal-skills",
-        "rev": "6f4f454728fac240c3688092bf4acda0b0f14dd6",
+        "rev": "9363a808805d1970ffafada6e5a7a3fae310b895",
         "slug": "jurisrank"
       }
     }
   ],
-  "factsSha256": "28d4946a9f3a5656496c3c01db2c8a1199312edca3d6f68a6c3dc1b4d5244d03",
+  "factsSha256": "5fa9d06f0cc567199bc490e9a5231bfcb3904ab4e08e8a852b15721fd57dc0ae",
   "parserFingerprint": "2cf9f0b54aa9e893b3017fd691a26b1be265cba2737ced049e6134ed6f3613d1",
   "version": 2
 }

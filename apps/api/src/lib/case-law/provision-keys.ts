@@ -1,13 +1,13 @@
 /**
  * The provision keys a case-law index carries and a provision search asks for.
  *
- * One function family serves the writer (the projection of a decision's
- * recorded provision links) and the reader (a provision filter), so the two
+ * One function family serves the writer (the projection of the provisions a
+ * decision cites) and the reader (a provision filter), so the two
  * can only disagree if this file does.
  *
  * A key is `<work identifier>|<anchor prefix>`. A link to
  * `262/2006 Sb.` at `par_316-odst_2-pism_a` contributes one key per anchor
- * prefix, cut on the anchor's own separator:
+ * prefix, cut the way the link's own jurisdiction nests its anchors:
  *
  *   262/2006 Sb.|par_316
  *   262/2006 Sb.|par_316-odst_2
@@ -17,8 +17,9 @@
  * any of the three depths with one exact term, and a filter at `§ 31` cannot
  * reach `§ 316`: the match is on a whole key, never on a string prefix.
  *
- * The anchor scheme is the Czech profile's (`par_`, `cl_`, `odst_`, `pism_`,
- * `bod_`, joined by `-`), which is what the provision links store.
+ * A link to `42 U.S.C. 2000e-2` at `s2000e-2/a` cuts on `/`, so its keys never
+ * name section `2000e`. A filter's anchor is the Czech profile's (`par_`,
+ * `cl_`, `odst_`, `pism_`, `bod_`, joined by `-`).
  */
 
 import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
@@ -26,11 +27,16 @@ import type { RequiredStatuteAnchorLevel } from "@stll/legal-ast/statute-anchor-
 import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
 import type { SectionUnit } from "@stll/legal-atlas/provision-citation-profile";
 
+import {
+  provisionAnchorLineage,
+  provisionAnchorNesting,
+} from "@/api/lib/case-law/provision-anchor-lineage";
+
 /** Between the work identifier and the anchor prefix. */
 const PROVISION_KEY_SEPARATOR = "|";
 
-/** Between the levels of a stored anchor. */
-const ANCHOR_SEPARATOR = CZ_PROFILE.anchor.segmentSeparator;
+/** Between the levels of the anchor a filter asks for. */
+const FILTER_ANCHOR_SEPARATOR = CZ_PROFILE.anchor.segmentSeparator;
 
 /**
  * The most bytes the `provision_keys` array of one passage may take as the
@@ -68,8 +74,10 @@ export const PROVISION_KEYS_MAX_COUNT = Math.floor(
  */
 export const PROVISION_LINK_READ_MAX_ROWS = 2048;
 
-/** What the stored provision links of one decision contribute. */
+/** One provision a decision cites, recorded as a link or read from its text. */
 export type ProvisionKeyLink = {
+  /** The jurisdiction whose grammar minted the anchor. */
+  jurisdiction: string;
   workIdentifier: string;
   anchor: string;
 };
@@ -103,15 +111,50 @@ const compareText = (left: string, right: string): number => {
   return left > right ? 1 : 0;
 };
 
-/** Every anchor prefix of an anchor, shallowest first. Empty for no anchor. */
-const anchorPrefixes = (anchor: string): string[] => {
-  const segments = anchor.split(ANCHOR_SEPARATOR);
-  if (segments.some((segment) => segment === "")) {
-    return [];
+type AnchorPrefixes = {
+  /** Shallowest first. Empty for no anchor. */
+  prefixes: readonly string[];
+  /** Deeper prefixes left uncut, each longer than any key. */
+  overlong: number;
+};
+
+/**
+ * Every anchor prefix of a link that a key can hold. An anchor is cut to the
+ * longest key before its prefixes are: they are as many as its levels and each
+ * as long as all before it, so cutting them all would take time and memory in
+ * the square of an anchor's length.
+ */
+const anchorPrefixes = ({
+  jurisdiction,
+  anchor,
+}: ProvisionKeyLink): AnchorPrefixes => {
+  const nesting = provisionAnchorNesting(jurisdiction);
+  if (nesting.type === "flat" || anchor === "") {
+    return {
+      prefixes: provisionAnchorLineage({ jurisdiction, anchor }),
+      overlong: 0,
+    };
   }
-  return segments.map((_segment, index) =>
-    segments.slice(0, index + 1).join(ANCHOR_SEPARATOR),
-  );
+  const levels = anchor.split(nesting.separator);
+  if (levels.includes("")) {
+    return { prefixes: [], overlong: 0 };
+  }
+  let kept = 0;
+  let length = -nesting.separator.length;
+  for (const level of levels) {
+    length += nesting.separator.length + level.length;
+    if (length > PROVISION_KEY_MAX_BYTES) {
+      break;
+    }
+    kept += 1;
+  }
+  return {
+    prefixes: provisionAnchorLineage({
+      jurisdiction,
+      anchor: levels.slice(0, kept).join(nesting.separator),
+    }),
+    overlong: levels.length - kept,
+  };
 };
 
 type DepthKey = { key: string; depth: number };
@@ -130,9 +173,11 @@ export const provisionKeysOfLinks = (
 ): ProvisionKeySet => {
   const byKey = new Map<string, DepthKey>();
   let overlong = 0;
-  for (const { workIdentifier, anchor } of links) {
-    for (const [index, prefix] of anchorPrefixes(anchor).entries()) {
-      const key = provisionKey(workIdentifier, prefix);
+  for (const link of links) {
+    const cut = anchorPrefixes(link);
+    overlong += cut.overlong;
+    for (const [index, prefix] of cut.prefixes.entries()) {
+      const key = provisionKey(link.workIdentifier, prefix);
       if (byKey.has(key)) {
         continue;
       }
@@ -197,5 +242,5 @@ export const provisionFilterKey = (filter: ProvisionKeyFilter): string => {
     ...(filter.letter === undefined ? [] : [segment("letter", filter.letter)]),
     ...(filter.point === undefined ? [] : [segment("point", filter.point)]),
   ];
-  return provisionKey(filter.work, segments.join(ANCHOR_SEPARATOR));
+  return provisionKey(filter.work, segments.join(FILTER_ANCHOR_SEPARATOR));
 };

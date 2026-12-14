@@ -215,6 +215,10 @@ beforeAll(async () => {
   await db.execute(sql`
     CREATE TABLE expression_claim_log (document_id uuid NOT NULL)
   `);
+  // The writer fires the trigger as the ingestion role.
+  await db.execute(sql`
+    GRANT INSERT ON TABLE expression_claim_log TO stella_ingestion
+  `);
   await db.execute(sql`
     CREATE FUNCTION log_expression_claim() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN

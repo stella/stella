@@ -223,12 +223,18 @@ type VerifyQuoteOptions = {
   quote: string;
   located: readonly LocatedDecisionBlock[];
   url: string | null;
+  startOffset?: number;
+  positionOffset?: number;
+  otherEdition?: string | null;
 };
 export const verifyQuote = ({
   text,
   quote,
   located,
   url,
+  startOffset = 0,
+  positionOffset = 0,
+  otherEdition = null,
 }: VerifyQuoteOptions) => {
   const normalized = normalizeQuote(text);
   const queries = quoteSegments(quote);
@@ -261,17 +267,22 @@ export const verifyQuote = ({
         break;
       }
       paragraphs.push({
-        position: index + 1,
+        position: positionOffset + index + 1,
         label: block.label,
         headingPath: block.headingPath.slice(
           -LIMITS.caseLawQuoteMaxHeadingDepth,
         ),
-        ...decisionBlockDeepLink({ url, ...block }),
+        ...decisionBlockDeepLink({
+          url,
+          ...block,
+          ...(otherEdition !== null && { number: undefined }),
+        }),
       });
     }
     return {
-      start: originalStart,
-      end: originalEnd,
+      start: startOffset + originalStart,
+      end: startOffset + originalEnd,
+      ...(otherEdition !== null && { otherEdition }),
       text: text.slice(originalStart, originalEnd),
       paragraphs,
     };

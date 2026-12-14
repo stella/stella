@@ -29,9 +29,11 @@
  * restart is not a revocation: the route's last proof, older still, keeps
  * reading `expired`, and what a proof certifies is unchanged.
  *
- * Who may walk a route. Only a route the generation's manifest declares, and
- * only while its group is attested (a group the generation was created with
- * is attested by the manifest itself): every pass transaction re-reads that,
+ * Who may walk a route. Only a route the generation has (one its manifest
+ * declares or, when that routes any country, one its projection states name,
+ * read again by every transaction), and only while its group is attested (a
+ * group the generation was created with and an index of an open route set are
+ * attested by the manifest itself): every pass transaction re-reads that,
  * and a withdrawal or a new attestation revokes the proof in its own
  * transaction, so a proof is always younger than the attestation it rests on.
  *
@@ -83,13 +85,19 @@ import type {
   CorpusIndexError,
   CorpusIndexIncarnation,
 } from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexFlipGivenUp } from "@/api/lib/legal-search/corpus-index-flip-give-up";
 import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   caseLawManifestGroups,
+  recordedLegislationIndexIds,
   registeredCorpusIndexGroups,
   resolveCorpusIndexGroupContract,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
-import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  type CorpusIndexManifest,
+  corpusIndexRouteSetIsOpen,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import { readCorpusIndexNamedRoutesTx } from "@/api/lib/legal-search/corpus-index-named-routes";
 import {
   CORPUS_INDEX_ROUTE_CENSUS_EXPECTATIONS,
   CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
@@ -515,7 +523,7 @@ export const revokeCorpusIndexRouteProofTx = async (
 
 /** How the route's group earns the right to be walked. */
 type RouteGate =
-  /** A group the generation was created with: the manifest attests it. */
+  /** An index the manifest itself attests: no enrollment stands for it. */
   | { type: "manifest" }
   /** A registered group: attested only by its enrollment row. */
   | {
@@ -527,14 +535,23 @@ type RouteGate =
 type DeclaredRoute = { indexId: string; gate: RouteGate };
 
 /**
- * Every route the manifest declares, or null when its routing is open (one
- * index per jurisdiction, any jurisdiction), so the code cannot name them.
+ * Every route the generation has. One whose routing is open (one index per
+ * jurisdiction, any jurisdiction) has those its projection states name now; a
+ * legislation generation that records its countries declares one route for
+ * each, whether or not it holds a document of that country yet.
  */
-const declaredRoutes = (
+const readDeclaredRoutesTx = async (
+  tx: Transaction,
   manifest: CorpusIndexManifest,
-): DeclaredRoute[] | null => {
-  if (manifest.family !== "case_law") {
-    return null;
+): Promise<DeclaredRoute[]> => {
+  if (manifest.family === "legislation") {
+    const indexIds =
+      recordedLegislationIndexIds(manifest) ??
+      (await readCorpusIndexNamedRoutesTx(tx, manifest));
+    return indexIds.map((indexId) => ({
+      indexId,
+      gate: { type: "manifest" },
+    }));
   }
   const registered = new Map(
     registeredCorpusIndexGroups(manifest).map((group) => [
@@ -565,8 +582,6 @@ const declaredRoutes = (
 /** Why a route cannot be walked, or proven, now. */
 export type CorpusIndexRouteRefusal =
   | { type: "generation_absent" }
-  /** The manifest routes per jurisdiction; it declares no closed route set. */
-  | { type: "open_route_set" }
   | { type: "undeclared_route" }
   | {
       type: "unattested";
@@ -666,10 +681,7 @@ const admitRouteTx = async (
   if (manifest === null) {
     return { type: "refused", refusal: { type: "generation_absent" } };
   }
-  const routes = declaredRoutes(manifest);
-  if (routes === null) {
-    return { type: "refused", refusal: { type: "open_route_set" } };
-  }
+  const routes = await readDeclaredRoutesTx(tx, manifest);
   const declared = routes.find(({ indexId }) => indexId === route.indexId);
   if (declared === undefined) {
     return { type: "refused", refusal: { type: "undeclared_route" } };
@@ -867,7 +879,6 @@ const currentProofStarts = (
         ),
       );
     case "generation_absent":
-    case "open_route_set":
       return new Map();
     default:
       read satisfies never;
@@ -1674,11 +1685,12 @@ export type CurrentCorpusIndexRouteProof = {
 };
 
 /**
- * The proofs of every route the generation's manifest declares. Only
- * `all_current` names no route that is not ready, and it is returned only
- * when every declared route (at least one) is current: a route without a row
- * reads `never_proven`, never as absent from the list. `undeclared` lists
- * rows of routes the manifest no longer declares; they prove nothing.
+ * The proofs of every route the generation has (`readDeclaredRoutesTx`), less
+ * those a flip gives up. Only `all_current` names no route that is not ready,
+ * and it is returned only when every such route (at least one) is current: a
+ * route without a row reads `never_proven`, never as absent from the list.
+ * `undeclared` lists rows of routes the generation no longer has; they prove
+ * nothing.
  */
 export type CorpusIndexGenerationRouteProofs =
   | {
@@ -1691,10 +1703,7 @@ export type CorpusIndexGenerationRouteProofs =
       routes: CorpusIndexRouteProofReading[];
       undeclared: string[];
     }
-  | Extract<
-      CorpusIndexRouteRefusal,
-      { type: "generation_absent" | "open_route_set" }
-    >;
+  | Extract<CorpusIndexRouteRefusal, { type: "generation_absent" }>;
 
 /** Generous bound on the routes one generation has; a handful in practice. */
 const ROUTE_PROOFS_READ_MAX = 256;
@@ -1718,7 +1727,11 @@ export const readCorpusIndexRouteProofsTx = async (
   {
     maxAgeHours = CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
     operatorAcceptance,
-  }: CorpusIndexRouteProofReadAge = {},
+    givenUp = [],
+  }: CorpusIndexRouteProofReadAge & {
+    /** Countries one flip gives up; only an open route set has any. */
+    givenUp?: readonly CorpusIndexFlipGivenUp[];
+  } = {},
 ): Promise<CorpusIndexGenerationRouteProofs> => {
   if (
     !Number.isFinite(maxAgeHours) ||
@@ -1731,10 +1744,13 @@ export const readCorpusIndexRouteProofsTx = async (
   if (manifest === null) {
     return { type: "generation_absent" };
   }
-  const routes = declaredRoutes(manifest);
-  if (routes === null) {
-    return { type: "open_route_set" };
+  if (givenUp.length > 0 && !corpusIndexRouteSetIsOpen(manifest)) {
+    return panic(`${target.generation} cannot give up a route it declares`);
   }
+  const without = new Set(
+    givenUp.map(({ candidateIndexId }) => candidateIndexId),
+  );
+  const routes = await readDeclaredRoutesTx(tx, manifest);
   const enrolled = await readEnrollmentsTx(
     tx,
     target,
@@ -1793,10 +1809,11 @@ export const readCorpusIndexRouteProofsTx = async (
     rows.map((row) => [requiredText(row, "index_id"), row]),
   );
   const requiredRoutes = routes.filter(
-    ({ gate }) =>
-      gate.type === "manifest" ||
-      !CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT.includes(gate.indexGroup) ||
-      enrolled.has(gate.indexGroup),
+    ({ indexId, gate }) =>
+      !without.has(indexId) &&
+      (gate.type === "manifest" ||
+        !CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT.includes(gate.indexGroup) ||
+        enrolled.has(gate.indexGroup)),
   );
   const readings = requiredRoutes.map(
     ({ indexId, gate }): CorpusIndexRouteProofReading => {

@@ -387,6 +387,7 @@ export const METADATA_TEXT_DISPOSITIONS = {
   officiallyPublished: INSPECTED,
   officialPublication: INSPECTED,
   ojNotice: INSPECTED,
+  furtherEditionAttribution: INSPECTED,
   opinionAttribution: INSPECTED,
   organ: INSPECTED,
   orgao: INSPECTED,

@@ -26,7 +26,10 @@ import {
   type StatuteGazetteCountry,
 } from "@stll/api-contract/statute-query-capability";
 import { readStatuteQueryReferences } from "@stll/api-contract/statute-query-intent";
-import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
+import {
+  anchorEndsWithPath,
+  statuteAnchorKindPrefix,
+} from "@stll/legal-ast/statute-anchor-scheme";
 import { actIssuedFrom, pickNamedAct } from "@stll/legal-atlas/act-titles";
 import {
   locateGazetteCitations,
@@ -538,6 +541,7 @@ const createLawResolver =
     if (expression.type !== "expression") {
       return { status: "not_found", reason: "unknown_document" };
     }
+    const anchorScheme = STATUTE_ANCHOR_SCHEMES[grammar.country];
     // The next candidate is asked only when the one before it is missing.
     const readCited = async (
       remaining: readonly CitedProvision[],
@@ -563,11 +567,19 @@ const createLawResolver =
       });
       // A preview falls back to the whole provision when the cited unit is
       // not in it, so a cited subdivision counts only when its own block is
-      // there: `§ 52 písm. z)` never answers with all of § 52.
+      // there: `§ 52 písm. z)` never answers with all of § 52. The block may
+      // sit under a container the citation does not name (the Charter's
+      // `prilohy-cl_38-odst_2` for `čl. 38 odst. 2`), as the preview reads it.
+      const { citedAnchor } = provision;
       return "blocks" in preview &&
-        (provision.citedAnchor === undefined ||
+        (citedAnchor === undefined ||
           preview.blocks.some(
-            ({ anchorId }) => anchorId === provision.citedAnchor,
+            ({ anchorId }) =>
+              anchorId === citedAnchor ||
+              anchorEndsWithPath(anchorScheme, {
+                anchor: anchorId,
+                tail: citedAnchor,
+              }),
           ))
         ? { section: provision.section, preview }
         : await readCited(rest);

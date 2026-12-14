@@ -10,6 +10,7 @@ import {
   validatedCitationScopes,
 } from "@stll/case-law-parsers/citation-scopes";
 import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
+import { CitationDocument } from "@stll/legal-ast/document-ast";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -171,7 +172,7 @@ const readReplacedBlockAnchors = async ({
     corpus,
   });
   return ast !== undefined && hasPreparedUsableAst(ast)
-    ? replacedBlockAnchorsOf(ast)
+    ? replacedBlockAnchorsOf(new CitationDocument(ast))
     : null;
 };
 

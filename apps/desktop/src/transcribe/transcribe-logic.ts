@@ -10,6 +10,7 @@ import type { DictationAccess } from "../shared/dictation-access";
 export const TRANSCRIBE_FILE_EVENT = "transcribe-file";
 export const TRANSCRIBE_PIECE_EVENT = "transcribe-piece";
 export const TRANSCRIBE_FINISHED_EVENT = "transcribe-finished";
+export const TRANSCRIBE_LIVE_LEVEL_EVENT = "transcribe-live-level";
 
 export type TranscribeDestination = "local" | "cloud";
 

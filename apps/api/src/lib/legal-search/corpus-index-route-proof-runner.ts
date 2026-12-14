@@ -30,7 +30,8 @@
  *
  * Selected routes and renewal. A run may name routes of the requested
  * generation (`selection`); it then proves that generation alone, walks only
- * those routes, refuses a name the generation's manifest does not declare
+ * those routes, refuses a name that is not a route of the generation (one its
+ * manifest declares or, when that routes any country, one its states name)
  * before writing anything, and its `untilCurrent` ends once those routes are
  * current. A renewal with a bound of N hours runs before the first page
  * (`renewCorpusIndexRouteProofsTx`): a route whose proof's pass started less
@@ -843,7 +844,6 @@ const currentProofStartUs = (
       return status?.type === "current" ? status.provenPassStartedAtUs : null;
     }
     case "generation_absent":
-    case "open_route_set":
       return null;
     default:
       read satisfies never;
@@ -884,7 +884,6 @@ const isAnyProofCurrent = (
           reading.indexId === indexId && reading.status.type === "current",
       );
     case "generation_absent":
-    case "open_route_set":
       return false;
     default:
       read satisfies never;

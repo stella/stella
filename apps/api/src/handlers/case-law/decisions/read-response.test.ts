@@ -572,3 +572,24 @@ test.each([
     expect(decision.fulltext.startsWith(head.fulltext ?? "-")).toBe(true);
   },
 );
+
+test("metadata projection preserves publisherBlocked even when earlier keys exceed the node cap", () => {
+  const oversizedMetadata: Record<string, unknown> = {};
+  for (let index = 0; index < 40; index += 1) {
+    oversizedMetadata[`extra_${index}`] = { nested: index };
+  }
+  oversizedMetadata["publisherBlocked"] = {
+    blocked: true,
+    dateBlocked: "2020-01-01",
+  };
+  const decision = {
+    ...decisionWithText("text"),
+    metadata: oversizedMetadata,
+  };
+  const projected = projectDecisionReader(decision);
+  expect(schemaIssues(projected)).toEqual([]);
+  expect(projected.metadata["publisherBlocked"]).toEqual({
+    blocked: true,
+    dateBlocked: "2020-01-01",
+  });
+});

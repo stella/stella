@@ -1,6 +1,10 @@
 import * as v from "valibot";
 
-import type { Block, HeadingBlock } from "./document-ast.js";
+import {
+  type Block,
+  documentParts,
+  type HeadingBlock,
+} from "./document-ast.js";
 
 /**
  * How much of a document a read carries. `whole` is the document as stored;
@@ -119,10 +123,47 @@ const isHeading = (block: Block): block is HeadingBlock =>
  * derivable plain text) both are one, so either is bounded by what it costs
  * as it is sent.
  */
-export type WindowableAst = { blocks: readonly { type: string }[] };
+type WindowableBlocks = readonly { type: string }[];
+
+type WindowableEdition = { sourceRowId: string; blocks: WindowableBlocks };
+
+export type WindowableAst = {
+  blocks: WindowableBlocks;
+  furtherEditions?: readonly WindowableEdition[];
+};
+
+const editionBytesWithin = (
+  editions: readonly WindowableEdition[],
+  budget: number,
+): number | null => {
+  if (editions.length === 0) {
+    return 0;
+  }
+  // Measure the array and each row's envelope separately so the window need
+  // not serialize a whole edition whose opening already exhausts the budget.
+  let bytes = 2 + editions.length - 1;
+  for (const { sourceRowId, blocks } of editions) {
+    bytes +=
+      serializedBytes({ sourceRowId, blocks: [] }) +
+      Math.max(0, blocks.length - 1);
+    for (const block of blocks) {
+      if (bytes > budget) {
+        return null;
+      }
+      bytes += serializedBytes(block);
+    }
+  }
+  return bytes <= budget ? bytes : null;
+};
+
+type Windowed<TAst extends WindowableAst> = Omit<TAst, "furtherEditions"> & {
+  furtherEditions?: NonNullable<TAst["furtherEditions"]>;
+};
 
 type AstWindow<TAst extends WindowableAst> = {
-  ast: TAst;
+  ast: Windowed<TAst>;
+  omittedEditions: number;
+  blockCount: number;
   /** Serialized bytes of the head's blocks (the later headings excluded). */
   headBytes: number;
   headBlockCount: number;
@@ -143,21 +184,37 @@ export const windowDocumentAst = <TAst extends WindowableAst>(
   ast: TAst,
   budget: DocumentWindowBudget,
 ): AstWindow<TAst> => {
-  const head = takeWithin(ast.blocks, budget.headBytes);
-  if (head.taken.length === ast.blocks.length) {
+  const { primary, editions } = documentParts(ast);
+  const head = takeWithin(primary, budget.headBytes);
+  const primaryFits = head.taken.length === primary.length;
+  const blockCount = editions.reduce(
+    (count, { blocks }) => count + blocks.length,
+    primary.length,
+  );
+  const editionBytes = primaryFits
+    ? editionBytesWithin(editions, budget.headBytes - head.bytes)
+    : null;
+  if (editionBytes !== null) {
     return {
       ast,
-      headBytes: head.bytes,
-      headBlockCount: ast.blocks.length,
+      omittedEditions: 0,
+      blockCount,
+      headBytes: head.bytes + editionBytes,
+      headBlockCount: primary.length,
       outlineComplete: true,
     };
   }
-  const laterHeadings = ast.blocks
+  // A head read leaves further editions for the whole read after hydration.
+  const laterHeadings = primary
     .slice(head.taken.length)
     .filter((block) => block.type === "heading");
   const outline = takeWithin(laterHeadings, budget.outlineBytes);
+  const { furtherEditions: _editions, ...base } = ast;
+  const partial = { ...base, blocks: [...head.taken, ...outline.taken] };
   return {
-    ast: { ...ast, blocks: [...head.taken, ...outline.taken] },
+    ast: partial,
+    omittedEditions: editions.length,
+    blockCount,
     headBytes: head.bytes,
     headBlockCount: head.taken.length,
     outlineComplete: outline.taken.length === laterHeadings.length,
@@ -232,18 +289,22 @@ export type DocumentText<TAst extends WindowableAst> = {
 export const windowDocumentText = <TAst extends WindowableAst>(
   read: DocumentText<TAst>,
   budget: DocumentWindowBudget,
-): DocumentText<TAst> & { documentWindow: DocumentWindow } => {
+): DocumentText<Windowed<TAst>> & { documentWindow: DocumentWindow } => {
   const ast =
     read.documentAst === null
       ? null
       : windowDocumentAst(read.documentAst, budget);
+  const remaining = budget.headBytes - (ast?.headBytes ?? 0);
   const cutText =
-    read.fulltext === null
-      ? null
-      : cutFulltext(read.fulltext, budget.headBytes - (ast?.headBytes ?? 0));
-  const blockCount = read.documentAst?.blocks.length ?? 0;
+    read.fulltext === null ? null : cutFulltext(read.fulltext, remaining);
+  const blockCount = ast?.blockCount ?? 0;
   const headBlockCount = ast?.headBlockCount ?? 0;
-  if (headBlockCount === blockCount && cutText === null) {
+  const primaryBlockCount = read.documentAst?.blocks.length ?? 0;
+  if (
+    headBlockCount === primaryBlockCount &&
+    (ast?.omittedEditions ?? 0) === 0 &&
+    cutText === null
+  ) {
     return { ...read, documentWindow: WHOLE_DOCUMENT_WINDOW };
   }
   return {

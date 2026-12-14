@@ -81,6 +81,58 @@ const revisionCases = [
   "16 U.S.C. § 8–1",
   "26 C.F.R. § 1.401(k)-1(a)(1) and (2)",
   "42 U.S.C. § 2000e–2 et seq.",
+  "42 U.S.C. § 1983(a)(1)(A)(i)(I)(aa)(AA), (BB)(1) and (CC)(b)(c)",
+  "9 U.S.C. §§\n10 and\n11 and\n12 and\n13 and\n14 and\n15.",
+  // A listed path, by the level of its first marker.
+  "42 U.S.C. § 1983(a)(1), (2)",
+  "42 U.S.C. § 1983(a)(1)(A), (B)",
+  "42 U.S.C. § 1983(a)(1), (b)(2)",
+  "42 U.S.C. § 1983(a)(i), (b)(ii)",
+  "42 U.S.C. § 1983(a)(1)(A)(iv) and (v)",
+  "42 U.S.C. § 1983(a)(1)(A)(ii), (v)(2)",
+  "42 U.S.C. § 1983(a)(1)(A)(i), (v), (vi)",
+  "42 U.S.C. § 1983(a)(1)(A)(i) and (v)",
+  "20 C.F.R. § 404.1520(a)(4)(v), (g)",
+  "20 C.F.R. § 404.1520(a)(1)(i)(A)(1) and (2)",
+  "20 C.F.R. § 404.1520(a)(1)(i)(A)(1)(i)(I)(aa), (bb)(AA), (cc)",
+  "42 U.S.C. § 1983(a)(1)(A)(iv), (v), (w), and (x)",
+  "20 C.F.R. § 404.1520(a)(1)(i)(A)(2), (3), and (4)(i)(B)",
+  "42 U.S.C. § 1983(i)(1) and (ii)",
+  "42 U.S.C. § 1983(a)(l)(C)(i), (iii)",
+  "section 636(b)(l) of title 28, 42 U.S.C. § 1396a(k), (l) and (m)",
+  `42 U.S.C. § 1983(a)${", (b)(1)".repeat(64)}, § 1985`,
+  // A further number, with and without what shows it to be a section.
+  "42 U.S.C. § 1983, 100 Stat. 1234",
+  "42 U.S.C. § 1983, 2020 WL 12345",
+  "42 U.S.C. § 1983, 12-3456",
+  "42 U.S.C. § 1983; 1. Background",
+  "42 U.S.C. § 1983 and 1985",
+  "42 U.S.C. § 1983 and § 1985",
+  "42 U.S.C. § 1983 and 1985(3)",
+  "42 U.S.C. § 1983 and § 5 of the Clayton Act",
+  "42 U.S.C. §§ 1983, 1985",
+  "42 U.S.C. §§ 1, 3, 12-3456",
+  "42 U.S.C. §§ 1983, 1988, 10/12/2020",
+  "42 U.S.C. §§ 1983, 1988, 20-cv-1234",
+  "42 U.S.C. §§ 1983, 1988, 2020-1234",
+  "42 U.S.C. §§ 1983, 1988, 2020, as amended",
+  "42 U.S.C. §§ 1983, 1988, 1. Background",
+  "28 U.S.C. §§ 1, 2, 3d ed.",
+  "11 U.S.C. §§ 101, 362, 500 dollars",
+  "20 C.F.R. § 404.1520, 12.34 percent",
+  "42 U.S.C. § 2000e, 2000e-5",
+  "15 U.S.C. §§ 78n(d) and 78n(e), 1970, as amended",
+  "18 U.S.C. §§ 924(a), 1963.",
+  "28 U.S.C.\n24\n\n§ 1915A(a)",
+  "42 U.S.C. § 1985(3),7 § 1986,8 § 1988",
+  "20 C.F.R. 404.1565 and 416.965, 3.5 percent",
+  "42 U.S.C. § 2000e to 2000e-17",
+  "42 U.S.C. § 1981 through 1983",
+  "42 U.S.C. § 1981 to 1983",
+  "42 U.S.C. 2018 ed.",
+  "28 U.S.C. 1331 (2018)",
+  "FAR 52.212-5 and FAR § 31.204",
+  "HOW FAR 12.500 MILES, FAR § 91.103, FAR 4.5(c)",
 ];
 
 const revisionFixture = {
@@ -105,7 +157,7 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  2: "8a592238ba59bbc3ec19d5acfbd418b9ffee463ee37785174ebd1a54e09037ce",
+  5: "ac1729cec97494dee89d208fea0c7523b02ce693f6fa6fe0906b95b4eeb2202d",
 };
 
 test("the revision pins citation spans, targets and publisher identities", () => {

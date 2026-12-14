@@ -20,10 +20,12 @@ import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-piec
 import {
   readerSelectionMatches,
   visibleDecisionBlocks,
+  visibleDecisionParts,
   visibleReaderAnchorPiecesOf,
 } from "@stll/legal-ast/case-law-reader";
 import {
   type DocumentAst,
+  documentParts,
   parseDocumentAst,
 } from "@stll/legal-ast/document-ast";
 import { BidiText } from "@stll/ui/bidi-text";
@@ -115,7 +117,6 @@ import {
   MarginCitationFilterBar,
   useMarginCitationFilter,
 } from "@/features/case-law/components/case-viewer/margin-citation-filter";
-import { paragraphRangeIndices } from "@/features/case-law/components/case-viewer/paragraph-reference.logic";
 import { READER_ASIDE_RESIZE_SLOT } from "@/features/case-law/components/case-viewer/reader-aside-slots";
 import { useDecisionAnnotationSurface } from "@/features/case-law/components/case-viewer/use-decision-annotation-surface";
 import { useDecisionCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-citation-anchors";
@@ -123,7 +124,10 @@ import { useDecisionProvisionAnchors } from "@/features/case-law/components/case
 import { useDecisionStatuteCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-statute-citation-anchors";
 import { ReaderProvisionModeToggle } from "@/features/case-law/components/reader-provision-mode-toggle";
 import { heldAnchorTarget } from "@/features/case-law/decision-anchor-resolution.logic";
-import { withSeparateOpinion } from "@/features/case-law/decision-outline.logic";
+import {
+  primaryDecisionOutline,
+  withSeparateOpinion,
+} from "@/features/case-law/decision-outline.logic";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
@@ -143,6 +147,7 @@ import { forceReflow } from "@/lib/utils";
 import { useUnresolvedCitationTelemetry } from "./paragraph-citation-telemetry";
 import {
   citedDecisionRead,
+  readerCitationView,
   resolveReaderAnswerCitation,
 } from "./reader-answer-citation.logic";
 import {
@@ -152,6 +157,7 @@ import {
 import {
   attachReaderAnswerMarkers,
   jumpReaderAnswerCitation,
+  jumpToReaderRange,
   openReaderAnswerFromMark,
   readerAnswerAnchors,
 } from "./reader-answer-navigation";
@@ -239,9 +245,6 @@ export type DecisionWorkspaceProps =
 /** A decision without a parsed body has no blocks to range over. */
 const NO_BLOCKS: DocumentAst["blocks"] = [];
 
-const decisionBlocks = (ast: DocumentAst | null): DocumentAst["blocks"] =>
-  ast?.blocks ?? NO_BLOCKS;
-
 /** What a landing settled on, for keying it: its block, or its state. */
 const landingTargetKey = (
   landing: ReturnType<typeof decisionParagraphLanding>,
@@ -256,7 +259,7 @@ type WorkspaceHeldAnchorsOptions = {
   answerParagraphIds: readonly string[];
   /** False while only the decision's head is on screen. */
   wholeShown: boolean;
-  blocks: DocumentAst["blocks"];
+  ast: DocumentAst | null;
 };
 
 /**
@@ -268,10 +271,11 @@ const useWorkspaceHeldAnchors = ({
   decisionId,
   fragment,
   answerParagraphIds,
-  blocks,
+  ast,
   wholeShown,
 }: WorkspaceHeldAnchorsOptions) => {
   const fragmentAnchorId = fragmentBlockAnchor(fragment);
+  const { primary, editions } = documentParts(ast ?? { blocks: NO_BLOCKS });
   const resolve = useHeldDecisionAnchors({
     decisionId,
     anchors: [
@@ -279,7 +283,12 @@ const useWorkspaceHeldAnchors = ({
       // A paragraph past the head has not moved: it has not arrived yet.
       ...(wholeShown ? answerParagraphIds : []),
     ],
-    currentAnchors: new Set(blocks.map(({ anchorId }) => anchorId)),
+    currentAnchors: new Set([
+      ...primary.map(({ anchorId }) => anchorId),
+      ...editions.flatMap(({ blocks }) =>
+        blocks.map(({ anchorId }) => anchorId),
+      ),
+    ]),
   });
   return {
     resolve,
@@ -598,7 +607,9 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const format = useFormatter();
   const outlineLabels = useOutlineRailLabels();
   const ast = parseDocumentAst(decision.documentAst);
-  const astBlocks = decisionBlocks(ast);
+  const visible = visibleDecisionParts(ast, decision.caseNumberType);
+  const { primary, visibleBlocks: marginBlocks } = visible;
+  const citationView = readerCitationView(visible);
   // The case's citable name, for the legal copy modes.
   const caseName = decisionCaseName({
     ast,
@@ -615,7 +626,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     ecli: decision.ecli ?? null,
     id: decisionId,
     name: caseName,
-    paragraphNumberByAnchorId: courtParagraphNumbersByAnchor(astBlocks),
+    paragraphNumberByAnchorId: courtParagraphNumbersByAnchor(marginBlocks),
   } as const satisfies ReaderAnnotationTarget;
   const { element: contentElement, attach: attachContent } =
     useReaderElement<HTMLElement>();
@@ -661,7 +672,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       (answer) => answer.anchor.spans[0].paragraphId,
     ),
     wholeShown,
-    blocks: astBlocks,
+    ast,
   });
   // Answers sit in the notes column while it has room, and inline once the
   // layout collapses it to nothing.
@@ -744,7 +755,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     }),
   );
   useUnresolvedCitationTelemetry({
-    blocks: astBlocks,
+    blocksForAnchor: citationView.blocksForAnchor,
     ranges: ownCitationRanges({ answerCitations, decisionId, wholeShown }),
     source: decisionId,
   });
@@ -804,7 +815,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
         resolveReaderAnswerCitation({
           citation,
           decisionId,
-          blocks: astBlocks,
+          view: citationView,
           formatNumber: format.number,
           readCitedDecision: (id) =>
             citedDecisionReads.get(id) ??
@@ -931,8 +942,16 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     generateDecisionAnalysis();
   };
 
-  const { hasAnalysis, isAnalyzing, analysisTree, completeAnalysis } =
-    decisionAnalysisView(analysisState);
+  const {
+    hasAnalysis,
+    isAnalyzing,
+    analysisTree: tree,
+    completeAnalysis,
+  } = decisionAnalysisView(analysisState);
+  const { primary: outlineBlocks, tree: analysisTree } = primaryDecisionOutline(
+    ast,
+    tree,
+  );
 
   // Contents places the sections as they stream in, beside the document's
   // own headings; with AI notes filtered out it is the headings alone.
@@ -976,7 +995,6 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     sessionId: landingSessionId,
   });
 
-  const marginBlocks = visibleDecisionBlocks(ast, decision.caseNumberType);
   const showsMarginProvisions =
     provisions.expandProvisions && answerPlacement === "gutter";
   const marginCitations = useMarginCitationFilter({
@@ -991,36 +1009,12 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
 
   const jumpToAnchor = (anchorId: string, endAnchorId = anchorId) => {
     setLandingAnchorId(undefined);
-    const container = mainRef.current;
-    const el = container?.querySelector<HTMLElement>(
-      `#${CSS.escape(anchorId)}`,
-    );
-    if (!container || !el) {
-      return;
-    }
-    scrollReaderToBlock(el, container);
-    const blocks = astBlocks;
-    const range = paragraphRangeIndices(blocks, {
-      startAnchorId: anchorId,
+    jumpToReaderRange({
+      container: mainRef.current,
+      citationView,
+      anchorId,
       endAnchorId,
     });
-    const highlighted =
-      range === null ? [] : blocks.slice(range.startIndex, range.endIndex + 1);
-    const highlightedElements = highlighted
-      .map((block) =>
-        container.querySelector<HTMLElement>(`#${CSS.escape(block.anchorId)}`),
-      )
-      .filter((blockElement) => blockElement !== null);
-    if (highlightedElements.length === 0) {
-      highlightedElements.push(el);
-    }
-    for (const blockElement of highlightedElements) {
-      delete blockElement.dataset["highlight"];
-    }
-    forceReflow(el);
-    for (const blockElement of highlightedElements) {
-      blockElement.dataset["highlight"] = "";
-    }
   };
 
   // The model's headnote and abstract open the decision, under the court's
@@ -1033,7 +1027,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     hasAiHeadnotes(completeAnalysis) ? (
       <AiHeadnotes
         analysis={completeAnalysis}
-        blocks={astBlocks}
+        blocks={outlineBlocks}
         language={decision.language}
         onAnchorClick={jumpToAnchor}
       />
@@ -1043,7 +1037,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     if (analysisTree.length === 0 || !ast) {
       return undefined;
     }
-    const anchorIds = ast.blocks.map((b) => b.anchorId);
+    const anchorIds = outlineBlocks.map((b) => b.anchorId);
     return buildSectionMap(analysisTree, anchorIds);
   })();
 
@@ -1068,7 +1062,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   // The analysis follows the notes filter; who wrote separately is the
   // court's, not a note, so their entry stays whatever the filter shows.
   const railOutline = withSeparateOpinion({
-    blocks: marginBlocks,
+    blocks: primary,
     formatPortraitCredit: (source) =>
       t("caseLaw.viewer.portraitCredit", { source }),
     judges: decision.judges,
@@ -1199,7 +1193,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       >
         <LegalReaderControls
           textScale={textScale}
-          blocks={ast === null ? [] : ast.blocks}
+          blocks={outlineBlocks}
           content={contentElement}
           analysis={analysisContents}
           viewport={viewportElement}

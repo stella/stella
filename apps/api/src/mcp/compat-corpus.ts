@@ -44,6 +44,7 @@ import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
+import { decisionEditions } from "@/api/mcp/case-law-decision-outline";
 import { hitInReadingLanguage } from "@/api/mcp/case-law-reading-languages";
 import { encodeCompatId } from "@/api/mcp/compat-ids";
 import type { McpRequestResources } from "@/api/mcp/context";
@@ -193,7 +194,10 @@ const assertCapCoversAdmittedCountries = (
   if (admitted.length > cap) {
     panic(
       `The ${source} compat page cap is smaller than the admitted country list`,
-      { admitted: admitted.length, cap },
+      {
+        admitted: admitted.length,
+        cap,
+      },
     );
   }
 };
@@ -656,13 +660,16 @@ export const readCompatDecision = async ({
     };
   }
 
+  const ast = parseCachedDecisionAst(decision.documentAst);
   return {
     type: "read",
     text:
+      (ast && decisionEditions(ast)?.text) ??
       toPlainCorpusText({
-        blocks: parseCachedDecisionAst(decision.documentAst)?.blocks ?? null,
+        blocks: ast?.blocks ?? null,
         fulltext: decision.fulltext,
-      }) ?? "",
+      }) ??
+      "",
     title: caseLawDecisionHeading(decision),
     reference: projectDecisionReference(decision),
     url,

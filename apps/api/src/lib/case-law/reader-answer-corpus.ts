@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { visibleReaderAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import { courtParagraphNumbersByAnchor } from "@stll/legal-ast/court-paragraph-number";
+import { allDocumentBlocks } from "@stll/legal-ast/document-ast";
 
 import { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -177,7 +178,9 @@ export const readReaderAnswerDecision = async (
       if (read?.status !== "read" || read.ast === null) {
         return null;
       }
-      const courtNumbers = courtParagraphNumbersByAnchor(read.ast.blocks);
+      const courtNumbers = courtParagraphNumbersByAnchor(
+        allDocumentBlocks(read.ast),
+      );
       return {
         decisionId: read.decision.id,
         language: read.decision.language,

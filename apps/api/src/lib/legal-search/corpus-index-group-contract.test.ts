@@ -6,7 +6,9 @@ import {
   US_COURT_PARTITIONS,
   US_COURTS,
 } from "@stll/api-contract/us-courts";
+import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
 
+import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
   CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES,
   CASE_LAW_INDEX_GROUP_CONTRACT_OF,
@@ -39,6 +41,7 @@ import {
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexConfigFromManifest,
+  corpusIndexContractDigest,
   corpusIndexIdFromManifest,
   type CorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -553,16 +556,17 @@ test("each generation's USA contract gives its cursors an identity of their own"
 
 const V9 = CORPUS_INDEX_MANIFESTS.case_law_v9;
 
-const provisionKeysContract = (): ProvisionKeysGroupContract => {
-  const contract = resolveCorpusIndexGroupContract({
-    manifest: V9,
-    indexGroup: "cze",
-  });
+const provisionKeysContractOf = (
+  manifest: CorpusIndexManifest,
+  indexGroup: string,
+): ProvisionKeysGroupContract => {
+  const contract = resolveCorpusIndexGroupContract({ manifest, indexGroup });
   if (contract.type !== "provision_keys_v1") {
-    throw new Error(`cze resolved to ${contract.type}`);
+    throw new Error(`${indexGroup} resolved to ${contract.type}`);
   }
   return contract;
 };
+const provisionKeysContract = () => provisionKeysContractOf(V9, "cze");
 
 test("the group map is per generation: Czech keeps cs_sk until v9 and every other group is unmoved", () => {
   for (const order of [3, 5, 8]) {
@@ -676,7 +680,7 @@ test("a group's contract moves only from the generation that declares the change
     ["case_law_v8", "court_partition_v1"],
     ["case_law_v10", "court_partition_v1"],
     ["case_law_v11", "court_partition_v1"],
-    ["case_law_v13", "base"],
+    ["case_law_v13", "provision_keys_v1"],
   ]);
   // A court filter adds no partition where the index maps none.
   expect(
@@ -733,6 +737,51 @@ test("the partial generation holds one group: Czech decisions with the provision
   expect(() => corpusIndexConfigFromManifest(V9, "case_law_v9_cze")).toThrow(
     "provision_keys_v1 group contract",
   );
+});
+
+test("a provision keys group states where its keys come from, and how they are read and built is part of its digest", () => {
+  const V13 = CORPUS_INDEX_MANIFESTS.case_law_v13;
+  const czech = provisionKeysContract();
+  const us = provisionKeysContractOf(V13, "usa");
+  expect(czech.keySource).toEqual({ type: "recorded_links" });
+  expect(czech.artifact.provisionKeys).not.toHaveProperty("source");
+  // The digest the Czech group was declared under before sources had names.
+  expect(czech.effectiveDigest).toBe(
+    "88a43349fc66da2b8e5a24344acfc0891830f71e867809cca0772bcc635f76ae",
+  );
+
+  const source = {
+    type: "us_code_reader",
+    readerRevision: US_CODE_READER_REVISION,
+    keyBuilderDigest: usKeyBuilderDigest(),
+  } as const;
+  expect(us.keySource).toEqual(source);
+  expect(us.artifact.provisionKeys.source).toEqual(source);
+  expect(us.effectiveDigest).toBe(corpusIndexContractDigest(us.artifact));
+  for (const other of [
+    { ...source, readerRevision: US_CODE_READER_REVISION + 1 },
+    { ...source, keyBuilderDigest: "0".repeat(64) },
+  ]) {
+    expect(
+      corpusIndexContractDigest({
+        ...us.artifact,
+        provisionKeys: { ...us.artifact.provisionKeys, source: other },
+      }),
+    ).not.toBe(us.effectiveDigest);
+  }
+  // The same field, mapped the same way, over each generation's own mapping.
+  const mappingOf = ({ indexConfig }: ProvisionKeysGroupContract) =>
+    indexConfig.doc_mapping.field_mappings.find(
+      ({ name }) => name === PROVISION_KEYS_FIELD,
+    ) ?? panic("The group maps no provision keys");
+  expect(mappingOf(us)).toEqual(mappingOf(czech));
+  expect(us.indexConfig.doc_mapping).toEqual({
+    ...V13.engine.indexConfig.doc_mapping,
+    field_mappings: [
+      ...V13.engine.indexConfig.doc_mapping.field_mappings,
+      mappingOf(us),
+    ],
+  });
 });
 
 test("the provision keys group maps one raw multi-valued keyword and changes nothing else", () => {

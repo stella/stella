@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "from": "17f8ca10ef01bced40bfa61106877d08cb0332b1d4c85e84e9abef35385f4754",
+    "to": "e7402b15ad69e354ec1fa956ae1512cdb2c1e6d2e710b0006350b7e148b7f4ca",
+    "reason": "The legislation bootstrap canonical row read re-applies the walk's country condition on the locked rows, with the same lock, the other predicates, ordering and row bound unchanged."
+  }
+]

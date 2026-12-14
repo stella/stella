@@ -720,6 +720,9 @@
     "transcribing": "Przepisuję…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Dotknij Otwórz ustawienia klawiatury i włącz stella.",
+    "androidSetupMic": "Zezwól na dostęp do mikrofonu, aby klawiatura mogła nagrywać bezpośrednio.",
+    "androidSetupSwitch": "Dotknij Zmień klawiaturę lub ikonę klawiatury w dowolnej aplikacji i wybierz stella.",
     "fullAccessBody": "Klawiatura nie może używać mikrofonu, więc nagrywa i przepisuje za nią aplikacja stella, tak jak w rozmowie. Pełny dostęp pozwala klawiaturze i aplikacji na tym iPhonie przekazywać sobie początek i koniec dyktowania oraz jego tekst. Klawiatura nie zachowuje niczego, co piszesz, i sama nie łączy się z siecią.",
     "fullAccessNotSeen": "Klawiatura nie działała jeszcze z pełnym dostępem.",
     "fullAccessOn": "Klawiatura działa z pełnym dostępem.",
@@ -731,6 +734,7 @@
     "micDenied": "Aplikacja stella nie może używać mikrofonu. Zezwól na to w Ustawieniach.",
     "micFailed": "Nie udało się włączyć mikrofonu. Spróbuj ponownie.",
     "micOff": "Mikrofon jest wyłączony. Aby dyktować, stuknij mikrofon na klawiaturze.",
+    "openKeyboardSettings": "Otwórz ustawienia klawiatury",
     "openSettings": "Otwórz Ustawienia",
     "recordingHere": "Nagrywam dla klawiatury stella. Wróć do aplikacji, w której piszesz, linkiem powrotu w lewym górnym rogu lub przesunięciem wzdłuż dolnej krawędzi, i zatrzymaj dyktowanie na klawiaturze.",
     "settingsHint": "Dyktuj do dowolnej aplikacji mikrofonem na klawiaturze.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Na tym samym ekranie włącz Zezwól na pełny dostęp.",
     "setupSwitch": "W dowolnej aplikacji dotknij i przytrzymaj klawisz z globusem, a potem wybierz stella.",
     "setupTitle": "Włączanie",
+    "switchKeyboard": "Zmień klawiaturę",
     "title": "Klawiatura stella",
     "warmActive": "Mikrofon pozostaje gotowy do {time}.",
     "warmHint": "Przez wybrany czas aplikacja stella po dyktowaniu trzyma mikrofon otwarty w tle, więc kolejne zaczyna się od razu z klawiatury. iOS pokazuje w tym czasie wskaźnik mikrofonu. Nic nie jest nagrywane ani wysyłane, dopóki nie stukniesz mikrofonu na klawiaturze. Gdy opcja jest wyłączona, klawiatura otwiera aplikację stella przy każdym dyktowaniu.",
@@ -1067,6 +1072,11 @@
     "toggleList": "Pokaż lub ukryj listę"
   },
   "signIn": {
+    "continueWithApple": "Kontynuuj przez Apple",
+    "continueWithEmail": "Kontynuuj przez e-mail",
+    "continueWithGoogle": "Kontynuuj przez Google",
+    "continueWithMicrosoft": "Kontynuuj przez Microsoft",
+    "continueWithSso": "Jednokrotne logowanie (SSO)",
     "done": "Gotowe",
     "errors": {
       "address": "Wpisz adres https, na przykład stella.example.com.",

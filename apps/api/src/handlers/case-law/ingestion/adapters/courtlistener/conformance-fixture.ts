@@ -12,6 +12,16 @@ import {
 } from "./test-records";
 
 /** Synthetic column census: values exercise every declared projection, including optional ones. */
+const alternateRenditions = (row: string) =>
+  Object.fromEntries(
+    [...COURTLISTENER_TEXT_FORMATS, "xml_scan"]
+      .filter((column) => column !== "xml_harvard")
+      .map((column) => [
+        column,
+        `${column} ${row}: Žluťoučký 東京\u0000retained\u200btext`,
+      ]),
+  );
+
 const record = () =>
   courtListenerRecord({
     cluster: clusterRow({
@@ -46,17 +56,17 @@ const record = () =>
     }),
     opinions: [
       opinionRow({
-        ...Object.fromEntries(
-          [...COURTLISTENER_TEXT_FORMATS, "xml_scan"]
-            .filter((column) => column !== "xml_harvard")
-            .map((column) => [
-              column,
-              `${column}: Žluťoučký 東京\u0000retained\u200btext`,
-            ]),
-        ),
+        ...alternateRenditions("lead"),
         author_str: "Byron White",
         author_id: "3045",
         download_url: "https://www.courtlistener.com/example.pdf",
+      }),
+      // The same writing as one combined row: kept as a further edition.
+      opinionRow({
+        ...alternateRenditions("combined"),
+        id: "9109420",
+        type: "010combined",
+        author_str: "Byron White",
       }),
     ],
     judgeRelations: {

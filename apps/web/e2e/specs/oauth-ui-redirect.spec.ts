@@ -4,6 +4,10 @@ import {
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import {
+  PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+} from "@stll/api-contract/professional-use";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/node";
 
 import { expect, test } from "../helpers/test";
@@ -108,6 +112,86 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
     expect(bridgedParams.get("state")).toBe(`state-${token}`);
     expect(bridgedParams.get("sig")).not.toBeNull();
 
+    expect(new URL(page.url()).hash).toBe(redirect.hash);
+
+    // Complete a real sign-in in the browser context carrying the bridged
+    // oauth_query so the session cookie stays attached to `page` and the
+    // post-login continuation is navigated and rendered on frontend routes.
+    const webOrigin = new URL(WEB_BASE_URL).origin;
+    const email = `oauth-bridge-${token}@stella.dev`;
+    const sendOtp = await page.request.post(
+      `${AUTH_BASE_URL}/email-otp/send-verification-otp`,
+      {
+        data: { email, type: "sign-in" },
+        headers: { origin: webOrigin },
+      },
+    );
+    expect(sendOtp.ok(), await sendOtp.text()).toBe(true);
+    const otpResponse = await page.request.get(
+      `${API_BASE_URL}/dev-public/last-otp?email=${encodeURIComponent(email)}`,
+      { headers: { origin: webOrigin } },
+    );
+    expect(otpResponse.ok(), await otpResponse.text()).toBe(true);
+    const otpPayload: unknown = await otpResponse.json();
+    if (
+      typeof otpPayload !== "object" ||
+      otpPayload === null ||
+      !("otp" in otpPayload) ||
+      typeof otpPayload.otp !== "string"
+    ) {
+      throw new Error("The development OTP response had no OTP");
+    }
+
+    const signInResponse = await page.request.post(
+      `${AUTH_BASE_URL}/sign-in/email-otp`,
+      {
+        data: {
+          email,
+          otp: otpPayload.otp,
+          [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
+            PROFESSIONAL_USE_STATEMENT_VERSION,
+          oauth_query: bridgedQuery,
+        },
+        headers: { origin: webOrigin },
+      },
+    );
+    expect(signInResponse.ok(), await signInResponse.text()).toBe(true);
+    const signInPayload: unknown = await signInResponse.json();
+    expect(signInPayload).toEqual(
+      expect.objectContaining({
+        redirect: true,
+        url: expect.any(String),
+      }),
+    );
+    const redirectUrl =
+      typeof signInPayload === "object" &&
+      signInPayload !== null &&
+      "url" in signInPayload &&
+      typeof signInPayload.url === "string"
+        ? signInPayload.url
+        : "";
+    const postLoginUrl = new URL(redirectUrl, `${WEB_BASE_URL}/`);
+    expect(postLoginUrl.pathname.startsWith("/oauth-ui")).toBe(false);
+    expect(postLoginUrl.searchParams.has("sig")).toBe(false);
+    expect(["/auth", "/consent", "/auth/organization"]).toContain(
+      postLoginUrl.pathname,
+    );
+    expect(
+      new URLSearchParams(postLoginUrl.hash.slice(1)).get("oauth_query"),
+    ).not.toBeNull();
+
+    const continuationResponse =
+      (await page.goto(postLoginUrl.toString(), {
+        waitUntil: "domcontentloaded",
+      })) ?? (await page.reload({ waitUntil: "domcontentloaded" }));
+    expect(continuationResponse?.status()).toBe(200);
+    await expect(page).toHaveURL(/\/(consent|auth\/organization)(#|$)/u, {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await expect(page.getByRole("heading").first()).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+
     const signedRequestUrls = requestUrls.filter((url) => {
       try {
         return new URL(url).searchParams.has("sig");
@@ -116,7 +200,14 @@ test("the real OAuth authorization redirect keeps its signed query in the fragme
       }
     });
     expect(signedRequestUrls).toEqual([]);
-    expect(new URL(page.url()).hash).toBe(redirect.hash);
+    const oauthUiRequestUrls = requestUrls.filter((url) => {
+      try {
+        return new URL(url).pathname.startsWith("/oauth-ui");
+      } catch {
+        return false;
+      }
+    });
+    expect(oauthUiRequestUrls).toEqual([]);
   } finally {
     await apiRequest.dispose();
   }

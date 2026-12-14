@@ -24,6 +24,7 @@ import {
   createRouteErrorLifecycleController,
   resolveCaughtRouteTemplate,
 } from "@/lib/analytics/route-error-lifecycle";
+import { createRouteNavigationTiming } from "@/lib/analytics/route-navigation-timing";
 import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
@@ -130,12 +131,37 @@ export function getRouter() {
     defaultPendingMinMs: 300,
     ssr: getRequestSsrOptions(),
   });
+  const routeTemplates = new Set<string>(WEB_ROUTE_TEMPLATES);
+  const routeNavigationTiming = import.meta.env.SSR
+    ? undefined
+    : createRouteNavigationTiming({
+        analytics: analyticsValue.analytics,
+        routeTemplates,
+      });
   getWebHangDetector()?.attach({
     analytics: analyticsValue.analytics,
-    routeTemplates: new Set(WEB_ROUTE_TEMPLATES),
+    routeTemplates,
   });
-  readCaughtRouteTemplate = () =>
-    resolveCaughtRouteTemplate(router.state.matches);
+  readCaughtRouteTemplate = () => {
+    routeNavigationTiming?.cancel();
+    return resolveCaughtRouteTemplate(router.state.matches);
+  };
+
+  let hasResolvedInitialRoute = false;
+  if (routeNavigationTiming !== undefined) {
+    router.subscribe("onBeforeNavigate", ({ pathChanged }) => {
+      if (hasResolvedInitialRoute && pathChanged) {
+        routeNavigationTiming.start();
+      }
+    });
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          routeNavigationTiming.cancel();
+        }
+      });
+    }
+  }
 
   router.subscribe("onResolved", () => {
     resolvedRouteIdsStore.setState({
@@ -153,6 +179,11 @@ export function getRouter() {
     routeErrorLifecycle.routeResolved(path);
     setUserErrorRouteTemplate(path);
     analyticsValue.analytics.capturePageViewed({ path });
+    if (hasResolvedInitialRoute) {
+      routeNavigationTiming?.resolved(path);
+    } else {
+      hasResolvedInitialRoute = true;
+    }
   });
 
   setupRouterSsrQueryIntegration({

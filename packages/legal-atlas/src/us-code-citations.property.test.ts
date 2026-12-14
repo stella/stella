@@ -13,6 +13,7 @@ import {
   normalizeUsCodeReference,
   parseUsCodeAnchor,
   parseUsCodeWorkIdentifier,
+  readUsCodeCitations,
   usCodeAnchor,
   usCodeReference,
   usCodeWorkIdentifier,
@@ -264,8 +265,8 @@ test("short runs retain ordinary wrapped sections and list entries", () => {
       ["9 U.S.C. 4", "5 U.S.C. 706"],
     ],
     ["1. See 9 U.S.C. §\n1.\n2 See also Smith.", ["9 U.S.C. 1"]],
-    ["28 U.S.C. §§ 1331,\n19 1332", ["28 U.S.C. 1331", "28 U.S.C. 19"]],
-    ["28 U.S.C. §§ 1331 and\n19 1332", ["28 U.S.C. 1331", "28 U.S.C. 19"]],
+    ["28 U.S.C. §§ 1331,\n19 1332", ["28 U.S.C. 1331"]],
+    ["28 U.S.C. §§ 1331 and\n19 1332", ["28 U.S.C. 1331"]],
     ["28 U.S.C. §\n28 The court held\n1 Next page.", ["28 U.S.C. 28"]],
     ["28 U.S.C.\n2020", ["28 U.S.C. 2020"]],
     ["28 U.S.C.\n19 § 1391", ["28 U.S.C. 1391"]],
@@ -293,6 +294,87 @@ test("numbered runs span gaps and page resets", () => {
     const last = locateUsCodeCitations(text).at(-1);
     expect(text.slice(last?.start, last?.end)).toBe("1332");
   }
+});
+
+test("an open section list keeps the small numbers its lines start with", () => {
+  assertProperty(
+    "an open section list keeps the small numbers its lines start with",
+    fc.property(
+      fc.integer({ min: 1, max: 80 }),
+      fc.integer({ min: 2, max: 12 }),
+      fc.array(fc.constantFrom(" and", ",", ";"), {
+        minLength: 11,
+        maxLength: 11,
+      }),
+      (first, count, separators) => {
+        const numbers = Array.from({ length: count }, (_, i) => first + i);
+        const items = numbers.map(
+          (number, i) =>
+            `${String(number)}${i === count - 1 ? "." : (separators.at(i) ?? "")}`,
+        );
+        const text = `9 U.S.C. §§\n${items.join("\n")}`;
+        expect(targets(text)).toEqual(
+          numbers.map((number) => `9 U.S.C. ${String(number)}`),
+        );
+      },
+    ),
+  );
+  // The margin's own number is still no section.
+  const numbered =
+    "1 Order\n2 Facts\n3 Findings\n4 Analysis\n5 9 U.S.C. §§\n6 10 and\n7 11.";
+  expect(targets(numbered)).toEqual(["9 U.S.C. 10", "9 U.S.C. 11"]);
+  const page = "1 Order\n2 Facts\n3 Findings\n4 Analysis";
+  expect(
+    targets(`${page} §\n5 (a) Jurisdiction\n6 See 28 U.S.C. §§ 1331,\n7 1332.`),
+  ).toEqual(["28 U.S.C. 1331", "28 U.S.C. 1332"]);
+  expect(
+    targets(`${page}\n5 9 U.S.C. §§\n6 and related provisions\n7 Findings`),
+  ).toEqual([]);
+});
+
+test("line numbers change no citation around an open section list", () => {
+  assertProperty(
+    "line numbers change no citation around an open section list",
+    fc.property(
+      fc.array(fc.constantFrom("Order", "Facts", "See the record"), {
+        maxLength: 9,
+      }),
+      fc.constantFrom(
+        ["1331 and", "1332."],
+        ["10 and", "11 and", "12."],
+        ["(a) Jurisdiction"],
+        ["and related provisions"],
+        ["... and the rules under it"],
+        ["1983 and Cal. Civ. Code §", "(a) plaintiff alleges"],
+        ["Findings"],
+      ),
+      fc.array(fc.constantFrom("Findings", "The court held"), {
+        minLength: 6,
+        maxLength: 9,
+      }),
+      fc.integer({ min: 1, max: 28 }),
+      (before, list, after, start) => {
+        const lines = [...before, "9 U.S.C. §§", ...list, ...after];
+        const numbered = lines.map(
+          (line, i) => `${String(((start - 1 + i) % 28) + 1)} ${line}`,
+        );
+        expect(targets(numbered.join("\n"))).toEqual(targets(lines.join("\n")));
+      },
+    ),
+  );
+  expect(
+    targets(
+      "1 A\n2 B\n3 C\nD\nE\nF\nG\n9 U.S.C. §§\n1 and\n2 and\n3 and\n4 and\n5 and\n6.",
+    ),
+  ).toEqual([1, 2, 3, 4, 5, 6].map((n) => `9 U.S.C. ${String(n)}`));
+  expect(
+    targets(
+      "23 Order\n24 Facts\n25 Findings\n26 Analysis\n27 Record\n28 9 U.S.C. §§\n1 (a) Jurisdiction\n2 Findings",
+    ),
+  ).toEqual([]);
+  expect(
+    targets("9 U.S.C. §§\n10 and\n11 and\n12 and\n13 and\n14 and\n15."),
+  ).toEqual([10, 11, 12, 13, 14, 15].map((n) => `9 U.S.C. ${String(n)}`));
 });
 
 test("a code at the margin uses the preceding title only when it wraps", () => {
@@ -539,5 +621,288 @@ describe("US code citation properties", () => {
       );
     },
     propertyTestTimeout(20_000),
+  );
+});
+
+test("a list of paths stays linear: no entry nests deeper than a code does", () => {
+  const label = fc.constantFrom(...LABELS);
+  assertProperty(
+    "a list of paths stays linear: no entry nests deeper than a code does",
+    fc.property(
+      fc.array(label, { minLength: 1, maxLength: 12 }),
+      fc.array(fc.array(label, { minLength: 1, maxLength: 3 }), {
+        maxLength: 60,
+      }),
+      (printed, listed) => {
+        const paths = [printed, ...listed].map((labels) =>
+          labels.map((value) => `(${value})`).join(""),
+        );
+        const [first, ...rest] = locateUsCodeCitations(
+          `42 U.S.C. § 1983${paths.join(", ")}`,
+        );
+        // The path a citation prints is kept whole, however deep, unless the
+        // list after it reads so many ways that none is followed.
+        expect([printed, []]).toContainEqual([...(first?.path ?? ["none"])]);
+        for (const { path: built } of rest) {
+          expect(built.length).toBeLessThanOrEqual(8);
+        }
+      },
+    ),
+  );
+});
+
+const letters = (from: string): string[] =>
+  Array.from({ length: 26 }, (_, index) =>
+    String.fromCodePoint((from.codePointAt(0) ?? 0) + index),
+  );
+const LOWER = letters("a");
+const DIGITS = Array.from({ length: 20 }, (_, index) => String(index + 1));
+const NUMERALS =
+  "i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx".split(
+    " ",
+  );
+const UPPER_NUMERALS = NUMERALS.map((numeral) => numeral.toUpperCase());
+
+/** What the two codes print at each level, outermost first, in order. */
+const CODE_LEVELS = {
+  "42 U.S.C. § 1983": [LOWER, DIGITS, letters("A"), NUMERALS, UPPER_NUMERALS],
+  "20 C.F.R. § 404.1520": [
+    LOWER,
+    DIGITS,
+    NUMERALS,
+    letters("A"),
+    DIGITS,
+    NUMERALS,
+  ],
+} as const;
+
+type PathPlaces = readonly number[];
+
+const markersOf = (
+  levels: readonly (readonly string[])[],
+  places: PathPlaces,
+): string[] =>
+  places.map((place, level) => {
+    const series = levels[level] ?? [];
+    return series[place % series.length] ?? "none";
+  });
+
+/**
+ * Whether a marker printed for an outer level comes right after a deeper one
+ * of the entry before: `(v)` for the subsection after `(a)(1)(A)(iv)`. The
+ * reader takes it for the next clause, as a person would, so a list that
+ * means the subsection does not print it that way.
+ */
+const runsOnDeeper = (
+  levels: readonly (readonly string[])[],
+  previous: readonly string[],
+  next: readonly string[],
+  from: number,
+): boolean => {
+  const head = next[from];
+  return previous.some((marker, level) => {
+    const series = levels[level] ?? [];
+    const at = series.indexOf(marker);
+    return level > from && at !== -1 && head === series[at + 1];
+  });
+};
+
+/**
+ * The first level an entry prints: where it parts from the entry before, or
+ * further out. It replaces a marker of that entry: `(a), (a)(1)`, never
+ * `(a), (1)`.
+ */
+const printedFrom = (
+  previous: readonly string[],
+  next: readonly string[],
+  earlier: number,
+): number => {
+  const last = Math.min(previous.length, next.length) - 1;
+  const parts = next.findIndex((marker, level) => previous[level] !== marker);
+  return Math.max(0, Math.min(parts === -1 ? last : parts, last) - earlier);
+};
+
+const printedPath = (markers: readonly string[]): string =>
+  markers.map((marker) => `(${marker})`).join("");
+
+test("a printed list of paths reads back as those paths or is counted undecided", () => {
+  let placed = 0;
+  let undecided = 0;
+  assertProperty(
+    "a printed list of paths reads back as those paths or is counted undecided",
+    fc.property(
+      fc.constantFrom("42 U.S.C. § 1983", "20 C.F.R. § 404.1520"),
+      fc.array(
+        fc.record({
+          places: fc.array(fc.nat({ max: 25 }), { minLength: 1, maxLength: 6 }),
+          shared: fc.nat({ max: 5 }),
+          earlier: fc.constantFrom(0, 0, 0, 1, 5),
+          joiner: fc.constantFrom(", ", ", and ", " and ", " or ", " & "),
+        }),
+        { minLength: 2, maxLength: 8 },
+      ),
+      (cited, entries) => {
+        const levels = CODE_LEVELS[cited];
+        const printed: { markers: string[]; at: number }[] = [];
+        let text: string = cited;
+        for (const { places, shared, earlier, joiner } of entries) {
+          const previous = printed.at(-1)?.markers ?? [];
+          const own = markersOf(levels, places.slice(0, levels.length));
+          const kept = previous.slice(0, Math.min(shared, own.length - 1));
+          const markers = [...kept, ...own.slice(kept.length)];
+          const from =
+            previous.length === 0 ? 0 : printedFrom(previous, markers, earlier);
+          if (runsOnDeeper(levels, previous, markers, from)) {
+            continue;
+          }
+          text += previous.length === 0 ? "" : joiner;
+          printed.push({ markers, at: text.length });
+          text += printedPath(markers.slice(from));
+        }
+        const read = readUsCodeCitations(text);
+        const [first, ...listed] = read.citations;
+        expect(first?.path).toEqual(printed[0]?.markers ?? []);
+        for (const { path: found, start } of listed) {
+          expect({ text, found }).toEqual({
+            text,
+            found: printed.find(({ at }) => at === start)?.markers ?? [],
+          });
+        }
+        expect({
+          text,
+          entries: read.citations.length + read.undecided,
+          refused: read.refused,
+          unproven: read.unproven,
+        }).toEqual({ text, entries: printed.length, refused: 0, unproven: 0 });
+        placed += listed.length;
+        undecided += read.undecided;
+      },
+    ),
+    { numRuns: 400, seed: propertySeed() },
+  );
+  // Counting every entry undecided would pass the property above.
+  expect(placed).toBeGreaterThan(undecided * 4);
+});
+
+test("a scanned 1 reads as 1 at a numeral level and as a letter at a letter level", () => {
+  let scannedOnes = 0;
+  assertProperty(
+    "a scanned 1 reads as 1 at a numeral level and as a letter at a letter level",
+    fc.property(
+      fc.constantFrom("42 U.S.C. § 1983", "20 C.F.R. § 404.1520"),
+      fc.array(
+        fc.array(fc.oneof(fc.constant(0), fc.nat({ max: 25 })), {
+          minLength: 2,
+          maxLength: 6,
+        }),
+        { minLength: 1, maxLength: 5 },
+      ),
+      fc.constantFrom(", ", ", and ", " and ", " or "),
+      (cited, entries, joiner) => {
+        const levels = CODE_LEVELS[cited];
+        const paths = entries.map((places) =>
+          markersOf(levels, places.slice(0, levels.length)),
+        );
+        const scanned = paths.map((markers) =>
+          // `(l)(l)` leaves open which of the two is the digit.
+          markers[0] === "l"
+            ? markers
+            : markers.map((marker) => (marker === "1" ? "l" : marker)),
+        );
+        const read = (list: readonly (readonly string[])[]) => {
+          const { citations, undecided, refused } = readUsCodeCitations(
+            `${cited}${list.map(printedPath).join(joiner)}`,
+          );
+          return {
+            paths: citations.map(({ path: labels }) => labels),
+            undecided,
+            refused,
+          };
+        };
+        expect({ scanned, read: read(scanned) }).toEqual({
+          scanned,
+          read: read(paths),
+        });
+        scannedOnes += scanned.flatMap((markers) =>
+          markers.slice(1).filter((marker) => marker === "l"),
+        ).length;
+
+        const letter = ["l", ...(paths[0] ?? []).slice(1)];
+        expect(read([letter]).paths).toEqual([letter]);
+        expect(read([["k"], ["l"], ["m"]]).paths).toEqual([
+          ["k"],
+          ["l"],
+          ["m"],
+        ]);
+      },
+    ),
+    { numRuns: 400, seed: propertySeed() },
+  );
+  expect(scannedOnes).toBeGreaterThan(100);
+});
+
+test("a citation followed by another form yields only its own section", () => {
+  const year = fc.integer({ min: 1900, max: 2030 }).map(String);
+  const volume = fc.integer({ min: 1, max: 999 }).map(String);
+  const page = fc.integer({ min: 1, max: 9999 }).map(String);
+  const form = (
+    template: (volume: string, page: string, year: string) => string,
+  ) => fc.tuple(volume, page, year).map((parts) => template(...parts));
+  const other = fc.oneof(
+    form((v, p) => `${v} F.3d ${p}`),
+    form((v, p) => `${v} U.S. ${p}`),
+    form((v, p) => `${v} So. 2d ${p}`),
+    form((v, p) => `${v} Stat. ${p}`),
+    form((v, p) => `${v} Fed. Reg. ${p}`),
+    form((v, p, y) => `${y} WL ${v}${p}`),
+    form((_, p, y) => `${y} U.S. Dist. LEXIS ${p}`),
+    form((v, p) => `${v} Harv. L. Rev. ${p}`),
+    form((v, _, y) => `${v}th Cir. ${y}`),
+    fc
+      .tuple(
+        fc.integer({ min: 10, max: 99 }),
+        fc.integer({ min: 100, max: 99_999 }),
+        fc.constantFrom("", "No. ", "Nos. "),
+      )
+      .map(([short, serial, label]) => `${label}${short}-${serial}`),
+    form((v, p) => `${v}-cv-${p}`),
+    form((_, __, y) => y),
+    form((_, __, y) => `(${y})`),
+    form((_, __, y) => `${y} ed.`),
+    form((v) => `${v}. Background`),
+    form((v) => `${v}) the claim`),
+    form((v) => `${v} Background`),
+    form((_, __, y) => `June 12, ${y}`),
+    form((_, __, y) => `12 June ${y}`),
+    form((_, __, y) => `6/12/${y}`),
+    form((_, __, y) => `${y}-06-12`),
+  );
+  assertProperty(
+    "a citation followed by another form yields only its own section",
+    fc.property(
+      generated,
+      path,
+      fc.constantFrom(" § ", " sec. ", " Section "),
+      fc.array(
+        fc.tuple(
+          fc.constantFrom(", ", "; ", " ", ". ", " and ", ", and ", " & "),
+          other,
+        ),
+        {
+          minLength: 1,
+          maxLength: 3,
+        },
+      ),
+      ({ title, spelling, section }, labels, sign, others) => {
+        const alone = `${String(title)} ${spelling}${sign}${section}${printedPath(labels)}`;
+        const text = `${alone}${others.map((parts) => parts.join("")).join("")}`;
+        const own = locateUsCodeCitations(alone);
+        expect({ text, read: locateUsCodeCitations(text) }).toEqual({
+          text,
+          read: own,
+        });
+      },
+    ),
+    { numRuns: 400, seed: propertySeed() },
   );
 });

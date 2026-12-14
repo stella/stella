@@ -169,6 +169,32 @@ const generateBlocks = (seed: number): Block[] => {
 const nonBlank = (blocks: readonly Block[]): Block[] =>
   blocks.filter((block) => block.plainText.trim().length > 0);
 
+test("each edition chunks independently with one continuous passage sequence", () => {
+  for (const primary of [
+    [paragraph(0, " ")],
+    [heading(0, 1, "Order"), paragraph(1, "The motion is denied.")],
+  ]) {
+    const editions = [
+      [paragraph(2, "Costs awarded."), heading(3, 2, "Mandate")],
+      [paragraph(4, "Judgment affirmed.")],
+    ];
+    const ast = astOf(primary);
+    ast.furtherEditions = editions.map((blocks, index) => ({
+      sourceRowId: String(index + 22),
+      blocks,
+    }));
+    const separate = [primary, ...editions].flatMap((blocks, index) =>
+      chunkDocument({ ast: astOf(blocks), fallbackText: "" }).map((chunk) => ({
+        ...chunk,
+        ...(index > 0 && { otherEdition: true as const }),
+      })),
+    );
+    expect(chunkDocument({ ast, fallbackText: "" })).toEqual(
+      separate.map((chunk, seq) => ({ ...chunk, seq })),
+    );
+  }
+});
+
 const legislationChunks = (
   fallbackText: string,
   ast: DocumentAst | null = null,

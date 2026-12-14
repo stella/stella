@@ -17,7 +17,10 @@
 
 import { panic } from "better-result";
 
-import { isExcludedHtmlTag } from "@stll/case-law-parsers/shared-inlines";
+import {
+  isExcludedHtmlTag,
+  visibleHtmlText,
+} from "@stll/case-law-parsers/shared-inlines";
 import { validationParagraphs } from "@stll/case-law-parsers/validate-ast";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
@@ -184,8 +187,18 @@ const DIVISION_ROLES = new Map<string, DraftRole | "heading">(
   }),
 );
 
-const divisionRole = (element: Element): DraftRole | "heading" | undefined => {
-  if (nameOf(element) !== "div") {
+const publisherRole = (element: Element): DraftRole | "heading" | undefined => {
+  const tag = nameOf(element);
+  const parent = element.parent;
+  if (
+    (tag === "statusnotice" || tag === "casehistory") &&
+    parent !== null &&
+    isTag(parent) &&
+    hasClass(parent, "courtcasedochead")
+  ) {
+    return "front-matter";
+  }
+  if (tag !== "div") {
     return undefined;
   }
   for (const name of classesOf(element)) {
@@ -449,7 +462,7 @@ const vocabularyFor = (
 ): BodyVocabulary => ({
   paragraphs: PARAGRAPHS,
   semantics: (element) =>
-    captions.has(element) ? "front-matter" : divisionRole(element),
+    captions.has(element) ? "front-matter" : publisherRole(element),
   headings: HEADINGS,
   containers: CONTAINERS,
   inlines: INLINES,
@@ -631,6 +644,78 @@ const pageChrome = ($: cheerio.CheerioAPI, body: ParentNode): PageChrome => {
   return { type: "classified", excluded };
 };
 
+// These conversions put a complete second document into styled text runs.
+// Only consume the terminal navigation form when it contains no prose.
+const RETURN_FORM =
+  /<div align="center">\s*<form method="LINK" action="\.\.\/\.\.\/slipidx\/(?:at_[12]_idxtable|aidxtable_3)\.shtml">\s*<input type="submit" value="Return to Decision List">\s*<\/form>\s*<\/div>\s*$/iu;
+const WRAPPED_PAGE =
+  /^<html>\s*<head>\s*<title>[^<]*<\/title>\s*<style>[^<]*<\/style>\s*<\/head>\s*<body(?: bgcolor=#ffffff)?>/iu;
+
+const wrappedOpinion = ($: cheerio.CheerioAPI): string | null => {
+  const outer = $("body");
+  if (
+    outer.find("div > p.para0 > span.span0").length === 0 ||
+    outer
+      .find("*")
+      .toArray()
+      .some((element) => !["div", "p", "span", "a"].includes(nameOf(element)))
+  ) {
+    return null;
+  }
+  const document = visibleHtmlText(outer).trim();
+  let body: string | null = null;
+  if (
+    document.startsWith("<partyblock>") &&
+    document.endsWith("</partyblock>")
+  ) {
+    body = document.slice("<partyblock>".length, -"</partyblock>".length);
+  } else if (
+    WRAPPED_PAGE.test(document) &&
+    /<\/body>\s*<\/html>$/iu.test(document)
+  ) {
+    body = document
+      .replace(WRAPPED_PAGE, "")
+      .replace(/<\/body>\s*<\/html>$/iu, "");
+  }
+  if (body === null || !RETURN_FORM.test(body)) {
+    return null;
+  }
+  const opinion = body.replace(RETURN_FORM, "");
+  // An unfamiliar tag may be printed wording. Leave it to residue validation.
+  return /<(?!a\s+(?:href|name)=|\/a>|\/?(?:b|br|i|p|sup)>|\/?(?:dateline|div|font|para|table|td|tr)(?:\s|>))/iu.test(
+    opinion,
+  )
+    ? null
+    : opinion;
+};
+
+const decodeReporterSeparators = ($: cheerio.CheerioAPI, source: string) => {
+  if (!source.includes("&amp;AMP;") || $("p.case_cite").length === 0) {
+    return;
+  }
+  // Only the encoded conjunction between uppercase names in reporter prose.
+  // Do not decode quoted entities, examples, attributes or nested escapes.
+  for (const paragraph of $("p").toArray()) {
+    for (const child of paragraph.children) {
+      if (!isText(child) || !child.data.includes("&AMP;")) {
+        continue;
+      }
+      const location = child.sourceCodeLocation;
+      if (
+        location &&
+        source
+          .slice(location.startOffset, location.endOffset)
+          .includes("&amp;AMP;")
+      ) {
+        child.data = child.data.replace(
+          /(\b[A-Z]{2,}\.?\s+)&AMP;(?=\s+[A-Z]{2,}\b)/gu,
+          "$1&",
+        );
+      }
+    }
+  }
+};
+
 const parseHtml =
   (
     format: CourtListenerHtmlFormat,
@@ -642,12 +727,30 @@ const parseHtml =
     }
     // HTML parsing does not recurse, so the tree is measured before any walk
     // can recurse through it.
-    const $ = load(text, { sourceCodeLocationInfo: true });
-    const [document] = $.root().toArray();
+    const outer = load(text, { sourceCodeLocationInfo: true });
+    const [document] = outer.root().toArray();
     const limit =
       document === undefined ? "DOM_NODES" : spendDomNodes(budget, document);
     if (limit !== null) {
       return { status: "over-limit", limit };
+    }
+    const wrapped =
+      context === "opinion" && text.includes("Return to Decision List")
+        ? wrappedOpinion(outer)
+        : null;
+    const $ =
+      wrapped === null
+        ? outer
+        : load(wrapped, { sourceCodeLocationInfo: true });
+    if (wrapped !== null) {
+      const [inner] = $.root().toArray();
+      const innerLimit =
+        inner === undefined ? "DOM_NODES" : spendDomNodes(budget, inner);
+      if (innerLimit !== null) {
+        return { status: "over-limit", limit: innerLimit };
+      }
+    } else if (context === "opinion" && format === "html_with_citations") {
+      decodeReporterSeparators($, text);
     }
     const [pageBody] = $("body").toArray();
     if (pageBody === undefined || !hasChildren(pageBody)) {
@@ -671,6 +774,12 @@ const parseHtml =
     const excludedElements =
       chrome?.type === "classified" ? chrome.excluded : [];
     const excluded = new WeakSet(excludedElements);
+    // The citation conversion places this marked date block before the disposition.
+    $(body)
+      .find('.courtcasedochead .caseinfo > span[name="decisiondates"]')
+      .each((_, element) => {
+        element.name = "decisiondate";
+      });
     $(body)
       .find("emphasis[typestyle]")
       .each((_, element) => {
@@ -690,7 +799,7 @@ const parseHtml =
             .toArray()
             .some((parent) => excluded.has(parent)),
       );
-    const spanDefects = noteSpanDefects(text, notes);
+    const spanDefects = noteSpanDefects(wrapped ?? text, notes);
     const preparedNotes = prepareNotes($, notes);
     const baseVocabulary = vocabularyFor(preparedNotes, captionElements(body));
     const documentVocabulary =

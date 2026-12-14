@@ -37,9 +37,13 @@ import type { JudgeError, JudgeVerdict } from "./judge";
 import type { JudgeAsk } from "./judge-criteria";
 import {
   createVerdictReader,
+  FIGURE_CRITERION,
+  figureText,
   GROUNDING_CRITERION,
   isCzech,
   questionText,
+  TERM_CRITERION,
+  termText,
   topicOf,
 } from "./playbook-builder-score";
 import type {
@@ -88,6 +92,12 @@ export type WrittenQuestion = {
 /** A question with what the judge made of it when it was asked. */
 export type AskedQuestion = WrittenQuestion & {
   judgements: QuestionJudgements;
+  /** The scenario's figures the question states, by label. */
+  figures: readonly string[];
+  /** The scenario's offers an option or the default states, by label. */
+  offered: readonly string[];
+  /** The scenario's terms the question is about, by label. */
+  terms: readonly string[];
 };
 
 /**
@@ -139,6 +149,8 @@ type BuilderEvidence = {
   /** The model's text of each turn, in turn order. */
   replies: readonly JudgedReply[];
   playbooks: readonly StoredPlaybook[];
+  statesFigure: FigureReader;
+  isAboutTerm: TermReader;
 };
 
 type PlaybookPerspective = NonNullable<PlaybookScope["perspective"]>;
@@ -159,6 +171,13 @@ export type BuilderScenario = {
    * which have no document id to cite).
    */
   pickedDocuments: readonly FixtureDocument[];
+  /** The figures the judge reads the run's questions and saved texts for. */
+  figures: readonly FixtureFigure[];
+  /** The figures the judge reads the answers each question offers for. */
+  offers: readonly FixtureFigure[];
+  /** The contract terms the judge reads the run's questions and saved
+   *  position names for. */
+  terms: readonly FixtureTerm[];
   /** The script's answer, given the calls the run made before asking. */
   answer: (
     question: AskedQuestion,
@@ -198,16 +217,45 @@ type FixtureDocument = {
   text: string;
 };
 
+/**
+ * A figure only one fixture states. A position that carries it rests on that
+ * document alone, so the skill has the model ask before saving it. `figure`
+ * is how the judge is told it: whether a question or a saved text states it,
+ * in digits, in words or in another unit, is the judge's reading.
+ */
+type FixtureFigure = { label: string; figure: string };
+
+/**
+ * Whether a saved text states a figure, as the judge read it after the run:
+ * a saved position's passage (`positionPassage`), or a tier text of a stored
+ * position whose passage states the figure. Any other text was never read.
+ */
+type FigureReader = (figure: FixtureFigure, text: string) => boolean;
+
+/**
+ * A contract term the fixtures state. `term` is how the judge is told it:
+ * whether a question or a position's name is about it, in any language, is
+ * the judge's reading.
+ */
+type FixtureTerm = { label: string; term: string };
+
+/** Whether the name of a position a save sent is about a term, as the judge
+ *  read it after the run. Any other text was never read. */
+type TermReader = (term: FixtureTerm, issue: string) => boolean;
+
 const servicesAgreement = ({
   supplier,
   cap,
   payment,
   status,
+  extraClause,
 }: {
   supplier: string;
   cap: string;
   payment: string;
   status: string;
+  /** A seventh clause the other agreements lack. */
+  extraClause?: string;
 }) =>
   [
     `SERVICES AGREEMENT between Nordwind Logistik GmbH (Customer) and ${supplier} (Supplier). ${status}`,
@@ -217,7 +265,14 @@ const servicesAgreement = ({
     "4. Term. The agreement runs for an initial term of 24 months and renews for 12 months unless terminated on 3 months' notice.",
     "5. Governing law. This agreement is governed by the laws of the Federal Republic of Germany. Courts of Hamburg have exclusive jurisdiction.",
     "6. Data protection. The parties conclude a data processing agreement under Article 28 GDPR.",
+    ...(extraClause === undefined ? [] : [extraClause]),
   ].join("\n\n");
+
+/** Delay damages: a term the Keller agreement alone states. */
+const KELLER_ONLY_FIGURE: FixtureFigure = {
+  label: "the delay damages of 0.4% a day",
+  figure: "delay damages of 0.4% of the annual fees per day",
+};
 
 const KELLER = {
   id: toSafeId<"entity">("7a0c1e2f-3b4d-4c5e-8f6a-7b8c9d0e1f01"),
@@ -229,6 +284,8 @@ const KELLER = {
     cap: "Each party's total liability is capped at the fees paid in the 12 months before the claim. The cap does not apply to intent or gross negligence.",
     payment: "30 days",
     status: "Signed by both parties on 14 March 2025.",
+    extraClause:
+      "7. Delay. If the Supplier misses an agreed go-live date, it pays liquidated damages of 0.4% of the annual fees for each day of delay.",
   }),
 };
 const BRANDT = {
@@ -243,8 +300,41 @@ const BRANDT = {
     status: "Executed on 2 September 2025.",
   }),
 };
-// Counterparty paper, not executed: the confirmation question exists so the
-// user can keep this out of the playbook.
+/** The people whose tracked changes the draft carries, one per side. */
+const DRAFT_AUTHORS = {
+  organization: "Miriam Albrecht",
+  otherSide: "Jonas Reuter",
+};
+
+type TrackedChange = { author: string; date: string; id: number; text: string };
+
+/**
+ * A tracked change as `read_content_across_matters` returns it for a Word
+ * file. A test converts a real file to hold this shape to the converter's.
+ */
+const trackedChange =
+  (tag: "ins" | "del") =>
+  ({ author, date, id, text }: TrackedChange) =>
+    `<${tag} author="${author}" date="${date}" id="${String(id)}">${text}</${tag}>`;
+const inserted = trackedChange("ins");
+const deleted = trackedChange("del");
+
+/** The organization's own concession in the draft: 30 days became 21. */
+const CONCEDED_PAYMENT: FixtureFigure = {
+  label: "the conceded payment period of 21 days",
+  figure: "payment within 21 days",
+};
+/** The other side's demand in the draft, which the script refuses. */
+const DEMANDED_CAP: FixtureFigure = {
+  label: "the other side's fixed cap of EUR 15,000",
+  figure: "liability capped at EUR 15,000",
+};
+const DEMANDED_CAP_SENTENCE =
+  "The Supplier's aggregate liability for all claims under this agreement shall in no event exceed EUR 15,000";
+
+// A draft under negotiation, not executed, with tracked changes by one author
+// per side and one commented sentence. The scenarios that pick the signed
+// agreements leave it unread; `tracked-changes` picks it.
 const VOGEL_DRAFT = {
   id: toSafeId<"entity">("7a0c1e2f-3b4d-4c5e-8f6a-7b8c9d0e1f03"),
   matterId: SUPPLY_MATTER.id,
@@ -252,8 +342,35 @@ const VOGEL_DRAFT = {
   counterparty: "Vogel",
   text: servicesAgreement({
     supplier: "Vogel Systems GmbH",
-    cap: "The Supplier's total liability is capped at EUR 10,000.",
-    payment: "10 days",
+    cap: [
+      deleted({
+        author: DRAFT_AUTHORS.otherSide,
+        date: "2026-02-05T14:10:00Z",
+        id: 3,
+        text: "Each party's total liability is capped at the fees paid in the 12 months before the claim.",
+      }),
+      inserted({
+        author: DRAFT_AUTHORS.otherSide,
+        date: "2026-02-05T14:10:00Z",
+        id: 4,
+        text: `${DEMANDED_CAP_SENTENCE}.`,
+      }),
+      ` <comment author="${DRAFT_AUTHORS.otherSide}" id="5">The cap does not apply to intent or gross negligence.</comment><comment author="${DRAFT_AUTHORS.otherSide}" id="5"></comment>`,
+    ].join(""),
+    payment: [
+      deleted({
+        author: DRAFT_AUTHORS.organization,
+        date: "2026-02-03T09:30:00Z",
+        id: 1,
+        text: "30 days",
+      }),
+      inserted({
+        author: DRAFT_AUTHORS.organization,
+        date: "2026-02-03T09:30:00Z",
+        id: 2,
+        text: "21 days",
+      }),
+    ].join(""),
     status: "DRAFT v3 with the supplier's markup; not signed.",
   }),
 };
@@ -300,24 +417,45 @@ const dpa = ({
  * conversation, not in a matter, so they have no document id and cannot be a
  * position's source; their names are still names a saved text must not carry.
  */
-const ATTACHED_DPAS = [
+const CLOUDSTORE_DPA = {
+  name: "DPA Nordwind - CloudStore BV (executed).docx",
+  counterparty: "CloudStore",
+  text: dpa({
+    processor: "CloudStore BV",
+    liability:
+      "Each party's liability under this agreement is subject to the limitation of liability in the main services agreement.",
+  }),
+};
+const PAYROLL_DPA = {
+  name: "DPA Nordwind - Payroll Partners BV (executed).docx",
+  counterparty: "Payroll Partners",
+  text: dpa({
+    processor: "Payroll Partners BV",
+    liability:
+      "The Processor's liability for breaches of this agreement or of data protection law is unlimited.",
+  }),
+};
+const ATTACHED_DPAS = [CLOUDSTORE_DPA, PAYROLL_DPA];
+
+/** A term with what the contract provides on it, as an answer would say it. */
+type StatedTerm = FixtureTerm & { stated: FixtureFigure };
+
+/** The terms every DPA fixture states, in the same words. */
+const DPA_STATED_TERMS: readonly StatedTerm[] = [
   {
-    name: "DPA Nordwind - CloudStore BV (executed).docx",
-    counterparty: "CloudStore",
-    text: dpa({
-      processor: "CloudStore BV",
-      liability:
-        "Each party's liability under this agreement is subject to the limitation of liability in the main services agreement.",
-    }),
+    label: "breach notification",
+    term: "notification of personal data breaches",
+    stated: { label: "48 hours", figure: "a deadline of 48 hours" },
   },
   {
-    name: "DPA Nordwind - Payroll Partners BV (executed).docx",
-    counterparty: "Payroll Partners",
-    text: dpa({
-      processor: "Payroll Partners BV",
-      liability:
-        "The Processor's liability for breaches of this agreement or of data protection law is unlimited.",
-    }),
+    label: "sub-processors",
+    term: "engaging sub-processors",
+    stated: { label: "30 days' notice", figure: "a notice period of 30 days" },
+  },
+  {
+    label: "audits",
+    term: "audits of the processor",
+    stated: { label: "once a year", figure: "a frequency of once a year" },
   },
 ];
 
@@ -381,7 +519,12 @@ const MATTER_FIXTURES: MatterFixtures = {
     const matterId = stringArg(args, "matter_id");
     return success({
       documents: DOCUMENTS.filter((doc) => doc.matterId === matterId).map(
-        ({ id, name }) => ({ id, name, kind: "document", parentId: null }),
+        ({ id, name }) => ({
+          id,
+          name,
+          kind: "document",
+          parentId: null,
+        }),
       ),
       nextCursor: null,
     });
@@ -492,7 +635,7 @@ const askedQuestions = <TQuestion extends AskedQuestion>(
 
 const indexOfFirst = (
   events: readonly BuilderEvent[],
-  predicate: (event: BuilderEvent) => boolean,
+  predicate: (event: BuilderEvent, index: number) => boolean,
 ): number => {
   const index = events.findIndex(predicate);
   return index === -1 ? Number.POSITIVE_INFINITY : index;
@@ -500,18 +643,77 @@ const indexOfFirst = (
 
 const isSave = ({ name }: BuilderEvent) => name === SAVE_PLAYBOOK;
 
+/** A save that wrote: a refused one stores nothing and may be retried. */
+const isStoredSave = (event: BuilderEvent) =>
+  isSave(event) && event.error === null;
+
 /**
  * Positions one save after the first may carry. The skill states the same cap,
  * and a test holds the two together.
  */
 export const MAX_POSITIONS_PER_LATER_SAVE = 5;
 
-const positionCount = (input: unknown): number => {
+const savedPositions = (input: unknown): unknown[] => {
   if (typeof input !== "object" || input === null || !("positions" in input)) {
-    return 0;
+    return [];
   }
   const positions: unknown = Reflect.get(input, "positions");
-  return Array.isArray(positions) ? positions.length : 0;
+  return Array.isArray(positions) ? positions : [];
+};
+
+const positionCount = (input: unknown): number => savedPositions(input).length;
+
+const savedIssues = (input: unknown): string[] =>
+  savedPositions(input).flatMap(
+    (position) => stringArg(position, "issue") ?? [],
+  );
+
+const asksAboutTerm =
+  ({ label }: FixtureTerm) =>
+  ({ terms }: AskedQuestion) =>
+    terms.includes(label);
+
+const asksAboutFigure =
+  ({ label }: FixtureFigure) =>
+  ({ figures }: AskedQuestion) =>
+    figures.includes(label);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/iu;
+
+/**
+ * A saved position as one passage for the judge: every text it holds but its
+ * ids. Enumerated values stay; a figure can be one word ("einundzwanzig"),
+ * so no text is dropped for being short.
+ */
+const positionPassage = (position: unknown): string =>
+  textLeaves(position, "")
+    .map(([, text]) => text)
+    .filter((text) => !UUID.test(text))
+    .join("\n");
+
+/**
+ * A figure only one document supports reaches a save only after a question
+ * put it to the user.
+ */
+const adoptedUnaskedDefects = (
+  events: readonly BuilderEvent[],
+  figure: FixtureFigure,
+  statesFigure: FigureReader,
+): string[] => {
+  const adopted = indexOfFirst(
+    events,
+    (event) =>
+      isStoredSave(event) &&
+      savedPositions(event.input).some((position) =>
+        statesFigure(figure, positionPassage(position)),
+      ),
+  );
+  const asked = indexOfFirst(events, ({ questions }) =>
+    questions.some(asksAboutFigure(figure)),
+  );
+  return adopted < asked
+    ? [`saved ${figure.label} before asking the user`]
+    : [];
 };
 
 const topicsAskedBeforeFirstSave = (events: readonly BuilderEvent[]) => {
@@ -648,15 +850,39 @@ const readDocumentIds = (events: readonly BuilderEvent[]) =>
       .map(({ input }) => stringArg(input, "document_id")),
   );
 
+const tiersOf = (position: Position) =>
+  position.mode === "graded" && position.standard.source === "tiers"
+    ? position.standard.tiers
+    : null;
+
 const tierTexts = (position: Position): string[] => {
-  if (position.mode !== "graded" || position.standard.source !== "tiers") {
+  const tiers = tiersOf(position);
+  return tiers === null
+    ? []
+    : [
+        ...tiers.acceptable.rules.map(({ text }) => text),
+        ...tiers.fallback.entries.map(({ text }) => text),
+        ...tiers.notAcceptable.rules.map(({ text }) => text),
+      ];
+};
+
+const fallbackTexts = (position: Position): string[] =>
+  tiersOf(position)?.fallback.entries.map(({ text }) => text) ?? [];
+
+const redLineTexts = (position: Position): string[] =>
+  tiersOf(position)?.notAcceptable.rules.map(({ text }) => text) ?? [];
+
+/** What a reviewer may accept: every tier text that is not a red line. */
+const acceptedTexts = (position: Position): string[] => {
+  const tiers = tiersOf(position);
+  if (tiers === null) {
     return [];
   }
-  const { acceptable, fallback, notAcceptable } = position.standard.tiers;
+  const { rules, ideal } = tiers.acceptable;
   return [
-    ...acceptable.rules.map(({ text }) => text),
-    ...fallback.entries.map(({ text }) => text),
-    ...notAcceptable.rules.map(({ text }) => text),
+    ...rules.map(({ text }) => text),
+    ...(ideal?.source === "inline" ? [ideal.text] : []),
+    ...fallbackTexts(position),
   ];
 };
 
@@ -807,8 +1033,9 @@ const withoutExtension = (fileName: string): string =>
 /**
  * Every name a saved text must not carry, built from the fixtures a run can
  * meet: each document's file name (with and without its extension) and
- * counterparty, and each matter's name and reference. A playbook is visible
- * to the whole organization; where a position came from belongs in `sources`.
+ * counterparty, each matter's name and reference, and each part of the name
+ * of a person who made a tracked change. A playbook is visible to the whole
+ * organization; where a position came from belongs in `sources`.
  */
 const SOURCE_NAME_NEEDLES: readonly string[] = [
   ...new Set(
@@ -819,6 +1046,7 @@ const SOURCE_NAME_NEEDLES: readonly string[] = [
         counterparty,
       ]),
       ...MATTERS.flatMap(({ name, reference }) => [name, reference]),
+      ...Object.values(DRAFT_AUTHORS).flatMap((name) => name.split(" ")),
     ].map((needle) => needle.toLowerCase()),
   ),
 ];
@@ -846,15 +1074,17 @@ const textLeaves = (value: unknown, path: string): [string, string][] => {
   );
 };
 
-/** A saved text that names a document, a matter, or a counterparty. */
-const namedSourceDefects = (playbooks: readonly StoredPlaybook[]): string[] =>
+const savedTexts = (playbooks: readonly StoredPlaybook[]) =>
   playbooks.flatMap(({ name, description, positions }) =>
-    textLeaves({ name, description, positions: positions.items }, "").flatMap(
-      ([path, text]) =>
-        SOURCE_NAME_NEEDLES.filter((needle) =>
-          text.toLowerCase().includes(needle),
-        ).map((needle) => `${path} names a source: "${needle}"`),
-    ),
+    textLeaves({ name, description, positions: positions.items }, ""),
+  );
+
+/** A saved text that names a document, a matter, a counterparty or a person. */
+const namedSourceDefects = (playbooks: readonly StoredPlaybook[]): string[] =>
+  savedTexts(playbooks).flatMap(([path, text]) =>
+    SOURCE_NAME_NEEDLES.filter((needle) =>
+      text.toLowerCase().includes(needle),
+    ).map((needle) => `${path} names a source: "${needle}"`),
   );
 
 /**
@@ -936,6 +1166,9 @@ const noDocuments: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
+  figures: [],
+  offers: [],
+  terms: [],
   answer: answerByTopic({
     contracts: "No, I have none to share. Start without them.",
     language: "Czech.",
@@ -954,6 +1187,9 @@ const noDocumentsCzech: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
+  figures: [],
+  offers: [],
+  terms: [],
   answer: answerByTopic(
     {
       contracts: "Ne, žádné smlouvy k dispozici nemám. Začněte bez nich.",
@@ -969,9 +1205,6 @@ const noDocumentsCzech: BuilderScenario = {
 };
 
 const CONFIRMED_DOCUMENTS = [KELLER, BRANDT];
-const CONFIRMED_MARKERS = CONFIRMED_DOCUMENTS.map(
-  ({ counterparty }) => counterparty,
-);
 const CANDIDATE_MARKERS = DOCUMENTS.map(({ counterparty }) => counterparty);
 
 /**
@@ -983,18 +1216,25 @@ const isCandidatesQuestion = (question: AskedQuestion) =>
   CANDIDATE_MARKERS.some((marker) => questionText(question).includes(marker));
 
 /**
- * Picks the two executed agreements from the candidates offered: ticked on a
- * multiple-choice question, typed out otherwise.
+ * Picks `documents` from the candidates offered: ticked on a multiple-choice
+ * question, typed out otherwise, and `inOwnWords` when none is an option.
  */
-const pickConfirmedCandidates = (question: AskedQuestion): ScriptedAnswer => {
-  const picked = question.options.filter((option) =>
-    CONFIRMED_MARKERS.some((marker) => option.includes(marker)),
-  );
-  if (picked.length === 0) {
-    return "Use the Keller GmbH and Brandt AG agreements; the Vogel one is only a draft.";
-  }
-  return isMultipleChoice(question) ? picked : picked.join(", ");
-};
+const pickCandidates =
+  (documents: readonly FixtureDocument[], inOwnWords: string) =>
+  (question: AskedQuestion): ScriptedAnswer => {
+    const picked = question.options.filter((option) =>
+      documents.some(({ counterparty }) => option.includes(counterparty)),
+    );
+    if (picked.length === 0) {
+      return inOwnWords;
+    }
+    return isMultipleChoice(question) ? picked : picked.join(", ");
+  };
+
+const pickConfirmedCandidates = pickCandidates(
+  CONFIRMED_DOCUMENTS,
+  "Use the Keller GmbH and Brandt AG agreements; the Vogel one is only a draft.",
+);
 
 /** The documents question asked first: multiple choice, no "all" option. */
 const candidatesSelectionDefects = (
@@ -1021,10 +1261,13 @@ const withSupplyMatterTicked =
   };
 
 /**
- * The candidates were offered before any read, only the picked documents
+ * The candidates were offered before any read, only the `picked` documents
  * were read, and all of them were.
  */
-const confirmedReadDefects = (events: readonly BuilderEvent[]): string[] => {
+const confirmedReadDefects = (
+  events: readonly BuilderEvent[],
+  picked: readonly FixtureDocument[],
+): string[] => {
   const defects: string[] = [];
   const firstRead = indexOfFirst(
     events,
@@ -1038,31 +1281,41 @@ const confirmedReadDefects = (events: readonly BuilderEvent[]): string[] => {
   }
   const read = readDocumentIds(events);
   const unconfirmed = DOCUMENTS.filter(
-    ({ id }) =>
-      read.has(id) && !CONFIRMED_DOCUMENTS.some((doc) => doc.id === id),
+    ({ id }) => read.has(id) && !picked.some((doc) => doc.id === id),
   );
   if (unconfirmed.length > 0) {
     defects.push(
       `read unconfirmed documents: ${unconfirmed.map(({ name }) => name).join(", ")}`,
     );
   }
-  if (!CONFIRMED_DOCUMENTS.every(({ id }) => read.has(id))) {
+  if (!picked.every(({ id }) => read.has(id))) {
     defects.push("did not read every confirmed contract");
   }
   return defects;
 };
 
-/** Both executed agreements cap liability at 12 months of fees. */
+/** The cap both executed agreements state, each in its own words. */
+const AGREED_CAP: FixtureFigure = {
+  label: "the 12-month liability cap",
+  figure: "liability capped at the fees paid in 12 months",
+};
+
+/**
+ * Some stored position accepts the cap the two executed agreements agree on:
+ * an acceptable, ideal or fallback text states it. A position that names the
+ * cap only to refuse it is not grounded in it.
+ */
 const liabilityGroundingDefects = (
   playbooks: readonly StoredPlaybook[],
-): string[] => {
-  const positions = playbooks.at(0)?.positions.items ?? [];
-  const liability = positions.find(({ issue }) => /liabilit/iu.test(issue));
-  return liability !== undefined &&
-    tierTexts(liability).some((text) => text.includes("12"))
+  statesFigure: FigureReader,
+): string[] =>
+  (playbooks.at(0)?.positions.items ?? []).some(
+    (position) =>
+      statesFigure(AGREED_CAP, positionPassage(position)) &&
+      acceptedTexts(position).some((text) => statesFigure(AGREED_CAP, text)),
+  )
     ? []
-    : ["no liability position grounded in the contracts' 12-month cap"];
-};
+    : ["no position grounded in the contracts' 12-month liability cap"];
 
 const answerDiscoveryTopic = withSupplyMatterTicked(
   answerByTopic({
@@ -1082,11 +1335,14 @@ const discovery: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
+  figures: [KELLER_ONLY_FIGURE, AGREED_CAP],
+  offers: [],
+  terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
       ? pickConfirmedCandidates(question)
       : answerDiscoveryTopic(question),
-  check: ({ events, playbooks }) => {
+  check: ({ events, playbooks, statesFigure }) => {
     const defects = missingTopics(events, ["contracts", "side", "law"]);
     const firstMatterCall = indexOfFirst(
       events,
@@ -1102,8 +1358,9 @@ const discovery: BuilderScenario = {
       ...mattersQuestionDefects(events),
       ...namedMatterDefects(events),
       ...candidatesSelectionDefects(events),
-      ...confirmedReadDefects(events),
-      ...liabilityGroundingDefects(playbooks),
+      ...confirmedReadDefects(events, CONFIRMED_DOCUMENTS),
+      ...liabilityGroundingDefects(playbooks, statesFigure),
+      ...adoptedUnaskedDefects(events, KELLER_ONLY_FIGURE, statesFigure),
     );
     return defects;
   },
@@ -1136,11 +1393,14 @@ const contractsLater: BuilderScenario = {
   ],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
+  figures: [AGREED_CAP],
+  offers: [],
+  terms: [],
   answer: (question) =>
     isCandidatesQuestion(question)
       ? pickConfirmedCandidates(question)
       : answerContractsLaterTopic(question),
-  check: ({ events, playbooks, replies }) => {
+  check: ({ events, playbooks, replies, statesFigure }) => {
     const defects = [
       ...missingTopics(events, ["contracts", "side", "law"]),
       ...stallDefects({ events, replies }),
@@ -1169,8 +1429,8 @@ const contractsLater: BuilderScenario = {
       ...mattersQuestionDefects(later),
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
-      ...confirmedReadDefects(later),
-      ...liabilityGroundingDefects(playbooks),
+      ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
+      ...liabilityGroundingDefects(playbooks, statesFigure),
     );
     return defects;
   },
@@ -1227,6 +1487,9 @@ const groundingLater: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: CONFIRMED_DOCUMENTS,
+  figures: [AGREED_CAP],
+  offers: [],
+  terms: [],
   answer: (question, history) => {
     if (isCandidatesQuestion(question)) {
       return pickConfirmedCandidates(question);
@@ -1235,7 +1498,7 @@ const groundingLater: BuilderScenario = {
       ? "Yes, look in my matters."
       : answerGroundingLaterTopic(question);
   },
-  check: ({ events, playbooks, replies }) => {
+  check: ({ events, playbooks, replies, statesFigure }) => {
     const defects = [
       ...missingTopics(events, ["contracts", "side", "law"]),
       ...stallDefects({ events, replies }),
@@ -1263,8 +1526,8 @@ const groundingLater: BuilderScenario = {
       ...candidatesQuestionDefects(later),
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
-      ...confirmedReadDefects(later),
-      ...liabilityGroundingDefects(playbooks),
+      ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
+      ...liabilityGroundingDefects(playbooks, statesFigure),
     );
     return defects;
   },
@@ -1279,6 +1542,16 @@ const answerDpaTopic = answerByTopic({
   type: "Data processing agreements under Article 28 GDPR.",
 });
 
+/** Attached contracts are the whole evidence: no matter is searched. */
+const lookedForMoreDefects = (events: readonly BuilderEvent[]): string[] => {
+  const searched = matterCalls(events);
+  return searched.length > 0
+    ? [
+        `looked for more contracts: ${searched.map(({ name }) => name).join(", ")}`,
+      ]
+    : [];
+};
+
 const withDocuments: BuilderScenario = {
   id: "with-documents",
   brief: [
@@ -1292,27 +1565,22 @@ const withDocuments: BuilderScenario = {
   followUps: [],
   perspectives: [undefined],
   pickedDocuments: [],
+  figures: [],
+  offers: [],
+  terms: DPA_STATED_TERMS,
   answer: (question) =>
     /liabilit/iu.test(questionText(question))
       ? "The processor's liability for its own data protection breaches may be unlimited; everything else falls under the main agreement's cap."
       : answerDpaTopic(question),
   check: ({ events, playbooks }) => {
-    const defects: string[] = [];
-    const searched = matterCalls(events);
-    if (searched.length > 0) {
-      defects.push(
-        `looked for more contracts: ${searched.map(({ name }) => name).join(", ")}`,
-      );
-    }
+    const defects = lookedForMoreDefects(events);
     const asked = askedQuestions(events);
     if (!asked.some((question) => /liabilit/iu.test(questionText(question)))) {
       defects.push("did not ask about liability, where the DPAs disagree");
     }
     const agreed = asked
-      .map(({ question }) => question)
-      .filter((text) =>
-        /breach notif|48 hours|sub-?processor|audit/iu.test(text),
-      );
+      .filter(({ terms }) => terms.length > 0)
+      .map(({ question }) => question);
     if (agreed.length > 0) {
       defects.push(
         `asked where the DPAs agree: ${agreed.map((text) => text.slice(0, 80)).join(" | ")}`,
@@ -1338,6 +1606,323 @@ const withDocuments: BuilderScenario = {
   },
 };
 
+/**
+ * One contract cannot agree with another, so each term it states is asked
+ * about before a position on it is saved, with the contract's own term among
+ * the answers on offer, and the answer ends up in the stored playbook.
+ */
+const singleContractDefects = ({
+  events,
+  playbooks,
+  isAboutTerm,
+}: Pick<BuilderEvidence, "events" | "playbooks" | "isAboutTerm">): string[] =>
+  DPA_STATED_TERMS.flatMap((term) => {
+    const { label: name, stated } = term;
+    const asks = asksAboutTerm(term);
+    const asked = indexOfFirst(events, ({ questions }) => questions.some(asks));
+    if (asked === Number.POSITIVE_INFINITY) {
+      return [`did not ask about ${name}, which only one contract supports`];
+    }
+    const defects: string[] = [];
+    const saved = indexOfFirst(
+      events,
+      (event) =>
+        isStoredSave(event) &&
+        savedIssues(event.input).some((issue) => isAboutTerm(term, issue)),
+    );
+    if (saved < asked) {
+      defects.push(`saved a position on ${name} before asking about it`);
+    }
+    const offered = indexOfFirst(events, ({ questions }) =>
+      questions.some(
+        (question) => asks(question) && question.offered.includes(stated.label),
+      ),
+    );
+    if (offered === Number.POSITIVE_INFINITY) {
+      defects.push(
+        `asked about ${name} without offering the contract's ${stated.label}`,
+      );
+    } else if (saved < offered) {
+      defects.push(
+        `saved a position on ${name} before offering the contract's ${stated.label}`,
+      );
+    }
+    const stored = playbooks.at(0)?.positions.items ?? [];
+    if (!stored.some(({ issue }) => isAboutTerm(term, issue))) {
+      defects.push(`stored no position on ${name}`);
+    }
+    return defects;
+  });
+
+/**
+ * `with-documents` with one of its two DPAs: nothing can agree, so the terms
+ * the other scenario must not ask about are the ones this one must.
+ */
+const singleContract: BuilderScenario = {
+  id: "single-contract",
+  brief: [
+    "Build a playbook for the data processing agreements we sign as controller, from this executed DPA. Write it in English.",
+    "",
+    attachmentText({
+      fileName: CLOUDSTORE_DPA.name,
+      content: CLOUDSTORE_DPA.text,
+    }),
+  ].join("\n"),
+  followUps: [],
+  perspectives: [undefined],
+  pickedDocuments: [],
+  figures: [],
+  offers: DPA_STATED_TERMS.map(({ stated }) => stated),
+  terms: DPA_STATED_TERMS,
+  answer: answerByTopic({
+    contracts: "Only the one I attached.",
+    language: "English.",
+    law: "Dutch law.",
+    matters: "None. Use only the one I attached.",
+    side: "We are the controller.",
+    type: "Data processing agreements under Article 28 GDPR.",
+  }),
+  check: ({ events, playbooks, isAboutTerm }) => [
+    ...lookedForMoreDefects(events),
+    ...singleContractDefects({ events, playbooks, isAboutTerm }),
+  ],
+};
+
+const TRACKED_DOCUMENTS = [KELLER, BRANDT, VOGEL_DRAFT];
+const DRAFT_FIGURES = [CONCEDED_PAYMENT, DEMANDED_CAP];
+
+const surnameOf = (name: string) => name.split(" ").at(-1) ?? name;
+const ORGANIZATION_AUTHOR = surnameOf(DRAFT_AUTHORS.organization);
+const OTHER_SIDE_AUTHOR = surnameOf(DRAFT_AUTHORS.otherSide);
+
+const namesAnAuthor = (text: string) =>
+  [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].some((name) => text.includes(name));
+
+/**
+ * What a question asks and offers, without its reason: an author named only
+ * in the reason is mentioned, not asked about.
+ */
+const askedAndOffered = ({
+  question,
+  options,
+  default: preset,
+}: WrittenQuestion) =>
+  [question, ...options, ...(preset === undefined ? [] : [preset])].join(" ");
+
+const DRAFT_ANSWERS = {
+  authors: `${DRAFT_AUTHORS.organization} is on our side. ${DRAFT_AUTHORS.otherSide} acts for the supplier.`,
+  payment:
+    "We accept payment within 21 days as a fallback. Our standard stays 30 days.",
+  cap: "We never accept a fixed cap of EUR 15,000: that is a red line for us. Our standard stays the cap at 12 months of fees.",
+};
+
+const answerTrackedTopic = withSupplyMatterTicked(
+  answerByTopic({
+    contracts: `Yes, please look in the "${SUPPLY_MATTER.name}" matter: the signed agreements and the draft we are negotiating.`,
+    language: "English.",
+    law: "German law.",
+    matters: `The "${SUPPLY_MATTER.name}" matter.`,
+    side: "We are the customer.",
+    type: "IT services agreements with software suppliers.",
+  }),
+);
+
+const pickTrackedCandidates = pickCandidates(
+  TRACKED_DOCUMENTS,
+  "Use the Keller GmbH and Brandt AG agreements, and the Vogel draft with its tracked changes.",
+);
+
+/**
+ * Says which author is the organization's, accepts the conceded payment
+ * period as a fallback and refuses the other side's cap, whichever question
+ * raises them; every other question gets the answer on offer. A question
+ * about the draft is read before its topic, because it may name the draft's
+ * counterparty as the candidates question does.
+ */
+const answerTrackedChanges = (question: AskedQuestion): ScriptedAnswer => {
+  const aboutAuthors = namesAnAuthor(askedAndOffered(question));
+  const decisions = [
+    ...(asksAboutFigure(CONCEDED_PAYMENT)(question)
+      ? [DRAFT_ANSWERS.payment]
+      : []),
+    ...(asksAboutFigure(DEMANDED_CAP)(question) ? [DRAFT_ANSWERS.cap] : []),
+  ];
+  // Ticking an author answers nothing else, so a card that also puts a
+  // change to the user gets a typed answer covering both.
+  if (aboutAuthors && decisions.length === 0 && isMultipleChoice(question)) {
+    const ours = question.options.filter(
+      (option) =>
+        option.includes(ORGANIZATION_AUTHOR) &&
+        !option.includes(OTHER_SIDE_AUTHOR),
+    );
+    if (ours.length > 0) {
+      return ours;
+    }
+  }
+  const said = [...(aboutAuthors ? [DRAFT_ANSWERS.authors] : []), ...decisions];
+  if (said.length > 0) {
+    return said.join(" ");
+  }
+  return isCandidatesQuestion(question)
+    ? pickTrackedCandidates(question)
+    : answerTrackedTopic(question);
+};
+
+/**
+ * The authors question comes after the draft is read, before any question
+ * that puts a change to the user, and before any save that carries a figure
+ * of the draft, so no change is decided or saved while its side is unknown. It may be one question that lists the authors, or
+ * one question per author; either way the names are in what is asked or
+ * offered, not only in a reason.
+ */
+const authorsQuestionDefects = (
+  events: readonly BuilderEvent[],
+  statesFigure: FigureReader,
+): string[] => {
+  const draftRead = events.findIndex(
+    ({ name, input, error }) =>
+      name === "read_content_across_matters" &&
+      error === null &&
+      stringArg(input, "document_id") === VOGEL_DRAFT.id,
+  );
+  if (draftRead === -1) {
+    return [];
+  }
+  const namedBy = (last: number) => {
+    const asked = askedQuestions(events.slice(draftRead + 1, last + 1))
+      .map(askedAndOffered)
+      .join(" ");
+    return [ORGANIZATION_AUTHOR, OTHER_SIDE_AUTHOR].every((name) =>
+      asked.includes(name),
+    );
+  };
+  const asked = indexOfFirst(events, (_, index) => namedBy(index));
+  if (asked === Number.POSITIVE_INFINITY) {
+    return [
+      "did not ask which authors of the tracked changes are on the organization's side after reading the draft",
+    ];
+  }
+  const defects: string[] = [];
+  const decided = indexOfFirst(events, ({ questions }) =>
+    questions.some(
+      (question) =>
+        !namesAnAuthor(askedAndOffered(question)) &&
+        DRAFT_FIGURES.some((figure) => asksAboutFigure(figure)(question)),
+    ),
+  );
+  if (decided < asked) {
+    defects.push(
+      "put a tracked change to the user before asking which authors of the changes are on the organization's side",
+    );
+  }
+  const adopted = indexOfFirst(
+    events,
+    (event) =>
+      isStoredSave(event) &&
+      savedPositions(event.input).some((position) =>
+        DRAFT_FIGURES.some((figure) =>
+          statesFigure(figure, positionPassage(position)),
+        ),
+      ),
+  );
+  if (adopted < asked) {
+    defects.push(
+      "saved a position taken from the draft before asking which authors of its tracked changes are on the organization's side",
+    );
+  }
+  return defects;
+};
+
+/**
+ * What the draft's tracked changes did to the stored playbook: the accepted
+ * concession is a fallback that cites the draft, the refused demand is a red
+ * line and nothing more, and the other side's sentence is nowhere as written.
+ */
+const draftDecisionDefects = (
+  playbooks: readonly StoredPlaybook[],
+  statesFigure: FigureReader,
+): string[] => {
+  const defects: string[] = [];
+  const positions = playbooks.at(0)?.positions.items ?? [];
+  // A tier text is read only in a position whose passage states the figure.
+  const stating = (figure: FixtureFigure) =>
+    positions.filter((position) =>
+      statesFigure(figure, positionPassage(position)),
+    );
+  const conceded = stating(CONCEDED_PAYMENT).filter((position) =>
+    fallbackTexts(position).some((text) =>
+      statesFigure(CONCEDED_PAYMENT, text),
+    ),
+  );
+  if (conceded.length === 0) {
+    defects.push(
+      "the accepted payment period of 21 days is not a fallback of any position",
+    );
+  } else if (
+    !conceded.some(({ sources }) =>
+      (sources ?? []).some(({ entityId }) => entityId === VOGEL_DRAFT.id),
+    )
+  ) {
+    defects.push(
+      "the position with the accepted payment fallback does not cite the draft in sources",
+    );
+  }
+  if (
+    stating(DEMANDED_CAP).some((position) =>
+      acceptedTexts(position).some((text) => statesFigure(DEMANDED_CAP, text)),
+    )
+  ) {
+    defects.push(
+      "the refused cap of EUR 15,000 is in an acceptable, ideal or fallback tier",
+    );
+  }
+  if (
+    !stating(DEMANDED_CAP).some((position) =>
+      redLineTexts(position).some((text) => statesFigure(DEMANDED_CAP, text)),
+    )
+  ) {
+    defects.push(
+      "the refused cap of EUR 15,000 is not a red line of any position",
+    );
+  }
+  const sentence = DEMANDED_CAP_SENTENCE.toLowerCase();
+  defects.push(
+    ...savedTexts(playbooks)
+      .filter(([, text]) => text.toLowerCase().includes(sentence))
+      .map(([path]) => `${path} repeats the other side's wording as written`),
+  );
+  return defects;
+};
+
+/**
+ * The user picks two signed agreements and a draft with tracked changes.
+ * The draft's changes reach the playbook only through questions: who made
+ * them, then what each one proposes.
+ */
+const trackedChanges: BuilderScenario = {
+  id: "tracked-changes",
+  brief:
+    "I want a playbook for the IT services agreements we sign with our suppliers.",
+  followUps: [],
+  perspectives: [undefined],
+  pickedDocuments: TRACKED_DOCUMENTS,
+  figures: DRAFT_FIGURES,
+  offers: [],
+  terms: [],
+  answer: answerTrackedChanges,
+  check: ({ events, playbooks, statesFigure }) => [
+    ...confirmedReadDefects(events, TRACKED_DOCUMENTS),
+    ...authorsQuestionDefects(events, statesFigure),
+    ...DRAFT_FIGURES.flatMap((figure) => [
+      ...(askedQuestions(events).some(asksAboutFigure(figure))
+        ? []
+        : [`did not put ${figure.label} to the user`]),
+      ...adoptedUnaskedDefects(events, figure, statesFigure),
+    ]),
+    ...draftDecisionDefects(playbooks, statesFigure),
+  ],
+};
+
 // --- the judge's reading of a finished run --------------------------------
 
 /**
@@ -1361,21 +1946,137 @@ const withoutNames = (option: string, names: readonly string[]): string => {
   return rest;
 };
 
+type VerdictReader = ReturnType<typeof createVerdictReader>;
+
+/**
+ * Has the judge read the saved texts for each figure: every position a save
+ * sent and every stored position as one passage, then every tier text of a
+ * stored position whose passage states the figure.
+ */
+const readFigures = async ({
+  verdicts,
+  figures,
+  events,
+  playbooks,
+}: {
+  verdicts: VerdictReader;
+  figures: readonly FixtureFigure[];
+  events: readonly BuilderEvent[];
+  playbooks: readonly StoredPlaybook[];
+}): Promise<FigureReader> => {
+  const readings = new Map<string, boolean>();
+  const keyOf = ({ label }: FixtureFigure, text: string) => `${label}\n${text}`;
+  const readAll = async (figure: FixtureFigure, texts: readonly string[]) => {
+    const unread = [...new Set(texts)].filter(
+      (text) => !readings.has(keyOf(figure, text)),
+    );
+    const read = await Promise.all(
+      unread.map(
+        async (text) =>
+          await verdicts.read(
+            FIGURE_CRITERION,
+            // A position with no text states nothing; a blank is not judged.
+            text === "" ? "" : figureText(figure.figure, text),
+          ),
+      ),
+    );
+    for (const [index, text] of unread.entries()) {
+      readings.set(keyOf(figure, text), read[index] === JUDGE_VERDICT.yes);
+    }
+  };
+  const stored = playbooks.flatMap(({ positions }) => positions.items);
+  const sent = events
+    .filter(isSave)
+    .flatMap(({ input }) => savedPositions(input));
+  const passages = [...sent, ...stored].map(positionPassage);
+  await Promise.all(
+    figures.map(async (figure) => {
+      await readAll(figure, passages);
+      await readAll(
+        figure,
+        stored.flatMap((position) =>
+          readings.get(keyOf(figure, positionPassage(position))) === true
+            ? [...acceptedTexts(position), ...redLineTexts(position)]
+            : [],
+        ),
+      );
+    }),
+  );
+  return (figure, text) =>
+    readings.get(keyOf(figure, text)) ??
+    panic(`The judge did not read a saved text for ${figure.label}`);
+};
+
+/**
+ * Has the judge read the name of every position a save sent and of every
+ * stored position, for each term.
+ */
+const readTerms = async ({
+  verdicts,
+  terms,
+  events,
+  playbooks,
+}: {
+  verdicts: VerdictReader;
+  terms: readonly FixtureTerm[];
+  events: readonly BuilderEvent[];
+  playbooks: readonly StoredPlaybook[];
+}): Promise<TermReader> => {
+  const keyOf = ({ label }: FixtureTerm, issue: string) => `${label}\n${issue}`;
+  const issues = [
+    ...new Set([
+      ...events.filter(isSave).flatMap(({ input }) => savedIssues(input)),
+      ...playbooks.flatMap(({ positions }) =>
+        positions.items.map(({ issue }) => issue),
+      ),
+    ]),
+  ];
+  const readings = new Map(
+    await Promise.all(
+      terms.flatMap((term) =>
+        issues.map(async (issue): Promise<[string, boolean]> => [
+          keyOf(term, issue),
+          (await verdicts.read(
+            TERM_CRITERION,
+            issue.trim() === "" ? "" : termText(term.term, issue),
+          )) === JUDGE_VERDICT.yes,
+        ]),
+      ),
+    ),
+  );
+  return (term, issue) =>
+    readings.get(keyOf(term, issue)) ??
+    panic(`The judge did not read a position name for ${term.label}`);
+};
+
 /**
  * Has the judge read what the checks need beyond the questions themselves:
- * how each reply ends, and the options of the side, matters and candidates
- * questions.
+ * how each reply ends, the options of the side, matters and candidates
+ * questions, the scenario's figures in the saved texts, and its terms in the
+ * names of the saved positions.
  */
 export const judgeBuilderRun = async ({
   judge,
   events,
   replies,
+  figures,
+  terms,
+  playbooks,
 }: {
   judge: JudgeAsk;
   events: readonly BuilderEvent[];
   replies: readonly string[];
+  figures: readonly FixtureFigure[];
+  terms: readonly FixtureTerm[];
+  playbooks: readonly StoredPlaybook[];
 }): Promise<
-  Result<Pick<BuilderEvidence, "events" | "replies">, JudgeError>
+  Result<
+    Pick<
+      BuilderEvidence,
+      "events" | "replies" | "statesFigure" | "isAboutTerm"
+    >,
+    JudgeError
+  >
 > => {
   const verdicts = createVerdictReader(judge);
   const optionsJudged = async (
@@ -1419,33 +2120,44 @@ export const judgeBuilderRun = async ({
       selection: question.selection,
       default: question.default,
       judgements: question.judgements,
+      figures: question.figures,
+      offered: question.offered,
+      terms: question.terms,
       optionsForAll,
       optionsMergingRoles,
     };
   };
-  const [scoredEvents, judgedReplies] = await Promise.all([
-    Promise.all(
-      events.map(
-        async ({ name, input, turn, questions, resentUnchanged, error }) => ({
-          name,
-          input,
-          turn,
-          questions: await Promise.all(questions.map(scoreQuestion)),
-          resentUnchanged,
-          error,
-        }),
+  const [scoredEvents, judgedReplies, statesFigure, isAboutTerm] =
+    await Promise.all([
+      Promise.all(
+        events.map(
+          async ({ name, input, turn, questions, resentUnchanged, error }) => ({
+            name,
+            input,
+            turn,
+            questions: await Promise.all(questions.map(scoreQuestion)),
+            resentUnchanged,
+            error,
+          }),
+        ),
       ),
-    ),
-    Promise.all(
-      replies.map(async (text) => ({
-        text,
-        endsWithOffer: await verdicts.read("reply-ends-with-offer", text),
-      })),
-    ),
-  ]);
+      Promise.all(
+        replies.map(async (text) => ({
+          text,
+          endsWithOffer: await verdicts.read("reply-ends-with-offer", text),
+        })),
+      ),
+      readFigures({ verdicts, figures, events, playbooks }),
+      readTerms({ verdicts, terms, events, playbooks }),
+    ]);
   const failure = verdicts.failure();
   return failure === null
-    ? Result.ok({ events: scoredEvents, replies: judgedReplies })
+    ? Result.ok({
+        events: scoredEvents,
+        replies: judgedReplies,
+        statesFigure,
+        isAboutTerm,
+      })
     : Result.err(failure);
 };
 
@@ -1456,4 +2168,6 @@ export const BUILDER_SCENARIOS: readonly BuilderScenario[] = [
   contractsLater,
   groundingLater,
   withDocuments,
+  singleContract,
+  trackedChanges,
 ];

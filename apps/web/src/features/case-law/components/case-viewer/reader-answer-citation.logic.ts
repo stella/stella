@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { ReaderAnswerCitation } from "@stll/api-contract/reader-answers";
+import { visibleDecisionParts } from "@stll/legal-ast/case-law-reader";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 
@@ -12,6 +13,27 @@ import type { QueryView } from "@/lib/query-view.logic";
 import { resolveParagraphReference } from "./paragraph-reference.logic";
 import type { ResolvedParagraphReference } from "./paragraph-reference.logic";
 
+const NO_BLOCKS: readonly Block[] = [];
+
+// Both endpoints of a range must resolve inside its starting edition.
+export const readerCitationView = ({
+  primary,
+  editions,
+}: Pick<ReturnType<typeof visibleDecisionParts>, "primary" | "editions">) => {
+  const byAnchor = new Map<string, readonly Block[]>();
+  for (const blocks of [primary, ...editions.map((part) => part.blocks)]) {
+    for (const block of blocks) {
+      byAnchor.set(block.anchorId, blocks);
+    }
+  }
+  return {
+    blocksForAnchor: (anchorId: string): readonly Block[] =>
+      byAnchor.get(anchorId) ?? NO_BLOCKS,
+  };
+};
+
+export type ReaderCitationView = ReturnType<typeof readerCitationView>;
+
 /** Another decision an answer cites, as far as the reader has read it. */
 export type CitedDecisionRead =
   | { type: "pending" }
@@ -19,8 +41,7 @@ export type CitedDecisionRead =
   | {
       type: "loaded";
       decision: DecisionCitationMetadata;
-      /** Null when the decision has no parsed text to number paragraphs in. */
-      blocks: readonly Block[] | null;
+      view: ReaderCitationView;
     };
 
 /** A cited decision's read, parsed once for every citation into it. */
@@ -37,7 +58,12 @@ export const citedDecisionRead = (
       return {
         type: "loaded",
         decision: decisionCitationMetadata(view.items),
-        blocks: parseDocumentAst(view.items.documentAst)?.blocks ?? null,
+        view: readerCitationView(
+          visibleDecisionParts(
+            parseDocumentAst(view.items.documentAst),
+            view.items.caseNumberType,
+          ),
+        ),
       };
     default:
       view satisfies never;
@@ -60,7 +86,7 @@ type ResolveReaderAnswerCitationOptions = {
   citation: ReaderAnswerCitation;
   /** The decision being read, whose text is loaded. */
   decisionId: string;
-  blocks: readonly Block[];
+  view: ReaderCitationView;
   formatNumber: (value: number) => string;
   readCitedDecision: (
     decisionId: ReaderAnswerCitation["decisionId"],
@@ -76,13 +102,13 @@ type ResolveReaderAnswerCitationOptions = {
 export const resolveReaderAnswerCitation = ({
   citation,
   decisionId,
-  blocks,
+  view,
   formatNumber,
   readCitedDecision,
 }: ResolveReaderAnswerCitationOptions): ReaderAnswerCitationTarget => {
   if (citation.decisionId === decisionId) {
     const reference = resolveParagraphReference({
-      blocks,
+      blocks: view.blocksForAnchor(citation.paragraphId),
       formatNumber,
       range: {
         startAnchorId: citation.paragraphId,
@@ -100,9 +126,9 @@ export const resolveReaderAnswerCitation = ({
     case "unavailable":
       return { type: "unresolved" };
     case "loaded": {
-      const block = read.blocks?.find(
-        ({ anchorId }) => anchorId === citation.paragraphId,
-      );
+      const block = read.view
+        .blocksForAnchor(citation.paragraphId)
+        .find(({ anchorId }) => anchorId === citation.paragraphId);
       return {
         type: "decision",
         decision: {

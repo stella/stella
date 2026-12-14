@@ -5,9 +5,8 @@ import { panic } from "better-result";
 
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
 import {
-  buildFulltextParagraphBlocks,
   firstDissentBlock,
-  visibleDecisionBlocks,
+  visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { CitationSpan } from "@stll/legal-ast/citation-passage";
@@ -22,11 +21,6 @@ import type { Inline } from "@stll/legal-ast/inline";
 import { dropOverlappingSpans } from "@stll/legal-ast/text-spans";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 import { cn } from "@stll/ui/utils";
 
@@ -90,13 +84,12 @@ import { provisionCardsOf } from "./provision-card.logic";
 import type { ProvisionCardCitations } from "./provision-card.logic";
 import type { DecisionReaderAdapters } from "./reader-adapters";
 import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
+import { ReaderDisclosure } from "./reader-disclosure";
 import { ReaderInsetBox } from "./reader-inset-box";
 import type { ReaderSearchMatchRange } from "./reader-search";
 import {
   decisionBodyContent,
   decisionDrawnBlocks,
-  decisionTopMatter,
-  topMatterBlocks,
 } from "./reader-text-pieces.logic";
 import type {
   DecisionTopMatter,
@@ -266,36 +259,26 @@ const DecisionReference = ({
 const groupApparatusWrap = (
   blocks: readonly Block[],
   apparatusIds: ReadonlySet<string>,
-  apparatusLabel: string,
+  apparatusLabel: string | null,
   renderBlock: (block: Block) => ReactNode,
 ): ReactNode[] => {
   const out: ReactNode[] = [];
   let run: Block[] = [];
   const flush = () => {
-    if (run.length === 0) {
+    if (run.length === 0 || apparatusLabel === null) {
       return;
     }
     const runBlocks = run;
     run = [];
     out.push(
-      <Collapsible
-        className="reader-apparatus"
+      <ReaderDisclosure
+        label={apparatusLabel}
         key={`apparatus-${runBlocks[0]?.id ?? String(out.length)}`}
       >
-        <div
-          className="reader-chrome reader-apparatus-label"
-          data-reader-chrome=""
-        >
-          <CollapsibleTrigger render={<Button size="inline" variant="muted" />}>
-            {apparatusLabel}
-          </CollapsibleTrigger>
-        </div>
-        <CollapsiblePanel>
-          {runBlocks.map((block) => (
-            <Fragment key={block.id}>{renderBlock(block)}</Fragment>
-          ))}
-        </CollapsiblePanel>
-      </Collapsible>,
+        {runBlocks.map((block) => (
+          <Fragment key={block.id}>{renderBlock(block)}</Fragment>
+        ))}
+      </ReaderDisclosure>,
     );
   };
   for (const block of blocks) {
@@ -1488,8 +1471,8 @@ const renderBlocksWithHoldingZone = ({
 }: {
   activeMatchIndex: number;
   anchorsByPieceId: Record<string, TextAnchor[]>;
-  /** Translated label for the folded reporter-apparatus disclosure. */
-  apparatusLabel: string;
+  /** Other editions already have a disclosure around the entire part. */
+  apparatusLabel: string | null;
   blocks: Block[];
   /** The caption the body opens with, where its blocks store it run on. */
   caption: DecisionCaption | null;
@@ -1513,7 +1496,8 @@ const renderBlocksWithHoldingZone = ({
   // Publisher head matter (counsel appearances, syllabus, headnotes) folds
   // behind a disclosure: not the court's words, one click away rather than
   // gone.
-  const apparatusIds = apparatusBlockIds(blocks);
+  const apparatusIds =
+    apparatusLabel === null ? new Set<string>() : apparatusBlockIds(blocks);
 
   const { headIds: footnoteHeadIds, backJumpAnchorByLastId } = footnotes;
 
@@ -1693,23 +1677,20 @@ export const DecisionText = ({
     admittedBody.supplementDiagnostic === null &&
     admittedBody.content.type === "fulltext" &&
     admittedBody.visibleBlocks.length > 0;
-  const visibleBlocks = visibleDecisionBlocks(ast, decision.caseNumberType);
-  const wrappedRuns = wrappedParagraphRuns(visibleBlocks);
-  const topMatter = decisionTopMatter({
-    blocks: visibleBlocks,
-    textFields: decision.textFields,
-  });
+  const { primary, editions } = visibleDecisionParts(
+    ast,
+    decision.caseNumberType,
+  );
+  const { topMatter, visibleBlocks } = admittedBody;
   const courtOrigin = courtHeadnoteOrigin(decision);
   // The document renders what the top matter did not take. Anchors still come
   // from every visible block, wherever it ends up drawn; note grouping and
   // the landing passage follow the order the page renders,
   // which is the top matter first.
-  const bodyBlocks = visibleBlocks.filter(
+  const bodyBlocks = primary.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
-  const renderedBlocks = addsPlaintext
-    ? decisionDrawnBlocks(admittedBody)
-    : ([...topMatterBlocks(topMatter), ...bodyBlocks] satisfies Block[]);
+  const renderedBlocks = decisionDrawnBlocks(admittedBody);
   const footnotes = footnoteParts(renderedBlocks);
   const caption = decisionCaption({
     blocks: bodyBlocks,
@@ -1767,6 +1748,23 @@ export const DecisionText = ({
       </>,
     );
   }
+
+  const renderPart = (blocks: Block[], part: "primary" | "edition") =>
+    renderBlocksWithHoldingZone({
+      activeMatchIndex: NO_ACTIVE_MATCH,
+      apparatusLabel:
+        part === "primary" ? messages["caseLaw.reader.headMatter"] : null,
+      anchorsByPieceId,
+      blocks,
+      caption: part === "primary" ? caption : null,
+      dissent: part === "primary" ? dissent : null,
+      footnotes,
+      landingAnchorId,
+      notesByAnchorId: supplementsByAnchorId,
+      rangesByPieceId: NO_SEARCH_RANGES,
+      sectionMap: part === "primary" ? sectionMap : undefined,
+      wrappedRuns: wrappedParagraphRuns(part === "primary" ? primary : blocks),
+    });
 
   // One return, so the attribution line cannot be forgotten on the branch
   // somebody adds next: it is required wherever a decision is rendered,
@@ -1837,19 +1835,20 @@ export const DecisionText = ({
             rangesByPieceId={NO_SEARCH_RANGES}
             topMatter={topMatter}
           />
-          {renderBlocksWithHoldingZone({
-            activeMatchIndex: NO_ACTIVE_MATCH,
-            apparatusLabel: messages["caseLaw.reader.headMatter"],
-            anchorsByPieceId,
-            blocks: bodyBlocks,
-            caption,
-            dissent,
-            footnotes,
-            landingAnchorId,
-            notesByAnchorId: supplementsByAnchorId,
-            rangesByPieceId: NO_SEARCH_RANGES,
-            sectionMap,
-            wrappedRuns,
+          {renderPart(bodyBlocks, "primary")}
+          {editions.map(({ sourceRowId, blocks }) => {
+            const landing = blocks.find(
+              (block) => block.anchorId === landingAnchorId,
+            );
+            return (
+              <ReaderDisclosure
+                key={sourceRowId}
+                label={messages["caseLaw.reader.otherEdition"]}
+                landingAnchorId={landing?.anchorId}
+              >
+                {renderPart(blocks, "edition")}
+              </ReaderDisclosure>
+            );
           })}
           {addsPlaintext && (
             <FulltextFallback
@@ -1902,7 +1901,7 @@ export const DecisionText = ({
             anchorsByPieceId={anchorsByPieceId}
             notesByAnchorId={supplementsByAnchorId}
             rangesByPieceId={NO_SEARCH_RANGES}
-            paragraphs={buildFulltextParagraphBlocks(decision.fulltext)}
+            paragraphs={admittedBody.fulltextBlocks}
           />
         </article>
       );
@@ -1951,24 +1950,7 @@ export const DecisionText = ({
   // over the blocks the page renders, top matter and fulltext paragraphs
   // included, so a note on a lifted headnote draws under it instead of at the
   // end.
-  const placementBlocks = visibleDecisionBlocks(
-    ast,
-    decision.caseNumberType,
-    decision.fulltext,
-  );
-  const drawnBlocks =
-    (addsPlaintext || visibleBlocks.length === 0) && decision.fulltext
-      ? [
-          ...renderedBlocks,
-          ...placementBlocks.filter(
-            (block) =>
-              !renderedBlocks.some(
-                ({ anchorId }) => anchorId === block.anchorId,
-              ),
-          ),
-        ]
-      : renderedBlocks;
-  const drawnAnchorIds = new Set(drawnBlocks.map((block) => block.anchorId));
+  const drawnAnchorIds = new Set(renderedBlocks.map((block) => block.anchorId));
   const trailingNotes =
     notesByAnchorId === undefined
       ? []

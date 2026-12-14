@@ -1057,6 +1057,10 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 ...scaleViolations({
                   size: size.readMetrics.sharedBlocks,
                   double: double.readMetrics.sharedBlocks,
+                  indexSearches: {
+                    size: size.readIndexSearches,
+                    double: double.readIndexSearches,
+                  },
                 }),
                 ...writeScaleViolations({ size, double }),
                 ...statementScaleViolations({
@@ -1101,6 +1105,10 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 ...scaleViolations({
                   size: size.readMetrics.sharedBlocks,
                   double: double.readMetrics.sharedBlocks,
+                  indexSearches: {
+                    size: size.readIndexSearches,
+                    double: double.readIndexSearches,
+                  },
                 }),
                 ...writeScaleViolations({ size, double }),
                 ...statementScaleViolations({

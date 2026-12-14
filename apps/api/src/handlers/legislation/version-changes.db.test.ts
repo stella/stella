@@ -740,6 +740,10 @@ describe("projection audit transaction", () => {
 
 const rejectProjectionAudits = async () => {
   await db.execute(sql`CREATE TEMP SEQUENCE version_summary_audit_attempts`);
+  // The writer fires the trigger as the ingestion role.
+  await db.execute(
+    sql`GRANT USAGE ON SEQUENCE pg_temp.version_summary_audit_attempts TO stella_ingestion`,
+  );
   await db.execute(sql`
     CREATE FUNCTION pg_temp.reject_version_summary_audit() RETURNS trigger
     LANGUAGE plpgsql AS $$ BEGIN

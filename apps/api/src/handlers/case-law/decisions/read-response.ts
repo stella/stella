@@ -372,6 +372,10 @@ export const DECISION_READER_NON_DOCUMENT_MAX_BYTES = responseByteBound(
   ]),
 );
 
+// Keys that drive page-level indexing controls must survive truncation when
+// earlier nested metadata exhausts METADATA_NODES.
+const PRIORITY_METADATA_KEYS = ["publisherBlocked"] as const;
+
 const projectMetadata = (metadata: Record<string, unknown>) => {
   let remaining = METADATA_NODES;
   const project = (value: unknown, depth: number): unknown => {
@@ -417,15 +421,31 @@ const projectMetadata = (metadata: Record<string, unknown>) => {
   };
   // Root is a metadata object, including an empty object after the node budget.
   const entries: [string, unknown][] = [];
-  for (const [key, value] of Object.entries(metadata)) {
+  const emitted = new Set<string>();
+  const emitEntry = (key: string, value: unknown): boolean => {
     if (remaining === 0) {
-      break;
+      return false;
     }
     remaining -= 1;
+    emitted.add(key);
     entries.push([
       truncateTextBytes(key, METADATA_KEY_BYTES),
       project(value, METADATA_DEPTH),
     ]);
+    return true;
+  };
+  for (const key of PRIORITY_METADATA_KEYS) {
+    if (Object.hasOwn(metadata, key) && !emitEntry(key, metadata[key])) {
+      break;
+    }
+  }
+  for (const [key, value] of Object.entries(metadata)) {
+    if (emitted.has(key)) {
+      continue;
+    }
+    if (!emitEntry(key, value)) {
+      break;
+    }
   }
   return Object.fromEntries(entries);
 };

@@ -28,6 +28,8 @@ const searchSchema = routeSearchSchema({
   // Set by the assertion consumer when the identity provider started the
   // sign-in: the page starts that provider's sign-in without a click.
   ssoStart: v.optional(v.literal(SSO_PROVIDER_START_VALUE)),
+  // Pre-selected sign-in provider forwarded from native client sign-in buttons.
+  provider: v.optional(v.picklist(["apple", "google", "microsoft", "sso"])),
   // Error code returned by the SSO callback redirect.
   error: v.optional(v.string()),
 });

@@ -2,6 +2,10 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { socialProviderSchema } from "@/components/auth/access-reset.logic";
+import {
+  getOauthHashFragment,
+  getSignedOauthQuery,
+} from "@/lib/oauth-provider";
 import { redirectToSchema } from "@/lib/redirect";
 import {
   optionalFlagSearchSchema,
@@ -19,8 +23,28 @@ const searchSchema = routeSearchSchema({
 
 export const Route = createFileRoute("/auth/two-factor")({
   validateSearch: searchSchema,
-  beforeLoad: ({ context, search }) => {
+  beforeLoad: ({ context, location, search }) => {
     if (context.session) {
+      const bridgedQuery = search.linkProvider
+        ? null
+        : getSignedOauthQuery({
+            hash: location.hash,
+            searchStr: location.searchStr,
+          });
+      const orgRedirect = bridgedQuery
+        ? ({
+            to: "/auth/organization",
+            hash: getOauthHashFragment(bridgedQuery),
+            replace: true,
+          } as const)
+        : ({
+            to: "/auth/organization",
+            search: {
+              devQuickStart: search.devQuickStart,
+              redirectTo: search.redirectTo,
+            },
+            replace: true,
+          } as const);
       throw redirect(
         search.linkProvider
           ? {
@@ -32,14 +56,7 @@ export const Route = createFileRoute("/auth/two-factor")({
               },
               replace: true,
             }
-          : {
-              to: "/auth/organization",
-              search: {
-                devQuickStart: search.devQuickStart,
-                redirectTo: search.redirectTo,
-              },
-              replace: true,
-            },
+          : orgRedirect,
       );
     }
   },

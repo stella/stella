@@ -80,6 +80,38 @@ const accept = (state: ReaderPager, next: ReaderPage) => {
 };
 
 describe("MCP decision reader paging", () => {
+  test("reader pages retain a single disclosure per further edition", () => {
+    const primary = accept(
+      createReaderPager(metadata),
+      page({ items: [paragraph(1)], nextCursor: "second" }),
+    );
+    const other = accept(
+      primary,
+      page({ otherEdition: "19", items: [paragraph(2)], nextCursor: "third" }),
+    );
+    const json = JSON.stringify(paragraph(3));
+    const fragment = { blockId: "block-3", totalChars: json.length };
+    const pending = accept(
+      other,
+      page({
+        otherEdition: "19",
+        nextCursor: "fourth",
+        blockFragments: [{ ...fragment, offset: 0, json: json.slice(0, 20) }],
+      }),
+    );
+    const last = accept(
+      pending,
+      page({
+        otherEdition: "19",
+        blockFragments: [{ ...fragment, offset: 20, json: json.slice(20) }],
+      }),
+    );
+    expect(last.blocks).toEqual([paragraph(1)]);
+    expect(last.editions).toEqual([
+      { sourceRowId: "19", blocks: [paragraph(2), paragraph(3)] },
+    ]);
+    expect(other.editions.at(0)?.blocks).toEqual([paragraph(2)]);
+  });
   test("MCP reader fragments preserve blocks across every JSON split", () => {
     assertProperty(
       "MCP reader fragments preserve blocks across every JSON split",

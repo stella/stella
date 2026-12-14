@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
+import { provisionRefOf } from "@stll/legal-atlas/provision-key";
 import { assertProperty } from "@stll/property-testing";
 
+import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 import {
   PROVISION_KEY_MAX_BYTES,
   PROVISION_KEYS_MAX_COUNT,
@@ -14,6 +17,7 @@ import {
 } from "@/api/lib/case-law/provision-keys";
 
 const WORK = "262/2006 Sb.";
+const CZE = { jurisdiction: "CZE" } as const;
 
 const SECTION_316 = {
   work: WORK,
@@ -25,7 +29,7 @@ const SECTION_31 = { ...SECTION_316, section: 31 } as const;
 test("a link contributes one key per anchor prefix", () => {
   expect(
     provisionKeysOfLinks([
-      { workIdentifier: WORK, anchor: "par_316-odst_2-pism_a" },
+      { ...CZE, workIdentifier: WORK, anchor: "par_316-odst_2-pism_a" },
     ]),
   ).toEqual({
     keys: [
@@ -39,10 +43,10 @@ test("a link contributes one key per anchor prefix", () => {
 
 test("keys are distinct and sorted whatever order the links come in", () => {
   const links = [
-    { workIdentifier: WORK, anchor: "par_316-odst_3" },
-    { workIdentifier: "89/2012 Sb.", anchor: "par_1" },
-    { workIdentifier: WORK, anchor: "par_316-odst_2" },
-    { workIdentifier: WORK, anchor: "par_316-odst_2" },
+    { ...CZE, workIdentifier: WORK, anchor: "par_316-odst_3" },
+    { ...CZE, workIdentifier: "89/2012 Sb.", anchor: "par_1" },
+    { ...CZE, workIdentifier: WORK, anchor: "par_316-odst_2" },
+    { ...CZE, workIdentifier: WORK, anchor: "par_316-odst_2" },
   ];
   const expected = provisionKeysOfLinks(links);
   expect(expected.keys).toEqual([
@@ -56,7 +60,7 @@ test("keys are distinct and sorted whatever order the links come in", () => {
 
 test("a section never reaches a longer section number", () => {
   const { keys } = provisionKeysOfLinks([
-    { workIdentifier: WORK, anchor: "par_316" },
+    { ...CZE, workIdentifier: WORK, anchor: "par_316" },
   ]);
   expect(keys).not.toContain(provisionFilterKey(SECTION_31));
   expect(keys).toContain(provisionFilterKey(SECTION_316));
@@ -65,8 +69,8 @@ test("a section never reaches a longer section number", () => {
 test("an empty anchor or an empty segment contributes nothing", () => {
   expect(
     provisionKeysOfLinks([
-      { workIdentifier: WORK, anchor: "" },
-      { workIdentifier: WORK, anchor: "par_1--odst_2" },
+      { ...CZE, workIdentifier: WORK, anchor: "" },
+      { ...CZE, workIdentifier: WORK, anchor: "par_1--odst_2" },
     ]),
   ).toEqual({ keys: [], dropped: 0 });
 });
@@ -74,18 +78,20 @@ test("an empty anchor or an empty segment contributes nothing", () => {
 test("a key past its byte bound is dropped and counted, never cut", () => {
   const long = `par_${"1".repeat(PROVISION_KEY_MAX_BYTES)}`;
   expect(
-    provisionKeysOfLinks([{ workIdentifier: WORK, anchor: long }]),
+    provisionKeysOfLinks([{ ...CZE, workIdentifier: WORK, anchor: long }]),
   ).toEqual({ keys: [], dropped: 1 });
   // The encoding adds the two quotes.
   const fits = `par_${"1".repeat(PROVISION_KEY_MAX_BYTES - 2 - WORK.length - 5)}`;
   expect(provisionKey(WORK, fits)).toHaveLength(PROVISION_KEY_MAX_BYTES - 2);
   expect(
-    provisionKeysOfLinks([{ workIdentifier: WORK, anchor: fits }]).dropped,
+    provisionKeysOfLinks([{ ...CZE, workIdentifier: WORK, anchor: fits }])
+      .dropped,
   ).toBe(0);
 });
 
 test("a set past the cap keeps the shallowest keys and counts the rest", () => {
   const links = Array.from({ length: 300 }, (_, index) => ({
+    ...CZE,
     workIdentifier: WORK,
     anchor: `par_${String(index + 1)}-odst_1`,
   }));
@@ -103,6 +109,7 @@ test("a set exactly at the cap is whole", () => {
   const links = Array.from(
     { length: PROVISION_KEYS_MAX_COUNT },
     (_, index) => ({
+      ...CZE,
       workIdentifier: WORK,
       anchor: `par_${String(index + 1)}`,
     }),
@@ -147,8 +154,9 @@ test("a level left out is left out of the anchor, as in a link that did not cite
     "262/2006 Sb.|par_316-pism_a",
   );
   expect(
-    provisionKeysOfLinks([{ workIdentifier: WORK, anchor: "par_316-pism_a" }])
-      .keys,
+    provisionKeysOfLinks([
+      { ...CZE, workIdentifier: WORK, anchor: "par_316-pism_a" },
+    ]).keys,
   ).toContain(provisionFilterKey({ ...SECTION_316, letter: "a" }));
 });
 
@@ -187,7 +195,7 @@ test("the writer and the reader agree: a link answers the filter at every depth 
     "the writer and the reader agree: a link answers the filter at every depth it names",
     fc.property(levelArbitrary, (reference) => {
       const { keys } = provisionKeysOfLinks([
-        { workIdentifier: WORK, anchor: anchorOf(reference) },
+        { ...CZE, workIdentifier: WORK, anchor: anchorOf(reference) },
       ]);
       // The filter at the link's own depth is among the link's keys.
       expect(keys).toContain(
@@ -215,6 +223,7 @@ test("keys of any links are distinct, sorted, bounded, and independent of order"
     fc.property(
       fc.array(
         levelArbitrary.map((reference) => ({
+          ...CZE,
           workIdentifier: WORK,
           anchor: anchorOf(reference),
         })),
@@ -235,6 +244,37 @@ test("keys of any links are distinct, sorted, bounded, and independent of order"
   );
 });
 
+test("an anchor deeper than a key can hold keeps its shallow prefixes and counts every other level", () => {
+  assertProperty(
+    "an anchor deeper than a key can hold keeps its shallow prefixes and counts every other level",
+    fc.property(
+      fc.array(fc.constantFrom("a", "1", "iii", "10", "BB"), {
+        minLength: 1,
+        maxLength: 240,
+      }),
+      (path) => {
+        const workIdentifier = "42 U.S.C. 1983";
+        const anchor = ["s1983", ...path].join("/");
+        const all = provisionAnchorLineage({ jurisdiction: "USA", anchor }).map(
+          (prefix) => provisionKey(workIdentifier, prefix),
+        );
+        const held = all.filter(
+          (key) =>
+            Buffer.byteLength(JSON.stringify(key)) <= PROVISION_KEY_MAX_BYTES,
+        );
+        expect(
+          provisionKeysOfLinks([
+            { jurisdiction: "USA", workIdentifier, anchor },
+          ]),
+        ).toEqual({
+          keys: held.toSorted(),
+          dropped: all.length - held.length,
+        });
+      },
+    ),
+  );
+});
+
 test("the worst-case key set, as the projection serializes it, fits the passage budget", () => {
   // Keys of the longest admitted size, more than the cap, through the real
   // reduction; escaped characters are the worst case for the encoding.
@@ -242,6 +282,7 @@ test("the worst-case key set, as the projection serializes it, fits the passage 
   const links = Array.from(
     { length: PROVISION_KEYS_MAX_COUNT + 40 },
     (_, index) => ({
+      ...CZE,
       workIdentifier: WORK,
       anchor: `par_${"1".repeat(fillerLength)}${String(index).padStart(8, "0")}`,
     }),
@@ -260,10 +301,49 @@ test("the worst-case key set, as the projection serializes it, fits the passage 
   // And a key with characters the encoding escapes is measured encoded.
   const escaped = provisionKeysOfLinks([
     {
+      ...CZE,
       workIdentifier: WORK,
       anchor: `par_${'"'.repeat(PROVISION_KEY_MAX_BYTES / 2)}`,
     },
   ]);
   expect(escaped.keys).toEqual([]);
   expect(escaped.dropped).toBe(1);
+});
+
+test("a United States section keeps its hyphen and answers at each paragraph", () => {
+  const sections = ["2000e-2", "1983", "78j", "1396a", "300aa-11"] as const;
+  assertProperty(
+    "a United States section keeps its hyphen and answers at each paragraph",
+    fc.property(
+      fc.constantFrom(...sections),
+      fc.array(fc.constantFrom("a", "1", "B", "i", "2"), { maxLength: 4 }),
+      (section, path) => {
+        const printed = `§ ${section}${path.map((label) => `(${label})`).join("")}`;
+        const reference =
+          PROVISION_CITATION_GRAMMARS.USA.parseReference(printed);
+        if (reference === null) {
+          throw new TypeError(`The grammar refused ${printed}`);
+        }
+        const workIdentifier = `42 U.S.C. ${section}`;
+        const minted = provisionRefOf({
+          jurisdiction: "USA",
+          workIdentifier,
+          reference,
+        });
+        if (minted.status !== "resolved") {
+          throw new TypeError(`${printed}: ${minted.status}`);
+        }
+        const anchors = [`s${section}`];
+        for (const label of path) {
+          anchors.push(`${anchors.at(-1) ?? ""}/${label}`);
+        }
+        expect(provisionKeysOfLinks([minted.provision])).toEqual({
+          keys: anchors
+            .map((anchor) => provisionKey(workIdentifier, anchor))
+            .toSorted(),
+          dropped: 0,
+        });
+      },
+    ),
+  );
 });

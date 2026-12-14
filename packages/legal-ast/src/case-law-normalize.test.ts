@@ -81,6 +81,21 @@ describe("case-law read normalization", () => {
     plainText: "Odůvodnění",
   });
 
+  test("legacy reasoning repairs end at the next edition", () => {
+    const other = paragraph("other", "II. Dosavadní průběh řízení");
+    const ast = {
+      ...documentWith([
+        reasoningHeading(),
+        paragraph("main", "I. Dosavadní průběh řízení"),
+      ]),
+      furtherEditions: [{ sourceRowId: "7", blocks: [other] }],
+    };
+    const normalized = normalizeCaseLawDecisionAst(ast);
+    expect(normalized.blocks.at(1)?.type).toBe("heading");
+    expect(normalized.furtherEditions?.at(0)?.blocks.at(0)).toBe(other);
+    expect(normalizeCaseLawDecisionAst(normalized)).toBe(normalized);
+  });
+
   test("keeps a quoted verdict run out of the outline", () => {
     const ast = documentWith([
       reasoningHeading(),

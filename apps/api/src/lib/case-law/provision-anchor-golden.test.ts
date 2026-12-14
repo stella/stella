@@ -269,7 +269,11 @@ const mint = (): Golden => {
   }
   golden["keys CZE"] = provisionKeysOfLinks(
     STORED.filter(([jurisdiction]) => jurisdiction === "CZE").map(
-      ([, anchor]) => ({ workIdentifier: "262/2006 Sb.", anchor }),
+      ([jurisdiction, anchor]) => ({
+        jurisdiction,
+        workIdentifier: "262/2006 Sb.",
+        anchor,
+      }),
     ),
   );
   golden["filter keys CZE"] = [
