@@ -9,6 +9,7 @@ import { Button } from "@stll/ui/button";
 
 import { InvitationDeclined } from "@/components/invitation-declined";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
+import { completeInvitationAcceptance } from "@/lib/account/invitation-acceptance.logic";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
 import { refreshAuthQueries } from "@/lib/auth-queries";
@@ -56,56 +57,43 @@ function AcceptInvitation({ invitation }: AcceptInvitationProps) {
 
   const acceptInvitation = useMutation({
     mutationFn: async () => {
-      if (decision !== "accepted") {
-        const { error } = await authClient.organization.acceptInvitation({
-          invitationId,
-        });
-
-        if (error) {
-          const failure = toAuthClientError(error);
-          notifyUserError(failure, t("errors.actionFailed"));
-          readQueryResult(Result.err(failure));
-        }
-
-        // Acceptance already consumed the invitation on the server; record it
-        // immediately so a retry after a failed organization activation skips
-        // re-submitting acceptInvitation and hides Decline.
-        setDecision("accepted");
-      }
-
-      const { error: setActiveError } = await authClient.organization.setActive(
-        {
-          organizationId: invitation.organizationId,
+      const completed = await completeInvitationAcceptance({
+        accepted: decision === "accepted",
+        accept: async () => {
+          const { error } = await authClient.organization.acceptInvitation({
+            invitationId,
+          });
+          return error ? Result.err(toAuthClientError(error)) : Result.ok();
         },
-      );
-
-      if (setActiveError) {
-        const failure = toAuthClientError(setActiveError);
-        notifyUserError(failure, t("errors.actionFailed"));
-        readQueryResult(Result.err(failure));
-      }
-
-      // The destination's loaders read the cached session, so it is refreshed
-      // first. Accepting consumed the invitation, so this page's loader would
-      // now report it missing: the session owner invalidates the router only
-      // after leaving.
-      const refreshed = await Result.tryPromise({
-        try: async () => await refreshAuthQueries(queryClient),
-        catch: transformUnknownError,
+        recordAccepted: () => setDecision("accepted"),
+        activate: async () => {
+          const { error } = await authClient.organization.setActive({
+            organizationId: invitation.organizationId,
+          });
+          return error ? Result.err(toAuthClientError(error)) : Result.ok();
+        },
+        refreshSession: async () =>
+          await Result.tryPromise({
+            try: async () => {
+              await refreshAuthQueries(queryClient);
+            },
+            catch: transformUnknownError,
+          }),
+        leaveInvitation: async () => {
+          await navigate({ to: "/workspaces", replace: true });
+        },
+        invalidateSession: async () =>
+          await Result.tryPromise({
+            try: async () => {
+              await invalidateSession.mutateAsync();
+            },
+            catch: transformUnknownError,
+          }),
       });
-      if (refreshed.isErr()) {
-        notifyUserError(refreshed.error, t("errors.actionFailed"));
+      if (completed.isErr()) {
+        notifyUserError(completed.error, t("errors.actionFailed"));
       }
-      readQueryResult(refreshed);
-      await navigate({ to: "/workspaces", replace: true });
-      const invalidated = await Result.tryPromise({
-        try: async () => await invalidateSession.mutateAsync(),
-        catch: transformUnknownError,
-      });
-      if (invalidated.isErr()) {
-        notifyUserError(invalidated.error, t("errors.actionFailed"));
-      }
-      readQueryResult(invalidated);
+      readQueryResult(completed);
     },
     onError: (error) => {
       analytics.captureError(error, {

@@ -22,6 +22,7 @@
  */
 
 import { courtParagraphNumbers } from "@stll/case-law-parsers/court-paragraph-numbers";
+import { stripHtml } from "@stll/case-law-parsers/strip-html";
 import { opensWithCourtParagraphMarker } from "@stll/legal-ast/court-paragraph-numbers";
 import {
   CZ_CLOSING_RE as CLOSING_RE,
@@ -123,14 +124,15 @@ export const parseRegionalDecision = (
     if (content.length > 0 || !fallbackText.trim()) {
       return content;
     }
+    // The section's text field is an HTML fragment (`<b>…</b>` around the
+    // operative words): read as markup, its tags leave and its references
+    // are decoded once, as for any publisher HTML.
     return withoutPageFurniture(
-      fallbackText
+      stripHtml(fallbackText)
         .split(/\r?\n/u)
-        .map((plainText) => ({
-          inlines: textInline(plainText),
-          plainText: plainText.trim(),
-        }))
-        .filter(({ plainText }) => plainText.length > 0),
+        .map((line) => line.trim())
+        .filter((plainText) => plainText.length > 0)
+        .map((plainText) => ({ inlines: textInline(plainText), plainText })),
     );
   };
   const header = sectionContent(input.header, "");

@@ -1,24 +1,35 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@stll/ui/avatar";
+import { getInitials } from "@stll/ui/initials";
 import { StellaMark } from "@stll/ui/stella-mark";
-
-import type { accountDisplay } from "./account-presentation";
+import { cn } from "@stll/ui/utils";
 
 /**
- * The linked account's picture, in the sidebar and on General. The initials
- * (or the stella mark before an account is linked) show while the picture
- * loads, when there is none, and when it fails to load.
+ * The linked account's picture, on General and in every sidebar footer. The
+ * initials (or the stella mark before an account is linked) show while the
+ * picture loads, when there is none, and when it fails to load. It is
+ * decoration: the name beside it says who it is.
  */
 export const AccountAvatar = ({
-  display,
+  avatar,
+  name,
+  size = "md",
 }: {
-  display: Pick<ReturnType<typeof accountDisplay>, "avatar" | "initials">;
+  avatar: string | null;
+  /** `null` shows the stella mark: nothing is linked. */
+  name: string | null;
+  size?: "sm" | "md";
 }) => (
-  <Avatar className="size-8 border">
-    {display.avatar === null ? null : (
-      <AvatarImage alt="" src={display.avatar} />
-    )}
-    <AvatarFallback className="text-xs">
-      {display.initials ?? <StellaMark className="size-4" />}
+  <Avatar
+    aria-hidden="true"
+    className={cn("border", size === "sm" ? "size-7" : "size-8")}
+  >
+    {avatar === null ? null : <AvatarImage alt="" src={avatar} />}
+    <AvatarFallback className={size === "sm" ? "text-2xs" : "text-xs"}>
+      {name === null ? (
+        <StellaMark className={size === "sm" ? "size-3.5" : "size-4"} />
+      ) : (
+        getInitials(name)
+      )}
     </AvatarFallback>
   </Avatar>
 );

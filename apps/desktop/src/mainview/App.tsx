@@ -434,7 +434,7 @@ const AccountRow = ({
     <SettingsRow
       description={description}
       id="desktop-account"
-      media={<AccountAvatar display={display} />}
+      media={<AccountAvatar avatar={display.avatar} name={display.name} />}
       title={display.name ?? t("stellaDesktop")}
     >
       {tone === null ? null : (

@@ -3619,6 +3619,18 @@
       }
     },
     {
+      "id": "POST /v1/library/imports/uploads",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/library/imports/uploads/commit",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/library/works/:workId",
       "reason": {
         "type": "awaits-write-harness"
