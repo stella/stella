@@ -2,7 +2,7 @@ import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
 
-test("double-clicking Add creates one upcoming task", async ({
+test("double-clicking New task creates one upcoming task", async ({
   page,
   request,
 }, testInfo) => {
@@ -24,7 +24,7 @@ test("double-clicking Add creates one upcoming task", async ({
     const upcoming = page.locator("section").filter({
       has: page.getByRole("heading", { name: "Upcoming agenda", exact: true }),
     });
-    const add = upcoming.getByRole("button", { name: "Add", exact: true });
+    const add = upcoming.getByRole("button", { name: "New task", exact: true });
     await expect(add).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });

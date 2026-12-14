@@ -5,7 +5,7 @@ import {
   COMPOSER_STATUS_ROW_CENTERED_CLASS,
 } from "@stll/ui/composer-tokens";
 import { buttonFaceClassName, FaceLabelPending } from "@stll/ui/control-face";
-import { AnonymizationIcon, GlobeIcon } from "@stll/ui/icons";
+import { EyeIcon, GlobeIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { ChatContextMeterPending } from "@/components/chat/chat-context-meter.pending";
@@ -72,7 +72,7 @@ export const ChatComposerDockPending = ({
         {leadingContext}
         <DockToggleFace icon={<GlobeIcon className="size-3.5" />} />
         <span className="inline-flex">
-          <DockToggleFace icon={<AnonymizationIcon className="size-3.5" />} />
+          <DockToggleFace icon={<EyeIcon className="size-3.5" />} />
         </span>
       </div>
     </div>

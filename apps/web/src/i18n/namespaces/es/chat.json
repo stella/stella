@@ -279,6 +279,7 @@
       "open": "Abrir el menú de archivos adjuntos y herramientas",
       "openMcpSettings": "Abrir configuración de MCP",
       "openSkills": "Abrir habilidades",
+      "pinSkill": "Fijar «{name}» en este asunto",
       "referenceMatter": "Hacer referencia a este asunto",
       "searchFiles": "Buscar archivos",
       "searchMatters": "Buscar asuntos",
@@ -291,7 +292,8 @@
         "rawSendMode": "No disponible en chats anonimizados",
         "reviewEdits": "Cambia las ediciones a revisión manual para usar esta habilidad",
         "webSearch": "Activa la búsqueda web para usar esta habilidad"
-      }
+      },
+      "unpinSkill": "Desfijar «{name}» de este asunto"
     },
     "connectConnector": {
       "checkAction": "Comprobar conexión",

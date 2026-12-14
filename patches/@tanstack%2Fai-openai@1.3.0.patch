@@ -4,6 +4,7 @@ the adapter keeps sampling parameters and drops the encrypted reasoning
 include and requested effort. Remove each row once upstream lists it.
 
 diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
+index 52a7eb8..1eea50b 100644
 --- a/dist/esm/model-meta.d.ts
 +++ b/dist/esm/model-meta.d.ts
 @@ -1251,6 +1251,12 @@ declare const GPT_5_6_TERRA_PRO: {
@@ -29,8 +30,8 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
  declare const GPT_6_1_SOL: {
      readonly name: "gpt-6.1-sol";
      readonly context_window: 1050000;
-@@ -1557,7 +1566,7 @@ declare const GPT_6_1_TERRA_PRO: {
-         };
+@@ -1578,7 +1587,7 @@ declare const GPT_6_1_TERRA_PRO: {
+         readonly budget: false;
      };
  };
 -export declare const OPENAI_CHAT_MODELS: readonly ["gpt-6.1-terra", "gpt-6.1-terra-pro", "gpt-6.1-sol", "gpt-6.1-sol-pro", "gpt-6-luna", "gpt-6-luna-pro", "gpt-6-sol", "gpt-6-sol-pro", "gpt-6-astra", "gpt-6-astra-pro", "gpt-5.6-luna-pro", "gpt-5.6-sol-pro", "gpt-5.6-terra-pro", "gpt-5.2", "gpt-5.2-pro", "gpt-5.2-chat-latest", "gpt-5.1", "gpt-5.1-codex", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-pro", "gpt-5-codex", "o3", "o3-pro", "o3-mini", "o4-mini", "o3-deep-research", "o4-mini-deep-research", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4", "gpt-4-turbo", "gpt-4o", "gpt-4o-mini", "gpt-3.5-turbo", "gpt-audio", "gpt-audio-mini", "gpt-5.1-chat-latest", "gpt-5-chat-latest", "gpt-5.1-codex-mini", "gpt-4o-search-preview", "gpt-4o-mini-search-preview", "o1", "o1-pro", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.4-image-2", "gpt-chat-latest"];
@@ -38,7 +39,7 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
  export type OpenAIChatModel = (typeof OPENAI_CHAT_MODELS)[number];
  /**
   * Whether a model rejects the `temperature` / `top_p` sampling knobs.
-@@ -1664,12 +1673,15 @@ export type OpenAIChatModelProviderOptionsByName = {
+@@ -1685,12 +1694,15 @@ export type OpenAIChatModelProviderOptionsByName = {
      [GPT_5_6_SOL_PRO.name]: OpenAIBaseOptions & OpenAIStructuredOutputOptions & OpenAIToolsOptions & OpenAIStreamingOptions & OpenAIMetadataOptions;
      [GPT_5_6_TERRA_PRO.name]: OpenAIBaseOptions & OpenAIStructuredOutputOptions & OpenAIToolsOptions & OpenAIStreamingOptions & OpenAIMetadataOptions;
      [GPT_6_ASTRA.name]: OpenAIBaseOptions & OpenAIStructuredOutputOptions & OpenAIToolsOptions & OpenAIStreamingOptions & OpenAIMetadataOptions;
@@ -54,7 +55,7 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
      [GPT_6_1_SOL_PRO.name]: OpenAIBaseOptions & OpenAIStructuredOutputOptions & OpenAIToolsOptions & OpenAIStreamingOptions & OpenAIMetadataOptions;
      [GPT_6_1_TERRA.name]: OpenAIBaseOptions & OpenAIStructuredOutputOptions & OpenAIToolsOptions & OpenAIStreamingOptions & OpenAIMetadataOptions;
      [GPT_6_1_TERRA_PRO.name]: OpenAIBaseOptions & OpenAIStructuredOutputOptions & OpenAIToolsOptions & OpenAIStreamingOptions & OpenAIMetadataOptions;
-@@ -1723,12 +1735,15 @@ export type OpenAIChatModelToolCapabilitiesByName = {
+@@ -1744,12 +1756,15 @@ export type OpenAIChatModelToolCapabilitiesByName = {
      [GPT_5_5_PRO.name]: typeof GPT_5_5_PRO.supports.tools;
      [GPT_CHAT_LATEST.name]: typeof GPT_CHAT_LATEST.supports.tools;
      [GPT_6_ASTRA.name]: typeof GPT_6_ASTRA.supports.tools;
@@ -70,7 +71,7 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
      [GPT_6_1_SOL_PRO.name]: typeof GPT_6_1_SOL_PRO.supports.tools;
      [GPT_6_1_TERRA.name]: typeof GPT_6_1_TERRA.supports.tools;
      [GPT_6_1_TERRA_PRO.name]: typeof GPT_6_1_TERRA_PRO.supports.tools;
-@@ -1788,12 +1803,15 @@ export type OpenAIModelInputModalitiesByName = {
+@@ -1809,12 +1824,15 @@ export type OpenAIModelInputModalitiesByName = {
      [GPT_5_6_SOL_PRO.name]: typeof GPT_5_6_SOL_PRO.supports.input;
      [GPT_5_6_TERRA_PRO.name]: typeof GPT_5_6_TERRA_PRO.supports.input;
      [GPT_6_ASTRA.name]: typeof GPT_6_ASTRA.supports.input;
@@ -86,7 +87,7 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
      [GPT_6_1_SOL_PRO.name]: typeof GPT_6_1_SOL_PRO.supports.input;
      [GPT_6_1_TERRA.name]: typeof GPT_6_1_TERRA.supports.input;
      [GPT_6_1_TERRA_PRO.name]: typeof GPT_6_1_TERRA_PRO.supports.input;
-@@ -2075,6 +2093,26 @@ declare const OPENAI_REASONING: {
+@@ -2096,6 +2114,26 @@ declare const OPENAI_REASONING: {
          };
          readonly budget: false;
      };
@@ -113,7 +114,7 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
      "gpt-6-astra-pro": {
          readonly levels: {
              readonly low: "low";
-@@ -2139,6 +2177,16 @@ declare const OPENAI_REASONING: {
+@@ -2160,6 +2198,16 @@ declare const OPENAI_REASONING: {
          };
          readonly budget: false;
      };
@@ -131,11 +132,12 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
          readonly levels: {
              readonly low: "low";
 diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
+index 95e218f..dbf2f9a 100644
 --- a/dist/esm/model-meta.js
 +++ b/dist/esm/model-meta.js
-@@ -2130,16 +2130,32 @@ var GPT_6_1_TERRA_PRO = {
- 		output: { normal: 5 }
- 	}
+@@ -2132,16 +2132,32 @@ var GPT_6_1_TERRA_PRO = {
+ 	},
+ 	reasoning: EFFORT_LOW_TO_MAX
  };
 +var GPT_6_2_SOL = {
 +	...GPT_6_1_SOL,
@@ -166,7 +168,7 @@ diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
  	GPT_6_ASTRA_PRO.name,
  	GPT_5_6_LUNA_PRO.name,
  	GPT_5_6_SOL_PRO.name,
-@@ -2299,12 +2315,15 @@ var OPENAI_MODEL_INPUT_MODALITIES = {
+@@ -2302,12 +2318,15 @@ var OPENAI_MODEL_INPUT_MODALITIES = {
  	[GPT_5_6_SOL_PRO.name]: GPT_5_6_SOL_PRO.supports.input,
  	[GPT_5_6_TERRA_PRO.name]: GPT_5_6_TERRA_PRO.supports.input,
  	[GPT_6_ASTRA.name]: GPT_6_ASTRA.supports.input,
@@ -182,7 +184,7 @@ diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
  	[GPT_6_1_SOL_PRO.name]: GPT_6_1_SOL_PRO.supports.input,
  	[GPT_6_1_TERRA.name]: GPT_6_1_TERRA.supports.input,
  	[GPT_6_1_TERRA_PRO.name]: GPT_6_1_TERRA_PRO.supports.input
-@@ -2344,12 +2363,15 @@ var OPENAI_MODEL_REASONING = {
+@@ -2347,12 +2366,15 @@ var OPENAI_MODEL_REASONING = {
  	[GPT_5_6_SOL_PRO.name]: GPT_5_6_SOL_PRO.reasoning,
  	[GPT_5_6_TERRA_PRO.name]: GPT_5_6_TERRA_PRO.reasoning,
  	[GPT_6_ASTRA.name]: GPT_6_ASTRA.reasoning,
@@ -195,10 +197,10 @@ diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
  	[GPT_6_SOL_PRO.name]: GPT_6_SOL_PRO.reasoning,
  	[GPT_6_1_SOL.name]: GPT_6_1_SOL.reasoning,
 +	[GPT_6_2_SOL.name]: GPT_6_2_SOL.reasoning,
- 	[GPT_6_1_SOL_PRO.name]: GPT_6_1_SOL_PRO.reasoning
- };
- /**
-@@ -2364,6 +2386,8 @@ var OPENAI_MODEL_MID_CONVERSATION_CHANNELS = {
+ 	[GPT_6_1_SOL_PRO.name]: GPT_6_1_SOL_PRO.reasoning,
+ 	[GPT_6_1_TERRA.name]: GPT_6_1_TERRA.reasoning,
+ 	[GPT_6_1_TERRA_PRO.name]: GPT_6_1_TERRA_PRO.reasoning
+@@ -2369,6 +2391,8 @@ var OPENAI_MODEL_MID_CONVERSATION_CHANNELS = {
  	[GPT_5_6_SOL.name]: GPT_5_6_SOL.supports.mid_conversation_channels,
  	[GPT_5_6_TERRA.name]: GPT_5_6_TERRA.supports.mid_conversation_channels,
  	[GPT_6_ASTRA.name]: GPT_6_ASTRA.supports.mid_conversation_channels,

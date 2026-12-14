@@ -7,6 +7,7 @@ import {
   InboxIcon,
   LibraryBigIcon,
   MessageSquareIcon,
+  NewChatIcon,
   SearchIcon,
   UsersIcon,
 } from "@stll/ui/icons";
@@ -166,3 +167,32 @@ export const getWorkspacePrimaryNavItems = ({
     }
     return [item];
   });
+
+/** Assign shortcut numbers before moving search into the expanded header. */
+export const layoutMemberSidebar = (
+  items: readonly WorkspacePrimaryNavEntry[],
+  collapsed: boolean,
+) => {
+  const numbered = items.map((item, index) => {
+    const digit = index + 1;
+    if (item.id === "chat") {
+      return {
+        ...item,
+        digit,
+        icon: NewChatIcon,
+        labelKey: "chat.newChat",
+        button: collapsed
+          ? ({ size: "icon", variant: "default" } as const)
+          : ({ size: "row", variant: "outline" } as const),
+      } as const;
+    }
+    return { ...item, digit };
+  });
+  const headerSearch = collapsed
+    ? undefined
+    : numbered.find((item) => item.id === "search");
+  return {
+    headerSearch,
+    rows: numbered.filter((item) => item !== headerSearch),
+  };
+};

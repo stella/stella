@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NSS",
   "key": "cz-nss",
-  "parserVersion": 49,
+  "parserVersion": 50,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. Decode complete named HTML references in stripped publisher text."
+    "reason": "PDF pages take their media box, crop box and rotation from the page tree when the page itself does not set them, and boxes are clipped to the media box, so page dimensions match the printed page; the text layer has no separate feature storage. Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. Decode complete named HTML references in stripped publisher text."
   }
 }

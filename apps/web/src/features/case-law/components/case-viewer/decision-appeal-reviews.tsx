@@ -27,7 +27,10 @@ import { formatDecisionDate } from "@/lib/decision-date";
 
 // A decision that no other decision reviews shows no status: the row exists
 // only for the reviews it lists.
-type ShownStatus = Exclude<DecisionReviews["status"], "none_found">;
+type ShownStatus = Exclude<
+  DecisionReviews["status"],
+  "none_found" | "not_read"
+>;
 
 const STATUS_LABEL = {
   upheld: "caseLaw.viewer.appealReviews.upheld",
@@ -106,7 +109,7 @@ export const DecisionAppealReviews = ({
         <h2 className={DECISION_REVIEWS_CLASS_NAMES.heading}>
           {t("caseLaw.viewer.appealReviews.title")}
         </h2>
-        {reviews.status !== "none_found" && (
+        {reviews.status !== "not_read" && reviews.status !== "none_found" && (
           <ReviewStatusBadge tone={STATUS_TONE[reviews.status]}>
             {t(STATUS_LABEL[reviews.status])}
           </ReviewStatusBadge>
@@ -253,7 +256,7 @@ export const DecisionAppealReviewsHeaderButton = ({
   }
   const title = t("caseLaw.viewer.appealReviews.title");
   const status =
-    reviews.status === "none_found"
+    reviews.status === "not_read" || reviews.status === "none_found"
       ? null
       : {
           label: t(STATUS_LABEL[reviews.status]),

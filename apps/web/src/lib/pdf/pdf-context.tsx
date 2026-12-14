@@ -10,6 +10,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { panic, Result } from "better-result";
 import { createStore, useStore } from "zustand";
 
+import type { PdfTextBox } from "@stll/api-contract/pdf-mark-placement";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
@@ -57,6 +58,7 @@ export type RenderedPage = {
 export type RenderPageResult = Result<RenderedPage, PDFViewerError>;
 
 type ScrollToTarget =
+  | { kind: "documentMark"; boxes: readonly PdfTextBox[] }
   | { kind: "justification"; id: string }
   | { kind: "anonymizeEntity"; entityId: number }
   | { kind: "searchMatch"; matchIndex: number };

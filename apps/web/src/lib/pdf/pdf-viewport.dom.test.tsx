@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, expect, mock, test } from "bun:test";
@@ -22,6 +24,10 @@ const fakeDocument = (numPages: number, options: FakeOptions = {}) => {
     scale,
     width: PAGE_WIDTH * scale,
     height: PAGE_HEIGHT * scale,
+    convertToViewportPoint: (x: number, y: number) => [
+      x * scale,
+      (PAGE_HEIGHT - y) * scale,
+    ],
   }));
   const getPage = mock(async (pageNumber: number) => {
     if (pageNumber === options.damagedPage) {
@@ -85,7 +91,8 @@ const { act, fireEvent, render, waitFor } =
 const { SCROLL_AREA_VIEWPORT_SELECTOR } = await import("@/lib/pdf/consts");
 const { installPDFDocumentCleanup } =
   await import("@/lib/pdf/hooks/use-pdf-document");
-const { PDFProvider } = await import("@/lib/pdf/pdf-context");
+const { createRef, useImperativeHandle } = await import("react");
+const { PDFProvider, usePDFStoreApi } = await import("@/lib/pdf/pdf-context");
 const { destroyPDFDocument } = await import("@/lib/pdf/pdf-cleanup");
 const { loadPDF } = await import("@/lib/pdf/pdf-loader");
 const { PDFLayout } = await import("@/lib/pdf/pdf-layout.logic");
@@ -123,11 +130,19 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+type Store = ReturnType<typeof usePDFStoreApi>;
+
+const ExposeStore = ({ ref }: { ref: Ref<Store> }) => {
+  const store = usePDFStoreApi();
+  useImperativeHandle(ref, () => store, [store]);
+  return null;
+};
+
 type OpenPDFOptions = {
   numPages: number;
   startPage?: number;
   jump?: number;
-  onReady?: (container: HTMLElement) => Promise<unknown>;
+  onReady?: (container: HTMLElement, store: Store) => Promise<unknown>;
 };
 
 const measureOpen = async ({
@@ -141,6 +156,7 @@ const measureOpen = async ({
   const queryClient = new QueryClient();
   installPDFDocumentCleanup(queryClient);
   const buffer = new ArrayBuffer(8);
+  const storeRef = createRef<Store>();
   const viewer = (page?: number) => (
     <QueryClientProvider client={queryClient}>
       <PDFProvider
@@ -149,6 +165,7 @@ const measureOpen = async ({
         startPage={startPage}
         surface="document-pdf"
       >
+        <ExposeStore ref={storeRef} />
         <PDFViewport
           fileId={FILE_ID}
           pageSource="document"
@@ -179,7 +196,10 @@ const measureOpen = async ({
         expect(view.container.querySelector(pageSelector) === null).toBe(true);
       });
     }
-    await onReady?.(view.container);
+    await onReady?.(
+      view.container,
+      storeRef.current ?? panic("Missing PDF store"),
+    );
     const requestedPages = fixture.getPage.mock.calls
       .map(([page]) => page)
       .toSorted((left, right) => left - right);
@@ -218,6 +238,38 @@ test("opening a deep link loads its page neighborhood directly", async () => {
 test("changing the controlled page skips intervening pages", async () => {
   const { requestedPages } = await measureOpen({ numPages: 1000, jump: 900 });
   expect(requestedPages).toEqual([1, 2, 899, 900, 901]);
+});
+
+test("a comment jump waits for a distant page and centres the passage above the composer", async () => {
+  const pageNumber = 90;
+  const pageId = getPageId(FILE_ID, pageNumber);
+  await measureOpen({
+    numPages: 100,
+    onReady: async (container, store) => {
+      const viewport =
+        container.querySelector<HTMLElement>(SCROLL_AREA_VIEWPORT_SELECTOR) ??
+        panic("Missing PDF viewport");
+      viewport.style.scrollPaddingBlockEnd = "160px";
+      await act(async () => {
+        store.getState().setScrollTo({
+          pageId,
+          target: {
+            kind: "documentMark",
+            boxes: [{ x: 10, y: 30, width: 70, height: 20 }],
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(
+          container.querySelector(`[data-page-id="${pageId}"] canvas`) !== null,
+        ).toBe(true);
+        expect(store.getState().scrollTo).toBeNull();
+      });
+      const pageTop = (pageNumber - 1) * (PAGE_HEIGHT + 8);
+      const centre = pageTop + PAGE_HEIGHT - 40;
+      expect(centre - viewport.scrollTop).toBe((VIEWPORT_HEIGHT - 160) / 2);
+    },
+  });
 });
 
 test("page requests share work and isolate damaged pages", async () => {

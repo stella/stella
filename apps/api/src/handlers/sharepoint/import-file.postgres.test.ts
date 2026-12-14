@@ -28,10 +28,18 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
 import {
   importSharepointFile,
   type SharepointImportResult,
 } from "@/api/handlers/sharepoint/import-file";
+import { pullLink } from "@/api/handlers/sharepoint/sync/pull-link";
+import {
+  pushLinkedDocument,
+  readPushableLink,
+  recognisePushConservatively,
+  syncedPushableLink,
+} from "@/api/handlers/sharepoint/sync/push-link";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -40,6 +48,9 @@ import {
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
+import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { secretSchema } from "@/api/lib/secret-brands";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -51,6 +62,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -836,6 +848,34 @@ const seedGatedMatter = async (adminDb: GatedSession["db"]) => {
   return { matter, cleanUp };
 };
 
+const gatedTarget = (
+  session: GatedSession,
+  matter: Awaited<ReturnType<typeof seedGatedMatter>>["matter"],
+  recorder: AuditRecorder,
+) =>
+  ({
+    safeDb: createSafeDb(
+      markRlsDatabase(session.db),
+      [matter.workspaceId],
+      matter.organizationId,
+      matter.userId,
+    ),
+    scopedDb: createScopedDb(
+      markRlsDatabase(session.db),
+      [matter.workspaceId],
+      matter.organizationId,
+      matter.userId,
+    ),
+    organizationId: matter.organizationId,
+    workspaceId: matter.workspaceId,
+    workspace: { id: matter.workspaceId, status: "active" },
+    userId: matter.userId,
+    memberRole: sessionMemberRole("owner"),
+    recordAuditEvent: recorder,
+    parentId: null,
+    mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+  }) as const;
+
 describe.skipIf(!runPostgresTests)(
   "importing one SharePoint file from two sessions at once (postgres)",
   () => {
@@ -892,28 +932,7 @@ describe.skipIf(!runPostgresTests)(
                 await importSharepointFile({
                   accessToken,
                   ref: { driveId: DRIVE_ID, itemId },
-                  target: {
-                    safeDb: createSafeDb(
-                      markRlsDatabase(session.db),
-                      [matter.workspaceId],
-                      matter.organizationId,
-                      matter.userId,
-                    ),
-                    scopedDb: createScopedDb(
-                      markRlsDatabase(session.db),
-                      [matter.workspaceId],
-                      matter.organizationId,
-                      matter.userId,
-                    ),
-                    organizationId: matter.organizationId,
-                    workspaceId: matter.workspaceId,
-                    workspace: { id: matter.workspaceId, status: "active" },
-                    userId: matter.userId,
-                    memberRole: sessionMemberRole("owner"),
-                    recordAuditEvent: recorder,
-                    parentId: null,
-                    mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
-                  },
+                  target: gatedTarget(session, matter, recorder),
                 })
               ).unwrap();
             const itemId = "01COUNTERCLAIM";
@@ -1006,5 +1025,171 @@ describe.skipIf(!runPostgresTests)(
         },
       );
     });
+  },
+);
+
+describe.skipIf(!runPostgresTests)(
+  "SharePoint sync across database sessions",
+  () => {
+    for (const phase of ["upload", "read-back", "settled"] as const) {
+      test(`refresh at ${phase} preserves the latest save and a subsequent remote edit`, async () => {
+        await withGatedTestClients(
+          databaseUrl ?? panic("Postgres tests need DATABASE_URL"),
+          async (scope) => {
+            const { matter, cleanUp } = await seedGatedMatter(
+              scope.openClient({ max: 1 }).db,
+            );
+            try {
+              const recorder = createBackgroundAuditRecorder({
+                ...matter,
+                execution: {
+                  performer: { type: "user", id: matter.userId },
+                  trigger: { type: "direct" },
+                },
+              });
+              const target = gatedTarget(
+                scope.openClient({ max: 1 }),
+                matter,
+                recorder,
+              );
+              const reader = gatedTarget(
+                scope.openClient({ max: 1 }),
+                matter,
+                recorder,
+              );
+              const graph = createFakeGraph();
+              const itemId = "01LEASE";
+              const ref = { driveId: DRIVE_ID, itemId };
+              graph.put(DRIVE_ID, itemId, {
+                eTag: '"original"',
+                cTag: '"content"',
+              });
+              graph.rewriteUploads(DRIVE_ID, itemId);
+              const now = new Date("2026-11-30T09:00:00Z");
+              let duringUpload: (() => Promise<void>) | undefined;
+              await withTestFetchInterceptor(
+                async (input, init) => {
+                  const url = new URL(
+                    input instanceof Request ? input.url : input,
+                  );
+                  if (duringUpload && url.pathname.startsWith("/upload/")) {
+                    const run = duringUpload;
+                    duringUpload = undefined;
+                    await run();
+                  }
+                  return await graph.fetch(input, init);
+                },
+                async () => {
+                  const entityId = entityIdOf(
+                    (
+                      await importSharepointFile({
+                        accessToken,
+                        ref,
+                        target: {
+                          ...target,
+                          mode: SHAREPOINT_FILE_LINK_MODE.synced,
+                        },
+                      })
+                    ).unwrap(),
+                  );
+                  const document = {
+                    entityId,
+                    workspaceId: matter.workspaceId,
+                  };
+                  const save = async (text: string) => {
+                    const bytes = Buffer.from(text);
+                    const saved = (
+                      await createEntityVersionFromBuffer({
+                        ...matter,
+                        entityId,
+                        safeDb: reader.safeDb,
+                        recordAuditEvent: recorder,
+                        authority: CALLER_AUTHORIZED,
+                        buffer: Buffer.from(bytes),
+                        fileName: "lease.txt",
+                        mimeType: "text/plain",
+                        encryption: serverBuiltFileEncryption(),
+                        source: null,
+                        writePolicy: { type: "replace-current-file" },
+                      })
+                    ).unwrap();
+                    return { id: saved.entityVersionId, bytes };
+                  };
+                  const read = async () =>
+                    (
+                      await reader.safeDb(
+                        async (tx) => await readDocumentLink(tx, document),
+                      )
+                    ).unwrap() ?? panic("Missing link");
+                  const refresh = async () =>
+                    (
+                      await pullLink({
+                        accessToken,
+                        link: await read(),
+                        writer: { ...reader, authority: CALLER_AUTHORIZED },
+                        trigger: { type: "refresh" },
+                        now,
+                      })
+                    ).unwrap().type;
+                  const version = await save("first local draft");
+                  const checks: string[] = [];
+                  const overlap = async () => {
+                    await save("newer local draft");
+                    checks.push(await refresh());
+                  };
+                  if (phase === "upload") {
+                    duringUpload = overlap;
+                  } else if (phase === "read-back") {
+                    graph.afterNextCommit(() =>
+                      graph.beforeNextDownload(overlap),
+                    );
+                  }
+                  const link =
+                    (
+                      await target.safeDb(
+                        async (tx) => await readPushableLink(tx, document),
+                      )
+                    ).unwrap() ?? panic("Missing push link");
+                  const pushed = (
+                    await pushLinkedDocument({
+                      accessToken,
+                      link:
+                        syncedPushableLink(link) ??
+                        panic("Expected synced link"),
+                      version,
+                      writer: target,
+                      recognise: recognisePushConservatively,
+                      now,
+                    })
+                  ).unwrap();
+                  expect(pushed.type).toBe("pushed");
+                  const settled = await read();
+                  expect(settled.syncedVersionId).toBe(version.id);
+                  expect(settled.remoteContentHash).toBe(
+                    sha256Hex(graph.item(DRIVE_ID, itemId).bytes),
+                  );
+                  if (phase === "settled") {
+                    await overlap();
+                  }
+                  expect(checks).toEqual([
+                    phase === "upload" ? "superseded" : "in_sync",
+                  ]);
+                  expect(await refresh()).toBe("in_sync");
+                  graph.put(DRIVE_ID, itemId, {
+                    eTag: '"external"',
+                    cTag: '"new-content"',
+                  });
+                  expect(await refresh()).toBe("pulled");
+                  expect(await refresh()).toBe("in_sync");
+                  expect((await read()).remoteEtag).toBe('"external"');
+                },
+              );
+            } finally {
+              await cleanUp();
+            }
+          },
+        );
+      });
+    }
   },
 );

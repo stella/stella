@@ -65,7 +65,7 @@ type ReadableDecision = Extract<DecisionRead, { documentPending: boolean }>;
  * attribute — a session, an agent token — may steer the ingestion
  * queue; see `recordDemand` in `document-on-demand.ts`.
  */
-export type DecisionReadCaller = "anonymous" | "attributed";
+type DecisionReadCaller = "anonymous" | "attributed";
 
 /**
  * Whether this read may fetch a document the ingestion queue has not stored

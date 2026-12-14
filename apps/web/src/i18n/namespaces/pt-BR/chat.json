@@ -279,6 +279,7 @@
       "open": "Abrir o menu de anexos e ferramentas",
       "openMcpSettings": "Abrir configurações de MCP",
       "openSkills": "Abrir habilidades",
+      "pinSkill": "Fixar “{name}” neste caso",
       "referenceMatter": "Referenciar este caso",
       "searchFiles": "Pesquisar arquivos",
       "searchMatters": "Pesquisar casos",
@@ -291,7 +292,8 @@
         "rawSendMode": "Indisponível em chats anonimizados",
         "reviewEdits": "Mude as edições para revisão manual para usar esta habilidade",
         "webSearch": "Ative a busca na web para usar esta habilidade"
-      }
+      },
+      "unpinSkill": "Desafixar “{name}” deste caso"
     },
     "connectConnector": {
       "checkAction": "Verificar conexão",

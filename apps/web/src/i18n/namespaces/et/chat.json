@@ -279,6 +279,7 @@
       "open": "Ava manuste ja tööriistade menüü",
       "openMcpSettings": "Ava MCP seaded",
       "openSkills": "Ava oskused",
+      "pinSkill": "Kinnita „{name}“ selle toimiku juurde",
       "referenceMatter": "Viita sellele toimikule",
       "searchFiles": "Otsi faile",
       "searchMatters": "Otsi toimikuid",
@@ -291,7 +292,8 @@
         "rawSendMode": "Pole anonüümitud vestlustes saadaval",
         "reviewEdits": "Selle oskuse kasutamiseks lülitage muudatused käsitsi ülevaatamisele",
         "webSearch": "Selle oskuse kasutamiseks lülitage veebiotsing sisse"
-      }
+      },
+      "unpinSkill": "Vabasta „{name}“ selle toimiku juurest"
     },
     "connectConnector": {
       "checkAction": "Kontrolli ühendust",

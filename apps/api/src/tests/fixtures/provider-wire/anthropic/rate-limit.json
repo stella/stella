@@ -41,7 +41,8 @@
                       "minLength": 1
                     }
                   },
-                  "required": ["name"]
+                  "required": ["name"],
+                  "additionalProperties": false
                 },
                 "cache_control": null
               }

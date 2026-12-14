@@ -22,9 +22,13 @@
  * belongs at the integration boundary rather than inside Folio, whose
  * standalone editors do not mount Stella's floating controls. Every other
  * viewer marks its content with `DOCKED_COMPOSER_CLEARANCE`. */
+[data-file-viewer-ai] {
+  --composer-clearance: max(10rem, var(--document-panel-bottom-inset, 0px));
+}
+
 [data-file-viewer-ai]
   :is([data-folio-scroll], [data-docked-composer-clearance]) {
-  padding-block-end: 10rem;
+  padding-block-end: var(--composer-clearance);
 }
 
 /* scroll-padding only acts on the scrolling element. Folio's viewport scrolls
@@ -35,7 +39,7 @@
     [data-folio-scroll],
     [data-slot="scroll-area-viewport"]:has(> [data-docked-composer-clearance])
   ) {
-  scroll-padding-block-end: 10rem;
+  scroll-padding-block-end: var(--composer-clearance);
 }
 
 /* The docked composer stack paints above the document (overlay chrome band),

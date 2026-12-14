@@ -439,7 +439,7 @@ export const seedQueryPlanData = async (
     INSERT INTO ${caseLawIndexJobs}
       (id, decision_id, generation, operation, status)
     SELECT
-      md5('qpg-case-index-' || n::text)::uuid,
+      overlay(overlay(md5('qpg-case-index-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad(n::text, 12, '0'))::uuid,
       'case_law_v5', 'index', 'succeeded'
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
@@ -455,7 +455,7 @@ export const seedQueryPlanData = async (
        work_year, work_collection, unit, section, anchor, decision_date,
        sentence_text, span_start, span_end, confidence)
     SELECT
-      md5('qpg-provision-' || n::text)::uuid,
+      overlay(overlay(md5('qpg-provision-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad(subtree.decision::text, 12, '0'))::uuid,
       ${QUERY_PLAN_SAMPLE.caseLaw.country}::text,
       ${QUERY_PLAN_SAMPLE.caseLaw.provisionWork}::text,
@@ -482,7 +482,7 @@ export const seedQueryPlanData = async (
        work_year, work_collection, unit, section, anchor, decision_date,
        sentence_text, span_start, span_end, confidence)
     SELECT
-      md5('qpg-provision-' || n::text)::uuid,
+      overlay(overlay(md5('qpg-provision-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad(n::text, 12, '0'))::uuid,
       'cze', '/eli/cz/sb/2024/' || (n % 100 + 1)::text,
       n % 100 + 1, 2024, 'sb', 'section', n % 20 + 1,
@@ -538,7 +538,7 @@ export const seedQueryPlanData = async (
       (decision_id, generation, ordinal, content, tsv)
     SELECT
       (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad(n::text, 12, '0'))::uuid,
-      md5('qpg-preview-generation')::uuid, 0,
+      overlay(overlay(md5('qpg-preview-generation') placing '4' from 13) placing '8' from 17)::uuid, 0,
       'Query plan preview ' || n::text,
       to_tsvector('simple', 'Query plan preview ' || n::text)
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
@@ -559,7 +559,7 @@ export const seedQueryPlanData = async (
       (id, family, generation, entity_id, epoch, fingerprint,
        index_id, status, cancelled_at)
     SELECT
-      md5('qpg-intent-' || n::text)::uuid,
+      overlay(overlay(md5('qpg-intent-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       CASE WHEN n % 2 = 0 THEN 'case_law' ELSE 'legislation' END,
       CASE WHEN n % 2 = 0 THEN 'case_law_v5' ELSE 'legislation_v2' END,
       CASE WHEN n % 2 = 0 THEN
@@ -595,7 +595,7 @@ export const seedQueryPlanData = async (
     INSERT INTO ${legislationIndexJobs}
       (id, document_id, generation, operation, status)
     SELECT
-      md5('qpg-legislation-index-' || n::text)::uuid,
+      overlay(overlay(md5('qpg-legislation-index-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       (${sql.raw(`'${LEGISLATION_DOCUMENT_ID_PREFIX}'`)} || lpad(n::text, 12, '0'))::uuid,
       'legislation_v2', 'index', 'succeeded'
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
@@ -660,7 +660,7 @@ export const seedQueryPlanData = async (
     INSERT INTO ${corpusChangeLog} (xid, decision_id, family, epoch, op)
     SELECT
       ((1000 + n / 3)::text)::xid8,
-      md5('qpg-change-' || n::text)::uuid,
+      overlay(overlay(md5('qpg-change-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       'case_law', n, 'upsert'
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);

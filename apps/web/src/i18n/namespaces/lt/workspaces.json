@@ -1138,9 +1138,11 @@
           "timeline": "Laiko juostos rodinys"
         }
       },
+      "askAboutMatter": "Klausti apie bylą",
       "matterDetails": "Bylos detalės",
       "membersCount": "{count, plural, one {# narys} few {# nariai} other {# narių} many {# narių}}",
       "nextDeadline": "Kitas terminas",
+      "noUpcomingTasks": "Nėra artėjančių užduočių",
       "openTasks": "Atvira agenda",
       "recentActivity": "Naujausia veikla",
       "timeAndTeam": "Laikas ir komanda",

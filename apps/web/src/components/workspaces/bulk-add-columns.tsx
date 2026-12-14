@@ -960,7 +960,7 @@ const DraftCard = ({
         <Input
           autoComplete="off"
           autoFocus
-          className="text-foreground placeholder:text-foreground-placeholder w-full text-[15px] font-semibold tracking-tight"
+          className="w-full"
           // A workspace draft becomes a column name; a research draft is a
           // question with its own bound.
           maxLength={isWorkspace ? DEFAULT_VARCHAR_MAX_LENGTH : undefined}

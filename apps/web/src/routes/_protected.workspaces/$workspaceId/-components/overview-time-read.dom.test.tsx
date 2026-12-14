@@ -13,7 +13,7 @@ const { IntlProvider } = await import("use-intl");
 const { QueryClient, QueryClientProvider, QueryObserver, useQuery } =
   await import("@tanstack/react-query");
 const { queryView } = await import("@/lib/query-view.logic");
-const { OverviewTimeRead, OverviewTimeTrend } =
+const { isTeamWeekEmpty, OverviewTimeRead, OverviewTimeTrend } =
   await import("./overview-time-read");
 
 const TEST_UNIT_LABEL = "hours";
@@ -232,4 +232,20 @@ test("the optional trend displays the change between available weekly summaries"
   screen.unmount();
   observer.destroy();
   client.clear();
+});
+
+test("a team week collapses only when both the aggregate and the daily rows are empty", () => {
+  for (const totalTeamMinutes of [0, 15]) {
+    for (const totalMinutes of [0, 15]) {
+      expect(
+        isTeamWeekEmpty({
+          totalTeamMinutes,
+          members: [
+            { daily: [] },
+            { daily: [{ totalMinutes: 0 }, { totalMinutes }] },
+          ],
+        }),
+      ).toBe(totalTeamMinutes === 0 && totalMinutes === 0);
+    }
+  }
 });

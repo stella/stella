@@ -440,7 +440,7 @@
       "behaviour": "Text that arrives only with a Responses stream's completed response still reaches the answer.",
       "status": "active",
       "file": "../../node_modules/@tanstack/openai-base/dist/esm/adapters/responses-text.js",
-      "search": "if (accumulatedContent.length === 0 && completedText.length > 0) {",
+      "search": "if (accumulatedContent.length === 0 && terminalText.length > 0) {",
       "replace": "if (false) {",
       "scenario": {
         "file": "src/lib/tanstack-ai-provider-wire.test.ts",
