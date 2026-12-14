@@ -36,6 +36,7 @@ import type {
   readProvisionPreviewHandler,
 } from "@/api/handlers/legislation/provision-preview";
 import {
+  AMENDMENTS_NOT_TRACKED,
   projectProvisionPreview,
   projectStatuteReader,
 } from "@/api/handlers/legislation/reader-response";
@@ -111,6 +112,7 @@ const documentFor = (
         tracking: "tracked" as const,
       },
       allowsDerivedAi: true,
+      pendingChanges: AMENDMENTS_NOT_TRACKED,
       createdAt: new Date(0),
       updatedAt: new Date(0),
       sections: null,

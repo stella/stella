@@ -30,6 +30,7 @@ import {
 } from "@/api/handlers/legislation/citation-count";
 import { readerOwnedLegislationSlug } from "@/api/handlers/legislation/reader-address";
 import {
+  AMENDMENTS_NOT_TRACKED,
   projectStatuteAmendments,
   projectStatuteReader,
 } from "@/api/handlers/legislation/reader-response";
@@ -152,7 +153,7 @@ export const readPublicLegislationHandler = async (
     };
     const snapshot = await readLegislationAmendmentSnapshot(tx, work);
     if (snapshot === null) {
-      return { document, pendingChanges: null };
+      return { document, pendingChanges: AMENDMENTS_NOT_TRACKED };
     }
     const page = await readLegislationAmendments(tx, {
       work,

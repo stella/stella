@@ -8,6 +8,7 @@
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 
 import {
+  AMENDMENTS_NOT_TRACKED,
   projectStatuteReader,
   projectStatuteVersion,
 } from "@/api/handlers/legislation/reader-response";
@@ -38,7 +39,7 @@ const READ_DAY = "2026-01-01";
 
 /** The consolidation every call reads, as the public statute read projects it. */
 const STATUTE_DOCUMENT = {
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   allowsDerivedAi: true,
   citedBy: {
     status: "counted" as const,
@@ -118,7 +119,11 @@ export const callReadStatute = async (args: unknown) => {
       listStatuteVersionsHandler: async () =>
         await Promise.resolve({
           items: [
-            projectStatuteVersion({ ...STATUTE_DOCUMENT, isDefault: true }),
+            projectStatuteVersion({
+              ...STATUTE_DOCUMENT,
+              amendedBy: AMENDMENTS_NOT_TRACKED,
+              isDefault: true,
+            }),
           ],
           limit: 1,
           nextCursor: null,
