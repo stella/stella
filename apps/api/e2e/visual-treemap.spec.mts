@@ -1,15 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { panic } from "better-result";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
 import { generatedVisualPageSchema } from "@stll/api-contract/generated-visual";
 import { VISUAL_SANDBOX_PATH } from "@stll/api-contract/visual-sandbox";
 
+import { importSourceModule } from "./source-module.helpers.mts";
 import type * as TreemapHelpers from "./visual-treemap.helpers";
 
 const E2E_API_ORIGIN = process.env["E2E_API_URL"] ?? "http://localhost:3001";
@@ -50,25 +49,13 @@ const isTreemapHelpers = (value: unknown): value is typeof TreemapHelpers =>
   );
 
 test.beforeAll(async () => {
-  const bundleDir = mkdtempSync(path.join(tmpdir(), "visual-treemap-"));
-  const helpersBundle = path.join(bundleDir, "helpers.mjs");
-  execFileSync(
-    "bun",
-    [
-      "build",
-      fileURLToPath(new URL("visual-treemap.helpers.ts", import.meta.url)),
-      "--target=node",
-      "--format=esm",
-      `--outfile=${helpersBundle}`,
-    ],
-    { maxBuffer: 2 ** 30 },
+  const bundle = await importSourceModule(
+    new URL("visual-treemap.helpers.ts", import.meta.url),
   );
-  const bundle: unknown = await import(pathToFileURL(helpersBundle).href);
   if (!isTreemapHelpers(bundle)) {
     panic("Treemap helpers bundle is missing an export");
   }
   loaded.helpers = bundle;
-  rmSync(bundleDir, { force: true, recursive: true });
   harness.source = execFileSync(
     "bun",
     [
