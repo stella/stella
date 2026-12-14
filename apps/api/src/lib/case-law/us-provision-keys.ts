@@ -172,7 +172,7 @@ const builderSamples = (): Record<string, readonly string[]> => {
       "42 U.S.C. § 1396a(a)(1)(A)(iv) and (v). 26 U.S.C. § 9800a-1-2.",
       "42 U.S.C. § 1396a(a)(1)(A)(iv), (v), and (w); 42 U.S.C. § 1983 and 1985.",
       "12 C.F.R. § 1026.18(a)(1)(i)(A)(2), (3), and (4)(i)(B); 12 C.F.R. pt. 7.",
-      "21 U.S.C. § 841(a)(l), (b)(l)(A), (k) and (l); section 636(b)(l) of title 28.",
+      "21 U.S.C. § 841(a)(l), (b)(l)(A), (k) and (l); section 636(b)(l) of title 28, United States Code.",
       "18 U.S.C. §§ 371, 1956, 20-cv-1234. FAR 52.212-5. 28 U.S.C. 2018 ed.",
     ],
   };
