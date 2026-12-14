@@ -1,0 +1,233 @@
+import { createModel, extendAdapter } from "@tanstack/ai";
+import {
+  ANTHROPIC_COMBINED_TOOLS_AND_SCHEMA_MODELS,
+  ANTHROPIC_MODELS,
+  createAnthropicChat,
+} from "@tanstack/ai-anthropic";
+import { createOpenaiChat, OPENAI_CHAT_MODELS } from "@tanstack/ai-openai";
+import { createOpenRouterText } from "@tanstack/ai-openrouter";
+import {
+  OPENROUTER_CHAT_MODELS,
+  OPENROUTER_JSON_OBJECT_ONLY_MODELS,
+} from "@tanstack/ai-openrouter/model-meta";
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import {
+  BYOK_MODEL_OPTIONS,
+  getCombinedToolsAndSchema,
+  getModelReasoningEfforts,
+  getOpenAIMidConversationChannels,
+  shouldEmitTemperature,
+} from "@stll/ai-catalog";
+
+import { createStellaOpenRouterText } from "@/api/lib/stella-openrouter-text-adapter";
+import {
+  createStellaAnthropicChat,
+  createStellaOpenAIChat,
+} from "@/api/lib/tanstack-ai-models";
+
+/**
+ * The adapters read a few per-model facts from their own tables. stella
+ * supplies them from `packages/ai-catalog` (adapter-model-metadata.ts)
+ * through the adapters' hooks, so an offered model upstream does not list yet
+ * needs no row patched into the adapter:
+ *
+ * - OpenAI: `midConversationChannels`. Reasoning effort, the encrypted
+ *   reasoning include and sampling go out explicitly in `modelOptions`.
+ * - OpenRouter and Anthropic: `supportsCombinedToolsAndSchema`. Reasoning
+ *   goes out explicitly in `modelOptions`; image input defaults to allowed.
+ * - Gemini: nothing; its tables only serve `chat({ reasoning })`, which stella
+ *   does not use (thinking goes out as `modelOptions.thinkingConfig`).
+ */
+
+const KEY = "adapter-metadata-test-key";
+
+const listed = (list: readonly string[], modelId: string) =>
+  list.includes(modelId);
+
+describe("OpenAI mid-conversation channels", () => {
+  /** The adapter's own table entry, the gate forced open as stella's is;
+   *  built the way the adapter admits an id it does not list. */
+  const upstream = (modelId: string) =>
+    extendAdapter(createOpenaiChat, [createModel(modelId, ["text"] as const)])(
+      modelId,
+      KEY,
+      { midConversationChannels: true },
+    ).midConversationChannels ?? null;
+
+  const sent = (modelId: Parameters<typeof createStellaOpenAIChat>[0]) =>
+    createStellaOpenAIChat(modelId, KEY).midConversationChannels ?? null;
+
+  test("every offered model sends the channels the catalog declares", () => {
+    expect(
+      BYOK_MODEL_OPTIONS.openai.map((modelId) => ({
+        modelId,
+        channels: sent(modelId),
+      })),
+    ).toEqual(
+      BYOK_MODEL_OPTIONS.openai.map((modelId) => ({
+        modelId,
+        channels: getOpenAIMidConversationChannels(modelId) ?? null,
+      })),
+    );
+  });
+
+  test("the catalog agrees with the adapter on every model the adapter lists", () => {
+    const disagreements = BYOK_MODEL_OPTIONS.openai
+      .filter((modelId) => listed(OPENAI_CHAT_MODELS, modelId))
+      .filter(
+        (modelId) =>
+          !Bun.deepEquals(
+            getOpenAIMidConversationChannels(modelId),
+            upstream(modelId),
+          ),
+      );
+    expect(disagreements).toEqual([]);
+  });
+
+  test("a model the catalog does not offer keeps the adapter's table", () => {
+    const notOffered = OPENAI_CHAT_MODELS.filter(
+      (modelId) => getOpenAIMidConversationChannels(modelId) === undefined,
+    );
+    expect(notOffered.length).toBeGreaterThan(0);
+    expect(
+      notOffered.filter(
+        (modelId) => !Bun.deepEquals(sent(modelId), upstream(modelId)),
+      ),
+    ).toEqual([]);
+  });
+
+  // OpenAI refuses sampling on a request that reasons. The adapter strips it
+  // only for a model its tables or its name rules know; a model that always
+  // reasons (no "none" effort) is kept clear of it by the catalog alone.
+  test("no offered model that always reasons is sent a temperature", () => {
+    const alwaysReasons = BYOK_MODEL_OPTIONS.openai.filter((modelId) => {
+      const efforts = getModelReasoningEfforts(modelId) ?? [];
+      return efforts.length > 0 && !efforts.includes("none");
+    });
+    expect(alwaysReasons.length).toBeGreaterThan(0);
+    expect(
+      alwaysReasons.filter((modelId) => shouldEmitTemperature(modelId)),
+    ).toEqual([]);
+  });
+});
+
+describe("Anthropic tools and schema in one request", () => {
+  const sent = (modelId: Parameters<typeof createStellaAnthropicChat>[0]) =>
+    createStellaAnthropicChat(modelId, KEY).supportsCombinedToolsAndSchema();
+
+  test("every offered model follows the catalog, which agrees with every model the adapter lists", () => {
+    const rows = BYOK_MODEL_OPTIONS.anthropic.map((modelId) => ({
+      modelId,
+      sent: sent(modelId),
+      declared: getCombinedToolsAndSchema({ provider: "anthropic", modelId }),
+      upstream: listed(ANTHROPIC_MODELS, modelId)
+        ? ANTHROPIC_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(modelId)
+        : "unlisted",
+    }));
+    expect(rows.filter((row) => row.sent !== row.declared)).toEqual([]);
+    expect(
+      rows.filter(
+        (row) => row.upstream !== "unlisted" && row.upstream !== row.declared,
+      ),
+    ).toEqual([]);
+  });
+
+  test("a model the catalog does not offer keeps the adapter's table", () => {
+    const notOffered = ANTHROPIC_MODELS.filter(
+      (modelId) =>
+        getCombinedToolsAndSchema({ provider: "anthropic", modelId }) ===
+        undefined,
+    );
+    expect(notOffered.length).toBeGreaterThan(0);
+    expect(
+      notOffered.filter(
+        (modelId) =>
+          sent(modelId) !==
+          createAnthropicChat(modelId, KEY).supportsCombinedToolsAndSchema(),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("OpenRouter tools and schema in one request", () => {
+  const [jsonOnly] = OPENROUTER_JSON_OBJECT_ONLY_MODELS;
+  const listedFallback = OPENROUTER_CHAT_MODELS.find(
+    (modelId) =>
+      getCombinedToolsAndSchema({ provider: "openrouter", modelId }) ===
+      undefined,
+  );
+  if (jsonOnly === undefined || listedFallback === undefined) {
+    throw new Error("The adapter's model tables are empty");
+  }
+  /** Every input the adapter's rule reads besides the model. */
+  const OPTION_SHAPES: readonly unknown[] = [
+    undefined,
+    {},
+    { responseFormat: { type: "json_object" } },
+    { text: { format: { type: "json_object" } } },
+    { variant: "nitro" },
+    { models: [listedFallback] },
+    { models: [jsonOnly] },
+  ];
+
+  /** The adapter's answer for each shape; `Reflect` because the shapes
+   *  reach past the declared option type, as the engine's calls may. */
+  const answers = (adapter: { supportsCombinedToolsAndSchema: unknown }) =>
+    OPTION_SHAPES.map((shape): unknown =>
+      typeof adapter.supportsCombinedToolsAndSchema === "function"
+        ? Reflect.apply(adapter.supportsCombinedToolsAndSchema, adapter, [
+            shape,
+          ])
+        : "no rule",
+    );
+
+  test("every offered model follows the catalog", () => {
+    const disagreements = BYOK_MODEL_OPTIONS.openrouter.filter(
+      (modelId) =>
+        createStellaOpenRouterText(modelId, KEY).supportsCombinedToolsAndSchema(
+          {},
+        ) !== getCombinedToolsAndSchema({ provider: "openrouter", modelId }),
+    );
+    expect(disagreements).toEqual([]);
+  });
+
+  test("every model the adapter lists gets the adapter's answer for every option shape", () => {
+    const disagreements = OPENROUTER_CHAT_MODELS.filter(
+      (modelId) =>
+        !Bun.deepEquals(
+          answers(createStellaOpenRouterText(modelId, KEY)),
+          answers(createOpenRouterText(modelId, KEY)),
+        ),
+    );
+    expect(disagreements).toEqual([]);
+  });
+});
+
+// Model data lives in the catalog above. A model row patched into an
+// adapter's model table churns with every release and hides from the
+// catalog's totality checks.
+describe("TanStack patches", () => {
+  const PATCHES = path.resolve(import.meta.dir, "../../../../patches");
+  const MODEL_TABLE = /(?:^|\/)model-meta\.(?:[cm]?js|d\.[cm]?ts|[cm]?ts)$/u;
+
+  test("no patch edits an adapter's model table", () => {
+    const patches = readdirSync(PATCHES).filter((name) =>
+      name.startsWith("@tanstack%2F"),
+    );
+    expect(patches.length).toBeGreaterThan(0);
+    const edits = patches.flatMap((name) =>
+      [
+        ...readFileSync(path.join(PATCHES, name), "utf-8").matchAll(
+          /^diff --git a\/(\S+) b\//gmu,
+        ),
+      ]
+        .map(([, file]) => file ?? "")
+        .filter((file) => MODEL_TABLE.test(file))
+        .map((file) => `${name}: ${file}`),
+    );
+    expect(edits).toEqual([]);
+  });
+});
