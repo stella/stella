@@ -96,7 +96,8 @@ const PROVISION_KEYS_PROJECTION_EXTENSION = "provision-keys-every-passage-v1";
  * What the US reader's keys depend on beyond the decision's text: how it is
  * read, the list of the Code's sections it is read against, and how keys are
  * built from what was read. All are part of the group's contract, so keys
- * made two ways never share an index.
+ * made two ways never share an index. A list from a newer release of the Code
+ * is thus another contract, and needs an index built anew.
  */
 type UsCodeReaderKeySource = {
   type: "us_code_reader";
