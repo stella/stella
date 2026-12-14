@@ -2,7 +2,10 @@ import { panic } from "better-result";
 
 // Relative with its extension: the oxlint plugin loads this file in plain Node,
 // which does not resolve the `@/api` path alias.
-import { REVIEW_COLUMN_GRANTS_BY_RELATION } from "./case-law/review-column-grants.ts";
+import {
+  REVIEW_COLUMN_GRANTS_BY_RELATION,
+  REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION,
+} from "./case-law/review-column-grants.ts";
 
 /**
  * Exact PostgreSQL columns required or permitted for the public-law reader role.
@@ -589,7 +592,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   [CASE_LAW_DECISION_VIEWS[0]]: {
     ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
     ...DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
-    review_extraction_version: "permitted",
+    ...REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
     normalized_s3_key: "required",
     source_observed_at: "required",
   },
