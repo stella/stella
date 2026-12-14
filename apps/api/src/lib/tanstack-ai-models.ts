@@ -10,10 +10,15 @@ import type {
   AdapterYieldChunk,
   AnyTextAdapter,
   ContentPart,
+  MidConversationChannels,
   ModelMessage,
 } from "@tanstack/ai";
-import { createAnthropicChat } from "@tanstack/ai-anthropic";
-import type { AnthropicTextProviderOptions } from "@tanstack/ai-anthropic";
+import { AnthropicTextAdapter } from "@tanstack/ai-anthropic";
+import type {
+  AnthropicTextConfig,
+  AnthropicTextProviderOptions,
+  createAnthropicChat,
+} from "@tanstack/ai-anthropic";
 import { BedrockConverseTextAdapter } from "@tanstack/ai-bedrock";
 import type {
   BedrockConverseProviderOptions,
@@ -23,8 +28,12 @@ import { createGeminiChat } from "@tanstack/ai-gemini";
 import type { GeminiTextProviderOptions } from "@tanstack/ai-gemini";
 import { createMistralText } from "@tanstack/ai-mistral";
 import type { MistralTextProviderOptions } from "@tanstack/ai-mistral";
-import { createAzureOpenaiText, createOpenaiChat } from "@tanstack/ai-openai";
-import type { OpenAITextProviderOptions } from "@tanstack/ai-openai";
+import { createAzureOpenaiText, OpenAITextAdapter } from "@tanstack/ai-openai";
+import type {
+  createOpenaiChat,
+  OpenAITextConfig,
+  OpenAITextProviderOptions,
+} from "@tanstack/ai-openai";
 import type { OpenRouterTextModelOptions } from "@tanstack/ai-openrouter";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
@@ -33,10 +42,12 @@ import {
   AI_PROVIDERS,
   BYOK_MODEL_OPTIONS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
+  getCombinedToolsAndSchema,
   getContextWindowTokens,
   getModelImageInputCapability,
   getModelRate,
   getModelReasoningCapabilities,
+  getOpenAIMidConversationChannels,
   getOutputTokenLimit,
   isAIProviderWithoutRuntime,
   isBYOKModelRoleSupported,
@@ -1160,13 +1171,100 @@ type AnthropicAdapterOptions = {
   baseURL?: string | undefined;
 };
 
+type AnthropicChatModel = Parameters<typeof createAnthropicChat>[0];
+type StellaAnthropicTextConfig = AnthropicTextConfig<AnthropicChatModel>;
+
+/**
+ * The Anthropic Messages adapter with tools-and-schema support taken from
+ * the catalog, which declares it for every offered model. An id the catalog
+ * does not offer (an Azure AI Foundry deployment name, a dev model) keeps
+ * the adapter's own table.
+ */
+class StellaAnthropicTextAdapter extends AnthropicTextAdapter<AnthropicChatModel> {
+  override supportsCombinedToolsAndSchema(): boolean {
+    return (
+      getCombinedToolsAndSchema({
+        provider: "anthropic",
+        modelId: this.model,
+      }) ?? super.supportsCombinedToolsAndSchema()
+    );
+  }
+}
+
+/**
+ * Every model the catalog offers, admitted beside the ones the adapter lists
+ * into the factory's types the way TanStack admits custom models
+ * (`extendAdapter`, which changes nothing at run time).
+ */
+const stellaAnthropicChat = extendAdapter(
+  (model: AnthropicChatModel, config: StellaAnthropicTextConfig) =>
+    new StellaAnthropicTextAdapter(config, model),
+  BYOK_MODEL_OPTIONS.anthropic.map((modelId) =>
+    createModel(modelId, ["text"] as const),
+  ),
+);
+
+export const createStellaAnthropicChat = (
+  model: Parameters<typeof stellaAnthropicChat>[0],
+  apiKey: string,
+  config?: Omit<StellaAnthropicTextConfig, "apiKey">,
+): StellaAnthropicTextAdapter =>
+  stellaAnthropicChat(model, { apiKey, ...config });
+
+type OpenAIChatModel = Parameters<typeof createOpenaiChat>[0];
+
+/**
+ * stella's adapter speaks to OpenAI's own API only: no `baseURL` and no
+ * `fetch`, the two settings with which the upstream adapter turns its
+ * mid-conversation channels off by default.
+ */
+type StellaOpenAITextConfig = Omit<
+  OpenAITextConfig,
+  "baseURL" | "fetch" | "midConversationChannels"
+>;
+
+/**
+ * The OpenAI Responses adapter with its per-model mid-conversation channels
+ * taken from the catalog, which declares them for every offered model.
+ * An id the catalog does not offer keeps the adapter's own table.
+ */
+class StellaOpenAITextAdapter extends OpenAITextAdapter<OpenAIChatModel> {
+  // A redeclaration only: the constructor below sets it once.
+  declare readonly midConversationChannels: MidConversationChannels | undefined;
+
+  constructor(config: StellaOpenAITextConfig, model: OpenAIChatModel) {
+    // Explicit, so the gate does not hang on the SDK's `OPENAI_BASE_URL`:
+    // the config above cannot name another endpoint.
+    super({ ...config, midConversationChannels: true }, model);
+    const declared = getOpenAIMidConversationChannels(model);
+    if (declared !== undefined) {
+      this.midConversationChannels = declared ?? undefined;
+    }
+  }
+}
+
+/** Every model the catalog offers, admitted as for Anthropic above. */
+const stellaOpenAIChat = extendAdapter(
+  (model: OpenAIChatModel, config: StellaOpenAITextConfig) =>
+    new StellaOpenAITextAdapter(config, model),
+  BYOK_MODEL_OPTIONS.openai.map((modelId) =>
+    createModel(modelId, ["text"] as const),
+  ),
+);
+
+export const createStellaOpenAIChat = (
+  model: Parameters<typeof stellaOpenAIChat>[0],
+  apiKey: string,
+  config?: Omit<StellaOpenAITextConfig, "apiKey">,
+): StellaOpenAITextAdapter => stellaOpenAIChat(model, { apiKey, ...config });
+
 const createExtendedAnthropicAdapter = ({
   modelId,
   apiKey,
   anthropicWorkspaceId,
   baseURL,
 }: AnthropicAdapterOptions): AnyTextAdapter => {
-  const anthropic = extendAdapter(createAnthropicChat, [
+  const anthropic = extendAdapter(createStellaAnthropicChat, [
     createModel(modelId, {
       input: ["text", "image", "document"] as const,
       features: ["structured_outputs"] as const,
@@ -1183,7 +1281,7 @@ const createExtendedOpenAIAdapter = (
   modelId: string,
   apiKey: string,
 ): AnyTextAdapter => {
-  const openai = extendAdapter(createOpenaiChat, [
+  const openai = extendAdapter(createStellaOpenAIChat, [
     createModel(modelId, {
       input: ["text", "image", "document"] as const,
       features: ["structured_outputs"] as const,

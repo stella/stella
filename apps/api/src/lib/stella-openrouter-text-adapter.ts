@@ -1,15 +1,23 @@
 import { HTTPClient } from "@openrouter/sdk";
-import { EventType } from "@tanstack/ai";
+import { createModel, EventType, extendAdapter } from "@tanstack/ai";
 import type { AdapterYieldChunk, ContentPart } from "@tanstack/ai";
-import { OpenRouterTextAdapter } from "@tanstack/ai-openrouter";
+import {
+  OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS,
+  OpenRouterTextAdapter,
+} from "@tanstack/ai-openrouter";
 import type {
   createOpenRouterText,
   OpenRouterConfig,
 } from "@tanstack/ai-openrouter";
+import { OPENROUTER_JSON_OBJECT_ONLY_MODELS } from "@tanstack/ai-openrouter/model-meta";
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { Result } from "better-result";
 
 import { withOptionalsNullable } from "@stll/agent-input";
+import {
+  BYOK_MODEL_OPTIONS,
+  getCombinedToolsAndSchema,
+} from "@stll/ai-catalog";
 import { Temporal } from "@stll/time";
 
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -39,6 +47,73 @@ type OpenRouterTextOptions = Parameters<
 type OpenRouterStructuredOptions = Parameters<
   OpenRouterTextAdapter<OpenRouterModel>["structuredOutput"]
 >[0];
+
+type OpenRouterCombinedOptions = Parameters<
+  OpenRouterTextAdapter<OpenRouterModel>["supportsCombinedToolsAndSchema"]
+>[0];
+
+/** The id before a `:variant` suffix (`:free`, `:nitro`), else the id. */
+const withoutVariant = (id: string): string => {
+  const variantIndex = id.indexOf(":");
+  return variantIndex === -1 ? id : id.slice(0, variantIndex);
+};
+
+/** Whether `set` holds `id`, or the id without its `:variant`, as the
+ *  adapter's catalog lookup reads it. */
+const inOpenRouterSet = (set: ReadonlySet<string>, id: string): boolean =>
+  set.has(id) || set.has(withoutVariant(id));
+
+/** Every model a request may route to, as the adapter reads them: the
+ *  model with its `variant` suffix, then the `models` fallbacks. */
+const routedModelIds = (model: string, options: unknown): string[] => {
+  const record = isRecord(options) ? options : {};
+  const variant = record["variant"];
+  const models = record["models"];
+  return [
+    typeof variant === "string" && variant !== ""
+      ? `${model}:${variant}`
+      : model,
+    ...(Array.isArray(models)
+      ? models.filter((id): id is string => typeof id === "string")
+      : []),
+  ];
+};
+
+const declaredCombined = (modelId: string): boolean | undefined =>
+  getCombinedToolsAndSchema({ provider: "openrouter", modelId });
+
+/** The catalog's declaration for an offered id, else the adapter's table;
+ *  each checked for the full id first, then the id without its `:variant`. */
+const combinesToolsAndSchema = (id: string): boolean => {
+  const exact = declaredCombined(id);
+  if (exact !== undefined) {
+    return exact;
+  }
+  if (OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(id)) {
+    return true;
+  }
+  const base = withoutVariant(id);
+  return (
+    base !== id &&
+    (declaredCombined(base) ??
+      OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS.has(base))
+  );
+};
+
+const formatType = (format: unknown): unknown =>
+  isRecord(format) ? format["type"] : undefined;
+
+/** JSON mode, which never combines: asked for, or forced by a routed
+ *  model that takes no JSON Schema. */
+const usesJsonObject = (options: unknown, routed: readonly string[]) => {
+  const record = isRecord(options) ? options : {};
+  const text = record["text"];
+  return (
+    formatType(record["responseFormat"]) === "json_object" ||
+    formatType(isRecord(text) ? text["format"] : undefined) === "json_object" ||
+    routed.some((id) => inOpenRouterSet(OPENROUTER_JSON_OBJECT_ONLY_MODELS, id))
+  );
+};
 
 const DATA_URL_PREFIX = "data:";
 
@@ -136,6 +211,21 @@ export class StellaOpenRouterTextAdapter extends OpenRouterTextAdapter<OpenRoute
           : { ...tool, inputSchema: withOptionalsNullable(tool.inputSchema) },
       ),
     });
+  }
+
+  /**
+   * The adapter's rule (no JSON mode; every routed model combines tools and
+   * a schema), with each offered model's support taken from the catalog,
+   * which declares it for every offered model.
+   */
+  override supportsCombinedToolsAndSchema(
+    modelOptions?: OpenRouterCombinedOptions,
+  ): boolean {
+    const routed = routedModelIds(this.model, modelOptions);
+    return (
+      !usesJsonObject(modelOptions, routed) &&
+      routed.every(combinesToolsAndSchema)
+    );
   }
 
   protected override convertContentPart(part: ContentPart) {
@@ -433,7 +523,9 @@ class ManagedOpenRouterTextAdapter extends InstanceOpenRouterTextAdapter {
       model,
       managedAIResidency,
       credential,
-    }: Pick<ManagedOpenRouterTextOptions, "model" | "managedAIResidency"> & {
+    }: {
+      model: OpenRouterModel;
+      managedAIResidency: ManagedAIResidency;
       credential: ManagedOpenRouterCredential;
     },
   ) {
@@ -499,8 +591,40 @@ class ManagedOpenRouterTextAdapter extends InstanceOpenRouterTextAdapter {
   }
 }
 
+/**
+ * Every model the catalog offers, admitted beside the ones the adapter lists
+ * into the factories' types the way TanStack admits custom models
+ * (`extendAdapter`, which changes nothing at run time).
+ */
+const OFFERED_OPENROUTER_MODELS = BYOK_MODEL_OPTIONS.openrouter.map((modelId) =>
+  createModel(modelId, ["text"] as const),
+);
+
+type ManagedAdapterOptions = Omit<
+  ConstructorParameters<typeof ManagedOpenRouterTextAdapter>[1],
+  "model"
+>;
+
+const managedOpenRouterText = extendAdapter(
+  (
+    model: OpenRouterModel,
+    config: OpenRouterConfig,
+    options: ManagedAdapterOptions,
+  ) => new ManagedOpenRouterTextAdapter(config, { model, ...options }),
+  OFFERED_OPENROUTER_MODELS,
+);
+
+const stellaOpenRouterText = extendAdapter(
+  (model: OpenRouterModel, config: OpenRouterConfig) =>
+    new StellaOpenRouterTextAdapter(config, model),
+  OFFERED_OPENROUTER_MODELS,
+);
+
+/** A model id stella's OpenRouter factories take. */
+type StellaOpenRouterModel = Parameters<typeof stellaOpenRouterText>[0];
+
 type ManagedOpenRouterTextOptions = {
-  model: OpenRouterModel;
+  model: StellaOpenRouterModel;
   managedAIResidency: ManagedAIResidency;
 } & (
   | { apiKey: string; credential?: never }
@@ -524,7 +648,8 @@ export const createManagedOpenRouterText = (
     apiKey: options.apiKey,
   };
   return Result.ok(
-    new ManagedOpenRouterTextAdapter(
+    managedOpenRouterText(
+      options.model,
       {
         apiKey: credential.apiKey,
         retryConfig: OPENROUTER_RETRY,
@@ -533,21 +658,18 @@ export const createManagedOpenRouterText = (
             options.managedAIResidency
           ],
       },
-      {
-        model: options.model,
-        managedAIResidency: options.managedAIResidency,
-        credential,
-      },
+      { managedAIResidency: options.managedAIResidency, credential },
     ),
   );
 };
 
 export const createStellaOpenRouterText = (
-  model: OpenRouterModel,
+  model: StellaOpenRouterModel,
   apiKey: string,
   config?: Omit<OpenRouterConfig, "apiKey">,
 ): StellaOpenRouterTextAdapter =>
-  new StellaOpenRouterTextAdapter(
-    { apiKey, retryConfig: OPENROUTER_RETRY, ...config },
-    model,
-  );
+  stellaOpenRouterText(model, {
+    apiKey,
+    retryConfig: OPENROUTER_RETRY,
+    ...config,
+  });
