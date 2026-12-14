@@ -279,6 +279,7 @@
       "open": "Otwórz menu załączników i narzędzi",
       "openMcpSettings": "Otwórz ustawienia MCP",
       "openSkills": "Otwórz umiejętności",
+      "pinSkill": "Przypnij „{name}” do tej sprawy",
       "referenceMatter": "Odwołaj się do tej sprawy",
       "searchFiles": "Szukaj plików",
       "searchMatters": "Szukaj spraw",
@@ -291,7 +292,8 @@
         "rawSendMode": "Niedostępne w zanonimizowanych czatach",
         "reviewEdits": "Przełącz edycje na ręczną weryfikację, aby użyć tej umiejętności",
         "webSearch": "Włącz wyszukiwanie w sieci, aby użyć tej umiejętności"
-      }
+      },
+      "unpinSkill": "Odepnij „{name}” od tej sprawy"
     },
     "connectConnector": {
       "checkAction": "Sprawdź połączenie",

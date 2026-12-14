@@ -90,10 +90,8 @@ describe("page transformation plans", () => {
     const crop = pdf.getPage(0)?.getCropBox();
     expect(crop?.x).toBeCloseTo(20);
     expect(crop?.y).toBeCloseTo(60);
-    // LibPDF 0.4.1 exposes x2/y2 through these two fields; convert back to
-    // dimensions when asserting the actual CropBox size.
-    expect((crop?.width ?? 0) - (crop?.x ?? 0)).toBeCloseTo(100);
-    expect((crop?.height ?? 0) - (crop?.y ?? 0)).toBeCloseTo(180);
+    expect(crop?.width).toBeCloseTo(100);
+    expect(crop?.height).toBeCloseTo(180);
   });
 
   test.each([
@@ -124,8 +122,8 @@ describe("page transformation plans", () => {
       const crop = pdf.getPage(0)?.getCropBox();
       expect(crop?.x).toBeCloseTo(200 * x);
       expect(crop?.y).toBeCloseTo(300 * y);
-      expect((crop?.width ?? 0) - (crop?.x ?? 0)).toBeCloseTo(200 * width);
-      expect((crop?.height ?? 0) - (crop?.y ?? 0)).toBeCloseTo(300 * height);
+      expect(crop?.width).toBeCloseTo(200 * width);
+      expect(crop?.height).toBeCloseTo(300 * height);
     },
   );
 });
@@ -232,9 +230,8 @@ describe("cleaned scan pages", () => {
       expect(page.rotation).toBe(rotation);
       expect(box.x).toBe(0);
       expect(box.y).toBe(0);
-      // LibPDF exposes the upper-right corner through width/height.
-      expect(box.width - box.x).toBeCloseTo(200);
-      expect(box.height - box.y).toBeCloseTo(300);
+      expect(box.width).toBeCloseTo(200);
+      expect(box.height).toBeCloseTo(300);
       expect(embeddedImage(pdf, page)).toEqual({
         bitsPerComponent: 8,
         colorSpace: "DeviceGray",
@@ -269,8 +266,8 @@ describe("cleaned scan pages", () => {
 
     expect(crop.x).toBeCloseTo(20);
     expect(crop.y).toBeCloseTo(60);
-    expect(crop.width - crop.x).toBeCloseTo(100);
-    expect(crop.height - crop.y).toBeCloseTo(180);
+    expect(crop.width).toBeCloseTo(100);
+    expect(crop.height).toBeCloseTo(180);
   });
 
   test("thousands of repeated cleaned pages retain placement and share one embedded image", async () => {
@@ -310,8 +307,8 @@ describe("cleaned scan pages", () => {
       const crop = page.getCropBox();
       expect(crop.x).toBeCloseTo(40);
       expect(crop.y).toBeCloseTo(30);
-      expect(crop.width - crop.x).toBeCloseTo(120);
-      expect(crop.height - crop.y).toBeCloseTo(150);
+      expect(crop.width).toBeCloseTo(120);
+      expect(crop.height).toBeCloseTo(150);
       const resource = page.getResources().get("XObject");
       const images =
         resource instanceof PdfRef ? pdf.getObject(resource) : resource;

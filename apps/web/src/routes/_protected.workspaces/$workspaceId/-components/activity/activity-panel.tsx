@@ -93,6 +93,7 @@ import { DocumentIcon } from "@/components/document-icon";
 import { FileThumbnail } from "@/components/file-thumbnail";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { PersonMentionLabel } from "@/components/person-mention-label";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -189,7 +190,44 @@ const actionLabelKeys = {
   update: "workspaces.overview.activity.actorActions.updated",
 } as const satisfies Record<MatterActivityAction, TranslationKey>;
 
-export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => {
+const advancedFilterCount = (filters: MatterActivityFilters) =>
+  [
+    filters.action !== "all",
+    filters.actorId !== null,
+    filters.from !== null,
+    filters.toExclusive !== null,
+  ].filter(Boolean).length;
+
+const ActivityHeading = () => {
+  const t = useTranslations();
+  return (
+    <h2
+      className="text-muted-foreground text-sm font-medium"
+      id="matter-activity-heading"
+    >
+      {t("workspaces.overview.activity.title")}
+    </h2>
+  );
+};
+
+export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => (
+  <section aria-labelledby="matter-activity-heading">
+    <Suspense
+      fallback={
+        <>
+          <div className="mb-3">
+            <ActivityHeading />
+          </div>
+          <ActivityTimelineSkeleton />
+        </>
+      }
+    >
+      <ActivityContent workspaceId={workspaceId} />
+    </Suspense>
+  </section>
+);
+
+const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
   const t = useTranslations();
   const [filters, setFilters] = useState<MatterActivityFilters>(
     DEFAULT_MATTER_ACTIVITY_FILTERS,
@@ -213,101 +251,86 @@ export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => {
     },
   ] as const;
 
+  const heading = (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <ActivityHeading />
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <SegmentedIconToggle
+          onChange={setViewMode}
+          options={viewOptions}
+          size="touch"
+          value={viewMode}
+        />
+        <ActivityAdvancedFilters
+          filters={filters}
+          fromDate={fromDate}
+          onFiltersChange={(nextFilters) => {
+            setSelectedGroupId(null);
+            setFilters(nextFilters);
+          }}
+          onFromDateChange={(value) => {
+            const range = toMatterActivityDateRange({
+              from: value,
+              to: toDate,
+            });
+            setSelectedGroupId(null);
+            setFilters((current) => ({ ...current, ...range }));
+          }}
+          onToDateChange={(value) => {
+            const range = toMatterActivityDateRange({
+              from: fromDate,
+              to: value,
+            });
+            setSelectedGroupId(null);
+            setFilters((current) => ({ ...current, ...range }));
+          }}
+          toDate={toDate}
+          workspaceId={workspaceId}
+        />
+        <ActivityExportMenu filters={filters} workspaceId={workspaceId} />
+        <Menu>
+          <MenuTrigger
+            aria-label={t("workspaces.overview.activity.filterLabel")}
+            className="h-7 gap-1.5 [@media(any-pointer:coarse)]:h-11"
+            render={<Button size="sm" variant="ghost" />}
+          >
+            <ListFilterIcon className="size-3.5" />
+            {t(categoryLabelKeys[filters.category])}
+            <ChevronDownIcon className="size-3" />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuRadioGroup value={filters.category}>
+              {MATTER_ACTIVITY_CATEGORIES.map((value) => (
+                <MenuRadioItem
+                  key={value}
+                  onClick={() => {
+                    setSelectedGroupId(null);
+                    setFilters((current) => ({
+                      ...current,
+                      category: value,
+                    }));
+                  }}
+                  value={value}
+                >
+                  {t(categoryLabelKeys[value])}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
+      </div>
+    </div>
+  );
   return (
-    <section aria-labelledby="matter-activity-heading">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="text-muted-foreground text-sm font-medium"
-          id="matter-activity-heading"
-        >
-          {t("workspaces.overview.activity.title")}
-        </h2>
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <SegmentedIconToggle
-            onChange={setViewMode}
-            options={viewOptions}
-            size="touch"
-            value={viewMode}
-          />
-          <ActivityAdvancedFilters
-            filters={filters}
-            fromDate={fromDate}
-            onFiltersChange={(nextFilters) => {
-              setSelectedGroupId(null);
-              setFilters(nextFilters);
-            }}
-            onFromDateChange={(value) => {
-              const range = toMatterActivityDateRange({
-                from: value,
-                to: toDate,
-              });
-              setSelectedGroupId(null);
-              setFilters((current) => ({ ...current, ...range }));
-            }}
-            onToDateChange={(value) => {
-              const range = toMatterActivityDateRange({
-                from: fromDate,
-                to: value,
-              });
-              setSelectedGroupId(null);
-              setFilters((current) => ({ ...current, ...range }));
-            }}
-            toDate={toDate}
-            workspaceId={workspaceId}
-          />
-          <ActivityExportMenu filters={filters} workspaceId={workspaceId} />
-          <Menu>
-            <MenuTrigger
-              aria-label={t("workspaces.overview.activity.filterLabel")}
-              className="h-7 gap-1.5 [@media(any-pointer:coarse)]:h-11"
-              render={<Button size="sm" variant="ghost" />}
-            >
-              <ListFilterIcon className="size-3.5" />
-              {t(categoryLabelKeys[filters.category])}
-              <ChevronDownIcon className="size-3" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuRadioGroup value={filters.category}>
-                {MATTER_ACTIVITY_CATEGORIES.map((value) => (
-                  <MenuRadioItem
-                    key={value}
-                    onClick={() => {
-                      setSelectedGroupId(null);
-                      setFilters((current) => ({
-                        ...current,
-                        category: value,
-                      }));
-                    }}
-                    value={value}
-                  >
-                    {t(categoryLabelKeys[value])}
-                  </MenuRadioItem>
-                ))}
-              </MenuRadioGroup>
-            </MenuPopup>
-          </Menu>
-        </div>
-      </div>
-
-      <div
-        aria-busy={isFilterPending}
-        className={cn(
-          isFilterPending
-            ? "opacity-60 transition-opacity duration-150"
-            : "opacity-100 transition-opacity duration-150",
-        )}
-      >
-        <Suspense fallback={<ActivityTimelineSkeleton />}>
-          <ActivityTimeline
-            filters={deferredFilters}
-            onSelectedGroupChange={setSelectedGroupId}
-            selectedGroupId={selectedGroupId}
-            viewMode={viewMode}
-            workspaceId={workspaceId}
-          />
-        </Suspense>
-      </div>
-    </section>
+    <ActivityTimeline
+      heading={heading}
+      filters={deferredFilters}
+      isFilterPending={isFilterPending}
+      onSelectedGroupChange={setSelectedGroupId}
+      selectedGroupId={selectedGroupId}
+      viewMode={viewMode}
+      workspaceId={workspaceId}
+    />
   );
 };
 
@@ -361,12 +384,7 @@ const ActivityAdvancedFilters = ({
   if (actorsQuery.error) {
     actorEmptyLabel = t("common.unexpectedError");
   }
-  const activeFilterCount = [
-    filters.action !== "all",
-    filters.actorId !== null,
-    filters.from !== null,
-    filters.toExclusive !== null,
-  ].filter(Boolean).length;
+  const activeFilterCount = advancedFilterCount(filters);
 
   return (
     <Popover
@@ -642,12 +660,16 @@ const ActivityExportMenu = ({
 
 const ActivityTimeline = ({
   filters,
+  heading,
+  isFilterPending,
   onSelectedGroupChange,
   selectedGroupId,
   viewMode,
   workspaceId,
 }: {
   filters: MatterActivityFilters;
+  heading: ReactNode;
+  isFilterPending: boolean;
   onSelectedGroupChange: (groupId: string | null) => void;
   selectedGroupId: string | null;
   viewMode: ActivityViewMode;
@@ -662,6 +684,23 @@ const ActivityTimeline = ({
       workspaceId,
     }),
   );
+  if (
+    !isFilterPending &&
+    filters.category === "all" &&
+    advancedFilterCount(filters) === 0 &&
+    query.isSuccess &&
+    !query.hasNextPage &&
+    query.data.pages.every((page) => page.items.length === 0)
+  ) {
+    return (
+      <>
+        <ActivityHeading />
+        <p className="text-muted-foreground mt-2 text-sm">
+          {t("workspaces.overview.activity.empty")}
+        </p>
+      </>
+    );
+  }
   const items = query.data.pages.flatMap((page) => page.items);
   const groups = groupActivityItems(items);
   const days = groupActivityDays(groups);
@@ -709,10 +748,16 @@ const ActivityTimeline = ({
   };
 
   let activityContent: ReactNode;
-  if (days.length === 0) {
+  if (days.length === 0 && query.isError) {
+    activityContent = (
+      <QueryViewFeedback
+        view={{ type: "error", error: query.error, retry: query.refetch }}
+      />
+    );
+  } else if (days.length === 0) {
     activityContent = (
       <p className="text-muted-foreground px-4 py-8 text-center text-sm">
-        {t("workspaces.overview.activity.empty")}
+        {t("common.noResults")}
       </p>
     );
   } else if (viewMode === "list") {
@@ -768,8 +813,18 @@ const ActivityTimeline = ({
 
   return (
     <ActivityWorkspaceContext value={workspaceId}>
-      <div className="bg-background ring-foreground/5 overflow-hidden rounded-xl shadow-sm ring-1">
-        {activityContent}
+      {heading}
+      <div
+        aria-busy={isFilterPending}
+        className={cn(
+          isFilterPending
+            ? "opacity-60 transition-opacity duration-150"
+            : "opacity-100 transition-opacity duration-150",
+        )}
+      >
+        <div className="bg-background ring-foreground/5 overflow-hidden rounded-xl shadow-sm ring-1">
+          {activityContent}
+        </div>
       </div>
       <ActivityDetailsSheet
         group={selectedGroup}
