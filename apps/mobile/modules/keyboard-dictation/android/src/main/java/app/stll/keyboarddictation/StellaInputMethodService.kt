@@ -35,6 +35,8 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
   private var shifted = false
   private var currentPhase = "ready"
+  private var inputSessionId: Long = 0L
+  private var activeJobInputSessionId: Long? = null
   private var lastText: String? = null
   private var lastTextAtMs: Long = 0L
 
@@ -55,9 +57,15 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
   override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
     super.onStartInputView(info, restarting)
+    inputSessionId += 1L
     KeyboardDictationSession.markKeyboardSeen(this)
     rebuildKeyRows()
     refreshControls()
+  }
+
+  override fun onFinishInputView(finishingInput: Boolean) {
+    activeJobInputSessionId = null
+    super.onFinishInputView(finishingInput)
   }
 
   override fun onCreateInputView(): View {
@@ -306,13 +314,18 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
         // Wait for transcription to finish.
       }
       else -> {
-        if (!KeyboardDictationSession.hasRecordPermission(this)) {
+        if (!KeyboardDictationSession.hasRecordPermission(this) ||
+          !KeyboardDictationSession.isHostAttached()
+        ) {
+          showTransientStatus("Open stella to connect")
           openHostApp()
           return
         }
         val started = KeyboardDictationSession.startCaptureFromIme(this)
         if (started == null) {
           showTransientStatus("Could not start microphone")
+        } else {
+          activeJobInputSessionId = inputSessionId
         }
       }
     }
@@ -339,13 +352,16 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
 
   override fun onOutcomeDelivered(jobId: String, outcome: String, text: String?) {
     currentPhase = "ready"
+    val canAutoInsert = activeJobInputSessionId == inputSessionId
+    activeJobInputSessionId = null
     when (outcome) {
       "text" -> {
         val cleaned = text?.trim()
         if (!cleaned.isNullOrEmpty()) {
           lastText = cleaned
           lastTextAtMs = System.currentTimeMillis()
-          val committed = currentInputConnection?.commitText(cleaned, 1) == true
+          val committed =
+            canAutoInsert && currentInputConnection?.commitText(cleaned, 1) == true
           if (!committed) {
             showTransientStatus("Ready to paste")
           } else {
@@ -356,6 +372,15 @@ class StellaInputMethodService : InputMethodService(), KeyboardDeliveryListener 
       "silent" -> showTransientStatus("No speech detected")
       "failed" -> showTransientStatus("Transcription failed")
     }
+    refreshControls()
+  }
+
+  override fun onSessionEnded() {
+    currentPhase = "ready"
+    activeJobInputSessionId = null
+    lastText = null
+    lastTextAtMs = 0L
+    statusLabel?.visibility = View.GONE
     refreshControls()
   }
 

@@ -81,6 +81,15 @@ export const KeyboardDictationHost = () => {
       // `take` delivers every outcome itself and never rejects.
       void jobs.take(takeKeyboardPieces());
     };
+    const session = source.session();
+    void readDictationChoice(deviceAccountStore, session)
+      .then((choice) => {
+        if (choice.isOk()) {
+          setKeyboardMicrophone(choice.value.microphone);
+        }
+        return choice;
+      })
+      .catch(() => null);
     const stop = onKeyboardDictation("onCapture", drain);
     drain();
     return stop;

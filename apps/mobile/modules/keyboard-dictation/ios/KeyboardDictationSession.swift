@@ -137,7 +137,14 @@ final class KeyboardDictationSession {
       return false
     }
     queue.sync {
+      guard preferredMicrophone != microphone else {
+        return
+      }
       preferredMicrophone = microphone
+      if active && capture == nil {
+        stopEngine(deactivate: false)
+        try? startEngine()
+      }
     }
     return true
   }

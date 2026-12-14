@@ -34,6 +34,7 @@ data class CapturedPiece(
 interface KeyboardDeliveryListener {
   fun onPhaseChanged(phase: String, jobId: String?)
   fun onOutcomeDelivered(jobId: String, outcome: String, text: String?)
+  fun onSessionEnded()
 }
 
 /**
@@ -177,6 +178,8 @@ object KeyboardDictationSession {
     return next
   }
 
+  fun isHostAttached(): Boolean = onCapture != null
+
   fun hasRecordPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
@@ -208,6 +211,7 @@ object KeyboardDictationSession {
     currentJobId = null
     warmUntilMs = 0L
     emitStatus()
+    mainHandler.post { deliveryListener?.onSessionEnded() }
   }
 
   @Synchronized
@@ -279,11 +283,12 @@ object KeyboardDictationSession {
 
   @Synchronized
   fun deliver(jobId: String, outcome: String, text: String?): Boolean {
-    if (currentJobId == jobId) {
-      phase = "ready"
-      currentJobId = null
-      emitStatus()
+    if (currentJobId != jobId) {
+      return false
     }
+    phase = "ready"
+    currentJobId = null
+    emitStatus()
     mainHandler.post {
       deliveryListener?.onOutcomeDelivered(jobId, outcome, text)
     }
