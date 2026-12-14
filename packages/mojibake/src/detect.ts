@@ -369,6 +369,24 @@ const isRestoredPunctuation = (char: string): boolean =>
  * does is evidence against the pair (Slovak "že" rules out anything read as
  * Latin-1).
  */
+/**
+ * Whether the pair reads a word it cannot repair as having gone through it.
+ * A foreign word the pair leaves exactly as it is (a German "Müller" in
+ * Czech text read as windows-1252), or could not have produced at all, says
+ * nothing about the text around it: a name is often typed in after the rest
+ * was mis-read. One the pair rewrites into another foreign word ("Generală"
+ * into "Generalć") is a word the hypothesis claims and fails to explain.
+ */
+const pairRewrites = (
+  word: string,
+  pair: DecodingPair,
+  work: EncodingCheckCounters,
+): boolean => {
+  work.codeUnits += word.length;
+  const undone = undoWord(word, pair);
+  return !undone.failed && undone.text !== word;
+};
+
 const undoWord = (word: string, pair: DecodingPair): UndoneWord => {
   let text = "";
   let run = "";
@@ -732,7 +750,7 @@ const pairEvidence = (
     });
     if (repair.status === "unrepaired") {
       unresolvedOccurrences += stat.count;
-      if (wordClass === "foreign") {
+      if (wordClass === "foreign" && pairRewrites(word, pair, work)) {
         unresolvedForeign += stat.count;
       }
       continue;
