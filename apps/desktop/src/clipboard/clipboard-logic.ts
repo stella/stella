@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import type { NumberFormatOptions } from "use-intl";
 
 import type { TextDirection } from "@stll/locales";
 import {
@@ -101,6 +102,42 @@ export const refreshClipboardEditorName = (
 /** Whether stella kept this clip from a dictation rather than a copy. */
 export const isClipboardDictation = (item: ClipboardItem) =>
   item.type === "text" && item.origin === "dictation";
+
+/**
+ * A long clip's whole size in bytes, or null for any other clip. Its
+ * `plainText` is only a preview: it pastes whole but cannot be edited.
+ */
+export const clipboardLongClipByteSize = (item: ClipboardItem) =>
+  item.type === "text" ? (item.fullByteSize ?? null) : null;
+
+/**
+ * A byte count as a number to format and its options: the largest decimal
+ * unit that keeps it at least 1, with one decimal below 10 ("8.4 MB",
+ * "84 kB").
+ */
+export const clipboardByteSize = (
+  bytes: number,
+): { options: NumberFormatOptions; value: number } => {
+  let unit = "byte";
+  let value = bytes;
+  // From 999.5 kB the kilobyte count would round up to "1,000 kB".
+  if (bytes >= 999_500) {
+    unit = "megabyte";
+    value = bytes / 1_000_000;
+  } else if (bytes >= 1000) {
+    unit = "kilobyte";
+    value = bytes / 1000;
+  }
+  return {
+    options: {
+      maximumFractionDigits: value < 10 ? 1 : 0,
+      style: "unit",
+      unit,
+      unitDisplay: "short",
+    },
+    value,
+  };
+};
 
 /**
  * What an unnamed clip is called: a dictation is labelled as one, else the

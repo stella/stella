@@ -506,6 +506,8 @@
     "loadingAutostart": "Verifica dell’avvio automatico degli appunti all’accesso…",
     "loadingClips": "Caricamento degli elementi…",
     "local": "Locale",
+    "longClip": "{size}: si incolla per intero; esce dalla cronologia al massimo un giorno dopo l’ultima copia, salvo che abbia un nome o un gruppo, o sia stato mantenuto da un gruppo eliminato",
+    "longClipPreview": "Questo elemento è di {size}, quindi se ne mostra solo l’inizio e non si può modificare. Si incolla per intero. Se non ha né un nome né un gruppo e non è stato mantenuto da un gruppo eliminato, esce dalla cronologia al massimo un giorno dopo l’ultima copia, o prima se elementi lunghi più recenti hanno bisogno dello spazio.",
     "memoryOnly": "L’archiviazione cifrata non è disponibile. La cronologia degli appunti e le impostazioni delle app escluse verranno conservate solo fino alla chiusura di stella desktop.",
     "moreItemActions": "Altre azioni per l’elemento {number}",
     "moreOptions": "Altre opzioni",

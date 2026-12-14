@@ -149,11 +149,13 @@ import {
   CLIPBOARD_SEARCH_OPTION_KEYS,
   CLIPBOARD_SEARCH_SCOPES,
   clipboardActionItems,
+  clipboardByteSize,
   clipboardCardRenderFormat,
   clipboardControlsKeyAction,
   clipboardDraggedGroupId,
   clipboardDraggedItemId,
   clipboardItemLink,
+  clipboardLongClipByteSize,
   clipboardPastePreview,
   clipboardPointerMoved,
   clipboardRailItems,
@@ -441,6 +443,8 @@ type ClipboardCardFooterMetadataProps = {
   imagePreviewStatus: ClipboardImagePreviewStatus;
   index: number;
   itemType: ClipboardItem["type"];
+  /** A long clip's whole size; its character count would be the preview's. */
+  longClipByteSize: number | null;
   onRetryImagePreview: () => void;
   relativeTime: string;
 };
@@ -454,6 +458,7 @@ const ClipboardCardFooterMetadata = ({
   imagePreviewStatus,
   index,
   itemType,
+  longClipByteSize,
   onRetryImagePreview,
   relativeTime,
 }: ClipboardCardFooterMetadataProps) => {
@@ -462,41 +467,57 @@ const ClipboardCardFooterMetadata = ({
   if (editingName) {
     return null;
   }
-  // Both read as a bare number or a relative time; the tooltip spells out
-  // what they count.
-  const itemMetadata =
-    active && characterCount !== null ? (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span
-              aria-label={t("characterCount", { count: characterCount })}
-              className="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs tabular-nums"
-            />
-          }
-        >
-          <span aria-hidden="true">{format.number(characterCount)}</span>
-        </TooltipTrigger>
-        <TooltipPopup>
-          {t("characterCount", { count: characterCount })}
-        </TooltipPopup>
-      </Tooltip>
-    ) : (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <time
-              className="text-muted-foreground shrink-0 text-xs tabular-nums"
-              dateTime={copiedAt}
-            />
-          }
-        >
-          <span aria-hidden="true">{relativeTime}</span>
-          <span className="sr-only">{copiedAtLabel}</span>
-        </TooltipTrigger>
-        <TooltipPopup>{copiedAtLabel}</TooltipPopup>
-      </Tooltip>
-    );
+  const longClipNumber =
+    longClipByteSize === null ? null : clipboardByteSize(longClipByteSize);
+  const longClipSize = longClipNumber
+    ? format.number(longClipNumber.value, longClipNumber.options)
+    : null;
+  // An active card shows a long clip's size, else its character count: the
+  // count of a long clip would be its preview's.
+  let count: { label: string; value: string } | null = null;
+  if (active && longClipSize !== null) {
+    count = {
+      label: t("longClip", { size: longClipSize }),
+      value: longClipSize,
+    };
+  } else if (active && characterCount !== null) {
+    count = {
+      label: t("characterCount", { count: characterCount }),
+      value: format.number(characterCount),
+    };
+  }
+  // Each reads as a bare number or a relative time; the tooltip spells out
+  // what it counts.
+  const itemMetadata = count ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            aria-label={count.label}
+            className="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs tabular-nums"
+          />
+        }
+      >
+        <span aria-hidden="true">{count.value}</span>
+      </TooltipTrigger>
+      <TooltipPopup>{count.label}</TooltipPopup>
+    </Tooltip>
+  ) : (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <time
+            className="text-muted-foreground shrink-0 text-xs tabular-nums"
+            dateTime={copiedAt}
+          />
+        }
+      >
+        <span aria-hidden="true">{relativeTime}</span>
+        <span className="sr-only">{copiedAtLabel}</span>
+      </TooltipTrigger>
+      <TooltipPopup>{copiedAtLabel}</TooltipPopup>
+    </Tooltip>
+  );
 
   return (
     <>
@@ -992,6 +1013,7 @@ const ClipboardCard = ({
           imagePreviewStatus={imagePreviewStatus}
           index={index}
           itemType={item.type}
+          longClipByteSize={clipboardLongClipByteSize(item)}
           onRetryImagePreview={() => {
             setImagePreviewStatus("loading");
             setImagePreviewRetryToken((token) => token + 1);
