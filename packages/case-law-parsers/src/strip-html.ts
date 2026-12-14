@@ -25,6 +25,12 @@ import { decodeHTMLStrict } from "entities";
 // parser-output-unchanged: [pl-kis] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-uodo] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-uokik] The adapter does not call stripHtml.
+// parser-output-unchanged: [br-tjdft] The adapter does not call stripHtml.
+// parser-output-unchanged: [br-tst] The adapter does not call stripHtml.
+// parser-output-unchanged: [coe-echr] The adapter does not call stripHtml.
+// parser-output-unchanged: [cz-isir] The adapter does not call stripHtml.
+// parser-output-unchanged: [cz-ns-sbirka] The adapter does not call stripHtml.
+// parser-output-unchanged: [uk-fcl] The adapter does not call stripHtml.
 /**
  * Remove every `<`…`>` span, taking each `<` to the next `>` exactly as
  * `/<[^>]*>/g` does, and leaving a trailing unterminated `<` in place.
