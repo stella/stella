@@ -278,11 +278,12 @@ pub fn show_live(app: &AppHandle) {
     return;
   }
   let already_open = app.get_webview_window(TRANSCRIBE_WINDOW_LABEL).is_some();
-  if !already_open {
-    app
-      .state::<transcribe_recording::TranscribeState>()
-      .request_live_start();
-  }
+  // Always retain the pending request until the webview consumes it via
+  // `transcribe_get_snapshot` or starts live recording via `LIVE_REQUEST_EVENT`,
+  // so an already-created webview that is still loading never misses it.
+  app
+    .state::<transcribe_recording::TranscribeState>()
+    .request_live_start();
   show(app);
   if already_open {
     drop(app.emit_to(

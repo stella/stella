@@ -916,6 +916,7 @@ pub async fn transcribe_start_live(
       crate::dictation_engine::Recorder::start(dictation::microphone_choice())
         .ok_or_else(|| "the microphone could not be opened".to_string())?;
     let state = app.state::<TranscribeState>();
+    state.pending_live_start.store(false, Ordering::SeqCst);
     let job = state.next_job.fetch_add(1, Ordering::SeqCst) + 1;
     let stop = Arc::new(AtomicBool::new(false));
     let recording_stop = Arc::new(AtomicBool::new(false));
@@ -1279,6 +1280,27 @@ fn wav_header(rate: u32, data_bytes: u32) -> [u8; 44] {
   header
 }
 
+/// Owns a finalized temporary live WAV file until ownership transfers into
+/// `Inner.live_audio`, deleting it automatically if the job is aborted or fails.
+#[cfg(dictation)]
+struct TempLiveAudio(Option<PathBuf>);
+
+#[cfg(dictation)]
+impl TempLiveAudio {
+  fn into_path(mut self) -> Option<PathBuf> {
+    self.0.take()
+  }
+}
+
+#[cfg(dictation)]
+impl Drop for TempLiveAudio {
+  fn drop(&mut self) {
+    if let Some(path) = self.0.take() {
+      drop(crate::local_store::remove_private(&path));
+    }
+  }
+}
+
 #[cfg(dictation)]
 async fn run_live(
   app: AppHandle,
@@ -1289,7 +1311,7 @@ async fn run_live(
   stop: Arc<AtomicBool>,
 ) {
   let job = plan.job;
-  let (finished, audio_path) = match transcribe_live(
+  let (finished, mut audio) = match transcribe_live(
     &app,
     recorder,
     &plan,
@@ -1299,11 +1321,10 @@ async fn run_live(
   )
   .await
   {
-    Ok((duration_ms, audio_path)) => (Finished::Done { job, duration_ms }, audio_path),
-    Err((failure, audio_path)) => (Finished::Failed { job, failure }, audio_path),
+    Ok((duration_ms, audio)) => (Finished::Done { job, duration_ms }, audio),
+    Err(failure) => (Finished::Failed { job, failure }, None),
   };
   let done = matches!(finished, Finished::Done { .. });
-  let mut stale_audio = None;
   let current = app.state::<TranscribeState>().update(|inner| {
     let current = inner.job.as_ref().is_some_and(|running| running.id == job);
     if current {
@@ -1311,18 +1332,13 @@ async fn run_live(
       inner.finished = done;
       if done {
         inner.drop_live_audio();
-        inner.live_audio = audio_path;
-      } else {
-        stale_audio = audio_path;
+        inner.live_audio = audio.take().and_then(TempLiveAudio::into_path);
       }
-    } else {
-      stale_audio = audio_path;
     }
     current
   });
-  if let Some(path) = stale_audio {
-    drop(crate::local_store::remove_private(&path));
-  }
+  // Dropping `audio` here removes the temporary WAV if it was not transferred.
+  drop(audio);
   if current && !stop.load(Ordering::SeqCst) {
     announce(&app, &finished);
   }
@@ -1346,7 +1362,7 @@ async fn transcribe_live(
   recording_stop: &Arc<AtomicBool>,
   recording_paused: &Arc<AtomicBool>,
   stop: &Arc<AtomicBool>,
-) -> Result<(u64, Option<PathBuf>), (Failure, Option<PathBuf>)> {
+) -> Result<(u64, Option<TempLiveAudio>), Failure> {
   let (sender, receiver) = tokio::sync::mpsc::channel(PIECES_AHEAD);
   let flags = LiveFlags {
     stop: Arc::clone(recording_stop),
@@ -1355,7 +1371,7 @@ async fn transcribe_live(
   };
   let meter_app = app.clone();
   let wav_writer = LiveWavWriter::create(app, plan.job);
-  let saved_audio: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+  let saved_audio: Arc<Mutex<Option<TempLiveAudio>>> = Arc::new(Mutex::new(None));
   let saved_audio_out = Arc::clone(&saved_audio);
   std::thread::Builder::new()
     .name("transcribe-live-mic".to_string())
@@ -1369,15 +1385,18 @@ async fn transcribe_live(
         &saved_audio_out,
       );
     })
-    .map_err(|_error| (Failure::Unreadable, None))?;
+    .map_err(|_error| Failure::Unreadable)?;
   let result = transcribe_stream(app, receiver, plan).await;
-  let audio_path = saved_audio
+  let audio = saved_audio
     .lock()
     .unwrap_or_else(PoisonError::into_inner)
     .take();
   match result {
-    Ok(duration_ms) => Ok((duration_ms, audio_path)),
-    Err(failure) => Err((failure, audio_path)),
+    Ok(duration_ms) => Ok((duration_ms, audio)),
+    Err(failure) => {
+      drop(audio);
+      Err(failure)
+    }
   }
 }
 
@@ -1388,7 +1407,7 @@ fn capture_live_mic(
   mut wav_writer: Option<LiveWavWriter>,
   sender: &tokio::sync::mpsc::Sender<Decoded>,
   flags: &LiveFlags,
-  saved_audio: &Mutex<Option<PathBuf>>,
+  saved_audio: &Mutex<Option<TempLiveAudio>>,
 ) {
   let recording_stop = &flags.stop;
   let recording_paused = &flags.paused;
@@ -1529,7 +1548,9 @@ fn capture_live_mic(
       rest.speech(),
     );
   }
-  let finalized = wav_writer.and_then(LiveWavWriter::finalize);
+  let finalized = wav_writer
+    .and_then(LiveWavWriter::finalize)
+    .map(|path| TempLiveAudio(Some(path)));
   *saved_audio.lock().unwrap_or_else(PoisonError::into_inner) = finalized;
   drop(sender.blocking_send(Decoded::End { duration_ms }));
 }
