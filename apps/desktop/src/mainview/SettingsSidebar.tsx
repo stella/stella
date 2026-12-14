@@ -68,15 +68,15 @@ export const SettingsSidebar = ({
         ) : null}
       </nav>
       <div className="border-sidebar-border mt-auto flex shrink-0 flex-col gap-1 border-t pt-2.5">
-        <div className="flex items-center gap-1">
-          <SidebarIdentity
-            accountState={accountState}
-            onOpen={() => {
-              onSelect("general");
-            }}
-          />
-          <DesktopAppearanceMenuButton onError={setAppearanceError} />
-        </div>
+        {/* The account takes the whole row, so its status and the usual host
+            read whole; the appearance switcher has a row of its own. */}
+        <SidebarIdentity
+          accountState={accountState}
+          onOpen={() => {
+            onSelect("general");
+          }}
+        />
+        <DesktopAppearanceMenuButton labelled onError={setAppearanceError} />
         {appearanceError === null ? null : (
           <p className="text-destructive-foreground px-2 text-xs" role="alert">
             {appearanceError}
@@ -159,7 +159,7 @@ const SidebarIdentity = ({
     // No end padding: the status line gets the room to name the usual host
     // whole, and the avatar stays in line with the page icons below.
     <Button
-      className="h-auto min-w-0 flex-1 justify-start gap-2 py-1.5 ps-2 pe-0 text-start font-normal sm:h-auto"
+      className="h-auto w-full min-w-0 justify-start gap-2 py-1.5 ps-2 pe-0 text-start font-normal sm:h-auto"
       data-sidebar-account=""
       onClick={onOpen}
       variant="ghost"

@@ -130,8 +130,11 @@ const failureMessage = (cause: unknown, fallback: string): string => {
  *  across all desktop windows via `set_desktop_appearance`. */
 export const DesktopAppearanceMenuButton = ({
   onError,
+  labelled = false,
 }: {
   onError?: (message: string | null) => void;
+  /** Names the choice beside the icon, for a row of its own. */
+  labelled?: boolean;
 }) => {
   const t = useTranslations("settings");
   const { appearance, adopt } = useDesktopAppearance();
@@ -156,15 +159,24 @@ export const DesktopAppearanceMenuButton = ({
     <Menu>
       <MenuTrigger
         render={
-          <Button
-            aria-label={t("appearance.title")}
-            className="shrink-0"
-            size="icon-xs"
-            variant="ghost"
-          />
+          labelled ? (
+            <Button
+              className="text-muted-foreground w-full justify-start gap-2 px-2 font-normal"
+              size="xs"
+              variant="ghost"
+            />
+          ) : (
+            <Button
+              aria-label={t("appearance.title")}
+              className="shrink-0"
+              size="icon-xs"
+              variant="ghost"
+            />
+          )
         }
       >
         <AppearanceIcon appearance={appearance} />
+        {labelled ? t("appearance.title") : null}
       </MenuTrigger>
       <MenuPopup align="end" className="w-44" side="top">
         <MenuGroup>
