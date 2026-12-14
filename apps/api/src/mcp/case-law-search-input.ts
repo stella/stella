@@ -180,7 +180,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           v.nonEmpty(),
           v.maxLength(LIMITS.caseLawProvisionFilterMaxLength),
           v.description(
-            'Only decisions citing this provision, as a lawyer writes it: "§ 316 odst. 2 ZP", "čl. 10 Listiny", "42 U.S.C. § 1983(a)" (US: add queries; refused if not indexed). EU acts have no recorded links: use queries. A section includes its subsections. Abbreviations name the act in force; cite earlier acts by number (č. 65/1965 Sb.). With queries: topic decisions applying it. Without: all citing it, paged, no total.',
+            'Only decisions citing this provision, as a lawyer writes it: "§ 316 odst. 2 ZP", "§ 52 písm. g) zákoníku práce", "čl. 10 Listiny". EU acts such as GDPR have no recorded links yet: use queries. A section includes its subsections. Abbreviations name the act in force today; cite an earlier act by number (č. 65/1965 Sb.). With queries: topic decisions applying it. Without: every citing decision, paged, no total.',
           ),
         ),
       ),
