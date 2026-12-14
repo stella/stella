@@ -2194,33 +2194,32 @@
   ],
   "patchedDependencies": {
     "@tanstack/router-core@1.172.0": "patches/@tanstack%2Frouter-core@1.172.0.patch",
+    "@tanstack/ai@1.13.1": "patches/@tanstack%2Fai@1.13.1.patch",
+    "@tanstack/ai-openai@1.3.0": "patches/@tanstack%2Fai-openai@1.3.0.patch",
     "@astrojs/mdx@8.1.3": "patches/@astrojs%2Fmdx@8.1.3.patch",
-    "@tanstack/openai-base@1.1.0": "patches/@tanstack%2Fopenai-base@1.1.0.patch",
     "happy-dom@21.0.4": "patches/happy-dom@21.0.4.patch",
-    "@tanstack/ai-bedrock@1.4.1": "patches/@tanstack%2Fai-bedrock@1.4.1.patch",
-    "@tanstack/ai-openrouter@1.1.3": "patches/@tanstack%2Fai-openrouter@1.1.3.patch",
+    "@tanstack/ai-anthropic@1.3.1": "patches/@tanstack%2Fai-anthropic@1.3.1.patch",
     "@emnapi/runtime@2.0.0-beta.2": "patches/@emnapi%2Fruntime@2.0.0-beta.2.patch",
     "@better-auth/oauth-provider@1.7.29": "patches/@better-auth%2Foauth-provider@1.7.29.patch",
     "@mcp-ui/client@7.1.1": "patches/@mcp-ui%2Fclient@7.1.1.patch",
-    "@tanstack/ai-anthropic@1.2.4": "patches/@tanstack%2Fai-anthropic@1.2.4.patch",
-    "@tanstack/ai-openai@1.2.1": "patches/@tanstack%2Fai-openai@1.2.1.patch",
     "valibot@1.6.0": "patches/valibot@1.6.0.patch",
     "drizzle-orm@1.0.0-rc.6": "patches/drizzle-orm@1.0.0-rc.6.patch",
     "@better-auth/cimd@1.7.29": "patches/@better-auth%2Fcimd@1.7.29.patch",
     "@libpdf/core@0.5.4": "patches/@libpdf%2Fcore@0.5.4.patch",
-    "@tanstack/ai-gemini@1.3.1": "patches/@tanstack%2Fai-gemini@1.3.1.patch",
-    "@tanstack/ai-client@1.4.0": "patches/@tanstack%2Fai-client@1.4.0.patch",
     "@vscode/markdown-editor@0.0.2-189": "patches/@vscode%2Fmarkdown-editor@0.0.2-189.patch",
-    "@tanstack/ai-mistral@1.1.3": "patches/@tanstack%2Fai-mistral@1.1.3.patch",
+    "@tanstack/ai-bedrock@1.5.0": "patches/@tanstack%2Fai-bedrock@1.5.0.patch",
     "@neftaly/editcontext-polyfill@0.1.1": "patches/@neftaly%2Feditcontext-polyfill@0.1.1.patch",
     "@tanstack/ai-code-mode@1.2.0": "patches/@tanstack%2Fai-code-mode@1.2.0.patch",
+    "@tanstack/ai-openrouter@1.2.0": "patches/@tanstack%2Fai-openrouter@1.2.0.patch",
+    "@tanstack/ai-gemini@1.5.0": "patches/@tanstack%2Fai-gemini@1.5.0.patch",
     "better-auth@1.7.29": "patches/better-auth@1.7.29.patch",
-    "@tanstack/openai-base@1.1.3": "patches/@tanstack%2Fopenai-base@1.1.3.patch",
-    "@tanstack/ai-mcp@1.3.3": "patches/@tanstack%2Fai-mcp@1.3.3.patch",
+    "@tanstack/openai-base@1.2.1": "patches/@tanstack%2Fopenai-base@1.2.1.patch",
+    "@tanstack/ai-mistral@1.2.1": "patches/@tanstack%2Fai-mistral@1.2.1.patch",
     "oxlint-tailwindcss@1.17.3": "patches/oxlint-tailwindcss@1.17.3.patch",
-    "mailauth@8.2.1": "patches/mailauth@8.2.1.patch",
+    "@tanstack/ai-client@1.5.0": "patches/@tanstack%2Fai-client@1.5.0.patch",
+    "@tanstack/ai-mcp@1.4.0": "patches/@tanstack%2Fai-mcp@1.4.0.patch",
     "@emnapi/runtime@1.11.3": "patches/@emnapi%2Fruntime@1.11.3.patch",
-    "@tanstack/ai@1.11.0": "patches/@tanstack%2Fai@1.11.0.patch",
+    "mailauth@8.2.1": "patches/mailauth@8.2.1.patch",
   },
   "overrides": {
     "@atlaskit/pragmatic-drag-and-drop": "4.0.0",
@@ -2335,19 +2334,19 @@
     "@t3-oss/env-core": "0.13.11",
     "@tailwindcss/postcss": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
-    "@tanstack/ai": "1.11.0",
-    "@tanstack/ai-anthropic": "1.2.4",
-    "@tanstack/ai-bedrock": "1.4.1",
-    "@tanstack/ai-client": "1.4.0",
+    "@tanstack/ai": "1.13.1",
+    "@tanstack/ai-anthropic": "1.3.1",
+    "@tanstack/ai-bedrock": "1.5.0",
+    "@tanstack/ai-client": "1.5.0",
     "@tanstack/ai-code-mode": "1.2.0",
-    "@tanstack/ai-codex": "1.2.0",
-    "@tanstack/ai-gemini": "1.3.1",
-    "@tanstack/ai-mcp": "1.3.3",
-    "@tanstack/ai-mistral": "1.1.3",
-    "@tanstack/ai-openai": "1.2.1",
-    "@tanstack/ai-openrouter": "1.1.3",
+    "@tanstack/ai-codex": "1.3.0",
+    "@tanstack/ai-gemini": "1.5.0",
+    "@tanstack/ai-mcp": "1.4.0",
+    "@tanstack/ai-mistral": "1.2.1",
+    "@tanstack/ai-openai": "1.3.0",
+    "@tanstack/ai-openrouter": "1.2.0",
     "@tanstack/ai-persistence": "1.2.0",
-    "@tanstack/ai-sandbox": "1.7.0",
+    "@tanstack/ai-sandbox": "1.7.2",
     "@tanstack/charts": "1.5.0",
     "@tanstack/eslint-plugin-query": "5.108.7",
     "@tanstack/eslint-plugin-router": "1.163.0",
@@ -4087,35 +4086,35 @@
 
     "@tailwindcss/vite": ["@tailwindcss/vite@4.3.5", "", { "dependencies": { "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "tailwindcss": "4.3.5" }, "peerDependencies": { "vite": "^5.2.0 || ^6 || ^7 || ^8" } }, "sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ=="],
 
-    "@tanstack/ai": ["@tanstack/ai@1.11.0", "", { "dependencies": { "@ag-ui/core": "1.0.0", "@cfworker/json-schema": "^4.1.1", "@standard-schema/spec": "^1.1.0", "@tanstack/ai-event-client": "^1.2.0", "@tanstack/ai-utils": "^1.1.0", "fast-json-patch": "^3.1.1", "partial-json": "^0.1.7" }, "peerDependencies": { "@opentelemetry/api": ">=1.9.0" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-5RsKfASeCRWlXUDBKxWO8CpRxYOdOIuiwBGeebI1Bd1+ZhsQ2Azjwk1WcEcQW4hhXgslBovqcklJcynAg0jdiw=="],
+    "@tanstack/ai": ["@tanstack/ai@1.13.1", "", { "dependencies": { "@ag-ui/core": "1.0.0", "@cfworker/json-schema": "^4.1.1", "@standard-schema/spec": "^1.1.0", "@tanstack/ai-event-client": "^1.2.0", "@tanstack/ai-utils": "^1.1.0", "fast-json-patch": "^3.1.1", "partial-json": "^0.1.7" }, "peerDependencies": { "@opentelemetry/api": ">=1.9.0" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-WYgl0nTMWSKHPxd5WXMs2XUD+NQoTDS6j65vFQCXjkgwT4aYlG9O9FqwJyNcHaA+27t2prNlWKwObIlR5Qgu8w=="],
 
-    "@tanstack/ai-anthropic": ["@tanstack/ai-anthropic@1.2.4", "", { "dependencies": { "@anthropic-ai/sdk": "^0.135.0", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@anthropic-ai/vertex-sdk": "^0.19.0", "@tanstack/ai": "^1.11.0" }, "optionalPeers": ["@anthropic-ai/vertex-sdk"] }, "sha512-4JQNcIx0sKmUbi1OgaGcoou2ilL09hky5kl+jDPAI1LKwREmfI/5igi/QqdanKsaIlahZ1bjLmwCeOw8PgbImA=="],
+    "@tanstack/ai-anthropic": ["@tanstack/ai-anthropic@1.3.1", "", { "dependencies": { "@anthropic-ai/sdk": "^0.135.0", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@anthropic-ai/vertex-sdk": "^0.19.0", "@tanstack/ai": "^1.12.0" }, "optionalPeers": ["@anthropic-ai/vertex-sdk"] }, "sha512-HMGgHEMTuzft/90trsumZTfz8fg9rRuIMgAADeTkoZQVPLghktbC6mdEW0guZoYr9+wQI1QJLvRMsTvID95ZVQ=="],
 
-    "@tanstack/ai-bedrock": ["@tanstack/ai-bedrock@1.4.1", "", { "dependencies": { "@tanstack/openai-base": "^1.1.0", "openai": "^7.30.0" }, "peerDependencies": { "@aws-sdk/client-bedrock-runtime": "^3.1057.0", "@aws-sdk/credential-providers": "^3.1057.0", "@smithy/types": "^4.14.2", "@tanstack/ai": "^1.7.0" }, "optionalPeers": ["@aws-sdk/client-bedrock-runtime", "@aws-sdk/credential-providers", "@smithy/types"] }, "sha512-Wm4REINe3lVq3AfVqlmDXFu9X+T8wt5yg1VTwm6/tYQkpufYol+loP1bbfLbzqycr7Bs9smLOa+Px4t83cLiRQ=="],
+    "@tanstack/ai-bedrock": ["@tanstack/ai-bedrock@1.5.0", "", { "dependencies": { "@tanstack/openai-base": "^1.2.0", "openai": "^7.30.0" }, "peerDependencies": { "@aws-sdk/client-bedrock-runtime": "^3.1057.0", "@aws-sdk/credential-providers": "^3.1057.0", "@smithy/types": "^4.14.2", "@tanstack/ai": "^1.12.0" }, "optionalPeers": ["@aws-sdk/client-bedrock-runtime", "@aws-sdk/credential-providers", "@smithy/types"] }, "sha512-PTt8OQkrrEVaQFJiJub9w+4WkibHeCFj2bXAknpMsl1wVkyFGvANsHeNd+dLalqNRofRdbam0CMjOLNGG5JVHg=="],
 
-    "@tanstack/ai-client": ["@tanstack/ai-client@1.4.0", "", { "dependencies": { "@tanstack/ai": "^1.10.1", "@tanstack/ai-event-client": "^1.2.0", "@tanstack/ai-utils": "^1.1.0", "@tanstack/store": "^0.11.1" } }, "sha512-crtxLXpUEUu3NwY60UzPY+Voc7uONxdDb/ZBYKFYv48xTvhwpblgjBPBcVttFNUQRzsyyXJZ1HcrWZQ4i954HA=="],
+    "@tanstack/ai-client": ["@tanstack/ai-client@1.5.0", "", { "dependencies": { "@tanstack/ai": "^1.12.0", "@tanstack/ai-event-client": "^1.2.0", "@tanstack/ai-utils": "^1.1.0", "@tanstack/store": "^0.11.1" } }, "sha512-PNNqADJrtp0SGWqrnRpGTt9k2HO5RNyhrgFGl/p1h2oz3837+mLB4ps8YwVRcwp2qPBeYWPR6bYwY87r+AKxug=="],
 
     "@tanstack/ai-code-mode": ["@tanstack/ai-code-mode@1.2.0", "", { "dependencies": { "sucrase": "^3.35.0" }, "peerDependencies": { "@tanstack/ai": "^1.11.0", "@tanstack/ai-harness": "^0.6.2", "zod": "^3.0.0 || ^4.0.0" }, "optionalPeers": ["@tanstack/ai-harness"] }, "sha512-mh2tDhpMOwECeeT9WShcdtwfqI+ugeQg1HWdMHantCYqwDMwOTXU7H1xx+IP4w+TZZe04svNLReegqqJc+sAww=="],
 
-    "@tanstack/ai-codex": ["@tanstack/ai-codex@1.2.0", "", { "peerDependencies": { "@tanstack/ai": "^1.10.1", "@tanstack/ai-sandbox": "^1.7.0" } }, "sha512-XXtvlnqRr/Mvgwz/nInXaK198k2tXSlhRKv+cnNXQLUsJZjOrsYveO0Cr4W7Q8C/btegzVG78o/c0iPvVE5DHA=="],
+    "@tanstack/ai-codex": ["@tanstack/ai-codex@1.3.0", "", { "peerDependencies": { "@tanstack/ai": "^1.12.0", "@tanstack/ai-sandbox": "^1.7.2" } }, "sha512-BAua9cBV5+7aCa1oTEXVmRmEH9STTJvu7mavXzOcDdaKTFap5cy3+8LGHM8iMxMcgnWe7wi1iYSDOrB2DM6N5g=="],
 
     "@tanstack/ai-event-client": ["@tanstack/ai-event-client@1.2.0", "", { "dependencies": { "@tanstack/devtools-event-client": "^0.4.1" } }, "sha512-TvGe2ph27AiDjqCbERQu7ots/Q1E747JO5oPigw/t3wG0H9BRGmobPQGVI7ti4hjx3dcHTzOKgBweeyzTxQqRg=="],
 
-    "@tanstack/ai-gemini": ["@tanstack/ai-gemini@1.3.1", "", { "dependencies": { "@google/genai": "^2.10.0", "@tanstack/ai-utils": "^1.1.0", "partial-json": "^0.1.7" }, "peerDependencies": { "@tanstack/ai": "^1.10.1" } }, "sha512-2ooHNUVqu2fmXvIqKeS517wpdXu2X0dUNRtJAyyNs3HXMoyEIC9hC5bT0B+m7RCMZQC0qtnR9QuuupUFH3HFWw=="],
+    "@tanstack/ai-gemini": ["@tanstack/ai-gemini@1.5.0", "", { "dependencies": { "@google/genai": "^2.10.0", "@tanstack/ai-utils": "^1.1.0", "partial-json": "^0.1.7" }, "peerDependencies": { "@tanstack/ai": "^1.13.0" } }, "sha512-PpmU+6QLvvAjA0OUFteZg+22vYVSzoJP1EqRBChkRlliIRbK/AFcLZLTti/I+Pn7BM9pXRkiqOZ5xGssSDuWFg=="],
 
-    "@tanstack/ai-mcp": ["@tanstack/ai-mcp@1.3.3", "", { "dependencies": { "@modelcontextprotocol/client": "^2.0.0", "@modelcontextprotocol/server": "^2.0.0", "@tanstack/ai": "^1.10.1", "jose": "^6.2.12" }, "peerDependencies": { "@tanstack/ai-harness": "^0.6.1" }, "optionalPeers": ["@tanstack/ai-harness"], "bin": { "tanstack-ai-mcp": "./dist/bin/bin.js" } }, "sha512-SNGPujKoDiRLgISGxBx0x5yko+539iXB5XJsj/5nGRO3yYusLPh91Vdo0ea3eAX1q5K02/HmK7eDTc6IqLojgw=="],
+    "@tanstack/ai-mcp": ["@tanstack/ai-mcp@1.4.0", "", { "dependencies": { "@modelcontextprotocol/client": "^2.0.0", "@modelcontextprotocol/server": "^2.0.0", "@tanstack/ai": "^1.13.0", "jose": "^6.2.12" }, "peerDependencies": { "@tanstack/ai-harness": "^0.8.0" }, "optionalPeers": ["@tanstack/ai-harness"], "bin": { "tanstack-ai-mcp": "./dist/bin/bin.js" } }, "sha512-phTBm6KXmmzCxLIoulB26pCnXDf2IfGnFH9arzM37lpHatHtTctqyzzCP90ZO42y7HC+4A533ugk2raQ+FWxUg=="],
 
-    "@tanstack/ai-mistral": ["@tanstack/ai-mistral@1.1.3", "", { "dependencies": { "@mistralai/mistralai": "2.2.0", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@tanstack/ai": "^1.7.0", "google-auth-library": "^10.5.0" }, "optionalPeers": ["google-auth-library"] }, "sha512-OtpUJxPyQSeFz0XMq5TrLUGxaRocGsdjUTeYn+DHhyq5Zhpojc80jHqQUjUtMTR0h5/hsihKv3bD0D55spt5Kg=="],
+    "@tanstack/ai-mistral": ["@tanstack/ai-mistral@1.2.1", "", { "dependencies": { "@mistralai/mistralai": "2.2.0", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@tanstack/ai": "^1.12.0", "google-auth-library": "^10.5.0" }, "optionalPeers": ["google-auth-library"] }, "sha512-K+8BH4yT3ZrMbBwqWN+1F/CEmRydTE7TMv47c7L/JkZzXn1sdF2Yi1A63eSVtvzM8UZThnABr3Kx1rCCrfxfHg=="],
 
-    "@tanstack/ai-openai": ["@tanstack/ai-openai@1.2.1", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "@tanstack/openai-base": "^1.1.3", "openai": "^7.30.0" }, "peerDependencies": { "@tanstack/ai": "^1.10.1" } }, "sha512-pponoXFabLcCgy0YROP0lscs2vtipr0ZxKxh5RLONZkDg8Azoj+QgC5XDhhxAAkwimLPs9nsyC5DAu1Z7uCBwg=="],
+    "@tanstack/ai-openai": ["@tanstack/ai-openai@1.3.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "@tanstack/openai-base": "^1.2.0", "openai": "^7.30.0" }, "peerDependencies": { "@tanstack/ai": "^1.12.0" } }, "sha512-SOWoof0bVmngetfUQIH/H6rgsJnSPAvTM/a41O3wo9lv6GeiGYTFw57vmhjgVzG3VotsKlxXE/RaOdHL04L7Dg=="],
 
-    "@tanstack/ai-openrouter": ["@tanstack/ai-openrouter@1.1.3", "", { "dependencies": { "@openrouter/sdk": "0.13.20", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@tanstack/ai": "^1.10.1" } }, "sha512-/+vWGUsKE06RXX9IxRy+AROlWU5ErZEoNlUX2SAHXIX602KcHD3R4nOxx1PHZQhJy9yI25LRZhMjzxmf1NoNLw=="],
+    "@tanstack/ai-openrouter": ["@tanstack/ai-openrouter@1.2.0", "", { "dependencies": { "@openrouter/sdk": "0.13.20", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@tanstack/ai": "^1.12.0" } }, "sha512-zNUBSf/4uYCnZv/AiT30mt+fnijpTaoZhUfPFMsK6DbV/OPPPp1ABGXMb2nnwyzFtC9MJbY9/zJmdC4rIzqiAg=="],
 
     "@tanstack/ai-persistence": ["@tanstack/ai-persistence@1.2.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@tanstack/ai": "^1.10.1", "vitest": "^4.1.10" }, "optionalPeers": ["vitest"] }, "sha512-ut7Sv4YkSCZKxMRVFaTVhLsWIyan3dkI0KCkiFiq3jbSLLMNniHqFKfgSEsps64WZ+qnfch4xKcJLUqr6qwF+w=="],
 
-    "@tanstack/ai-sandbox": ["@tanstack/ai-sandbox@1.7.0", "", { "dependencies": { "@modelcontextprotocol/server": "^2.0.0", "@tanstack/ai-skills": "^1.0.5", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@ngrok/ngrok": "^1.0.0", "@tanstack/ai": "^1.10.1", "@tanstack/ai-harness": "^0.6.1", "@tanstack/ai-persistence": "^1.2.0", "vitest": "^4.1.10" }, "optionalPeers": ["@ngrok/ngrok", "@tanstack/ai-harness", "@tanstack/ai-persistence", "vitest"] }, "sha512-As26udlptiHpahv4ck7xBiG+vJnOKbgVJLCIPDXwEzNlipE5v6s1eFsfi1X+63sohuMDqbD8MuocWc6cWxwl7g=="],
+    "@tanstack/ai-sandbox": ["@tanstack/ai-sandbox@1.7.2", "", { "dependencies": { "@modelcontextprotocol/server": "^2.0.0", "@tanstack/ai-skills": "^1.0.7", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@ngrok/ngrok": "^1.0.0", "@tanstack/ai": "^1.12.0", "@tanstack/ai-harness": "^0.8.0", "@tanstack/ai-persistence": "^1.2.0", "vitest": "^4.1.10" }, "optionalPeers": ["@ngrok/ngrok", "@tanstack/ai-harness", "@tanstack/ai-persistence", "vitest"] }, "sha512-RV4ou3Yiw+lVK7SyJO2yYvxUPiqwO3J1c4pIQW3peubJD7v+w4RRaYBIVDXvULLDlKVSz1od67CrDAlnNVs6Yg=="],
 
-    "@tanstack/ai-skills": ["@tanstack/ai-skills@1.0.5", "", { "dependencies": { "@tanstack/ai": "^1.10.1" }, "peerDependencies": { "@tanstack/ai-harness": "^0.6.1", "vitest": "^4.1.10", "zod": "^3.0.0 || ^4.0.0" }, "optionalPeers": ["@tanstack/ai-harness", "vitest"] }, "sha512-BlHDo+xVfOzGMOU5LdPmurykfGrbmXBnNuYxRF0KaU9AbeKKos0ksgmj6YhcaqfVMUJk3NGxA3rxfn6FURwW8Q=="],
+    "@tanstack/ai-skills": ["@tanstack/ai-skills@1.0.7", "", { "dependencies": { "@tanstack/ai": "^1.12.0" }, "peerDependencies": { "@tanstack/ai-harness": "^0.8.0", "vitest": "^4.1.10", "zod": "^3.0.0 || ^4.0.0" }, "optionalPeers": ["@tanstack/ai-harness", "vitest"] }, "sha512-QfB+QaKNaWttk2dBF3k3A5691ivTDm+Si/m7WQyB4RoI5XVKQEMCVIbIcs1gPbcYTw75hYYpCcuBCMJ0n3k5RQ=="],
 
     "@tanstack/ai-utils": ["@tanstack/ai-utils@1.1.0", "", {}, "sha512-li47v/794azVLourgteS/+jjH/ZF+cIp/3RMVA1VybtKAFiMy3ZGxREU10OzfUghMzYLdfpK2l6ahvlWxNVHug=="],
 
@@ -4149,7 +4148,7 @@
 
     "@tanstack/match-sorter-utils": ["@tanstack/match-sorter-utils@9.2.6", "", { "dependencies": { "remove-accents": "0.5.0" } }, "sha512-DIpUSOhPfQ7u/qfUi/Wgm0wBO56MyBYXGvnlI0NcauDRPqdBUlAZZjW2Dxm92m+k1UWVhKw8YJ4f47+75Aujyw=="],
 
-    "@tanstack/openai-base": ["@tanstack/openai-base@1.1.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "openai": "^7.30.0" }, "peerDependencies": { "@tanstack/ai": "^1.7.0" } }, "sha512-Ki3i39DgnkhgYNk+NK9ec94m/+8hUDbkVRaRj8Zwvdg+IoSpfaQa0XKH8oEw7BY188di4j3p8k1t5BcFjWR0Vg=="],
+    "@tanstack/openai-base": ["@tanstack/openai-base@1.2.1", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "openai": "^7.30.0" }, "peerDependencies": { "@tanstack/ai": "^1.13.1" } }, "sha512-BN+KcaS8gE8HOOyrfwsjxSLwRi/BdQLc8/AoYOyQ2mA9azcBTodGe1ntES6sdPKHEY7vVahj1Nz+e/i6Dr4OwQ=="],
 
     "@tanstack/pacer-lite": ["@tanstack/pacer-lite@0.1.1", "", {}, "sha512-y/xtNPNt/YeyoVxE/JCx+T7yjEzpezmbb+toK8DDD1P4m7Kzs5YR956+7OKexG3f8aXgC3rLZl7b1V+yNUSy5w=="],
 
@@ -6772,8 +6771,6 @@
     "@tanstack/ai-anthropic/@anthropic-ai/sdk": ["@anthropic-ai/sdk@0.135.0", "", { "dependencies": { "@opentelemetry/api": "^1.4.1", "json-schema-to-ts": "^3.1.1", "standardwebhooks": "^1.0.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-WWrdL57JhU5KoynpTjt9GXK6k7ud9nPw2uw/Trn+oBXh6s0KpjhAccWZm2Qxw08ARYG1UDQj5iC+JO42j1rt/g=="],
 
     "@tanstack/ai-gemini/@google/genai": ["@google/genai@2.32.0", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.5.4", "ws": "^8.18.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-60c79uXpR0a47bmGqDxbXEBuQUalNmwo5mx5kqb91jIW4FoqpsLSt86DeVhRhtH5+s/16Wqxt3sXzFQn2U1OHQ=="],
-
-    "@tanstack/ai-openai/@tanstack/openai-base": ["@tanstack/openai-base@1.1.3", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "openai": "^7.30.0" }, "peerDependencies": { "@tanstack/ai": "^1.10.1" } }, "sha512-1OcdX9wtM7e/1HdL3IwEXmTQ/iORPwBQGtQY9yLFDx4M9wJu/q7dyPoIoigqLTbC2n5P5yuL/aemTD9UfwLrsw=="],
 
     "@tanstack/ai-openrouter/@openrouter/sdk": ["@openrouter/sdk@0.13.20", "", { "dependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-fx4o19FHgadEldfrSOgSbXAi32hCE3O708q1nxcoxYrW6fP6/WggX3o5PmnlnObzmxrqLMkZpqg188K+Twguhg=="],
 

@@ -5,6 +5,7 @@ on cancellation. Discovery retains its independently configured timeout.
 Regression: apps/api/src/lib/mcp-upstream/tanstack-ai-mcp-timeout.test.ts.
 
 diff --git a/dist/esm/client.js b/dist/esm/client.js
+index 3afd408..beb7eaf 100644
 --- a/dist/esm/client.js
 +++ b/dist/esm/client.js
 @@ -118,7 +118,8 @@ var MCPClientImpl = class {
@@ -18,6 +19,7 @@ diff --git a/dist/esm/client.js b/dist/esm/client.js
  		let tools;
  		if (isDefs) {
 diff --git a/dist/esm/tools.js b/dist/esm/tools.js
+index c0e1426..a55a1aa 100644
 --- a/dist/esm/tools.js
 +++ b/dist/esm/tools.js
 @@ -122,7 +122,7 @@ async function callMcpTool(client, mcpName, args, taskRequired, signal, inputRes
@@ -111,6 +113,7 @@ diff --git a/dist/esm/tools.js b/dist/esm/tools.js
  function throwIfInputRequired(value) {
  	if (!isRecord(value)) return;
 diff --git a/dist/esm/types.d.ts b/dist/esm/types.d.ts
+index 9bee389..9932271 100644
 --- a/dist/esm/types.d.ts
 +++ b/dist/esm/types.d.ts
 @@ -250,6 +250,8 @@ export interface MCPClientOptions {
@@ -123,6 +126,7 @@ diff --git a/dist/esm/types.d.ts b/dist/esm/types.d.ts
      lazy?: boolean;
      /** Cancels the `tools/list` requests. */
 diff --git a/src/client.ts b/src/client.ts
+index 3347b5b..3881a32 100644
 --- a/src/client.ts
 +++ b/src/client.ts
 @@ -449,7 +449,8 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
@@ -136,6 +140,7 @@ diff --git a/src/client.ts b/src/client.ts
      const defs = applyToolFilter(
        listed,
 diff --git a/src/tools.ts b/src/tools.ts
+index d4c065d..b41e899 100644
 --- a/src/tools.ts
 +++ b/src/tools.ts
 @@ -173,7 +173,7 @@ export async function callMcpTool(
@@ -255,6 +260,7 @@ diff --git a/src/tools.ts b/src/tools.ts
  
  function throwIfInputRequired(value: unknown) {
 diff --git a/src/types.ts b/src/types.ts
+index a41810a..b82c82c 100644
 --- a/src/types.ts
 +++ b/src/types.ts
 @@ -260,6 +260,8 @@ export interface MCPClientOptions {
