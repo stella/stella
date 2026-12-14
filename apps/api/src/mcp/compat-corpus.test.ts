@@ -1324,6 +1324,29 @@ describe("the anonymized audience", () => {
   });
 });
 
+test("compat statute read answers unavailable when neither structure nor text could be read", async () => {
+  await withPublicLaw(
+    { featurePublicLaw: true, localDevOpen: false },
+    async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...statuteHit,
+        id: statuteHit.documentId,
+        documentAst: null,
+        fulltext: null,
+        allowsDerivedAi: true,
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
+      });
+      expect(
+        await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
+      ).toMatchObject({
+        type: "not_found",
+        legalAnswer: { reason: "document_unavailable" },
+      });
+    },
+  );
+});
+
 test("compat statute read never fabricates an empty citation when no deployment or publisher URL exists", async () => {
   await withPublicLaw(
     { featurePublicLaw: false, localDevOpen: false },

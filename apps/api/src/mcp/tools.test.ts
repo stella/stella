@@ -6611,6 +6611,36 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute marks the outline incomplete when the structure was not read", async () => {
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      asOf: "2020-01-01",
+      id: STATUTE_ID,
+    });
+    readPublicLegislationHandlerMock.mockResolvedValue({
+      ...createStatuteReadResult(),
+      documentAst: null,
+      fulltext: "\u00a7 1729",
+    });
+    listStatuteVersionsHandlerMock.mockResolvedValue(
+      createStatuteVersionsPage(),
+    );
+
+    const result = await handleMcpToolCall({
+      args: { eli: STATUTE_ELI },
+      context: createContext(),
+      toolName: "read_statute",
+    });
+
+    expect(parseToolPayload(result)).toMatchObject({
+      statute: {
+        outline: [],
+        outlineTruncated: true,
+        text: "\u00a7 1729",
+      },
+    });
+  });
+
   test("read_statute windows the text and returns the outline and the work's versions", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
