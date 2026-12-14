@@ -67,6 +67,7 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
   SOFT_LAW_NATURE_NOTICE,
@@ -162,7 +163,7 @@ const readPublicLegislationHandlerMock = mock();
 const listStatuteVersionsHandlerMock = mock();
 const readProvisionHistoryHandlerMock = mock();
 const readLegislationProvisionVersionsMock = mock();
-const readVersionBlocksMock = mock();
+const readVersionBlocksMock = mock<typeof readVersionBlocks>();
 const searchConsolidatedLegislationMock = mock();
 const getLawTextBlockMock = mock();
 const executeRegistryLookupMock = mock();
@@ -324,11 +325,16 @@ const buildContext = (tx: unknown): AuthorizedMcpRequestContext => {
         resolveAnnotationTarget: async () =>
           await Promise.resolve({
             status: "available" as const,
-            readBlocks: async () => await Promise.resolve(ANNOTATION_BLOCKS),
+            readBlocks: async () =>
+              await Promise.resolve({
+                type: "blocks" as const,
+                blocks: ANNOTATION_BLOCKS,
+              }),
             readTextPieces: async () =>
-              await Promise.resolve(
-                ANNOTATION_BLOCKS.flatMap(readerAnchorPiecesOf),
-              ),
+              await Promise.resolve({
+                type: "pieces" as const,
+                pieces: ANNOTATION_BLOCKS.flatMap(readerAnchorPiecesOf),
+              }),
             resolveHeldAnchors: async () => await Promise.resolve(new Map()),
           }),
         searchConsolidatedLegislation: searchConsolidatedLegislationMock,
@@ -432,7 +438,7 @@ const statuteDocumentFixture = (documentId: string) => ({
 });
 
 /** A heading plus its paragraph, which is what one provision owns. */
-const provisionBlocksFixture = () => [
+const provisionBlocksFixture = (): Block[] => [
   {
     anchorId: "par_1729",
     id: "b-1",
@@ -2635,7 +2641,10 @@ const CONTRACT_CORPUS = {
             allowsDerivedAi: true,
           },
         ]);
-        readVersionBlocksMock.mockResolvedValue(provisionBlocksFixture());
+        readVersionBlocksMock.mockResolvedValue({
+          type: "blocks",
+          blocks: provisionBlocksFixture(),
+        });
       },
       expectRefPaths: [],
     },

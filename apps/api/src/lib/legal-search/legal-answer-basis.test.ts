@@ -110,7 +110,7 @@ const missingBasis = (path: string, source: string) => {
           !body ||
           (!(
             ts.isCallExpression(body) &&
-            ["statuteRefusal", "documentMiss"].includes(
+            ["statuteRefusal", "documentMiss", "structureMiss"].includes(
               body.expression.getText(file),
             )
           ) &&

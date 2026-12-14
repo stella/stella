@@ -22,14 +22,13 @@ import {
   READER_DOCUMENT_TARGET_TYPES,
 } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
-import type { Block } from "@stll/legal-ast/document-ast";
-import {
-  createReaderTextQuoteLocator,
-  type ReaderTextPiece,
-} from "@stll/legal-ast/reader-text-quote";
+import { createReaderTextQuoteLocator } from "@stll/legal-ast/reader-text-quote";
 import { createSha256 } from "@stll/sha256/bun";
 
-import { resolveAnnotationTarget } from "@/api/handlers/legal-reader/annotations/document-blocks";
+import {
+  type AnnotationTextRead,
+  resolveAnnotationTarget,
+} from "@/api/handlers/legal-reader/annotations/document-blocks";
 import { locatePassages } from "@/api/handlers/legal-reader/annotations/locate.logic";
 import {
   CREATE_READER_ANNOTATION_PROJECTION,
@@ -37,6 +36,8 @@ import {
   LIST_READER_ANNOTATIONS_PROJECTION,
   UPDATE_READER_ANNOTATION_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { structureMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import type { VersionStructure } from "@/api/lib/legal-search/legislation-version-blocks";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
 import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
@@ -130,11 +131,21 @@ const commentBodySchema = v.pipe(
 const TARGET_REFUSAL_HINT =
   "Tell the user; they can highlight or comment on it in the reader themselves.";
 
+const unreadableTarget = (targetId: string): InternalToolErrorResult => {
+  const { basis, reason } = structureMiss(targetId, "unreadable");
+  return legalNotFound({
+    message:
+      "The stored text could not be read, so no passage in it was checked.",
+    hint: TARGET_REFUSAL_HINT,
+    legalAnswer: { reason, basis },
+  });
+};
+
 type TargetAccessResult =
   | {
       status: "available";
-      loadBlocks: () => Promise<readonly Block[]>;
-      loadTextPieces: () => Promise<readonly ReaderTextPiece[]>;
+      loadBlocks: () => Promise<VersionStructure>;
+      loadTextPieces: () => Promise<AnnotationTextRead>;
       resolveHeldAnchors: (
         anchors: readonly string[],
         currentAnchors: ReadonlySet<string>,
@@ -243,7 +254,7 @@ type ListedMark = v.InferInput<
 
 type ListedPassage = ListedMark["passages"][number];
 
-const NO_PIECES: readonly ReaderTextPiece[] = [];
+const NO_PIECES: AnnotationTextRead = { type: "pieces", pieces: [] };
 
 type ListedMarks = { annotations: readonly ListedMark[] };
 
@@ -342,7 +353,11 @@ const handleListTool: TypedMcpToolHandler<
       "mcp.handleListTool.blocks_error",
     );
   }
-  const locate = createReaderTextQuoteLocator(pieces.value);
+  // Marks are not orphaned when the text to place them in was not read.
+  if (pieces.value.type === "unreadable") {
+    return unreadableTarget(target_id);
+  }
+  const locate = createReaderTextQuoteLocator(pieces.value.pieces);
   const passageOf = (
     row: (typeof listed.value.items)[number],
   ): ListedPassage => {
@@ -518,14 +533,17 @@ const handleCreateTool: TypedMcpToolHandler<
   if (target.status === "refused") {
     return target.result;
   }
-  const blocks = await Result.tryPromise(target.loadBlocks);
-  if (Result.isError(blocks)) {
+  const structure = await Result.tryPromise(target.loadBlocks);
+  if (Result.isError(structure)) {
     return internalFailureResult(
-      blocks.error,
+      structure.error,
       "mcp.handleCreateTool.blocks_error",
     );
   }
-  if (blocks.value.length === 0) {
+  if (structure.value.type === "unreadable") {
+    return unreadableTarget(target_id);
+  }
+  if (structure.value.type === "no-blocks") {
     return structuredErrorResult({
       code: "validation_error",
       message:
@@ -533,6 +551,8 @@ const handleCreateTool: TypedMcpToolHandler<
       hint: TARGET_REFUSAL_HINT,
     });
   }
+
+  const { blocks } = structure.value;
 
   // An anchor an agent read before the document's last reparse names the
   // block now holding its text; one the redirects do not know is located as
@@ -543,7 +563,7 @@ const handleCreateTool: TypedMcpToolHandler<
         passages.flatMap(({ anchor }) =>
           anchor === undefined ? [] : [anchor],
         ),
-        new Set(blocks.value.map(({ anchorId }) => anchorId)),
+        new Set(blocks.map(({ anchorId }) => anchorId)),
       ),
   );
   if (Result.isError(moved)) {
@@ -553,7 +573,7 @@ const handleCreateTool: TypedMcpToolHandler<
     );
   }
   const located = locatePassages(
-    blocks.value,
+    blocks,
     passages.map((passage) => {
       const current =
         passage.anchor === undefined

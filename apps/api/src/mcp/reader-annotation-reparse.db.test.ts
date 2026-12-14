@@ -146,9 +146,13 @@ const requestContext = (
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
           status: "available" as const,
-          readBlocks: async () => await Promise.resolve(blocks),
+          readBlocks: async () =>
+            await Promise.resolve({ type: "blocks" as const, blocks }),
           readTextPieces: async () =>
-            await Promise.resolve(blocks.flatMap(readerAnchorPiecesOf)),
+            await Promise.resolve({
+              type: "pieces" as const,
+              pieces: blocks.flatMap(readerAnchorPiecesOf),
+            }),
           resolveHeldAnchors: async () => await Promise.resolve(moved),
         }),
     },
@@ -295,6 +299,53 @@ describe("reader marks across a re-parse of their decision", () => {
         },
       ],
     ]);
+  });
+
+  test("a mark on text that could not be read is refused, not orphaned", async () => {
+    const caller = await createCaller();
+    await mark(caller, { anchor: "p-reasons-2", quote: "przepisy ustawy." });
+    const context = requestContext(caller, FIRST_PARSE);
+    const unreadable = {
+      ...context,
+      testDependencies: {
+        ...context.testDependencies,
+        resolveAnnotationTarget: async () =>
+          await Promise.resolve({
+            status: "available" as const,
+            readBlocks: async () =>
+              await Promise.resolve({ type: "unreadable" as const }),
+            readTextPieces: async () =>
+              await Promise.resolve({ type: "unreadable" as const }),
+            resolveHeldAnchors: async () => await Promise.resolve(new Map()),
+          }),
+      },
+    };
+    const results = [
+      await handleMcpToolCall({
+        mode: "advanced",
+        context: unreadable,
+        toolName: "list_reader_annotations",
+        args: { target_type: "decision", target_id: DECISION_ID },
+      }),
+      await handleMcpToolCall({
+        mode: "advanced",
+        context: unreadable,
+        toolName: "create_reader_annotation",
+        args: {
+          target_type: "decision",
+          target_id: DECISION_ID,
+          mark: { kind: "highlight" },
+          passages: [{ anchor: "p-reasons-2", quote: "przepisy ustawy." }],
+        },
+      }),
+    ];
+    for (const result of results) {
+      const item = result.content.at(0);
+      expect(result.isError).toBe(true);
+      expect(item?.type === "text" ? item.text : null).toContain(
+        "The stored text could not be read",
+      );
+    }
   });
 
   test("a quote the new text repeats with nothing to tell it apart is orphaned", async () => {

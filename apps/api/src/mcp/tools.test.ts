@@ -148,6 +148,10 @@ import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import type {
+  readVersionBlocks,
+  VersionStructure,
+} from "@/api/lib/legal-search/legislation-version-blocks";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -563,7 +567,13 @@ const readPublicLegislationHandlerMock = mock();
 const listStatuteVersionsHandlerMock = mock();
 const readProvisionHistoryHandlerMock = mock();
 const readLegislationProvisionVersionsMock = mock();
-const readVersionBlocksMock = mock();
+const readVersionBlocksMock = mock<typeof readVersionBlocks>();
+
+/** A structure read that found these blocks. */
+const structureOf = (blocks: unknown): VersionStructure => ({
+  type: "blocks",
+  blocks: asTestRaw<readonly Block[]>(blocks),
+});
 const readGatedDecisionCitationsMock = mock();
 const readGatedDecisionCitationDigestMock = mock();
 const readDecisionHandlerMock = mock();
@@ -6906,7 +6916,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(documentAst.blocks);
+    readVersionBlocksMock.mockResolvedValue(structureOf(documentAst.blocks));
     const provisions = parseToolPayload(
       await handleMcpToolCall({
         args: {
@@ -7353,7 +7363,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       { ...createProvisionVersionRow(), expressionKind: "promulgated" },
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     expect(
       parseToolPayload(
@@ -7409,7 +7419,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     const result = await handleMcpToolCall({
       args: {
@@ -7521,9 +7531,13 @@ describe("OpenAI-compatible MCP tools", () => {
       }),
     ]);
     readVersionBlocksMock.mockImplementation(
-      async ({ row }: { row: { id: string } }) =>
+      async ({ row }) =>
         await Promise.resolve(
-          row.id === slovakId ? slovakBlocks : createStatuteBlocks(),
+          structureOf(
+            String(row.id) === String(slovakId)
+              ? slovakBlocks
+              : createStatuteBlocks(),
+          ),
         ),
     );
 
@@ -7609,7 +7623,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(blocks);
+    readVersionBlocksMock.mockResolvedValue(structureOf(blocks));
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -7687,20 +7701,22 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue([
-      heading("cast_1", 1, general),
-      heading("par_1", 3, "§ 1"),
-      paragraph(
-        "par_1-odst_1",
-        "(1) Tento zákon upravuje poměry obchodních společností a družstva (dále jen „obchodní korporace“).",
-      ),
-      heading("cast_2", 1, companies),
-      heading("par_41", 3, "§ 41"),
-      paragraph(
-        "par_41-odst_1",
-        `(1) Obchodní korporace jedná statutárním orgánem. ${"a".repeat(LIMITS.legislationProvisionTextChars)}`,
-      ),
-    ]);
+    readVersionBlocksMock.mockResolvedValue(
+      structureOf([
+        heading("cast_1", 1, general),
+        heading("par_1", 3, "§ 1"),
+        paragraph(
+          "par_1-odst_1",
+          "(1) Tento zákon upravuje poměry obchodních společností a družstva (dále jen „obchodní korporace“).",
+        ),
+        heading("cast_2", 1, companies),
+        heading("par_41", 3, "§ 41"),
+        paragraph(
+          "par_41-odst_1",
+          `(1) Obchodní korporace jedná statutárním orgánem. ${"a".repeat(LIMITS.legislationProvisionTextChars)}`,
+        ),
+      ]),
+    );
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -7760,6 +7776,49 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(isRecord(continued) && "usesTerms" in continued).toBe(false);
   });
 
+  test.each([
+    { type: "unreadable", completeness: "partial" },
+    { type: "no-blocks", completeness: "unchecked" },
+  ] as const)(
+    "read_statute_provisions answers unavailable when the structure is $type",
+    async ({ type, completeness }) => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        asOf: "2020-01-01",
+        id: STATUTE_ID,
+      });
+      readLegislationProvisionVersionsMock.mockResolvedValue([
+        createProvisionVersionRow(),
+      ]);
+      readVersionBlocksMock.mockResolvedValue({ type });
+
+      expect(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: "par_9999", eli: STATUTE_ELI }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).toMatchObject({
+        items: [
+          {
+            anchor: "par_9999",
+            eli: STATUTE_ELI,
+            status: "unavailable",
+            message: expect.stringContaining("was not checked"),
+            basis: {
+              read: "document",
+              scope: STATUTE_ELI,
+              sourceDocument: STATUTE_ID,
+              completeness,
+            },
+          },
+        ],
+      });
+    },
+  );
+
   test("read_statute_provisions reads an open-start consolidation by document handle", async () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow({
@@ -7767,7 +7826,7 @@ describe("OpenAI-compatible MCP tools", () => {
         versionValidFrom: null,
       }),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -7883,7 +7942,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
     const chunks: string[] = [];
     let textCursor: string | undefined;
     do {
@@ -7939,7 +7998,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
     const entry = { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI };
     const result = await handleMcpToolCall({
       args: {
@@ -7983,7 +8042,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
     const stale = windowBoundText({
       limit: 3,
       subject: JSON.stringify([STATUTE_ELI, PROVISION_ANCHOR, STATUTE_ID]),
@@ -8112,7 +8171,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -8191,8 +8250,8 @@ describe("OpenAI-compatible MCP tools", () => {
           ...EFFECTIVE_LABEL,
         },
         {
-          // A consolidation whose structure could not be read: the reader
-          // lists it without text, the agent-facing history leaves it out.
+          // A consolidation whose structure could not be read: leaving it out
+          // would read as the provision missing from it.
           country: "CZE",
           slug: "89-2012-sb-obcansky-zakonik",
           sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
@@ -8259,6 +8318,18 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2012-03-22",
           nextTextCursor: null,
           versionValidTo: "2013-12-31",
+          ...EFFECTIVE_LABEL,
+        },
+        {
+          url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2010-01-01#${PROVISION_ANCHOR}`,
+          source_url: "https://www.e-sbirka.cz/sb/2012/89",
+          citation: "§ 1729 89/2012 Sb.",
+          documentId: STATUTE_UNREADABLE_ID,
+          resourceName: `stella://resource/legislation_document/id=${STATUTE_UNREADABLE_ID}`,
+          status: "unavailable",
+          message: expect.stringContaining("was not checked"),
+          versionValidFrom: "2010-01-01",
+          versionValidTo: "2012-03-21",
           ...EFFECTIVE_LABEL,
         },
       ],

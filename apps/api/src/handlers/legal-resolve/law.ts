@@ -2,7 +2,10 @@ import { panic, TaggedError } from "better-result";
 
 import { normalizeCountry } from "@stll/agent-input";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
+import type {
+  LegalAnswerBasis,
+  LegalResolveResponse,
+} from "@stll/api-contract/legal-resolve";
 import {
   type HungarianActDesignation,
   hungarianDesignationWorkEli,
@@ -481,6 +484,21 @@ const gazetteLawGrammar = (profile: LawProfile): LawGrammar => ({
   citedProvisions: (section) => citedProvisions(section, profile.citation),
 });
 
+type ProvisionPreviewRead = Awaited<
+  ReturnType<typeof readProvisionPreviewHandler>
+>;
+
+type CitedProvisionRead =
+  | {
+      type: "found";
+      section: string;
+      preview: Extract<ProvisionPreviewRead, { blocks: unknown }>;
+    }
+  /** Every candidate was looked up in the wording's structure. */
+  | { type: "absent" }
+  /** The wording gave no structure to look in. */
+  | { type: "unchecked"; basis: LegalAnswerBasis };
+
 const createLawResolver =
   (grammar: LawGrammar) =>
   async (
@@ -584,19 +602,10 @@ const createLawResolver =
     // The next candidate is asked only when the one before it is missing.
     const readCited = async (
       remaining: readonly CitedProvision[],
-    ): Promise<
-      | {
-          section: string;
-          preview: Extract<
-            Awaited<ReturnType<typeof readPreview>>,
-            { blocks: unknown }
-          >;
-        }
-      | undefined
-    > => {
+    ): Promise<CitedProvisionRead> => {
       const [provision, ...rest] = remaining;
       if (provision === undefined) {
-        return undefined;
+        return { type: "absent" };
       }
       const preview = await readPreview({
         documentId: expression.id,
@@ -609,18 +618,23 @@ const createLawResolver =
       // there: `§ 52 písm. z)` never answers with all of § 52. The block may
       // sit under a container the citation does not name (the Charter's
       // `prilohy-cl_38-odst_2` for `čl. 38 odst. 2`), as the preview reads it.
+      if (!("blocks" in preview)) {
+        const { reason, basis } = preview.response;
+        return reason === "unknown_section"
+          ? await readCited(rest)
+          : { type: "unchecked", basis };
+      }
       const { citedAnchor } = provision;
-      return "blocks" in preview &&
-        (citedAnchor === undefined ||
-          preview.blocks.some(
-            ({ anchorId }) =>
-              anchorId === citedAnchor ||
-              anchorEndsWithPath(anchorScheme, {
-                anchor: anchorId,
-                tail: citedAnchor,
-              }),
-          ))
-        ? { section: provision.section, preview }
+      return citedAnchor === undefined ||
+        preview.blocks.some(
+          ({ anchorId }) =>
+            anchorId === citedAnchor ||
+            anchorEndsWithPath(anchorScheme, {
+              anchor: anchorId,
+              tail: citedAnchor,
+            }),
+        )
+        ? { type: "found", section: provision.section, preview }
         : await readCited(rest);
     };
     const [document, found] = await Promise.all([
@@ -640,18 +654,31 @@ const createLawResolver =
         },
       };
     }
-    if (found === undefined) {
-      return {
-        status: "not_found",
-        reason: "unknown_section",
-        basis: {
-          read: "provision",
-          scope: eli,
-          sourceDocument: expression.id,
-          asOf,
-          completeness: "complete",
-        },
-      };
+    switch (found.type) {
+      case "unchecked":
+        return {
+          status: "not_found",
+          reason: "document_unavailable",
+          basis: { ...found.basis, scope: eli, asOf },
+          hint: "The provision was not checked in this wording. Read its text with read_statute.",
+        };
+      case "absent":
+        return {
+          status: "not_found",
+          reason: "unknown_section",
+          basis: {
+            read: "provision",
+            scope: eli,
+            sourceDocument: expression.id,
+            asOf,
+            completeness: "complete",
+          },
+        };
+      case "found":
+        break;
+      default:
+        found satisfies never;
+        return panic("Unknown cited provision read");
     }
     const { preview } = found;
     const inForce = {

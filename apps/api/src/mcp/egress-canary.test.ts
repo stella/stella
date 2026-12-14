@@ -324,8 +324,10 @@ const buildContext = ({
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
           status: "available" as const,
-          readBlocks: async () => await Promise.resolve([]),
-          readTextPieces: async () => await Promise.resolve([]),
+          readBlocks: async () =>
+            await Promise.resolve({ type: "no-blocks" as const }),
+          readTextPieces: async () =>
+            await Promise.resolve({ type: "pieces" as const, pieces: [] }),
           resolveHeldAnchors: async () => await Promise.resolve(new Map()),
         }),
     },

@@ -376,13 +376,12 @@ const previewTool: TypedMcpToolHandler<
     );
   }
   if (!("blocks" in preview.value)) {
+    const { basis, message, reason } = preview.value.response;
     return legalNotFound({
-      message: "Cited provision not found",
+      message:
+        reason === "unknown_section" ? "Cited provision not found" : message,
       hint: "Use the provision reference returned by read_case_law_decision_blocks.",
-      legalAnswer: {
-        reason: preview.value.response.reason,
-        basis: preview.value.response.basis,
-      },
+      legalAnswer: { reason, basis },
     });
   }
   if (JSON.stringify(preview.value).length > READER_PAGE_MAX_CHARS) {

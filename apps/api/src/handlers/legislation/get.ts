@@ -183,12 +183,16 @@ export const readPublicLegislationHandler = async (
     ...rest
   } = document;
 
-  const documentAst = await readVersionAst({
+  const storedAst = await readVersionAst({
     surface,
     row: { id: documentId, astS3Key, documentAst: pgAst },
     legislationDb,
     step: "readLegislation.corpusAst",
   });
+  // A structure no reader can read is answered as none, beside the version's
+  // own text, as the route documents. A caller looking for one provision
+  // reads `readVersionBlocks`, which keeps the two apart.
+  const documentAst = storedAst.unwrapOr(null);
 
   const fulltext = hasUsableAst(documentAst)
     ? null

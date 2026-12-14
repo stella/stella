@@ -26,7 +26,10 @@ import {
 } from "@/api/handlers/legislation/reader-response";
 import { status } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
-import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import {
+  documentMiss,
+  structureMiss,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 
@@ -569,6 +572,34 @@ describe("law citation resolution", () => {
     },
   );
 
+  test.each([
+    { structure: "unreadable", completeness: "partial" },
+    { structure: "no-blocks", completeness: "unchecked" },
+  ] as const)(
+    "never answers an unknown section when the structure is $structure",
+    async ({ structure, completeness }) => {
+      const answer = await resolveCzechLaw(
+        { collection: "sb", year: "2024", number: "1", section: "12" },
+        {
+          ...dependencies("par_12"),
+          readPreview: async (read) =>
+            status(404, structureMiss(read.documentId, structure)),
+        },
+      );
+      expect(answer).toMatchObject({
+        status: "not_found",
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: eli,
+          sourceDocument: documentId,
+          completeness,
+        },
+        hint: expect.stringContaining("was not checked"),
+      });
+    },
+  );
+
   test("distinguishes unknown sections and documents", async () => {
     const input = {
       collection: "sb",
@@ -582,7 +613,11 @@ describe("law citation resolution", () => {
         readPreview: async (read) =>
           status(404, documentMiss(read.documentId, read.anchor)),
       }),
-    ).toMatchObject({ status: "not_found", reason: "unknown_section" });
+    ).toMatchObject({
+      status: "not_found",
+      reason: "unknown_section",
+      basis: { read: "provision", completeness: "complete" },
+    });
     expect(
       await resolveCzechLaw(input, {
         ...dependencies("par_12"),

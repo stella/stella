@@ -3378,31 +3378,48 @@ export const buildActiveStatuteSection = async ({
           }
 
           // Outside the transaction above: the AST lives in object storage.
-          const blocks = await readVersionBlocks({
+          const structure = await readVersionBlocks({
             surface: "search",
             row: version,
             legislationDb,
             step: ACTIVE_STATUTE_READ_STEP,
             purpose: "derived-ai",
           });
-          let fulltext = "";
-          if (blocks.length === 0) {
-            const fallback = await readActiveStatuteFulltext(
-              activeStatute.documentId,
-              legislationDb,
-            );
-            switch (fallback.status) {
-              case "withheld":
-                return { status: "withheld", version } as const;
-              case "available":
-                fulltext = fallback.fulltext;
-                break;
-              default:
-                fallback satisfies never;
-                return panic("Unhandled statute fallback policy");
-            }
+          switch (structure.type) {
+            case "blocks":
+              return {
+                status: "available",
+                blocks: structure.blocks,
+                fulltext: "",
+                version,
+              } as const;
+            // Either way the reader shows the act's flat text, and the
+            // prompt says the text is unanchored or not available.
+            case "no-blocks":
+            case "unreadable":
+              break;
+            default:
+              structure satisfies never;
+              return panic("Unhandled version structure");
           }
-          return { status: "available", blocks, fulltext, version } as const;
+          const fallback = await readActiveStatuteFulltext(
+            activeStatute.documentId,
+            legislationDb,
+          );
+          switch (fallback.status) {
+            case "withheld":
+              return { status: "withheld", version } as const;
+            case "available":
+              return {
+                status: "available",
+                blocks: [],
+                fulltext: fallback.fulltext,
+                version,
+              } as const;
+            default:
+              fallback satisfies never;
+              return panic("Unhandled statute fallback policy");
+          }
         },
         catch: (cause) =>
           new HandlerError({

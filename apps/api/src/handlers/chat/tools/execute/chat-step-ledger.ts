@@ -494,6 +494,7 @@ export const STEP_RECORD_READERS = {
               return { answered: true, found: [] };
             // A gap describes the store only. Leave the legal question open.
             case PROVISION_STATUS.uncoveredDate:
+            case PROVISION_STATUS.unavailable:
             case PROVISION_STATUS.invalid:
               return { answered: false, found: [] };
             default:

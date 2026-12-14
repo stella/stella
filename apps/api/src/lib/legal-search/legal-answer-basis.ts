@@ -13,6 +13,7 @@ import {
   statedWindowCovers,
   type StoredWindow,
 } from "./legislation-validity-window";
+import type { VersionStructure } from "./legislation-version-blocks";
 
 export const wordingDate = (
   row: StoredWindow,
@@ -126,6 +127,41 @@ export const requestBasis = (index: number) =>
 export type LegalMiss = {
   reason: string;
   basis: LegalAnswerBasis;
+};
+
+/**
+ * A wording whose structure gave nothing to look in. Its provisions were not
+ * checked, so this never answers `unknown_section`.
+ */
+export const structureMiss = (
+  documentId: string,
+  structure: Exclude<VersionStructure["type"], "blocks">,
+) => {
+  const basis = {
+    read: "document",
+    scope: documentId,
+    sourceDocument: documentId,
+    asOf: null,
+  } as const;
+  switch (structure) {
+    case "unreadable":
+      return {
+        message:
+          "The structure of this wording could not be read, so the provision was not checked.",
+        reason: "document_unavailable",
+        basis: { ...basis, completeness: "partial" },
+      } as const satisfies LegalMiss & { message: string };
+    case "no-blocks":
+      return {
+        message:
+          "This wording is held without structure, so the provision was not checked.",
+        reason: "document_unavailable",
+        basis: { ...basis, completeness: "unchecked" },
+      } as const satisfies LegalMiss & { message: string };
+    default:
+      structure satisfies never;
+      return panic("Unhandled version structure");
+  }
 };
 
 export const documentMiss = (documentId: string, anchor?: string) =>

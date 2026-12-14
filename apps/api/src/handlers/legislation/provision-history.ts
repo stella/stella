@@ -34,7 +34,7 @@ import {
   versionSortKey,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
-  readVersionAst,
+  readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
@@ -215,7 +215,7 @@ export const readProvisionHistoryHandler = async ({
     items: versions,
     limit: LIMITS.legislationProvisionReadConcurrency,
     operation: async (version): Promise<VersionProvisionReading> => {
-      const ast = await readVersionAst({
+      const structure = await readVersionBlocks({
         surface,
         row: version,
         legislationDb,
@@ -223,11 +223,14 @@ export const readProvisionHistoryHandler = async ({
       });
       // No structure (unreadable, or a source without a parser) says nothing
       // about whether the provision is there.
-      if (ast === null || !("blocks" in ast)) {
+      if (structure.type !== "blocks") {
         return { type: "unavailable" };
       }
       const reading = readProvision(
-        { blocks: ast.blocks, scheme: statuteAnchorSchemeFor(version.country) },
+        {
+          blocks: structure.blocks,
+          scheme: statuteAnchorSchemeFor(version.country),
+        },
         anchor,
       );
       return reading === null ? { type: "absent" } : { type: "found", reading };

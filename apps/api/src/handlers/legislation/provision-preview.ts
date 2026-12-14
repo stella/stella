@@ -17,7 +17,10 @@ import {
 import type { PublicHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import {
+  documentMiss,
+  structureMiss,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import {
   buildProvisionPreview,
   previewVersionColumns,
@@ -103,15 +106,18 @@ export const readProvisionPreviewHandler = async ({
   }
 
   // Outside the transaction above: the AST lives in object storage.
-  const blocks = await readVersionBlocks({
+  const structure = await readVersionBlocks({
     surface: "pages",
     row: version,
     legislationDb,
     step: PREVIEW_READ_STEP,
   });
+  if (structure.type !== "blocks") {
+    return status(404, structureMiss(documentId, structure.type));
+  }
   const preview = buildProvisionPreview({
     version,
-    blocks,
+    blocks: structure.blocks,
     anchor,
     citedAnchor,
   });

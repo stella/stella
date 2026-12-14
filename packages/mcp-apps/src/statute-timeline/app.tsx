@@ -172,7 +172,7 @@ const Timeline = ({
                 >
                   {t("timelineCompare")}
                 </Button>
-                {(content.type === "withheld" || content.truncated) &&
+                {(content.type !== "wording" || content.truncated) &&
                   selectedUrl !== null && (
                     <Button
                       variant="outline"
@@ -241,6 +241,7 @@ const VersionContent = ({
   const content = versionWording(version);
   switch (content.type) {
     case "withheld":
+    case "unavailable":
       return <p>{content.message}</p>;
     case "wording":
       return (

@@ -9,7 +9,10 @@ import { blockSchema } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { status } from "@/api/http/status";
-import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import {
+  documentMiss,
+  structureMiss,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedLegislationDocumentId,
@@ -690,6 +693,32 @@ describe("decision reader tool contracts", () => {
       }
     }
   });
+  test.each(["unreadable", "no-blocks"] as const)(
+    "a cited provision in a wording with %s structure is unchecked, not missing",
+    async (structure) => {
+      const miss = structureMiss(documentId, structure);
+      const result = await preview({
+        args: {
+          provision: {
+            document_id: documentId,
+            anchor: "par_1",
+            cited_anchor: "par_1-odst_1",
+          },
+        },
+        context: contextWith({
+          readProvisionPreviewHandler: async (read) =>
+            status(404, structureMiss(read.documentId, structure)),
+        }),
+      });
+      expect(result).toMatchObject({
+        status: "error",
+        error: {
+          message: miss.message,
+          legalAnswer: { reason: miss.reason, basis: miss.basis },
+        },
+      });
+    },
+  );
   test("the provision tool reuses the exact consolidated web preview service", async () => {
     let reads = 0;
     const context = contextWith({

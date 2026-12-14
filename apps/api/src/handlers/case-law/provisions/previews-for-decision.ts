@@ -5,7 +5,6 @@ import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
-import type { Block } from "@stll/legal-ast/document-ast";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 
 import {
@@ -24,7 +23,10 @@ import {
   readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
-import type { LegislationVersionAstRow } from "@/api/lib/legal-search/legislation-version-blocks";
+import type {
+  LegislationVersionAstRow,
+  VersionStructure,
+} from "@/api/lib/legal-search/legislation-version-blocks";
 import { resolveWorksAtDate } from "@/api/lib/legal-search/legislation-works-at-date";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
@@ -175,7 +177,9 @@ type KeyedProvisionPreview = ProvisionPreview & {
 
 type PreviewsForPage<TRow extends CitationRow> = Page<
   TRow & { previewKey: string | null }
-> & { previews: KeyedProvisionPreview[] };
+> & {
+  previews: KeyedProvisionPreview[];
+};
 
 /**
  * The wording of every provision a page of citations points at, deduplicated
@@ -184,8 +188,9 @@ type PreviewsForPage<TRow extends CitationRow> = Page<
  * a further request.
  *
  * `previewKey` is null for a reference this page did not read: a Work the
- * corpus does not hold, a citation with no date to read it at, or one past
- * the per-page ceiling on consolidations. A preview whose `blocks` are empty
+ * corpus does not hold, a citation with no date to read it at, one past the
+ * per-page ceiling on consolidations, or a consolidation whose structure is
+ * not there to read. A preview whose `blocks` are empty
  * is the other answer: that consolidation does not carry the anchor.
  */
 export const attachDecisionProvisionPreviews = async <
@@ -207,7 +212,7 @@ export const attachDecisionProvisionPreviews = async <
   // whole objects in storage, so a block range is sliced from the version the
   // page needs rather than fetched on its own.
   const versions = [...new Set(versionByWork.values())];
-  const blocksByVersion = new Map<ResolvedVersion, readonly Block[]>(
+  const structureByVersion = new Map<ResolvedVersion, VersionStructure>(
     await Promise.all(
       versions.map(
         async (version) =>
@@ -239,12 +244,15 @@ export const attachDecisionProvisionPreviews = async <
       return { ...row, previewKey: null };
     }
 
+    const structure =
+      structureByVersion.get(version) ??
+      panic("A resolved consolidation was not read");
+    if (structure.type !== "blocks") {
+      return { ...row, previewKey: null };
+    }
+
     const key = previewKeyOf(version.id, row.anchor);
     if (!previewByKey.has(key)) {
-      const blocks =
-        blocksByVersion.get(version) ??
-        panic("A resolved consolidation was not read");
-
       previewByKey.set(key, {
         key,
         url: buildLegislationDocumentAppUrl({
@@ -257,7 +265,7 @@ export const attachDecisionProvisionPreviews = async <
         }),
         ...buildProvisionPreview({
           version,
-          blocks,
+          blocks: structure.blocks,
           anchor: provisionHeadingAnchor(
             row.anchor,
             statuteAnchorNestingFor(row.jurisdiction),

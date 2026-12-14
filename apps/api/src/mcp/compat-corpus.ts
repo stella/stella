@@ -757,16 +757,21 @@ export const readCompatStatute = async ({
     };
   }
 
+  const text = toPlainCorpusText({
+    blocks: hasUsableAst(document.documentAst)
+      ? document.documentAst.blocks
+      : null,
+    fulltext: document.fulltext,
+  });
+  // Neither structure nor text was there to read: not an act without words.
+  if (text === null) {
+    return unavailable;
+  }
+
   return {
     type: "read",
     subject: { kind: "statute", wordingCheck: document.wordingCheck },
-    text:
-      toPlainCorpusText({
-        blocks: hasUsableAst(document.documentAst)
-          ? document.documentAst.blocks
-          : null,
-        fulltext: document.fulltext,
-      }) ?? "",
+    text,
     title: document.title,
     url,
     ...(source_url === undefined ? {} : { source_url }),

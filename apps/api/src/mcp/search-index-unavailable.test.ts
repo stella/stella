@@ -735,7 +735,9 @@ describe("a search the tool's latency budget ends is a timeout", () => {
             cause: searchIndexUnavailableError(
               requestBudgetExpiry(
                 new DOMException("The operation timed out.", "TimeoutError"),
-                { clampedTimeout: true },
+                {
+                  clampedTimeout: true,
+                },
               ),
             ),
           }),
@@ -781,8 +783,8 @@ describe("public corpus statement budgets", () => {
           ...context.testDependencies,
           resolveAnnotationTarget: async () => ({
             status: "available",
-            readBlocks: async () => [],
-            readTextPieces: async () => [],
+            readBlocks: async () => ({ type: "no-blocks" }),
+            readTextPieces: async () => ({ type: "pieces", pieces: [] }),
             resolveHeldAnchors: async () => new Map(),
           }),
         },

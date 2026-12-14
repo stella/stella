@@ -676,6 +676,7 @@ export const STEP_ANSWER_SHAPES = {
           { eli: ELI, anchor: "par_243f" },
           { eli: ELI, anchor: "par_243f", as_of: "1960-01-01" },
           { eli: UNKNOWN_ELI, anchor: "par_1" },
+          { eli: ELI, anchor: "par_1" },
         ],
       },
       data: {
@@ -719,11 +720,46 @@ export const STEP_ANSWER_SHAPES = {
             anchor: "par_1",
             message: "No legislation with this ELI is in the corpus.",
           },
+          {
+            status: "unavailable",
+            basis: {
+              read: "document",
+              scope: ELI,
+              asOf: null,
+              completeness: "partial",
+            },
+            eli: ELI,
+            anchor: "par_1",
+            message: "The provision was not checked in this wording.",
+          },
         ],
       },
       inputMatterIds: NO_INPUT_MATTERS,
       names: 1,
       outcome: "ok",
+    },
+    {
+      shape: "a wording whose structure could not be read",
+      args: { items: [{ eli: ELI, anchor: "par_1" }] },
+      data: {
+        items: [
+          {
+            status: "unavailable",
+            basis: {
+              read: "document",
+              scope: ELI,
+              asOf: null,
+              completeness: "partial",
+            },
+            eli: ELI,
+            anchor: "par_1",
+            message: "The provision was not checked in this wording.",
+          },
+        ],
+      },
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 0,
+      outcome: "error",
     },
     ...(
       [
