@@ -10,6 +10,7 @@ import {
   parseCleanedMarkdown,
 } from "@stll/transcript/cleanup";
 import type { CleanedBlock, CleanedRun } from "@stll/transcript/cleanup";
+import { editsOf } from "@stll/transcript/corrections";
 import { Button } from "@stll/ui/button";
 import { CopyButton } from "@stll/ui/copy-button";
 import { DocumentMark } from "@stll/ui/document-mark";
@@ -542,6 +543,117 @@ const FailedPart = ({
   );
 };
 
+type FixCandidate = { from: string; to: string };
+
+const FIX_SUGGESTION_DEBOUNCE_MS = 500;
+
+const fixKey = ({ from, to }: FixCandidate) => `${from}\u0000${to}`;
+
+const FixSuggestionBar = ({
+  base,
+  edited,
+}: {
+  base: string;
+  edited: string;
+}) => {
+  const t = useTranslations("transcribe.cleaned");
+  const tFix = useTranslations("dictation.fixPanel");
+  const tNotice = useTranslations("dictation.notice");
+  const [candidates, setCandidates] = useState<readonly FixCandidate[]>([]);
+  const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useExternalSyncEffect(() => {
+    const timer = globalThis.setTimeout(() => {
+      if (base === edited || base.length === 0 || edited.length === 0) {
+        setCandidates([]);
+        return;
+      }
+      const { corrections } = editsOf(
+        { text: base, start: 0, end: base.length },
+        edited,
+      );
+      setCandidates(corrections);
+    }, FIX_SUGGESTION_DEBOUNCE_MS);
+    return () => {
+      globalThis.clearTimeout(timer);
+    };
+  }, [base, edited]);
+
+  const current =
+    candidates.find((candidate) => !handled.has(fixKey(candidate))) ?? null;
+  if (current === null) {
+    return null;
+  }
+
+  const markHandled = (candidate: FixCandidate) => {
+    setHandled((previous) => {
+      const next = new Set(previous);
+      next.add(fixKey(candidate));
+      return next;
+    });
+  };
+
+  const saveFix = async () => {
+    setSaving(true);
+    setFailed(false);
+    const result = await Result.tryPromise(async () =>
+      invoke("transcribe_teach_fix", {
+        from: current.from,
+        to: current.to,
+      }),
+    );
+    setSaving(false);
+    if (Result.isError(result)) {
+      setFailed(true);
+      return;
+    }
+    markHandled(current);
+  };
+
+  return (
+    <div
+      className="bg-muted border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+      role="status"
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-foreground-strong-muted">
+          {t("rememberFix", { from: current.from, to: current.to })}
+        </span>
+        {failed ? (
+          <span className="text-destructive">{t("rememberFailed")}</span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          disabled={saving}
+          disabledReason={tFix("saving")}
+          onClick={() => {
+            void saveFix();
+          }}
+          size="xs"
+          variant="default"
+        >
+          {tFix("save")}
+        </Button>
+        <Button
+          disabled={saving}
+          disabledReason={tFix("saving")}
+          onClick={() => {
+            setFailed(false);
+            markHandled(current);
+          }}
+          size="xs"
+          variant="ghost"
+        >
+          {tNotice("dismiss")}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 /** The cleaned-up text: the dictation's instructions apart, then each part
  *  as formatted text, as transcribed where cleanup failed, or pending. Once
  *  every part is done, the text opens for editing; a failed part can be
@@ -576,19 +688,24 @@ export const CleanedText = ({
       ) : null}
       {editing.editable ? (
         <>
-          {editing.edited
-            ? null
-            : parts.map((part, index) =>
-                part.status === "failed" || part.result === null ? (
-                  <FailedPart
-                    cleanup={cleanup}
-                    excerpt
-                    index={index}
-                    key={`${part.from}:${part.to}`}
-                    text={part.text}
-                  />
-                ) : null,
-              )}
+          {editing.edited ? (
+            <FixSuggestionBar
+              base={cleanup.markdown}
+              edited={editing.markdown}
+            />
+          ) : (
+            parts.map((part, index) =>
+              part.status === "failed" || part.result === null ? (
+                <FailedPart
+                  cleanup={cleanup}
+                  excerpt
+                  index={index}
+                  key={`${part.from}:${part.to}`}
+                  text={part.text}
+                />
+              ) : null,
+            )
+          )}
           <MarkdownHybridEditor
             allowsImageSource={NO_IMAGES}
             // Copy and Save as read the text the moment they are pressed.

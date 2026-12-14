@@ -1645,6 +1645,8 @@
       "offerStart": "Javítás",
       "offerTitle": "Átirat javítása AI-val",
       "partFailed": "Ezt a részt nem sikerült javítani, ezért az átírt formájában látható.",
+      "rememberFailed": "A javítást nem sikerült menteni.",
+      "rememberFix": "Megjegyzi a(z) „{from}” → „{to}” javítást a későbbi diktálásokhoz?",
       "running": "Javítás…",
       "saveMarkdown": "Formázott szöveg (.md)",
       "saveText": "Egyszerű szöveg (.txt)",

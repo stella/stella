@@ -1645,6 +1645,8 @@
       "offerStart": "Sutvarkyti",
       "offerTitle": "Sutvarkyti transkripciją su DI",
       "partFailed": "Šios dalies sutvarkyti nepavyko, todėl ji rodoma taip, kaip transkribuota.",
+      "rememberFailed": "Nepavyko išsaugoti pataisymo.",
+      "rememberFix": "Įsiminti „{from}“ → „{to}“ būsimiems diktavimams?",
       "running": "Tvarkoma…",
       "saveMarkdown": "Formatuotas tekstas (.md)",
       "saveText": "Paprastas tekstas (.txt)",

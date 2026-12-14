@@ -1645,6 +1645,8 @@
       "offerStart": "Ripulisci",
       "offerTitle": "Ripulisci la trascrizione con l’AI",
       "partFailed": "Non è stato possibile ripulire questa parte, quindi viene mostrata come trascritta.",
+      "rememberFailed": "Impossibile salvare la correzione.",
+      "rememberFix": "Ricordare «{from}» → «{to}» per le prossime dettature?",
       "running": "Pulizia in corso…",
       "saveMarkdown": "Testo formattato (.md)",
       "saveText": "Testo semplice (.txt)",
