@@ -158,6 +158,14 @@ const licensedDecision: typeof readDecisionReaderSource = async ({
   return { ...readable, textAccess: "withheld", ast: null };
 };
 
+const bodylessDecision: typeof readDecisionReaderSource = async (options) => {
+  const withheld = await licensedDecision(options);
+  if (withheld?.status !== "read") {
+    return panic("Fixture decision is not readable");
+  }
+  return { ...withheld, textAccess: "unavailable" };
+};
+
 /** A coverage snapshot that could not be read. */
 const noCoverage = async () => await Promise.resolve(null);
 
@@ -356,6 +364,23 @@ describe("decision legal resolution", () => {
         },
       ),
     );
+  });
+
+  test("a decision without a body is unavailable whatever its licence", async () => {
+    const result = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "3 Afs 41/2008 - 98",
+      dependencies: {
+        lookup: lookupRows([row()]),
+        read: bodylessDecision,
+      },
+    });
+    expect(result).toMatchObject({
+      status: "resolved",
+      document: { text: { status: "unavailable" } },
+    });
   });
 
   test("marks only licensed text as withheld", async () => {

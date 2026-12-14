@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import {
   decisionDocumentState,
   readsSharedPublicLawCorpus,
@@ -38,15 +40,24 @@ export const verifyDecisionQuotation = ({
       verified: false as const,
       decisionId: read.id.toString(),
       textState: (() => {
-        if (!read.source.allowsDerivedAi) {
+        if (read.textWithheldReason !== null) {
           return "withheld" as const;
         }
+        // The text's own state comes before the licence: "withheld" says the
+        // text is there.
         if (read.documentReadFailed) {
           return "failed" as const;
         }
-        return state === "pending"
-          ? ("pending" as const)
-          : ("unavailable" as const);
+        switch (state) {
+          case "pending":
+          case "unavailable":
+            return state;
+          case "available":
+            return "withheld" as const;
+          default:
+            state satisfies never;
+            return panic("Unhandled decision document state");
+        }
       })(),
       hint: "Open the publisher document through read_case_law_decision; retry verify_quote after stored text becomes available.",
     };

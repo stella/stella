@@ -2497,19 +2497,20 @@ const decisionTextAbsence = (
   read: ReadCaseLawDecisionSuccess,
   readsSharedCorpus: boolean,
 ) => {
-  if (!decisionBodyAllowsDerivedAi(read)) {
-    return {
-      textWithheldReason:
-        "The source licence does not permit AI use of the full text.",
-    };
-  }
   // The licence and the missing document are different answers, and a
-  // caller that conflated them would retry one that will never change.
+  // caller that conflated them would retry one that will never change. A text
+  // that is not there is never answered as one its licence keeps back.
   if (
+    read.textWithheldReason !== null ||
     decisionDocumentState(read, readsSharedCorpus) !==
-    DECISION_DOCUMENT_STATE.unavailable
+      DECISION_DOCUMENT_STATE.unavailable
   ) {
-    return {};
+    return decisionBodyAllowsDerivedAi(read)
+      ? {}
+      : {
+          textWithheldReason:
+            "The source licence does not permit AI use of the full text.",
+        };
   }
   const reason = read.bodyUnavailableReason;
   return {

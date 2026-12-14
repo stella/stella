@@ -459,14 +459,22 @@ export const STEP_RECORD_READERS = {
   ),
   read_statute: stepReader(
     READ_TOOL_REF_FIELD_MAP.read_statute.projection,
-    ({ data }) => ({
-      type: "complete",
-      // A read with `query` that no provision holds found nothing in the act.
-      items:
-        data.statute.matches?.hitCount === 0
-          ? []
-          : [foundStatute(data.statute)],
-    }),
+    ({ data: { statute } }) => {
+      // Neither wording, matches nor a licence that keeps them back: the act
+      // was named but nothing of it was read.
+      if (
+        statute.text === null &&
+        statute.matches === undefined &&
+        statute.textWithheldReason === undefined
+      ) {
+        return { type: "unanswered" };
+      }
+      return {
+        type: "complete",
+        // A read with `query` that no provision holds found nothing in the act.
+        items: statute.matches?.hitCount === 0 ? [] : [foundStatute(statute)],
+      };
+    },
   ),
   read_statute_provisions: stepReader(
     READ_TOOL_REF_FIELD_MAP.read_statute_provisions.projection,

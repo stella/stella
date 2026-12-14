@@ -215,10 +215,11 @@ export const legalDayAt = (
     branches: Object.entries(PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE).map(
       ([code, zone]) => sql`WHEN ${code} THEN ${zone}`,
     ),
-    // The map is total over the countries a read serves, and a read of any
-    // other answers before it gets here. This value names no time zone, so
-    // the statement fails instead of answering on another place's day.
-    fallback: sql`concat('no legal day for ', ${country})`,
+    // The map is total over the countries a read serves. PostgreSQL may still
+    // evaluate this for a stored row of another country before the country
+    // filter drops it, so such a row has no legal day: no comparison with it
+    // holds, and it never takes another place's day.
+    fallback: sql`NULL::text`,
   })}))::date`;
 
 export const inForceToday = (ref: LegislationVersionRef): SQL =>
@@ -245,7 +246,11 @@ export const legislationStatusToday = (
   storedStatus: SQLWrapper,
 ): SQL<string> => sql<string>`(CASE
   WHEN ${storedStatus} IN (${WINDOW_STATUSES_SQL}) AND ${ref.validFrom} IS NOT NULL
-    THEN CASE WHEN ${inForceToday(ref)} THEN 'current' ELSE 'historical' END
+    THEN CASE
+      WHEN ${legalDayAt(ref.country)} IS NULL THEN 'unknown'
+      WHEN ${inForceToday(ref)} THEN 'current'
+      ELSE 'historical'
+    END
   ELSE ${storedStatus}
 END)`;
 

@@ -261,6 +261,16 @@ export const readDecisionReaderSource = defineWindowedRead(
                 appReaderTextOf,
               })
             : hostTextAccess;
+        // A decision without a body has nothing its terms could keep back.
+        if (ast === null || ast.blocks.length === 0) {
+          return {
+            decision,
+            ast: null,
+            textAccess: "unavailable" as const,
+            citations: null,
+            provisions: null,
+          };
+        }
         const canRead = textAccess === "readable";
         const citations =
           canRead && ast !== null && phase === "citations"

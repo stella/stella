@@ -176,6 +176,7 @@ export const documentMiss = (documentId: string, anchor?: string) =>
       scope: anchor ?? documentId,
       sourceDocument: documentId,
       asOf: null,
-      completeness: "unchecked",
+      // A provision is missed only after the structure was read.
+      completeness: anchor === undefined ? "unchecked" : "complete",
     },
   }) as const satisfies LegalMiss & { message: string };

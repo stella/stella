@@ -364,6 +364,7 @@ beforeEach(() => {
     documentAst: null,
     fulltext: "Rozsudek Nejvyššího soudu ze dne 1. 1. 2020.",
     source: { allowsDerivedAi: true },
+    textWithheldReason: null,
   });
   resolveStatuteExpressionMock.mockReset();
   resolveStatuteExpressionMock.mockResolvedValue({
@@ -1131,6 +1132,7 @@ describe("compat fetch reaching the public corpus", () => {
         documentAst: null,
         fulltext: "Rozsudek",
         source: { allowsDerivedAi: false },
+        textWithheldReason: "source_licence",
       });
 
       const payload = await run({
@@ -1146,6 +1148,46 @@ describe("compat fetch reaching the public corpus", () => {
       expect(payload.error?.hint).toContain("/law/cze/cases/");
     });
   });
+});
+
+describe("a wording that is not there", () => {
+  test.each([
+    [`decision:${DECISION_ID}`, true],
+    [`decision:${DECISION_ID}`, false],
+    [`statute:${STATUTE_ELI}`, true],
+    [`statute:${STATUTE_ELI}`, false],
+  ])(
+    "%s is unavailable, not withheld (AI use permitted: %p)",
+    async (id, allowsDerivedAi) => {
+      await withCorpus(async () => {
+        const decision = await readGatedDecisionMock();
+        readGatedDecisionMock.mockResolvedValue({
+          ...decision,
+          documentAst: null,
+          fulltext: null,
+          source: { allowsDerivedAi },
+        });
+        const statute = await readPublicLegislationHandlerMock();
+        readPublicLegislationHandlerMock.mockResolvedValue({
+          ...statute,
+          documentAst: null,
+          fulltext: null,
+          allowsDerivedAi,
+        });
+
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({ args: { id }, context: callContext }),
+        });
+
+        expect(payload.error?.code).toBe("not_found");
+      });
+    },
+  );
 });
 
 describe("the law audience reaches no matter data", () => {
@@ -1214,6 +1256,7 @@ describe("the law audience reaches no matter data", () => {
         citationsNextCursor: null,
         fulltext: texts.join("\n\n"),
         source: { allowsDerivedAi: true },
+        textWithheldReason: null,
         documentAst: {
           version: 1,
           source: {

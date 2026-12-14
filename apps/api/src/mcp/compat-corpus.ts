@@ -19,7 +19,10 @@ import {
 import { mapWithConcurrency } from "@stll/concurrency";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
-import { documentHydrationFor } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import {
+  decisionTextRead,
+  documentHydrationFor,
+} from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import {
@@ -35,6 +38,7 @@ import {
   searchCaseLawCountries,
   subCursorArgument,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -667,25 +671,36 @@ export const readCompatDecision = async ({
   if (url === null) {
     return unavailable;
   }
-  if (!decision.source.allowsDerivedAi) {
-    return {
-      type: "withheld",
-      url,
-      ...(source_url === undefined ? {} : { source_url }),
-    };
-  }
-
   const ast = parseCachedDecisionAst(decision.documentAst);
+  const storedText =
+    (ast && decisionEditions(ast)?.text) ??
+    toPlainCorpusText({
+      blocks: ast?.blocks ?? null,
+      fulltext: decision.fulltext,
+    });
+  const answer = derivedTextAnswer(
+    decision.source.allowsDerivedAi,
+    decisionTextRead(decision, storedText),
+  );
+  switch (answer.type) {
+    case "unavailable":
+      return unavailable;
+    case "withheld":
+      return {
+        type: "withheld",
+        url,
+        ...(source_url === undefined ? {} : { source_url }),
+      };
+    case "text":
+      break;
+    default:
+      answer satisfies never;
+      return panic("Unhandled decision text answer");
+  }
   return {
     type: "read",
     subject: { kind: "decision" },
-    text:
-      (ast && decisionEditions(ast)?.text) ??
-      toPlainCorpusText({
-        blocks: ast?.blocks ?? null,
-        fulltext: decision.fulltext,
-      }) ??
-      "",
+    text: answer.text,
     title: caseLawDecisionHeading(decision),
     reference: projectDecisionReference(decision),
     url,
@@ -749,29 +764,39 @@ export const readCompatStatute = async ({
   if (url === null) {
     return unavailable;
   }
-  if (!document.allowsDerivedAi) {
-    return {
-      type: "withheld",
-      url,
-      ...(source_url === undefined ? {} : { source_url }),
-    };
-  }
-
-  const text = toPlainCorpusText({
+  const storedText = toPlainCorpusText({
     blocks: hasUsableAst(document.documentAst)
       ? document.documentAst.blocks
       : null,
     fulltext: document.fulltext,
   });
   // Neither structure nor text was there to read: not an act without words.
-  if (text === null) {
-    return unavailable;
+  const answer = derivedTextAnswer(
+    document.allowsDerivedAi,
+    storedText === null || storedText === ""
+      ? { type: "unavailable" }
+      : { type: "read", text: storedText },
+  );
+  switch (answer.type) {
+    case "unavailable":
+      return unavailable;
+    case "withheld":
+      return {
+        type: "withheld",
+        url,
+        ...(source_url === undefined ? {} : { source_url }),
+      };
+    case "text":
+      break;
+    default:
+      answer satisfies never;
+      return panic("Unhandled statute text answer");
   }
 
   return {
     type: "read",
     subject: { kind: "statute", wordingCheck: document.wordingCheck },
-    text,
+    text: answer.text,
     title: document.title,
     url,
     ...(source_url === undefined ? {} : { source_url }),

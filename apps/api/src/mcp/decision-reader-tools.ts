@@ -236,7 +236,7 @@ const openTool: TypedMcpToolHandler<
             read: "document",
             scope: parsed.output.decision_id,
             asOf: null,
-            completeness: "unchecked",
+            completeness: "complete",
           },
         },
       });

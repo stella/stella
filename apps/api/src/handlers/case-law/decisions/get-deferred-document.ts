@@ -18,6 +18,7 @@ import {
   DECISION_BODY_UNAVAILABLE_REASON,
   decisionBodyAvailability,
 } from "@stll/api-contract/case-law-text-field";
+import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import {
   absentDecisionTextFields,
@@ -56,6 +57,7 @@ import type {
   RedistributableDecisionSubject,
 } from "@/api/lib/case-law/public-subject";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import type { TextRead } from "@/api/lib/legal-search/derived-text-answer";
 
 type DecisionRead = Awaited<ReturnType<typeof readDecisionHandler>>;
 type ReadableDecision = Extract<DecisionRead, { documentPending: boolean }>;
@@ -676,6 +678,23 @@ export const decisionDocumentState = (
   return storedDecisionDocumentFetchable(read)
     ? DECISION_DOCUMENT_STATE.pending
     : DECISION_DOCUMENT_STATE.unavailable;
+};
+
+/**
+ * A decision's text as the read left it. The completion check strips a text
+ * its terms keep back and names the reason; a missing text without one was
+ * not there to read.
+ */
+export const decisionTextRead = (
+  read: { textWithheldReason: DecisionTextWithheldReason | null },
+  text: string | null,
+): TextRead<string> => {
+  if (read.textWithheldReason !== null) {
+    return { type: "not-read" };
+  }
+  return text === null || text.trim().length === 0
+    ? { type: "unavailable" }
+    : { type: "read", text };
 };
 
 /**

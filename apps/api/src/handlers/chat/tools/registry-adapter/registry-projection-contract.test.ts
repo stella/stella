@@ -434,7 +434,7 @@ const statuteDocumentFixture = (documentId: string) => ({
     source: {},
     version: 1,
   },
-  fulltext: null,
+  fulltext: "§ 1 Text of the act.",
 });
 
 /** A heading plus its paragraph, which is what one provision owns. */

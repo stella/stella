@@ -63,6 +63,7 @@ import {
   SEARCH_LEGISLATION_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
+import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import {
   requestBasis,
   structureMiss,
@@ -554,6 +555,7 @@ const missingText = ({
   scope: string;
   sourceDocument: string;
   asOf: string | null;
+  /** `provision`: every structure the answer speaks for was read. */
   read: "document" | "provision";
 }) =>
   legalNotFound({
@@ -562,7 +564,13 @@ const missingText = ({
     hint: read === "document" ? FIND_THE_ELI_HINT : PICK_AN_ANCHOR_HINT,
     legalAnswer: {
       reason: read === "document" ? "document_unavailable" : "unknown_section",
-      basis: { scope, sourceDocument, asOf, read, completeness: "unchecked" },
+      basis: {
+        scope,
+        sourceDocument,
+        asOf,
+        read,
+        completeness: read === "document" ? "unchecked" : "complete",
+      },
     },
   });
 
@@ -1026,6 +1034,38 @@ const handleReadStatuteTool: TypedMcpToolHandler<
     });
   }
 
+  const storedText = toPlainCorpusText({
+    blocks: hasUsableAst(document.documentAst)
+      ? document.documentAst.blocks
+      : null,
+    fulltext: document.fulltext,
+  });
+  // Displaying the wording and feeding it to a model are separate
+  // permissions: a source cleared only for display answers with everything
+  // except the text.
+  const answer = derivedTextAnswer(
+    document.allowsDerivedAi,
+    storedText === null || storedText === ""
+      ? { type: "unavailable" }
+      : { type: "read", text: storedText },
+  );
+  if (answer.type === "unavailable") {
+    return legalNotFound({
+      message: "The text of this wording is not available.",
+      hint: "Read another wording with as_of, or consult the publisher.",
+      legalAnswer: {
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: eli,
+          sourceDocument: resolved.id,
+          asOf: resolved.asOf,
+          completeness: "unchecked",
+        },
+      },
+    });
+  }
+
   if (query !== undefined) {
     return readStatuteQuery({ asOf, cursor, document, query });
   }
@@ -1040,24 +1080,13 @@ const handleReadStatuteTool: TypedMcpToolHandler<
     return pageContext;
   }
 
-  // Displaying the wording and feeding it to a model are separate
-  // permissions: a source cleared only for display answers with everything
-  // except the text.
-  const plainText = document.allowsDerivedAi
-    ? toPlainCorpusText({
-        blocks: hasUsableAst(document.documentAst)
-          ? document.documentAst.blocks
-          : null,
-        fulltext: document.fulltext,
-      })
-    : null;
   const window =
-    plainText === null
+    answer.type === "withheld"
       ? null
       : windowTextByCursor({
           cursor,
           maxChars: MCP_CONTENT_MAX_CHARS,
-          text: plainText,
+          text: answer.text,
         });
   if (isToolErrorResult(window)) {
     return window;
@@ -1240,7 +1269,16 @@ const provisionItemResult = ({
           eli: item.eli,
         }),
       };
-      if (!version.allowsDerivedAi) {
+      // A structure is read only where the licence permits it, so a
+      // consolidation without one answers for its licence alone.
+      const structureRead = structureByDocumentId.get(String(version.id));
+      const answer = derivedTextAnswer(
+        version.allowsDerivedAi,
+        structureRead === undefined
+          ? { type: "not-read" }
+          : { type: "read", text: structureRead },
+      );
+      if (answer.type !== "text") {
         return {
           type: "item",
           item: {
@@ -1252,12 +1290,7 @@ const provisionItemResult = ({
           },
         };
       }
-
-      // Every readable consolidation was read above; a miss is a programming
-      // error, never an empty statute.
-      const structure =
-        structureByDocumentId.get(String(version.id)) ??
-        panic(`No structure was read for consolidation ${version.id}`);
+      const structure = answer.text;
       if (structure.type !== "blocks") {
         const miss = structureMiss(String(version.id), structure.type);
         return {
@@ -1286,7 +1319,7 @@ const provisionItemResult = ({
               statute,
               item.anchor,
             )}${PICK_AN_ANCHOR_HINT}`,
-            basis: { ...basis, read: "provision" },
+            basis: { ...basis, read: "provision", completeness: "complete" },
             status: PROVISION_STATUS.provisionNotFound,
           },
         };
@@ -1698,31 +1731,43 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
       windowDisposition: item.windowDisposition,
       windowDispositionBasis: item.windowDispositionBasis,
     };
-    if (!item.allowsDerivedAi) {
-      return {
-        type: "item" as const,
-        item: {
-          ...version,
-          message: WITHHELD_WORDING_MESSAGE,
-          status: PROVISION_STATUS.textWithheld,
-        },
-      };
+    const answer = derivedTextAnswer(
+      item.allowsDerivedAi,
+      item.status === "unavailable"
+        ? { type: "unavailable" }
+        : { type: "read", text: item },
+    );
+    switch (answer.type) {
+      case "unavailable":
+        return {
+          type: "item" as const,
+          item: {
+            ...version,
+            message: UNCHECKED_VERSION_MESSAGE,
+            status: PROVISION_STATUS.unavailable,
+          },
+        };
+      case "withheld":
+        return {
+          type: "item" as const,
+          item: {
+            ...version,
+            message: WITHHELD_WORDING_MESSAGE,
+            status: PROVISION_STATUS.textWithheld,
+          },
+        };
+      case "text":
+        break;
+      default:
+        answer satisfies never;
+        return panic("Unhandled provision wording answer");
     }
-    if (item.status === "unavailable") {
-      return {
-        type: "item" as const,
-        item: {
-          ...version,
-          message: UNCHECKED_VERSION_MESSAGE,
-          status: PROVISION_STATUS.unavailable,
-        },
-      };
-    }
+    const wording = answer.text;
     const window = windowBoundText({
       ...(textCursor === undefined ? {} : { cursor: textCursor }),
       limit: LIMITS.legislationProvisionTextChars,
       subject: JSON.stringify([eli, anchor, String(item.documentId)]),
-      text: item.text,
+      text: wording.text,
     });
     return window.type === "invalid-cursor"
       ? { type: "invalid-cursor" as const }
@@ -1731,8 +1776,10 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
           item: {
             ...version,
             text: window.text,
-            governingText: textCursor === undefined ? item.governingText : [],
-            ...(textCursor === undefined && item.governingTextTruncated === true
+            governingText:
+              textCursor === undefined ? wording.governingText : [],
+            ...(textCursor === undefined &&
+            wording.governingTextTruncated === true
               ? { governingTextTruncated: true as const }
               : {}),
             truncated: window.truncated,

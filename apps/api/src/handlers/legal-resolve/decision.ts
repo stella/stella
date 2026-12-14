@@ -101,23 +101,27 @@ const decisionText = (
   if (content?.status !== "read") {
     return { status: "unavailable" };
   }
-  if (content.textAccess === "readable") {
-    // A published decision can be readable yet bodyless (redacted or not
-    // yet fetched); that is missing text, not an empty decision.
-    const document = parseCachedDecisionAst(content.ast);
-    if (document === null || document.blocks.length === 0) {
+  switch (content.textAccess) {
+    case "unavailable":
       return { status: "unavailable" };
+    case "withheld":
+      return { status: "withheld", reason: "licence" };
+    case "readable": {
+      // Top matter without a printed body is missing text, not an empty
+      // decision.
+      const document = parseCachedDecisionAst(content.ast);
+      const plainText =
+        document === null
+          ? null
+          : toPlainCorpusText({ blocks: document.blocks, fulltext: null });
+      return plainText === null || plainText === ""
+        ? { status: "unavailable" }
+        : { status: "readable", charCount: plainText.length };
     }
-    const plainText = toPlainCorpusText({
-      blocks: document.blocks,
-      fulltext: null,
-    });
-    if (plainText === null) {
-      return { status: "unavailable" };
-    }
-    return { status: "readable", charCount: plainText.length };
+    default:
+      content satisfies never;
+      return panic("Unhandled decision text access");
   }
-  return { status: "withheld", reason: "licence" };
 };
 
 /**

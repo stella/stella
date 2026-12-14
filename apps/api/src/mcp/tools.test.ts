@@ -7196,6 +7196,48 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test.each([true, false])(
+    "read_statute refuses a wording with neither structure nor text (AI use permitted: %p)",
+    async (allowsDerivedAi) => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        asOf: "2020-01-01",
+        id: STATUTE_ID,
+      });
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult({ allowsDerivedAi }),
+        documentAst: null,
+        fulltext: null,
+      });
+      listStatuteVersionsHandlerMock.mockResolvedValue(
+        createStatuteVersionsPage(),
+      );
+
+      expectErrorEnvelope(
+        await handleMcpToolCall({
+          args: { eli: STATUTE_ELI },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+        {
+          code: "not_found",
+          message: "The text of this wording is not available.",
+          hint: "Read another wording with as_of, or consult the publisher.",
+          legalAnswer: {
+            reason: "document_unavailable",
+            basis: {
+              read: "document",
+              scope: STATUTE_ELI,
+              sourceDocument: STATUTE_ID,
+              asOf: "2020-01-01",
+              completeness: "unchecked",
+            },
+          },
+        },
+      );
+    },
+  );
+
   describe("read_statute query", () => {
     const readExcerpt = ({ allowsDerivedAi = true } = {}) => {
       resolveStatuteExpressionMock.mockResolvedValue({
@@ -7500,7 +7542,7 @@ describe("OpenAI-compatible MCP tools", () => {
         {
           anchor: "par_9999",
           status: "provision_not_found",
-          basis: { asOf: "2020-01-01", completeness: "unchecked" },
+          basis: { asOf: "2020-01-01", completeness: "complete" },
         },
         {
           anchor: PROVISION_ANCHOR,
@@ -8453,6 +8495,40 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(JSON.stringify(payload)).not.toContain("as enacted");
   });
 
+  test("read_provision_history answers a version it could not read as unavailable whatever its licence", async () => {
+    resolveStatuteWorkVersionMock.mockResolvedValue({
+      type: "expression",
+      asOf: null,
+      id: STATUTE_ID,
+    });
+    readProvisionHistoryHandlerMock.mockResolvedValue({
+      items: [true, false].map((allowsDerivedAi) => ({
+        country: "CZE",
+        slug: "89-2012-sb-obcansky-zakonik",
+        sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
+        allowsDerivedAi,
+        status: "unavailable",
+        documentId: STATUTE_UNREADABLE_ID,
+        versionValidFrom: "2010-01-01",
+        versionValidTo: "2012-03-21",
+        ...EFFECTIVE_LABEL,
+      })),
+      nextCursor: null,
+    });
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI },
+        context: createContext(),
+        toolName: "read_provision_history",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [{ status: "unavailable" }, { status: "unavailable" }],
+    });
+  });
+
   test("read_provision_history pages one long version to exact reconstruction", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
@@ -8536,7 +8612,7 @@ describe("OpenAI-compatible MCP tools", () => {
             scope: "par_9999",
             sourceDocument: STATUTE_ID,
             asOf: null,
-            completeness: "unchecked",
+            completeness: "complete",
           },
         },
         hint: "Call read_statute for this eli and pick an anchorId from its outline.",
@@ -10863,6 +10939,25 @@ describe("OpenAI-compatible MCP tools", () => {
       ).not.toHaveProperty("textSource");
     });
 
+    test("a text that is not there is never answered as one its licence keeps back", async () => {
+      const base = createReadDecisionResult();
+      readDecisionHandlerMock.mockResolvedValue({
+        ...base,
+        documentAst: null,
+        fulltext: null,
+        documentUnavailable: true,
+        textIncompleteReason: "missing_text",
+        source: { ...base.source, allowsDerivedAi: false },
+      });
+      const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
+        parseToolPayload(await callRead()),
+      );
+      expect(items.at(0)?.decision).toMatchObject({
+        textUnavailableReason: expect.any(String),
+      });
+      expect(items.at(0)?.decision).not.toHaveProperty("textWithheldReason");
+    });
+
     test("a CLI built for a single-text response does not print this batch as empty text", async () => {
       // An older CLI rendered this tool as one text at `decision.text`; the
       // batch payload has none there. It must say so, not print "".
@@ -12267,6 +12362,8 @@ describe("OpenAI-compatible MCP tools", () => {
       ...base,
       documentReadFailed: true,
       documentPending: true,
+      // The completion check names the licence only for a text that is held.
+      textWithheldReason: "source_licence",
       source: {
         ...base.source,
         allowsDerivedAi: false,

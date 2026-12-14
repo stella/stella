@@ -189,6 +189,28 @@ test("unreadable text never becomes a negative quote verdict", async () => {
       { ...base, source: { ...base.source, allowsDerivedAi: false } },
       "withheld",
     ],
+    // What the completion check leaves of a text its terms keep back.
+    [
+      {
+        ...base,
+        source: { ...base.source, allowsDerivedAi: false },
+        textWithheldReason: "source_licence",
+        documentUnavailable: true,
+        fulltext: null,
+      },
+      "withheld",
+    ],
+    // No text to keep back, whatever the licence says.
+    [
+      {
+        ...base,
+        source: { ...base.source, allowsDerivedAi: false },
+        textIncompleteReason: "missing_text",
+        documentUnavailable: true,
+        fulltext: null,
+      },
+      "unavailable",
+    ],
     [{ ...base, fulltext: "" }, "empty"],
   ] as const) {
     expect(await call(read)).toMatchObject({

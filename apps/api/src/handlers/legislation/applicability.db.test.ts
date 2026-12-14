@@ -1,6 +1,6 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -21,16 +21,22 @@ import type {
 import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
 import { todayFor } from "@stll/time";
 
-import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import {
+  legislationDocuments,
+  legislationSearchDocuments,
+  legislationSources,
+} from "@/api/db/schema";
 import {
   readStatuteByEliHandler,
   resolveStatuteExpression,
+  resolveStoredWording,
 } from "@/api/handlers/legislation/by-eli";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { listStatutesHandler } from "@/api/handlers/legislation/list";
 import { createPublicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
+import { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import { readLegislationShelf } from "@/api/handlers/legislation/shelf";
 import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { selectDefaultVersionId } from "@/api/handlers/legislation/work-key";
@@ -44,7 +50,10 @@ import { legislationCountriesFor } from "@/api/lib/legal-search/legislation-redi
 import {
   eligibleExpression,
   inForceOn,
+  inForceToday,
   legalDayAt,
+  legislationStatusToday,
+  legislationVersionRef,
   legislationVersionRefAt,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import { resolveWorksAtDate } from "@/api/lib/legal-search/legislation-works-at-date";
@@ -416,10 +425,20 @@ const repealId = version({
 });
 version({ eli: undatedEli, from: null, to: null, kind: "unversioned" });
 
+// Stored, but of a country no read serves and no legal day is defined for.
+const UNLISTED_ELI = "DE/2020/1";
+const UNLISTED_TERM = "unlistedcountryterm";
+const unlistedId = createSafeId<"legislationDocument">();
+
 beforeAll(async () => {
   client = await createTestPglite();
   const db = drizzle({ client });
   await db.execute(sql.raw("SET TIME ZONE 'UTC'"));
+  await db.execute(
+    sql.raw(
+      "CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)",
+    ),
+  );
   await db.insert(legislationSources).values({
     id: sourceId,
     adapterKey: "applicability-open",
@@ -437,6 +456,7 @@ beforeAll(async () => {
       eli: seed.eli,
       slug: seed.slug ?? null,
       title: `Act ${seed.eli}`,
+      fulltext: `Text of ${seed.eli}`,
       country: "CZE",
       language: seed.language ?? "cs",
       documentType: "act",
@@ -448,6 +468,28 @@ beforeAll(async () => {
       windowDispositionBasis: seed.basis ?? null,
     })),
   );
+
+  await db.insert(legislationDocuments).values({
+    id: unlistedId,
+    sourceId,
+    eli: UNLISTED_ELI,
+    title: `Act ${UNLISTED_TERM}`,
+    country: "DEU",
+    language: "de",
+    documentType: "act",
+    status: "current",
+    versionValidFrom: daysFromToday(-1),
+    versionValidTo: null,
+    expressionKind: "consolidation",
+    windowDisposition: "effective",
+  });
+  await db.insert(legislationSearchDocuments).values({
+    documentId: unlistedId,
+    searchableText: UNLISTED_TERM,
+    language: "de",
+    regconfig: "simple",
+    tsv: sql`to_tsvector('simple', ${UNLISTED_TERM})`,
+  });
 
   legislationDb = async (read) =>
     await withPublicLawReaderRole(
@@ -1179,20 +1221,79 @@ test("one instant has a legal day per jurisdiction independent of the session zo
   ]);
 });
 
-test("a country without a legal day fails the read instead of taking another zone", async () => {
-  const read = await Result.tryPromise(
-    async () =>
+describe("a stored row of a country without a legal day", () => {
+  const ref = legislationVersionRef(legislationDocuments);
+
+  test("has no day and no standing, and never takes another zone's", async () => {
+    const rows = await legislationDb(
+      async (tx) =>
+        await tx.execute(sql`
+          select ${legalDayAt(ref.country)}::text as day,
+                 ${inForceToday(ref)} as in_force,
+                 ${legislationStatusToday(ref, legislationDocuments.status)} as status
+            from ${legislationDocuments}
+           where ${legislationDocuments.id} = ${unlistedId}`),
+    );
+    expect(executedRows(rows)).toEqual([
+      { day: null, in_force: null, status: "unknown" },
+    ]);
+  });
+
+  // No country filter beside the dates: what a plan that evaluates the dates
+  // first sees.
+  test("fails no read that meets it before the country filter does", async () => {
+    expect(
       await legislationDb(
         async (tx) =>
-          await tx.execute(
-            sql`select ${legalDayAt(sql`'XAA'`)}::text as today`,
-          ),
+          await resolveStoredWording(tx, {
+            workConditions: [eq(legislationDocuments.eli, UNLISTED_ELI)],
+            scope: UNLISTED_ELI,
+            date: undefined,
+          }),
       ),
-  );
-  expect(read.isErr()).toBe(true);
-  expect(Bun.inspect(read.isErr() ? read.error : null, { depth: 8 })).toContain(
-    "no legal day for XAA",
-  );
+    ).toMatchObject({ type: expect.not.stringContaining("expression") });
+    const open = await legislationDb(
+      async (tx) =>
+        await tx
+          .select({ id: legislationDocuments.id })
+          .from(legislationDocuments)
+          .where(inForceToday(ref)),
+    );
+    expect(open.length).toBeGreaterThan(0);
+    expect(open).not.toContainEqual({ id: unlistedId });
+  });
+
+  test("fails neither search, the read by ELI nor the shelf", async () => {
+    const searched = await searchLegislationHandler(
+      { query: UNLISTED_TERM, limit: 20 },
+      legislationDb,
+      "unobserved",
+      {
+        loadSearchConfigs: async () => [
+          {
+            regconfig: "simple",
+            useUnaccent: false,
+            includeDefault: true,
+            languages: [],
+          },
+        ],
+      },
+    );
+    expect(searched).toMatchObject({ items: [] });
+    expect(
+      await resolveStatuteExpression(
+        { eli: UNLISTED_ELI },
+        legislationDb,
+        "search",
+      ),
+    ).toMatchObject({ type: "unknown-work" });
+    const shelf = await readLegislationShelf({ legislationDb, country: "CZE" });
+    expect(
+      [...shelf.recentlyInForce, ...shelf.enteringIntoForce].map(
+        ({ id }) => id,
+      ),
+    ).not.toContain(unlistedId);
+  });
 });
 
 test("an implicit date travels with the selected wording", async () => {

@@ -578,6 +578,14 @@ export const STEP_ANSWER_SHAPES = {
   ],
   read_statute: [
     {
+      shape: "an act named without anything of it read",
+      args: { eli: ELI },
+      data: { nextCursor: null, statute: { ...statute, text: null } },
+      inputMatterIds: NO_INPUT_MATTERS,
+      names: 0,
+      outcome: "error",
+    },
+    {
       shape: "a read of the act",
       args: { eli: ELI },
       data: { nextCursor: null, statute },
