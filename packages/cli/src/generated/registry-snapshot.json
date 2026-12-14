@@ -1337,7 +1337,7 @@
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
         },
         "matches_cursor": {
           "type": "string",
@@ -2609,6 +2609,10 @@
             "phase": {
               "examples": ["blocks", "citations", "provisions"],
               "type": "string"
+            },
+            "otherEdition": {
+              "type": "string",
+              "minLength": 1
             },
             "items": {
               "type": "array",
