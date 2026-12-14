@@ -290,11 +290,14 @@ const allocateLogicalPartId = ({
   readonly needsDisambiguation: boolean;
   readonly usedIds: Set<string>;
 }): string => {
-  const suffix = uploadId.replaceAll("-", "").slice(0, 8);
-  let candidate = needsDisambiguation ? `${baseId}-${suffix}` : baseId;
+  // Retain the full UUID (not just the leading UUIDv7 timestamp bits) so
+  // repeated appends within the same minute never collide.
+  const suffix = uploadId.replaceAll("-", "");
+  const trimmedBase = baseId.slice(0, 24);
+  let candidate = needsDisambiguation ? `${trimmedBase}-${suffix}` : baseId;
   let counter = 2;
   while (usedIds.has(candidate)) {
-    candidate = `${baseId}-${suffix}-${String(counter)}`;
+    candidate = `${trimmedBase}-${suffix}-${String(counter)}`;
     counter += 1;
   }
   usedIds.add(candidate);
@@ -562,10 +565,13 @@ export const importLibraryFiles = async ({
     });
   }
 
+  const stripTerminalControls = (value: string): string =>
+    value.replace(/\p{Cc}+/gu, " ").trim();
+
   const imported: CommitLibraryImportResult = {
     ...parsedCommit.output,
     mode,
-    title: input.title ?? primaryGroup.suggestedTitle,
+    title: stripTerminalControls(input.title ?? primaryGroup.suggestedTitle),
   };
 
   const collectionIds = input.collectionIds ?? [];

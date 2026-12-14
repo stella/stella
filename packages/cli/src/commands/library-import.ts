@@ -30,22 +30,36 @@ const REQUIRED_SCOPE = "knowledge_write";
 
 const parseString = (input: string): string => input;
 
-const parseMode = (input: string): LibraryImportMode => {
+const validateImportMode = (
+  raw: string | undefined,
+): Result<LibraryImportMode | undefined, string> => {
+  if (raw === undefined) {
+    return Result.ok(undefined);
+  }
   for (const mode of LIBRARY_IMPORT_MODES) {
-    if (mode === input) {
-      return mode;
+    if (mode === raw) {
+      return Result.ok(mode);
     }
   }
-  return LIBRARY_IMPORT_MODES[0];
+  return Result.err(
+    `Invalid --mode "${raw}". Expected one of: ${LIBRARY_IMPORT_MODES.join(", ")}.`,
+  );
 };
 
-const parseWorkKind = (input: string): LibraryWorkKind => {
+const validateWorkKind = (
+  raw: string | undefined,
+): Result<LibraryWorkKind | undefined, string> => {
+  if (raw === undefined) {
+    return Result.ok(undefined);
+  }
   for (const kind of LIBRARY_WORK_KINDS) {
-    if (kind === input) {
-      return kind;
+    if (kind === raw) {
+      return Result.ok(kind);
     }
   }
-  return LIBRARY_WORK_KINDS[0];
+  return Result.err(
+    `Invalid --work-kind "${raw}". Expected one of: ${LIBRARY_WORK_KINDS.join(", ")}.`,
+  );
 };
 
 const validatePublicationYear = (
@@ -65,12 +79,12 @@ const validatePublicationYear = (
 
 type LibraryImportFlags = CommonFlagValues & {
   readonly file: readonly string[];
-  readonly mode: LibraryImportMode | undefined;
+  readonly mode: string | undefined;
   readonly workId: string | undefined;
   readonly editionId: string | undefined;
   readonly title: string | undefined;
   readonly author: readonly string[] | undefined;
-  readonly workKind: LibraryWorkKind | undefined;
+  readonly workKind: string | undefined;
   readonly editionLabel: string | undefined;
   readonly year: string | undefined;
   readonly publisher: string | undefined;
@@ -119,6 +133,18 @@ export const libraryImportCommand: Command<Context> = buildCommand<
       setExit(this, EXIT_CODES.auth);
       return;
     }
+    const modeResult = validateImportMode(flags.mode);
+    if (Result.isError(modeResult)) {
+      writers.stderr(`${modeResult.error}\n`);
+      setExit(this, EXIT_CODES.validation);
+      return;
+    }
+    const workKindResult = validateWorkKind(flags.workKind);
+    if (Result.isError(workKindResult)) {
+      writers.stderr(`${workKindResult.error}\n`);
+      setExit(this, EXIT_CODES.validation);
+      return;
+    }
     const yearResult = validatePublicationYear(flags.year);
     if (Result.isError(yearResult)) {
       writers.stderr(`${yearResult.error}\n`);
@@ -134,12 +160,12 @@ export const libraryImportCommand: Command<Context> = buildCommand<
       }),
       input: {
         filePaths: flags.file,
-        mode: flags.mode,
+        mode: modeResult.value,
         workId: flags.workId,
         editionId: flags.editionId,
         title: flags.title,
         authors: flags.author,
-        workKind: flags.workKind,
+        workKind: workKindResult.value,
         editionLabel: flags.editionLabel,
         publicationYear: yearResult.value,
         publisher: flags.publisher,
@@ -211,7 +237,7 @@ export const libraryImportCommand: Command<Context> = buildCommand<
         brief: "Import mode: new_work, new_edition, or append_parts",
         kind: "parsed",
         optional: true,
-        parse: parseMode,
+        parse: parseString,
       },
       workId: {
         brief: "Existing library work ID (for new_edition or append_parts)",
@@ -242,7 +268,7 @@ export const libraryImportCommand: Command<Context> = buildCommand<
         brief: "Work kind: commentary, monograph, textbook, manual, or other",
         kind: "parsed",
         optional: true,
-        parse: parseWorkKind,
+        parse: parseString,
       },
       editionLabel: {
         brief: "Override the derived edition label",

@@ -208,7 +208,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       mode: "append_parts",
       editionId: "edition-1",
       parts: [
-        { logicalPartId: "part-001-abcdef12" },
+        { logicalPartId: "part-001-abcdef1234567890abcdef1234567890" },
         { logicalPartId: "part-002-1" },
       ],
     });
