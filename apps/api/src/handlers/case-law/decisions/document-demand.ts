@@ -29,7 +29,7 @@ import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { withTimeout } from "@/api/lib/with-timeout";
 
-export type DeferredDocumentState = {
+type DeferredDocumentState = {
   adapterKey: string;
   documentUrl: string | null;
   documentPending: boolean;
@@ -76,8 +76,8 @@ export const DEMAND_WRITE_TIMEOUT_MS = 15_000;
  * sit under the deadline, so the transaction has ended before the drain moves
  * on. A request that loses its lock wait is dropped like any failed write.
  */
-export const DEMAND_LOCK_TIMEOUT_MS = 2000;
-export const DEMAND_STATEMENT_TIMEOUT_MS = 10_000;
+const DEMAND_LOCK_TIMEOUT_MS = 2000;
+const DEMAND_STATEMENT_TIMEOUT_MS = 10_000;
 
 /**
  * Decisions whose request may wait for the writer at once. Past it a request

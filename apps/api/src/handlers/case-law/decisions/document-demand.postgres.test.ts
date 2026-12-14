@@ -157,7 +157,7 @@ if (!databaseUrl || !runPostgresTests) {
             description:
               "the unlocked request is written, or two writes are open",
             intervalMs: 50,
-            timeoutMs: DEMAND_WRITE_TIMEOUT_MS * 3,
+            timeoutMs: DEMAND_WRITE_TIMEOUT_MS * 3, // timeout: two lock waits in turn, each up to the write deadline
             read: async () => {
               mostOpen = Math.max(mostOpen, await openDemandTransactions());
               return mostOpen > 1 || (await requestedAt(free)) !== null;
