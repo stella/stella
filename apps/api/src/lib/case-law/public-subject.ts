@@ -81,6 +81,8 @@ export type RedistributableDecisionSubject = {
    * never more public than the subject's own surface allows.
    */
   readonly countries: readonly string[];
+  /** The subject's own country. */
+  readonly country: string;
   readonly [REDISTRIBUTABLE]: true;
 };
 
@@ -89,6 +91,7 @@ type SubjectOfOptions = {
   resolution: DecisionSubjectResolution;
   tx: CaseLawPublicReadTransaction;
   countries: readonly string[];
+  country: string;
 };
 
 const subjectOf = ({
@@ -96,11 +99,13 @@ const subjectOf = ({
   resolution,
   tx,
   countries,
+  country,
 }: SubjectOfOptions): RedistributableDecisionSubject => ({
   id,
   resolution,
   tx,
   countries,
+  country,
   [REDISTRIBUTABLE]: true,
 });
 
@@ -301,6 +306,7 @@ const resolveSubjectIn = async (
           resolution: { type: DECISION_READ_RESOLUTION.DIRECT },
           tx,
           countries,
+          country: row.country,
         })
       : null;
   }
@@ -317,6 +323,7 @@ const resolveSubjectIn = async (
       anchorPrefix: supplementAnchorPrefix(absorption),
     },
     countries,
+    country: target.country,
   });
 };
 
@@ -355,6 +362,7 @@ export const withRedistributableDecisions = async <T>(
               resolution: { type: DECISION_READ_RESOLUTION.DIRECT },
               tx,
               countries,
+              country: row.country,
             }),
           ),
       );

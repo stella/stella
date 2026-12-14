@@ -120,6 +120,7 @@ import {
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { rowsAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   DECISION_DATE_DIRECTIONS,
   type DecisionDatePosition,
@@ -1637,7 +1638,10 @@ const presentPostgresSearchPage = async ({
       // the hit to. Kept on both paths so the response shape does not depend
       // on which provider served it.
       anchorId: null,
-      citationCount: Number(row["citation_count"]) || 0,
+      citationCount: servedCitationCount({
+        country: String(row["country"]),
+        count: Number(row["citation_count"]) || 0,
+      }),
       citationAuthority: Number(row["citation_authority"]) || 0,
       // Whole-decision scoring has no passages to count, so the breadth
       // signal is the one match the decision itself is.
@@ -3799,7 +3803,10 @@ export const decisionHitsPage = ({
         // document-granular generation, on unanchored fallback passages, and
         // on a decision the entry named outright.
         anchorId: passageIsCurrent ? (anchorIdById.get(hit.id) ?? null) : null,
-        citationCount: row.citationCount,
+        citationCount: servedCitationCount({
+          country: row.country,
+          count: row.citationCount,
+        }),
         // The blend's own input, reported beside the result it ranked.
         citationAuthority: hit.citationAuthority,
         matchingPassages: passageCountById.get(hit.id) ?? 1,

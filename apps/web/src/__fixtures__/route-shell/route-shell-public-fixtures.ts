@@ -377,6 +377,8 @@ export const publicFixtureResponse = (
         incoming: emptyTreatments,
         outgoing: emptyTreatments,
         precision: { status: "exact" },
+        incomingTracking: "tracked",
+        outgoingTracking: "tracked",
         incomingByYear: [],
       } satisfies NonNullable<
         Awaited<
@@ -388,12 +390,13 @@ export const publicFixtureResponse = (
         items: [],
         limit: 25,
         nextCursor: null,
+        tracking: "tracked",
         doctrineAvailability: "available",
       } satisfies NonNullable<
         Awaited<ReturnType<DecisionEndpoint["citations"]["get"]>>["data"]
       >);
     case `/v1/case/decisions/${decision.id}/citations/leading`:
-      return Response.json({ items: [] } satisfies NonNullable<
+      return Response.json({ items: [], tracking: "tracked" } satisfies NonNullable<
         Awaited<
           ReturnType<DecisionEndpoint["citations"]["leading"]["get"]>
         >["data"]

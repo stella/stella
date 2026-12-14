@@ -259,7 +259,7 @@ const readableDecisionResponseSchema = v.object({
   ),
   decisionDate: nullableBoundedString(DECISION_READER_TEXT_BYTES.decisionDate),
   decisionType: nullableBoundedString(DECISION_READER_TEXT_BYTES.decisionType),
-  citationCount: v.number(),
+  citationCount: v.nullable(v.number()),
   appealReviews: decisionReviewsSchema,
   extractionWarnings: extractionWarningsSchema,
   documentAst: v.unknown(),

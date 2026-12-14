@@ -1897,8 +1897,9 @@ const doctrineSummaryProjection = v.variant("status", [
 const caseLawCitationSummaryProjection = v.strictObject({
   citedBy: v.strictObject({
     doctrineCounts: doctrineSummaryProjection,
-    // Citing references: a decision citing this one twice counts twice.
-    count: v.number(),
+    // Citing references: a decision citing this one twice counts twice. Null
+    // where the decisions that could cite it are not read.
+    count: v.nullable(v.number()),
     // A lower-bound count. Ranking precision is carried independently by top.
     capped: v.optional(v.literal(true)),
     polarity: v.optional(citationTreatmentCountsProjection),
@@ -1920,7 +1921,7 @@ const caseLawCitationSummaryProjection = v.strictObject({
   }),
   cites: v.strictObject({
     doctrineCounts: doctrineSummaryProjection,
-    count: v.number(),
+    count: v.nullable(v.number()),
     capped: v.optional(v.literal(true)),
     decisions: v.optional(
       v.array(

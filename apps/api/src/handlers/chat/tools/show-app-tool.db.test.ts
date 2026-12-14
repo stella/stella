@@ -56,6 +56,7 @@ const citationsRead = {
         direction: "cites",
         citations: [],
         nextCursor: null,
+        tracking: "tracked",
         doctrineAvailability: "unavailable",
       },
     },

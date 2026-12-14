@@ -74,6 +74,7 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import { decisionReadTiming } from "@/api/lib/case-law/decision-read-timing";
@@ -1355,7 +1356,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         languageGroupKey: decision.languageGroupKey,
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
-        citationCount: decision.citationCount,
+        citationCount: servedCitationCount({
+          country: decision.country,
+          count: decision.citationCount,
+        }),
         appealReviews: reviews,
         // EmptyAst is an accepted storage placeholder, not a document envelope.
         documentAst: normalizesEmptyAst ? null : documentAst,

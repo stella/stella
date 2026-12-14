@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { trackedCitationCount } from "@stll/api-contract/citation-tracking";
+
 import type {
   CitationDirection,
   decisionCitationSummaryOptions,
@@ -131,6 +133,21 @@ export const totalCitations = (counts: CitationTreatmentCounts): number =>
   CITATION_TREATMENT_ORDER.reduce(
     (total, treatment) => total + counts[treatment],
     0,
+  );
+
+/**
+ * The total a reader may be told: null where a zero would only say that the
+ * decisions on that side are not read.
+ */
+export const knownTotalCitations = (
+  summary: DecisionCitationSummary,
+  direction: CitationDirection,
+): number | null =>
+  trackedCitationCount(
+    totalCitations(summary[direction]),
+    direction === "incoming"
+      ? summary.incomingTracking
+      : summary.outgoingTracking,
   );
 
 /**

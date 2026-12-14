@@ -7,6 +7,7 @@ import {
   CITATION_TEXT_INCOMPLETE_REASONS,
   DECISION_TEXT_WITHHELD_REASON,
 } from "@stll/api-contract/case-law-text-field";
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import { CITATION_PASSAGE_MENTIONS } from "@stll/legal-ast/citation-passage";
 
 import {
@@ -27,6 +28,8 @@ import { contentText, passthroughId, publicUrl } from "./projection-fields";
  */
 export const READ_CASE_LAW_CITATIONS_PROJECTION = v.strictObject({
   appealReviews: DECISION_REVIEWS_PROJECTION,
+  // An empty list means that nothing is cited only where this is `tracked`.
+  tracking: v.picklist(CITATION_TRACKINGS),
   doctrineAvailability: v.picklist(["available", "unavailable"]),
   doctrine: v.optional(
     v.picklist(DOCTRINAL_TREATMENTS.filter((value) => value !== "not_stated")),

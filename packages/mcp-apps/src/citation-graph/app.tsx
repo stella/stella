@@ -18,11 +18,11 @@ import { appLocale } from "../shared/locale";
 import { createGraphController } from "./controller";
 import {
   canExpand,
-  citationsReadToEnd,
   EXPANSION_LIMIT,
   graphElements,
   layoutGraph,
   POLARITY_DASH,
+  readsAsNoCitation,
 } from "./model";
 import type { GraphModel, GraphNode } from "./model";
 import { parseCitationPage } from "./parse";
@@ -274,9 +274,7 @@ const CitationList = ({
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return (
     <div data-testid="citation-list" className="space-y-3">
-      {edges.length === 0 && citationsReadToEnd(model) && (
-        <p>{t("noResults")}</p>
-      )}
+      {readsAsNoCitation(model) && <p>{t("noResults")}</p>}
       {edges.map((edge) => {
         const targetId = edge.direction === "cites" ? edge.target : edge.source;
         const node = byId.get(targetId) ?? panic("Citation list has no node");

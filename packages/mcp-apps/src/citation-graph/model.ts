@@ -33,14 +33,6 @@ export const createGraph = (page: CitationPage): GraphModel => ({
   expanded: [],
 });
 
-/**
- * Whether every page of every decision read has been read. A page scanned
- * for a passage can come back empty with a cursor to the rest, so only a read
- * with no cursor left can say no citation was found.
- */
-export const citationsReadToEnd = (model: GraphModel) =>
-  model.pages.every(({ nextCursor }) => nextCursor === null);
-
 export const canExpand = (model: GraphModel, decisionId: string) =>
   decisionId !== model.subjectId &&
   !model.expanded.includes(decisionId) &&
@@ -134,6 +126,16 @@ export const graphElements = (model: GraphModel) => {
   }
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 };
+
+/**
+ * Whether an empty list means that there is no citation: every page was read
+ * to its end, from citations that are tracked.
+ */
+export const readsAsNoCitation = ({ pages }: GraphModel): boolean =>
+  pages.every(
+    ({ citations, nextCursor, tracking }) =>
+      citations.length === 0 && nextCursor === null && tracking === "tracked",
+  );
 
 export const POLARITY_DASH = {
   negative: "2 2",

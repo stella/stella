@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { hasIncomingCitations } from "./citation-treatment";
+import {
+  hasIncomingCitations,
+  knownTotalCitations,
+} from "./citation-treatment";
 import type { DecisionCitationSummary } from "./citation-treatment";
 
 const counts = {
@@ -19,9 +22,25 @@ const summary = (
   ({
     precision,
     incoming: { ...counts, neutral: incoming },
+    incomingTracking: "tracked",
+    outgoingTracking: "tracked",
     incomingByYear: [],
     outgoing: { ...counts, positive: 3 },
   }) satisfies DecisionCitationSummary;
+
+test("a zero total is told only where that side's citations are tracked", () => {
+  const read = summary(0, { status: "exact" });
+  expect(knownTotalCitations(read, "incoming")).toBe(0);
+  expect(knownTotalCitations(read, "outgoing")).toBe(3);
+
+  const untracked = {
+    ...read,
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "not_tracked",
+  } satisfies DecisionCitationSummary;
+  expect(knownTotalCitations(untracked, "incoming")).toBeNull();
+  expect(knownTotalCitations(untracked, "outgoing")).toBe(3);
+});
 
 test("a decision is cited later once any later decision cites it", () => {
   expect(hasIncomingCitations(summary(0, { status: "exact" }))).toBe(false);

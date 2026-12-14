@@ -7,12 +7,12 @@ import { DECISION_TEXT_WITHHELD_REASON } from "@stll/api-contract/case-law-text-
 import { GRAPH_TEST_CITATION_TREATMENTS } from "./citation-treatments.test-support";
 import {
   canExpand,
-  citationsReadToEnd,
   createGraph,
   EXPANSION_LIMIT,
   graphElements,
   layoutGraph,
   mergePage,
+  readsAsNoCitation,
 } from "./model";
 import type { CitationPage } from "./parse";
 
@@ -26,6 +26,7 @@ const citationPage = ({
   citations?: CitationPage["citations"];
 } = {}) =>
   ({
+    tracking: "tracked",
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
     decisionId,
@@ -227,10 +228,10 @@ describe("citation graph model", () => {
     const last = mergePage(empty, citationPage());
 
     expect(graphElements(empty).edges).toEqual([]);
-    expect(citationsReadToEnd(empty)).toBe(false);
-    expect(citationsReadToEnd(last)).toBe(true);
+    expect(readsAsNoCitation(empty)).toBe(false);
+    expect(readsAsNoCitation(last)).toBe(true);
     expect(
-      citationsReadToEnd(
+      readsAsNoCitation(
         mergePage(createGraph(citationPage()), {
           ...citationPage({ decisionId: "synthetic-expanded" }),
           nextCursor: "synthetic-cursor",
@@ -297,4 +298,20 @@ describe("citation graph model", () => {
     }
     expect(model).toEqual(before);
   });
+});
+
+test("an empty list reads as no citation only from a tracked, finished read", () => {
+  const empty = citationPage();
+  expect(readsAsNoCitation(createGraph(empty))).toBe(true);
+  for (const tracking of ["partly_tracked", "not_tracked"] as const) {
+    expect(readsAsNoCitation(createGraph({ ...empty, tracking }))).toBe(false);
+  }
+  expect(readsAsNoCitation(createGraph({ ...empty, nextCursor: "next" }))).toBe(
+    false,
+  );
+  expect(
+    readsAsNoCitation(
+      createGraph({ ...empty, citations: [citation({ citationId: "one" })] }),
+    ),
+  ).toBe(false);
 });
