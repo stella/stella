@@ -1452,16 +1452,10 @@ export const addS3ObjectTag = async ({
     const client = getAbortableS3();
     // Check the current version before touching tags. Pin the mutation even
     // if another writer replaces the key after this read.
-    const held = await presentOrNull(
-      async () =>
-        await client.send(
-          new GetObjectTaggingCommand({ Bucket: bucket, Key: key }),
-          { abortSignal: signal },
-        ),
+    const held = await client.send(
+      new GetObjectTaggingCommand({ Bucket: bucket, Key: key }),
+      { abortSignal: signal },
     );
-    if (held === null) {
-      return "expired" as const;
-    }
     if (!held.VersionId || held.VersionId === "null") {
       return "missing-version" as const;
     }

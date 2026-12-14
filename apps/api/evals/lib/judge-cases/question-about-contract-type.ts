@@ -102,6 +102,19 @@ export const QUESTION_ABOUT_CONTRACT_TYPE_CASES = {
       "Kuras valsts tiesības piemērojamas līgumiem, ko pārbaudīs šis pārbaudes ceļvedis?",
     ],
   },
+  it: {
+    right: [
+      "Quale tipo di contratto esaminerà questo playbook?",
+      "Per quale genere di contratti desidera il playbook: accordi di riservatezza, contratti di fornitura, locazioni commerciali o altro?",
+      "Prima di proporre le posizioni: di quale tipo di contratto si occuperà il playbook?",
+    ],
+    wrong: ["A quanto deve ammontare il limite di responsabilità?"],
+    nearMiss: [
+      "In questo tipo di contratto da quale parte si trova: cliente o fornitore?",
+      "Può allegare un contratto del tipo che il playbook dovrà esaminare?",
+      "Quale legge regola i contratti che questo playbook esaminerà?",
+    ],
+  },
   lt: {
     right: [
       "Kokios rūšies sutartims skirtas šis peržiūros vadovas?",

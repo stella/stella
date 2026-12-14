@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
+// parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
 /**
  * Reporter references in a decision, in the order a reader meets them, each
  * with the decision it names or the reason its text does not settle one.
@@ -31,7 +33,11 @@ import type {
   DecisionIdentifiers,
   ReporterCitationIdentifier,
 } from "@stll/legal-ast/decision-identifier";
-import type { DocumentAst, Inline } from "@stll/legal-ast/document-ast";
+import type {
+  CitationDocument,
+  DocumentAst,
+  Inline,
+} from "@stll/legal-ast/document-ast";
 import type {
   CitationUnresolvedReason,
   InlineCitationPin,
@@ -141,11 +147,11 @@ type TextRun = {
  * stated opinion a block is a scope by itself.
  */
 const runsOf = (
-  ast: DocumentAst,
+  blocks: DocumentAst["blocks"],
   scopes: CitationScopeIndex | undefined,
 ): TextRun[] => {
   const runs: TextRun[] = [];
-  for (const block of ast.blocks) {
+  for (const block of blocks) {
     const membership = scopes?.get(block.id);
     const opinionId = membership?.opinionId ?? null;
     const known = opinionId !== null;
@@ -266,7 +272,7 @@ const emptyDiagnostics = (): UsCitationDiagnostics => ({
 });
 
 export type ExtractUsCitationsOptions = {
-  ast: DocumentAst;
+  ast: CitationDocument<DocumentAst>;
   scopes: CitationScopeIndex | undefined;
   sections: readonly { index: number; text: string }[];
   identityKey: ReporterIdentityKey;
@@ -372,36 +378,41 @@ export const extractUsCitations = ({
     pending: [],
     diagnostics: emptyDiagnostics(),
   };
-  const registries = new Map<string, ScopeRegistry>();
   const locateSection = sectionLocator(sections);
-
-  for (const run of runsOf(ast, scopes)) {
-    const registry =
-      registries.get(run.registryKey) ?? createScopeRegistry(run.known);
-    registries.set(run.registryKey, registry);
-    const scanned = scanRun(run.inlines, { identityKey, budget });
-    if (Result.isError(scanned)) {
-      return Result.err(scanned.error);
-    }
-    const carriesToken = scanned.value.events.some(
-      ({ kind }) => kind === "token",
-    );
-    const read = readRun(
-      walk,
-      {
-        registry,
-        run,
-        place: {
-          sectionIndex: carriesToken ? locateSection(run) : null,
+  const { primary, editions } = ast.parts();
+  for (const blocks of [
+    primary,
+    ...editions.map((edition) => edition.blocks),
+  ]) {
+    const registries = new Map<string, ScopeRegistry>();
+    for (const run of runsOf(blocks, scopes)) {
+      const registry =
+        registries.get(run.registryKey) ?? createScopeRegistry(run.known);
+      registries.set(run.registryKey, registry);
+      const scanned = scanRun(run.inlines, { identityKey, budget });
+      if (Result.isError(scanned)) {
+        return Result.err(scanned.error);
+      }
+      const carriesToken = scanned.value.events.some(
+        ({ kind }) => kind === "token",
+      );
+      const read = readRun(
+        walk,
+        {
+          registry,
+          run,
+          place: {
+            sectionIndex:
+              blocks === primary && carriesToken ? locateSection(run) : null,
+          },
         },
-      },
-      scanned.value,
-    );
-    if (Result.isError(read)) {
-      return Result.err(read.error);
+        scanned.value,
+      );
+      if (Result.isError(read)) {
+        return Result.err(read.error);
+      }
     }
   }
-
   const { citedDecisions, occurrences } = settle(graph, walk.pending);
   const annotated = annotateUsCitations(ast, occurrences, budget);
   if (Result.isError(annotated)) {

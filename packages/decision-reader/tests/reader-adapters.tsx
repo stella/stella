@@ -51,6 +51,7 @@ export const fakeReaderAdapters = {
     "folio.comment": "Comment",
     "legalReader.annotations.highlight": "Highlight",
     "caseLaw.reader.headMatter": "Head matter",
+    "caseLaw.reader.otherEdition": "Other edition",
     "caseLaw.notesFilter.ai": "AI",
     "common.court": "Court",
     "statutes.wordingVersionUnknown": "Wording version unknown",

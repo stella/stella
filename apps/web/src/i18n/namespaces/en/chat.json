@@ -380,6 +380,7 @@
     "diagramUnavailable": "This diagram could not be rendered. Its source is shown below.",
     "dictate": "Dictate",
     "dictationDenied": "Dictation needs the microphone. Allow it for this site in your browser.",
+    "dictationNoMicrophone": "No microphone was found. Connect a microphone and try again.",
     "dictationFailed": "The recording could not be transcribed. Try again.",
     "dictationFinish": "Done dictating",
     "dictationSilent": "No speech was heard.",

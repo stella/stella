@@ -362,7 +362,6 @@ const statusOf = async (
         panic(`Undeclared route: ${indexId}`)
       ).status;
     case "generation_absent":
-    case "open_route_set":
       return panic(`No route set: ${verdict.type}`);
     default:
       verdict satisfies never;
@@ -888,6 +887,51 @@ describe("route readiness proof", () => {
     });
     await advanceUntilProven(ENROLLED);
     expect((await statusOf(ENROLLED.indexId)).type).toBe("current");
+  });
+
+  test("a generation that routes any country has the routes its states name, and no other", async () => {
+    const generation = "legislation_v3";
+    const indexId = `${generation}_cze`;
+    const route = { family: "legislation", generation, indexId } as const;
+    await db.insert(corpusIndexGenerations).values({
+      family: "legislation",
+      generation,
+      cluster: "q09",
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS[generation],
+      ),
+      status: "building",
+    });
+    const proofs = async () =>
+      await runInTransaction(
+        async (tx) => await readCorpusIndexRouteProofsTx(tx, route),
+      );
+    // No route is no proof: never "every route is current".
+    expect(await proofs()).toMatchObject({ type: "not_ready", routes: [] });
+    expect(await advance(route)).toEqual({
+      type: "refused",
+      refusal: { type: "undeclared_route" },
+    });
+    await db.insert(corpusIndexProjectionStates).values({
+      family: "legislation",
+      generation,
+      entityId: entityId(0),
+      desiredAction: "upsert",
+      desiredEpoch: 1n,
+      desiredFingerprint: fingerprint(1),
+      desiredIndexId: indexId,
+    });
+    expect(await proofs()).toMatchObject({
+      type: "not_ready",
+      routes: [{ indexId, status: { type: "never_proven" } }],
+    });
+    expect((await advance(route)).type).not.toBe("refused");
+    await db
+      .delete(corpusIndexProjectionStates)
+      .where(eq(corpusIndexProjectionStates.generation, generation));
+    await db
+      .delete(corpusIndexGenerations)
+      .where(eq(corpusIndexGenerations.generation, generation));
   });
 
   test("a page read before a withdrawal is not recorded after it", async () => {

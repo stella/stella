@@ -135,6 +135,7 @@ const documentsOf = ({
     input,
     payload: { text, ast: null },
     revision: REVISION,
+    projectionEpoch: 1n,
   });
 };
 

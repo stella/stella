@@ -1,8 +1,7 @@
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -18,9 +17,7 @@ import {
   sitemapShardDecisionsQuerySchema,
 } from "@/api/handlers/case-law/decisions/sitemap";
 import { sitemapDecisionsResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
-import { createHttpApp } from "@/api/http/app";
-import { PRIVATE_CACHE_CONTROL, responseCachePolicy } from "@/api/http/cache";
-import { mount, routes } from "@/api/http/route";
+import { routes } from "@/api/http/route";
 import {
   ACCOUNT_ACCESS,
   createSafeBoundedPublicHandler,
@@ -39,18 +36,15 @@ import {
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { liveReadAdmissionOf } from "@/api/lib/rate-limit/public-corpus-live-read";
-import { createPublicCorpusRateLimitComposition } from "@/api/lib/rate-limit/public-corpus-rate-limit-composition";
-import {
-  InMemoryRateLimitContext,
-  scopedGenerator,
-} from "@/api/lib/rate-limit/rate-limit";
-import type { createRedisRateLimit } from "@/api/lib/rate-limit/redis-context";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { getPublicCorpusClassPolicy } from "@/api/public-corpus-policy";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { serveForTest } from "@/api/tests/helpers/test-server";
+import {
+  expectPublicCorpusRefusal,
+  servePublicCorpusRoutes,
+} from "@/api/tests/helpers/public-corpus-server";
+import type { PublicCorpusReadOptions } from "@/api/tests/helpers/public-corpus-server";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -167,18 +161,6 @@ afterAll(async () => {
   await client.close();
 });
 
-const contexts: InMemoryRateLimitContext[] = [];
-afterEach(() => {
-  for (const context of contexts.splice(0)) {
-    context.kill();
-  }
-});
-
-/** The address a test request stands for; all arrive from one local socket. */
-const TEST_ADDRESS_HEADER = "x-test-address";
-
-type ReadOptions = { address?: string; userAgent?: string };
-
 type ServeOptions = {
   /** Runs inside each admitted live read, while it holds its slot. */
   duringLiveRead?: () => Promise<void>;
@@ -190,32 +172,6 @@ const serveShards = ({
 }: ServeOptions = {}) => {
   // The budgets two replicas with three public corpus connections each get.
   corpusState.setConfig("PUBLIC_CORPUS_SITEMAP_GLOBAL_MAX", 12);
-  const charges = new Map<string, number>();
-  const createRedisBinding: typeof createRedisRateLimit = (options) => {
-    const context = new InMemoryRateLimitContext();
-    contexts.push(context);
-    return {
-      context: {
-        init: (configuration) => context.init(configuration),
-        increment: (key, duration, requestTime) => {
-          charges.set(options.scope, (charges.get(options.scope) ?? 0) + 1);
-          return context.increment(key, duration, requestTime);
-        },
-        complete: (key) => context.complete(key),
-        decrement: (key, windowStart) => context.decrement(key, windowStart),
-        kill: () => context.kill(),
-      },
-      generator: async (incoming, server) => {
-        const address = incoming.headers.get(TEST_ADDRESS_HEADER);
-        const generate =
-          options.counterKeyGenerator ?? scopedGenerator(options.scope);
-        return await generate(
-          incoming,
-          address === null ? server : { requestIP: () => ({ address }) },
-        );
-      },
-    };
-  };
   const shard = createSafeBoundedPublicHandler(
     {
       effect: "read",
@@ -247,69 +203,38 @@ const serveShards = ({
       );
     },
   );
-  const server = serveForTest(
-    createHttpApp({
-      middleware: [responseCachePolicy, errorBoundary],
-      routes: mount(
-        [
-          routes(
-            {
-              "/sitemap/decisions/shard": { GET: shard },
-              "/decisions/latest": {
-                GET: defineEndpoint.public({ effect: "read" }, () => "page"),
-              },
-            },
-            { prefix: "/case" },
-          ),
-        ],
-        {
-          prefix: STELLA_API_VERSION_PREFIX,
-          middleware: createPublicCorpusRateLimitComposition({
-            createRedisBinding,
-            // Refuse rather than wait, so no case depends on the clock.
-            concurrency: { waitMsOf: () => 0 },
-            verifyCrawlerAddress: async () => true,
-          }),
+  const server = servePublicCorpusRoutes([
+    routes(
+      {
+        "/sitemap/decisions/shard": { GET: shard },
+        "/decisions/latest": {
+          GET: defineEndpoint.public({ effect: "read" }, () => "page"),
         },
-      ),
-    }),
-  );
-  const get = async (
-    path: string,
-    { address = "192.0.2.1", userAgent = "web-server" }: ReadOptions = {},
-  ) =>
-    await server.fetch(
-      new Request(`http://localhost${STELLA_API_VERSION_PREFIX}/case${path}`, {
-        headers: { [TEST_ADDRESS_HEADER]: address, "user-agent": userAgent },
-      }),
-    );
-  const shardQuery = async (query: string, options?: ReadOptions) =>
-    await get(`/sitemap/decisions/shard?${query}`, options);
-  const read = async (month: ListedMonth, options?: ReadOptions) =>
+      },
+      { prefix: "/case" },
+    ),
+  ]);
+  const shardQuery = async (query: string, options?: PublicCorpusReadOptions) =>
+    await server.get(`/case/sitemap/decisions/shard?${query}`, options);
+  const read = async (month: ListedMonth, options?: PublicCorpusReadOptions) =>
     await shardQuery(`country=cze&year=2024&month=${month}`, options);
   return {
-    charges,
+    charges: server.charges,
     read,
-    stored: async (options?: ReadOptions) => await read(MONTH.stored, options),
-    live: async (options?: ReadOptions) =>
+    stored: async (options?: PublicCorpusReadOptions) =>
+      await read(MONTH.stored, options),
+    live: async (options?: PublicCorpusReadOptions) =>
       await read(MONTH.unrendered, options),
-    unknown: async (options?: ReadOptions) =>
+    unknown: async (options?: PublicCorpusReadOptions) =>
       await shardQuery("country=cze&year=1999&month=01", options),
-    malformed: async (options?: ReadOptions) =>
+    malformed: async (options?: PublicCorpusReadOptions) =>
       await shardQuery("country=cze&year=2024&month=13", options),
-    page: async (options?: ReadOptions) =>
-      await get("/decisions/latest", options),
+    page: async (options?: PublicCorpusReadOptions) =>
+      await server.get("/case/decisions/latest", options),
     [Symbol.asyncDispose]: async () => {
-      await server.stop();
+      await server[Symbol.asyncDispose]();
     },
   };
-};
-
-/** A refusal a client may retry and no cache may keep. */
-const expectRefusal = (response: Response, status: 429 | 503) => {
-  expect(response.status).toBe(status);
-  expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
-  expect(response.headers.get("Cache-Control")).toBe(PRIVATE_CACHE_CONTROL);
 };
 
 const statuses = (responses: readonly Response[]) =>
@@ -375,7 +300,7 @@ test(
     try {
       const refused = await Promise.all([shards.live(), shards.live()]);
       for (const response of refused) {
-        expectRefusal(response, 503);
+        expectPublicCorpusRefusal(response, 503);
       }
       expect(reads).toBe(1);
     } finally {
@@ -396,7 +321,7 @@ test(
     for (let index = 0; index < max; index += 1) {
       expect((await shards.live()).status).toBe(200);
     }
-    expectRefusal(await shards.live(), 429);
+    expectPublicCorpusRefusal(await shards.live(), 429);
     expect((await shards.stored()).status).toBe(200);
   },
   DB_TEST_TIMEOUT_MS, // timeout: an embedded Postgres answers one read at a time.
@@ -414,7 +339,7 @@ test(
     for (let index = address.max; index < global.max; index += 1) {
       expect((await shards.live(other)).status).toBe(200);
     }
-    expectRefusal(await shards.live(other), 503);
+    expectPublicCorpusRefusal(await shards.live(other), 503);
     expect((await shards.stored(other)).status).toBe(200);
     expect(shards.charges.get("public-corpus-global-sitemap")).toBe(
       global.max + 1,
@@ -486,7 +411,7 @@ for (const { caller, userAgent, pageCharges } of [
         expect((await kind.request(options)).status).toBe(kind.expected);
       }
       for (const { request } of kinds) {
-        expectRefusal(await request(options), 429);
+        expectPublicCorpusRefusal(await request(options), 429);
       }
       expect((await shards.page(options)).status).toBe(200);
       // Another address has its own allowance.

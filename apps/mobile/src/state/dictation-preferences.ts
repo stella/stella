@@ -38,6 +38,8 @@ export type DictationPreferences = {
   readonly cleanup: boolean;
   readonly style: DesktopDictationCleanupStyle;
   readonly translateTo: DesktopDictationTranslationLanguage | null;
+  readonly cleanupInstructions: string | null;
+  readonly cleanupModel: string | null;
   readonly microphone: DictationMicrophone;
   readonly citations: DictationCitationForm;
 };
@@ -58,6 +60,8 @@ export const DEFAULT_DICTATION_PREFERENCES: DictationPreferences = {
   cleanup: false,
   style: DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE,
   translateTo: null,
+  cleanupInstructions: null,
+  cleanupModel: null,
   microphone: "built-in",
   citations: DEFAULT_DICTATION_CITATION_FORM,
 };
@@ -79,6 +83,14 @@ const preferencesSchema = v.object({
   translateTo: v.fallback(
     v.nullable(v.picklist(DESKTOP_DICTATION_TRANSLATION_LANGUAGES)),
     DEFAULT_DICTATION_PREFERENCES.translateTo,
+  ),
+  cleanupInstructions: v.optional(
+    v.nullable(v.pipe(v.string(), v.maxLength(1000))),
+    null,
+  ),
+  cleanupModel: v.optional(
+    v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(256))),
+    null,
   ),
   // Kept before the microphone was a choice: the default.
   microphone: v.optional(

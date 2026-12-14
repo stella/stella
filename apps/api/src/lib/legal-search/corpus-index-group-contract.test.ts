@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
@@ -5,13 +6,19 @@ import {
   US_COURT_PARTITIONS,
   US_COURTS,
 } from "@stll/api-contract/us-courts";
+import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
 
+import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
+  CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES,
   CASE_LAW_INDEX_GROUP_CONTRACT_OF,
   CASE_LAW_INDEX_GROUP_NAMES,
   caseLawIndexGroupAt,
+  caseLawIndexGroupContractAt,
   caseLawIndexGroupCountriesAt,
   caseLawIndexGroupNamesAt,
+  isCaseLawIndexGroup,
+  POSTGRES_INTEGER_MAX,
 } from "@/api/lib/legal-search/case-law-index-groups";
 import {
   PROVISION_KEYS_FIELD,
@@ -34,6 +41,7 @@ import {
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexConfigFromManifest,
+  corpusIndexContractDigest,
   corpusIndexIdFromManifest,
   type CorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -548,16 +556,17 @@ test("each generation's USA contract gives its cursors an identity of their own"
 
 const V9 = CORPUS_INDEX_MANIFESTS.case_law_v9;
 
-const provisionKeysContract = (): ProvisionKeysGroupContract => {
-  const contract = resolveCorpusIndexGroupContract({
-    manifest: V9,
-    indexGroup: "cze",
-  });
+const provisionKeysContractOf = (
+  manifest: CorpusIndexManifest,
+  indexGroup: string,
+): ProvisionKeysGroupContract => {
+  const contract = resolveCorpusIndexGroupContract({ manifest, indexGroup });
   if (contract.type !== "provision_keys_v1") {
-    throw new Error(`cze resolved to ${contract.type}`);
+    throw new Error(`${indexGroup} resolved to ${contract.type}`);
   }
   return contract;
 };
+const provisionKeysContract = () => provisionKeysContractOf(V9, "cze");
 
 test("the group map is per generation: Czech keeps cs_sk until v9 and every other group is unmoved", () => {
   for (const order of [3, 5, 8]) {
@@ -630,6 +639,61 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
   });
 });
 
+test("a group's contract moves only from the generation that declares the change", () => {
+  for (const [group, { contract, fromGeneration }] of Object.entries(
+    CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES,
+  )) {
+    if (!isCaseLawIndexGroup(group)) {
+      panic(`Undeclared group: ${group}`);
+    }
+    expect(CASE_LAW_INDEX_GROUP_CONTRACT_OF[group]).not.toBe(contract);
+    expect(caseLawIndexGroupContractAt(fromGeneration - 1, group)).toBe(
+      CASE_LAW_INDEX_GROUP_CONTRACT_OF[group],
+    );
+    expect(caseLawIndexGroupContractAt(fromGeneration, group)).toBe(contract);
+  }
+  for (const group of CASE_LAW_INDEX_GROUP_NAMES) {
+    if (!Object.hasOwn(CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES, group)) {
+      expect(caseLawIndexGroupContractAt(POSTGRES_INTEGER_MAX, group)).toBe(
+        CASE_LAW_INDEX_GROUP_CONTRACT_OF[group],
+      );
+    }
+  }
+  // Every generation but v13 keeps the United States court partition.
+  expect(
+    Object.values(CORPUS_INDEX_MANIFESTS).flatMap((manifest) =>
+      manifest.family === "case_law" &&
+      caseLawManifestGroups(manifest).includes("usa")
+        ? [
+            [
+              manifest.generation,
+              resolveCorpusIndexGroupContract({ manifest, indexGroup: "usa" })
+                .type,
+            ],
+          ]
+        : [],
+    ),
+  ).toEqual([
+    ["case_law_v5", "court_partition_v1"],
+    ["case_law_v6", "court_partition_v1"],
+    ["case_law_v7", "court_partition_v1"],
+    ["case_law_v8", "court_partition_v1"],
+    ["case_law_v10", "court_partition_v1"],
+    ["case_law_v11", "court_partition_v1"],
+    ["case_law_v13", "provision_keys_v1"],
+  ]);
+  // A court filter adds no partition where the index maps none.
+  expect(
+    courtPartitionsForCourtFilter(
+      resolveCorpusIndexGroupContract({
+        manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+        indexGroup: "usa",
+      }),
+      "Supreme Court of the United States",
+    ),
+  ).toBeUndefined();
+});
+
 test("the serving generations enroll no Czech group and a group of a later generation is not theirs", () => {
   for (const manifest of [
     ...CASE_LAW_MANIFESTS,
@@ -673,6 +737,51 @@ test("the partial generation holds one group: Czech decisions with the provision
   expect(() => corpusIndexConfigFromManifest(V9, "case_law_v9_cze")).toThrow(
     "provision_keys_v1 group contract",
   );
+});
+
+test("a provision keys group states where its keys come from, and how they are read and built is part of its digest", () => {
+  const V13 = CORPUS_INDEX_MANIFESTS.case_law_v13;
+  const czech = provisionKeysContract();
+  const us = provisionKeysContractOf(V13, "usa");
+  expect(czech.keySource).toEqual({ type: "recorded_links" });
+  expect(czech.artifact.provisionKeys).not.toHaveProperty("source");
+  // The digest the Czech group was declared under before sources had names.
+  expect(czech.effectiveDigest).toBe(
+    "88a43349fc66da2b8e5a24344acfc0891830f71e867809cca0772bcc635f76ae",
+  );
+
+  const source = {
+    type: "us_code_reader",
+    readerRevision: US_CODE_READER_REVISION,
+    keyBuilderDigest: usKeyBuilderDigest(),
+  } as const;
+  expect(us.keySource).toEqual(source);
+  expect(us.artifact.provisionKeys.source).toEqual(source);
+  expect(us.effectiveDigest).toBe(corpusIndexContractDigest(us.artifact));
+  for (const other of [
+    { ...source, readerRevision: US_CODE_READER_REVISION + 1 },
+    { ...source, keyBuilderDigest: "0".repeat(64) },
+  ]) {
+    expect(
+      corpusIndexContractDigest({
+        ...us.artifact,
+        provisionKeys: { ...us.artifact.provisionKeys, source: other },
+      }),
+    ).not.toBe(us.effectiveDigest);
+  }
+  // The same field, mapped the same way, over each generation's own mapping.
+  const mappingOf = ({ indexConfig }: ProvisionKeysGroupContract) =>
+    indexConfig.doc_mapping.field_mappings.find(
+      ({ name }) => name === PROVISION_KEYS_FIELD,
+    ) ?? panic("The group maps no provision keys");
+  expect(mappingOf(us)).toEqual(mappingOf(czech));
+  expect(us.indexConfig.doc_mapping).toEqual({
+    ...V13.engine.indexConfig.doc_mapping,
+    field_mappings: [
+      ...V13.engine.indexConfig.doc_mapping.field_mappings,
+      mappingOf(us),
+    ],
+  });
 });
 
 test("the provision keys group maps one raw multi-valued keyword and changes nothing else", () => {

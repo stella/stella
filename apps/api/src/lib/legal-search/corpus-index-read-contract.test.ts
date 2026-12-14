@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { FUNCTION_WORDS } from "@stll/legal-morphology/function-words";
 
+import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   caseLawCorpusQueryFields,
   caseLawIndexGroupReadContract,
@@ -79,10 +80,44 @@ test("case-law reads use their generation's declared schema", () => {
   });
 });
 
+test("the opening clause is the passage kind exactly where a generation maps it", () => {
+  for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
+    const { openingPassageQuery } = corpusIndexReadContract(
+      manifest.family,
+      manifest.generation,
+    );
+    expect([manifest.generation, openingPassageQuery]).toEqual([
+      manifest.generation,
+      manifest.generation === "case_law_v13"
+        ? "passage_kind:opening"
+        : "is_opening:true",
+    ]);
+    if (manifest.family === "case_law") {
+      expect(
+        caseLawCorpusQueryFields({
+          generation: manifest.generation,
+          jurisdiction: undefined,
+          language: undefined,
+        }).openingPassageQuery,
+      ).toBe(openingPassageQuery);
+    }
+  }
+});
+
 test("legislation reads derive the opening marker from the manifest", () => {
   expect(corpusIndexReadContract("legislation", "legislation_v2")).toEqual({
     family: "legislation",
     openingPassageQuery: "is_opening:true",
+    textStemField: null,
+    positionalFields: new Set(["title", "text"]),
+    window: null,
+  });
+  expect(corpusIndexReadContract("legislation", "legislation_v4")).toEqual({
+    family: "legislation",
+    openingPassageQuery: "is_opening:true",
+    textStemField: "text_stem",
+    positionalFields: new Set(["title", "text"]),
+    window: CORPUS_INDEX_MANIFESTS.legislation_v4.projection.window,
   });
 });
 
@@ -94,6 +129,7 @@ test("extra fields and stemming both need a generation that maps them", () => {
       language: undefined,
     }),
   ).toEqual({
+    openingPassageQuery: "is_opening:true",
     surfaceFields: ["headnote"],
     keywordFields: [],
     functionWords: FUNCTION_WORDS.cs,
@@ -115,6 +151,7 @@ test("extra fields and stemming both need a generation that maps them", () => {
       language: undefined,
     }),
   ).toEqual({
+    openingPassageQuery: "is_opening:true",
     surfaceFields: ["headnote"],
     keywordFields: ["keywords"],
     functionWords: FUNCTION_WORDS.cs,
@@ -166,6 +203,7 @@ test("extra fields and stemming both need a generation that maps them", () => {
     // A generation that maps no stem companion still drops function words:
     // that is a decision about the reader's text, not about a field.
   ).toEqual({
+    openingPassageQuery: "is_opening:true",
     surfaceFields: [],
     keywordFields: [],
     functionWords: FUNCTION_WORDS.cs,
@@ -389,10 +427,15 @@ test("the panic carries the tagged contract error as its cause", () => {
   }
 });
 
-test("only the Czech group of the partial generation maps the provision keys field", () => {
-  expect(caseLawIndexGroupReadContract("case_law_v9", "cze")).toEqual({
-    provisionKeysField: "provision_keys",
-  });
+test("only the Czech group of v9 and the United States group of v13 map the provision keys field", () => {
+  for (const [generation, group] of [
+    ["case_law_v9", "cze"],
+    ["case_law_v13", "usa"],
+  ] as const) {
+    expect(caseLawIndexGroupReadContract(generation, group)).toEqual({
+      provisionKeysField: "provision_keys",
+    });
+  }
   for (const generation of [
     "case_law_v5",
     "case_law_v6",
@@ -429,11 +472,15 @@ test("the target serving a jurisdiction answers whether it has provision keys", 
   for (const jurisdiction of ["SVK", "POL", "AUT", "HUN", "EU", "USA"]) {
     expect(
       caseLawJurisdictionReadContract("case_law_v8", jurisdiction),
-    ).toEqual({ provisionKeysField: null });
+    ).toEqual({
+      provisionKeysField: null,
+    });
     // v9 holds none of them.
     expect(
       caseLawJurisdictionReadContract("case_law_v9", jurisdiction),
-    ).toEqual({ provisionKeysField: null });
+    ).toEqual({
+      provisionKeysField: null,
+    });
   }
   // A read spanning groups reaches indexes that do not map the field.
   expect(caseLawJurisdictionReadContract("case_law_v9", undefined)).toEqual({

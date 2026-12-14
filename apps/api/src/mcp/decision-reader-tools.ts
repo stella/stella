@@ -228,7 +228,7 @@ const openTool: TypedMcpToolHandler<
       return toolDataResult({
         status: "available",
         metadata,
-        outline: readerOutline(source.ast.blocks),
+        outline: readerOutline(source.ast),
         window: selected.window,
         truncated: selected.truncated,
       });
@@ -310,6 +310,9 @@ const blocksTool: TypedMcpToolHandler<
     content: {
       status: "available",
       phase: page.phase,
+      ...(page.otherEdition !== undefined && {
+        otherEdition: page.otherEdition,
+      }),
       items: page.items,
       blockFragments: page.blockFragments,
       citationAnchors: page.citationAnchors,

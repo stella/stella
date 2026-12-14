@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type {
+  BULK_REASONS,
+  BulkCourt,
   BulkDecisionRecord,
   BulkPackMember,
   BulkQuarantineRecord,
@@ -34,7 +36,7 @@ import {
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 
 /** A member's bytes before the shard writer gives them a place. */
-export type PlannedMember<Kind extends string = string> = {
+type PlannedMember<Kind extends string = string> = {
   kind: Kind;
   bytes: Uint8Array;
 };
@@ -58,15 +60,17 @@ export type PlannedBulkDecision =
     }
   | {
       type: "quarantined";
-      record: Omit<BulkQuarantineRecord, "raw"> & { raw: PlannedRaw | null };
+      record: Omit<BulkQuarantineRecord, "raw"> & { raw: PlannedRaw };
     };
 
 type PlanBulkDecisionOptions = {
+  court: BulkCourt;
   adapterKey: string;
   /** The source's row in the store the load writes to. */
   sourceId: SafeId<"caseLawSource">;
   /** The adapter's mapping of one publisher record, as the online path maps it. */
   result: IngestionResult;
+  refusalRaw: () => PlannedRaw;
 };
 
 const textEncoder = new TextEncoder();
@@ -102,7 +106,9 @@ const plannedRaw = (result: IngestionResult): PlannedRaw | null => {
 export const planBulkDecision = async ({
   adapterKey,
   sourceId,
+  court,
   result,
+  refusalRaw,
 }: PlanBulkDecisionOptions): Promise<PlannedBulkDecision> => {
   const contract = sourceContractForAdapter(adapterKey);
   // Both depend on what the store holds (a stored date, a held decision to
@@ -115,24 +121,23 @@ export const planBulkDecision = async ({
       `${adapterKey} declares a date policy or held-decision attachment, which a bulk plan cannot apply`,
     );
   }
-  // Until the observation is read, a refusal keeps the envelope as received.
-  let raw = plannedRaw(result);
-  const quarantine = (
-    stage: BulkQuarantineRecord["stage"],
-    error: { _tag: string; message: string },
+  const quarantine = <S extends keyof typeof BULK_REASONS>(
+    stage: S,
+    error: { _tag: (typeof BULK_REASONS)[S][number]; message: string },
   ): PlannedBulkDecision => ({
     type: "quarantined",
     record: {
       contractVersion: BULK_TRANSFORM_CONTRACT_VERSION,
       sourceKey: adapterKey,
       sourceDocumentId: result.sourceDocumentId ?? null,
+      court,
       stage,
       reason: error._tag,
       message: error.message,
-      raw,
+      raw: refusalRaw(),
     },
   });
-  if (raw === null) {
+  if (plannedRaw(result) === null) {
     return quarantine("map", {
       _tag: "BulkDecisionWithoutRawEnvelope",
       message: "The record maps to a decision with no raw envelope to store",
@@ -165,14 +170,13 @@ export const planBulkDecision = async ({
     metadataUrlSchema: contract.metadataUrlSchema,
   });
   // The online raw write stores the composed observation's envelope.
-  raw = plannedRaw(composed);
-  if (raw === null) {
+  const storedRaw = plannedRaw(composed);
+  if (storedRaw === null) {
     return quarantine("observe", {
       _tag: "BulkDecisionWithoutRawEnvelope",
       message: "The observation carries no raw envelope to store",
     });
   }
-  const storedRaw = raw;
 
   const projected = planDecisionProjection({
     languageIdentity: contract.languageIdentity,

@@ -9,6 +9,7 @@ import { readStatuteQueryReferences } from "@stll/api-contract/statute-query-int
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { normalizeUnicode } from "@stll/text-normalize";
+import { Temporal } from "@stll/time";
 
 import {
   corpusIndexGenerations,
@@ -31,11 +32,11 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { buildLegislationV2ProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
+import { buildCorpusProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import type { LegislationV2ProjectionInput } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
-import { corpusFreeTextClause } from "@/api/lib/legal-search/corpus-query";
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import { legislationCorpusQuery } from "@/api/lib/legal-search/legislation-query";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
@@ -51,12 +52,14 @@ import {
 
 import fixtureBaseline from "./fixtures/statute-recall/baseline.json";
 import fixtureDocuments from "./fixtures/statute-recall/documents.json";
+import inflectedQueries from "./fixtures/statute-recall/inflected-queries.json";
 import fixtureQueries from "./fixtures/statute-recall/queries.json";
 
 const runEngineTests = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
-const MANIFEST = CORPUS_INDEX_MANIFESTS.legislation_v2;
-const INDEX_ID = `legislation_v2_recall_${Date.now().toString(36)}`;
-const SERVING_INDEX_ID = corpusIndexId(MANIFEST.generation, "CZE");
+const RECALL_MANIFESTS = [
+  CORPUS_INDEX_MANIFESTS.legislation_v2,
+  CORPUS_INDEX_MANIFESTS.legislation_v4,
+] as const;
 const ENGINE_TIMEOUT_MS = 120_000;
 const FINGERPRINT = "a".repeat(64);
 const sourceId = toSafeId<"legislationSource">(
@@ -99,6 +102,12 @@ const PROTECTED_RELAXED_QUERY_ID = "land-register-good-faith";
 const protectedRelaxedQuery =
   fixtureQueries.find(({ id }) => id === PROTECTED_RELAXED_QUERY_ID) ??
   panic("Recall fixture is missing its protected relaxed-only query");
+
+type RecallQuery = {
+  id: string;
+  query: string;
+  expectedActs: readonly string[];
+};
 
 const documentSchema = v.object({
   id: v.string(),
@@ -275,9 +284,17 @@ test("the committed statute recall floor and nonempty coverage only increase", (
   }
 });
 
-describe.skipIf(!runEngineTests)(
-  "official statute act-level recall against the pinned engine",
-  () => {
+describe
+  .skipIf(!runEngineTests)
+  .each(
+    RECALL_MANIFESTS.map(
+      (manifest) => [manifest.generation, manifest] as const,
+    ),
+  )(
+  "official statute act-level recall of %s against the pinned engine",
+  (generation, manifest) => {
+    const INDEX_ID = `${generation}_recall_${Date.now().toString(36)}`;
+    const SERVING_INDEX_ID = corpusIndexId(generation, "CZE");
     let databaseClient: PGlite | undefined;
     let legislationDb: LegislationReadDb;
     let restoreSearch: (() => void) | undefined;
@@ -315,16 +332,16 @@ describe.skipIf(!runEngineTests)(
       );
       await db.insert(corpusIndexGenerations).values({
         family: "legislation",
-        generation: MANIFEST.generation,
+        generation,
         cluster: "q09",
-        manifestDigest: corpusIndexManifestDigest(MANIFEST),
+        manifestDigest: corpusIndexManifestDigest(manifest),
         status: "serving",
       });
       await db.insert(corpusIndexProjectionIntents).values(
         VERSIONS.map((version) => ({
           id: version.revision,
           family: "legislation" as const,
-          generation: MANIFEST.generation,
+          generation,
           entityId: version.id,
           epoch: 1n,
           fingerprint: FINGERPRINT,
@@ -339,7 +356,7 @@ describe.skipIf(!runEngineTests)(
       await db.insert(corpusIndexProjectionStates).values(
         VERSIONS.map((version) => ({
           family: "legislation" as const,
-          generation: MANIFEST.generation,
+          generation,
           entityId: version.id,
           desiredAction: "upsert" as const,
           desiredEpoch: 1n,
@@ -355,7 +372,7 @@ describe.skipIf(!runEngineTests)(
       );
 
       const created = await corpusClient.createIndex(
-        corpusFixtureIndexConfig(MANIFEST, INDEX_ID),
+        corpusFixtureIndexConfig(manifest, INDEX_ID),
         "unobserved",
       );
       if (created.isErr()) {
@@ -380,7 +397,10 @@ describe.skipIf(!runEngineTests)(
           eli: version.eli,
           ...EFFECTIVE_CONSOLIDATION,
         } satisfies LegislationV2ProjectionInput;
-        const built = buildLegislationV2ProjectionDocuments({
+        const built = buildCorpusProjectionDocuments({
+          family: "legislation",
+          manifest,
+          projectionEpoch: 1n,
           input,
           payload: { text: version.text, ast: null },
           revision: version.revision,
@@ -454,6 +474,51 @@ describe.skipIf(!runEngineTests)(
       }
     }, ENGINE_TIMEOUT_MS);
 
+    /** Where each query's expected act ranks on the public route's first page. */
+    const searchOutcomes = async (queries: readonly RecallQuery[]) => {
+      const definition = createPublicStatuteSearch(
+        async (body, _publicDb, observability) =>
+          await searchLegislationHandler(body, legislationDb, observability, {
+            provider: "corpus-index",
+            loadSearchConfigs: async () => [],
+          }),
+      );
+      await using app = serveStatuteSearch(definition);
+      const rows = [];
+      for (const fixture of queries) {
+        const response = await app.fetch(
+          statuteSearchRequest({
+            query: fixture.query,
+            country: "CZE",
+            limit: 10,
+          }),
+        );
+        expect(response.status, fixture.id).toBe(200);
+        const body: unknown = await response.json();
+        if (!v.is(searchLegislationSuccessResponseSchema, body)) {
+          panic("Public statute eval returned an invalid search response");
+        }
+        const expected = new Set(
+          fixture.expectedActs.map((act) => canonicalWorkEli(`cz/sb/${act}`)),
+        );
+        const index = body.items.findIndex((hit) =>
+          expected.has(canonicalWorkEli(hit.eli)),
+        );
+        const expectedHit =
+          index === -1
+            ? null
+            : (body.items.at(index) ??
+              panic("Expected act rank has no corresponding hit"));
+        rows.push({
+          id: fixture.id,
+          rank: index === -1 ? null : index + 1,
+          match: expectedHit === null ? null : expectedHit.match.type,
+          nonempty: body.items.length > 0,
+        });
+      }
+      return rows;
+    };
+
     test(
       "the protected official passage is retrieved only through public relaxed search",
       async () => {
@@ -491,7 +556,12 @@ describe.skipIf(!runEngineTests)(
           panic("Protected public statute query returned an invalid response");
         }
         const reads = engineReads.slice(firstRead);
-        const strictClause = corpusFreeTextClause(protectedRelaxedQuery.query);
+        const strictClause = legislationCorpusQuery({
+          request: { query: protectedRelaxedQuery.query, jurisdiction: "CZE" },
+          generation,
+          match: "strict",
+          now: () => Temporal.Now.instant(),
+        });
         expect(strictClause).not.toBeNull();
         if (strictClause === null) {
           panic("Protected query has no strict search clause");
@@ -528,46 +598,7 @@ describe.skipIf(!runEngineTests)(
     test(
       "public statute search preserves its measured top-five act recall and nonempty pages",
       async () => {
-        const definition = createPublicStatuteSearch(
-          async (body, _publicDb, observability) =>
-            await searchLegislationHandler(body, legislationDb, observability, {
-              provider: "corpus-index",
-              loadSearchConfigs: async () => [],
-            }),
-        );
-        await using app = serveStatuteSearch(definition);
-        const rows = [];
-        for (const fixture of fixtureQueries) {
-          const response = await app.fetch(
-            statuteSearchRequest({
-              query: fixture.query,
-              country: "CZE",
-              limit: 10,
-            }),
-          );
-          expect(response.status, fixture.id).toBe(200);
-          const body: unknown = await response.json();
-          if (!v.is(searchLegislationSuccessResponseSchema, body)) {
-            panic("Public statute eval returned an invalid search response");
-          }
-          const expected = new Set(
-            fixture.expectedActs.map((act) => canonicalWorkEli(`cz/sb/${act}`)),
-          );
-          const index = body.items.findIndex((hit) =>
-            expected.has(canonicalWorkEli(hit.eli)),
-          );
-          const expectedHit =
-            index === -1
-              ? null
-              : (body.items.at(index) ??
-                panic("Expected act rank has no corresponding hit"));
-          rows.push({
-            id: fixture.id,
-            rank: index === -1 ? null : index + 1,
-            match: expectedHit === null ? null : expectedHit.match.type,
-            nonempty: body.items.length > 0,
-          });
-        }
+        const rows = await searchOutcomes(fixtureQueries);
         const top5 = rows.filter(
           ({ rank }) => rank !== null && rank <= 5,
         ).length;
@@ -628,6 +659,27 @@ describe.skipIf(!runEngineTests)(
         expect(emptyRegressions.map(({ id }) => id)).toEqual([]);
         if (top5 > STATUTE_RECALL_TOP5_FLOOR) {
           console.info(`Raise STATUTE_RECALL_TOP5_FLOOR to ${top5}.`);
+        }
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+
+    // timeout: one real-engine search per query on the public route.
+    test(
+      "a search in another case or number finds its act in full where the generation holds stems",
+      async () => {
+        const rows = await searchOutcomes(inflectedQueries);
+        const strict = rows.filter(
+          ({ rank, match }) => rank !== null && rank <= 5 && match === "strict",
+        );
+        console.info(
+          `Inflected statute recall of ${generation}: ${JSON.stringify(rows)}`,
+        );
+        if (manifest.generation === "legislation_v4") {
+          expect(strict).toEqual(rows);
+        } else {
+          // Without stems these words are not the ones the acts are written in.
+          expect(strict.length).toBeLessThan(rows.length);
         }
       },
       ENGINE_TIMEOUT_MS,

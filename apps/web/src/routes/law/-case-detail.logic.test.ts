@@ -140,6 +140,30 @@ test("textless decision heads stay noindex until the text arrives", async () => 
       decision: { ...decision, hasDocument: true },
       params,
     });
+    const blockedHead = await createPublicCaseLawDecisionHead({
+      decision: {
+        ...decision,
+        hasDocument: true,
+        metadata: {
+          publisherBlocked: { blocked: true, dateBlocked: "2020-01-01" },
+        },
+      },
+      params,
+    });
+    expect(blockedHead.meta.at(1)).toEqual(emptyHead.meta.at(1));
+    expect(blockedHead.links).toEqual([]);
+    const unblockedHead = await createPublicCaseLawDecisionHead({
+      decision: {
+        ...decision,
+        hasDocument: true,
+        metadata: {
+          publisherBlocked: { blocked: false, dateBlocked: null },
+        },
+      },
+      params,
+    });
+    expect(unblockedHead.meta.at(1)).toEqual(textHead.meta.at(1));
+    expect(unblockedHead.links).toEqual(textHead.links);
     const existingHead = createPublicLawHead({
       path: "/law/cases",
       title: "Test",
@@ -164,6 +188,7 @@ test("textless decision heads stay noindex until the text arrives", async () => 
 test("a readable decision omits textless language variants from alternate links", async () => {
   const variant = {
     caseNumber: "1",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     country: "CZE",
     court: "Synthetic court",
     decisionDate: null,

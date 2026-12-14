@@ -398,6 +398,17 @@ const open = async (
             autoCleanup: true,
           };
         },
+        transcribe_start_live: () => ({
+          job: 1,
+          model: {
+            id: "elevenlabs-direct/scribe-v3",
+            displayName: "Scribe v3",
+            provider: "ElevenLabs",
+            retainsData: false,
+          },
+          autoCleanup: true,
+        }),
+        transcribe_stop: () => null,
       };
     },
   });
@@ -1375,6 +1386,57 @@ test("a transcript is deleted from the list once the delete is confirmed", async
   await page.reload();
   await expect(historyRow(page, "Jednání o smíru")).toBeVisible();
   await expect(settlement).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("live microphone recording streams into the editor, finishes cleanly, and saves without audio", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  const t = en.transcribe;
+  await chooseMatter(page);
+  await page.getByRole("button", { name: t.drop.record }).click();
+
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-live-level", -18);
+  await emitTauriEvent(page, "transcribe-piece", {
+    job: 1,
+    index: 0,
+    startMs: 0,
+    endMs: 12_000,
+    pauseBeforeMs: 0,
+    text: "Memo to file. I spoke with opposing counsel about the revised schedule.",
+  });
+  await expect(
+    page.getByText("I spoke with opposing counsel about the revised schedule."),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: t.live.finish }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.finishing,
+  );
+  expect((await lastCall(page, "transcribe_stop"))["job"]).toBe(1);
+
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "done",
+    job: 1,
+    durationMs: 12_000,
+  });
+  await expect(
+    page.getByRole("heading", { name: "Memo to file" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: t.result.saveToMatter }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Memo to file 2026-11-14",
+  );
+  expect(
+    await lastCall(page, "transcribe_save_to_matter_folder"),
+  ).toMatchObject({
+    request: { includeAudio: false },
+  });
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

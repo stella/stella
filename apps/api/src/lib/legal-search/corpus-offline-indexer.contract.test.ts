@@ -145,6 +145,7 @@ const caseLawDecisions = ({
     const documents = buildCaseLawProjectionDocuments({
       manifest,
       revision,
+      projectionEpoch: 1n,
       payload: {
         text: Array.from(
           { length: paragraphs },

@@ -720,6 +720,9 @@
     "transcribing": "Átírás…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Koppintson a Billentyűzet beállításainak megnyitása gombra, és kapcsolja be a stella billentyűzetet.",
+    "androidSetupMic": "Engedélyezze a mikrofonhoz való hozzáférést, hogy a billentyűzet közvetlenül rögzíthessen.",
+    "androidSetupSwitch": "Koppintson a Billentyűzet váltása gombra vagy bármely alkalmazásban a billentyűzet ikonra, és válassza a stella lehetőséget.",
     "fullAccessBody": "A billentyűzetek nem használhatják a mikrofont, ezért a stella alkalmazás rögzít és ír át helyettük, ugyanúgy, mint egy beszélgetésben. A teljes hozzáféréssel a billentyűzet és az alkalmazás ezen az iPhone-on átadhatja egymásnak a diktálás kezdetét, végét és szövegét. A billentyűzet semmit nem tárol abból, amit gépel, és saját maga nem kapcsolódik a hálózathoz.",
     "fullAccessNotSeen": "A billentyűzet még nem futott teljes hozzáféréssel.",
     "fullAccessOn": "A billentyűzet teljes hozzáféréssel fut.",
@@ -731,6 +734,7 @@
     "micDenied": "A stella nem használhatja a mikrofont. Engedélyezze a Beállításokban.",
     "micFailed": "A mikrofont nem sikerült bekapcsolni. Próbálja újra.",
     "micOff": "A mikrofon ki van kapcsolva. A diktáláshoz koppintson a billentyűzet mikrofonjára.",
+    "openKeyboardSettings": "Billentyűzet beállításainak megnyitása",
     "openSettings": "Beállítások megnyitása",
     "recordingHere": "Rögzítés a stella billentyűzet számára. Térjen vissza az alkalmazásba, amelyben gépelt, a bal felső vissza hivatkozással vagy az alsó szélen való legyintéssel, és a diktálást a billentyűzeten állítsa le.",
     "settingsHint": "Diktáljon bármelyik alkalmazásba a billentyűzet mikrofonjával.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Ugyanezen a képernyőn kapcsolja be a Teljes hozzáférés engedélyezése lehetőséget.",
     "setupSwitch": "Bármelyik alkalmazásban tartsa lenyomva a földgömb gombot, és válassza a stella billentyűzetet.",
     "setupTitle": "Bekapcsolás",
+    "switchKeyboard": "Billentyűzet váltása",
     "title": "stella billentyűzet",
     "warmActive": "A mikrofon eddig marad készenlétben: {time}.",
     "warmHint": "Ennyi ideig a stella diktálás után a háttérben nyitva tartja a mikrofont, így a következő diktálás közvetlenül a billentyűzetről indul. Az iOS közben mutatja a mikrofon jelzőjét. Semmit nem rögzít és nem küld el, amíg nem koppint a billentyűzet mikrofonjára. Kikapcsolva a billentyűzet minden diktáláshoz megnyitja a stella alkalmazást.",
@@ -1067,6 +1072,11 @@
     "toggleList": "Lista megjelenítése vagy elrejtése"
   },
   "signIn": {
+    "continueWithApple": "Folytatás Apple-fiókkal",
+    "continueWithEmail": "Folytatás e-mail-címmel",
+    "continueWithGoogle": "Folytatás Google-fiókkal",
+    "continueWithMicrosoft": "Folytatás Microsoft-fiókkal",
+    "continueWithSso": "Egyszeri bejelentkezés (SSO)",
     "done": "Kész",
     "errors": {
       "address": "Adjon meg egy https-címet, például: stella.example.com.",

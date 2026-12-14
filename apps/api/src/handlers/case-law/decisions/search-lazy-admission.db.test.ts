@@ -212,6 +212,7 @@ beforeAll(async () => {
       },
       payload: { text: textOf(index), ast: null },
       revision,
+      projectionEpoch: 1n,
     });
     passages.push(...documents);
     // A superseded copy the index still holds, scored on its own and written

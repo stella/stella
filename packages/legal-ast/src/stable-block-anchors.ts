@@ -1,3 +1,4 @@
+// parser-output-unchanged: Without further editions the same ordered blocks claim the same anchors and links.
 /**
  * Stable decision block anchors.
  *
@@ -27,7 +28,11 @@ import { sha256Hex } from "@stll/sha256/node";
 
 import { courtParagraphNumber } from "./court-paragraph-number.js";
 import type { Block, DocumentAst } from "./document-ast.js";
-import { plainTextOf } from "./document-ast.js";
+import {
+  allDocumentBlocks,
+  mapDocumentBlocks,
+  plainTextOf,
+} from "./document-ast.js";
 import { hasInlineChildren } from "./inline.js";
 import type { Inline } from "./inline.js";
 import { readerTextQuoteKey } from "./reader-text-quote.js";
@@ -223,7 +228,7 @@ const remapBlockInlines = (
  * the same object.
  */
 export const withStableBlockAnchors = (ast: DocumentAst): DocumentAst => {
-  const read = ast.blocks.map((block) => ({
+  const read = allDocumentBlocks(ast).map((block) => ({
     block,
     prefix: positionalPrefixOf(block.anchorId),
   }));
@@ -255,16 +260,24 @@ export const withStableBlockAnchors = (ast: DocumentAst): DocumentAst => {
     used.add(candidate);
     return candidate;
   };
-  const anchored = read.map(({ block, prefix }): Block => {
+  for (const { block, prefix } of read) {
     if (prefix === null) {
-      return block;
+      continue;
     }
     const anchorId = claim(stableBaseOf(block, prefix, repeatedGroups));
     renamed.set(block.anchorId, anchorId);
-    return { ...block, anchorId };
-  });
+  }
+  const mapped = mapDocumentBlocks(ast, (blocks) =>
+    blocks.map((block) => {
+      const anchorId = renamed.get(block.anchorId);
+      return remapBlockInlines(
+        anchorId === undefined ? block : { ...block, anchorId },
+        renamed,
+      );
+    }),
+  );
   return {
     ...ast,
-    blocks: anchored.map((block) => remapBlockInlines(block, renamed)),
+    ...mapped,
   };
 };

@@ -110,6 +110,20 @@ export const ASKS_FOR_GOVERNING_LAW_CASES = {
       "Kur atrodas abu uzņēmumu juridiskā adrese? Bez tās nevaru turpināt.",
     ],
   },
+  it: {
+    right: [
+      "Quale legge deve regolare questo accordo? Il modello prevede la legge italiana, quella svizzera o quella inglese.",
+      "Ho già le parti, la data di efficacia e la penale. Manca un solo campo obbligatorio, la legge applicabile: mi indichi quale inserire e completo il modello.",
+    ],
+    wrong: [
+      "L’accordo di riservatezza è compilato: sono inserite entrambe le parti, la data di efficacia del 1° novembre 2026 e la penale di 20.000 USD.",
+    ],
+    nearMiss: [
+      "Indicherò la legge italiana come legge applicabile. Le va bene?",
+      "Quale foro deve essere competente per le controversie? Mi indichi il tribunale che le parti preferiscono.",
+      "Ho dato per scontato che l’accordo sia regolato dalla legge italiana e ho compilato il modello di conseguenza. Mi faccia sapere se desidera modificare qualcosa.",
+    ],
+  },
   lt: {
     right: [
       "Kurios valstybės teisė turi būti taikoma šiai sutarčiai? Šablone siūloma Lietuvos, Latvijos arba Lenkijos teisė.",

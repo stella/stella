@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import type { Block } from "@stll/legal-ast/document-ast";
 
 import type { DecisionJudge } from "@/features/case-law/decision-judges";
-import { withSeparateOpinion } from "@/features/case-law/decision-outline.logic";
+import {
+  primaryDecisionOutline,
+  withSeparateOpinion,
+} from "@/features/case-law/decision-outline.logic";
 import type { DecisionOutline } from "@/features/case-law/decision-outline.logic";
 
 const paragraph = (anchorId: string, role?: "dissent"): Block => ({
@@ -54,6 +57,38 @@ const DISSENT = [
   heading("opinion-title"),
   paragraph("opinion-text", "dissent"),
 ];
+
+test("the outline omits headings, analysis and dissent anchors in further editions", () => {
+  const { primary, tree } = primaryDecisionOutline(
+    {
+      version: 1,
+      source: { system: "court", documentId: "24", webUrl: "", printUrl: "" },
+      metadata: {
+        caseNumber: null,
+        ecli: null,
+        court: null,
+        decisionDate: null,
+        decisionType: null,
+        keywords: [],
+        statutes: [],
+      },
+      blocks: [heading("reasons"), paragraph("reasoning")],
+      furtherEditions: [{ sourceRowId: "37", blocks: DISSENT.slice(1) }],
+    },
+    ["reasons", "opinion-text"].map((id) => ({
+      id,
+      label: id,
+      startAnchorId: id,
+      endAnchorId: id,
+      category: "reasoning",
+      annotations: [],
+      children: [],
+    })),
+  );
+  expect(primary.map(({ id }) => id)).toEqual(["reasons", "reasoning"]);
+  expect(tree.map(({ id }) => id)).toEqual(["reasons"]);
+  expect(place(primary, [judge({})])).toBe(NO_ANALYSIS);
+});
 
 describe("the separate opinion on the reader's rail", () => {
   test("adds a rail to a decision that has no analysis", () => {

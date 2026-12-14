@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
   createPublicStatuteSitemapXml,
   fetchPublicStatuteSitemapWorks,
-  SITEMAP_XML_RESPONSE_HEADERS,
+  STATUTE_SITEMAP_XML_RESPONSE_HEADERS,
 } from "@/features/statutes/statute-sitemap";
 import { isPublicLawSitemapEnabled } from "@/lib/public-law-launch";
 import { createSitemapReadFailureResponse } from "@/lib/public-sitemap";
@@ -27,7 +27,7 @@ export const Route = createFileRoute(
         return works.isErr()
           ? createSitemapReadFailureResponse(works.error)
           : new Response(createPublicStatuteSitemapXml(works.value), {
-              headers: SITEMAP_XML_RESPONSE_HEADERS,
+              headers: STATUTE_SITEMAP_XML_RESPONSE_HEADERS,
             });
       },
     },

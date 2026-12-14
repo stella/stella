@@ -280,7 +280,8 @@
     "scripts/document-identity-guard.test.ts": ["**"],
     "scripts/document-worker-storage-boundary.test.ts": [
       "apps/api/src/**",
-      "packages/**"
+      "packages/**",
+      "scripts/guard-rollouts/**"
     ],
     "scripts/dom-test-isolation.test.ts": ["**"],
     "scripts/download-run-artifact.test.ts": ["**"],
@@ -362,13 +363,13 @@
     "scripts/merge-hold-census.test.ts": ["**"],
     "scripts/merge-web-assets.test.ts": ["**"],
     "scripts/migration-catalog.test.ts": ["**"],
+    "scripts/migration-commute.test.ts": ["**"],
     "scripts/migration-lock-census.test.ts": ["**"],
+    "scripts/migration-order-refs.test.ts": ["**"],
     "scripts/migration-rehearsal-startup-refusal.test.ts": ["**"],
     "scripts/migration-rehearsal-writer-gap.test.ts": ["**"],
-    "scripts/migration-restamp.test.ts": ["**"],
     "scripts/migration-restamp-targets.test.ts": ["**"],
-    "scripts/migration-commute.test.ts": ["**"],
-    "scripts/migration-order-refs.test.ts": ["**"],
+    "scripts/migration-restamp.test.ts": ["**"],
     "scripts/model-catalog-check.test.ts": ["**"],
     "scripts/mutation-query-census.test.ts": ["**"],
     "scripts/network-baseline-comparison.test.ts": ["**"],
@@ -404,6 +405,10 @@
     "scripts/parser-output-derived.test.ts": ["**"],
     "scripts/parser-output-diff.test.ts": ["**"],
     "scripts/parser-registry.test.ts": ["**"],
+    "scripts/perf-hotspots.test.ts": [
+      "scripts/perf-hotspots.ts",
+      "scripts/perf-hotspots.test.ts"
+    ],
     "scripts/plan-output-codec.test.ts": ["**"],
     "scripts/post-staging-verification.test.ts": ["**"],
     "scripts/postgres-test-maintenance-workflow.test.ts": ["**"],
@@ -460,14 +465,14 @@
     "scripts/release-candidate-served-commit.test.ts": ["**"],
     "scripts/release-channel.test.sh": ["**"],
     "scripts/release-complete.test.ts": ["**"],
-    "scripts/release-environment-reviewers.test.ts": ["**"],
-    "scripts/release-failed-rc.test.ts": ["**"],
-    "scripts/release-final-graph.test.ts": ["**"],
-    "scripts/release-finalize-eligibility.test.ts": ["**"],
     "scripts/release-create-once.test.ts": [
       ".github/workflows/release.yml",
       "scripts/release-create-once.sh"
     ],
+    "scripts/release-environment-reviewers.test.ts": ["**"],
+    "scripts/release-failed-rc.test.ts": ["**"],
+    "scripts/release-final-graph.test.ts": ["**"],
+    "scripts/release-finalize-eligibility.test.ts": ["**"],
     "scripts/release-finalize.test.ts": ["**"],
     "scripts/release-gate.test.ts": ["**"],
     "scripts/release-health-workflow.test.ts": ["**"],

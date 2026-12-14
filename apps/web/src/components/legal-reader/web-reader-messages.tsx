@@ -22,6 +22,7 @@ export const useWebReaderMessages = (): ReaderMessages => {
     "folio.comment": t("folio.comment"),
     "legalReader.annotations.highlight": t("legalReader.annotations.highlight"),
     "caseLaw.reader.headMatter": t("caseLaw.reader.headMatter"),
+    "caseLaw.reader.otherEdition": t("caseLaw.reader.otherEdition"),
     "caseLaw.notesFilter.ai": t("caseLaw.notesFilter.ai"),
     "common.court": t("common.court"),
     "statutes.wordingVersionUnknown": t("statutes.wordingVersionUnknown"),

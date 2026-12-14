@@ -133,6 +133,8 @@
       "react-native": "./src/components/matter-icon.native.tsx",
       "default": "./src/components/matter-icon.tsx"
     },
+    "./matter-option-label": "./src/components/matter-option-label.tsx",
+    "./matter-picker-popover": "./src/components/matter-picker-popover.tsx",
     "./matter-colors": "./src/lib/matter-colors.ts",
     "./menu": "./src/components/menu.tsx",
     "./menu-section": "./src/components/menu-section.tsx",

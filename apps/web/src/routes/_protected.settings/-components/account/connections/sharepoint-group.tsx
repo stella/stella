@@ -33,6 +33,7 @@ import { Timestamp } from "@/components/timestamp";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_CONNECTION_STATE,
+  SHAREPOINT_FILE_GRANT,
   type SharepointAccess,
   sharepointConnectionState,
 } from "@/features/sharepoint/sharepoint-access.logic";
@@ -172,7 +173,9 @@ const SharepointConnectionContent = ({
   const connectButton = (label: string) => (
     <Button
       loading={connect.isPending}
-      onClick={() => connect.mutate()}
+      onClick={() =>
+        connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.read })
+      }
       size="xs"
       variant="outline"
     >

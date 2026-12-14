@@ -150,6 +150,14 @@ const VIEW_NAMES = {
     todos: "Feladatok",
     correspondence: "Levelezés",
   },
+  it: {
+    overview: "Panoramica",
+    table: "Tabella",
+    files: "File",
+    lists: "Elenchi",
+    todos: "Da fare",
+    correspondence: "Corrispondenza",
+  },
   lt: {
     overview: "Apžvalga",
     table: "Lentelė",

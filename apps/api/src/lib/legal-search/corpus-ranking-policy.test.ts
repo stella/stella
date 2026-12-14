@@ -48,6 +48,7 @@ const rankingTestOptions = {
   parsedCursor: null,
   snippetFields: [],
   projectionRevisionField: "projection_revision",
+  hitSplitFields: null,
   extractId: (hit) =>
     typeof hit["document_id"] === "string" ? hit["document_id"] : null,
   extractSnippet: () => null,
@@ -342,6 +343,7 @@ test("BM25 ranking replays a bounded deduplicated universe with scale-invariant 
       parsedCursor,
       snippetFields: [],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,

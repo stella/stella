@@ -164,6 +164,27 @@ const windowAst = (ast: DocumentAst, limits: DocumentWindowBudget) => {
 };
 
 describe("windowDocumentAst", () => {
+  test("a partial window leaves other editions and their headings for the whole read", () => {
+    const blocks = [
+      { type: "paragraph", id: "a" },
+      { type: "paragraph", id: "b" },
+      { type: "heading", id: "c" },
+    ];
+    const source = {
+      blocks: blocks.slice(0, 1),
+      furtherEditions: [{ sourceRowId: "9", blocks: blocks.slice(1) }],
+    };
+    const read = windowDocumentText(
+      { documentAst: source, fulltext: null },
+      { headBytes: blocksBytes(blocks.slice(0, 2)), outlineBytes: 200 },
+    );
+    expect(read.documentAst?.blocks).toEqual(blocks.slice(0, 1));
+    expect(read.documentAst).not.toHaveProperty("furtherEditions");
+    expect(read.documentWindow).toMatchObject({
+      headBlockCount: 1,
+      blockCount: 3,
+    });
+  });
   test("a head and its later headings never serialize past the budget", () => {
     assertProperty(
       "a head and its later headings never serialize past the budget",

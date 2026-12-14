@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
+import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -22,6 +23,7 @@ import {
 } from "@/api/lib/legal-search/case-law-multi-country";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
+import type { COMPAT_SEARCH_OUTPUT_SCHEMA } from "@/api/mcp/compat-contract";
 import {
   createCompatCorpusContinuation,
   readCompatStatute,
@@ -79,6 +81,7 @@ const emptyCatalogsByWorkspace = async ({
 const decisionHit = {
   decisionId: DECISION_ID,
   caseNumber: "29 Cdo 1234/2020",
+  caseNumberType: "case-number" as const,
   court: "Nejvyšší soud",
   country: "CZE",
   language: "cs",
@@ -241,7 +244,7 @@ const createContext = ({
 };
 
 type CompatPayload = {
-  results?: { id: string; title: string; url: string; source_url?: string }[];
+  results?: InferOutput<typeof COMPAT_SEARCH_OUTPUT_SCHEMA>["results"];
   nextCursor?: string | null;
   id?: string;
   title?: string;
@@ -618,6 +621,10 @@ describe("compat search reaching the public corpus", () => {
         id: `decision:${DECISION_ID}`,
         // The heading a `fetch` on this id answers with, minted once.
         title: "Nejvyšší soud 29 Cdo 1234/2020",
+        reference: {
+          caseNumber: decisionHit.caseNumber,
+          caseNumberType: decisionHit.caseNumberType,
+        },
         url: `${APP_BASE_URL}/law/cze/cases/nejvyssi-soud/29-cdo-1234-2020`,
         source_url: "https://example.test/decision",
       });
@@ -633,6 +640,7 @@ describe("compat search reaching the public corpus", () => {
     const ENGLISH_ID = "019dce0c-e98c-7000-a129-07b2b5486973";
     const version = (id: string, language: string) => ({
       caseNumber: decisionHit.caseNumber,
+      caseNumberType: "case-number" as const,
       country: decisionHit.country,
       court: decisionHit.court,
       decisionDate: "2020-06-01",
@@ -1182,6 +1190,58 @@ describe("the law audience reaches no matter data", () => {
       expect(payload.error?.code).toBe("validation_error");
       expect(payload.error?.issues?.at(0)?.path).toBe("id");
       expect(searchProviderSearchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  test("fetch exports a marked edition even when the stored fulltext is unmarked", async () => {
+    await withCorpus(async () => {
+      const texts = ["The order stands.", "Rehearing was denied."];
+      const blocks = texts.map((plainText, index) => ({
+        type: "paragraph" as const,
+        id: `row-${index}`,
+        anchorId: `p-${index}`,
+        plainText,
+        inlines: [{ type: "text" as const, text: plainText }],
+      }));
+      readGatedDecisionMock.mockResolvedValue({
+        ...decisionHit,
+        id: DECISION_ID,
+        citationsFrom: [],
+        citationsTo: [],
+        citationsNextCursor: null,
+        fulltext: texts.join("\n\n"),
+        source: { allowsDerivedAi: true },
+        documentAst: {
+          version: 1,
+          source: {
+            system: "courtlistener",
+            documentId: "14",
+            webUrl: "",
+            printUrl: "",
+          },
+          metadata: {
+            caseNumber: null,
+            ecli: null,
+            court: null,
+            decisionDate: null,
+            decisionType: null,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: blocks.slice(0, 1),
+          furtherEditions: [{ sourceRowId: "19", blocks: blocks.slice(1) }],
+        },
+      });
+      const payload = await run({
+        context: createContext({ searchProvider: forbiddenSearchProvider }),
+        mode: "law",
+        call: async (context) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `decision:${DECISION_ID}` }, context }),
+      });
+      expect(payload.text).toBe(texts.join("\n\n[Other edition]\n\n"));
     });
   });
 

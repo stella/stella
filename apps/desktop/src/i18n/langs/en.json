@@ -1564,6 +1564,7 @@
       "description": "Dictaphone files, voice memos, voice messages, meeting recordings or a video’s sound.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR, and MP4 or MOV video. Up to 4 hours.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR, and MP4 or MOV video. Up to 4 hours.",
+      "record": "Record",
       "release": "Release to transcribe",
       "title": "Drop a recording here"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} is ready. Check how it will be transcribed above, then start.",
       "start": "Start transcribing"
+    },
+    "live": {
+      "failed": "The microphone could not be opened. Check microphone permission and try again.",
+      "finish": "Finish",
+      "format": "Live",
+      "starting": "Starting microphone…",
+      "title": "Voice dictation"
     },
     "matter": {
       "clearSearch": "Clear search",

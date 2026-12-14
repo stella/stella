@@ -242,3 +242,45 @@ describe("advertised output schemas survive a deploy that widens a result", () =
     ).toEqual([]);
   });
 });
+
+test("every search and compat case number requires its reference type", () => {
+  const seen = new Set<string>();
+  const check = (name: string, node: unknown) => {
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        check(name, child);
+      }
+      return;
+    }
+    if (!isRecord(node)) {
+      return;
+    }
+    const fields = node["properties"];
+    if (isRecord(fields) && "caseNumber" in fields) {
+      seen.add(name);
+      expect(fields, name).toHaveProperty("caseNumberType");
+      expect(node["required"], name).toContain("caseNumberType");
+    }
+    for (const child of Object.values(node)) {
+      check(name, child);
+    }
+  };
+  for (const name of ["search_case_law", "search", "fetch"]) {
+    for (const mode of MCP_MODES) {
+      // Listings compact nested objects at depth three. The executable
+      // contract still checks every field, including partial results.
+      const contract = resolveMcpToolOutputContract(name, mode);
+      if (contract) {
+        check(
+          name,
+          toJsonSchema(contract.outputSchemaSource, {
+            errorMode: "ignore",
+            target: "draft-07",
+            typeMode: "input",
+          }),
+        );
+      }
+    }
+    expect(seen.has(name), name).toBe(true);
+  }
+});

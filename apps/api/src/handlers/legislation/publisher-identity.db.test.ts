@@ -12,12 +12,12 @@ import {
   legislationWorkIdentifiers,
 } from "@/api/db/schema";
 import { resolveStatuteWorkVersion } from "@/api/handlers/legislation/by-eli";
-import { processLegislationDocument } from "@/api/handlers/legislation/ingestion";
 import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { isRecord } from "@/api/lib/type-guards";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -101,7 +101,9 @@ const document = ({
 });
 
 const store = async (input: LegislationDocumentInput) => {
-  const result = await processLegislationDocument(input, scopedDb, { corpus });
+  const result = await processSingleLegislationDocument(input, scopedDb, {
+    corpus,
+  });
   if (result.type !== "stored") {
     return panic(`expected stored legislation, got ${result.type}`);
   }

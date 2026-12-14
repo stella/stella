@@ -118,7 +118,7 @@ export const readBulkShard = async (
       raw.member,
       ...(payload.type === "corpus" ? payload.members : []),
     ]),
-    ...quarantined.flatMap(({ raw }) => (raw === null ? [] : [raw.member])),
+    ...quarantined.map(({ raw }) => raw.member),
   ];
   // The writer appends members in order, so their ranges tile the file:
   // each starts where the one before it ended.

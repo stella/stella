@@ -1,3 +1,4 @@
+// parser-output-unchanged: only previously refused clusters without a legal reference gain a source identity.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 // parser-output-unchanged: CourtListener parser imports moved to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
@@ -47,6 +48,7 @@ import {
   readCaseNumberList,
 } from "@stll/legal-ast/decision-docket-list";
 import {
+  courtListenerClusterReference,
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
@@ -167,7 +169,8 @@ const primaryReferenceTypeOf = (
   type: DecisionIdentifier["type"],
 ): DecisionPrimaryReferenceType =>
   type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION ||
-  type === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION
+  type === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION ||
+  type === DECISION_IDENTIFIER_TYPES.SOURCE_RECORD
     ? type
     : DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
 
@@ -223,18 +226,11 @@ const planReferences = (
   const primary =
     [...usReports, ...reporters].at(0)?.identifier ??
     docket.at(0) ??
-    neutrals.at(0)?.identifier;
-  if (primary === undefined) {
-    return Result.err({
-      reason: COURTLISTENER_REJECTION_REASON.MISSING_PRIMARY_REFERENCE,
-      diagnostics: [
-        {
-          path: "citations",
-          detail: "no reporter tuple, docket or neutral citation",
-        },
-      ],
-    });
-  }
+    neutrals.at(0)?.identifier ??
+    ({
+      type: DECISION_IDENTIFIER_TYPES.SOURCE_RECORD,
+      value: courtListenerClusterReference(admitted.clusterId),
+    } as const);
 
   const candidates = [
     primary,
@@ -406,6 +402,28 @@ const stated = (
     Object.entries(values).filter(([, value]) => hasVisibleText(value)),
   );
 
+const opinionAttributionOf = ({
+  extractedByOcr,
+  perCuriam,
+  row,
+  type,
+}: AdmittedOpinion) => ({
+  opinionId: row.id,
+  type,
+  perCuriam,
+  extractedByOcr,
+  ...stated({
+    authorStr: row.author_str,
+    authorId: row.author_id,
+    joinedByStr: row.joined_by_str,
+  }),
+});
+
+/** What the publisher states about the rows kept as further editions. */
+export const furtherEditionAttribution = (
+  opinions: readonly AdmittedOpinion[],
+) => opinions.toSorted(compareOpinionOrder).map(opinionAttributionOf);
+
 const planMetadata = (
   admitted: AdmittedCourtListenerRecord,
   ordered: readonly AdmittedOpinion[],
@@ -469,19 +487,7 @@ const planMetadata = (
       blocked: admitted.blocked,
       dateBlocked: cluster.date_blocked,
     },
-    opinionAttribution: ordered.map(
-      ({ extractedByOcr, perCuriam, row, type }) => ({
-        opinionId: row.id,
-        type,
-        perCuriam,
-        extractedByOcr,
-        ...stated({
-          authorStr: row.author_str,
-          authorId: row.author_id,
-          joinedByStr: row.joined_by_str,
-        }),
-      }),
-    ),
+    opinionAttribution: ordered.map(opinionAttributionOf),
     judgeAttribution: {
       relations: admitted.judgeRelations === null ? "unavailable" : "complete",
       unresolvedCount: unresolved.length,
@@ -665,8 +671,14 @@ export const planCourtListenerRecord = (
   if (Result.isError(admitted)) {
     return Result.err(admitted.error);
   }
-  const { clusterId, opinions, sourceRecordKey } = admitted.value;
-  const planned = planDecision(admitted.value);
+  return planAdmittedCourtListenerRecord(admitted.value);
+};
+
+export const planAdmittedCourtListenerRecord = (
+  admitted: AdmittedCourtListenerRecord,
+): Result<CourtListenerDecisionPlan, CourtListenerRecordRejectedError> => {
+  const { clusterId, opinions, sourceRecordKey } = admitted;
+  const planned = planDecision(admitted);
   if (Result.isError(planned)) {
     return Result.err(
       rejectCourtListenerRecord({

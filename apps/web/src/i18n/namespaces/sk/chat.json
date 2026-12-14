@@ -380,6 +380,7 @@
     "diagramUnavailable": "Diagram sa nepodarilo vykresliť. Nižšie je jeho zdrojový kód.",
     "dictate": "Diktovať",
     "dictationDenied": "Diktovanie potrebuje mikrofón. Povoľte ho pre túto stránku v prehliadači.",
+    "dictationNoMicrophone": "Nenašiel sa žiadny mikrofón. Pripojte mikrofón a skúste to znova.",
     "dictationFailed": "Nahrávku sa nepodarilo prepísať. Skúste to znova.",
     "dictationFinish": "Dokončiť diktovanie",
     "dictationSilent": "Nezachytila sa žiadna reč.",

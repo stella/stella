@@ -1,11 +1,17 @@
+// parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
+// parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
+// parser-output-unchanged: Existing documents have a single block sequence, with the same scope positions and hash.
 import { Result, TaggedError } from "better-result";
 // parser-output-unchanged: [us-courtlistener] stored citation scopes stop being refused when head matter follows the body; every row the previous version stored passed the order check, so its scopes and their hash are unchanged.
 
 // parser-output-unchanged: imports the unchanged citation scope shape from its pure owner.
 import type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 // parser-output-unchanged: imports the document AST from its package owner
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
-import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  CitationDocument,
+  isDocumentAstInAnyBlockOrder,
+} from "@stll/legal-ast/document-ast";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256 } from "@stll/sha256/bun";
 
@@ -107,8 +113,8 @@ export const citationScopeEnvelope = (
  * since the persisted reader re-keys repeated identities. Head matter may
  * follow the body; any other break of the writer contract has no scopes.
  */
-const scopedBlocks = (ast: unknown): readonly Block[] | undefined =>
-  isDocumentAstInAnyBlockOrder(ast) ? ast.blocks : undefined;
+const scopedDocument = (ast: unknown): CitationDocument | undefined =>
+  isDocumentAstInAnyBlockOrder(ast) ? new CitationDocument(ast) : undefined;
 
 /** Metadata is persisted JSON and must be checked again before reuse. */
 export const validatedCitationScopes = (
@@ -122,8 +128,8 @@ export const validatedCitationScopes = (
   if (value === undefined) {
     return Result.ok(undefined);
   }
-  const blocks = scopedBlocks(ast);
-  if (blocks === undefined || !isRecord(ast)) {
+  const document = scopedDocument(ast);
+  if (document === undefined || !isRecord(ast)) {
     return rejected(CITATION_SCOPE_DEFECTS.INVALID_ENVELOPE, "");
   }
   if (
@@ -158,7 +164,7 @@ export const validatedCitationScopes = (
   if (opinions.length !== value["opinions"].length) {
     return rejected(CITATION_SCOPE_DEFECTS.INVALID_ENVELOPE, "");
   }
-  const indexed = indexCitationScopes(blocks, opinions);
+  const indexed = indexCitationScopes(document, opinions);
   return Result.isError(indexed)
     ? Result.err(indexed.error)
     : Result.ok(opinions);
@@ -193,10 +199,12 @@ const rejected = (
  * opinion, and each opinion is one unbroken run of blocks.
  */
 export const indexCitationScopes = (
-  blocks: readonly Block[],
+  document: CitationDocument,
   scopes: readonly CitationOpinionScope[],
 ): Result<CitationScopeIndex, CitationScopesRejectedError> => {
-  const position = new Map(blocks.map((block, index) => [block.id, index]));
+  const position = new Map(
+    document.allBlocks().map((block, index) => [block.id, index]),
+  );
   const opinionOf = new Map<
     string,
     { readonly opinionId: string; readonly boundaries: "proven" | "unproven" }

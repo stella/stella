@@ -34,7 +34,6 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
-import { processLegislationDocument } from "@/api/handlers/legislation/ingestion";
 import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -63,6 +62,7 @@ import type {
 } from "@/api/lib/legislation-public-read-db";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION } from "@/api/lib/public-law-relations";
+import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -594,7 +594,7 @@ describe("publisher amendment snapshots", () => {
           ],
           coverage: { type: "complete" },
         }) satisfies LegislationAmendmentSnapshot;
-      const bulk = await processLegislationDocument(
+      const bulk = await processSingleLegislationDocument(
         {
           ...input,
           amendments: contribution(firstChannel, "2026-10-20T10:00:00Z"),
@@ -603,7 +603,7 @@ describe("publisher amendment snapshots", () => {
         { corpus },
       );
       expect(bulk.type).toBe("stored");
-      const incremental = await processLegislationDocument(
+      const incremental = await processSingleLegislationDocument(
         {
           ...input,
           amendments: contribution(
@@ -1105,7 +1105,7 @@ describe("publisher amendment snapshots", () => {
     );
 
     for (const [index, rejection] of rejectedSnapshots().entries()) {
-      const result = await processLegislationDocument(
+      const result = await processSingleLegislationDocument(
         {
           sourceId,
           eli: work.eli,
@@ -1160,10 +1160,12 @@ describe("publisher amendment snapshots", () => {
         coverage: { type: "complete" },
       },
     } satisfies LegislationDocumentInput;
-    const first = await processLegislationDocument(input, scopedDb, { corpus });
+    const first = await processSingleLegislationDocument(input, scopedDb, {
+      corpus,
+    });
     expect(first).toMatchObject({ type: "stored", skipped: false });
 
-    const stored = await processLegislationDocument(
+    const stored = await processSingleLegislationDocument(
       {
         ...input,
         amendments: {
@@ -1222,7 +1224,7 @@ describe("publisher amendment snapshots", () => {
       rawHash: "amendment-contract-v1",
       amendments,
     } satisfies LegislationDocumentInput;
-    const stored = await processLegislationDocument(input, scopedDb, {
+    const stored = await processSingleLegislationDocument(input, scopedDb, {
       corpus,
     });
     expect(stored.type).toBe("stored");
@@ -1269,7 +1271,7 @@ describe("publisher amendment snapshots", () => {
         amendedBy: [dated.publisherId],
       });
 
-      await processLegislationDocument(
+      await processSingleLegislationDocument(
         { ...input, amendments: undefined },
         scopedDb,
         { corpus },
@@ -1279,7 +1281,7 @@ describe("publisher amendment snapshots", () => {
         amendedBy: [dated.publisherId],
       });
 
-      await processLegislationDocument(
+      await processSingleLegislationDocument(
         {
           ...input,
           amendments: snapshot("2026-10-17T11:00:00Z", []),

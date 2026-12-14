@@ -277,6 +277,55 @@ const isSafeHandlerWrapper = (node: Record<string, unknown>): boolean => {
   return name === "createSafeHandler" || name === "createSafeRootHandler";
 };
 
+const TRANSPARENT_AST_WRAPPER_TYPES: ReadonlySet<string> = new Set([
+  "ParenthesizedExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+]);
+
+const unwrapTransparentAst = (node: unknown): unknown => {
+  let current = node;
+  while (
+    isAstRecord(current) &&
+    typeof current["type"] === "string" &&
+    TRANSPARENT_AST_WRAPPER_TYPES.has(current["type"])
+  ) {
+    current = current["expression"];
+  }
+  return current;
+};
+
+const SAFE_DB_TX_HELPERS: ReadonlySet<string> = new Set([
+  "resultTx",
+  "abortableTx",
+]);
+
+const isSafeDbTransactionOpen = (node: Record<string, unknown>): boolean => {
+  if (node["type"] !== "CallExpression") {
+    return false;
+  }
+  const callee = unwrapTransparentAst(node["callee"]);
+  if (!isAstRecord(callee) || callee["type"] !== "Identifier") {
+    return false;
+  }
+  const calleeName = callee["name"];
+  if (calleeName === "safeDb") {
+    return true;
+  }
+  if (typeof calleeName === "string" && SAFE_DB_TX_HELPERS.has(calleeName)) {
+    const args = node["arguments"];
+    const firstArg = Array.isArray(args)
+      ? unwrapTransparentAst(args.at(0))
+      : undefined;
+    return (
+      isAstRecord(firstArg) &&
+      firstArg["type"] === "Identifier" &&
+      firstArg["name"] === "safeDb"
+    );
+  }
+  return false;
+};
+
 const countSafeDbCalls = (root: unknown): number => {
   let count = 0;
   const visit = (node: unknown): void => {
@@ -289,15 +338,12 @@ const countSafeDbCalls = (root: unknown): number => {
     if (!isAstRecord(node)) {
       return;
     }
-    if (node["type"] === "CallExpression") {
-      const callee = node["callee"];
-      if (
-        isAstRecord(callee) &&
-        callee["type"] === "Identifier" &&
-        callee["name"] === "safeDb"
-      ) {
-        count += 1;
-      }
+    if (isSafeHandlerWrapper(node)) {
+      // Nested handler wrappers own their own transaction budget.
+      return;
+    }
+    if (isSafeDbTransactionOpen(node)) {
+      count += 1;
     }
     for (const [key, value] of Object.entries(node)) {
       if (key === "start" || key === "end" || key === "type") {
@@ -332,26 +378,45 @@ const collectHandlerFiles = (dir: string): string[] => {
   return files;
 };
 
-const scanFileMultiSafeDb = (
-  absPath: string,
+type RecordIfMultiSafeDbOptions = {
+  found: MultiSafeDbHotspot[];
+  relPath: string;
+  handler: string;
+  fnNode: unknown;
+};
+
+const recordIfMultiSafeDb = ({
+  found,
+  relPath,
+  handler,
+  fnNode,
+}: RecordIfMultiSafeDbOptions): void => {
+  const calls = countSafeDbCalls(fnNode);
+  if (calls >= 2) {
+    found.push({
+      file: relPath,
+      handler,
+      safeDbCalls: calls,
+    });
+  }
+};
+
+export const scanSourceMultiSafeDb = (
+  source: string,
   relPath: string,
 ): MultiSafeDbHotspot[] => {
-  const source = readFileSync(absPath, "utf-8");
-  // Fast prefilter: only parse files with at least two `safeDb(` tokens.
-  const first = source.indexOf("safeDb(");
-  if (first === -1 || !source.includes("safeDb(", first + 7)) {
+  // Fast prefilter: only parse files with at least two `safeDb` tokens.
+  const first = source.indexOf("safeDb");
+  if (first === -1 || !source.includes("safeDb", first + 6)) {
     return [];
   }
   const parsed = parseSync(relPath, source);
   const found: MultiSafeDbHotspot[] = [];
-  const inspect = (
-    node: unknown,
-    nameHint: string,
-    insideHandler: boolean,
-  ): void => {
+
+  const inspectNestedWrappers = (node: unknown, nameHint: string): void => {
     if (Array.isArray(node)) {
       for (const item of node) {
-        inspect(item, nameHint, insideHandler);
+        inspectNestedWrappers(item, nameHint);
       }
       return;
     }
@@ -366,22 +431,33 @@ const scanFileMultiSafeDb = (
         typeof id["name"] === "string"
           ? id["name"]
           : nameHint;
-      inspect(node["init"], nextName, insideHandler);
+      inspectNestedWrappers(node["init"], nextName);
       return;
     }
-    if (!insideHandler && isSafeHandlerWrapper(node)) {
+    if (node["type"] === "Property") {
+      const propKey = node["key"];
+      const nextName =
+        isAstRecord(propKey) &&
+        propKey["type"] === "Identifier" &&
+        typeof propKey["name"] === "string"
+          ? propKey["name"]
+          : nameHint;
+      inspectNestedWrappers(node["value"], nextName);
+      return;
+    }
+    if (isSafeHandlerWrapper(node)) {
       const args = node["arguments"];
       if (Array.isArray(args)) {
-        const fn = args.find((arg) => isAstRecord(arg) && isAstFunction(arg));
+        const fn = args
+          .map(unwrapTransparentAst)
+          .find((arg) => isAstRecord(arg) && isAstFunction(arg));
         if (fn !== undefined) {
-          const calls = countSafeDbCalls(fn);
-          if (calls >= 2) {
-            found.push({
-              file: relPath,
-              handler: nameHint || "<anonymous>",
-              safeDbCalls: calls,
-            });
-          }
+          recordIfMultiSafeDb({
+            found,
+            relPath,
+            handler: nameHint || "<anonymous>",
+            fnNode: fn,
+          });
           return;
         }
       }
@@ -390,12 +466,92 @@ const scanFileMultiSafeDb = (
       if (key === "start" || key === "end" || key === "type") {
         continue;
       }
-      inspect(value, nameHint, insideHandler);
+      inspectNestedWrappers(value, nameHint);
     }
   };
-  inspect(parsed.program.body, "", false);
+
+  const inspect = (node: unknown, nameHint: string): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        inspect(item, nameHint);
+      }
+      return;
+    }
+    if (!isAstRecord(node)) {
+      return;
+    }
+    if (node["type"] === "FunctionDeclaration") {
+      const id = node["id"];
+      const fnName =
+        isAstRecord(id) &&
+        id["type"] === "Identifier" &&
+        typeof id["name"] === "string"
+          ? id["name"]
+          : nameHint || "<anonymous>";
+      recordIfMultiSafeDb({
+        found,
+        relPath,
+        handler: fnName,
+        fnNode: node["body"],
+      });
+      inspectNestedWrappers(node["body"], fnName);
+      return;
+    }
+    if (node["type"] === "VariableDeclarator") {
+      const id = node["id"];
+      const nextName =
+        isAstRecord(id) &&
+        id["type"] === "Identifier" &&
+        typeof id["name"] === "string"
+          ? id["name"]
+          : nameHint;
+      const init = unwrapTransparentAst(node["init"]);
+      if (isAstRecord(init) && isAstFunction(init)) {
+        recordIfMultiSafeDb({
+          found,
+          relPath,
+          handler: nextName || "<anonymous>",
+          fnNode: init,
+        });
+        inspectNestedWrappers(init, nextName);
+        return;
+      }
+      inspect(init, nextName);
+      return;
+    }
+    if (isSafeHandlerWrapper(node)) {
+      const args = node["arguments"];
+      if (Array.isArray(args)) {
+        const fn = args
+          .map(unwrapTransparentAst)
+          .find((arg) => isAstRecord(arg) && isAstFunction(arg));
+        if (fn !== undefined) {
+          recordIfMultiSafeDb({
+            found,
+            relPath,
+            handler: nameHint || "<anonymous>",
+            fnNode: fn,
+          });
+          return;
+        }
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "start" || key === "end" || key === "type") {
+        continue;
+      }
+      inspect(value, nameHint);
+    }
+  };
+  inspect(parsed.program.body, "");
   return found;
 };
+
+const scanFileMultiSafeDb = (
+  absPath: string,
+  relPath: string,
+): MultiSafeDbHotspot[] =>
+  scanSourceMultiSafeDb(readFileSync(absPath, "utf-8"), relPath);
 
 const compareOrdinal = (left: string, right: string): number => {
   if (left < right) {

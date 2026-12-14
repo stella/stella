@@ -5,7 +5,7 @@ import type { CaseLawResearchAnswerFailureReason } from "@stll/api-contract";
 import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
 import type { FailureReason } from "@stll/errors";
 import { courtParagraphNumbersByAnchor } from "@stll/legal-ast/court-paragraph-number";
-import type { Block } from "@stll/legal-ast/document-ast";
+import { allDocumentBlocks, type Block } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -808,7 +808,7 @@ const readDecisionBlocks = async (
     fallback: () => parsePersistedCorpusAst(decision.documentAst),
   });
   const ast = stored === null ? null : parseCachedDecisionAst(stored);
-  return ast === null ? null : ast.blocks;
+  return ast === null ? null : allDocumentBlocks(ast);
 };
 
 const readDecisionFulltextPassage = async (

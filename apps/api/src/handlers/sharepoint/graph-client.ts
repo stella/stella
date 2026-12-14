@@ -634,7 +634,10 @@ const graphDriveItemSchema = v.looseObject({
   folder: v.optional(v.looseObject({})),
   file: v.optional(v.looseObject({ mimeType: v.optional(v.string()) })),
   parentReference: v.optional(
-    v.looseObject({ driveId: v.optional(v.string()) }),
+    v.looseObject({
+      driveId: v.optional(v.string()),
+      id: v.optional(v.string()),
+    }),
   ),
 });
 
@@ -728,9 +731,13 @@ type DriveItemRequest = {
   itemId: string;
 };
 
-/** One drive item, with the tag that changes only with its content. */
+/**
+ * One drive item, with the tag that changes only with its content and the
+ * folder holding it (null for a drive's root).
+ */
 export type SharepointDriveFile = SharepointDriveItem & {
   cTag: string | null;
+  parentItemId: string | null;
 };
 
 const parseDriveFile = (
@@ -746,6 +753,7 @@ const parseDriveFile = (
   return Result.ok({
     ...toSharepointDriveItem(parsed.output, driveId),
     cTag: parsed.output.cTag ?? null,
+    parentItemId: parsed.output.parentReference?.id ?? null,
   });
 };
 
@@ -757,6 +765,45 @@ export const driveItemPathOf = ({
   driveId: string;
   itemId: string;
 }): string => `${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}`;
+
+export type DriveChild = {
+  driveId: string;
+  /** A folder's item id, or {@link SHAREPOINT_ROOT_ITEM_ID}. */
+  parentItemId: string;
+  /** A name `checkSharepointFileName` accepts. */
+  fileName: string;
+};
+
+/**
+ * Path of the item named `fileName` in a folder, below the Graph base URL;
+ * Graph closes such a path with `:` before a further segment.
+ */
+export const driveChildPathOf = ({
+  driveId,
+  parentItemId,
+  fileName,
+}: DriveChild): string =>
+  `${
+    parentItemId === SHAREPOINT_ROOT_ITEM_ID
+      ? `${drivePathOf(driveId)}/root`
+      : driveItemPathOf({ driveId, itemId: parentItemId })
+  }:/${encodeURIComponent(fileName)}:`;
+
+/** The item named `fileName` in a folder, if there is one. */
+export const getSharepointChildByName = async ({
+  accessToken,
+  ...child
+}: DriveChild & { accessToken: AccessToken }): Promise<
+  Result<SharepointDriveFile, SharepointGraphError>
+> => {
+  const body = await getGraphJson({
+    accessToken,
+    path: driveChildPathOf(child),
+    query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
+    cursorSent: false,
+  });
+  return body.andThen((value) => parseDriveFile(value, child.driveId));
+};
 
 /**
  * Graph failures that end a batch of item reads rather than one item: a

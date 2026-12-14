@@ -6,7 +6,10 @@ import type { CaseLawBrowserCountry } from "@stll/api-contract/case-law-launch-r
 import { courtCitationGenitive } from "@stll/api-contract/court-citation-aliases";
 import { US_ABBREVIATED_COURTS } from "@stll/api-contract/us-court-abbreviations";
 import type { UsAbbreviatedCourtId } from "@stll/api-contract/us-court-abbreviations";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  isCitableDecisionIdentifier,
+} from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { parsePlainDate, Temporal } from "@stll/time";
 
@@ -418,7 +421,10 @@ const citationCountryOf = (normalized: string): string => {
   return normalized;
 };
 
-export const formatDecisionCitation = (input: CitationInput): string => {
+export const formatDecisionCitation = (input: CitationInput): string | null => {
+  if (!isCitableDecisionIdentifier(input.caseNumberType)) {
+    return null;
+  }
   const country = citationCountryOf(fromCaseLawCountryParam(input.country));
   return (
     hasCitationFormatter(country)

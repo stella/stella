@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, eq, gt, inArray, or, sql } from "drizzle-orm";
 
+import { STATUTE_SITEMAP_REFRESH_INTERVAL_MS } from "@stll/api-contract/public-sitemap-budget";
 import { DAY_IN_MS } from "@stll/time";
 
 import { rootDb } from "@/api/db/root";
@@ -608,7 +609,10 @@ export const DECLARED_SCHEDULER_JOBS = [
     description: "Recount the shards the public statute sitemap index lists",
     id: "legislation.refreshSitemapShards.hourly",
     mode: "recurring",
-    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    schedule: {
+      type: "interval",
+      everyMs: STATUTE_SITEMAP_REFRESH_INTERVAL_MS,
+    },
     task: REFRESH_STATUTE_SITEMAP_SHARDS_TASK,
     reads: "unmeasured",
   },

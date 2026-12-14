@@ -176,6 +176,7 @@ const decisionIdentifiersSchema = v.pipe(
 
 const languageAlternateSchema = v.strictObject({
   caseNumber: boundedString(bytes.caseNumber),
+  caseNumberType: v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
   country: boundedString(bytes.country),
   court: boundedString(bytes.court),
   decisionDate: nullableStringSchema,

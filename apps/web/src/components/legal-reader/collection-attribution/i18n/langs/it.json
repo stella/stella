@@ -1,0 +1,9 @@
+{
+  "readerCollection": {
+    "partialText": "Sono mostrate le sezioni pubblicate; la completezza non è stata accertata.",
+    "provenanceOmitted": "Registrazioni di pubblicazione omesse: {omittedCount, number} su {totalCount, number}.",
+    "sourceAttribution": "Pubblicazione della raccolta: <link>{source}</link>. Recuperata il {date}.",
+    "sourceAttributionUnknownDate": "Pubblicazione della raccolta: <link>{source}</link>. Data di recupero sconosciuta.",
+    "unclassifiedText": "L’estensione del testo di questa raccolta è sconosciuta."
+  }
+}

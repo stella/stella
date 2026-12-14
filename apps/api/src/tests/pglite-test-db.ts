@@ -35,7 +35,6 @@ import {
   ROLLOUT_CASE_LAW_SOURCE_COLUMNS,
   ROLLOUT_CASE_LAW_SOURCE_RELATION,
   ROLLOUT_CASE_LAW_WHOLE_RELATIONS,
-  STATUTE_SITEMAP_BODY_COLUMN_GRANTS_BY_RELATION,
 } from "@/api/lib/public-law-relations";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -399,7 +398,6 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
-      STATUTE_SITEMAP_BODY_COLUMN_GRANTS_BY_RELATION,
     ]
       .flatMap(publicLawColumnPairs)
       .map(({ relation, column }) => `${relation}.${column}`),
@@ -750,7 +748,7 @@ export const ROLE_GRANT_STATEMENTS = [
     TO stella_ingestion
   `,
   `
-    GRANT UPDATE (sync_cursor, last_sync_at, updated_at)
+    GRANT UPDATE (sync_cursor, last_sync_at, updated_at, observation_order)
       ON TABLE "legislation_sources"
       TO stella_ingestion
   `,

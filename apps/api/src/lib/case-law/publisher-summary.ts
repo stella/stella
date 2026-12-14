@@ -8,7 +8,10 @@ import {
   type DecisionTextFieldKey,
 } from "@stll/api-contract/case-law-text-field";
 import { readStoredDecisionTextAbsence } from "@stll/case-law-ingestion-core/decision-text";
-import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
+import {
+  documentParts,
+  PUBLISHER_SUMMARY_ROLES,
+} from "@stll/legal-ast/document-ast";
 import type { ApparatusRole, DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -295,7 +298,7 @@ const astSummary = (
     return null;
   }
   const paragraphs: string[] = [];
-  for (const block of documentAst.blocks) {
+  for (const block of documentParts(documentAst).primary) {
     if (
       block.type !== "paragraph" ||
       !roles.some((role) => role === block.role)

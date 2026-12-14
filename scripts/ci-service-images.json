@@ -8,7 +8,7 @@
     "name": "redis"
   },
   {
-    "source": "docker.io/valkey/valkey:9.2.0-alpine@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882",
+    "source": "docker.io/valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66",
     "name": "valkey"
   },
   {
@@ -16,11 +16,15 @@
     "name": "quickwit"
   },
   {
+    "source": "ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53",
+    "name": "quickwit-v093"
+  },
+  {
     "source": "docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
     "name": "rustfs"
   },
   {
-    "source": "docker.io/amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b984837891041aa35766fd49",
+    "source": "docker.io/amazon/aws-cli:2.43.5@sha256:3919b7efc68a94246b3b602a2dfb80ebfe4335374bce8132ba2f5fea6892e184",
     "name": "aws-cli"
   },
   {
@@ -44,7 +48,7 @@
     "name": "node-26-bookworm"
   },
   {
-    "source": "docker.io/library/rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
+    "source": "docker.io/library/rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85",
     "name": "rust"
   }
 ]

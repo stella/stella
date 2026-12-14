@@ -170,6 +170,7 @@ const scanUnreachableIndex = async (): Promise<never> => {
     parsedCursor: null,
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
+    hitSplitFields: null,
     extractId: (hit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: () => null,

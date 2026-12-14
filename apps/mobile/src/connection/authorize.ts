@@ -2,14 +2,18 @@ import { Result } from "better-result";
 
 import { MOBILE_SCOPES } from "@stll/api-contract/mobile-client";
 
+import type { MobileSignInProvider } from "./capabilities";
 import type { AuthorizationServerMetadata } from "./discovery";
 import { AuthorizationError } from "./errors";
 import { parseUrl } from "./http";
+
+const STELLA_PROVIDER_PARAM = "stella_provider";
 
 export const buildAuthorizeUrl = ({
   clientId,
   codeChallenge,
   metadata,
+  provider,
   redirectUri,
   resource,
   state,
@@ -17,6 +21,8 @@ export const buildAuthorizeUrl = ({
   readonly clientId: string;
   readonly codeChallenge: string;
   readonly metadata: AuthorizationServerMetadata;
+  /** Optional pre-selected provider from the native sign-in screen. */
+  readonly provider?: MobileSignInProvider;
   /** This build's redirect (`mobileRedirectUri`). */
   readonly redirectUri: string;
   readonly resource: string;
@@ -34,6 +40,9 @@ export const buildAuthorizeUrl = ({
   // Native clients are public, so the server asks for consent on every
   // grant anyway (RFC 8252 §8.6); asking up front keeps the flow one page.
   url.searchParams.set("prompt", "consent");
+  if (provider !== undefined && provider !== "email") {
+    url.searchParams.set(STELLA_PROVIDER_PARAM, provider);
+  }
   return url.toString();
 };
 

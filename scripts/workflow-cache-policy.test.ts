@@ -347,13 +347,6 @@ test("ordinary jobs restore a cache on every ref and save it on main alone", () 
       { uses: "actions/setup-node@fixture", with: { cache: "npm" } },
       "saves a cache through its cache input",
     ],
-    [
-      {
-        uses: "docker/build-push-action@fixture",
-        with: { "cache-to": "type=gha,mode=max" },
-      },
-      "exports its layers to the Actions cache",
-    ],
   ] as const;
   for (const [writer, effect] of writers) {
     const problem = unguardedSaveProblem(`${writer.uses} ${effect}`);
@@ -423,52 +416,52 @@ test("ordinary jobs restore a cache on every ref and save it on main alone", () 
   expect(listedProblems(save, job, "other.yml")).toHaveLength(1);
 });
 
-// A cache's version covers its paths, so a save whose paths drift from the
-// restore writes an entry nothing reads.
-test("a layer export to the Actions cache is empty on every ref but main", () => {
-  const problems = (
-    cacheTo: string,
-    uses = "docker/build-push-action@fixture",
-  ) =>
+test("BuildKit cache-to type=gha is forbidden on every ref, in both action inputs and shell steps", () => {
+  const problems = (step: object) =>
     workflowCacheProblems({
-      on: ["pull_request"],
+      on: ["push"],
       jobs: {
         fixture: {
-          steps: [
-            { uses, with: { "cache-from": "type=gha", "cache-to": cacheTo } },
-          ],
+          steps: [step],
         },
       },
     });
   const expression = (body: string) => `\${{ ${body} }}`;
   const main = "github.ref == 'refs/heads/main'";
-  const onMain = expression(`${main} && 'type=gha,mode=max' || ''`);
-  expect(problems(onMain)).toEqual([]);
-  // The input guards a layer export only, not what another writer saves.
-  for (const uses of [
-    "actions/cache/save@fixture",
-    "./.github/actions/ci-store-save",
-    "baptiste0928/cargo-install@fixture",
-  ]) {
-    expect(problems(onMain, uses), uses).toHaveLength(1);
-  }
+  const expected = [
+    "job 'fixture': BuildKit cache-to type=gha is forbidden; exporting image layers to the Actions cache stalls builds and exhausts the shared cache quota (use type=registry or omit cache-to)",
+  ];
   for (const cacheTo of [
     "type=gha,mode=max",
-    // Elsewhere this is the text "false", not an empty value.
-    expression(`${main} && 'type=gha'`),
-    expression(`${main} && 'type=gha' || 'type=gha,scope=branch'`),
-    expression(`${main} && '' || 'type=gha'`),
-    expression(
-      `(${main} || github.ref == 'refs/heads/release') && 'type=gha' || ''`,
-    ),
-    expression("github.event_name == 'push' && 'type=gha' || ''"),
-    `type=gha,scope=${expression(`${main} && 'main' || ''`)}`,
+    expression(`${main} && 'type=gha,mode=max' || ''`),
+    "mode=max,scope=legal-atlas-runner,type=gha",
+    "type=registry,ref=ghcr.io/stella/x:cache\ntype=gha,mode=max",
   ]) {
-    expect(problems(cacheTo), cacheTo).toEqual([
-      unguardedSaveProblem(
-        "docker/build-push-action@fixture exports its layers to the Actions cache",
-      ),
-    ]);
+    expect(
+      problems({
+        uses: "docker/build-push-action@fixture",
+        with: { "cache-to": cacheTo },
+      }),
+      cacheTo,
+    ).toEqual(expected);
+  }
+  for (const run of [
+    "docker buildx build --cache-to type=gha,mode=max .",
+    "docker buildx build --cache-to=mode=max,type=gha .",
+  ]) {
+    expect(problems({ run }), run).toEqual(expected);
+  }
+  for (const allowed of [
+    {
+      uses: "docker/build-push-action@fixture",
+      with: { "cache-to": "type=registry,ref=ghcr.io/stella/x:cache,mode=max" },
+    },
+    { uses: "docker/build-push-action@fixture", with: { push: false } },
+    {
+      run: "docker buildx build --cache-to type=registry,ref=ghcr.io/stella/x:cache .",
+    },
+  ]) {
+    expect(problems(allowed)).toEqual([]);
   }
 });
 

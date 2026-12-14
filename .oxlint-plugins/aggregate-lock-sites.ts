@@ -11,6 +11,7 @@ const AGGREGATE_LOCK_OWNER_FILES = new Set([
   AGGREGATE_LOCK_OWNER,
   "apps/api/src/lib/db/aggregate-lock/corpus-projection.ts",
   "apps/api/src/lib/db/aggregate-lock/invoice-transition-source.ts",
+  "apps/api/src/lib/db/aggregate-lock/pending-row-locks.ts",
 ]);
 export const aggregateLockSourceIncluded = (file: string) =>
   /\.(?:[cm]?ts|tsx|[cm]?js|jsx|sql)$/u.test(file) &&

@@ -60,6 +60,10 @@ import {
   provisionScopeUnreadWarning,
 } from "@/api/lib/case-law/search-warnings";
 import { projectCaseLawCourt } from "@/api/lib/chat/case-law-court-projection";
+import {
+  DECISION_REFERENCE,
+  projectDecisionReference,
+} from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
@@ -748,7 +752,7 @@ const caseLawSearchResult = ({
       }),
       sourceUrl: hit.sourceUrl,
     }),
-    caseNumber: hit.caseNumber,
+    ...projectDecisionReference(hit),
     citationAuthority: hit.citationAuthority,
     citationCount: hit.citationCount,
     country: hit.country,
@@ -1430,7 +1434,7 @@ const searchCaseLawProgress = v.strictObject({
   decisions: v.array(
     v.strictObject({
       decisionId: v.string(),
-      caseNumber: v.string(),
+      ...DECISION_REFERENCE.entries,
       decisionDate: v.nullable(v.string()),
     }),
   ),
@@ -1508,7 +1512,7 @@ export const phrasingProgressReporter = (
             ),
           ).map(({ hit }) => ({
             decisionId: hit.decisionId,
-            caseNumber: hit.caseNumber,
+            ...projectDecisionReference(hit),
             decisionDate: hit.decisionDate,
           })),
         });

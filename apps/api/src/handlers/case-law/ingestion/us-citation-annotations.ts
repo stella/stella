@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
+// parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
 /**
  * Writes reporter occurrences into a document's inlines as citation
  * wrappers, changing structure and never characters.
@@ -32,6 +34,7 @@ import type {
 import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
 import type {
   Block,
+  CitationDocument,
   DocumentAst,
   Inline,
   TableCell,
@@ -469,7 +472,7 @@ const annotateBlock = (
 
 /** Occurrences must be in source order, as the occurrence pass emits them. */
 export const annotateUsCitations = (
-  ast: DocumentAst,
+  ast: CitationDocument<DocumentAst>,
   occurrences: readonly UsCitationOccurrence[],
   budget: CitationWorkBudget,
 ): Result<DocumentAst, UsCitationWorkBudgetError> => {
@@ -483,13 +486,22 @@ export const annotateUsCitations = (
       run.push(occurrence);
     }
   }
-  const blocks: Block[] = [];
-  for (const block of ast.blocks) {
-    const annotated = annotateBlock(budget, block, byRun);
-    if (annotated === null) {
-      return Result.err(workBudgetExhausted(budget));
+  const state = { exhausted: false };
+  const document = ast.mapBlocks((blocks) => {
+    const output: Block[] = [];
+    for (const block of blocks) {
+      const annotated = state.exhausted
+        ? null
+        : annotateBlock(budget, block, byRun);
+      if (annotated === null) {
+        state.exhausted = true;
+        break;
+      }
+      output.push(annotated);
     }
-    blocks.push(annotated);
-  }
-  return Result.ok({ ...ast, blocks });
+    return output;
+  });
+  return state.exhausted
+    ? Result.err(workBudgetExhausted(budget))
+    : Result.ok(document);
 };

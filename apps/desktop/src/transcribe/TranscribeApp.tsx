@@ -27,12 +27,19 @@ import {
   useMountEffect,
 } from "@stll/ui/effects";
 import { formatFileSize } from "@stll/ui/file-size";
-import { InfoIcon, TriangleAlertIcon, WavesIcon } from "@stll/ui/icons";
+import {
+  DictateIcon,
+  InfoIcon,
+  TriangleAlertIcon,
+  WavesIcon,
+} from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { DOT_SCOPE_PHASES, SILENT_DBFS } from "../dictation/dot-scope.logic";
+import { DotScope } from "../dictation/DotScope";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DictationAccess } from "../shared/dictation-access";
 import { detectDesktopPlatform } from "../shared/shortcut-keys";
@@ -87,6 +94,7 @@ import {
   recordingTitle,
   TRANSCRIBE_FILE_EVENT,
   TRANSCRIBE_FINISHED_EVENT,
+  TRANSCRIBE_LIVE_LEVEL_EVENT,
   TRANSCRIBE_PIECE_EVENT,
   transcriptText,
   wholeMinutes,
@@ -133,6 +141,7 @@ type ReadyFile = Extract<FileChoice, { status: "ready" }>;
 
 type Session = {
   job: number;
+  source: "file" | "live";
   file: ReadyFile;
   model: RecordingModel | null;
   matter: DesktopMatter | null;
@@ -204,8 +213,6 @@ const TranscribeApp = () => {
   // The id the running or last session's transcript is kept under.
   const [sessionKept, setSessionKept] = useState<SessionKept | null>(null);
   const [deleting, setDeleting] = useState<HistoryListItem | null>(null);
-  const [snapshot, setSnapshot] = useState<TranscribeSnapshot | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [destination, setDestination] =
     useState<TranscribeDestination>("local");
   const [matter, setMatter] = useState<DesktopMatter | null>(null);
@@ -233,41 +240,14 @@ const TranscribeApp = () => {
     setMatter(next);
   };
 
-  // Reads what the window can offer; a read that fails offers to try again.
-  // Each read returns what cancels it.
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
-  const loadSnapshot = useCallback(() => {
-    let disposed = false;
-    // A named function, not one invoked in place: an inline call is read as
-    // running before the cleanup below can ever set `disposed`.
-    const load = async () => {
-      const result = await Result.tryPromise(async () =>
-        invoke<unknown>("transcribe_get_snapshot"),
-      );
-      if (disposed) {
-        return;
-      }
-      if (Result.isOk(result) && isTranscribeSnapshot(result.value)) {
-        // A window that starts afresh shows no transcript, so native code
-        // holds none either: a newly chosen file is taken.
-        if (result.value.running === null) {
-          void invoke("transcribe_clear_file").catch(() => undefined);
-        }
-        options.current.destination = result.value.destination;
-        options.current.snapshot = result.value;
-        setSnapshot(result.value);
-        setDestination(result.value.destination);
-        return;
-      }
-      report(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed);
-      setLoadFailed(true);
-    };
-    void load();
-    return () => {
-      disposed = true;
-    };
-  }, []);
-  useExternalSyncEffect(() => loadSnapshot(), [loadSnapshot]);
+  const { snapshot, loadFailed, setLoadFailed, loadSnapshot } =
+    useTranscribeSnapshot({
+      onLoaded: (loaded) => {
+        options.current.destination = loaded.destination;
+        options.current.snapshot = loaded;
+        setDestination(loaded.destination);
+      },
+    });
   const { model, reloadModel } = useShownModel({
     onModel: (next) => {
       options.current.model = next;
@@ -369,6 +349,7 @@ const TranscribeApp = () => {
       addSessionWriter(writers, job, writer);
       setSession({
         job,
+        source: "file",
         file,
         model: result.value.model,
         matter: chosen.matter,
@@ -402,6 +383,20 @@ const TranscribeApp = () => {
     };
   }, [go, reloadList, reloadModel, writers]);
 
+  const { startLive, startingLive, liveFailed } = useLiveRecordingStart({
+    options,
+    writers,
+    reloadModel,
+    reloadList,
+    onStarted: (nextSession) => {
+      setStartFailed(false);
+      setRefused(null);
+      setSession(nextSession);
+      void go({ kind: "session" });
+    },
+    onKept: setSessionKept,
+  });
+
   const outcome =
     session === null
       ? null
@@ -424,35 +419,33 @@ const TranscribeApp = () => {
     reloadList();
   };
 
-  const startContent = (() => {
-    if (snapshot === null) {
-      return loadFailed ? (
-        <LoadFailed
-          onRetry={() => {
-            setLoadFailed(false);
-            loadSnapshot();
-          }}
-        />
-      ) : null;
-    }
-    return (
-      <ChooseScreen
-        destination={destination}
-        kept={kept}
-        matter={matter}
-        model={model}
-        onStartKept={(file) => {
-          void startFile.current?.(file);
-        }}
-        onDestinationChange={chooseDestination}
-        onMatterChange={chooseMatter}
-        onRetryModel={reloadModel}
-        refused={refused}
-        snapshot={snapshot}
-        startFailed={startFailed}
-      />
-    );
-  })();
+  const startContent = (
+    <TranscribeStartContent
+      destination={destination}
+      kept={kept}
+      liveFailed={liveFailed}
+      loadFailed={loadFailed}
+      matter={matter}
+      model={model}
+      onDestinationChange={chooseDestination}
+      onMatterChange={chooseMatter}
+      onRetryLoad={() => {
+        setLoadFailed(false);
+        loadSnapshot();
+      }}
+      onRetryModel={reloadModel}
+      onStartKept={(file) => {
+        void startFile.current?.(file);
+      }}
+      onStartLive={() => {
+        void startLive();
+      }}
+      refused={refused}
+      snapshot={snapshot}
+      startFailed={startFailed}
+      startingLive={startingLive}
+    />
+  );
   const showsSession = shown.kind === "session";
   return (
     <Shell
@@ -525,6 +518,177 @@ const TranscribeApp = () => {
 };
 
 export default TranscribeApp;
+
+const useTranscribeSnapshot = ({
+  onLoaded,
+}: {
+  onLoaded: (snapshot: TranscribeSnapshot) => void;
+}) => {
+  const [snapshot, setSnapshot] = useState<TranscribeSnapshot | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const handleLoaded = useLatestCallback(onLoaded);
+  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
+  const loadSnapshot = useCallback(() => {
+    let disposed = false;
+    const load = async () => {
+      const result = await Result.tryPromise(async () =>
+        invoke<unknown>("transcribe_get_snapshot"),
+      );
+      if (disposed) {
+        return;
+      }
+      if (Result.isOk(result) && isTranscribeSnapshot(result.value)) {
+        if (result.value.running === null) {
+          void invoke("transcribe_clear_file").catch(() => undefined);
+        }
+        setSnapshot(result.value);
+        handleLoaded(result.value);
+        return;
+      }
+      report(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed);
+      setLoadFailed(true);
+    };
+    void load();
+    return () => {
+      disposed = true;
+    };
+  }, [handleLoaded]);
+  useExternalSyncEffect(() => loadSnapshot(), [loadSnapshot]);
+  return { snapshot, loadFailed, setLoadFailed, loadSnapshot };
+};
+
+type LiveRecordingStartArgs = {
+  options: { current: StartOptions };
+  writers: HistoryWriters;
+  reloadModel: () => void;
+  reloadList: () => void;
+  onStarted: (session: Session) => void;
+  onKept: (kept: SessionKept) => void;
+};
+
+const useLiveRecordingStart = ({
+  options,
+  writers,
+  reloadModel,
+  reloadList,
+  onStarted,
+  onKept,
+}: LiveRecordingStartArgs) => {
+  const t = useTranslations("transcribe");
+  const [startingLive, setStartingLive] = useState(false);
+  const [liveFailed, setLiveFailed] = useState(false);
+
+  const startLive = async () => {
+    const chosen = options.current;
+    if (!usableFor(chosen) || startingLive) {
+      return;
+    }
+    setStartingLive(true);
+    setLiveFailed(false);
+    const result = await Result.tryPromise(async () =>
+      invoke<Started>("transcribe_start_live", {
+        request: {
+          destination: chosen.destination,
+          matterId: chosen.matter?.id ?? null,
+          modelTicket:
+            chosen.destination === "cloud" && chosen.model.status === "ready"
+              ? chosen.model.model.ticket
+              : null,
+        },
+      }),
+    );
+    setStartingLive(false);
+    if (Result.isError(result)) {
+      setLiveFailed(true);
+      if (chosen.destination === "cloud") {
+        reloadModel();
+      }
+      return;
+    }
+    const { job } = result.value;
+    const writer = newTranscriptWriter(({ id }) => {
+      onKept({ job, id });
+      reloadList();
+    });
+    addSessionWriter(writers, job, writer);
+    onStarted({
+      job,
+      source: "live",
+      file: {
+        status: "ready",
+        selection: 0,
+        name: t("live.title"),
+        format: t("live.format"),
+        durationMs: null,
+      },
+      model: result.value.model,
+      matter: chosen.matter,
+      autoCleanup: result.value.autoCleanup === true,
+      startedAt: Temporal.Now.instant().epochMilliseconds,
+      writer,
+    });
+  };
+
+  return { startLive, startingLive, liveFailed };
+};
+
+const TranscribeStartContent = ({
+  snapshot,
+  loadFailed,
+  onRetryLoad,
+  destination,
+  onDestinationChange,
+  matter,
+  onMatterChange,
+  model,
+  onRetryModel,
+  kept,
+  onStartKept,
+  onStartLive,
+  startingLive,
+  liveFailed,
+  refused,
+  startFailed,
+}: {
+  snapshot: TranscribeSnapshot | null;
+  loadFailed: boolean;
+  onRetryLoad: () => void;
+  destination: TranscribeDestination;
+  onDestinationChange: (destination: TranscribeDestination) => void;
+  matter: DesktopMatter | null;
+  onMatterChange: (matter: DesktopMatter | null) => void;
+  model: ModelState;
+  onRetryModel: () => void;
+  kept: ReadyFile | null;
+  onStartKept: (file: ReadyFile) => void;
+  onStartLive: () => void;
+  startingLive: boolean;
+  liveFailed: boolean;
+  refused: RefusedFile | null;
+  startFailed: boolean;
+}) => {
+  if (snapshot === null) {
+    return loadFailed ? <LoadFailed onRetry={onRetryLoad} /> : null;
+  }
+  return (
+    <ChooseScreen
+      destination={destination}
+      kept={kept}
+      liveFailed={liveFailed}
+      matter={matter}
+      model={model}
+      onDestinationChange={onDestinationChange}
+      onMatterChange={onMatterChange}
+      onRetryModel={onRetryModel}
+      onStartKept={onStartKept}
+      onStartLive={onStartLive}
+      refused={refused}
+      snapshot={snapshot}
+      startFailed={startFailed}
+      startingLive={startingLive}
+    />
+  );
+};
 
 type RefusedFile = Extract<FileChoice, { status: "refused" }>;
 
@@ -746,6 +910,9 @@ const ChooseScreen = ({
   onRetryModel,
   kept,
   onStartKept,
+  onStartLive,
+  startingLive,
+  liveFailed,
   refused,
   startFailed,
 }: {
@@ -758,6 +925,9 @@ const ChooseScreen = ({
   onRetryModel: () => void;
   kept: ReadyFile | null;
   onStartKept: (file: ReadyFile) => void;
+  onStartLive: () => void;
+  startingLive: boolean;
+  liveFailed: boolean;
   refused: RefusedFile | null;
   startFailed: boolean;
 }) => {
@@ -816,16 +986,39 @@ const ChooseScreen = ({
       setChooseFailed(true);
     }
   };
+  const chooseDisabledReason = (() => {
+    if (choosing) {
+      return t("waitingForFileSelection");
+    }
+    if (startingLive) {
+      return t("live.starting");
+    }
+    return destinationDisabledReason;
+  })();
+  const canChoose = usable && !choosing;
+  let dropZoneClassName =
+    "border-border bg-muted/20 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+  if (dragging) {
+    dropZoneClassName =
+      "border-foreground-disabled bg-muted/60 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+  } else if (canChoose) {
+    dropZoneClassName =
+      "border-border bg-muted/20 hover:border-foreground/25 hover:bg-muted/35 relative flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-7 py-6">
-      <section
-        aria-label={t("drop.title")}
-        className={
-          dragging
-            ? "border-foreground-disabled bg-muted/60 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
-            : "border-border bg-muted/20 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
-        }
-      >
+      <section aria-label={t("drop.title")} className={dropZoneClassName}>
+        {canChoose ? (
+          <Button
+            aria-hidden="true"
+            className="absolute inset-0"
+            onClick={() => {
+              void choose();
+            }}
+            tabIndex={-1}
+            variant="plain"
+          />
+        ) : null}
         <RecordingTile size="large" />
         <p className="text-base font-semibold text-balance">
           {dragging ? t("drop.release") : t("drop.title")}
@@ -833,21 +1026,41 @@ const ChooseScreen = ({
         <p className="text-muted-foreground max-w-md text-xs text-pretty">
           {t("drop.description")}
         </p>
-        <Button
-          disabled={!usable || choosing}
-          disabledReason={
-            choosing ? t("waitingForFileSelection") : destinationDisabledReason
-          }
-          onClick={() => {
-            void choose();
-          }}
-          size="sm"
-        >
-          {t("drop.choose")}
-        </Button>
+        <div className="relative z-10 flex items-center gap-2">
+          <Button
+            disabled={!usable || choosing || startingLive}
+            disabledReason={chooseDisabledReason}
+            onClick={() => {
+              void choose();
+            }}
+            size="sm"
+          >
+            {t("drop.choose")}
+          </Button>
+          <Button
+            disabled={!usable || choosing || startingLive}
+            disabledReason={
+              startingLive ? t("live.starting") : destinationDisabledReason
+            }
+            onClick={onStartLive}
+            size="sm"
+            variant="outline"
+          >
+            <DictateIcon aria-hidden="true" className="size-3.5" />
+            {t("drop.record")}
+          </Button>
+        </div>
         <p className="text-muted-foreground max-w-md text-xs text-pretty">
           {MAC ? t("drop.formatsMac") : t("drop.formats")}
         </p>
+        {liveFailed ? (
+          <p
+            className="text-destructive max-w-md text-xs text-pretty"
+            role="alert"
+          >
+            {t("live.failed")}
+          </p>
+        ) : null}
         {refused === null ? null : (
           <p
             className="text-destructive max-w-md text-xs text-pretty"
@@ -862,6 +1075,7 @@ const ChooseScreen = ({
               {t("kept.ready", { name: kept.name })}
             </p>
             <Button
+              className="relative z-10"
               disabled={!usable}
               disabledReason={destinationDisabledReason}
               onClick={() => {
@@ -1154,7 +1368,7 @@ const LiveScreen = ({
       editing={editing}
       fileName={session.file.name}
       history={history}
-      includeAudio
+      includeAudio={session.source === "file"}
       matter={session.matter}
       meta={[
         session.file.durationMs === null
@@ -1180,6 +1394,7 @@ const LiveScreen = ({
       saving={saving}
       status={{
         job: session.job,
+        live: session.source === "live",
         outcome,
         doneMs,
         totalMs: session.file.durationMs,
@@ -1449,6 +1664,7 @@ const TranscriptView = ({
   onRetryHistory: () => void;
   status: {
     job: number;
+    live?: boolean;
     outcome: Finished | null;
     doneMs: number;
     totalMs: number | null;
@@ -1686,6 +1902,7 @@ const TranscriptView = ({
         doneMs={status.doneMs}
         historyProblem={historyProblemOf(history)}
         job={status.job}
+        live={status.live === true}
         matterName={matter?.name ?? null}
         onAnother={onAnother}
         onRetryHistory={onRetryHistory}
@@ -1712,6 +1929,7 @@ const historyProblemOf = ({
  *  ended and what was saved. */
 const StatusRow = ({
   job,
+  live,
   outcome,
   doneMs,
   totalMs,
@@ -1723,6 +1941,7 @@ const StatusRow = ({
   onAnother,
 }: {
   job: number;
+  live: boolean;
   outcome: Finished | null;
   doneMs: number;
   totalMs: number | null;
@@ -1736,8 +1955,62 @@ const StatusRow = ({
   onAnother: (() => void) | undefined;
 }) => {
   const t = useTranslations("transcribe");
+  const tPreview = useTranslations("dictation.preview");
   const [stopping, setStopping] = useState(false);
+  const loudnessRef = useRef(SILENT_DBFS);
+  useExternalSyncEffect(() => {
+    if (!live || outcome !== null) {
+      loudnessRef.current = SILENT_DBFS;
+      return undefined;
+    }
+    return subscribeDesktopEvent<unknown>({
+      event: TRANSCRIBE_LIVE_LEVEL_EVENT,
+      handler: ({ payload }) => {
+        if (typeof payload === "number" && Number.isFinite(payload)) {
+          loudnessRef.current = payload;
+        }
+      },
+      onError: () => {
+        report(DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed);
+      },
+    });
+  }, [live, outcome]);
   if (outcome === null) {
+    if (live) {
+      return (
+        <div
+          className="text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs"
+          role="status"
+        >
+          <span className="text-foreground-strong-muted flex items-center gap-2 font-medium whitespace-nowrap">
+            <DictateIcon aria-hidden="true" className="size-3.5" />
+            {stopping ? tPreview("finishing") : tPreview("listening")}
+          </span>
+          <DotScope
+            className="h-5 w-28 shrink-0"
+            loudnessRef={loudnessRef}
+            phase={
+              stopping ? DOT_SCOPE_PHASES.finishing : DOT_SCOPE_PHASES.listening
+            }
+          />
+          <div className="flex-1" />
+          <Button
+            disabled={stopping}
+            disabledReason={tPreview("finishing")}
+            onClick={() => {
+              setStopping(true);
+              void invoke("transcribe_stop", { job }).catch(() => {
+                setStopping(false);
+              });
+            }}
+            size="xs"
+            variant="default"
+          >
+            {t("live.finish")}
+          </Button>
+        </div>
+      );
+    }
     const share = progressShare(doneMs, totalMs);
     return (
       <div

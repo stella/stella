@@ -49,6 +49,7 @@ export const CI_GENERATED_OUTPUTS = {
     "apps/web/src/i18n/langs/et.json",
     "apps/web/src/i18n/langs/fr.json",
     "apps/web/src/i18n/langs/hu.json",
+    "apps/web/src/i18n/langs/it.json",
     "apps/web/src/i18n/langs/lt.json",
     "apps/web/src/i18n/langs/lv.json",
     "apps/web/src/i18n/langs/pl.json",

@@ -14,8 +14,13 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { toSafeId } from "@/lib/safe-id";
 
 import {
+  readerCitationView,
+  resolveReaderAnswerCitation,
+} from "./reader-answer-citation.logic";
+import {
   attachReaderAnswerMarkers,
   jumpReaderAnswerCitation,
+  jumpToReaderRange,
   openReaderAnswerFromMark,
   readerAnswerAnchors,
 } from "./reader-answer-navigation";
@@ -156,6 +161,95 @@ test("citation jump uses data-anchor, unfolds text and focuses the court paragra
   expect(view.container.querySelector("details")?.open).toBe(true);
   expect(view.container.ownerDocument.activeElement).toBe(paragraph);
   expect(openDecision).not.toHaveBeenCalled();
+});
+
+test("an answer resolves and reveals a further edition and ranges stay inside it", async () => {
+  const block = (anchorId: string, number: number) => ({
+    type: "paragraph" as const,
+    id: anchorId,
+    anchorId,
+    number,
+    inlines: [],
+    plainText: anchorId,
+  });
+  const citationView = readerCitationView({
+    primary: [block("first", 1)],
+    editions: [
+      {
+        sourceRowId: "second",
+        blocks: [block("second-a", 1), block("second-b", 2)],
+      },
+    ],
+  });
+  const citation = { decisionId: answer.decisionId, paragraphId: "second-a" };
+  expect(
+    resolveReaderAnswerCitation({
+      citation,
+      decisionId: answer.decisionId,
+      view: citationView,
+      formatNumber: String,
+      readCitedDecision: () => ({ type: "unavailable" }),
+    }),
+  ).toMatchObject({
+    type: "paragraph",
+    reference: {
+      startIndex: 0,
+      label: "[1]",
+      paragraphs: [{ text: "second-a" }],
+    },
+  });
+  const { container } = render(
+    <article>
+      <p data-anchor="first">{"First"}</p>
+      <section>
+        <p data-anchor="second-a">{"Second A"}</p>
+        <p data-anchor="second-b">{"Second B"}</p>
+      </section>
+    </article>,
+  );
+  const panel = container.querySelector("section");
+  const target = container.querySelector<HTMLElement>(
+    '[data-anchor="second-a"]',
+  );
+  if (!panel || !target) {
+    throw new Error("Missing edition fixture");
+  }
+  const reveal = mock(() => undefined);
+  panel.addEventListener("beforematch", reveal);
+  panel.setAttribute("hidden", "until-found");
+  target.scrollIntoView = mock(() =>
+    expect(panel.hasAttribute("hidden")).toBe(false),
+  );
+  await jumpReaderAnswerCitation({
+    citation,
+    decisionId: answer.decisionId,
+    root: container,
+    openDecision: async () => undefined,
+  });
+  expect(reveal).toHaveBeenCalledTimes(1);
+  expect(container.ownerDocument.activeElement).toBe(target);
+  panel.setAttribute("hidden", "until-found");
+  container.scrollTo = mock(() =>
+    expect(panel.hasAttribute("hidden")).toBe(false),
+  );
+  jumpToReaderRange({
+    container,
+    citationView,
+    anchorId: "second-a",
+    endAnchorId: "second-b",
+  });
+  expect(reveal).toHaveBeenCalledTimes(2);
+  expect(panel.querySelectorAll("[data-highlight]")).toHaveLength(2);
+  for (const node of panel.querySelectorAll<HTMLElement>("[data-highlight]")) {
+    delete node.dataset["highlight"];
+  }
+  jumpToReaderRange({
+    container,
+    citationView,
+    anchorId: "first",
+    endAnchorId: "second-b",
+  });
+  expect(panel.querySelectorAll("[data-highlight]")).toHaveLength(0);
 });
 
 test("a foreign citation navigates with both validated decision and paragraph", async () => {

@@ -1,4 +1,6 @@
 x-quickwit09-index-root-uri: &quickwit09-index-root-uri s3://stella-quickwit-09/indexes
+# No service here: the build CI also runs the case_law_v13 engine suites against.
+x-quickwit-v093-image: ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53
 
 services:
   postgres:
@@ -58,7 +60,7 @@ services:
     # One-shot bucket bootstrap over RustFS's S3 API. The AWS CLI is the
     # maintained generic client; the MinIO client it replaces is no longer
     # published.
-    image: amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b984837891041aa35766fd49
+    image: amazon/aws-cli:2.43.5@sha256:3919b7efc68a94246b3b602a2dfb80ebfe4335374bce8132ba2f5fea6892e184
     depends_on:
       rustfs:
         condition: service_healthy
@@ -80,7 +82,7 @@ services:
 
   valkey:
     profiles: [dev]
-    image: valkey/valkey:9.2.0-alpine@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
     ports:
       - "127.0.0.1:${STELLA_VALKEY_HOST_PORT:-6379}:6379"
     healthcheck:

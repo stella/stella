@@ -109,6 +109,17 @@ test("an invitation that does not exist stays not found", async () => {
   expect(await loadInvitationView("invitation-1")).toEqual({ type: "missing" });
 });
 
+test("unexpected server errors during invitation lookup propagate instead of returning missing", async () => {
+  answerInvitationWith(500, {
+    code: "INTERNAL_SERVER_ERROR",
+    message: "Internal error",
+  });
+
+  const error = await rejectionOf(loadInvitationView("invitation-1"));
+  expect(error).toBeInstanceOf(Error);
+  expect(isPanic(error)).toBe(false);
+});
+
 const pendingInvitation = (role: string) => ({
   id: "invitation-1",
   organizationId: "organization-1",
@@ -283,4 +294,125 @@ test("accepting refreshes the session before the destination loads and never rea
       .slice(acceptedAt)
       .filter((path) => path.endsWith("/organization/get-invitation")),
   ).toEqual([]);
+});
+
+test("retrying after organization activation fails skips re-accepting and hides Decline", async () => {
+  const { InvitationPage } = await import("./-accept-invitation.page");
+  const calls: string[] = [];
+  let acceptCalls = 0;
+  let setActiveAttempts = 0;
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(
+        input instanceof Request ? input.url : input.toString(),
+      );
+      calls.push(pathname);
+      if (pathname.endsWith("/organization/get-invitation")) {
+        return await Promise.resolve(json(200, pendingInvitation("member")));
+      }
+      if (pathname.endsWith("/organization/accept-invitation")) {
+        acceptCalls += 1;
+        return await Promise.resolve(
+          json(200, { invitation: { id: "invitation-1" } }),
+        );
+      }
+      if (pathname.endsWith("/organization/set-active")) {
+        setActiveAttempts += 1;
+        if (setActiveAttempts === 1) {
+          return await Promise.resolve(
+            json(500, { code: "INTERNAL_SERVER_ERROR", message: "Try again" }),
+          );
+        }
+        return await Promise.resolve(json(200, { id: "organization-1" }));
+      }
+      if (pathname.endsWith("/get-session")) {
+        return await Promise.resolve(
+          json(200, {
+            session: {
+              id: "session-1",
+              userId: "user-2",
+              activeOrganizationId: "organization-1",
+            },
+            user: { id: "user-2", email: "person@example.test" },
+          }),
+        );
+      }
+      return await Promise.resolve(json(200, []));
+    },
+    { preconnect: () => undefined },
+  );
+
+  const root = createRootRoute();
+  const invitation = createRoute({
+    getParentRoute: () => root,
+    path: "/auth/accept-invitation/$invitationId",
+    beforeLoad: () => ({ signedInEmail: "person@example.test" }),
+    loader: async ({ params }) => {
+      const view = await loadInvitationView(params.invitationId);
+      if (view.type === "missing") {
+        throw new Error("Expected pending invitation");
+      }
+      return view;
+    },
+    component: InvitationPage,
+  });
+  const workspaces = createRoute({
+    getParentRoute: () => root,
+    path: "/workspaces",
+    component: () => <div />,
+  });
+  const router = createRouter({
+    history: createMemoryHistory({
+      initialEntries: ["/auth/accept-invitation/invitation-1"],
+    }),
+    routeTree: root.addChildren([invitation, workspaces]),
+  });
+  await router.load();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <RouterProvider router={router} />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+
+  const accept = (await screen.findByText(messages.common.accept)).closest(
+    "button",
+  );
+  if (accept === null) {
+    throw new Error("The invitation offers no accept button");
+  }
+  fireEvent.click(accept);
+
+  // After acceptInvitation succeeds and setActive fails, Decline disappears and
+  // the primary button switches to Try again.
+  const retryButton = (
+    await screen.findByText(messages.common.tryAgain)
+  ).closest("button");
+  if (retryButton === null) {
+    throw new Error("Expected Try again button after partial acceptance");
+  }
+  await waitFor(() => {
+    expect(retryButton.getAttribute("aria-busy")).not.toBe("true");
+  });
+  expect(screen.queryByText(messages.common.decline)).toBeNull();
+  expect(acceptCalls).toBe(1);
+
+  fireEvent.click(retryButton);
+
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe("/workspaces");
+    expect(router.state.status).toBe("idle");
+  });
+  // Retrying never re-submitted accept-invitation.
+  expect(acceptCalls).toBe(1);
+  expect(setActiveAttempts).toBe(2);
+  expect(
+    calls.filter((path) => path.endsWith("/organization/accept-invitation")),
+  ).toHaveLength(1);
 });

@@ -720,6 +720,9 @@
     "transcribing": "Transcrevendo…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Toque em Abrir configurações do teclado e ative o stella.",
+    "androidSetupMic": "Permita o acesso ao microfone para que o teclado possa gravar diretamente.",
+    "androidSetupSwitch": "Toque em Trocar teclado ou no ícone de teclado em qualquer app e escolha stella.",
     "fullAccessBody": "Um teclado não pode usar o microfone, então o app stella grava e transcreve por ele, como faz em uma conversa. O acesso total permite que o teclado e o app neste iPhone passem um ao outro o início e o fim de um ditado e o texto dele. O teclado não guarda nada do que você digita e não faz nenhuma conexão de rede por conta própria.",
     "fullAccessNotSeen": "O teclado ainda não foi executado com acesso total.",
     "fullAccessOn": "O teclado está sendo executado com acesso total.",
@@ -731,6 +734,7 @@
     "micDenied": "O stella não tem permissão para usar o microfone. Permita nos Ajustes.",
     "micFailed": "Não foi possível ligar o microfone. Tente novamente.",
     "micOff": "O microfone está desligado. Toque no microfone do teclado para ditar.",
+    "openKeyboardSettings": "Abrir configurações do teclado",
     "openSettings": "Abrir Ajustes",
     "recordingHere": "Gravando para o teclado stella. Volte ao app em que você estava digitando, pelo link de voltar no canto superior esquerdo ou deslizando pela borda inferior, e pare o ditado pelo teclado.",
     "settingsHint": "Dite em qualquer app com o microfone do teclado.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Na mesma tela, ative Permitir Acesso Total.",
     "setupSwitch": "Em qualquer app, toque e segure a tecla do globo e escolha stella.",
     "setupTitle": "Ativar",
+    "switchKeyboard": "Trocar teclado",
     "title": "Teclado stella",
     "warmActive": "O microfone fica pronto até {time}.",
     "warmHint": "Durante esse tempo, o stella mantém o microfone aberto em segundo plano depois de um ditado, para que o próximo comece direto do teclado. Enquanto isso, o iOS mostra o indicador do microfone. Nada é gravado nem enviado até você tocar no microfone do teclado. Com a opção desligada, o teclado abre o stella para cada ditado.",
@@ -1067,6 +1072,11 @@
     "toggleList": "Mostrar ou ocultar a lista"
   },
   "signIn": {
+    "continueWithApple": "Continuar com a Apple",
+    "continueWithEmail": "Continuar com e-mail",
+    "continueWithGoogle": "Continuar com o Google",
+    "continueWithMicrosoft": "Continuar com a Microsoft",
+    "continueWithSso": "Login único (SSO)",
     "done": "Concluído",
     "errors": {
       "address": "Informe um endereço https, como stella.example.com.",

@@ -60,6 +60,12 @@ export type CorpusProjectionMaterial =
       family: "case_law";
       manifest: Extract<CorpusIndexManifest, { family: "case_law" }>;
       input: CaseLawProjectionInput;
+      /**
+       * The decision's own epoch, read from the row the input is. The lease's
+       * can trail it, because a change only another generation owes moves the
+       * decision's alone.
+       */
+      projectionEpoch: bigint;
       payloadOwner: CaseLawPayloadOwner;
       astS3Key: string | null;
     })
@@ -67,6 +73,8 @@ export type CorpusProjectionMaterial =
       family: "legislation";
       manifest: Extract<CorpusIndexManifest, { family: "legislation" }>;
       input: LegislationV2ProjectionInput;
+      /** The version's own epoch, for the case-law material's reason. */
+      projectionEpoch: bigint;
       astS3Key: string | null;
     });
 
@@ -387,6 +395,7 @@ const readCaseLawMaterials = async ({
       courtId: caseLawDecisions.courtId,
       decisionDate: caseLawDecisions.decisionDate,
       ecli: caseLawDecisions.ecli,
+      projectionEpoch: caseLawDecisions.projectionEpoch,
       // Read for `publisherSummaryOf` only. The decision's AST is not read
       // here: the builder already holds it, from the payload object this
       // transaction hands on a pointer to.
@@ -452,6 +461,7 @@ const readCaseLawMaterials = async ({
         lease,
         manifest,
         input,
+        projectionEpoch: row.projectionEpoch,
         textS3Key,
         astS3Key: row.astS3Key,
         payloadOwner: caseLawPayloadOwnerFromRow({
@@ -486,6 +496,7 @@ const readLegislationMaterials = async ({
   const rows = await tx
     .select({
       ...LEGISLATION_PROJECTION_CANONICAL_COLUMNS,
+      projectionEpoch: legislationDocuments.projectionEpoch,
       textS3Key: legislationDocuments.textS3Key,
       astS3Key: legislationDocuments.astS3Key,
       sourceDescriptor: legislationSources.descriptor,
@@ -504,6 +515,7 @@ const readLegislationMaterials = async ({
       lease,
       manifest,
       input,
+      projectionEpoch: row.projectionEpoch,
       textS3Key,
       astS3Key: row.astS3Key,
     }),

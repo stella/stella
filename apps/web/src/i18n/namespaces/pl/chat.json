@@ -380,6 +380,7 @@
     "diagramUnavailable": "Nie udało się wyświetlić tego diagramu. Poniżej znajduje się jego kod źródłowy.",
     "dictate": "Dyktuj",
     "dictationDenied": "Dyktowanie wymaga mikrofonu. Zezwól na nie dla tej witryny w przeglądarce.",
+    "dictationNoMicrophone": "Nie znaleziono mikrofonu. Podłącz mikrofon i spróbuj ponownie.",
     "dictationFailed": "Nie udało się przepisać nagrania. Spróbuj ponownie.",
     "dictationFinish": "Zakończ dyktowanie",
     "dictationSilent": "Nie usłyszano mowy.",

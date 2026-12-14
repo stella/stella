@@ -338,7 +338,7 @@ test("a survey reads every shard and counts what a load would start from, writin
     loadable: admitted.length - 1,
     exceptions: { stored: 1 },
     quarantined: expect.objectContaining({
-      "map/CourtListenerRecordRejectedError": expect.any(Number),
+      "map/no-usable-text": expect.any(Number),
     }),
   });
   expect(
@@ -349,9 +349,8 @@ test("a survey reads every shard and counts what a load would start from, writin
 
 test("a survey refuses a part that names one publisher document in two shards", async () => {
   const planned = await planRecordedClusters(SOURCE_ID);
-  const first = planned.find(({ type }) => type === "admitted");
   const { store, readExtractManifest } = await writeTestPart({
-    shards: [planned, [first ?? expect.unreachable()]],
+    shards: [planned],
   });
   const part = (
     await readBulkLoadPart({
@@ -365,7 +364,7 @@ test("a survey refuses a part that names one publisher document in two shards", 
   const survey = await surveyBulkLoadPart({
     objects: store,
     outputPrefix: TEST_OUTPUT_PREFIX,
-    part,
+    part: { ...part, shards: [...part.shards, ...part.shards] },
     read: inTx,
     sourceId: SOURCE_ID,
     jurisdiction: JURISDICTION,

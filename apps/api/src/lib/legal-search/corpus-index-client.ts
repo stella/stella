@@ -276,6 +276,9 @@ type CorpusIndexQueuedIngestInput = {
   observer: RegistryRequestObservation;
 };
 
+/** A half-open range over the index's timestamp field, in epoch seconds. */
+export type CorpusIndexTimeRange = { start: number; end: number };
+
 type CorpusIndexSearchInput = {
   observer: RegistryRequestObservation;
   indexId: string;
@@ -289,6 +292,8 @@ type CorpusIndexSearchInput = {
    */
   sortBy?: string | undefined;
   snippetFields?: string[] | undefined;
+  /** Filters the hits, and lets the engine skip every split outside it. */
+  timeRange?: CorpusIndexTimeRange | undefined;
   /** Remaining whole-request budget when several searches share a deadline. */
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
@@ -584,9 +589,16 @@ export type CorpusIndexDeleteSettlementRead = Result<
   CorpusIndexError
 >;
 
-/** Result of checking one immutable manifest against its physical index. */
+/**
+ * Result of checking one immutable manifest against its physical index. Each
+ * is what the engine answered; a configuration that could not be read is the
+ * call's error instead, and says nothing about the index.
+ */
 type CorpusIndexConfigAttestation =
-  { status: "missing" } | { status: "matching"; indexUri: string };
+  | { status: "missing" }
+  | { status: "matching"; indexUri: string }
+  /** `path` names the first setting that differs, as `$.doc_mapping.mode`. */
+  | { status: "different"; path: string };
 
 /**
  * Where one index's ingest shards stand, by shard id. A position is the
@@ -2169,11 +2181,7 @@ const buildClient = (
     const observedConfig = metadata["index_config"];
     const difference = configDifference(config, observedConfig);
     if (difference !== null) {
-      return Result.err(
-        new CorpusIndexError({
-          message: `corpus index ${config.index_id} configuration drift at ${difference}`,
-        }),
-      );
+      return Result.ok({ status: "different", path: difference });
     }
     const indexUri = observedConfig["index_uri"];
     if (typeof indexUri !== "string" || indexUri.length === 0) {
@@ -2227,6 +2235,7 @@ const buildClient = (
     startOffset,
     sortBy,
     snippetFields,
+    timeRange,
     timeoutMs = CORPUS_INDEX_SEARCH_TIMEOUT_MS,
     signal,
   }) =>
@@ -2253,6 +2262,10 @@ const buildClient = (
             }
             if (snippetFields !== undefined && snippetFields.length > 0) {
               body["snippet_fields"] = snippetFields.join(",");
+            }
+            if (timeRange !== undefined) {
+              body["start_timestamp"] = timeRange.start;
+              body["end_timestamp"] = timeRange.end;
             }
             const response = await requestJson({
               observer,

@@ -53,8 +53,8 @@ export const prepareCorpusAst = ({
     // Late head matter is reported, not normalized. Only a legacy-shaped AST
     // is written in its normalized form.
     const stored = isDocumentAstInAnyBlockOrder(ast) ? ast : parsed.output;
-    if (parsed.output !== null && "blocks" in parsed.output) {
-      const degradations = headMatterOrderDegradations(parsed.output.blocks);
+    if (parsed.output !== null && !v.is(emptyAstSchema, parsed.output)) {
+      const degradations = headMatterOrderDegradations(parsed.output);
       if (degradations.length > 0) {
         logger.warn(
           "case_law.ingestion.ast_head_matter_order",

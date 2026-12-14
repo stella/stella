@@ -322,11 +322,23 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/sharepoint/links/:workspaceId/:entityId/push",
     },
   ],
+  createSharepointLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/sharepoint/links/:workspaceId/:entityId",
+    },
+  ],
   resolveSharepointConflict: [
     {
       type: "handler-route",
       method: "POST",
       route: "/documents/:workspaceId/document/:documentId/compare",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/sharepoint/links/:workspaceId/:entityId",
     },
     {
       type: "handler-route",

@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { SITEMAP_FILE_FETCH_TIMEOUT_MS } from "@stll/api-contract/public-sitemap-budget";
+import {
+  SITEMAP_FILE_FETCH_TIMEOUT_MS,
+  STATUTE_SITEMAP_SHARED_STALE_MS,
+} from "@stll/api-contract/public-sitemap-budget";
 import {
   createStatutePath,
   normalizeStatuteStoredSlug,
@@ -13,10 +16,10 @@ import {
   assertSitemapXmlWithinProtocolLimits,
   classifySitemapUpstreamFailure,
   escapeSitemapXml,
-  SITEMAP_XML_RESPONSE_HEADERS,
   SitemapNotFoundError,
   SitemapReadFailedError,
   type SitemapReadFailure,
+  sitemapXmlResponseHeaders,
 } from "@/lib/public-sitemap";
 import { isPublicStatutePageCountry } from "@/lib/statutes/statute-route";
 
@@ -86,7 +89,10 @@ type ReadSitemapPageOptions<TSchema extends v.GenericSchema> = {
 
 type SitemapPageResult<TItem> = Promise<Result<TItem[], SitemapReadFailure>>;
 
-export { SITEMAP_XML_RESPONSE_HEADERS };
+/** A statute shard's file, whose rows may come from a stored body. */
+export const STATUTE_SITEMAP_XML_RESPONSE_HEADERS = sitemapXmlResponseHeaders(
+  STATUTE_SITEMAP_SHARED_STALE_MS,
+);
 
 export const createStatuteSitemapShardPath = ({
   bucket,

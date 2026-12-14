@@ -27,9 +27,15 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  countUsProvisionKeys,
+  emptyUsProvisionKeyCounts,
+  type UsProvisionKeyCounts,
+} from "@/api/lib/case-law/us-provision-keys";
 import type { CorpusProjectionReservationQueueKey } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import { admitCorpusIndexWrites } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
   type CorpusIndexManifest,
   requireCorpusIndexIdForManifest,
@@ -89,6 +95,9 @@ import {
   type CorpusProjectionPayloadReader,
   type CorpusProjectionReservationFailureOfLease,
   corpusProjectionRevisionBuildFailure,
+  countLegislationCut,
+  emptyLegislationCutCounts,
+  type LegislationCutCounts,
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
   settleCorpusProjectionReservations,
@@ -353,12 +362,16 @@ export type CorpusProjectionOfflineAdmission = <Value>(
 export type CorpusProjectionOfflineBuildOptions<Family extends CorpusFamily> = {
   runInTransaction: ProjectionTransactionRunner;
   /**
-   * Census client of an engine endpoint that reads the route's index; it also
-   * counts the route's published splits once the run ends.
+   * Census client of an engine endpoint that reads the route's index. It also
+   * attests the index's configuration before the run writes anything, and
+   * counts the route's published splits once it ends.
    */
   client: Pick<
     CorpusIndexClient,
-    "aggregate" | "readIngestShardPositions" | "readPublishedSplitCounts"
+    | "aggregate"
+    | "attestIndexConfig"
+    | "readIngestShardPositions"
+    | "readPublishedSplitCounts"
   >;
   family: Family;
   generation: string;
@@ -481,6 +494,10 @@ export type CorpusProjectionOfflineBuildProgress = {
    * (`case_law.stored_ast_degraded`); these say how many a run met.
    */
   storedAst: StoredAstReadCounts;
+  /** Statute versions written in several documents, by what cut them. */
+  legislationCuts: LegislationCutCounts;
+  /** What the texts of the built revisions gave for their provision keys. */
+  usProvisionKeys: UsProvisionKeyCounts;
   shards: {
     delivered: number;
     ingested: number;
@@ -547,48 +564,60 @@ export type CorpusProjectionOfflineBuildProgress = {
 };
 
 export type CorpusProjectionOfflineBuildOutcome = {
-  /**
-   * - `drained`: a full pass over the queue reserved nothing, and nothing of
-   *   the route is outstanding.
-   * - `awaiting_proof`: a full pass reserved nothing, but revisions of the
-   *   route, by any actor, are still started or committed and undecided, and
-   *   none becomes decidable before the run stops reserving
-   *   (`progress.outstanding`). The caller runs the build again later; that
-   *   run, or the append cycle, settles them. Nothing is lost meanwhile.
-   * - `no_progress`: a full pass reserved work but started none of it.
-   * - `canonical_input_mismatch`: consecutive pages named current desired
-   *   states whose authoritative inputs disagree and which re-deriving from
-   *   those inputs did not move. They wait out a retry; the reported cursor
-   *   precedes the rejected streak for repair and resume. Previously started
-   *   shards still settle and prove.
-   * - `walk_pass_limit`: the run walked the queue its most times and the
-   *   last pass still found work.
-   * - `rate_too_slow`: a shard was killed too large and half of it no longer
-   *   holds the largest revision.
-   * - `infrastructure_failed`: a delivery failed outside its documents.
-   */
-  status:
-    | "drained"
-    | "awaiting_proof"
-    | "no_progress"
-    | "canonical_input_mismatch"
-    | "walk_pass_limit"
-    | "deadline_reached"
-    | "lock_held"
-    | "lock_lost"
-    | "generation_not_building"
-    | "rate_too_slow"
-    | "infrastructure_failed";
   progress: CorpusProjectionOfflineBuildProgress;
   /** The route's published splits when the run ended: the build's receipt. */
   publishedSplits: CorpusProjectionOfflineSplitReceipt;
-};
+} & (
+  | { status: CorpusProjectionOfflineBuildEnd }
+  /**
+   * The live index is not the one the route's contract describes
+   * (`admitCorpusIndexWrites`), so nothing was reserved. `configRefusal`
+   * names the setting.
+   */
+  | { status: "index_config_refused"; configRefusal: string }
+);
+
+/**
+ * How a run ended that the index's configuration did not refuse.
+ *
+ * - `drained`: a full pass over the queue reserved nothing, and nothing of
+ *   the route is outstanding.
+ * - `awaiting_proof`: a full pass reserved nothing, but revisions of the
+ *   route, by any actor, are still started or committed and undecided, and
+ *   none becomes decidable before the run stops reserving
+ *   (`progress.outstanding`). The caller runs the build again later; that
+ *   run, or the append cycle, settles them. Nothing is lost meanwhile.
+ * - `no_progress`: a full pass reserved work but started none of it.
+ * - `canonical_input_mismatch`: consecutive pages named current desired
+ *   states whose authoritative inputs disagree and which re-deriving from
+ *   those inputs did not move. They wait out a retry; the reported cursor
+ *   precedes the rejected streak for repair and resume. Previously started
+ *   shards still settle and prove.
+ * - `walk_pass_limit`: the run walked the queue its most times and the
+ *   last pass still found work.
+ * - `rate_too_slow`: a shard was killed too large and half of it no longer
+ *   holds the largest revision.
+ * - `infrastructure_failed`: a delivery failed outside its documents, or the
+ *   index's configuration could not be read before the first reservation.
+ */
+type CorpusProjectionOfflineBuildEnd =
+  | "drained"
+  | "awaiting_proof"
+  | "no_progress"
+  | "canonical_input_mismatch"
+  | "walk_pass_limit"
+  | "deadline_reached"
+  | "lock_held"
+  | "lock_lost"
+  | "generation_not_building"
+  | "rate_too_slow"
+  | "infrastructure_failed";
 
 /**
  * How many splits the route's index publishes once a run ends, read from the
  * metastore. Merges never cross the node id an indexer ran under, and each
  * build slot writes under its own, so this is what a run leaves the searchers
- * to open. `not_read` when the run never held the route.
+ * to open. `not_read` when the run never held the route or was refused it.
  */
 type CorpusProjectionOfflineSplitReceipt =
   | { read: "counted"; count: number }
@@ -751,6 +780,8 @@ const emptyProgress = (
   started: 0,
   decisionTermsPartial: 0,
   storedAst: emptyStoredAstReadCounts(),
+  legislationCuts: emptyLegislationCutCounts(),
+  usProvisionKeys: emptyUsProvisionKeyCounts(),
   shards: {
     delivered: 0,
     ingested: 0,
@@ -833,7 +864,7 @@ export const CORPUS_PROJECTION_OFFLINE_CANONICAL_MISMATCH_PAGE_LIMIT = 8;
 const CORPUS_PROJECTION_OFFLINE_PROGRESS_REPORT_PAGES = 16;
 export const CORPUS_PROJECTION_OFFLINE_PROGRESS_REPORT_MS = 60_000;
 
-type Stop = Exclude<CorpusProjectionOfflineBuildOutcome["status"], "drained">;
+type Stop = Exclude<CorpusProjectionOfflineBuildEnd, "drained">;
 
 /** The causes a runner may report; anything else is a malformed outcome. */
 const DELIVERY_FAILURE_CAUSES: ReadonlySet<string> = new Set<
@@ -1106,7 +1137,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     );
   }
 
-  async run(): Promise<CorpusProjectionOfflineBuildOutcome["status"]> {
+  async run(): Promise<CorpusProjectionOfflineBuildEnd> {
     let returned = false;
     // The first report interval starts with the run, not with its first page.
     this.#pageReportAtMs = await this.#nowMs();
@@ -1131,7 +1162,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
     }
   }
 
-  async #runPasses(): Promise<CorpusProjectionOfflineBuildOutcome["status"]> {
+  async #runPasses(): Promise<CorpusProjectionOfflineBuildEnd> {
     if (!(await this.#generationIsBuilding())) {
       return "generation_not_building";
     }
@@ -2007,6 +2038,14 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         continue;
       }
       countStoredAstOutcome(this.#progress.storedAst, built.value.storedAst);
+      countLegislationCut(this.#progress.legislationCuts, {
+        lease: material.lease,
+        cut: built.value.legislationCut,
+      });
+      countUsProvisionKeys(
+        this.#progress.usProvisionKeys,
+        built.value.usProvisionKeys,
+      );
       this.#options.onStoredAstOutcome?.({
         documentId: material.input.documentId,
         jurisdiction: material.input.jurisdiction,
@@ -2703,6 +2742,38 @@ export const buildCorpusProjectionRouteOffline = async <
     };
   }
   try {
+    const admission = await admitCorpusIndexWrites({
+      client: options.client,
+      manifest,
+      indexId,
+      observer: "unobserved",
+    });
+    switch (admission.type) {
+      case "admitted":
+        break;
+      case "refused":
+        return {
+          status: "index_config_refused",
+          configRefusal: admission.reason,
+          progress,
+          publishedSplits: { read: "not_read" },
+        };
+      case "unread":
+        logger.warn("corpus_projection.index_config_unread", {
+          generation,
+          index: indexId,
+          reach: admission.reach,
+          httpStatus: admission.httpStatus,
+        });
+        return {
+          status: "infrastructure_failed",
+          progress,
+          publishedSplits: { read: "not_read" },
+        };
+      default:
+        admission satisfies never;
+        return panic(`Unhandled admission: ${String(admission)}`);
+    }
     const status = await new OfflineRouteBuild(
       options,
       plan,

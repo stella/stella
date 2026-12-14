@@ -140,15 +140,15 @@ describe("time entry narrative language", () => {
   });
 
   test("keeps showing a stored language outside the list, and saves a new pick", async () => {
-    const { changes, input, ui } = renderField({ locale: "en", initial: "it" });
-    expect(input.value).toBe("Italian");
+    const { changes, input, ui } = renderField({ locale: "en", initial: "nl" });
+    expect(input.value).toBe("Dutch");
     await openList(input);
 
     await testing.waitFor(() =>
       expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
     );
     // The stored language is offered and marked as the selected row.
-    expect(optionTexts(ui)).toContain("SelectedItalianit");
+    expect(optionTexts(ui)).toContain("SelectedDutchnl");
 
     const czech = ui
       .queryAllByRole("option")
@@ -164,17 +164,17 @@ describe("time entry narrative language", () => {
 
     // The language saved when the form opened can be picked again.
     await openList(input);
-    await testing.waitFor(() => expect(optionTexts(ui)).toContain("Italianit"));
-    const italian = ui
+    await testing.waitFor(() => expect(optionTexts(ui)).toContain("Dutchnl"));
+    const dutch = ui
       .queryAllByRole("option")
-      .find((option) => option.textContent === "Italianit");
-    if (italian === undefined) {
-      throw new TypeError("Expected the saved Italian option");
+      .find((option) => option.textContent === "Dutchnl");
+    if (dutch === undefined) {
+      throw new TypeError("Expected the saved Dutch option");
     }
     await testing.act(async () => {
-      testing.fireEvent.click(italian);
+      testing.fireEvent.click(dutch);
     });
-    expect(changes).toEqual(["cs", "it"]);
-    expect(input.value).toBe("Italian");
+    expect(changes).toEqual(["cs", "nl"]);
+    expect(input.value).toBe("Dutch");
   });
 });

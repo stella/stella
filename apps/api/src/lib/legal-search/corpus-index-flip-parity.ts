@@ -18,16 +18,28 @@
  * - `stale`: the candidate shows an older copy than the serving generation;
  * - missing: the candidate has no state for it at all (the coverage walk).
  *
- * Only what the candidate will converge on by itself is exempt, and only when
- * the change is younger than the watermark: a `stale` decision whose newer
+ * A family whose flips may exempt lag (`CORPUS_INDEX_FLIP_LAG`) exempts only
+ * what the candidate will converge on by itself, and only when the change is
+ * younger than the watermark: a `stale` decision whose newer
  * change the candidate was handed after the watermark, and a `not_shown`
  * decision that did not exist before it (its serving state was created after
  * the watermark). Either way the candidate's state must be ordinary pending
  * work: a blocked state, a retrying or repairing one, a copy proven gone or a
  * delete in flight is never exempt, whenever the serving generation last
- * applied the decision. An erasure needs no rule of its own: every reader
+ * applied the decision. A family that exempts nothing flips, in either
+ * direction, only once the candidate shows every entity the serving
+ * generation shows, as current. An erasure needs no rule of its own: every reader
  * hides a decision as soon as its desired action is an erasure, in either
  * generation.
+ *
+ * A flip may give up countries the candidate holds no copy of
+ * (`corpus-index-flip-give-up.ts`). The loss of a copy the serving generation
+ * shows in its own index of such a country is accepted, and of no other. The
+ * candidate's whole backlog of the country is owed work, so the walks leave
+ * out the states that want its index; those among them the serving generation
+ * shows in another index are read back in (`misfiled`), so leaving a state
+ * out never hides a loss nobody accepted. A state missing altogether is never
+ * accepted: the candidate must keep taking the country's changes.
  *
  * Only candidate states that are not converged can be regressions, so the read
  * walks those alone, through the partial indexes that hold them: work pending,
@@ -95,7 +107,7 @@
  * projection writer for tens of minutes at 10 M states.
  */
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { declareFingerprintFields } from "@stll/errors";
@@ -116,6 +128,7 @@ import {
   type CorpusFamily,
   isActiveCorpusIndexGenerationStatus,
 } from "@/api/lib/legal-search/corpus-generation-contract";
+import type { CorpusIndexFlipGivenUp } from "@/api/lib/legal-search/corpus-index-flip-give-up";
 import { readJurisdictionServingGenerationsTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   corpusIndexManifestIsPartial,
@@ -135,6 +148,7 @@ import {
   corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionRevisionDeleteIsUnproven,
+  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { isRecord } from "@/api/lib/type-guards";
@@ -266,9 +280,11 @@ const stateLookup = (
   family: CorpusFamily,
   generation: string,
 ): SQL => sql`JOIN LATERAL (
-        SELECT ${states.desiredAction}, ${states.desiredIndexId},
+        SELECT ${states.desiredAction}, ${states.desiredEpoch},
+          ${states.desiredFingerprint}, ${states.desiredIndexId},
           ${states.desiredAt}, ${states.workStatus},
           ${states.appliedAction}, ${states.appliedEpoch},
+          ${states.appliedFingerprint},
           ${states.appliedRevision}, ${states.appliedRevisionSettled},
           ${states.appliedIndexId}, ${states.appliedAt}, ${states.createdAt}
         FROM ${states}
@@ -334,13 +350,26 @@ const candidateShows = sql`coalesce((
 ), false)`;
 
 /**
+ * Whether lag younger than the watermark may hide an entity in a flip.
+ * Legislation never allows it: a version answers for a date no other version
+ * answers for, and its generations are small enough to converge first.
+ */
+export const CORPUS_INDEX_FLIP_LAG = {
+  case_law: "exempt_within_watermark",
+  legislation: "never_exempt",
+} as const satisfies Record<
+  CorpusFamily,
+  "exempt_within_watermark" | "never_exempt"
+>;
+
+/**
  * A regression the candidate will clear by itself within the watermark: its
  * state is ordinary pending work (not blocked, retrying or repairing; no copy
  * proven gone or being deleted), and the change is younger than the
  * watermark: the candidate was handed the newer content after it (`stale`),
  * or the decision itself is (`not_shown`, serving state created after it).
  */
-const exemptAfter = (watermark: Temporal.Instant): SQL => {
+const exemptWithin = (watermark: Temporal.Instant): SQL => {
   const at = sql`${microsecondToken(watermark)}::timestamptz`;
   // Every term is closed over NULL (a state that never applied has NULL
   // applied columns): an unknown is never an exemption, and the row is never
@@ -356,6 +385,47 @@ const exemptAfter = (watermark: Temporal.Instant): SQL => {
 ), false)`;
 };
 
+const exemptAfter = (
+  family: CorpusFamily,
+  watermark: Temporal.Instant,
+): SQL => {
+  const lag = CORPUS_INDEX_FLIP_LAG[family];
+  switch (lag) {
+    case "exempt_within_watermark":
+      return exemptWithin(watermark);
+    case "never_exempt":
+      return sql`false`;
+    default:
+      lag satisfies never;
+      return panic(`Unhandled flip lag: ${String(lag)}`);
+  }
+};
+
+/**
+ * Whether the candidate shows the entity at least as the serving side does.
+ * A family whose lag is never exempt needs the copy to be the wanted one too:
+ * the two copies of one epoch are filtered differently (a candidate that skips
+ * a text by the window its copy holds hides it, where the serving side asks
+ * PostgreSQL), so equal epochs do not prove equal answers while a newer one is
+ * owed.
+ */
+const candidateKeepsUp = (family: CorpusFamily): SQL => {
+  const shown = sql`${candidateShows}
+          AND ${candidateState.appliedEpoch} >= ${servingState.appliedEpoch}`;
+  const lag = CORPUS_INDEX_FLIP_LAG[family];
+  switch (lag) {
+    case "exempt_within_watermark":
+      return shown;
+    case "never_exempt":
+      return sql`${shown}
+          AND NOT ${corpusIndexProjectionNeedsWork(candidateState)}
+          AND NOT ${corpusIndexProjectionIsBlocked(candidateState.workStatus)}`;
+    default:
+      lag satisfies never;
+      return panic(`Unhandled flip lag: ${String(lag)}`);
+  }
+};
+
 /**
  * Revisions being deleted the stored-revision at-risk walk reads at most, in
  * the delete-unproven index's order: twenty times the walk cap, so the scan
@@ -365,6 +435,87 @@ const exemptAfter = (watermark: Temporal.Instant): SQL => {
  */
 export const CORPUS_INDEX_FLIP_AT_RISK_SCAN_CAP =
   20 * CORPUS_INDEX_FLIP_WALK_CAP;
+
+/** What of a given-up country the statement reads; the decision takes the checked value. */
+type GivenUpIndexes = Pick<
+  CorpusIndexFlipGivenUp,
+  "candidateIndexId" | "servingIndexId"
+>;
+
+/** What giving up countries changes in the regression statement: nothing for none. */
+type GivenUpFragments = {
+  /** A walk's further condition: the row is not of a given-up index. */
+  ofOtherIndexes: (indexId: SQLWrapper) => SQL;
+  /** The CTE reading back in what the walks left out wrongly. */
+  misfiled: SQL;
+  walkedMisfiled: SQL;
+  /** `behind`'s further condition: the serving copy is not of a given-up country. */
+  ofOtherCountries: SQL;
+};
+
+const indexIdList = (indexIds: readonly string[]): SQL =>
+  sql.join(
+    indexIds.map((indexId) => sql`${indexId}`),
+    sql`, `,
+  );
+
+/**
+ * A candidate that gives a country up names no applied copy in its index
+ * there, so a state that wants that index is owed work or blocked, and a
+ * revision being deleted in it is none its state names: `misfiled` therefore
+ * reads every state the walks left out, through the two partial indexes that
+ * hold them, and it is normally empty.
+ */
+const givenUpFragments = (
+  { family, serving, candidate }: CorpusIndexFlipPair,
+  givenUp: readonly GivenUpIndexes[],
+): GivenUpFragments => {
+  if (givenUp.length === 0) {
+    return {
+      ofOtherIndexes: () => sql``,
+      misfiled: sql``,
+      walkedMisfiled: sql``,
+      ofOtherCountries: sql``,
+    };
+  }
+  const candidateIndexIds = indexIdList(
+    givenUp.map(({ candidateIndexId }) => candidateIndexId),
+  );
+  const servingIndexIds = givenUp.flatMap(({ servingIndexId }) =>
+    servingIndexId === null ? [] : [servingIndexId],
+  );
+  const leftOut = (held: SQL) => sql`
+          SELECT ${states.entityId} AS entity_id
+          FROM ${states}
+          WHERE ${generationOf(states, family, candidate)}
+            AND ${held}
+            AND ${states.desiredIndexId} IN (${candidateIndexIds})`;
+  return {
+    ofOtherIndexes: (indexId) => sql`
+        AND (${indexId} IS NULL OR ${indexId} NOT IN (${candidateIndexIds}))`,
+    misfiled: sql`misfiled AS MATERIALIZED (
+      SELECT walked.entity_id
+      FROM (${leftOut(corpusIndexProjectionNeedsWork(states))}
+        UNION ALL${leftOut(corpusIndexProjectionIsBlocked(states.workStatus))}
+      ) AS walked
+      ${stateLookup("serving_state", family, serving)}
+      WHERE ${lifecycleIs(servingState.appliedAction, "upsert")}${
+        servingIndexIds.length === 0
+          ? sql``
+          : sql`
+        AND ${servingState.appliedIndexId} NOT IN (${indexIdList(servingIndexIds)})`
+      }
+    ),
+    `,
+    walkedMisfiled: sql`
+      UNION SELECT entity_id FROM misfiled`,
+    ofOtherCountries:
+      servingIndexIds.length === 0
+        ? sql``
+        : sql`
+        AND NOT coalesce(${servingState.desiredIndexId} IN (${indexIdList(servingIndexIds)}), false)`,
+  };
+};
 
 /**
  * The candidate's revisions whose delete may be in flight, by entity, as the
@@ -386,12 +537,13 @@ export const CORPUS_INDEX_FLIP_AT_RISK_SCAN_CAP =
 const atRiskWalk = (
   { family, candidate }: CorpusIndexFlipPair,
   walkLimit: number,
+  { ofOtherIndexes }: GivenUpFragments,
 ): { ctes: SQL; walked: SQL } => {
   const retrieval = corpusIndexRevisionRetrieval(
     requireCorpusIndexManifest(family, candidate),
   );
   const unproven = sql`${generationOf(intents, family, candidate)}
-        AND ${corpusIndexProjectionRevisionDeleteIsUnproven(intents)}`;
+        AND ${corpusIndexProjectionRevisionDeleteIsUnproven(intents)}${ofOtherIndexes(intents.indexId)}`;
   const queueOrder = sql`coalesce(${intents.cleanupStartedAt}, ${intents.updatedAt})`;
   switch (retrieval.type) {
     case "query_only":
@@ -465,16 +617,19 @@ const atRiskWalk = (
 export const corpusIndexFlipRegressionQuery = (
   pair: CorpusIndexFlipPair,
   watermark: Temporal.Instant,
+  givenUp: readonly GivenUpIndexes[] = [],
 ): SQL => {
   const { family, serving, candidate } = pair;
   const walkLimit = CORPUS_INDEX_FLIP_WALK_CAP + 1;
-  const atRisk = atRiskWalk(pair, walkLimit);
+  const without = givenUpFragments(pair, givenUp);
+  const ofOtherIndexes = without.ofOtherIndexes(states.desiredIndexId);
+  const atRisk = atRiskWalk(pair, walkLimit, without);
   return sql`
     WITH pending_walk AS MATERIALIZED (
       SELECT ${states.entityId} AS entity_id
       FROM ${states}
       WHERE ${generationOf(states, family, candidate)}
-        AND ${corpusIndexProjectionNeedsWork(states)}
+        AND ${corpusIndexProjectionNeedsWork(states)}${ofOtherIndexes}
       ORDER BY coalesce(${states.retryNotBefore}, ${states.updatedAt}), ${states.entityId}
       LIMIT ${walkLimit}
     ),
@@ -482,7 +637,7 @@ export const corpusIndexFlipRegressionQuery = (
       SELECT ${states.entityId} AS entity_id
       FROM ${states}
       WHERE ${generationOf(states, family, candidate)}
-        AND ${corpusIndexProjectionIsBlocked(states.workStatus)}
+        AND ${corpusIndexProjectionIsBlocked(states.workStatus)}${ofOtherIndexes}
       ORDER BY ${states.entityId}
       LIMIT ${walkLimit}
     ),
@@ -490,22 +645,22 @@ export const corpusIndexFlipRegressionQuery = (
       SELECT ${states.entityId} AS entity_id
       FROM ${states}
       WHERE ${generationOf(states, family, candidate)}
-        AND ${corpusIndexProjectionIsAbsent(states)}
+        AND ${corpusIndexProjectionIsAbsent(states)}${ofOtherIndexes}
       ORDER BY ${states.entityId}
       LIMIT ${walkLimit}
     ),
     ${atRisk.ctes}
-    walked AS (
+    ${without.misfiled}walked AS (
       SELECT entity_id FROM pending_walk
       UNION SELECT entity_id FROM blocked_walk
       UNION SELECT entity_id FROM absent_walk
-      UNION SELECT entity_id FROM at_risk_walk
+      UNION SELECT entity_id FROM at_risk_walk${without.walkedMisfiled}
     ),
     behind AS (
       SELECT walked.entity_id::text AS entity_id,
         coalesce(${candidateState.desiredIndexId}, ${candidateState.appliedIndexId}) AS route,
         CASE WHEN ${candidateShows} THEN 'stale' ELSE 'not_shown' END AS kind,
-        ${exemptAfter(watermark)} AS exempt,
+        ${exemptAfter(family, watermark)} AS exempt,
         ${servingState.appliedEpoch}::text AS serving_epoch,
         ${candidateState.appliedEpoch}::text AS candidate_epoch
       FROM walked
@@ -515,9 +670,8 @@ export const corpusIndexFlipRegressionQuery = (
       ${namedRevisionLookup(servingState, "serving_revision")}
       WHERE ${servingShows}
         AND NOT (
-          ${candidateShows}
-          AND ${candidateState.appliedEpoch} >= ${servingState.appliedEpoch}
-        )
+          ${candidateKeepsUp(family)}
+        )${without.ofOtherCountries}
     ),
     regressions AS (
       SELECT * FROM behind WHERE NOT behind.exempt
@@ -851,12 +1005,13 @@ const readRegressionsTx = async (
   tx: Transaction,
   pair: CorpusIndexFlipPair,
   watermark: Temporal.Instant,
+  givenUp: readonly CorpusIndexFlipGivenUp[],
 ): Promise<
   Result<CorpusIndexFlipRegressionReading, CorpusIndexFlipParityReadError>
 > => {
   const rows = await readRows(
     tx,
-    corpusIndexFlipRegressionQuery(pair, watermark),
+    corpusIndexFlipRegressionQuery(pair, watermark, givenUp),
     pair,
   );
   if (Result.isError(rows)) {
@@ -904,7 +1059,9 @@ const readRegressionsTx = async (
 /**
  * One page of the coverage walk: the serving generation's states in entity
  * order, read through its primary key, and among them the ones that want an
- * upsert while the candidate has no state at all. Every such state counts,
+ * upsert while the candidate has no state, or one that wants the entity gone:
+ * a settled erase is no pending work, so the regression statement passes it
+ * over. Every such state counts,
  * shown or not yet: one the serving generation applies after its page was
  * read would otherwise reach readers with nothing in the candidate, and the
  * regression statement, which walks candidate states, could not see it. The
@@ -937,13 +1094,17 @@ export const corpusIndexFlipCoveragePageQuery = (
       -- One primary-key probe per state: as an anti-join the planner may
       -- read the candidate's states whole.
       LEFT JOIN LATERAL (
-        SELECT true AS present
+        SELECT ${states.desiredAction} AS desired_action
         FROM ${states}
         WHERE ${generationOf(states, family, candidate)}
           AND ${states.entityId} = walked.entity_id
         LIMIT 1
       ) candidate_presence ON true
-      WHERE candidate_presence.present IS NULL
+      WHERE candidate_presence.desired_action IS NULL
+        OR (
+          walked.desired_action = 'upsert'
+          AND candidate_presence.desired_action <> 'upsert'
+        )
     )
     SELECT
       (SELECT count(*) FROM walked)::int AS walked,
@@ -973,8 +1134,8 @@ export const corpusIndexFlipCoveragePageQuery = (
  * The serving states inserted after the walk's insert watermark, read through
  * the insert-order index in insert order (at most `limit`), and the listed
  * states the walk found with no candidate state, read again: each probed by
- * primary key in both generations. A state that wants an upsert with no
- * candidate state is missing; a listed state with no serving state left was
+ * primary key in both generations. A state that wants an upsert the candidate
+ * does not want is missing; a listed state with no serving state left was
  * removed.
  */
 export const corpusIndexFlipBehindCursorQuery = (
@@ -1004,7 +1165,7 @@ export const corpusIndexFlipBehindCursorQuery = (
     probed AS MATERIALIZED (
       SELECT reread.entity_id::text AS entity_id,
         serving_now.desired_action,
-        candidate_presence.present
+        coalesce(candidate_now.desired_action = 'upsert', false) AS covered
       FROM reread
       LEFT JOIN LATERAL (
         SELECT ${states.desiredAction} AS desired_action
@@ -1014,12 +1175,12 @@ export const corpusIndexFlipBehindCursorQuery = (
         LIMIT 1
       ) serving_now ON true
       LEFT JOIN LATERAL (
-        SELECT true AS present
+        SELECT ${states.desiredAction} AS desired_action
         FROM ${states}
         WHERE ${generationOf(states, family, candidate)}
           AND ${states.entityId} = reread.entity_id
         LIMIT 1
-      ) candidate_presence ON true
+      ) candidate_now ON true
     )
     SELECT
       (SELECT count(*) FROM inserted)::int AS inserted,
@@ -1027,13 +1188,13 @@ export const corpusIndexFlipBehindCursorQuery = (
       (SELECT count(*) FROM probed WHERE probed.desired_action IS NULL)::int AS removed,
       (
         SELECT count(*) FROM probed
-        WHERE probed.desired_action = 'upsert' AND probed.present IS NULL
+        WHERE probed.desired_action = 'upsert' AND NOT probed.covered
       )::int AS missing,
       coalesce((
         SELECT json_agg(sampled.entity_id ORDER BY sampled.entity_id)
         FROM (
           SELECT entity_id FROM probed
-          WHERE probed.desired_action = 'upsert' AND probed.present IS NULL
+          WHERE probed.desired_action = 'upsert' AND NOT probed.covered
           ORDER BY entity_id
           LIMIT ${CORPUS_INDEX_FLIP_SAMPLE_MAX}
         ) AS sampled
@@ -1660,6 +1821,11 @@ type DecideOptions = {
    * it lower.
    */
   insertedMax?: number;
+  /**
+   * Countries the flip gives up, read in this transaction
+   * (`readCorpusIndexFlipGivenUpTx`): only their loss is accepted.
+   */
+  givenUp?: readonly CorpusIndexFlipGivenUp[];
 };
 
 /**
@@ -1677,6 +1843,7 @@ export const decideCorpusIndexFlipParityTx = async (
   {
     exemptMinutes,
     insertedMax = CORPUS_INDEX_FLIP_INSERTED_MAX,
+    givenUp = [],
   }: DecideOptions,
 ): Promise<Result<CorpusIndexFlipParity, CorpusIndexFlipParityError>> => {
   requireValidOptions(exemptMinutes, null);
@@ -1712,7 +1879,12 @@ export const decideCorpusIndexFlipParityTx = async (
     return behind;
   }
   const watermark = await readWatermarkTx(tx, exemptMinutes);
-  const regressions = await readRegressionsTx(tx, again.value, watermark);
+  const regressions = await readRegressionsTx(
+    tx,
+    again.value,
+    watermark,
+    givenUp,
+  );
   if (Result.isError(regressions)) {
     return regressions;
   }

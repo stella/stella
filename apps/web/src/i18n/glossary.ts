@@ -30,6 +30,7 @@ export const glossary = {
   et: sharedEntries,
   fr: sharedEntries,
   hu: sharedEntries,
+  it: sharedEntries,
   lt: sharedEntries,
   lv: sharedEntries,
   pl: sharedEntries,

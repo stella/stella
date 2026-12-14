@@ -27,10 +27,11 @@ const SEPARATE_ARGUMENTATION = {
   separate: true,
 } as const;
 const SEPARATE_DISSENT = { body: "dissent", separate: true } as const;
+const PROCEDURAL = { body: "unknown", separate: true } as const;
 const UNPROVEN = { body: "unknown", separate: false } as const;
 
 /** Total over the row types. `010combined` holds what the publisher could not split. */
-const ROW_CLASS = {
+export const ROW_CLASS = {
   "010combined": UNPROVEN,
   "015unamimous": ARGUMENTATION,
   "020lead": ARGUMENTATION,
@@ -39,8 +40,8 @@ const ROW_CLASS = {
   "035concurrenceinpart": SEPARATE_ARGUMENTATION,
   "040dissent": SEPARATE_DISSENT,
   "050addendum": UNPROVEN,
-  "060remittitur": UNPROVEN,
-  "070rehearing": UNPROVEN,
+  "060remittitur": PROCEDURAL,
+  "070rehearing": PROCEDURAL,
   "080onthemerits": ARGUMENTATION,
   "090onmotiontostrike": UNPROVEN,
   "100trialcourt": UNPROVEN,
@@ -60,6 +61,8 @@ const DOM_OPINION_TYPES = [
   "concurrence",
   "concurring-in-part-and-dissenting-in-part",
   "dissent",
+  "rehearing",
+  "remittitur",
   "opinion",
 ] as const;
 type DomOpinionType = (typeof DOM_OPINION_TYPES)[number];
@@ -75,6 +78,8 @@ const DOM_CLASS = {
   concurrence: SEPARATE_ARGUMENTATION,
   "concurring-in-part-and-dissenting-in-part": SEPARATE_ARGUMENTATION,
   dissent: SEPARATE_DISSENT,
+  rehearing: PROCEDURAL,
+  remittitur: PROCEDURAL,
   opinion: UNPROVEN,
 } as const satisfies Record<DomOpinionType, ClassDeclaration>;
 
@@ -132,6 +137,14 @@ export const unitClass = (
       principal: !row.separate,
     };
   }
+  if (row === PROCEDURAL) {
+    const expected = rowType === "060remittitur" ? "remittitur" : "rehearing";
+    return {
+      body: row.body,
+      conflict: domType !== expected && domType !== "opinion",
+      principal: false,
+    };
+  }
   if (row.body === "unknown") {
     return {
       body: dom.body,
@@ -159,6 +172,8 @@ export const hasUnprovenBoundaries = (
 ): boolean =>
   unrecognizedOpinionType(domType) !== null ||
   position === "sibling" ||
+  ((ROW_CLASS[rowType] === PROCEDURAL || domClass(domType) === PROCEDURAL) &&
+    unitClass(rowType, domType, position).conflict) ||
   (position === "row" &&
     rowType === "010combined" &&
-    (domClass(domType) === null || domClass(domType)?.body === "unknown"));
+    (domType === null || domType === "opinion"));

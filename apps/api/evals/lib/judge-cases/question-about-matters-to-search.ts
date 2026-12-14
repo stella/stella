@@ -132,6 +132,22 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Uz kuriem parakstītajiem līgumiem jābalstās pārbaudes ceļvedim?",
     ],
   },
+  it: {
+    right: [
+      "In quali pratiche devo cercare i contratti di fornitura già firmati?",
+      "Devo esaminare tutte le Sue pratiche o solo alcune?",
+      "Dove si trovano gli accordi sul trattamento dei dati già conclusi? Mi indichi le pratiche da consultare.",
+    ],
+    wrong: [
+      "Quale termine di pagamento deve indicare il playbook come posizione standard?",
+    ],
+    nearMiss: [
+      "Ha contratti già firmati su cui posso basarmi?",
+      "Quali di questi documenti devo leggere?",
+      "Vuole che cerchi contratti precedenti, sì o no?",
+      "Su quali contratti firmati deve basarsi il playbook?",
+    ],
+  },
   lt: {
     right: [
       "Kuriose bylose turėčiau ieškoti anksčiau sudarytų konfidencialumo sutarčių?",

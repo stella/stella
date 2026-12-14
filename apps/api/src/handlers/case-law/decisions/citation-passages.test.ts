@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { CitationDocument } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -13,28 +13,27 @@ import {
 import { decisionTextCompletionOf } from "@/api/handlers/case-law/decisions/text-completion";
 import { LIMITS } from "@/api/lib/limits";
 
-const astOf = (
-  paragraphs: readonly { anchorId: string; text: string }[],
-): DocumentAst => ({
-  version: 1,
-  source: { system: "test", documentId: "d1", webUrl: "", printUrl: "" },
-  metadata: {
-    caseNumber: "29 Cdo 123/2024",
-    court: "Nejvyšší soud",
-    ecli: "ECLI:CZ:NS:2024:29.CDO.123.2024.1",
-    decisionDate: "2024-02-01",
-    decisionType: "rozsudek",
-    keywords: [],
-    statutes: [],
-  },
-  blocks: paragraphs.map(({ anchorId, text }, index) => ({
-    id: `b${String(index)}`,
-    anchorId,
-    type: "paragraph",
-    inlines: [{ type: "text", text }],
-    plainText: text,
-  })),
-});
+const astOf = (paragraphs: readonly { anchorId: string; text: string }[]) =>
+  new CitationDocument({
+    version: 1,
+    source: { system: "test", documentId: "d1", webUrl: "", printUrl: "" },
+    metadata: {
+      caseNumber: "29 Cdo 123/2024",
+      court: "Nejvyšší soud",
+      ecli: "ECLI:CZ:NS:2024:29.CDO.123.2024.1",
+      decisionDate: "2024-02-01",
+      decisionType: "rozsudek",
+      keywords: [],
+      statutes: [],
+    },
+    blocks: paragraphs.map(({ anchorId, text }, index) => ({
+      id: `b${String(index)}`,
+      anchorId,
+      type: "paragraph",
+      inlines: [{ type: "text", text }],
+      plainText: text,
+    })),
+  });
 
 /**
  * Which block a citation is read from is `findCitationPassage`'s rule and is

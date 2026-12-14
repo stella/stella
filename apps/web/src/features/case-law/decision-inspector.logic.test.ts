@@ -31,6 +31,7 @@ const decision: Decision = {
 
 const alternate = {
   caseNumber: "9 A 34/2025",
+  caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   country: "CZE",
   court: "Městský soud v Praze",
   decisionDate: "2025-05-21",

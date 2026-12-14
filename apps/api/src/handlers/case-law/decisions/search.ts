@@ -253,6 +253,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import {
   corpusIndexDecisionTerms,
+  corpusIndexHitSplitFields,
   corpusIndexRankingSignals,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -4605,6 +4606,9 @@ export const searchCorpusIndexDecisions = async (
         "case_law",
         generation,
       ).projection.projectionRevisionField,
+      hitSplitFields: corpusIndexHitSplitFields(
+        requireCorpusIndexManifest("case_law", generation),
+      ),
       rankedScan: reads.scan,
       extractId: (hit) => {
         const id = hit["document_id"];

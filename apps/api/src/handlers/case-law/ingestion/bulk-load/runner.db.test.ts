@@ -304,7 +304,7 @@ test("a run killed after a committed chunk resumes from the ledger, loads every 
   expect(resumed.tagged.toSorted()).toEqual(
     [...part.objects.keys()]
       .filter((objectKey) =>
-        /\/(decisions\.jsonl\.zst|members\.bin)$/u.test(objectKey),
+        /\/(decisions\.jsonl\.zst|[^/]+-00000\/members\.bin)$/u.test(objectKey),
       )
       .toSorted(),
   );
@@ -518,7 +518,7 @@ test("restart after one tag keeps the original inventory and reports a changed v
   expect(await ledger()).toMatchObject([{ marked: false }, { marked: false }]);
   const retry = runOptions();
   expect((await runBulkLoadPart(retry)).type).toBe("loaded");
-  expect(retry.tagged).toHaveLength(4);
+  expect(retry.tagged).toHaveLength(3);
 });
 
 test.each([null, "", "  ", "null"])(
@@ -544,6 +544,22 @@ test.each([null, "", "  ", "null"])(
     expect(await ledger()).toEqual([]);
   },
 );
+
+test("preflight reuses the admitted manifest version", async () => {
+  const heads: string[] = [];
+  const run = runOptions({
+    objects: {
+      ...part.store,
+      headVersion: async (key) => {
+        heads.push(key);
+        return await Promise.resolve("original");
+      },
+    },
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(heads).toHaveLength(6);
+  expect(heads.some((key) => key.endsWith("shard.json"))).toBe(false);
+});
 
 const pauseFirstShard = async () => {
   let writes = 0;
@@ -654,9 +670,11 @@ test("marked checkpoints need no inventory and expired objects count as cleaned"
     tagLoaded: async () => await Promise.resolve("expired" as const),
   });
   expect((await runBulkLoadPart(run)).type).toBe("loaded");
-  expect(run.logs.filter(({ fields }) => fields["expired"] === 2)).toHaveLength(
-    2,
-  );
+  expect(
+    run.logs.flatMap(({ fields }) =>
+      fields["expired"] === undefined ? [] : [fields["expired"]],
+    ),
+  ).toEqual([2, 1]);
   await db
     .update(caseLawBulkLoadShards)
     .set({ finalization: null })
@@ -701,7 +719,9 @@ test("finalization resumes after expiry and refuses a different output location"
   const copied = mapObjects(
     new Map(
       [...part.objects].map(([key, bytes]) => [
-        otherPrefix + key.slice(TEST_OUTPUT_PREFIX.length),
+        key.startsWith(TEST_OUTPUT_PREFIX)
+          ? otherPrefix + key.slice(TEST_OUTPUT_PREFIX.length)
+          : key,
         bytes,
       ]),
     ),
@@ -738,7 +758,9 @@ test("finalization resumes after expiry and refuses a different output location"
   });
   expect(resumed.tagged.toSorted()).toEqual(
     [...remaining.keys()]
-      .filter((key) => /\/(decisions\.jsonl\.zst|members\.bin)$/u.test(key))
+      .filter((key) =>
+        /\/(decisions\.jsonl\.zst|[^/]+-00000\/members\.bin)$/u.test(key),
+      )
       .toSorted(),
   );
   expect(storageReads).toBe(0);
@@ -921,7 +943,7 @@ test("a dry run checks and surveys the part and writes nothing", async () => {
     loadable: DECISIONS(),
     exceptions: {},
     quarantined: expect.objectContaining({
-      "map/CourtListenerRecordRejectedError": expect.any(Number),
+      "map/no-usable-text": expect.any(Number),
     }),
   });
   expect(writes).toBe(0);

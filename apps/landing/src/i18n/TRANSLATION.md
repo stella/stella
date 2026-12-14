@@ -117,6 +117,7 @@ file** — check the existing hero/footer strings before adding keys:
 | et     | sina (informal)                        |
 | fr     | vous                                   |
 | hu     | Ön                                     |
+| it     | tu                                     |
 | lt     | Jūs                                    |
 | lv     | Jūs                                    |
 | pl     | informal ty, capitalised Twoje/Twoja   |
@@ -134,7 +135,7 @@ of the same file before committing it.
 The shared glossary (`apps/web/src/i18n/glossary.json`) defines the one
 correct rendering of load-bearing product concepts per language — above all
 **Matter** (ar ملف قانوني, cs Spis, sk Spis, pl Sprawa, de Akte, et Toimik,
-hu Ügy, lt Byla, lv Lieta, es Asunto, fr Dossier, pt-BR Caso) — and lists
+hu Ügy, lt Byla, lv Lieta, es Asunto, fr Dossier, it Pratica, pt-BR Caso) — and lists
 forbidden near-synonyms per language (e.g. Arabic قضية reads as "lawsuit",
 German "Mandat" collides with a different concept). `i18n-lint` enforces this.
 
@@ -229,6 +230,7 @@ to, so the split cannot come back silently:
 | pl     | obszar roboczy    | es     | espacio de trabajo |
 | de     | Arbeitsbereich    | fr     | espace de travail  |
 | et     | tööruum           | pt-BR  | espaço de trabalho |
+| it     | spazio di lavoro  |        |                    |
 
 Czech is the instructive one: `pracovní prostředí` is the Czech term for a
 desktop environment, and in a legal context it reads as workplace conditions.
@@ -303,6 +305,7 @@ is. Fixed choices (use these, never a synonym):
 | et     | avatud lähtekoodiga                          |
 | fr     | open source (loanword)                       |
 | hu     | nyílt forráskódú                             |
+| it     | open source (loanword)                       |
 | lt     | atvirojo kodo                                |
 | lv     | atvērtā pirmkoda                             |
 | pl     | open source (loanword)                       |
@@ -333,6 +336,7 @@ trigger, so the split cannot come back silently.
 | fr     | auto-hébergement / _Auto-hébergeable_              | auto-héberger                           |
 | es     | autoalojamiento / _Autoalojable_                   | autoalojar                              |
 | pt-BR  | auto-hospedagem / _Auto-hospedável_                | auto-hospedar                           |
+| it     | self-hosting / _Adatto al self-hosting_            | eseguire su un'infrastruttura propria   |
 | hu     | saját üzemeltetés / _Saját üzemeltetésű_           | saját maga is üzemeltetheti             |
 | et     | _Oma serveris_ / _Ise majutatav_                   | ise majutada                            |
 | lt     | _Savame serveryje_ / _Diegiama savo serveryje_     | įdiegti savo serveryje                  |

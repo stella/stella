@@ -84,9 +84,6 @@ const CASE_LAW_RANKED_DEFAULT_ARM: DecisionRankingArm = "half";
 /** Weight of a word in the publisher's keywords or headnote over the text. */
 const CASE_LAW_RANKED_PUBLISHER_BOOST = 2;
 
-/** On v11 every decision's terms sit on its opening passage, and only there. */
-const OPENING_PASSAGE_CLAUSE = "is_opening:true";
-
 type RankedSearchWord = {
   /** The word as `queryUsed` spells it. */
   term: string;
@@ -335,9 +332,6 @@ const passageWordLeaves = (
 const orLeaves = ({ decisionLeaves, boostedLeaves }: RankedDecisionWord) =>
   `(${[...decisionLeaves, ...boostedLeaves].join(" OR ")})`;
 
-const scoped = (scope: string, clause: string) =>
-  `(${OPENING_PASSAGE_CLAUSE}) AND ${scope === "" ? "" : `(${scope}) AND `}${clause}`;
-
 /** The requests a ranked search sends, built from its shape. */
 export const planRankedSearch = (
   { arm, decisionTerms, tokens }: RankedSearchShape,
@@ -353,6 +347,10 @@ export const planRankedSearch = (
     passageLeaves: passageWordLeaves(token, { fields, legalAlternatives }),
   }));
   const scope = filterClauses.join(" AND ");
+  // Every decision's terms sit on its opening passage, and only there.
+  const opening = fields.openingPassageQuery;
+  const scoped = (readScope: string, clause: string) =>
+    `(${opening}) AND ${readScope === "" ? "" : `(${readScope}) AND `}${clause}`;
   return {
     arm,
     words,
@@ -360,10 +358,7 @@ export const planRankedSearch = (
     scanQuery: {
       type: "dsl",
       query: rankedDecisionQuery({
-        scope:
-          scope === ""
-            ? OPENING_PASSAGE_CLAUSE
-            : `${OPENING_PASSAGE_CLAUSE} AND ${scope}`,
+        scope: scope === "" ? opening : `${opening} AND ${scope}`,
         words: words.map(({ leaves }) => leaves),
         arm,
         boost: CASE_LAW_RANKED_PUBLISHER_BOOST,
@@ -381,7 +376,7 @@ export const planRankedSearch = (
       }
       return scoped(wordScope, orLeaves(word.leaves));
     },
-    partialQuery: `${OPENING_PASSAGE_CLAUSE} AND ${decisionTerms.partialField}:true`,
+    partialQuery: `${opening} AND ${decisionTerms.partialField}:true`,
     passageWordQuery: (index) => {
       const word = words.at(index);
       if (word === undefined) {

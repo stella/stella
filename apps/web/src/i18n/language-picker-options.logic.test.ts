@@ -37,13 +37,13 @@ describe("languagePickerOptions", () => {
   test("keeps a stored language outside the list so the field still shows it", () => {
     const options = languagePickerOptions({
       displayLocale: "en",
-      keep: ["it", null],
+      keep: ["nl", null],
     });
     expect(options).toHaveLength(UI_LANGUAGES.length + 1);
-    expect(selectedLanguagePickerOption(options, "it")).toEqual({
-      code: "it",
-      label: "Italian",
-      searchTerms: ["Italian", "Italiano", "it"],
+    expect(selectedLanguagePickerOption(options, "nl")).toEqual({
+      code: "nl",
+      label: "Dutch",
+      searchTerms: ["Dutch", "Nederlands", "nl"],
     });
   });
 

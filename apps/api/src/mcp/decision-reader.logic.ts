@@ -3,7 +3,11 @@ import * as v from "valibot";
 
 import type { DecisionParagraphRange } from "@stll/api-contract/decision-paragraph-range";
 import { courtParagraphNumber } from "@stll/legal-ast/court-paragraph-number";
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  type Block,
+  type DocumentAst,
+  documentParts,
+} from "@stll/legal-ast/document-ast";
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
 
 import type { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
@@ -55,8 +59,13 @@ export const decodeReaderCursor = (cursor: string): ReaderCursor | null => {
 };
 export const encodeReaderCursor = (cursor: ReaderCursor) =>
   encodePaginationCursor([cursor]);
-export const readerVersion = (blocks: readonly Block[]) =>
-  sha256Base64Url(JSON.stringify(blocks));
+export const readerVersion = ({
+  primary,
+  editions,
+}: ReturnType<typeof documentParts<Block[]>>) =>
+  sha256Base64Url(
+    JSON.stringify(editions.length === 0 ? primary : { primary, editions }),
+  );
 
 const anchorBatchDigest = (anchors: readonly unknown[]) =>
   sha256Base64Url(JSON.stringify(anchors));
@@ -71,15 +80,16 @@ export const selectReaderWindow = ({
   ast,
   paragraphs,
 }: SelectReaderWindowOptions) => {
+  const { primary, editions } = documentParts(ast);
   const resolved =
     paragraphs === undefined
       ? null
-      : resolveDecisionParagraphRange(ast, paragraphs);
+      : resolveDecisionParagraphRange({ ...ast, blocks: primary }, paragraphs);
   if (resolved?.type === "not-found") {
     return { status: "not_found" as const, missing: resolved.missing };
   }
-  const byAnchor = new Map(ast.blocks.map((block) => [block.anchorId, block]));
-  const nonEmpty = ast.blocks.filter((block) => block.plainText.length > 0);
+  const byAnchor = new Map(primary.map((block) => [block.anchorId, block]));
+  const nonEmpty = primary.filter((block) => block.plainText.length > 0);
   const selected =
     resolved === null
       ? nonEmpty.slice(0, DEFAULT_WINDOW_BLOCKS)
@@ -97,7 +107,9 @@ export const selectReaderWindow = ({
   }
   let remaining: number = READER_OPEN_TEXT_CHARS;
   // The default window also omits whole blocks past its first few.
-  let truncated = resolved === null && nonEmpty.length > selected.length;
+  let truncated =
+    resolved === null &&
+    (nonEmpty.length > selected.length || editions.length > 0);
   const window = selected.flatMap((block) => {
     if (remaining === 0) {
       truncated = true;
@@ -123,9 +135,9 @@ export const selectReaderWindow = ({
   return { status: "selected" as const, window, truncated };
 };
 
-export const readerOutline = (blocks: readonly Block[]) =>
-  blocks
-    .flatMap((block) =>
+export const readerOutline = (ast: DocumentAst) =>
+  documentParts(ast)
+    .primary.flatMap((block) =>
       block.type === "heading"
         ? [
             {
@@ -233,14 +245,14 @@ const packReaderBlocks = ({
 };
 
 type ReaderPhasePageOptions = {
-  ast: DocumentAst;
+  parts: ReturnType<typeof documentParts<Block[]>>;
   source: ReaderSource;
   phase: ReaderCursor["phase"];
   offset: number;
   blockOffset: number;
 };
 const readerPhasePage = ({
-  ast,
+  parts,
   source,
   phase,
   offset,
@@ -248,15 +260,38 @@ const readerPhasePage = ({
 }: ReaderPhasePageOptions) => {
   switch (phase) {
     case "blocks": {
-      const packed = packReaderBlocks({
-        blocks: ast.blocks,
-        offset,
-        blockOffset,
-      });
-      if (packed.status !== "packed") {
-        return packed;
+      // Never mix editions on one page, even when a block spans pages.
+      let start = 0;
+      const rows = [
+        { blocks: parts.primary, sourceRowId: undefined },
+        ...parts.editions,
+      ];
+      for (const [index, { blocks, sourceRowId }] of rows.entries()) {
+        const end = start + blocks.length;
+        if (offset >= end && index + 1 < rows.length) {
+          start = end;
+          continue;
+        }
+        const packed = packReaderBlocks({
+          blocks,
+          offset: offset - start,
+          blockOffset,
+        });
+        if (packed.status !== "packed") {
+          return packed;
+        }
+        const nextPart = index + 1 < rows.length ? end : null;
+        const nextOffset =
+          packed.nextOffset === null ? nextPart : start + packed.nextOffset;
+        return {
+          ...packed,
+          nextOffset,
+          otherEdition: sourceRowId,
+          citationAnchors: [],
+          provisionAnchors: [],
+        };
       }
-      return { ...packed, citationAnchors: [], provisionAnchors: [] };
+      return panic("Reader document has no primary part");
     }
     case "citations": {
       const packed = packReaderPage(source.citationAnchors, offset);
@@ -372,7 +407,8 @@ export const packReaderSourcePage = ({
   source,
   position,
 }: PackReaderSourcePageOptions) => {
-  const version = readerVersion(ast.blocks);
+  const parts = documentParts(ast);
+  const version = readerVersion(parts);
   if (position !== null && position.version !== version) {
     return { status: "conflict" as const };
   }
@@ -395,7 +431,7 @@ export const packReaderSourcePage = ({
     return { status: "conflict" as const };
   }
   const packed = readerPhasePage({
-    ast,
+    parts,
     source,
     phase: current.phase,
     offset: current.offset,
@@ -415,6 +451,10 @@ export const packReaderSourcePage = ({
     status: "packed" as const,
     phase: current.phase,
     items: packed.items,
+    ...("otherEdition" in packed &&
+      packed.otherEdition !== undefined && {
+        otherEdition: packed.otherEdition,
+      }),
     blockFragments: packed.blockFragments,
     citationAnchors: packed.citationAnchors,
     provisionAnchors: packed.provisionAnchors,

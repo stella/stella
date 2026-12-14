@@ -206,7 +206,6 @@ const currentProofOf = async (db: GatedTestDb, indexId: string) => {
         )[0] ?? null
       );
     case "generation_absent":
-    case "open_route_set":
       return null;
     default:
       read satisfies never;
