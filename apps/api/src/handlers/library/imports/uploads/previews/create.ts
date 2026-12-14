@@ -7,7 +7,7 @@ import {
 } from "@/api/handlers/library/imports/previews/create";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   LIBRARY_SOURCE_UPLOAD_MIME_TYPES,
   librarySourceFormatForMimeType,
@@ -20,7 +20,7 @@ const MAX_IMPORT_BATCH_FILES = 100;
 
 export const libraryImportUploadRefSchema = v.strictObject({
   uploadId: resourceIdSchema("libraryImportUpload"),
-  fileName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(255)),
+  fileName: displayNameSchema(255),
   mimeType: v.picklist(LIBRARY_SOURCE_UPLOAD_MIME_TYPES),
 });
 

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { apiDateSchema } from "@stll/api-contract/api-date";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_EDITION_NOT_FOUND_CODE,
@@ -94,7 +95,7 @@ export const importCommitManifestSchema = v.strictObject({
     v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
   ),
   primaryActEli: v.optional(v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH))),
-  editorialCutoffDate: v.optional(v.nullable(v.pipe(v.string(), v.isoDate()))),
+  editorialCutoffDate: v.optional(v.nullable(apiDateSchema)),
   parts: v.pipe(
     v.array(importPartManifestSchema),
     v.minLength(1),
