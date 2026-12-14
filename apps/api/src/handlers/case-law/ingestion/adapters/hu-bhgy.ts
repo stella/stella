@@ -1,3 +1,4 @@
+// parser-output-unchanged: [hu-bhgy] overlapping listing pages and header labels the parser already reads, declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [hu-bhgy] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.

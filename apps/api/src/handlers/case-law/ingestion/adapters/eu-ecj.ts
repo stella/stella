@@ -1,3 +1,4 @@
+// parser-output-unchanged: [eu-ecj] notice fields already kept in the stored notice are declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [eu-ecj] Buffer.byteLength preserves exact UTF-8 byte length calculation; parser output is unchanged.
 // parser-output-unchanged: [eu-ecj] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.

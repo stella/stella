@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] the tip window revisit cadence is a listing setting; parsed output is unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: [sk-courts] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
