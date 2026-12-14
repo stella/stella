@@ -2388,6 +2388,7 @@
         "lv": ["Analītika"],
         "es": ["Inteligencia"],
         "fr": ["Intelligence"],
+        "it": ["Analitica", "Intelligenza"],
         "pt-BR": ["Inteligência"]
       },
       "translations": {
@@ -2402,6 +2403,7 @@
         "lv": "Bibliotēka",
         "es": "Biblioteca",
         "fr": "Bibliothèque",
+        "it": "Biblioteca",
         "pt-BR": "Biblioteca"
       }
     }
