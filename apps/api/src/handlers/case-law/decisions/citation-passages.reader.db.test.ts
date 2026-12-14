@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -129,7 +130,11 @@ for (const [fence, change] of Object.entries(changes)) {
             evidenceDecisionIds: new Set([id]),
             readTombstones: async () => new Set(),
           });
-          expect(warm.get(id)).toMatchObject({ type: "source", text: { ast } });
+          const warmed = warm.get(id);
+          if (warmed?.type !== "source" || warmed.text === null) {
+            return panic("The warm read found no citation text");
+          }
+          expect(warmed.text.ast?.allBlocks()).toEqual(ast.blocks);
         }
         admissionReads = 0;
         phase = "probe";
