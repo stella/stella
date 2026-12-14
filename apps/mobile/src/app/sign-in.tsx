@@ -81,29 +81,33 @@ const SignInScreen = () => {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [failure, setFailure] = useState<SignInFailure | null>(null);
-  const [capabilities, setCapabilities] =
-    useState<ServerAuthCapabilities | null>(null);
+  const [capabilities, setCapabilities] = useState<{
+    readonly serverUrl: string;
+    readonly data: ServerAuthCapabilities;
+  } | null>(null);
   const [activeProvider, setActiveProvider] =
     useState<MobileSignInProvider | null>(null);
   const [pending, startTransition] = useTransition();
 
   useExternalSyncEffect(() => {
-    const controller = new AbortController();
     let active = true;
+    const requestedUrl = serverUrl;
     void fetchServerAuthCapabilities({
       fetch,
-      serverUrlInput: serverUrl,
-      signal: controller.signal,
+      serverUrlInput: requestedUrl,
       transport: { allowPlainHttp: __DEV__ },
-    }).then((loaded) => {
+    }).then((outcome) => {
       if (active) {
-        setCapabilities(loaded);
+        setCapabilities(
+          outcome.status === "loaded"
+            ? { serverUrl: requestedUrl, data: outcome.capabilities }
+            : null,
+        );
       }
-      return loaded;
+      return outcome;
     });
     return () => {
       active = false;
-      controller.abort();
     };
   }, [serverUrl]);
 
@@ -117,7 +121,9 @@ const SignInScreen = () => {
     });
   };
 
-  const directProviders = directProvidersFor(capabilities);
+  const directProviders = directProvidersFor(
+    capabilities?.serverUrl === serverUrl ? capabilities.data : null,
+  );
 
   const sessionEnded = state.status === "signed-out" && state.ended;
   let notice: string | null = null;

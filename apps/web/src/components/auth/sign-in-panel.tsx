@@ -277,7 +277,10 @@ const SignInOptionsPanel = ({
   useMountEffect(() => {
     if (autoStartSocialProvider !== null) {
       detached(
-        startSocialSignIn(autoStartSocialProvider),
+        startSocialSignIn(autoStartSocialProvider).catch((error: unknown) => {
+          setSocialLoading(null);
+          throw error;
+        }),
         "sign-in-panel.auto-start-social",
       );
     }

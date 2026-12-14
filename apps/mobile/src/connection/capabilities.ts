@@ -22,28 +22,31 @@ export type ServerAuthCapabilities = v.InferOutput<
   typeof authCapabilitiesSchema
 >;
 
+export type ServerAuthCapabilitiesOutcome =
+  | { readonly status: "loaded"; readonly capabilities: ServerAuthCapabilities }
+  | { readonly status: "unavailable" };
+
 export type MobileSignInProvider =
   "apple" | "google" | "microsoft" | "email" | "sso";
 
 /**
  * Reads the server's public auth capabilities so the sign-in screen can show
- * the enabled sign-in methods directly. Returns `null` on any transport or
- * schema failure so the screen falls back cleanly to the single Sign in button.
+ * the enabled sign-in methods directly. Returns a typed unavailable outcome on
+ * transport or schema failures so the screen falls back cleanly to the single
+ * Sign in button.
  */
 export const fetchServerAuthCapabilities = async ({
   fetch,
   serverUrlInput,
-  signal,
   transport,
 }: {
   readonly fetch: Fetch;
   readonly serverUrlInput: string;
-  readonly signal?: AbortSignal;
   readonly transport: TransportPolicy;
-}): Promise<ServerAuthCapabilities | null> => {
+}): Promise<ServerAuthCapabilitiesOutcome> => {
   const parsedServer = parseServerUrl(serverUrlInput, transport);
   if (Result.isError(parsedServer)) {
-    return null;
+    return { status: "unavailable" };
   }
 
   const endpoint = new URL(
@@ -58,7 +61,6 @@ export const fetchServerAuthCapabilities = async ({
         endpoint.toString(),
         {
           headers: { accept: "application/json" },
-          ...(signal === undefined ? {} : { signal }),
         },
         CAPABILITIES_TIMEOUT_MS,
       );
@@ -67,9 +69,11 @@ export const fetchServerAuthCapabilities = async ({
     catch: () => null,
   });
   if (Result.isError(body) || body.value === null) {
-    return null;
+    return { status: "unavailable" };
   }
 
   const parsed = v.safeParse(authCapabilitiesSchema, body.value);
-  return parsed.success ? parsed.output : null;
+  return parsed.success
+    ? { status: "loaded", capabilities: parsed.output }
+    : { status: "unavailable" };
 };
