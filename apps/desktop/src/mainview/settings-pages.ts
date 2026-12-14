@@ -62,14 +62,10 @@ export const SIDEBAR_PAGES: readonly SettingsPage[] = [...SETTINGS_PAGES].sort(
   (first, second) => sidebarRank(first) - sidebarRank(second),
 );
 
-/** The pages below the sidebar's divider: the app's own records and
- *  housekeeping rather than features. */
-export const SETTINGS_PAGES_AFTER_DIVIDER = [
-  "activity",
-  "notifications",
-  "permissions",
-  "about",
-] as const satisfies readonly SettingsPage[];
+/** Whether a page sits below the sidebar's divider: the closing pages (the
+ *  app's own housekeeping), never a feature's page. */
+export const isClosingPage = (page: SettingsPage): boolean =>
+  "closing" in PAGE_PLACES[page];
 
 /**
  * Where on the AI and agents page a `stella://settings/agents` link scrolls

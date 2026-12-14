@@ -16,19 +16,22 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { ShieldAlertIcon, Trash2Icon } from "@stll/ui/icons";
+import { ShieldAlertIcon } from "@stll/ui/icons";
 import {
   List,
+  ListEmpty,
   ListGroup,
-  ListGroupDescription,
+  ListGroupAction,
   ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
   ListItem,
   ListItemContent,
   ListItemDescription,
+  ListItemStatus,
   ListItemTitle,
 } from "@stll/ui/list";
+import type { StatusTone } from "@stll/ui/list";
 import {
   Select,
   SelectItem,
@@ -44,6 +47,7 @@ import {
 import { Skeleton } from "@stll/ui/skeleton";
 import { Switch } from "@stll/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
+import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import type { DesktopMessages } from "../i18n/index";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
@@ -57,6 +61,7 @@ import {
 } from "../telemetry/desktop-telemetry";
 import { calendarDate, shiftDate } from "./activity-logic";
 import { DELETION_ONLY_NOTICE } from "./activity-notices";
+import { STOP_REASON_KEYS } from "./activity-outages";
 import {
   ACTIVITY_CHANGED_EVENT,
   ACTIVITY_RETENTIONS,
@@ -71,7 +76,10 @@ import type {
 } from "./activity-types";
 import { TitlesAccessStrip } from "./ActivityCaptureDetails";
 import type { CaptureDetailsCommand } from "./ActivityCaptureDetails";
-import { ActivityRecordingControl } from "./ActivityRecordingControl";
+import {
+  ActivityRecordingActions,
+  useRecordingPauseNote,
+} from "./ActivityRecordingControl";
 import { ActivityScopedExclusions } from "./ActivityScopedExclusions";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import { aiDraftsChoice } from "./billing-draft-logic";
@@ -86,7 +94,7 @@ import {
   titlesAvailable,
 } from "./capture-modes";
 import type { CaptureMode, CaptureModeCommand } from "./capture-modes";
-import { DraftConsent } from "./DraftConsent";
+import { DraftConsentRefused, useDraftConsentText } from "./DraftConsent";
 import { MatterRulesSettings } from "./MatterRulesSettings";
 
 type ActivitySettingsView =
@@ -323,16 +331,10 @@ const RecordingSettings = ({ onCommand, settings }: SettingsSectionProps) => {
   const t = useTranslations("activity");
   const detectCallsIds = settingsRowIds("activity-detect-calls");
   const calendarIds = settingsRowIds("activity-calendar-events");
-  const retentionIds = settingsRowIds("activity-retention");
   const captureDetailsIds = settingsRowIds(CAPTURE_DETAILS_ROW_ID);
   return (
     <SettingsSection>
-      <ActivityRecordingControl
-        onChange={(choice) =>
-          onCommand("activity_set_recording_status", choice)
-        }
-        state={settings}
-      />
+      <RecordingStatusRow onCommand={onCommand} settings={settings} />
       <SettingsRow
         description={t("detectCallsDescription")}
         id="activity-detect-calls"
@@ -404,47 +406,88 @@ const RecordingSettings = ({ onCommand, settings }: SettingsSectionProps) => {
       )}
       {/* stella AI drafts send the titles recorded above, so they follow. */}
       <BillingDraftConsentSettings />
-      <SettingsRow id="activity-retention" title={t("retention")}>
-        <Select
-          onValueChange={(retention) => {
-            onCommand("activity_set_retention", { retention });
-          }}
-          value={settings.retention}
-        >
-          <SelectTrigger aria-labelledby={retentionIds.label} className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {ACTIVITY_RETENTIONS.map((retention) => (
-              <SelectItem key={retention} value={retention}>
-                {t(RETENTION_LABEL_KEYS[retention])}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </SettingsRow>
     </SettingsSection>
+  );
+};
+
+/** What the recording row says: its state, as a dot and a word, and the one
+ *  fact that goes with it. */
+type RecordingStatus = {
+  label: string;
+  note: string | null;
+  tone: StatusTone;
+};
+
+const useRecordingStatus = (
+  settings: ActivitySettingsSnapshot,
+): RecordingStatus => {
+  const t = useTranslations("activity");
+  const pauseNote = useRecordingPauseNote(settings);
+  if (settings.stoppedReason !== null) {
+    return {
+      label: t("notRecording"),
+      note: t(STOP_REASON_KEYS[settings.stoppedReason]),
+      tone: "destructive",
+    };
+  }
+  if (settings.recordingStatus === "paused") {
+    return { label: t("paused"), note: pauseNote, tone: "warning" };
+  }
+  return {
+    label: t("recording"),
+    note: t(settings.persistence === "memoryOnly" ? "memoryOnly" : "encrypted"),
+    tone: "success",
+  };
+};
+
+/** The page's first row: whether Activity records now, with pause and resume
+ *  as its control. Nothing before Activity is set up. */
+const RecordingStatusRow = ({ onCommand, settings }: SettingsSectionProps) => {
+  const status = useRecordingStatus(settings);
+  if (settings.recordingStatus === "off") {
+    return null;
+  }
+  return (
+    <SettingsRow
+      description={
+        status.note === null ? null : <span role="status">{status.note}</span>
+      }
+      id="activity-recording"
+      title={
+        <ListItemStatus
+          className="text-foreground text-sm font-medium"
+          tone={status.tone}
+        >
+          {status.label}
+        </ListItemStatus>
+      }
+    >
+      <ActivityRecordingActions
+        onChange={(choice) =>
+          onCommand("activity_set_recording_status", choice)
+        }
+        state={settings}
+      />
+    </SettingsRow>
   );
 };
 
 type CaptureModeListProps = SettingsSectionProps & {
   deletionDisabled: boolean;
   onDateChange: (date: string) => void;
-  onDeleteDay: () => void;
   onExclude: (app: ActivityAppExclusion) => void;
 };
 
 /**
  * What is recorded per app, in words: the chosen day's apps and every app
  * with a saved choice, each with one segmented choice written from the
- * saved lists, then that day's deletion. It is the only per-app list, so
- * the saved lists never show twice.
+ * saved lists. It is the only per-app list, so the saved lists never show
+ * twice. The day's deletion sits with the other deletions under History.
  */
 const CaptureModeList = ({
   deletionDisabled,
   onCommand,
   onDateChange,
-  onDeleteDay,
   onExclude,
   settings,
 }: CaptureModeListProps) => {
@@ -541,101 +584,51 @@ const CaptureModeList = ({
           <ListGroupTitle id="activity-capture-modes-label">
             {t("captureModesTitle")}
           </ListGroupTitle>
-          <ListGroupDescription>
-            {t("captureModesDescription")}
-          </ListGroupDescription>
         </ListGroupHeading>
-      </ListGroupHeader>
-      <Select
-        onValueChange={(day) => {
-          if (typeof day === "string") {
-            setKept([]);
-            onDateChange(day);
-          }
-        }}
-        value={settings.date}
-      >
-        <SelectTrigger aria-label={t("dayNavigation")} className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectPopup>
-          {days.map((day) => (
-            <SelectItem key={day} value={day}>
-              {day === settings.today
-                ? t("today")
-                : format.dateTime(calendarDate(day), { dateStyle: "long" })}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
-      {settings.captureDetails ? null : (
-        <p
-          className="text-muted-foreground px-1 text-xs text-pretty"
-          id="activity-capture-modes-details-off"
-        >
-          {t(
-            settings.detailsAccess === "managed"
-              ? "detailsManaged"
-              : "captureModesDetailsOff",
-          )}
-        </p>
-      )}
-      {apps.length === 0 ? (
-        <p className="text-muted-foreground px-1 text-xs">{t("empty")}</p>
-      ) : (
-        <List aria-labelledby="activity-capture-modes-label">
-          {apps.map((app) => (
-            <CaptureModeRow
-              app={app}
-              deletionDisabled={deletionDisabled}
-              key={app.identifier}
-              mode={
-                modes.get(app.identifier) ??
-                effectiveCaptureMode(settings, app.identifier)
+        <ListGroupAction>
+          <Select
+            onValueChange={(day) => {
+              if (typeof day === "string") {
+                setKept([]);
+                onDateChange(day);
               }
-              onChoose={(target) => choose(app, target)}
-              settings={settings}
-            />
-          ))}
-        </List>
-      )}
-      {apps.some((app) => isBrowserApp(settings, app.identifier)) ? (
-        <>
-          {/* Managed policy leaves no browser titles to choose; the note
-           * says who decided. */}
-          {settings.browserTitlesManaged && settings.captureDetails ? (
-            <p
-              className="text-muted-foreground px-1 text-xs text-pretty"
-              id={BROWSER_TITLES_MANAGED_ID}
-            >
-              {t("browserTitlesManaged")}
-            </p>
-          ) : null}
-          <p className="text-muted-foreground px-1 text-xs text-pretty">
-            {t("browserPrivacyNote")}
-          </p>
-        </>
-      ) : null}
-      {settings.captureDetails &&
-      apps.some((app) => isPasswordManagerApp(app.identifier)) ? (
-        <p
-          className="text-muted-foreground px-1 text-xs text-pretty"
-          id={PASSWORD_MANAGER_NOTE_ID}
-        >
-          {t("passwordManagerNote")}
-        </p>
-      ) : null}
-      <div>
-        <Button
-          disabled={deletionDisabled}
-          disabledReason={t(BLOCKED_DELETION_NOTICE[settings.deletionStatus])}
-          onClick={onDeleteDay}
-          variant="outline"
-        >
-          <Trash2Icon aria-hidden="true" />
-          {t("deleteDay")}
-        </Button>
-      </div>
+            }}
+            value={settings.date}
+          >
+            <SelectTrigger aria-label={t("dayNavigation")} className="w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {days.map((day) => (
+                <SelectItem key={day} value={day}>
+                  {day === settings.today
+                    ? t("today")
+                    : format.dateTime(calendarDate(day), {
+                        dateStyle: "long",
+                      })}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </ListGroupAction>
+      </ListGroupHeader>
+      <List aria-labelledby="activity-capture-modes-label">
+        {apps.length === 0 ? <ListEmpty>{t("empty")}</ListEmpty> : null}
+        {apps.map((app) => (
+          <CaptureModeRow
+            app={app}
+            deletionDisabled={deletionDisabled}
+            key={app.identifier}
+            mode={
+              modes.get(app.identifier) ??
+              effectiveCaptureMode(settings, app.identifier)
+            }
+            onChoose={(target) => choose(app, target)}
+            settings={settings}
+          />
+        ))}
+      </List>
+      <CaptureModeNotes apps={apps} settings={settings} />
     </ListGroup>
   );
   return (
@@ -655,6 +648,54 @@ const CaptureModeList = ({
         rules={settings.scopedExclusions}
       />
     </>
+  );
+};
+
+/** The quiet lines under the per-app list: why titles cannot be chosen,
+ *  and what browsers and password managers keep. Each is said only where a
+ *  listed app needs it. */
+const CaptureModeNotes = ({
+  apps,
+  settings,
+}: {
+  apps: readonly ActivityAppExclusion[];
+  settings: ActivitySettingsSnapshot;
+}) => {
+  const t = useTranslations("activity");
+  const browsers = apps.some((app) => isBrowserApp(settings, app.identifier));
+  const notes = [
+    settings.captureDetails
+      ? null
+      : {
+          id: "activity-capture-modes-details-off",
+          text: t(
+            settings.detailsAccess === "managed"
+              ? "detailsManaged"
+              : "captureModesDetailsOff",
+          ),
+        },
+    // Managed policy leaves no browser titles to choose; the note says who
+    // decided.
+    browsers && settings.browserTitlesManaged && settings.captureDetails
+      ? { id: BROWSER_TITLES_MANAGED_ID, text: t("browserTitlesManaged") }
+      : null,
+    browsers ? { id: undefined, text: t("browserPrivacyNote") } : null,
+    settings.captureDetails &&
+    apps.some((app) => isPasswordManagerApp(app.identifier))
+      ? { id: PASSWORD_MANAGER_NOTE_ID, text: t("passwordManagerNote") }
+      : null,
+  ].filter((note) => note !== null);
+  if (notes.length === 0) {
+    return null;
+  }
+  return (
+    <div className="text-muted-foreground flex flex-col gap-1 px-1 text-xs text-pretty">
+      {notes.map(({ id, text }) => (
+        <p id={id} key={text}>
+          {text}
+        </p>
+      ))}
+    </div>
   );
 };
 
@@ -740,44 +781,91 @@ const CaptureModeRow = ({
   );
 };
 
-type HistoryDeletionProps = {
+type HistorySettingsProps = SettingsSectionProps & {
   deletionDisabled: boolean;
   onDeleteAll: () => void;
+  onDeleteDay: () => void;
   otherAccountHistory: ReactNode;
-  settings: ActivitySettingsSnapshot;
 };
 
-const HistoryDeletion = ({
+/**
+ * How long activity is kept and every deletion, last on the page: the
+ * chosen day's, all of it, and other accounts' history. Each row names what
+ * it deletes; its button says only Delete and is named in full for
+ * assistive technology.
+ */
+const HistorySettings = ({
   deletionDisabled,
+  onCommand,
   onDeleteAll,
+  onDeleteDay,
   otherAccountHistory,
   settings,
-}: HistoryDeletionProps) => {
+}: HistorySettingsProps) => {
   const t = useTranslations("activity");
+  const tClipboard = useTranslations("clipboardSettings");
+  const format = useFormatter();
+  const retentionIds = settingsRowIds("activity-retention");
+  const blockedReason = t(BLOCKED_DELETION_NOTICE[settings.deletionStatus]);
+  const unreadable = settings.deletionStatus === "unreadable";
   return (
-    <section className="flex flex-col gap-3">
-      {deletionDisabled && settings.deletionStatus !== "incompatible" ? (
-        <p className="text-muted-foreground text-xs">
-          {t(BLOCKED_DELETION_NOTICE[settings.deletionStatus])}
-        </p>
-      ) : null}
-      <div>
-        <Button
-          disabled={
-            deletionDisabled && settings.deletionStatus !== "unreadable"
-          }
-          disabledReason={t(BLOCKED_DELETION_NOTICE[settings.deletionStatus])}
-          onClick={onDeleteAll}
-          variant="destructive"
+    <SettingsSection title={tClipboard("history")}>
+      <SettingsRow id="activity-retention" title={t("retention")}>
+        <Select
+          onValueChange={(retention) => {
+            onCommand("activity_set_retention", { retention });
+          }}
+          value={settings.retention}
         >
-          <Trash2Icon aria-hidden="true" />
-          {settings.deletionStatus === "unreadable"
-            ? t("unreadableEraseAction")
-            : t("deleteAll")}
+          <SelectTrigger aria-labelledby={retentionIds.label} className="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {ACTIVITY_RETENTIONS.map((retention) => (
+              <SelectItem key={retention} value={retention}>
+                {t(RETENTION_LABEL_KEYS[retention])}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </SettingsRow>
+      <SettingsRow
+        title={t("dayActivity", {
+          date: format.dateTime(calendarDate(settings.date), {
+            dateStyle: "long",
+          }),
+        })}
+      >
+        <Button
+          aria-label={t("deleteDay")}
+          disabled={deletionDisabled}
+          disabledReason={blockedReason}
+          onClick={onDeleteDay}
+          variant="outline"
+        >
+          {t("delete")}
         </Button>
-      </div>
+      </SettingsRow>
+      <SettingsRow
+        description={
+          deletionDisabled && settings.deletionStatus !== "incompatible"
+            ? blockedReason
+            : null
+        }
+        title={t("allActivity")}
+      >
+        <Button
+          aria-label={unreadable ? undefined : t("deleteAll")}
+          disabled={deletionDisabled && !unreadable}
+          disabledReason={blockedReason}
+          onClick={onDeleteAll}
+          variant="outline"
+        >
+          {unreadable ? t("unreadableEraseAction") : t("delete")}
+        </Button>
+      </SettingsRow>
       {otherAccountHistory}
-    </section>
+    </SettingsSection>
   );
 };
 
@@ -787,6 +875,8 @@ type OtherAccountHistoryProps = {
   disabledReason: string | undefined;
 };
 
+/** Saved days other accounts left on this computer, as a row; none when
+ *  there are none. */
 const OtherAccountHistory = ({
   days,
   onDelete,
@@ -797,19 +887,20 @@ const OtherAccountHistory = ({
     return null;
   }
   return (
-    <div className="flex flex-col items-start gap-2">
-      <p className="text-muted-foreground text-xs">
-        {t("otherAccountHistory", { days })}
-      </p>
+    <SettingsRow
+      description={t("otherAccountHistory", { days })}
+      title={t("otherAccounts")}
+    >
       <Button
+        aria-label={t("deleteOtherAccountHistory")}
         disabled={disabledReason !== undefined}
         disabledReason={disabledReason}
         onClick={onDelete}
         variant="outline"
       >
-        {t("deleteOtherAccountHistory")}
+        {t("delete")}
       </Button>
-    </div>
+    </SettingsRow>
   );
 };
 
@@ -1045,21 +1136,23 @@ const ConfirmDialog = ({
   );
 };
 
+/** Holds the Activity tab's shape while its access or settings load: the
+ *  recording section's rows, then the per-app list. */
+export const ActivitySettingsSkeleton = () => (
+  <div aria-busy="true" className="flex flex-col gap-6">
+    <Skeleton className="h-72 rounded-xl" />
+    <Skeleton className="h-44 rounded-xl" />
+  </div>
+);
+
 /**
  * The Settings window's Activity tab: every activity setting, exclusions,
  * deletion and recovery. It reads `activity_get_settings`, never the day
  * timeline, and reads again on every activity change.
  */
-/** Holds the Activity tab's shape while its access or settings load. */
-export const ActivitySettingsSkeleton = () => (
-  <div aria-busy="true" className="space-y-4">
-    <Skeleton className="h-32 rounded-xl" />
-    <Skeleton className="h-20 rounded-xl" />
-  </div>
-);
-
 export const ActivitySettingsPane = () => {
   const t = useTranslations("activity");
+  const tClipboard = useTranslations("clipboardSettings");
   const [date, setDate] = useState<string | null>(null);
   const [errorMessage, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<ActivityDialog>({ type: "closed" });
@@ -1192,7 +1285,7 @@ export const ActivitySettingsPane = () => {
   );
   if (settings.persistence === "deletionOnly") {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-6">
         <DeletionOnlyNotice
           keyStatus={settings.deletionStatus}
           onErase={() =>
@@ -1204,7 +1297,11 @@ export const ActivitySettingsPane = () => {
             })
           }
         />
-        {otherAccountHistory}
+        {settings.otherAccountHistoryDays > 0 ? (
+          <SettingsSection title={tClipboard("history")}>
+            {otherAccountHistory}
+          </SettingsSection>
+        ) : null}
         {errorMessage ? <ErrorLine message={errorMessage} /> : null}
         {dialogView}
       </div>
@@ -1222,15 +1319,13 @@ export const ActivitySettingsPane = () => {
         deletionDisabled={deletionDisabled}
         onCommand={runCommand}
         onDateChange={(next) => setDate(next === settings.today ? null : next)}
-        onDeleteDay={() =>
-          setDialog({ date: settings.date, type: "deleteDay" })
-        }
         onExclude={(app) => setDialog({ app, type: "excludeApp" })}
         settings={settings}
       />
       <MatterRulesSettings date={settings.date} />
-      <HistoryDeletion
+      <HistorySettings
         deletionDisabled={deletionDisabled}
+        onCommand={runCommand}
         onDeleteAll={() =>
           setDialog({
             type:
@@ -1238,6 +1333,9 @@ export const ActivitySettingsPane = () => {
                 ? "eraseUnreadableAll"
                 : "deleteAll",
           })
+        }
+        onDeleteDay={() =>
+          setDialog({ date: settings.date, type: "deleteDay" })
         }
         otherAccountHistory={otherAccountHistory}
         settings={settings}
@@ -1279,11 +1377,12 @@ const WithdrawConsentButton = ({
 };
 
 /**
- * Consent to stella AI drafts, kept on the server. Withdrawing stays possible
- * whenever consent exists, even where the firm has drafting off; it applies
- * in this window at once and is sent again until the server confirms it.
- * Without consent, Settings asks as a time entry card does. Where managed
- * policy turns drafts off, the row says so and only withdrawing remains.
+ * Consent to stella AI drafts, kept on the server, as one row: what drafts
+ * do, what a draft sends a click away, and Allow or Withdraw at the end.
+ * Withdrawing stays possible whenever consent exists, even where the firm
+ * has drafting off; it applies in this window at once and is sent again
+ * until the server confirms it. Where managed policy turns drafts off, the
+ * row says so and only withdrawing remains.
  */
 const BillingDraftConsentSettings = () => {
   const t = useTranslations("activity");
@@ -1310,9 +1409,10 @@ const BillingDraftConsentSettings = () => {
     ) : null;
   }
   const { consent } = settings;
-  const grantedDescription = managed
-    ? t("billingDraftsManaged")
-    : t("billingDraftsGranted");
+  let grantedLine = t("billingDraftsWithdrawPending");
+  if (consent === "granted") {
+    grantedLine = t(managed ? "billingDraftsManaged" : "billingDraftsGranted");
+  }
   switch (consent) {
     case "granted":
     case "pending-withdrawal":
@@ -1321,9 +1421,12 @@ const BillingDraftConsentSettings = () => {
         <>
           <SettingsRow
             description={
-              consent === "granted"
-                ? grantedDescription
-                : t("billingDraftsWithdrawPending")
+              <BillingDraftsLine
+                // Managed policy and a withdrawal on its way send nothing
+                // more.
+                sends={!managed && consent === "granted"}
+                text={grantedLine}
+              />
             }
             title={t("billingDraftsTitle")}
           >
@@ -1358,20 +1461,57 @@ const BillingDraftConsentSettings = () => {
     case "grant-refused":
       return (
         <SettingsRow
-          description={t("billingDraftsRevoked")}
-          footer={
-            <DraftConsent
-              onAllow={() => {
-                void setConsent("granted");
-              }}
-              status={consent}
+          description={
+            <BillingDraftsLine
+              sends={!managed}
+              text={t("billingDraftsRevoked")}
             />
           }
+          footer={consent === "grant-refused" ? <DraftConsentRefused /> : null}
           title={t("billingDraftsTitle")}
-        />
+        >
+          {/* A grant on its way keeps Allow busy; one the server did not
+           * confirm is said under the row, and Allow tries again. */}
+          <Button
+            loading={consent === "pending-grant"}
+            onClick={() => {
+              void setConsent("granted");
+            }}
+            variant="outline"
+          >
+            {t("aiDraftAllow")}
+          </Button>
+        </SettingsRow>
       );
     default:
       consent satisfies never;
       return panic("Unhandled stella AI draft consent");
   }
+};
+
+/** The drafts row's line: what drafts do in this state, then what a draft
+ *  sends, a click away, wherever a draft can be sent. */
+const BillingDraftsLine = ({
+  sends,
+  text,
+}: {
+  sends: boolean;
+  text: string;
+}) => {
+  const t = useTranslations("activity");
+  const consentText = useDraftConsentText();
+  return (
+    <>
+      <span>{text}</span>
+      {sends ? (
+        <>
+          {" "}
+          <Tooltip>
+            <TooltipFactTrigger>{t("aiDraftWhatIsSent")}</TooltipFactTrigger>
+            <TooltipPopup className="max-w-72">{consentText}</TooltipPopup>
+          </Tooltip>
+        </>
+      ) : null}
+    </>
+  );
 };

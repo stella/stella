@@ -171,6 +171,16 @@ test("the sidebar names every page in order and marks only the open one as curre
       (page) => pages[page],
     ),
   );
+  // Activity is a feature: it sits above the divider, with the others.
+  const [features, closing] = [...nav.querySelectorAll("ul")].map((list) =>
+    [...list.querySelectorAll("button")].map((button) => button.textContent),
+  );
+  expect(features?.at(-1)).toBe(pages.activity);
+  expect(closing).toEqual([
+    pages.notifications,
+    pages.permissions,
+    pages.about,
+  ]);
   expect(currentEntries(nav)).toEqual([
     { current: "page", name: pages.general },
   ]);

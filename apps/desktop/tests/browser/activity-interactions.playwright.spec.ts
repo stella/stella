@@ -4113,7 +4113,16 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
     view: "settings",
     drafting: { ...DRAFTING, consent: "revoked" },
   });
-  await expect(page.getByText(enMessages.activity.aiDraftOffer)).toBeVisible();
+  await expect(
+    page.getByText(enMessages.activity.billingDraftsRevoked),
+  ).toBeVisible();
+  // What a draft sends is a click away, as on a card.
+  await page
+    .getByRole("button", { name: enMessages.activity.aiDraftWhatIsSent })
+    .focus();
+  await expect(page.locator("[data-slot=tooltip-popup]")).toContainText(
+    enMessages.activity.aiDraftConsent.slice(0, 20),
+  );
   await page
     .getByRole("button", { name: enMessages.activity.aiDraftAllow })
     .click();
