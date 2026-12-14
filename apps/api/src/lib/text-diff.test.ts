@@ -227,12 +227,10 @@ describe("buildLineDiffSegments", () => {
       newLines.join("\n"),
     );
     const removed = segments
-      .filter((s) => s.kind === "removed")
-      .map((s) => s.text)
+      .flatMap((s) => (s.kind === "removed" ? [s.text] : []))
       .join("\n");
     const added = segments
-      .filter((s) => s.kind === "added")
-      .map((s) => s.text)
+      .flatMap((s) => (s.kind === "added" ? [s.text] : []))
       .join("\n");
     expect(removed).toBe(oldLines.join("\n"));
     expect(added).toBe(newLines.join("\n"));
