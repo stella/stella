@@ -100,7 +100,8 @@ type DecisionPayloadTable =
   | "chatRunLogEntries"
   | "chatMessageSearchDocuments"
   | "chatThreadSearchDocuments"
-  | "chatThreadSearchPreviewPassages";
+  | "chatThreadSearchPreviewPassages"
+  | "libraryCitationOccurrences";
 
 type CopyField = {
   kind: "identity" | "user-text" | "quote" | "generated" | "snapshot";
@@ -134,6 +135,8 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "workspaceId",
       "verificationRunId",
       "verificationClaimId",
+      "libraryRevisionId",
+      "librarySectionId",
       "entityId",
       "pageTextSha256",
       "groupId",
@@ -374,6 +377,34 @@ export const WITHDRAWN_COPY_REGISTRY = {
     metadata: ["threadId", "generation", "ordinal", "tsv"],
     decision: "threadId->chatThreads.subjectDecisionId;chatMessages.content",
     fields: { content: { kind: "generated", projection: "marker" } },
+  },
+  libraryCitationOccurrences: {
+    metadata: [
+      "id",
+      "organizationId",
+      "editionId",
+      "revisionId",
+      "sectionId",
+      "blockAnchorId",
+      "noteId",
+      "startOffset",
+      "endOffset",
+      "rawText",
+      "relation",
+      "evidence",
+      "resolutionStatus",
+      "targetKind",
+      "targetJurisdiction",
+      "targetEli",
+      "targetProvisionAnchor",
+      "targetDecisionId",
+      "targetReferenceLabel",
+      "actContextBasis",
+      "temporalBasis",
+      "createdAt",
+    ],
+    decision: "targetDecisionId",
+    fields: {},
   },
 } as const satisfies DecisionCopyRegistry;
 

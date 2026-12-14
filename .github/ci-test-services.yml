@@ -3,6 +3,7 @@ name: stella-ci-services
 services:
   postgres: &postgres
     image: ${POSTGRES_IMAGE:-unused}
+    command: ["postgres", "-c", "max_connections=200"]
     environment:
       POSTGRES_USER: stella_owner
       POSTGRES_PASSWORD: stella

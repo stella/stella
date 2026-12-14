@@ -4260,7 +4260,7 @@ jobs:
       )
     # The corpus engine image is arm64 only (QUICKWIT_V09_RUNTIME).
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: read

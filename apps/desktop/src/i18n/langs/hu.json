@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Tevékenység: Leállt · A mentett tevékenység nem olvasható",
     "checkForUpdates": "Frissítések keresése",
     "dictate": "Diktálás",
+    "dictateInWindow": "Diktálás ablakban",
     "dictationCancel": "Diktálás megszakítása",
     "dictationFix": "Utolsó diktálás javítása…",
     "dictationHint": "A diktáláshoz tartsa lenyomva a(z) {key} billentyűt",
