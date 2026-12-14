@@ -223,7 +223,7 @@ const EXCEPTIONS = new Map([
     "Durable cleanup runs only for keys recorded by the hold-filtered account erasure transaction; deletion delegates to the guarded file owner.",
   ],
   [
-    "lib/entity-deletion-cleanup-queue.ts",
+    "lib/entities/deletion-cleanup-request.ts",
     "Durable cleanup runs only for keys recorded by the guarded entity deletion transaction; deletion delegates to the guarded file owner.",
   ],
   [
