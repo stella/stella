@@ -265,7 +265,11 @@ mod tests {
     assert!(plain.get("customInstructions").is_none());
     assert!(plain.get("style").is_none());
     assert!(plain.get("translateTo").is_none());
-    let customised = body(Some("Piš spisovně."), Some("notes"), Some("en"));
+    let customised = body(
+      Some("Piš spisovně."),
+      Some(CleanupStyle::Notes),
+      Some("en"),
+    );
     assert_eq!(customised["customInstructions"], "Piš spisovně.");
     assert_eq!(customised["style"], "notes");
     assert_eq!(customised["translateTo"], "en");
