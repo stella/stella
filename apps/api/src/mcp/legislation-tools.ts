@@ -828,18 +828,23 @@ const readStatutePageContext = async ({
       asOf,
     });
   }
-  const navigation = hasUsableAst(document.documentAst)
+  const outlineRead = hasUsableAst(document.documentAst)
     ? buildStatuteOutline(
         document.documentAst.blocks,
         statuteAnchorSchemeFor(document.country),
         LIMITS.legislationOutlineHeadingsMax,
       )
     : null;
+  const navigation =
+    outlineRead === null
+      ? // No readable structure leaves the outline unread, not empty.
+        { outline: [], outlineOmitted: null, outlineTruncated: true }
+      : {
+          ...outlineRead,
+          outlineTruncated: outlineRead.outlineOmitted !== null,
+        };
   return {
-    outline: navigation?.outline ?? [],
-    outlineOmitted: navigation?.outlineOmitted ?? null,
-    // No readable structure leaves the outline unread, not empty.
-    outlineTruncated: navigation === null || navigation.outlineOmitted !== null,
+    ...navigation,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,

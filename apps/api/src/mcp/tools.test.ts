@@ -7564,9 +7564,7 @@ describe("OpenAI-compatible MCP tools", () => {
       async ({ row }) =>
         await Promise.resolve(
           structureOf(
-            String(row.id) === String(slovakId)
-              ? slovakBlocks
-              : createStatuteBlocks(),
+            String(row.id) === slovakId ? slovakBlocks : createStatuteBlocks(),
           ),
         ),
     );

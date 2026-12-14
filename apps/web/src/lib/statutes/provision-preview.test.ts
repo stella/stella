@@ -42,16 +42,14 @@ describe("a provision read in one version", () => {
   test("is absent only when the version was looked in", async () => {
     answerMiss("unknown_section");
     expect(
-      await client().fetchQuery(
-        provisionInVersionOptions({ anchor, documentId }),
-      ),
+      await client().query(provisionInVersionOptions({ anchor, documentId })),
     ).toBeNull();
   });
 
   test("fails when the version's structure could not be looked in", async () => {
     answerMiss("document_unavailable");
     const error = await client()
-      .fetchQuery(provisionInVersionOptions({ anchor, documentId }))
+      .query(provisionInVersionOptions({ anchor, documentId }))
       .then(
         () => null,
         (error_: unknown) => error_,
@@ -62,7 +60,7 @@ describe("a provision read in one version", () => {
   test("a citation without wording to show stays a value", async () => {
     answerMiss("document_unavailable");
     expect(
-      await client().fetchQuery(
+      await client().query(
         provisionPreviewOptions({
           anchor,
           citedAnchor: undefined,
