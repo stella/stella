@@ -18,7 +18,6 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
-import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const REQUIRED_FEATURE_ID = "desktop-dictation" satisfies DesktopFeatureId;
 
@@ -98,9 +97,6 @@ export const createDesktopDictationPreferencesUpdateEndpoint = (
       effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
-      realtime: noResourceSetUpdates(
-        "Each device syncs dictation preferences on launch and after its own changes",
-      ),
       mcp: { type: "internal", reason: "auth_plumbing" },
       body: dictationPreferencesSchema,
       response,
