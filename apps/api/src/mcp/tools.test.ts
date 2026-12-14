@@ -8143,6 +8143,37 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(readVersionBlocksMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute_provisions does not blame the eli for a consolidation it no longer holds", async () => {
+    readLegislationProvisionVersionsMock.mockResolvedValue([]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            {
+              anchor: PROVISION_ANCHOR,
+              consolidation_id: STATUTE_ID,
+              eli: STATUTE_ELI,
+            },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          basis: { read: "document", completeness: "unchecked" },
+          message: "This wording is unavailable. Retry with read_statute.",
+          status: "not_found",
+        },
+      ],
+    });
+    expect(readVersionBlocksMock).not.toHaveBeenCalled();
+  });
+
   test("read_statute_provisions refuses a document handle with as_of", async () => {
     const payload = parseToolPayload(
       await handleMcpToolCall({
