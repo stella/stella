@@ -9,10 +9,11 @@ export const REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK =
   "caseLaw.refreshSourceArrivals" as const;
 
 /**
- * The recount runs in one transaction over the decision table's newest rows,
- * so its snapshot holds back vacuum there for as long as it runs. Two minutes
- * bounds that; a recount that cannot finish in it fails, and the stored rows
- * age into "unknown" rather than holding vacuum back during a bulk ingest.
+ * Each span count is one statement over the decision table's newest rows, so
+ * its snapshot holds back vacuum there for as long as it runs. Two minutes per
+ * statement bounds that; a span that cannot finish in it fails the recount,
+ * and the stored rows age into "unknown" rather than holding vacuum back
+ * during a bulk ingest.
  */
 const REFRESH_STATEMENT_TIMEOUT_MS = 2 * 60_000;
 const REFRESH_LOCK_TIMEOUT_MS = 10_000;

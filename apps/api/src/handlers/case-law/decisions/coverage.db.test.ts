@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import { SQL } from "bun";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -50,7 +50,10 @@ import {
   publishedCaseLawDecisionFor,
   publishedCaseLawDecisionSqlFor,
 } from "@/api/lib/case-law/published-decisions-sql";
-import { refreshCaseLawSourceArrivals } from "@/api/lib/case-law/source-arrivals-refresh";
+import {
+  refreshCaseLawSourceArrivals,
+  sourceArrivalsSpans,
+} from "@/api/lib/case-law/source-arrivals-refresh";
 import { SOURCE_ARRIVALS_FRESHNESS_MS } from "@/api/lib/case-law/source-arrivals-window";
 import { logger } from "@/api/lib/observability/logger";
 import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
@@ -256,7 +259,7 @@ beforeAll(
       })),
     );
 
-    // SAFETY: the PGlite handle implements the root select and transaction
+    // SAFETY: the PGlite handle implements the root execute and transaction
     // surface the scheduled refresh uses.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- embedded test database stands in for the root pool
     refreshDb = db as unknown as typeof refreshDb;
@@ -1543,6 +1546,33 @@ test(
   },
   DB_TEST_TIMEOUT_MS,
 );
+
+test("a refresh counts its week span by span outside the swap and still counts each arrival once", async () => {
+  // One statement per span, none inside a transaction: no single snapshot
+  // covers the week. The rows an hour and two hours old sit exactly on span
+  // starts, so a span that counted both edges would count them twice.
+  const statements: string[] = [];
+  const spanCounted: typeof refreshDb = {
+    execute: async (query) => {
+      statements.push(new PgDialect().sqlToQuery(query).sql);
+      return await refreshDb.execute(query);
+    },
+    transaction: async (run) => await refreshDb.transaction(run),
+  };
+  await refreshCaseLawSourceArrivals(spanCounted, { now: NOW });
+  expect(statements).toHaveLength(sourceArrivalsSpans(NOW).length);
+  for (const statement of statements) {
+    expect(statement).toContain("GROUP BY d.source_id");
+  }
+  const arrivals = await readAsReader(
+    async (tx) =>
+      await readCaseLawArrivalsQuery(tx, {
+        sourceIds: [czSourceId],
+        now: NOW,
+      }),
+  );
+  expect(arrivals.get(String(czSourceId))?.addedLastWeek).toBe(2);
+});
 
 test(
   "the whole read costs a fixed number of statements however many sources exist",

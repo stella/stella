@@ -84,7 +84,10 @@ import {
   sitemapShardDecisionsQuery,
 } from "@/api/lib/case-law/sitemap-shard-render";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
-import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
+import {
+  sourceArrivalsSpanCountQuery,
+  sourceArrivalsSpans,
+} from "@/api/lib/case-law/source-arrivals-refresh";
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
@@ -1103,12 +1106,17 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts[PUBLIC_LAW_SHARED_QUERY.caseLawCoverageArrivals],
   },
   {
-    // The scheduler scans one created_at range, then groups by source.
+    // Each span of the scheduler's week scans one created_at range, then
+    // groups by source.
     id: "case-law.source-arrivals-refresh",
     class: "aggregate",
     role: "root",
     build: () =>
-      sourceArrivalsRefreshQuery(new Date(QUERY_PLAN_SAMPLE.systemAudit.now)),
+      sourceArrivalsSpanCountQuery(
+        sourceArrivalsSpans(new Date(QUERY_PLAN_SAMPLE.systemAudit.now)).at(
+          -1,
+        ) ?? panic("A week has at least one arrivals span"),
+      ),
     seed: "case-law",
     contract: planContracts["case-law.source-arrivals-refresh"],
   },
