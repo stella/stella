@@ -99,7 +99,7 @@ type SearchProjectionRepairClaimOf<Kind extends SearchProjectionKind> = Extract<
   { kind: Kind }
 >;
 
-type ClaimedRepair = SearchProjectionRepairClaim;
+type ClaimedRepair = SearchProjectionRepairClaim & { attempts: number };
 
 export type SearchProjectionRepairDeps = {
   db: SearchProjectionRepairDb;
@@ -327,42 +327,24 @@ export const enqueueWorkspaceSearchRepairs = async (
 };
 
 const claimedColumns = {
+  attempts: searchProjectionRepairQueue.attempts,
   kind: searchProjectionRepairQueue.kind,
   organizationId: searchProjectionRepairQueue.organizationId,
   revision: searchProjectionRepairQueue.revision,
   sourceId: searchProjectionRepairQueue.sourceId,
 };
 
-type ClaimedRepairRow = {
-  kind: SearchProjectionKind;
-  organizationId: SafeId<"organization">;
-  revision: string;
-  sourceId: string;
-};
+type ClaimedRepairRow = Pick<
+  typeof searchProjectionRepairQueue.$inferSelect,
+  keyof typeof claimedColumns
+>;
 
 const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
   switch (row.kind) {
     case SEARCH_PROJECTION_KIND.contact:
-      return {
-        kind: SEARCH_PROJECTION_KIND.contact,
-        organizationId: row.organizationId,
-        revision: row.revision,
-        sourceId: row.sourceId,
-      };
     case SEARCH_PROJECTION_KIND.entity:
-      return {
-        kind: SEARCH_PROJECTION_KIND.entity,
-        organizationId: row.organizationId,
-        revision: row.revision,
-        sourceId: row.sourceId,
-      };
     case SEARCH_PROJECTION_KIND.workspace:
-      return {
-        kind: SEARCH_PROJECTION_KIND.workspace,
-        organizationId: row.organizationId,
-        revision: row.revision,
-        sourceId: row.sourceId,
-      };
+      return row;
     default:
       return panic(
         "Unexpected search projection repair kind",
@@ -370,6 +352,10 @@ const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
       );
   }
 };
+
+// A delayed post-commit flush can arrive after a worker already backed off.
+const repairDue = () =>
+  lte(searchProjectionRepairQueue.nextAttemptAt, sql`now()`);
 
 const claimQueuedRepairs = async ({
   db,
@@ -386,6 +372,7 @@ const claimQueuedRepairs = async ({
       .from(searchProjectionRepairQueue)
       .where(
         and(
+          repairDue(),
           eq(searchProjectionRepairQueue.kind, kind),
           inArray(searchProjectionRepairQueue.sourceId, [...sourceIds]),
         ),
@@ -409,7 +396,7 @@ const claimDueRepairs = async ({
     await db
       .select(claimedColumns)
       .from(searchProjectionRepairQueue)
-      .where(lte(searchProjectionRepairQueue.nextAttemptAt, sql`now()`))
+      .where(repairDue())
       .orderBy(
         asc(searchProjectionRepairQueue.enqueuedAt),
         asc(searchProjectionRepairQueue.kind),
@@ -456,7 +443,14 @@ const settleFailed = async (
         ))
       END`,
     })
-    .where(claimedRow(claim))
+    // A flush and a drain can both claim the same retry. Only the first
+    // failure advances its schedule. A concurrent success still clears it.
+    .where(
+      and(
+        claimedRow(claim),
+        eq(searchProjectionRepairQueue.attempts, claim.attempts),
+      ),
+    )
     .returning({ attempts: searchProjectionRepairQueue.attempts });
   const attempts = updated.at(0)?.attempts ?? 0;
   if (attempts >= REPAIR_MAX_ATTEMPTS) {
