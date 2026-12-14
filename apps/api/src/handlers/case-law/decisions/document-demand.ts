@@ -114,7 +114,7 @@ export const createDocumentRequestWriter =
     await withTimeout(
       async (signal) => {
         const startedAt = performance.now();
-        return await recordDocumentFetchRequest({
+        await recordDocumentFetchRequest({
           ...request,
           scopedDb: async (write) =>
             await ingestionDb()(
