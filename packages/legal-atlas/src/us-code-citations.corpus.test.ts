@@ -12,7 +12,9 @@ import * as v from "valibot";
 import { sha256Hex } from "@stll/sha256/node";
 
 import {
+  type LocatedUsCodeCitation,
   locateUsCodeCitations,
+  readUsCodeCitations,
   US_CODE_READER_REVISION,
   usCodeAnchor,
   usCodeReference,
@@ -20,6 +22,7 @@ import {
   usCodeWorkIdentifier,
   usSectionIdentity,
 } from "./us-code-citations";
+import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
 
@@ -139,6 +142,15 @@ const revisionCases = [
   "42 U.S.C. 2018 ed.",
   "28 U.S.C. 1331 (2018)",
   "FAR 52.212-5 and FAR § 31.204",
+  // Ranges, dashed sections, quantities and connectors.
+  "28 U.S.C. §§ 1331-32, 1441-1446; 28 U.S.C. §§ 1331-2; 28 U.S.C. § 1331-2",
+  "28 U.S.C. § 2201-02; 43 U.S.C. § 270-3; 41 U.S.C. §§ 601-13",
+  "42 U.S.C. § 2000e — 5(f)(1); 42 U.S.C. § 2000(e)-17; 15 U.S.C. § 78u-4",
+  "42 U.S.C. §§ 5714-21-25; 28 U.S.C. § 1331—1332; 28 U.S.C. §§ 1331-32-33",
+  "18 U.S.C. §§ 2 and 111(a) to 120 months in prison",
+  "18 U.S.C. §§ 1343, 1344 to 46 months; 18 U.S.C. § 1001 - 5 years",
+  "11 U.S.C. §§ 101through150; 11 U.S.C. §§ 101and 362, 365provides",
+  "section 2201-02 of title 28, United States Code",
   "HOW FAR 12.500 MILES, FAR § 91.103, FAR 4.5(c)",
 ];
 
@@ -164,30 +176,43 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  6: "fc3d6d40bf92a113e787c6ab2cb2dba485d868db8567b9f8852ec67373e4fc20",
+  6: "4b7abd57e065f92fc661c46adcfb9c49ac4b6d3877f32f35459901fee110d946",
 };
 
+const targetsOf = (citations: readonly LocatedUsCodeCitation[]) =>
+  citations.map((citation) => {
+    const reference = usCodeReference(citation);
+    return {
+      citation,
+      identifier: usCodeWorkIdentifier(citation.work),
+      eli: usCodeWorkEli(citation.work),
+      reference,
+      anchor: reference === null ? null : usCodeAnchor(reference),
+    };
+  });
+
 test("the revision pins citation spans, targets and publisher identities", () => {
-  const citations = revisionFixture.texts.map((text) =>
-    locateUsCodeCitations(text).map((citation) => {
-      const reference = usCodeReference(citation);
-      return {
-        citation,
-        identifier: usCodeWorkIdentifier(citation.work),
-        eli: usCodeWorkEli(citation.work),
-        reference,
-        anchor: reference === null ? null : usCodeAnchor(reference),
-      };
-    }),
+  const linked = revisionFixture.texts.map((text) =>
+    targetsOf(locateUsCodeCitations(text)),
   );
+  const keyed = revisionFixture.texts.map((text) => {
+    const { citations, ...counts } = readUsCodeCitations(
+      text,
+      US_CODE_SECTION_LIST,
+    );
+    return { ...counts, citations: targetsOf(citations) };
+  });
   const identities = revisionFixture.addresses.map(usSectionIdentity);
-  expect(sha256Hex(JSON.stringify({ citations, identities }))).toBe(
+  expect(sha256Hex(JSON.stringify({ linked, keyed, identities }))).toBe(
     readerDigests[US_CODE_READER_REVISION],
   );
 });
 
-const readSnippet = (text: string) =>
-  locateUsCodeCitations(text).map((citation) => [
+const readSnippet = (
+  text: string,
+  citations: readonly LocatedUsCodeCitation[],
+) =>
+  citations.map((citation) => [
     `${usCodeWorkIdentifier(citation.work)}${citation.path
       .map((label) => `(${label})`)
       .join("")}${citation.openEnded ? " et seq." : ""}`,
@@ -203,8 +228,18 @@ describe("US code citations in federal opinions", () => {
     for (const [index, snippet] of snippets.entries()) {
       expect({
         opinionId: snippet.opinionId,
-        citations: readSnippet(snippet.text),
+        citations: readSnippet(
+          snippet.text,
+          readUsCodeCitations(snippet.text, US_CODE_SECTION_LIST).citations,
+        ),
       }).toEqual(golden[index] ?? { opinionId: -1, citations: [] });
+    }
+  });
+
+  test("a page without the whole list links the same citations", () => {
+    for (const { text } of snippets) {
+      const { citations } = readUsCodeCitations(text, US_CODE_SECTION_LIST);
+      expect(locateUsCodeCitations(text)).toEqual(citations);
     }
   });
 

@@ -115,12 +115,15 @@ type SearchOptions = {
   provision: string;
   query?: string;
   strict?: boolean;
+  /** The database as this search reads it. */
+  readDb?: CaseLawPublicReadDb;
 };
 
 const answer = async ({
   provision,
   query = US_COMMON_WORD,
   strict = false,
+  readDb = caseLawDb,
 }: SearchOptions) => {
   const filter = readUsProvisionFilter(provision);
   if (filter.type === "refused") {
@@ -145,7 +148,7 @@ const answer = async ({
       facets: ["language"],
       provisionKey: filter.key,
     },
-    caseLawDb,
+    caseLawDb: readDb,
     observer: "unobserved",
     dependencies: {
       configuredVariant: "off",
@@ -165,6 +168,90 @@ const answer = async ({
         }),
     },
   });
+};
+
+/** Moves the country to a generation that holds none of its decisions. */
+const moveCountry = async () => {
+  const db = drizzle({ client });
+  await db
+    .insert(corpusIndexGenerations)
+    .values({
+      family: "case_law",
+      generation: NEXT_MANIFEST.generation,
+      cluster: NEXT_MANIFEST.cluster,
+      manifestDigest: corpusIndexManifestDigest(NEXT_MANIFEST),
+      status: "building",
+    })
+    .onConflictDoNothing();
+  await db.insert(corpusIndexJurisdictionServing).values({
+    family: "case_law",
+    jurisdiction: US_JURISDICTION,
+    generation: NEXT_MANIFEST.generation,
+    fromGeneration: GENERATION,
+  });
+};
+
+const moveCountryBack = async () => {
+  await drizzle({ client })
+    .delete(corpusIndexJurisdictionServing)
+    .where(eq(corpusIndexJurisdictionServing.jurisdiction, US_JURISDICTION));
+};
+
+/** The copy a refresh of `paragraph` applies; the index answered from the other. */
+const REFRESHED = {
+  revision: createSafeId<"corpusIndexProjectionIntent">(),
+  epoch: COPIES.paragraph.epoch + 1n,
+};
+
+const applyCopyOfParagraph = async ({ revision, epoch }: typeof REFRESHED) => {
+  await drizzle({ client })
+    .update(corpusIndexProjectionStates)
+    .set({
+      desiredEpoch: epoch,
+      appliedEpoch: epoch,
+      appliedRevision: revision,
+    })
+    .where(
+      eq(corpusIndexProjectionStates.entityId, COPIES.paragraph.documentId),
+    );
+};
+
+/** What changes under a search, and how it is put back. */
+const CHANGES = {
+  "its country moves to another index": {
+    apply: moveCountry,
+    revert: moveCountryBack,
+  },
+  "it is refreshed": {
+    apply: async () => await applyCopyOfParagraph(REFRESHED),
+    revert: async () => await applyCopyOfParagraph(COPIES.paragraph),
+  },
+} as const;
+
+type ReadProbe = { reads: number; pageReadAt: number | null };
+
+/** The database with `change` applied right before its read number `at`. */
+const changingBefore = (
+  at: number,
+  change: () => Promise<void>,
+): { readDb: CaseLawPublicReadDb; probe: ReadProbe } => {
+  const probe: ReadProbe = { reads: 0, pageReadAt: null };
+  const readDb = async <T>(
+    fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+  ) => {
+    const index = probe.reads;
+    probe.reads += 1;
+    if (index === at) {
+      await change();
+    }
+    const rows = await caseLawDb(fn);
+    // Only the page's own rows say whether their text is shown.
+    if (Bun.inspect(rows, { depth: 6 }).includes("textShown")) {
+      probe.pageReadAt ??= index;
+    }
+    return rows;
+  };
+  return { readDb: asTestRaw<CaseLawPublicReadDb>(readDb), probe };
 };
 
 const search = async (options: SearchOptions) => {
@@ -262,6 +349,20 @@ describe.skipIf(!runEngineTests)(
           status: "applied" as const,
         })),
       );
+      await db.insert(corpusIndexProjectionIntents).values({
+        id: REFRESHED.revision,
+        family: "case_law",
+        generation: GENERATION,
+        entityId: COPIES.paragraph.documentId,
+        epoch: REFRESHED.epoch,
+        fingerprint: FINGERPRINT,
+        indexId: PHYSICAL_INDEX_ID,
+        appendStartedAt: appliedAt,
+        appendCommittedAt: appliedAt,
+        expectedDocumentCount: 1,
+        appliedAt,
+        status: "applied",
+      });
       await db.insert(corpusIndexProjectionStates).values(
         Object.values(COPIES).map((copy) => ({
           family: "case_law" as const,
@@ -358,36 +459,65 @@ describe.skipIf(!runEngineTests)(
     test.each(["", ` ${US_COMMON_WORD}`])(
       "a named decision whose country moved to another index is retried, not reported absent: No. 21-106%s",
       async (words) => {
-        const db = drizzle({ client });
         const ask = async () =>
           await answer({
             provision: "29 U.S.C. § 794",
             query: `${docketOf("citesNow")}${words}`,
           });
-        await db
-          .insert(corpusIndexGenerations)
-          .values({
-            family: "case_law",
-            generation: NEXT_MANIFEST.generation,
-            cluster: NEXT_MANIFEST.cluster,
-            manifestDigest: corpusIndexManifestDigest(NEXT_MANIFEST),
-            status: "building",
-          })
-          .onConflictDoNothing();
-        await db.insert(corpusIndexJurisdictionServing).values({
-          family: "case_law",
-          jurisdiction: US_JURISDICTION,
-          generation: NEXT_MANIFEST.generation,
-          fromGeneration: GENERATION,
-        });
+        await moveCountry();
         const moved = await ask();
-        await db
-          .delete(corpusIndexJurisdictionServing)
-          .where(
-            eq(corpusIndexJurisdictionServing.jurisdiction, US_JURISDICTION),
-          );
+        await moveCountryBack();
         expect(isSearchIndexUnavailableBody(moved)).toBe(true);
         expect(isSearchIndexUnavailableBody(await ask())).toBe(false);
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+
+    const CHANGING = [
+      docketOf("paragraph"),
+      `${docketOf("paragraph")} ${US_COMMON_WORD}`,
+      US_COMMON_WORD,
+    ].flatMap((query) =>
+      [
+        "its country moves to another index" as const,
+        "it is refreshed" as const,
+      ].map((change) => ({ query, change })),
+    );
+
+    // timeout: one search per database read of a search.
+    test.each(CHANGING)(
+      "a decision is shown only in the copy the key was found on: $query, when $change",
+      async ({ query, change }) => {
+        const { apply, revert } = CHANGES[change];
+        const ask = async (at: number) => {
+          const { readDb, probe } = changingBefore(at, apply);
+          const result = await answer({
+            provision: "42 U.S.C. § 2000e-2(a)(1)",
+            query,
+            readDb,
+          });
+          if (at < probe.reads) {
+            await revert();
+          }
+          return { result, probe };
+        };
+        const { result: undisturbed, probe } = await ask(
+          Number.POSITIVE_INFINITY,
+        );
+        const pageReadAt = probe.pageReadAt ?? panic("No page row was read");
+        const shows = (result: typeof undisturbed): boolean =>
+          "hits" in result &&
+          result.hits.some(
+            ({ decisionId }) => decisionId === COPIES.paragraph.documentId,
+          );
+        expect(shows(undisturbed)).toBe(true);
+        for (let at = 0; at <= pageReadAt; at += 1) {
+          const { result } = await ask(at);
+          expect([at, shows(result)]).toEqual([at, false]);
+          if (at === pageReadAt) {
+            expect(isSearchIndexUnavailableBody(result)).toBe(true);
+          }
+        }
       },
       ENGINE_TIMEOUT_MS,
     );

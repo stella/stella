@@ -33,7 +33,9 @@ const READ_AT_REVISION = {
       "28 U.S.C. 1915a|s1915a",
       "28 U.S.C. 1915a|s1915a/b",
       "36 U.S.C. 100101|s100101",
+      "42 U.S.C. 1981a|s1981a",
       "42 U.S.C. 1981|s1981",
+      "42 U.S.C. 1982|s1982",
       "42 U.S.C. 1983|s1983",
       "42 U.S.C. 2000e-2|s2000e-2",
       "42 U.S.C. 2000e-2|s2000e-2/a",
@@ -44,6 +46,9 @@ const READ_AT_REVISION = {
     dropped: 0,
     droppedCitations: 0,
     ranges: 2,
+    expandedRanges: 2,
+    endsOnlyRanges: 0,
+    skippedRanges: 0,
     refused: 1,
     unproven: 0,
     undecided: 0,
@@ -95,6 +100,9 @@ test("a run counts its decisions, the keys they kept and what gave none", () => 
     droppedKeys: 3,
     droppedCitations: 0,
     ranges: 2,
+    expandedRanges: 2,
+    endsOnlyRanges: 0,
+    skippedRanges: 0,
     refused: 1,
     unproven: 0,
     undecided: 0,
@@ -153,5 +161,70 @@ test("past the bound the citations of the earlier editions are the ones kept", (
   expect(usProvisionKeysOfTexts([primary, other])).toEqual({
     ...usProvisionKeysOfTexts([primary]),
     droppedCitations: US_CITATIONS_MAX_DISTINCT,
+  });
+});
+
+const sectionKeysOf = (text: string) => {
+  const { keys, expandedRanges, endsOnlyRanges, skippedRanges } =
+    usProvisionKeysOfTexts([text]);
+  return {
+    sections: keys.map((key) => key.slice(key.lastIndexOf("|") + 2)),
+    counts: [expandedRanges, endsOnlyRanges, skippedRanges],
+  };
+};
+
+test("a range of up to fifty sections gives each of them a key, a wider one its ends", () => {
+  // Sections 1331 to 1400 of title 28 are fifty, 1401 the next.
+  const fifty = sectionKeysOf("28 U.S.C. §§ 1331-1400.");
+  expect(fifty.sections).toHaveLength(50);
+  expect(fifty.sections).toContain("1367");
+  expect(fifty.counts).toEqual([1, 0, 0]);
+  expect(sectionKeysOf("28 U.S.C. §§ 1331-1401.")).toEqual({
+    sections: ["1331", "1401"],
+    counts: [0, 1, 0],
+  });
+  // An end the Code does not print leaves nothing to count between.
+  expect(sectionKeysOf("41 U.S.C. §§ 601-613.")).toEqual({
+    sections: ["601", "613"],
+    counts: [0, 1, 0],
+  });
+  // A range of regulations has no list of its sections.
+  expect(sectionKeysOf("20 C.F.R. §§ 404.1520-404.1530.")).toEqual({
+    sections: ["404.1520", "404.1530"],
+    counts: [0, 0, 0],
+  });
+});
+
+test("a range printed again, or with paths at its ends, is expanded once", () => {
+  expect(
+    sectionKeysOf("42 U.S.C. §§ 1981-83; 42 U.S.C. §§ 1981-1983(a)."),
+  ).toEqual({
+    sections: ["1981a", "1981", "1982", "1983", "1983/a"],
+    counts: [1, 0, 0],
+  });
+});
+
+test("ranges that would pass the bound on keys are all left at their ends", () => {
+  const cited = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, index) => `42 U.S.C. § ${String(20_001 + index)}.`,
+    ).join(" ");
+  const range = "42 U.S.C. §§ 1981-83. 28 U.S.C. §§ 1331-32.";
+  // Six keys of the two ranges: 1981, 1981a, 1982, 1983, 1331 and 1332.
+  const fits = usProvisionKeysOfTexts([
+    `${range} ${cited(PROVISION_KEYS_MAX_COUNT - 6)}`,
+  ]);
+  expect(fits.keys).toHaveLength(PROVISION_KEYS_MAX_COUNT);
+  expect(fits).toMatchObject({ dropped: 0, expandedRanges: 2 });
+  const passes = usProvisionKeysOfTexts([
+    `${range} ${cited(PROVISION_KEYS_MAX_COUNT - 5)}`,
+  ]);
+  expect(passes.keys).toHaveLength(PROVISION_KEYS_MAX_COUNT - 1);
+  expect(passes.keys).not.toContain("42 U.S.C. 1982|s1982");
+  expect(passes).toMatchObject({
+    dropped: 0,
+    expandedRanges: 0,
+    skippedRanges: 2,
   });
 });

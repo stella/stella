@@ -222,6 +222,7 @@ import { publicRowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 import type { OnlineIndexName } from "@/api/lib/db/online-index-readiness";
 import { POSTGRES_INTEGER_MAX } from "@/api/lib/db/postgres-integer";
+import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
 import type { CaseLawCandidateAdmission } from "@/api/lib/legal-search/case-law-candidate-admission";
@@ -406,9 +407,11 @@ import {
   createCaseLawSearchCallScope,
 } from "./search-call-scope";
 import {
+  type KeyJudgedCopies,
   provisionFilterRefusal,
   provisionKeyFilterOf,
   readDecisionsCitingKey,
+  showsUnjudgedCopy,
 } from "./search-provision-key";
 import {
   pageWordsRefusal,
@@ -1715,9 +1718,7 @@ export const searchPostgresDecisions = async (
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
   );
   const sort = body.sort ?? DEFAULT_SEARCH_SORT;
-  const excerpt = body.sentenceAlignedExcerpt
-    ? "long"
-    : (body.excerpt ?? DEFAULT_SEARCH_EXCERPT);
+  const excerpt = excerptLengthOf(body);
 
   const { isFirstPage, offset } = decisionPagePlacement(body);
 
@@ -4177,7 +4178,7 @@ const corpusIndexRequestConfiguration = ({
       )),
 });
 
-/** The serving pointer moved between the route's read and a later one. */
+/** What serves a decision moved between two reads of one search. */
 class CaseLawRouteChangedError extends TaggedError("CaseLawRouteChangedError")<{
   message: string;
 }> {}
@@ -4605,6 +4606,13 @@ const caseLawIndexRanking = ({
   };
 };
 
+/** Whole sentences need the long excerpt, whatever length was asked for. */
+const excerptLengthOf = ({
+  sentenceAlignedExcerpt,
+  excerpt,
+}: Pick<SearchDecisionsBody, "sentenceAlignedExcerpt" | "excerpt">) =>
+  sentenceAlignedExcerpt ? "long" : (excerpt ?? DEFAULT_SEARCH_EXCERPT);
+
 /** Collection lookups page by offset and cannot continue a text cursor. */
 const readCorpusPageCursor = (
   raw: string | undefined,
@@ -4883,13 +4891,15 @@ const answerCorpusIndexSearch = async (
   /**
    * The wide read, for the ids a page emits and no others: search hits through
    * `readCaseLawPageDecisionRows`, decisions an identifier named through
-   * `readNamedCaseLawPageDecisionRows`.
+   * `readNamedCaseLawPageDecisionRows`. `judged` are the copies the index
+   * answered a key filter from; a page that would show another is retried.
    */
   const readPageRows = async (
     read: typeof readCaseLawPageDecisionRows,
     pageRanked: readonly RankedHit[],
+    judged: KeyJudgedCopies,
     readTogether?: NamedDecisionReads["pageRows"],
-  ): Promise<Map<string, PageDecisionRow>> => {
+  ): Promise<Result<Map<string, PageDecisionRow>, HandlerError<503>>> => {
     const rows = await read({
       hitDispositions,
       body,
@@ -4901,7 +4911,19 @@ const answerCorpusIndexSearch = async (
       readTogether,
     });
     pageRowsRead += rows.size;
-    return rows;
+    return showsUnjudgedCopy({
+      filter: provisionKeyFilter,
+      judged,
+      shown: rows,
+    })
+      ? Result.err(
+          searchIndexUnavailableError(
+            new CaseLawRouteChangedError({
+              message: `A decision of ${generation} was replaced during a search narrowed to a provision`,
+            }),
+          ),
+        )
+      : Result.ok(rows);
   };
 
   // An entry that is a reference and nothing else is answered by identity,
@@ -4915,6 +4937,7 @@ const answerCorpusIndexSearch = async (
   });
   let pinned: readonly RankedHit[] = [];
   let pinnedIds: ReadonlySet<string> = new Set();
+  let namedCopies: KeyJudgedCopies = new Map();
   if (intent.type === "identifier" && identityRole !== "none") {
     trace.phase = "identity";
     // A call naming several decisions reads them together: every phrasing
@@ -4954,6 +4977,9 @@ const answerCorpusIndexSearch = async (
             ),
           );
         }
+        namedCopies = new Map(
+          routed.copies.map(({ id, revision }) => [id, revision]),
+        );
         return await readDecisionsCitingKey({
           aggregate: corpusEngineReads(
             serving.cluster,
@@ -5023,15 +5049,23 @@ const answerCorpusIndexSearch = async (
         pinned = identityRanking.ranked.slice(0, limit);
       } else if (identityAnswer.type === "answer") {
         const identityPage = identityAnswer.page;
-        const byId = await stages.time(
+        const identityRows = await stages.time(
           CASE_LAW_SEARCH_STAGE.pageRows,
           async () =>
             await readPageRows(
               readNamedCaseLawPageDecisionRows,
               identityPage,
+              namedCopies,
               namedReads.pageRows,
             ),
         );
+        if (Result.isError(identityRows)) {
+          return {
+            answer: pageWordsRefusal(identityRows.error),
+            parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+          };
+        }
+        const byId = identityRows.value;
         // Timed around the call rather than through the timer's thunk: the
         // alternates read must stay a direct call in this function, which a
         // lint rule enforces so no search path can drop it.
@@ -5178,9 +5212,7 @@ const answerCorpusIndexSearch = async (
   // What a wider excerpt is cut with. Both are pure derivations of the request
   // the query was already built from, so reading them again here cannot
   // disagree with the query the engine answered.
-  const excerpt = body.sentenceAlignedExcerpt
-    ? "long"
-    : (body.excerpt ?? DEFAULT_SEARCH_EXCERPT);
+  const excerpt = excerptLengthOf(body);
   const excerptFields = caseLawCorpusQueryFields({
     generation,
     jurisdiction: body.country,
@@ -5524,20 +5556,24 @@ const answerCorpusIndexSearch = async (
   // from a stale copy, and the cursor keeps pointing past it.
   // The pinned decisions were named by an identifier, the rest are hits.
   trace.phase = "page_rows";
-  const byId = await stages.time(
-    CASE_LAW_SEARCH_STAGE.pageRows,
-    async () =>
-      new Map([
-        ...(await readPageRows(
-          readCaseLawPageDecisionRows,
-          pageRanked.filter((hit) => !pinnedIds.has(hit.id)),
-        )),
-        ...(await readPageRows(
-          readNamedCaseLawPageDecisionRows,
-          pageRanked.filter((hit) => pinnedIds.has(hit.id)),
-        )),
-      ]),
+  const pageRows = await stages.time(CASE_LAW_SEARCH_STAGE.pageRows, async () =>
+    Result.all([
+      await readPageRows(
+        readCaseLawPageDecisionRows,
+        pageRanked.filter((hit) => !pinnedIds.has(hit.id)),
+        revisionById,
+      ),
+      await readPageRows(
+        readNamedCaseLawPageDecisionRows,
+        pageRanked.filter((hit) => pinnedIds.has(hit.id)),
+        namedCopies,
+      ),
+    ]),
   );
+  if (Result.isError(pageRows)) {
+    return pageWordsRefusal(pageRows.error);
+  }
+  const byId = new Map(pageRows.value.flatMap((rows) => [...rows]));
 
   const requiredTerms = partitionCorpusFunctionWords(
     tokenizeCorpusFreeText(body.query),
@@ -5761,7 +5797,15 @@ const answerCorpusIndexSearch = async (
         [...candidateWords.value].map(([id, { held }]) => [id, held]),
       ),
     }).slice(0, needed);
-    const relaxedById = await readPageRows(readCaseLawPageDecisionRows, ranked);
+    const relaxedRows = await readPageRows(
+      readCaseLawPageDecisionRows,
+      ranked,
+      relaxedPage.revisionById,
+    );
+    if (Result.isError(relaxedRows)) {
+      return Result.err(relaxedRows.error);
+    }
+    const relaxedById = relaxedRows.value;
     // A decision refreshed between the candidate read and the page read is
     // shown from its newer copy, so its words are read again off that one.
     // Those words are only stated, never ranked by (the ranking above read

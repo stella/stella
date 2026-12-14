@@ -15,6 +15,7 @@ import {
 } from "./us-code-citations";
 import type { LocatedUsCodeCitation } from "./us-code-citations";
 import { LISTED_PATHS_MAX, TEXT_LISTED_PATHS_MAX } from "./us-code-path-list";
+import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 
 /** `42 U.S.C. 1983(a)(1) et seq.`, then the printed span it was read from. */
 const read = (text: string): readonly [string, string][] =>
@@ -473,7 +474,10 @@ describe("readUsCodeCitations", () => {
       "the U.S.C. and its titles",
       "section 1915A of title 28, United States Code, governs",
     ].map((text) => {
-      const { citations, ranges, refused } = readUsCodeCitations(text);
+      const { citations, ranges, refused } = readUsCodeCitations(
+        text,
+        US_CODE_SECTION_LIST,
+      );
       return [text, citations.length, ranges, refused];
     });
     expect(counts).toEqual([
@@ -492,7 +496,10 @@ describe("readUsCodeCitations", () => {
 
 /** The sections with their paths, and what was left out: refused, unproven, undecided. */
 const keysOf = (text: string) => {
-  const { citations, refused, unproven, undecided } = readUsCodeCitations(text);
+  const { citations, refused, unproven, undecided } = readUsCodeCitations(
+    text,
+    US_CODE_SECTION_LIST,
+  );
   return [
     citations
       .map(
@@ -576,14 +583,20 @@ describe("sections announced", () => {
       ["42 U.S.C. §§ 300aa-10 to 34", "300aa-10 300aa-34", 0],
       // A sign inside a list speaks for what follows it.
       ["43 U.S.C. §§ 942-3, § 270-3", "942-3 270-3", 0],
-      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332 2201-02", 0],
+      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332", 1],
       ["15 U.S.C. §§ 1 and 2, § 3 of the Clayton Act", "1 2", 1],
       ["28 U.S.C. § 1331, §§ 101-02 of the Clayton Act", "1331", 1],
       // Open which section is cited, so none is.
-      ["42 U.S.C. § 2000e — 5(f)(1)", "", 1],
-      ["42 U.S.C. §§ 2000e – 2.", "", 1],
+      ["42 U.S.C. § 2000e — 99(f)(1)", "", 1],
       ["42 U.S.C. § 2000(e)-2", "", 1],
       ["28 U.S.C. §§ 1331-32-33", "", 1],
+      ["28 U.S.C. §§ 1331—32—33", "", 1],
+      ["17 C.F.R. § 240.10b — 5(b)", "240.10b-5(b)", 0],
+      ["48 C.F.R. § 52.212—5.", "52.212-5", 0],
+      ["Treas. Reg. § 1.117-\n\n        3(c).", "1.117-3(c)", 0],
+      ["42 U.S.C. § 2000e-\n   5(f)", "2000e-5(f)", 0],
+      ["12 C.F.R. § 1026.18—12 claims", "", 1],
+      ["12 C.F.R. § 1026.18 – 12 claims", "1026.18", 1],
       ["18 U.S.C. § 45-6-204", "", 1],
       ["42 U.S.C. §§ 2000e-5-2000e-9", "2000e-5 2000e-9", 0],
       // The near end is certain, what follows it is not.
@@ -591,12 +604,39 @@ describe("sections announced", () => {
       ["42 U.S.C. §§ 1981, 1983 – 12 claims", "1981 1983", 1],
       ["42 U.S.C. §§ 401-34.1", "401", 1],
       ["28 U.S.C. §§ 1331-42 U.S.C. § 1983", "1331", 0],
+      ["31 U.S.C. §§ 3829–3732 (False Claims Act)", "3829", 1],
+      // A capital after a comma is a reporter's only with its page.
+      ["28 U.S.C. §§ 1602-1611, Panama and others", "1602 1611", 0],
+      ["28 U.S.C. §§ 1331, 1343, A court", "1331 1343", 0],
+      ["28 U.S.C. §§ 1291, 1 F.3d 2", "1291", 0],
       ["42 U.S.C. § 1983-28 U.S.C. § 1343", "1983", 0],
-      // After a single sign, descending, or printed by the title: one section.
-      ["42 U.S.C. § 1983-85", "1983-85", 0],
+      ["42 U.S.C. § 1983-85", "", 1],
+      ["28 U.S.C. § 1331-2", "", 1],
+      ["28 U.S.C. § 2201-02", "", 1],
+      ["41 U.S.C. §§ 601-13", "", 1],
+      // Several announced and both ends listed.
+      ["28 U.S.C. §§ 1331-2", "1331 1332", 0],
+      ["28 U.S.C. §§ 2201-02", "2201 2202", 0],
+      // Printed by the title: one section.
       ["43 U.S.C. § 270-3", "270-3", 0],
       ["48 U.S.C. §§ 1424-2", "1424-2", 0],
       ["20 U.S.C. §§ 1132-3, 1132-4", "1132-3 1132-4", 0],
+      ["42 U.S.C. § 2000e-5(f)(1)", "2000e-5(f)(1)", 0],
+      ["15 U.S.C. § 78u-4(b)", "78u-4(b)", 0],
+      // What counts something ends the citation before it.
+      ["18 U.S.C. §§ 2 and 111(a) to 120 months in prison", "2 111(a)", 1],
+      ["18 U.S.C. §§ 1343-44 months", "1343", 1],
+      ["18 U.S.C. § 924(c) to 60 consecutive months", "924(c)", 1],
+      ["18 U.S.C. §§ 1343, 1344 to 46 months", "1343 1344", 1],
+      ["42 U.S.C. §§ 1981 and 1983 claims", "1981 1983", 0],
+      ["42 U.S.C. §§ 1981 and 1983 per the court", "1981 1983", 0],
+      // A connector or an em dash against the number; any other word.
+      ["11 U.S.C. §§ 101through150", "101 150", 0],
+      ["11 U.S.C. §§ 101and 362", "101 362", 0],
+      ["28 U.S.C. § 1331—1332", "1331 1332", 0],
+      ["28 U.S.C. §§ 1331—32", "1331 1332", 0],
+      ["28 U.S.C. § 1331, 1343provides", "1331", 1],
+      ["28 U.S.C. §§ 1331 to 1343provides", "1331", 1],
     ] as const) {
       expect([text, ...keysOf(text)]).toEqual([text, sections, 0, unproven, 0]);
     }

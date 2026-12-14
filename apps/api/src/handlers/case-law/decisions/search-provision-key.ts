@@ -94,6 +94,38 @@ export const provisionKeyFilterOf = (
         key,
       };
 
+/** The copy of each decision the index answered a key filter from. */
+export type KeyJudgedCopies = ReadonlyMap<string, CorpusProjectionRevision>;
+
+type ShownCopiesOptions = {
+  filter: CaseLawCorpusFilters["provision"];
+  judged: KeyJudgedCopies;
+  /** The page's rows, read after the index answered. */
+  shown: ReadonlyMap<
+    string,
+    { appliedRevision: CorpusProjectionRevision | null }
+  >;
+};
+
+/**
+ * Whether a page narrowed by a key shows a decision in another copy than the
+ * one the key was found on. Every other filter is applied again to the row the
+ * page reads, and its words are read off the copy it shows; only the index
+ * knows what a decision cites, so here a newer copy is not shown to cite the
+ * provision. A revision belongs to one generation: a country moved to another
+ * index shows as another revision too, or as none.
+ */
+export const showsUnjudgedCopy = ({
+  filter,
+  judged,
+  shown,
+}: ShownCopiesOptions): boolean =>
+  filter !== undefined &&
+  [...shown].some(
+    ([id, { appliedRevision }]) =>
+      appliedRevision === null || judged.get(id) !== appliedRevision,
+  );
+
 type DecisionsCitingKeyOptions<TId extends string> = Omit<
   Parameters<typeof readWordsAtCopies>[0],
   "copies" | "wordQueries"

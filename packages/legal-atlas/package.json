@@ -131,6 +131,10 @@
       "types": "./src/us-code-citations.ts",
       "import": "./src/us-code-citations.ts"
     },
+    "./us-code-section-list": {
+      "types": "./src/us-code-section-list.ts",
+      "import": "./src/us-code-section-list.ts"
+    },
     "./link-recall-reference": {
       "types": "./src/link-recall-reference.ts",
       "import": "./src/link-recall-reference.ts"

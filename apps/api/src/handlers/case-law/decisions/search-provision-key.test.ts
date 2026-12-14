@@ -7,7 +7,9 @@ import { narrowingFilters } from "@/api/handlers/case-law/decisions/search-inter
 import {
   provisionFilterRefusal,
   provisionFilterUnavailable,
+  showsUnjudgedCopy,
 } from "@/api/handlers/case-law/decisions/search-provision-key";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readUsProvisionFilter } from "@/api/lib/case-law/us-provision-filter";
 import {
@@ -128,4 +130,31 @@ describe("a provision key on a search", () => {
       }),
     ).toEqual(["provision"]);
   });
+});
+
+test("a page narrowed by a key shows only the copies the key was found on", () => {
+  const filter = { field: "provision_keys", key: "42 U.S.C. 1983|s1983" };
+  const [judgedAt, refreshed] = [
+    createSafeId<"corpusIndexProjectionIntent">(),
+    createSafeId<"corpusIndexProjectionIntent">(),
+  ];
+  const judged = new Map([["decision", judgedAt]]);
+  const showing = (appliedRevision: typeof judgedAt | null, id = "decision") =>
+    showsUnjudgedCopy({
+      filter,
+      judged,
+      shown: new Map([[id, { appliedRevision }]]),
+    });
+  expect(showing(judgedAt)).toBe(false);
+  expect(showing(refreshed)).toBe(true);
+  // Its country is served by an index that holds no copy of it.
+  expect(showing(null)).toBe(true);
+  expect(showing(judgedAt, "never asked about")).toBe(true);
+  expect(
+    showsUnjudgedCopy({
+      filter: undefined,
+      judged: new Map(),
+      shown: new Map([["decision", { appliedRevision: refreshed }]]),
+    }),
+  ).toBe(false);
 });

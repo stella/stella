@@ -9,6 +9,10 @@ import {
   US_COURTS,
 } from "@stll/api-contract/us-courts";
 import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
+import {
+  US_CODE_SECTION_LIST_DIGEST,
+  US_CODE_SECTION_LIST_RELEASE,
+} from "@stll/legal-atlas/us-code-section-list";
 
 import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
@@ -757,6 +761,10 @@ test("a provision keys group states where its keys come from, and how they are r
   const source = {
     type: "us_code_reader",
     readerRevision: US_CODE_READER_REVISION,
+    sectionList: {
+      releasePoint: US_CODE_SECTION_LIST_RELEASE,
+      digest: US_CODE_SECTION_LIST_DIGEST,
+    },
     keyBuilderDigest: usKeyBuilderDigest(),
   } as const;
   expect(us.keySource).toEqual(source);
@@ -765,6 +773,10 @@ test("a provision keys group states where its keys come from, and how they are r
   for (const other of [
     { ...source, readerRevision: US_CODE_READER_REVISION + 1 },
     { ...source, keyBuilderDigest: "0".repeat(64) },
+    {
+      ...source,
+      sectionList: { ...source.sectionList, digest: "0".repeat(64) },
+    },
   ]) {
     expect(
       corpusIndexContractDigest({

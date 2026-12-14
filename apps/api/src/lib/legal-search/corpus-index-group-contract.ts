@@ -31,6 +31,10 @@ import {
 } from "@stll/api-contract/us-courts";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
+import {
+  US_CODE_SECTION_LIST_DIGEST,
+  US_CODE_SECTION_LIST_RELEASE,
+} from "@stll/legal-atlas/us-code-section-list";
 
 import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
@@ -90,12 +94,17 @@ const PROVISION_KEYS_PROJECTION_EXTENSION = "provision-keys-every-passage-v1";
 
 /**
  * What the US reader's keys depend on beyond the decision's text: how it is
- * read, and how keys are built from what was read. Both are part of the
- * group's contract, so keys made two ways never share an index.
+ * read, the list of the Code's sections it is read against, and how keys are
+ * built from what was read. All are part of the group's contract, so keys
+ * made two ways never share an index.
  */
 type UsCodeReaderKeySource = {
   type: "us_code_reader";
   readerRevision: typeof US_CODE_READER_REVISION;
+  sectionList: {
+    releasePoint: typeof US_CODE_SECTION_LIST_RELEASE;
+    digest: typeof US_CODE_SECTION_LIST_DIGEST;
+  };
   keyBuilderDigest: string;
 };
 
@@ -409,6 +418,10 @@ const provisionKeySourceOf = (
       return {
         type: kind,
         readerRevision: US_CODE_READER_REVISION,
+        sectionList: {
+          releasePoint: US_CODE_SECTION_LIST_RELEASE,
+          digest: US_CODE_SECTION_LIST_DIGEST,
+        },
         keyBuilderDigest: usKeyBuilderDigest(),
       };
     case null:

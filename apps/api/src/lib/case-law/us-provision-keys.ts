@@ -4,9 +4,12 @@
  * A US citation prints its section's whole identity (`42 U.S.C. § 2000e-2(a)`),
  * so the text alone decides the keys: no loaded statute, no stored link and no
  * clock enters them. The same text under the same reader revision
- * (`US_CODE_READER_REVISION`) and the same key builder (`usKeyBuilderDigest`)
- * gives the same keys.
+ * (`US_CODE_READER_REVISION`), the same list of the Code's sections
+ * (`US_CODE_SECTION_LIST_DIGEST`) and the same key builder
+ * (`usKeyBuilderDigest`) gives the same keys.
  */
+
+import { panic } from "better-result";
 
 import type { ProvisionRef } from "@stll/api-contract/provision-key";
 import {
@@ -14,17 +17,22 @@ import {
   type SupportedProvisionJurisdiction,
 } from "@stll/legal-atlas/provision-key";
 import {
+  type LocatedUsCodeCitation,
   readUsCodeCitations,
   usCodeReference,
-  type UsCodeWork,
   usCodeWorkIdentifier,
 } from "@stll/legal-atlas/us-code-citations";
+import {
+  sectionsOfRange,
+  US_CODE_SECTION_LIST,
+} from "@stll/legal-atlas/us-code-section-list";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   PROVISION_KEY_MAX_BYTES,
   PROVISION_KEYS_MAX_COUNT,
   PROVISION_LINK_READ_MAX_ROWS,
+  provisionKey,
   type ProvisionKeyLink,
   type ProvisionKeySet,
   provisionKeysOfLinks,
@@ -37,21 +45,43 @@ import {
  */
 export const US_CITATIONS_MAX_DISTINCT = PROVISION_LINK_READ_MAX_ROWS;
 
-/** A decision's keys, and what its text prints that gave none. */
-export type UsProvisionKeys = ProvisionKeySet & {
-  /** Citations printed after the last distinct one that fits the bound. */
-  droppedCitations: number;
-  /** Ranges read; the sections between the two printed ends have no key. */
-  ranges: number;
-  /** Citations with no section the reader can place or the key can name. */
-  refused: number;
-  /** Numbers and markers after a citation that nothing shows to belong to it. */
-  unproven: number;
-  /** Listed paths that could stand in two places. */
-  undecided: number;
+/**
+ * Most sections, both ends included, of a range whose sections each get a key.
+ * A wider one (`29 U.S.C. §§ 1001-1461`) names an act rather than its
+ * sections, and keeps the keys of its two ends.
+ */
+const US_RANGE_MAX_SECTIONS = 50;
+
+/** Where a decision's distinct ranges of Code sections went. */
+type UsRangeExpansion = {
+  /** Ranges with a key for each section between their ends. */
+  expandedRanges: number;
+  /** Ranges too wide, or whose sections the list does not count. */
+  endsOnlyRanges: number;
+  /** Ranges left at their ends since all their keys would pass the bound. */
+  skippedRanges: number;
 };
 
-type PrintedCitation = { work: UsCodeWork; path: readonly string[] };
+/** A decision's keys, and what its text prints that gave none. */
+export type UsProvisionKeys = ProvisionKeySet &
+  UsRangeExpansion & {
+    /** Citations printed after the last distinct one that fits the bound. */
+    droppedCitations: number;
+    /** Ranges read, of sections and of paragraphs, each time one is printed. */
+    ranges: number;
+    /** Citations with no section the reader can place or the key can name. */
+    refused: number;
+    /** Numbers and markers after a citation that nothing shows to belong to it. */
+    unproven: number;
+    /** Listed paths that could stand in two places. */
+    undecided: number;
+  };
+
+type PrintedCitation = Pick<LocatedUsCodeCitation, "work"> & {
+  path: readonly string[];
+};
+
+type SectionRange = { title: number; from: string; to: string };
 
 /**
  * The provision a printed citation names, or null where none can be named. A
@@ -80,15 +110,35 @@ export const usProvisionOf = ({
  */
 class DistinctCitations {
   readonly links: ProvisionKeyLink[] = [];
+  /** The distinct ranges whose far end is among them. */
+  readonly ranges = new Map<string, SectionRange>();
   readonly #keyed = new Set<string>();
   dropped = 0;
   refused = 0;
 
-  add({ work, path }: PrintedCitation): void {
+  add({
+    work,
+    path,
+    rangeFrom,
+  }: PrintedCitation & Pick<LocatedUsCodeCitation, "rangeFrom">): void {
     const printed = `${usCodeWorkIdentifier(work)}(${path.join(")(")}`;
-    if (this.#keyed.has(printed)) {
-      return;
+    if (!this.#keyed.has(printed)) {
+      this.#key({ work, path, printed });
     }
+    if (
+      rangeFrom !== undefined &&
+      work.code === "usc" &&
+      this.#keyed.has(printed)
+    ) {
+      this.ranges.set(`${rangeFrom} ${usCodeWorkIdentifier(work)}`, {
+        title: work.title,
+        from: rangeFrom,
+        to: work.section,
+      });
+    }
+  }
+
+  #key({ work, path, printed }: PrintedCitation & { printed: string }): void {
     if (this.#keyed.size >= US_CITATIONS_MAX_DISTINCT) {
       this.dropped += 1;
       return;
@@ -102,6 +152,58 @@ class DistinctCitations {
     this.#keyed.add(printed);
   }
 }
+
+type ExpandedKeys = ProvisionKeySet & UsRangeExpansion;
+
+/**
+ * The keys of the printed citations and, where they all fit, of each section
+ * between the ends of a range. The printed ones come first: expanding either
+ * adds to them or is left out whole, so no section of a range is kept at the
+ * cost of a citation or of another range.
+ */
+const keysWithRanges = ({ links, ranges }: DistinctCitations): ExpandedKeys => {
+  const printed = provisionKeysOfLinks(links);
+  const keys = new Set(printed.keys);
+  const between: ProvisionKeyLink[] = [];
+  let expandedRanges = 0;
+  let endsOnlyRanges = 0;
+  for (const range of ranges.values()) {
+    const run = sectionsOfRange({
+      ...range,
+      maxSections: US_RANGE_MAX_SECTIONS,
+    });
+    if (run.type !== "listed") {
+      endsOnlyRanges += 1;
+      continue;
+    }
+    expandedRanges += 1;
+    // Past the bound nothing more is kept, and the ranges are only counted.
+    for (const section of keys.size > PROVISION_KEYS_MAX_COUNT
+      ? []
+      : run.sections) {
+      const provision =
+        usProvisionOf({
+          work: { code: "usc", title: range.title, section },
+          path: [],
+        }) ?? panic("A listed section names no provision");
+      between.push(provision);
+      keys.add(provisionKey(provision.workIdentifier, provision.anchor));
+    }
+  }
+  return keys.size > PROVISION_KEYS_MAX_COUNT
+    ? {
+        ...printed,
+        expandedRanges: 0,
+        endsOnlyRanges,
+        skippedRanges: expandedRanges,
+      }
+    : {
+        ...provisionKeysOfLinks([...links, ...between]),
+        expandedRanges,
+        endsOnlyRanges,
+        skippedRanges: 0,
+      };
+};
 
 /**
  * The keys of every section any of the texts cites. The texts are editions of
@@ -118,7 +220,7 @@ export const usProvisionKeysOfTexts = (
   let unproven = 0;
   let undecided = 0;
   for (const text of texts) {
-    const read = readUsCodeCitations(text);
+    const read = readUsCodeCitations(text, US_CODE_SECTION_LIST);
     ranges += read.ranges;
     refused += read.refused;
     unproven += read.unproven;
@@ -128,7 +230,7 @@ export const usProvisionKeysOfTexts = (
     }
   }
   return {
-    ...provisionKeysOfLinks(citations.links),
+    ...keysWithRanges(citations),
     droppedCitations: citations.dropped,
     ranges,
     refused: refused + citations.refused,
@@ -182,6 +284,20 @@ const builderSamples = (): Record<string, readonly string[]> => {
     longLists: [64, 65].map(
       (paths) => `42 U.S.C. § 1983(a)${", (b)(1)".repeat(paths - 1)}.`,
     ),
+    // Four sections; as many as are expanded and one more; an end not listed.
+    ranges: [
+      "42 U.S.C. §§ 1981-83. 28 U.S.C. §§ 1331-1400. 41 U.S.C. §§ 601-613.",
+      "28 U.S.C. §§ 1331-1401.",
+    ],
+    // The keys of all the ranges together pass the bound.
+    manyRanges: [
+      [
+        "10 U.S.C. §§ 801-806; 11 U.S.C. §§ 321-365; 15 U.S.C. §§ 1051-1096.",
+        "17 U.S.C. §§ 101-122; 18 U.S.C. §§ 3121-3171; 26 U.S.C. §§ 1-25.",
+        "28 U.S.C. §§ 1331-1400; 29 U.S.C. §§ 151-187; 35 U.S.C. §§ 1-111.",
+        "42 U.S.C. §§ 1981-1988.",
+      ].join(" "),
+    ],
     editions: ["42 U.S.C. § 1983(a).", "42 U.S.C. §§ 1983(a), 1985(3)."],
     // What the reader takes for a citation, and what it leaves open.
     forms: [
@@ -212,7 +328,9 @@ export const usKeyBuilderDigest = (): string => {
     JSON.stringify(
       Object.entries(builderSamples()).map(([name, texts]) => ({
         name,
-        read: texts.map(readUsCodeCitations),
+        read: texts.map((text) =>
+          readUsCodeCitations(text, US_CODE_SECTION_LIST),
+        ),
         built: usProvisionKeysOfTexts(texts),
       })),
     ),
@@ -221,7 +339,7 @@ export const usKeyBuilderDigest = (): string => {
 };
 
 /** What a run's decisions gave, for its result rather than a line per decision. */
-export type UsProvisionKeyCounts = {
+export type UsProvisionKeyCounts = UsRangeExpansion & {
   /** Decisions whose text was read. */
   decisions: number;
   keys: number;
@@ -242,6 +360,9 @@ export const emptyUsProvisionKeyCounts = (): UsProvisionKeyCounts => ({
   droppedKeys: 0,
   droppedCitations: 0,
   ranges: 0,
+  expandedRanges: 0,
+  endsOnlyRanges: 0,
+  skippedRanges: 0,
   refused: 0,
   unproven: 0,
   undecided: 0,
@@ -262,6 +383,9 @@ export const countUsProvisionKeys = (
   counts.droppedKeys += read.dropped;
   counts.droppedCitations += read.droppedCitations;
   counts.ranges += read.ranges;
+  counts.expandedRanges += read.expandedRanges;
+  counts.endsOnlyRanges += read.endsOnlyRanges;
+  counts.skippedRanges += read.skippedRanges;
   counts.refused += read.refused;
   counts.unproven += read.unproven;
   counts.undecided += read.undecided;

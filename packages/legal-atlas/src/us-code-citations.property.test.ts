@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -22,7 +21,8 @@ import {
   usCodeWorkIdentifier,
   usSectionIdentity,
 } from "./us-code-citations";
-import { DASHED_LIKE_A_RANGE } from "./us-code-dashed-sections";
+import { US_CODE_SECTION_LIST } from "./us-code-section-list";
+import { US_CODE_SECTIONS } from "./us-code-sections";
 
 const USC_SPELLINGS = [
   "U.S.C.",
@@ -41,9 +41,9 @@ const path = fc.array(fc.constantFrom(...LABELS), { maxLength: 4 });
 
 /**
  * A Code section number: a base, the letters of an inserted section, and the
- * short hyphenated tail of a section inserted after it (`2000e-2`). Digits
- * that complete a plain base to a higher number (`1331-32`) are left to
- * `rangeEnds`: the sign before them decides what they print.
+ * short hyphenated tail of a section inserted after it (`2000e-2`). A number
+ * without letters takes no tail here: which of those are sections, only the
+ * list says (`LISTED`).
  */
 const uscSection = fc
   .record({
@@ -54,115 +54,90 @@ const uscSection = fc
   .map(({ number, letters, tail }) =>
     tail === undefined ||
     String(tail).length >= String(number).length ||
-    (letters === "" && tail > number % 10 ** String(tail).length)
+    letters === ""
       ? `${String(number)}${letters}`
       : `${String(number)}${letters}-${String(tail)}`,
   );
 
 /** Every way to part the two ends of a range. */
-const SEPARATORS = ["-", "\u2010", "\u2011", "\u2013", "\u2014"]
+const SEPARATORS = ["-", "\u2010", "\u2011", "\u2013", "\u2014", "\u2212"]
   .flatMap((dash) => [dash, ` ${dash} `, `${dash} `, ` ${dash}`])
   .concat([" to ", " through ", " thru "]);
 
 const pathOf = fc.constantFrom("", "", "(a)", "(b)(1)");
 
-/**
- * Two ends of a range with each way the far one may be printed: whole, and by
- * what differs from the near end. In titles that print no dashed section the
- * shortened forms could be taken for.
- */
+/** The committed sections, read apart from the module under test. */
+const LISTED = Object.entries(US_CODE_SECTIONS.titles).map(
+  ([title, printed]) => ({
+    title: Number(title),
+    sections: printed.split(" ").flatMap((token) => {
+      const [first = "", last] = token.split("~");
+      if (token === "*") {
+        return [];
+      }
+      return last === undefined
+        ? [first]
+        : Array.from({ length: Number(last) - Number(first) + 1 }, (_, at) =>
+            String(Number(first) + at),
+          );
+    }),
+  }),
+);
+
+const DASHED_SECTIONS = LISTED.flatMap(({ title, sections }) =>
+  sections
+    .filter((section) => section.includes("-"))
+    .map((section) => [title, section] as const),
+);
+
+const isListed = (title: number, section: string): boolean =>
+  LISTED.some(
+    (listed) => listed.title === title && listed.sections.includes(section),
+  );
+
+const NUMBERED = /^(?<head>.*-)?(?<digits>\d+)(?<letters>[a-z]*)$/u;
+
+/** The ways to print `far` by what differs from `near`. */
+const shortened = (title: number, near: string, far: string): string[] => {
+  const from = NUMBERED.exec(near)?.groups;
+  const to = NUMBERED.exec(far)?.groups;
+  const [low = "", high = ""] = [from?.["digits"], to?.["digits"]];
+  if (
+    from?.["head"] !== to?.["head"] ||
+    low.length !== high.length ||
+    // Other digits after letters are an insertion's: `2000e-17`.
+    (from?.["head"] === undefined && from?.["letters"] !== "" && low !== high)
+  ) {
+    return [];
+  }
+  return [1, 2, 3, 4]
+    .filter((kept) => kept < high.length)
+    .filter((kept) => high.slice(0, -kept) === low.slice(0, -kept))
+    .map((kept) => `${high.slice(-kept)}${to?.["letters"] ?? ""}`)
+    .filter((tail) => !isListed(title, `${near}-${tail}`));
+};
+
+/** Two listed sections, the lower first, and the ways to print the higher. */
 const rangeEnds = fc
   .record({
-    title: fc.constantFrom(5, 18, 28, 29),
-    near: fc.integer({ min: 1000, max: 99_000 }),
-    step: fc.integer({ min: 1, max: 99 }),
-    letters: fc.constantFrom("", "a", "c", "aa"),
-    tails: fc.constantFrom("number", "letters", "letters to letters", "dashed"),
-    inserted: fc.integer({ min: 1, max: 60 }),
+    listed: fc.constantFrom(
+      ...LISTED.filter(({ sections }) => sections.length > 60),
+    ),
+    at: fc.nat(),
+    step: fc.integer({ min: 1, max: 60 }),
   })
-  .map(({ title, near, step, letters, tails, inserted }) => {
-    const number = String(near);
-    switch (tails) {
-      case "number": {
-        const far = String(near + step);
-        const kept = far.slice(0, -2) === number.slice(0, -2) ? 2 : 3;
-        return {
-          title,
-          near: number,
-          far: `${far}${letters}`,
-          printed: [`${far}${letters}`].concat(
-            far.slice(0, -kept) === number.slice(0, -kept)
-              ? [`${far.slice(-kept)}${letters}`]
-              : [],
-          ),
-        };
-      }
-      case "letters": {
-        const far = `${number}${letters === "" ? "b" : letters}`;
-        return {
-          title,
-          near: number,
-          far,
-          printed: [far, far.slice(number.length - 2)],
-        };
-      }
-      case "letters to letters": {
-        const far = `${number}${letters === "" ? "b" : letters}x`;
-        return {
-          title,
-          near: `${number}a`,
-          far,
-          printed: [far, far.slice(number.length - 2)],
-        };
-      }
-      case "dashed": {
-        // After a bare number two digits would open a range themselves.
-        const base = `${number}${letters === "" ? "e" : letters}`;
-        const far = `${base}-${String(inserted + step)}`;
-        return {
-          title,
-          near: `${base}-${String(inserted)}`,
-          far,
-          printed: [far].concat(
-            // One digit for two, or three for two, is not a way to shorten.
-            String(inserted + step).length === String(inserted).length ||
-              String(inserted + step).length === 2
-              ? [String(inserted + step)]
-              : [],
-          ),
-        };
-      }
-      default:
-        tails satisfies never;
-        return panic(`Unhandled tail: ${String(tails)}`);
-    }
-  });
+  .map(({ listed: { title, sections }, at, step }) => {
+    const from = at % (sections.length - step);
+    const [near = "", far = ""] = [sections[from], sections[from + step]];
+    return { title, near, far, printed: [far, ...shortened(title, near, far)] };
+  })
+  // One digit and letters before a dash print an insertion: `1a-10`.
+  .filter(
+    ({ near, far }) => /^\d{2}/u.test(near) && leadOf(far) > leadOf(near),
+  );
 
-/** Sections the Code prints with a dash, by title; none is ever a range. */
-const DASHED_SECTIONS = [
-  [42, "2000e-2"],
-  [42, "300aa-11"],
-  [42, "1395w-4"],
-  [42, "5714-21"],
-  [42, "1962-4"],
-  [15, "78u-4"],
-  [20, "1132-3"],
-  [20, "1087-51"],
-  [22, "2291-4"],
-  [48, "1424-2"],
-  [50, "403-4a"],
-  [16, "760-9"],
-  [2, "31-2"],
-  [43, "270-3"],
-  [16, "1a-10"],
-] as const;
-
-/** Those the range rule would misread but for the publisher's list. */
-const LISTED_DASHED_SECTIONS = Object.entries(
-  DASHED_LIKE_A_RANGE.sections,
-).flatMap(([title, sections]) =>
-  sections.map((section) => [Number(title), section] as const),
-);
+const leadOf = (section: string): number =>
+  Number(/^\d+/u.exec(section)?.[0] ?? 0);
 
 /** A CFR section number: part, point, section, and a FAR or Treasury tail. */
 const cfrSection = fc
@@ -677,30 +652,41 @@ describe("US code citation properties", () => {
           rangeEnds,
           pathOf,
           pathOf,
-          fc.constantFrom(" §§ ", " secs. ", " §§ 9001, "),
-          fc.constantFrom("", ", 9101 and 9103"),
+          fc.constantFrom(" §§ ", " secs. "),
+          fc.constantFrom("", ", § 1(a)"),
           ({ title, near, far, printed }, nearPath, farPath, marker, more) => {
+            // `2000(e)-17` can misprint 2000e-17.
+            const labels =
+              nearPath !== "" &&
+              ["a", "b"].some((label) =>
+                DASHED_SECTIONS.some(([, section]) =>
+                  section.startsWith(`${near}${label}-`),
+                ),
+              )
+                ? ""
+                : nearPath;
             for (const separator of SEPARATORS) {
               for (const end of printed) {
-                const text = `${String(title)} U.S.C.${marker}${near}${nearPath}${separator}${end}${farPath}${more}.`;
-                const { citations, ranges, unproven } =
-                  readUsCodeCitations(text);
+                const text = `${String(title)} U.S.C.${marker}${near}${labels}${separator}${end}${farPath}${more}.`;
+                const { citations, ranges, unproven } = readUsCodeCitations(
+                  text,
+                  US_CODE_SECTION_LIST,
+                );
                 expect([
                   text,
                   ranges,
                   unproven,
                   ...citations.map(
                     (citation) =>
-                      `${citation.work.section}${citation.path.map((label) => `(${label})`).join("")}`,
+                      `${citation.rangeFrom ?? ""}>${citation.work.section}${citation.path.map((label) => `(${label})`).join("")}`,
                   ),
                 ]).toEqual([
                   text,
                   1,
                   0,
-                  ...(marker.includes("9001") ? ["9001"] : []),
-                  `${near}${nearPath}`,
-                  `${far}${farPath}`,
-                  ...(more === "" ? [] : ["9101", "9103"]),
+                  `>${near}${labels}`,
+                  `${near}>${far}${farPath}`,
+                  ...(more === "" ? [] : [">1(a)"]),
                 ]);
               }
             }
@@ -718,11 +704,8 @@ describe("US code citation properties", () => {
       assertProperty(
         "a dashed section is one section in every position of a list",
         fc.property(
-          fc.oneof(
-            fc.constantFrom(...DASHED_SECTIONS),
-            fc.constantFrom(...LISTED_DASHED_SECTIONS),
-          ),
-          fc.constantFrom("-", "\u2010", "\u2011", "\u2013"),
+          fc.constantFrom(...DASHED_SECTIONS),
+          fc.constantFrom("-", "\u2010", "\u2011", "\u2013", "\u2014"),
           fc.constantFrom(", ", " and ", "; ", ", and ", ", § ", ", §§ "),
           fc.integer({ min: 0, max: 3 }),
           ([title, section], dash, connector, position) => {
@@ -735,7 +718,10 @@ describe("US code citation properties", () => {
               { printed: ` ${section}`, read: [section] },
             ]) {
               const text = `${String(title)} U.S.C.${printed.replaceAll("-", () => dash)}.`;
-              const { citations, ranges } = readUsCodeCitations(text);
+              const { citations, ranges } = readUsCodeCitations(
+                text,
+                US_CODE_SECTION_LIST,
+              );
               expect([
                 text,
                 ranges,
@@ -751,40 +737,178 @@ describe("US code citation properties", () => {
   );
 
   test(
-    "a section a range leaves open is counted, and only what is printed is read",
+    "two numbers and a dash give no section the list does not bear out",
     () => {
       assertProperty(
-        "a section a range leaves open is counted, and only what is printed is read",
+        "two numbers and a dash give no section the list does not bear out",
         fc.property(
-          fc.integer({ min: 1, max: 54 }),
-          fc.integer({ min: 1000, max: 99_998 }),
+          fc.constantFrom(...LISTED),
+          fc.nat(),
+          fc.boolean(),
           fc.constantFrom("", "a", "e", "aa"),
-          fc.integer({ min: 1, max: 9999 }),
+          fc.oneof(
+            fc.integer({ min: 1, max: 9999 }).map(String),
+            fc.integer({ min: 0, max: 9 }).map((digit) => `0${String(digit)}`),
+          ),
           fc.constantFrom(" §§ ", " § "),
-          fc.constantFrom(...SEPARATORS),
-          fc.constantFrom("", "(e)", "(a)(1)"),
-          (title, number, letters, tail, marker, separator, labels) => {
-            const near = `${String(number)}${letters}`;
-            const printed = String(tail);
-            const text = `${String(title)} U.S.C.${marker}${near}${labels}${separator}${printed}.`;
-            const { citations, unproven } = readUsCodeCitations(text);
-            const sections = citations.map(({ work }) => work.section);
-            const completed = `${String(number).slice(0, Math.max(0, String(number).length - printed.length))}${printed}`;
-            // As printed, whole, or completed from the near end by two digits
-            // or three: nothing else can come out of the text.
-            const readable = [near, `${near}-${printed}`, printed].concat(
-              printed.length === 2 || printed.length === 3 ? [completed] : [],
-            );
-            expect([
+          fc.constantFrom("-", "\u2013", "\u2014"),
+          ({ title, sections }, at, listed, letters, printed, marker, dash) => {
+            const near =
+              listed && sections.length > 0
+                ? (sections[at % sections.length] ?? "1")
+                : `${String(1000 + (at % 9000))}${letters}`;
+            const text = `${String(title)} U.S.C.${marker}${near}${dash}${printed}.`;
+            const { citations, unproven } = readUsCodeCitations(
               text,
-              sections.filter((section) => !readable.includes(section)),
-            ]).toEqual([text, []]);
-            const whole =
-              sections.length === 2 || sections.includes(`${near}-${printed}`);
-            expect([text, unproven]).toEqual([text, whole ? 0 : 1]);
+              US_CODE_SECTION_LIST,
+            );
+            const read = citations.map(({ work }) => work.section);
+            const one = `${near}-${printed}`;
+            // Digits as long as the number before them are no part of it.
+            const nearAlone = read.length === 1 && read[0] === near;
+            if (nearAlone) {
+              expect([
+                text,
+                printed.length >= String(leadOf(near)).length,
+              ]).toEqual([text, true]);
+            } else if (read.length === 1) {
+              // Number, dash and number is a section only by the list.
+              expect([text, read]).toEqual([text, [one]]);
+              expect([
+                text,
+                isListed(title, one) || !/^\d+(?:-|$)/u.test(near),
+              ]).toEqual([text, true]);
+            }
+            if (read.length === 2) {
+              const [from = "", to = ""] = read;
+              expect([text, from]).toEqual([text, near]);
+              expect([
+                text,
+                to === printed ||
+                  (marker === " §§ " &&
+                    isListed(title, near) &&
+                    isListed(title, to) &&
+                    !isListed(title, one)),
+              ]).toEqual([text, true]);
+            }
+            expect([text, read.length <= 2, unproven]).toEqual([
+              text,
+              true,
+              read.length === 0 || nearAlone ? 1 : 0,
+            ]);
           },
         ),
-        { numRuns: 2000, seed: propertySeed() },
+        { numRuns: 3000, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "a number that counts something is no section, and the sections before it stay",
+    () => {
+      assertProperty(
+        "a number that counts something is no section, and the sections before it stay",
+        fc.property(
+          fc.constantFrom(" §§ 2 and ", " §§ 2, 3, and ", " § "),
+          fc.constantFrom(
+            ["111", "(a)"],
+            ["924", "(c)(1)"],
+            ["1343", "(a)"],
+            ["1956", "(h)"],
+          ),
+          fc.boolean(),
+          fc.constantFrom(...SEPARATORS, ", ", " and ", " or "),
+          fc.integer({ min: 1, max: 9999 }),
+          fc.constantFrom("", " to 9999", "-9999", " (one hundred and twenty)"),
+          fc.constantFrom("", "calendar ", "or more ", "consecutive ", "full "),
+          fc.constantFrom(
+            "months",
+            "years",
+            "year",
+            "days",
+            "hours",
+            "weeks",
+            "minutes",
+            "dollars",
+            "percent",
+            "per cent",
+            "miles",
+            "pounds",
+            "grams",
+            "feet",
+            "people",
+            "pages",
+          ),
+          (
+            marker,
+            [section, sectionPath],
+            bare,
+            separator,
+            count,
+            more,
+            how,
+            unit,
+          ) => {
+            const labels = bare && marker === " § " ? "" : sectionPath;
+            for (const number of [
+              String(count),
+              // As a far end shortened from the section would be.
+              String(Number(section) + 1).slice(-2),
+            ]) {
+              const text = `18 U.S.C.${marker}${section}${labels}${separator}${number}${more} ${how}${unit} in prison.`;
+              const { citations } = readUsCodeCitations(
+                text,
+                US_CODE_SECTION_LIST,
+              );
+              expect([
+                text,
+                ...citations.map(
+                  (citation) =>
+                    `${citation.work.section}${citation.path.map((label) => `(${label})`).join("")}`,
+                ),
+              ]).toEqual([
+                text,
+                ...(marker.match(/\d/gu) ?? []),
+                `${section}${labels}`,
+              ]);
+            }
+          },
+        ),
+        { numRuns: 1000, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "a connector against a number ends it, and no other word is read into it",
+    () => {
+      assertProperty(
+        "a connector against a number ends it, and no other word is read into it",
+        fc.property(
+          rangeEnds,
+          fc.constantFrom("through", "thru", "to", "and", "or"),
+          fc.constantFrom("", " "),
+          fc.constantFrom("", " "),
+          fc.constantFrom("provides", "ab", "thro", "toe", "abc", "ands"),
+          ({ title, near, far }, word, before, after, other) => {
+            const sectionsOf = (text: string) =>
+              readUsCodeCitations(text, US_CODE_SECTION_LIST).citations.map(
+                ({ work }) => work.section,
+              );
+            const joined = `${String(title)} U.S.C. §§ ${near}${before}${word}${after}${far}.`;
+            expect([joined, ...sectionsOf(joined)]).toEqual([
+              joined,
+              near,
+              far,
+            ]);
+            const digits = String(leadOf(near));
+            const partial = `${String(title)} U.S.C. §§ ${digits}${other} ${far}.`;
+            expect([partial, ...sectionsOf(partial)]).toEqual([partial]);
+          },
+        ),
+        { numRuns: 500, seed: propertySeed() },
       );
     },
     propertyTestTimeout(20_000),
@@ -992,7 +1116,7 @@ test("a printed list of paths reads back as those paths or is counted undecided"
           printed.push({ markers, at: text.length });
           text += printedPath(markers.slice(from));
         }
-        const read = readUsCodeCitations(text);
+        const read = readUsCodeCitations(text, US_CODE_SECTION_LIST);
         const [first, ...listed] = read.citations;
         expect(first?.path).toEqual(printed[0]?.markers ?? []);
         for (const { path: found, start } of listed) {
@@ -1045,6 +1169,7 @@ test("a scanned 1 reads as 1 at a numeral level and as a letter at a letter leve
         const read = (list: readonly (readonly string[])[]) => {
           const { citations, undecided, refused } = readUsCodeCitations(
             `${cited}${list.map(printedPath).join(joiner)}`,
+            US_CODE_SECTION_LIST,
           );
           return {
             paths: citations.map(({ path: labels }) => labels),
