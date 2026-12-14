@@ -1588,6 +1588,8 @@ export type SourceSliceWalk = {
   previousSlice: (slice: string) => string | null;
   /** Slices near the tip that get re-walked on a fast cadence. */
   tipWindowDays: number;
+  /** Long daily windows can revisit older dates weekly, then monthly. */
+  tipCadence?: "tiered" | undefined;
   /**
    * Where the publisher serves its whole holding in one listing: the slice
    * that lists it, and how many missing decisions one walk of it ingests.

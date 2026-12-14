@@ -2532,6 +2532,7 @@ export const skCourtsAdapter = defineSourceAdapter({
     firstSlice: SK_COURTS_FIRST_SLICE,
     ...skCourtsDaySlices.walk,
     tipWindowDays: SK_COURTS_TIP_WINDOW_DAYS,
+    tipCadence: "tiered",
     listSlicePage: listSkCourtsSlicePage,
     buildDecision: async (payload, signal) =>
       await buildSkCourtsFromPayload(payload, { signal }),
