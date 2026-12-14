@@ -1,5 +1,3 @@
 {
-  "entries": {
-    "apps/api/src/db/online-migration-entries/indexes-sharepoint-push-attempt-create-idx.ts": "Saving a document as a new SharePoint file in this release claims its attempt with an insert whose conflict arbiter is the started-create unique index. Without the index two saves of one document both claim and both upload, so the deploy builds it before the release serves."
-  }
+  "entries": {}
 }

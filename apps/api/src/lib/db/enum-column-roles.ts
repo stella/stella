@@ -46,6 +46,9 @@ export const ENUM_COLUMN_ROLES = {
     scope: ATTRIBUTE,
     source: ATTRIBUTE,
   },
+  ai_memory_user_settings: {
+    read_mode: ATTRIBUTE,
+  },
   anonymization_allowlist_entries: {
     entity_feature_gate: ATTRIBUTE,
   },
