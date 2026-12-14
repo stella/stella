@@ -204,6 +204,7 @@ describe("ingestDocxDocument", () => {
                   formatting: { bold: true },
                   content: [
                     { type: "text" as const, text: "§ 51 Duty of care" },
+                    { type: "footnoteRef" as const, id: 1 },
                   ],
                 },
               ],
@@ -285,7 +286,7 @@ describe("ingestDocxDocument", () => {
                   type: "run" as const,
                   formatting: { bold: true },
                   content: [
-                    { type: "text" as const, text: "الفصل 1 الأحكام العامة" },
+                    { type: "text" as const, text: "الفصل ١ الأحكام العامة" },
                   ],
                 },
               ],
@@ -297,14 +298,21 @@ describe("ingestDocxDocument", () => {
                   type: "run" as const,
                   formatting: { bold: true },
                   content: [
-                    { type: "text" as const, text: "المادة 12 نطاق التطبيق" },
+                    { type: "text" as const, text: "المادة ١٢ نطاق التطبيق" },
                   ],
                 },
               ],
             },
           ],
         },
-        footnotes: [],
+        footnotes: [
+          {
+            type: "footnote" as const,
+            id: 1,
+            noteType: "normal" as const,
+            content: [makeParagraph("Heading footnote.")],
+          },
+        ],
         endnotes: [],
       },
     };
@@ -314,12 +322,12 @@ describe("ingestDocxDocument", () => {
       book.sections.map((s) => ({ title: s.title, level: s.headingLevel })),
     ).toEqual([
       { title: "Chapter 1 General rules", level: 1 },
-      { title: "§ 51 Duty of care", level: 2 },
+      { title: "§ 51 Duty of care[1]", level: 2 },
       { title: "Art. 6 Lawfulness of processing", level: 2 },
       { title: "Schedule 1 Remedies", level: 1 },
       { title: "Section 172 Duty to promote success", level: 2 },
-      { title: "الفصل 1 الأحكام العامة", level: 1 },
-      { title: "المادة 12 نطاق التطبيق", level: 2 },
+      { title: "الفصل ١ الأحكام العامة", level: 1 },
+      { title: "المادة ١٢ نطاق التطبيق", level: 2 },
     ]);
     expect(book.toc).toHaveLength(3);
     expect(book.toc.at(0)?.children).toHaveLength(2);

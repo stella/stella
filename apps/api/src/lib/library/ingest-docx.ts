@@ -224,20 +224,30 @@ const extractRunInlines = (
         const noteId = `fn:${String(part.id)}`;
         noteRefs.push({ noteId, kind: "footnote", rawId: part.id });
         const label = noteLabels.get(noteId) ?? String(part.id);
-        inlines.push({
+        const supNode: Inline = {
           type: "superscript",
           children: [{ type: "text", text: `[${label}]` }],
-        });
+        };
+        inlines.push(
+          run.formatting?.bold
+            ? { type: "bold", children: [supNode] }
+            : supNode,
+        );
         break;
       }
       case "endnoteRef": {
         const noteId = `en:${String(part.id)}`;
         noteRefs.push({ noteId, kind: "endnote", rawId: part.id });
         const label = noteLabels.get(noteId) ?? `e${String(part.id)}`;
-        inlines.push({
+        const supNode: Inline = {
           type: "superscript",
           children: [{ type: "text", text: `[${label}]` }],
-        });
+        };
+        inlines.push(
+          run.formatting?.bold
+            ? { type: "bold", children: [supNode] }
+            : supNode,
+        );
         break;
       }
       case "noBreakHyphen":
@@ -499,10 +509,10 @@ const IMPLICIT_HEADING_MAX_LENGTH = 160;
 const OPENING_TITLE_MAX_LENGTH = 140;
 
 const IMPLICIT_DIVISION_HEADING_PATTERN =
-  /^(?:chapter|part|title|subtitle|book|division|subdivision|subchapter|schedule|appendix|annex|volume|vol\.|kapitel|teil|buch|abschnitt|unterabschnitt|anhang|chapitre|partie|titre|sous-titre|livre|annexe|libro|título|capítulo|sección|parte|anexo|titolo|capo|sezione|allegato|seção|boek|afdeling|hoofdstuk|avdelning|kapittel|afsnit|kapitola|část|hlava|díl|oddíl|pododdíl|kniha|příloha|część|księga|tytuł|dział|rozdział|załącznik|rész|könyv|cím|fejezet|melléklet|osa|peatükk|jagu|skyrius|skirsnis|nodaļa|sadaļa|الباب|الفصل|القسم|الكتاب|الفرع|الملحق)\s+(?:\d+|[ivxlcdm]+|\p{L}+)/iu;
+  /^(?:chapter|part|title|subtitle|book|division|subdivision|subchapter|schedule|appendix|annex|volume|vol\.|kapitel|teil|buch|abschnitt|unterabschnitt|anhang|chapitre|partie|titre|sous-titre|livre|annexe|libro|título|capítulo|sección|parte|anexo|titolo|capo|sezione|allegato|seção|boek|afdeling|hoofdstuk|avdelning|kapittel|afsnit|kapitola|část|hlava|díl|oddíl|pododdíl|kniha|příloha|część|księga|tytuł|dział|rozdział|załącznik|rész|könyv|cím|fejezet|melléklet|osa|peatükk|jagu|skyrius|skirsnis|nodaļa|sadaļa|الباب|الفصل|القسم|الكتاب|الفرع|الملحق)\s+(?:\p{Nd}+|[ivxlcdm]+|\p{L}+)/iu;
 
 const IMPLICIT_PROVISION_HEADING_PATTERN =
-  /^(?:§§?\s*\d+[a-z]?|art\.?\s*\d+[a-z]?|article\s+\d+[a-z]?|artikel\s+\d+[a-z]?|articolo\s+\d+[a-z]?|artículo\s+\d+[a-z]?|artigo\s+\d+[a-z]?|artykuł\s+\d+[a-z]?|čl\.?\s*\d+[a-z]?|článek\s+\d+[a-z]?|článok\s+\d+[a-z]?|section\s+\d+[a-z]?|sec\.?\s*\d+[a-z]?|ss?\.\s*\d+[a-z]?|rule\s+\d+[a-z]?|order\s+\d+[a-z]?|regulation\s+\d+[a-z]?|reg\.?\s*\d+[a-z]?|clause\s+\d+[a-z]?|المادة\s+\d+)(?:\b|\s|$)/iu;
+  /^(?:§§?\s*\p{Nd}+[a-z]?|art\.?\s*\p{Nd}+[a-z]?|article\s+\p{Nd}+[a-z]?|artikel\s+\p{Nd}+[a-z]?|articolo\s+\p{Nd}+[a-z]?|artículo\s+\p{Nd}+[a-z]?|artigo\s+\p{Nd}+[a-z]?|artykuł\s+\p{Nd}+[a-z]?|čl\.?\s*\p{Nd}+[a-z]?|článek\s+\p{Nd}+[a-z]?|článok\s+\p{Nd}+[a-z]?|section\s+\p{Nd}+[a-z]?|sec\.?\s*\p{Nd}+[a-z]?|ss?\.\s*\p{Nd}+[a-z]?|rule\s+\p{Nd}+[a-z]?|order\s+\p{Nd}+[a-z]?|regulation\s+\p{Nd}+[a-z]?|reg\.?\s*\p{Nd}+[a-z]?|clause\s+\p{Nd}+[a-z]?|المادة\s+\p{Nd}+)(?:\b|\s|$|(?=\p{P}))/iu;
 
 const inlineHasBoldText = (
   inlines: readonly Inline[],
