@@ -182,6 +182,9 @@ const FIRST_YEAR = Number(HU_BHGY_DATE_RANGE.fromInclusive.slice(0, 4));
 
 /** The search's own page-size ceiling; a larger request answers this many. */
 const MAX_PAGE_SIZE = 100;
+// Equal indexing timestamps reorder across reads. Cover the observed 25-row
+// displacement at each boundary and require the full identity count per pass.
+const SLICE_STRIDE = MAX_PAGE_SIZE - 25;
 
 /**
  * The value `Count` reports for any query matching at least this many rows, and
@@ -1466,7 +1469,7 @@ const listHuBhgySlicePage = async ({
       year: parsed.year,
       kollegium: parsed.kollegium,
       sort: SORT.PUBLISHED_ASC,
-      offset: page * MAX_PAGE_SIZE,
+      offset: page * SLICE_STRIDE,
       pageSize: MAX_PAGE_SIZE,
     },
     signal,
@@ -1499,7 +1502,13 @@ const listHuBhgySlicePage = async ({
   });
   return {
     items,
-    totalPages: Math.ceil(count / MAX_PAGE_SIZE),
+    ...(count > MAX_PAGE_SIZE
+      ? ({ pagination: "overlapping-documents" } as const)
+      : {}),
+    totalPages:
+      count === 0
+        ? 0
+        : 1 + Math.ceil(Math.max(0, count - MAX_PAGE_SIZE) / SLICE_STRIDE),
     publisherCount: count,
   };
 };

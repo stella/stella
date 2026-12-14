@@ -1498,6 +1498,8 @@ export type ReconciliationListingItem = {
 };
 
 export type ReconciliationSlicePage = {
+  /** Repeated boundary documents require exact distinct coverage on every pass. */
+  pagination?: "overlapping-documents" | undefined;
   items: ReconciliationListingItem[];
   /** 0 where the publisher lists nothing for the slice at all. */
   totalPages: number;

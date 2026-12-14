@@ -512,6 +512,9 @@ describe("the reconciliation slice walk", () => {
         page: 0,
       });
       expect(page.totalPages).toBe(3);
+      expect(page.pagination).toBe("overlapping-documents");
+      await reconciliation.listSlicePage({ slice: "2000-b-gazd", page: 1 });
+      expect(stub.calls[1]?.body).toContain("ResultStartIndex=75");
     } finally {
       stub.restore();
     }

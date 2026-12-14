@@ -171,6 +171,70 @@ const validateListedPage = ({
   return Result.ok(undefined);
 };
 
+/**
+ * Overlapping pages repeat boundary documents, so they are counted by
+ * document identity against the publisher's count. A pass that switches
+ * pagination mid-way, or overlaps without both, cannot be proven complete.
+ */
+const validatePagination = ({
+  adapterKey,
+  slice,
+  listed,
+  pagination,
+}: Pick<ListReconciliationSliceOptions, "adapterKey" | "slice"> & {
+  listed: SlicePage;
+  /** The pagination of the pass so far; absent on its first page. */
+  pagination: { page: SlicePage["pagination"] } | undefined;
+}): Result<void, AdapterFetchError> => {
+  if (
+    (pagination !== undefined && pagination.page !== listed.pagination) ||
+    (listed.pagination === "overlapping-documents" &&
+      (listed.publisherCount === undefined ||
+        listed.items.some(({ identity }) => identity.type !== "document")))
+  ) {
+    return Result.err(
+      new AdapterFetchError({
+        message:
+          "Slice pagination changed or lacks a document identity or count",
+        adapterKey,
+        cursor: slice,
+      }),
+    );
+  }
+  return Result.ok(undefined);
+};
+
+/** Key one page's items into the pass, as the ingest keys them. */
+const addListedItems = (
+  listing: ListedSlice,
+  items: SlicePage["items"],
+  pagination: SlicePage["pagination"],
+): void => {
+  for (const item of items) {
+    const identityKey = listingIdentityKey(item.identity);
+    if (
+      pagination === "overlapping-documents" &&
+      identityKey !== null &&
+      listing.keyed.has(identityKey)
+    ) {
+      continue;
+    }
+    listing.listed += 1;
+    listing.censusIdentities.push(censusListingIdentity(item));
+    if (identityKey === null) {
+      listing.unidentifiable += 1;
+      continue;
+    }
+    if (listing.keyed.has(identityKey)) {
+      // A publisher lists a document once per docket it settles; the same
+      // identity twice is one document.
+      listing.duplicate += 1;
+      continue;
+    }
+    listing.keyed.set(identityKey, item);
+  }
+};
+
 /** One pass over every page of a slice, keyed as the ingest keys it. */
 const listSlicePass = async (
   pass: SliceListingPass,
@@ -195,6 +259,7 @@ const listSlicePass = async (
     pages: 0,
   };
   let totalPages: number | undefined;
+  let pagination: SlicePage["pagination"];
   for (let page = 0; ; page += 1) {
     signal?.throwIfAborted();
     const saved = await checkpoint?.readPage(pass, page);
@@ -234,6 +299,16 @@ const listSlicePass = async (
     if (valid.isErr()) {
       return Result.err(valid.error);
     }
+    const paged = validatePagination({
+      adapterKey,
+      slice,
+      listed,
+      pagination: page > 0 ? { page: pagination } : undefined,
+    });
+    if (paged.isErr()) {
+      return Result.err(paged.error);
+    }
+    pagination = listed.pagination;
     totalPages = listed.totalPages;
     if (listed.publisherCount !== undefined) {
       listing.publisherCount = listed.publisherCount;
@@ -249,23 +324,20 @@ const listSlicePass = async (
       }
     }
     listing.pages += 1;
-    listing.listed += listed.items.length;
-    for (const item of listed.items) {
-      listing.censusIdentities.push(censusListingIdentity(item));
-      const identityKey = listingIdentityKey(item.identity);
-      if (identityKey === null) {
-        listing.unidentifiable += 1;
-        continue;
-      }
-      if (listing.keyed.has(identityKey)) {
-        // A publisher lists a document once per docket it settles; the same
-        // identity twice is one document.
-        listing.duplicate += 1;
-        continue;
-      }
-      listing.keyed.set(identityKey, item);
-    }
+    addListedItems(listing, listed.items, pagination);
     if (page + 1 >= listed.totalPages) {
+      if (
+        pagination === "overlapping-documents" &&
+        listing.keyed.size !== listing.publisherCount
+      ) {
+        return Result.err(
+          new AdapterFetchError({
+            message: `Overlapping pages covered ${listing.keyed.size} documents of ${listing.publisherCount}`,
+            adapterKey,
+            cursor: slice,
+          }),
+        );
+      }
       if (listed.totalPages === 0 && listing.publisherCount !== 0) {
         listing.standIn = true;
       }
