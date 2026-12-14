@@ -4256,3 +4256,25 @@ describe("European Commission competition case numbers", () => {
     },
   );
 });
+
+test("decomposing docket letters preserves printed spans and citation keys", () => {
+  for (const citation of [
+    "sen. zn. 29 NSČR 112/2013",
+    "sp. zn. PK 1 Tš 24/2006",
+    "I. ÚS 1135/17",
+  ]) {
+    const text = `Podle rozhodnutí ${citation}.`;
+    const decomposed = normalizeUnicode(text, "NFD");
+    expect(decomposed).not.toBe(text);
+    const original = extractCitations([{ index: 0, text }]);
+    expect(original).toHaveLength(1);
+    const found = extractCitations([{ index: 0, text: decomposed }]);
+    expect(found).toHaveLength(1);
+    expect(found.at(0)?.citationText).toBe(
+      normalizeUnicode(original[0].citationText, "NFD"),
+    );
+    expect(bareCitationKey(found[0].citationText)).toBe(
+      bareCitationKey(original[0].citationText),
+    );
+  }
+});

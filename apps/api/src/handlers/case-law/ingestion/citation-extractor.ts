@@ -2401,6 +2401,31 @@ const cuedAsAnotherTypeIn = (
   return cued;
 };
 
+// Match in NFC but retain the court's exact spelling for passage anchors.
+// Only sections that change need a map back to printed UTF-16 boundaries.
+const citationSection = ({
+  index,
+  text: printed,
+}: {
+  index: number;
+  text: string;
+}) => {
+  const text = normalizeUnicode(printed, "NFC");
+  if (text === printed) {
+    return { index, text, printed, offsets: undefined };
+  }
+  const offsets = new Uint32Array(text.length + 1);
+  let cursor = 0;
+  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  for (const part of graphemes.segment(printed)) {
+    const end = cursor + normalizeUnicode(part.segment, "NFC").length;
+    offsets.fill(part.index, cursor, end);
+    cursor = end;
+  }
+  offsets[cursor] = printed.length;
+  return { index, text, printed, offsets };
+};
+
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
@@ -2408,12 +2433,8 @@ const citationsOf = (
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
-  // parser-output-unchanged: [case-law-citations] direct Map population preserves identical section text lookup
-  // parser-output-unchanged: [case-law-reviews] direct Map population preserves identical section text lookup
   const sectionText = new Map<number, string>();
-  for (const section of sections) {
-    sectionText.set(section.index, section.text);
-  }
+
   // Keys whose occurrences named two different types. One text calling the
   // same docket both a nález and an usnesení is naming two documents, and a
   // single hint would pick one of them by occurrence order.
@@ -2421,7 +2442,9 @@ const citationsOf = (
   // The same rule for every hint that must agree with itself, keyed by hint
   // and dedup key so one field's disagreement never silences another's.
   const conflictingAgreeingHints = new Set<string>();
-  for (const section of sections) {
+  for (const source of sections) {
+    const section = citationSection(source);
+    sectionText.set(section.index, section.text);
     const cuedElsewhere = cuedAsAnotherTypeIn(section.text, patterns);
     for (const pattern of patterns) {
       pattern.lastIndex = 0;
@@ -2523,14 +2546,20 @@ const citationsOf = (
           end: matchEnd,
         };
 
+        const printedCitation =
+          section.offsets === undefined
+            ? citationText
+            : section.printed
+                .slice(section.offsets[match.index], section.offsets[matchEnd])
+                .trim();
         const existing = byKey.get(dedupKey);
         if (!existing) {
           byKey.set(dedupKey, {
-            citationText,
+            citationText: printedCitation,
             sectionIndex: section.index,
             citedDecisionTypeHint,
             identifierType,
-            identifierValue: citationText,
+            identifierValue: printedCitation,
             ...observed,
           });
           positions.set(dedupKey, position);
@@ -2557,8 +2586,8 @@ const citationsOf = (
           existing.sectionIndex === null ||
           section.index > existing.sectionIndex
         ) {
-          existing.citationText = citationText;
-          existing.identifierValue = citationText;
+          existing.citationText = printedCitation;
+          existing.identifierValue = printedCitation;
           existing.sectionIndex = section.index;
           positions.set(dedupKey, position);
         }
