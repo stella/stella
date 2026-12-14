@@ -252,8 +252,11 @@ const sourceTextOf = (root: slimdom.Node) => {
     );
     let labelOnly = isBlockElement(node) || carryDeferred;
     for (const child of node.childNodes) {
+      const isStructuralChild =
+        !isAuthorialNote(child) &&
+        (isBlockElement(child) || hasBlockDescendant(child));
       if (
-        isBlockElement(child) &&
+        isStructuralChild &&
         !labelOnly &&
         ownDeferred !== null &&
         ownDeferred.length > 0
@@ -278,7 +281,11 @@ const sourceTextOf = (root: slimdom.Node) => {
       flushNotes(ownDeferred);
     }
   };
-  visit(root, null);
+  const rootDeferred: slimdom.Element[] = [];
+  visit(root, rootDeferred);
+  if (rootDeferred.length > 0) {
+    flushNotes(rootDeferred);
+  }
   return parts.join("");
 };
 

@@ -347,3 +347,22 @@ test("handles nested blockList, mixed table cells, num-prefix notes, and empty a
     blocks.some(({ plainText }) => plainText === "Cell second line."),
   ).toBe(true);
 });
+
+test("defers notes in non-block containers and flushes before structural wrapper children", () => {
+  const withWrapperNotes = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `Direct host<authorialNote marker="1" eId="f_direct"><p>Direct note.</p></authorialNote> tail.<paragraph eId="para_wrap_note"><content><p>Lead<authorialNote marker="2" eId="f_wrap"><p>Wrapped note.</p></authorialNote><span>Inline <p>Nested body.</p></span></p></content></paragraph></judgmentBody>`,
+  );
+  const result = parse(withWrapperNotes).unwrap();
+  const blocks = result.documentAst.blocks;
+  expect(blocks.some(({ plainText }) => plainText === "Direct note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Wrapped note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Nested body.")).toBe(
+    true,
+  );
+});
