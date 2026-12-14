@@ -1548,7 +1548,7 @@ pub(crate) struct Recorder {
   thread: JoinHandle<()>,
   tape: Shared,
   pub(crate) channels: usize,
-  rate: u32,
+  pub(crate) rate: u32,
   /// The samples the stream records at most, all channels counted.
   limit: usize,
   /// The input device's name, as the OS shows it.
@@ -1622,6 +1622,21 @@ impl Recorder {
   /// The audio captured since the last take, in whole frames.
   pub(crate) fn take(&self) -> Vec<f32> {
     take_frames(&mut lock(&self.tape), self.channels)
+  }
+
+  /// Latest peak microphone level in dBFS since the last read, if any.
+  pub(crate) fn take_level(&self) -> Option<f32> {
+    lock(&self.tape).take_level()
+  }
+
+  /// Whether capture stopped on its own (device lost or length limit reached).
+  pub(crate) fn has_ended(&self) -> bool {
+    self.ended().is_some()
+  }
+
+  /// Stops the stream and returns any remaining captured frames.
+  pub(crate) fn finish_samples(self) -> Vec<f32> {
+    self.finish().last
   }
 
   /// Whole frames captured and not taken yet, left on the tape.

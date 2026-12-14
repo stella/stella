@@ -1564,6 +1564,7 @@
       "description": "Diktofona faili, balss piezīmes, balss ziņas, sanāksmju ieraksti vai video skaņa.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR un MP4 vai MOV video. Līdz 4 stundām.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR un MP4 vai MOV video. Līdz 4 stundām.",
+      "record": "Ierakstīt",
       "release": "Atlaidiet, lai transkribētu",
       "title": "Velciet ierakstu šeit"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} ir gatavs. Augstāk pārbaudiet, kā tas tiks transkribēts, un tad sāciet.",
       "start": "Sākt transkribēšanu"
+    },
+    "live": {
+      "failed": "Neizdevās atvērt mikrofonu. Pārbaudiet mikrofona atļauju un mēģiniet vēlreiz.",
+      "finish": "Pabeigt",
+      "format": "Tiešraide",
+      "starting": "Tiek palaists mikrofons…",
+      "title": "Balss diktēšana"
     },
     "matter": {
       "clearSearch": "Notīrīt meklēšanu",

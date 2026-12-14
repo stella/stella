@@ -1564,6 +1564,7 @@
       "description": "Arquivos de gravador, memorandos de voz, mensagens de voz, gravações de reuniões ou o som de um vídeo.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR e vídeo MP4 ou MOV. Até 4 horas.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR e vídeo MP4 ou MOV. Até 4 horas.",
+      "record": "Gravar",
       "release": "Solte para transcrever",
       "title": "Solte uma gravação aqui"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} está pronto. Confira acima como será transcrito e então comece.",
       "start": "Começar a transcrever"
+    },
+    "live": {
+      "failed": "Não foi possível abrir o microfone. Verifique a permissão do microfone e tente novamente.",
+      "finish": "Concluir",
+      "format": "Ao vivo",
+      "starting": "Iniciando microfone…",
+      "title": "Ditado por voz"
     },
     "matter": {
       "clearSearch": "Limpar busca",

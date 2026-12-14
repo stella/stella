@@ -1564,6 +1564,7 @@
       "description": "Diktiergerätdateien, Sprachmemos, Sprachnachrichten, Besprechungsaufnahmen oder der Ton eines Videos.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR sowie MP4- oder MOV-Video. Bis zu 4 Stunden.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR sowie MP4- oder MOV-Video. Bis zu 4 Stunden.",
+      "record": "Aufnehmen",
       "release": "Zum Transkribieren loslassen",
       "title": "Aufnahme hier ablegen"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} ist bereit. Prüfen Sie oben, wie es transkribiert wird, und starten Sie dann.",
       "start": "Transkription starten"
+    },
+    "live": {
+      "failed": "Das Mikrofon konnte nicht geöffnet werden. Prüfen Sie die Mikrofonberechtigung und versuchen Sie es erneut.",
+      "finish": "Beenden",
+      "format": "Direkt",
+      "starting": "Mikrofon wird gestartet…",
+      "title": "Sprachdiktat"
     },
     "matter": {
       "clearSearch": "Suche löschen",
