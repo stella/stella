@@ -1,6 +1,13 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -112,11 +119,15 @@ let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
 
 type SearchOptions = {
-  provision: string;
+  /** Null for a search of the words alone. */
+  provision: string | null;
   query?: string;
   strict?: boolean;
   /** The database as this search reads it. */
   readDb?: CaseLawPublicReadDb;
+  /** What serves a country that no pointer names an index for. */
+  defaultGeneration?: typeof GENERATION | typeof NEXT_MANIFEST.generation;
+  onTargetRead?: () => void;
 };
 
 const answer = async ({
@@ -124,9 +135,11 @@ const answer = async ({
   query = US_COMMON_WORD,
   strict = false,
   readDb = caseLawDb,
+  defaultGeneration = GENERATION,
+  onTargetRead,
 }: SearchOptions) => {
-  const filter = readUsProvisionFilter(provision);
-  if (filter.type === "refused") {
+  const filter = provision === null ? null : readUsProvisionFilter(provision);
+  if (filter?.type === "refused") {
     return panic(filter.reason);
   }
   const groups = new Set([US_INDEX_GROUP]);
@@ -146,7 +159,7 @@ const answer = async ({
       strict,
       limit: 10,
       facets: ["language"],
-      provisionKey: filter.key,
+      ...(filter === null ? {} : { provisionKey: filter.key }),
     },
     caseLawDb: readDb,
     observer: "unobserved",
@@ -155,23 +168,32 @@ const answer = async ({
       loadCourtWeights: async () => courtWeightMapFromSeed(),
       readSourceRegistry: async () =>
         Result.ok({ excludedSourceIds: [], nameById: new Map() }),
-      readServingTarget: async () =>
-        Result.ok({
+      readServingTarget: async () => {
+        onTargetRead?.();
+        const pointers = await readDb(
+          async (tx) =>
+            await tx
+              .select({ generation: corpusIndexJurisdictionServing.generation })
+              .from(corpusIndexJurisdictionServing),
+        );
+        return Result.ok({
           ...resolution.target,
           route: { ...resolution.target.route, indexId: INDEX_ID },
           manifest: US_MANIFEST,
           serving: {
             family: "case_law",
-            generation: GENERATION,
+            generation: pointers.at(0)?.generation ?? defaultGeneration,
             cluster: US_MANIFEST.cluster,
           },
-        }),
+        });
+      },
     },
   });
 };
 
-/** Moves the country to a generation that holds none of its decisions. */
-const moveCountry = async () => {
+const pointCountryTo = async (
+  generation: typeof GENERATION | typeof NEXT_MANIFEST.generation,
+) => {
   const db = drizzle({ client });
   await db
     .insert(corpusIndexGenerations)
@@ -186,15 +208,42 @@ const moveCountry = async () => {
   await db.insert(corpusIndexJurisdictionServing).values({
     family: "case_law",
     jurisdiction: US_JURISDICTION,
-    generation: NEXT_MANIFEST.generation,
-    fromGeneration: GENERATION,
+    generation,
+    fromGeneration:
+      generation === GENERATION ? NEXT_MANIFEST.generation : GENERATION,
   });
 };
 
-const moveCountryBack = async () => {
+const removePointer = async () => {
   await drizzle({ client })
     .delete(corpusIndexJurisdictionServing)
     .where(eq(corpusIndexJurisdictionServing.jurisdiction, US_JURISDICTION));
+};
+
+/** Moves the country to a generation that holds none of its decisions. */
+const moveCountry = async () => {
+  await pointCountryTo(NEXT_MANIFEST.generation);
+};
+
+const ERASED = {
+  desiredAction: "erase",
+  desiredFingerprint: null,
+  desiredIndexId: null,
+} as const;
+const HELD = {
+  desiredAction: "upsert",
+  desiredFingerprint: FINGERPRINT,
+  desiredIndexId: PHYSICAL_INDEX_ID,
+} as const;
+
+/** Whether the index is to hold `paragraph`, as its queued intent says. */
+const wantCopyOfParagraph = async (desired: typeof ERASED | typeof HELD) => {
+  await drizzle({ client })
+    .update(corpusIndexProjectionStates)
+    .set(desired)
+    .where(
+      eq(corpusIndexProjectionStates.entityId, COPIES.paragraph.documentId),
+    );
 };
 
 /** The copy a refresh of `paragraph` applies; the index answered from the other. */
@@ -216,17 +265,51 @@ const applyCopyOfParagraph = async ({ revision, epoch }: typeof REFRESHED) => {
     );
 };
 
+type Change = {
+  /** What stands before a search, where it is not the suite's own state. */
+  prepare?: () => Promise<void>;
+  apply: () => Promise<void>;
+  revert: () => Promise<void>;
+  defaultGeneration: NonNullable<SearchOptions["defaultGeneration"]>;
+  /**
+   * What becomes of the copy the index answered from. One to be `erased` is
+   * the applied copy until then, and shown by a page that named it before.
+   */
+  copy: "served_elsewhere" | "erased" | "replaced";
+};
+
 /** What changes under a search, and how it is put back. */
 const CHANGES = {
   "its country moves to another index": {
     apply: moveCountry,
-    revert: moveCountryBack,
+    revert: removePointer,
+    defaultGeneration: GENERATION,
+    copy: "served_elsewhere",
+  },
+  "its country returns to the default index and leaves this one": {
+    prepare: async () => await pointCountryTo(GENERATION),
+    apply: async () => {
+      await removePointer();
+      await wantCopyOfParagraph(ERASED);
+    },
+    revert: async () => {
+      await pointCountryTo(GENERATION);
+      await wantCopyOfParagraph(HELD);
+    },
+    defaultGeneration: NEXT_MANIFEST.generation,
+    copy: "erased",
   },
   "it is refreshed": {
     apply: async () => await applyCopyOfParagraph(REFRESHED),
     revert: async () => await applyCopyOfParagraph(COPIES.paragraph),
+    defaultGeneration: GENERATION,
+    copy: "replaced",
   },
-} as const;
+} as const satisfies Record<string, Change>;
+
+const CHANGE_NAMES = Object.keys(CHANGES).filter(
+  (name): name is keyof typeof CHANGES => name in CHANGES,
+);
 
 type ReadProbe = { reads: number; pageReadAt: number | null };
 
@@ -383,6 +466,8 @@ describe.skipIf(!runEngineTests)(
       resetPublicCaseLawConfigForTesting(caseLawDb);
     }, ENGINE_TIMEOUT_MS);
 
+    afterEach(removePointer);
+
     // timeout: deletes the index the engine holds.
     afterAll(async () => {
       const deleted = await engine.deleteIndex(INDEX_ID, "unobserved");
@@ -459,42 +544,54 @@ describe.skipIf(!runEngineTests)(
     test.each(["", ` ${US_COMMON_WORD}`])(
       "a named decision whose country moved to another index is retried, not reported absent: No. 21-106%s",
       async (words) => {
-        const ask = async () =>
+        const ask = async (readDb = caseLawDb) =>
           await answer({
             provision: "29 U.S.C. § 794",
             query: `${docketOf("citesNow")}${words}`,
+            readDb,
           });
-        await moveCountry();
-        const moved = await ask();
-        await moveCountryBack();
+        // Right after the search read its target.
+        const moved = await ask(changingBefore(1, moveCountry).readDb);
         expect(isSearchIndexUnavailableBody(moved)).toBe(true);
+        await removePointer();
         expect(isSearchIndexUnavailableBody(await ask())).toBe(false);
       },
       ENGINE_TIMEOUT_MS,
     );
 
+    const KEYED = "42 U.S.C. § 2000e-2(a)(1)";
     const CHANGING = [
-      docketOf("paragraph"),
-      `${docketOf("paragraph")} ${US_COMMON_WORD}`,
-      US_COMMON_WORD,
-    ].flatMap((query) =>
-      [
-        "its country moves to another index" as const,
-        "it is refreshed" as const,
-      ].map((change) => ({ query, change })),
+      { query: docketOf("paragraph"), provision: KEYED },
+      {
+        query: `${docketOf("paragraph")} ${US_COMMON_WORD}`,
+        provision: KEYED,
+      },
+      { query: US_COMMON_WORD, provision: KEYED },
+      { query: US_COMMON_WORD, provision: null },
+    ].flatMap((asked) =>
+      CHANGE_NAMES
+        // Without a key any applied copy of a decision answers for it.
+        .filter(
+          (change) =>
+            asked.provision !== null || CHANGES[change].copy !== "replaced",
+        )
+        .map((change) => ({ ...asked, change })),
     );
 
     // timeout: one search per database read of a search.
     test.each(CHANGING)(
-      "a decision is shown only in the copy the key was found on: $query, when $change",
-      async ({ query, change }) => {
-        const { apply, revert } = CHANGES[change];
+      "a decision is shown only in the copy the search found: $query, $provision, when $change",
+      async ({ query, provision, change }) => {
+        const { prepare, apply, revert, defaultGeneration, copy }: Change =
+          CHANGES[change];
+        await prepare?.();
         const ask = async (at: number) => {
           const { readDb, probe } = changingBefore(at, apply);
           const result = await answer({
-            provision: "42 U.S.C. § 2000e-2(a)(1)",
+            provision,
             query,
             readDb,
+            defaultGeneration,
           });
           if (at < probe.reads) {
             await revert();
@@ -511,18 +608,50 @@ describe.skipIf(!runEngineTests)(
             ({ decisionId }) => decisionId === COPIES.paragraph.documentId,
           );
         expect(shows(undisturbed)).toBe(true);
-        for (let at = 0; at <= pageReadAt; at += 1) {
+        // Read 0 is of the target: a change before it precedes the search.
+        for (let at = 1; at <= pageReadAt; at += 1) {
           const { result } = await ask(at);
-          expect([at, shows(result)]).toEqual([at, false]);
-          if (at === pageReadAt) {
-            // The page read admits a hit of the words alone only from the
-            // index that serves its country, so after a move it finds no row
-            // for it; any other row it finds is of another copy.
-            expect(isSearchIndexUnavailableBody(result)).toBe(
-              query !== US_COMMON_WORD || change === "it is refreshed",
-            );
+          const unavailable = isSearchIndexUnavailableBody(result);
+          switch (copy) {
+            case "served_elsewhere":
+              expect([at, shows(result), unavailable]).toEqual([
+                at,
+                false,
+                true,
+              ]);
+              break;
+            case "erased":
+              // Shown or retried, never left out in silence.
+              expect([at, shows(result) || unavailable]).toEqual([at, true]);
+              break;
+            case "replaced":
+              expect([at, shows(result)]).toEqual([at, false]);
+              if (at === pageReadAt) {
+                expect(unavailable).toBe(true);
+              }
+              break;
+            default:
+              copy satisfies never;
+              panic(`Unhandled change: ${String(copy)}`);
           }
         }
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+
+    // timeout: as above.
+    test.each([KEYED, "42 U.S.C. § 2000e-2(a)(2)", null])(
+      "a page that lost no decision reads its target once: %s",
+      async (provision) => {
+        let reads = 0;
+        const result = await answer({
+          provision,
+          onTargetRead: () => {
+            reads += 1;
+          },
+        });
+        expect(isSearchIndexUnavailableBody(result)).toBe(false);
+        expect(reads).toBe(1);
       },
       ENGINE_TIMEOUT_MS,
     );

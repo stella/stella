@@ -898,9 +898,7 @@ const answerDecisionsSearch = async ({
       { stage: CASE_LAW_SEARCH_STAGE.servingTarget, phase: "serving_target" },
       readServingTarget,
     );
-    const dependencies = {
-      readServingTarget: async () => await Promise.resolve(servingTarget),
-    };
+    const dependencies = { servingTarget };
     const run = async (
       searchSignal?: AbortSignal,
       reportAnswerParts?: (parts: CaseLawAnswerParts) => void,
@@ -4129,6 +4127,8 @@ const caseLawScanTransport = (sort: SearchSort): CorpusIndexScanTransport => {
 };
 
 type SearchCorpusIndexDependencies = {
+  /** The target the caller read for this request; absent, the search reads it. */
+  servingTarget?: Awaited<ReturnType<typeof readServingCorpusIndexTargetTx>>;
   readServingTarget?: () => ReturnType<typeof readServingCorpusIndexTargetTx>;
   /**
    * The ranking arm of a request without `strict`, for in-process callers
@@ -4219,6 +4219,15 @@ const searchedIndexOf = (
   const refusal = provisionFilterRefusal(body, target.value.contract);
   return refusal === null ? Result.ok(target.value) : Result.err(refusal);
 };
+
+/** Whether a later read of the target reaches the index `read` reached. */
+const servesFromSameIndex = (
+  read: ServingCorpusIndexTarget,
+  now: Awaited<ReturnType<typeof readServingCorpusIndexTargetTx>>,
+): boolean =>
+  Result.isOk(now) &&
+  now.value.serving.generation === read.serving.generation &&
+  now.value.route.indexId === read.route.indexId;
 
 const cursorMatchesCorpusReadTarget = (
   cursor: CorpusSearchCursor | null,
@@ -4815,10 +4824,11 @@ const answerCorpusIndexSearch = async (
     await stages.time(
       CASE_LAW_SEARCH_STAGE.servingTarget,
       async () =>
-        await dbTimer.time(
+        dependencies.servingTarget ??
+        (await dbTimer.time(
           CASE_LAW_SEARCH_DB_READ.servingGeneration,
           readServingTarget,
-        ),
+        )),
     ),
     body,
   );
@@ -4888,11 +4898,26 @@ const answerCorpusIndexSearch = async (
       ),
   );
 
+  /** Whether the country is served from another index than this search reads. */
+  const servedElsewhere = async (): Promise<boolean> =>
+    !servesFromSameIndex(
+      target.value,
+      await dbTimer.time(
+        CASE_LAW_SEARCH_DB_READ.servingGeneration,
+        readServingTarget,
+      ),
+    );
+
   /**
    * The wide read, for the ids a page emits and no others: search hits through
    * `readCaseLawPageDecisionRows`, decisions an identifier named through
    * `readNamedCaseLawPageDecisionRows`. `judged` are the copies the index
    * answered a key filter from; a page that would show another is retried.
+   *
+   * A decision the index offered and no row answers for is dropped: it was
+   * withdrawn, or its country moved to another index and took every row with
+   * it. Only the target tells the two apart, so a page that lost one reads it
+   * again, and no other page does.
    */
   const readPageRows = async (
     read: typeof readCaseLawPageDecisionRows,
@@ -4911,6 +4936,22 @@ const answerCorpusIndexSearch = async (
       readTogether,
     });
     pageRowsRead += rows.size;
+    const lost =
+      rows.size < pageRanked.length ||
+      (read === readCaseLawPageDecisionRows &&
+        rows.size < limit &&
+        [...rankedCandidateIds].some(
+          (id) => (hydrated.get(id) ?? null) === null,
+        ));
+    if (lost && (await servedElsewhere())) {
+      return Result.err(
+        searchIndexUnavailableError(
+          new CaseLawRouteChangedError({
+            message: `${generation} stopped serving the country during the search`,
+          }),
+        ),
+      );
+    }
     return showsUnjudgedCopy({
       filter: provisionKeyFilter,
       judged,
@@ -4968,7 +5009,12 @@ const answerCorpusIndexSearch = async (
                 await readRoutedCaseLawCopies(tx, { generation, ids: found }),
             ),
         );
-        if (routed.type === "route_changed") {
+        // A removed pointer leaves the copies where they were until they are
+        // erased, so one that is missing has the target read again.
+        if (
+          routed.type === "route_changed" ||
+          (routed.copies.length < found.length && (await servedElsewhere()))
+        ) {
           return Result.err(
             searchIndexUnavailableError(
               new CaseLawRouteChangedError({
