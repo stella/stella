@@ -75,11 +75,6 @@ const ignorePolicies = {
       "Expo packages ship as one SDK-coordinated major and are upgraded together.",
     type: "documented_policy",
   },
-  katex: {
-    blocker: "@streamdown/math",
-    repositoryBlocker: "packages/markdown-editor/package.json",
-    type: "upstream_blocker",
-  },
   "react-native": {
     type: "expo_sdk",
   },
