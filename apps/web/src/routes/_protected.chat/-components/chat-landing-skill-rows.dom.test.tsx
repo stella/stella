@@ -9,7 +9,7 @@ import messages from "@/i18n/langs/en.json";
 import type { SuggestedSkills } from "@/lib/prompts/use-suggested-skills";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
-const { cleanup, render, screen } = await import("@testing-library/react");
+const { act, cleanup, render, screen } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { ChatLandingSkillRows } =
   await import("@/routes/_protected.chat/-components/chat-landing-skill-rows");
@@ -70,4 +70,28 @@ test("loaded skills replace the placeholders with their rows", () => {
   expect(placeholderRows(container)).toBe(0);
   expect(screen.queryByText(NO_SKILLS)).toBeNull();
   expect(screen.getByText("Review the lease")).toBeDefined();
+});
+
+test("chat home keeps all three section icons and labels while the rows load", async () => {
+  const { ChatIndexPending } =
+    await import("@/routes/_protected.chat/-components/chat-index.pending");
+  const { PendingTextIntlScope } = await import("@/components/pending-text");
+  const { container } = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <PendingTextIntlScope formattingLocale="en">
+        <ChatIndexPending />
+      </PendingTextIntlScope>
+    </IntlProvider>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  for (const label of [
+    messages.common.matters,
+    messages.chat.landing.skills,
+    messages.chat.landing.recentChats,
+  ]) {
+    expect(screen.getByText(label).querySelector("svg")).toBeTruthy();
+  }
+  expect(placeholderRows(container)).toBeGreaterThan(0);
 });
