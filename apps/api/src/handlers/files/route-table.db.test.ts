@@ -23,7 +23,7 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { fileContentRoute, filesRoute } from "@/api/handlers/files/route-table";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/files/utils";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
@@ -73,10 +73,13 @@ describe("filesRoute mounted download boundary", () => {
         .drawText("Commercial Lease Agreement", { x: 72, y: 700, size: 12 });
       const pdfBytes = await pdf.save();
 
+      const orgAId = toSafeId<"organization">(ownerA.organizationId);
+      const userAId = toSafeId<"user">(ownerA.userId);
+
       fake.put(
         envBase.S3_BUCKET,
         createFileKey({
-          organizationId: ownerA.organizationId,
+          organizationId: orgAId,
           workspaceId,
           fileId,
           mimeType: PDF_MIME_TYPE,
@@ -87,14 +90,14 @@ describe("filesRoute mounted download boundary", () => {
 
       await db.insert(workspaces).values({
         id: workspaceId,
-        organizationId: ownerA.organizationId,
+        organizationId: orgAId,
         name: "Commercial Lease 2026",
         reference: `CL-${unique().slice(0, 8)}`,
       });
       await db.insert(workspaceMembers).values({
         id: createSafeId<"workspaceMember">(),
         workspaceId,
-        userId: ownerA.userId,
+        userId: userAId,
         role: "owner",
       });
       await db
@@ -201,7 +204,7 @@ describe("filesRoute mounted download boundary", () => {
         .from(auditLogs)
         .where(
           and(
-            eq(auditLogs.organizationId, ownerA.organizationId),
+            eq(auditLogs.organizationId, orgAId),
             eq(auditLogs.workspaceId, workspaceId),
           ),
         );
