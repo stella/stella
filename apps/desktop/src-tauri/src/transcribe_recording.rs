@@ -1196,7 +1196,7 @@ fn capture_live_mic(
   {
     std::thread::sleep(LIVE_POLL_INTERVAL);
     if let Some(dbfs) = recorder.take_level() {
-      let _ = app.emit_to(TRANSCRIBE_WINDOW_LABEL, LIVE_LEVEL_EVENT, dbfs);
+      drop(app.emit_to(TRANSCRIBE_WINDOW_LABEL, LIVE_LEVEL_EVENT, dbfs));
     }
     let raw = recorder.take();
     if raw.is_empty() {
@@ -1225,7 +1225,7 @@ fn capture_live_mic(
     return;
   }
   if lost {
-    let _ = sender.blocking_send(Decoded::Failed(Failure::Unreadable));
+    drop(sender.blocking_send(Decoded::Failed(Failure::Unreadable)));
     return;
   }
   if !tail_raw.is_empty() {
@@ -1260,7 +1260,7 @@ fn capture_live_mic(
       rest.speech(),
     );
   }
-  let _ = sender.blocking_send(Decoded::End { duration_ms });
+  drop(sender.blocking_send(Decoded::End { duration_ms }));
 }
 
 async fn transcribe_stream(

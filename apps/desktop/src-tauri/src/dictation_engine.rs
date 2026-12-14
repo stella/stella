@@ -1546,12 +1546,12 @@ pub(crate) struct CaptureStop(Mutex<Option<Sender<CaptureSignal>>>);
 
 impl CaptureStop {
   pub(crate) fn stop(&self) {
-    if let Some(sender) = self
+    let sender = self
       .0
       .lock()
       .unwrap_or_else(std::sync::PoisonError::into_inner)
-      .take()
-    {
+      .take();
+    if let Some(sender) = sender {
       drop(sender.send(CaptureSignal::Stop));
     }
   }
