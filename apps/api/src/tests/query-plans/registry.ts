@@ -27,6 +27,7 @@ import {
 } from "@/api/handlers/case-law/decisions/get";
 import { listDecisionsPageQuery } from "@/api/handlers/case-law/decisions/list";
 import {
+  absorbedCitationCountSql,
   decisionIdsByIdentityQuery,
   servableCandidateRevisionsStatement,
   unresolvedCandidateDecisionRowsStatement,
@@ -322,6 +323,19 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "case-law",
     contract: planContracts["case-law.live-legacy-raw-probe"],
+  },
+  {
+    // A search hit counts the citations that name rows absorbed into it:
+    // one seek of their partial index, then the citations of each row.
+    id: "case-law.search-hit-absorbed-citations",
+    class: "point",
+    role: "public-law-reader",
+    build: () =>
+      sql`SELECT (${absorbedCitationCountSql(
+        sql`${QUERY_PLAN_SAMPLE.caseLaw.decisionId}::uuid`,
+      )}) AS absorbed_citations`,
+    seed: "case-law",
+    contract: planContracts["case-law.search-hit-absorbed-citations"],
   },
   {
     id: "case-law.ecli-identity",
