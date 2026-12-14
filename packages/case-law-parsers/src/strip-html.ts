@@ -1,14 +1,12 @@
 import { Result } from "better-result";
 import { decodeHTMLStrict } from "entities";
 
-// parser-output-unchanged: [cz-regional] The adapter does not call stripHtml.
 // parser-output-unchanged: [sk-courts] The adapter does not call stripHtml.
 // parser-output-unchanged: [sk-us] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-sn] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-kio] The adapter does not call stripHtml.
+// parser-output-unchanged: [pl-sn] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
+// parser-output-unchanged: [pl-ncourt] Only the shared Polish parser's plain-text branch calls stripHtml; this source's renderer tags every block it writes and an empty rendering is never parsed.
 // parser-output-unchanged: [pl-tk] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-nsa] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-ncourt] The adapter does not call stripHtml.
 // parser-output-unchanged: [at-courts] The adapter does not call stripHtml.
 // parser-output-unchanged: [at-vfgh] The adapter does not call stripHtml.
 // parser-output-unchanged: [at-vwgh] The adapter does not call stripHtml.
@@ -22,10 +20,8 @@ import { decodeHTMLStrict } from "entities";
 // parser-output-unchanged: [at-bks] The adapter does not call stripHtml.
 // parser-output-unchanged: [at-findok] The adapter does not call stripHtml.
 // parser-output-unchanged: [hu-bhgy] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-kis] The adapter does not call stripHtml.
 // parser-output-unchanged: [pl-uodo] The adapter does not call stripHtml.
-// parser-output-unchanged: [pl-uokik] The adapter does not call stripHtml.
-// parser-output-unchanged: [br-tjdft] The adapter does not call stripHtml.
+// parser-output-unchanged: [pl-uokik] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
 // parser-output-unchanged: [br-tst] The adapter does not call stripHtml.
 // parser-output-unchanged: [coe-echr] The adapter does not call stripHtml.
 // parser-output-unchanged: [cz-isir] The adapter does not call stripHtml.
