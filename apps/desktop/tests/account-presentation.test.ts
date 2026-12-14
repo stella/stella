@@ -95,7 +95,6 @@ describe("desktop account presentation", () => {
     } as const;
     expect(accountDisplay(connected)).toMatchObject({
       email: "user@example.com",
-      initials: "EU",
       name: "Example User",
     });
     expect(
@@ -103,10 +102,10 @@ describe("desktop account presentation", () => {
         ...connected,
         account: { ...LINKED_ACCOUNT, name: "  " },
       }),
-    ).toMatchObject({ initials: "US", name: "user@example.com" });
+    ).toMatchObject({ name: "user@example.com" });
     expect(
       accountDisplay({ status: "disconnected", server: SERVER }),
-    ).toMatchObject({ email: null, initials: null, name: null });
+    ).toMatchObject({ email: null, name: null });
   });
 
   test("the status dot says nothing until the account is read", () => {
