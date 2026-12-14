@@ -83,7 +83,7 @@ const reason = fc
 
 test("a short body without a status code or a page shell is kept as printed", () => {
   assertProperty(
-    "bare words are not error pages",
+    "a short body without a status code or a page shell is kept as printed",
     fc.property(
       fc.oneof(reason, fc.constantFrom("None", "Null", "NONE", "null.")),
       (text) => {
@@ -114,7 +114,7 @@ const signature = fc.constantFrom(
 
 test("a server's default error page is refused as plain text or as a page shell", () => {
   assertProperty(
-    "status-line error pages are refused",
+    "a server's default error page is refused as plain text or as a page shell",
     fc.property(
       statusLine,
       fc.array(fc.oneof(signature, statusLine, reason), { maxLength: 3 }),
