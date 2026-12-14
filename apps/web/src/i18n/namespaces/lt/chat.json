@@ -279,6 +279,7 @@
       "open": "Atverti priedų ir įrankių meniu",
       "openMcpSettings": "Atverti MCP nustatymus",
       "openSkills": "Atverti įgūdžius",
+      "pinSkill": "Prisegti „{name}“ prie šios bylos",
       "referenceMatter": "Nurodyti šią bylą",
       "searchFiles": "Ieškoti failų",
       "searchMatters": "Ieškoti bylų",
@@ -291,7 +292,8 @@
         "rawSendMode": "Neprieinama anonimizuotuose pokalbiuose",
         "reviewEdits": "Norėdami naudoti šį įgūdį, perjunkite pakeitimus į rankinę peržiūrą",
         "webSearch": "Norėdami naudoti šį įgūdį, įjunkite paiešką internete"
-      }
+      },
+      "unpinSkill": "Atsegti „{name}“ nuo šios bylos"
     },
     "connectConnector": {
       "checkAction": "Patikrinti ryšį",

@@ -279,6 +279,7 @@
       "open": "Menü für Anhänge und Werkzeuge öffnen",
       "openMcpSettings": "MCP-Einstellungen öffnen",
       "openSkills": "Skills öffnen",
+      "pinSkill": "„{name}“ für diese Akte anheften",
       "referenceMatter": "Auf diese Akte verweisen",
       "searchFiles": "Dateien suchen",
       "searchMatters": "Akten suchen",
@@ -291,7 +292,8 @@
         "rawSendMode": "In anonymisierten Chats nicht verfügbar",
         "reviewEdits": "Stellen Sie Bearbeitungen auf manuelle Prüfung um, um diesen Skill zu nutzen",
         "webSearch": "Schalten Sie die Websuche ein, um diesen Skill zu nutzen"
-      }
+      },
+      "unpinSkill": "„{name}“ von dieser Akte lösen"
     },
     "connectConnector": {
       "checkAction": "Verbindung prüfen",
