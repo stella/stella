@@ -25,6 +25,15 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import {
+  createPaymentWorkflow,
+  initialPaymentSnapshot,
+  INVOICE_TOTAL,
+  nextPaymentSnapshot,
+  PAYMENT_TIME,
+  type PaymentAction,
+  transferFor,
+} from "@/api/tests/billing/payment-workflow";
+import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
@@ -41,7 +50,7 @@ import {
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-const TOTAL = 10_000;
+const TOTAL = INVOICE_TOTAL;
 
 type Fixture = {
   /** The database owner: seeds invoices; payments force RLS even for it. */
@@ -303,6 +312,67 @@ if (!databaseUrl || !runPostgres) {
       expect(results).toHaveLength(6);
     });
   }, 60_000); // timeout: six interleavings, each with its own pair of real Postgres sessions and lock waits
+
+  test.each([INVOICE_STATUS.FINALIZED, INVOICE_STATUS.SENT])(
+    "payment rollback, retry and duplicate void preserve the %s invoice ledger",
+    async (issuedStatus) => {
+      await withFixture(databaseUrl, async (fixture) => {
+        await fixture.db
+          .update(invoices)
+          .set({
+            status: issuedStatus,
+            sentAt: issuedStatus === INVOICE_STATUS.SENT ? PAYMENT_TIME : null,
+          })
+          .where(eq(invoices.id, fixture.invoiceId));
+        const deposit = transferFor(1);
+        const balance = transferFor(2);
+        const replacement = transferFor(3);
+        const actions = [
+          { type: "record", amount: 4000, transfer: deposit },
+          { type: "interrupt", amount: 6000, transfer: balance },
+          { type: "record", amount: TOTAL, transfer: replacement },
+          { type: "record", amount: 6000, transfer: balance },
+          { type: "void", transfer: deposit },
+          { type: "record", amount: 4000, transfer: replacement },
+          { type: "void", transfer: deposit },
+        ] satisfies readonly PaymentAction[];
+        const {
+          actors,
+          workspaceId,
+          organizationId,
+          userId,
+          invoiceId,
+          recordAuditEvent,
+        } = fixture;
+        const workflow = (db: GatedTestDb) =>
+          createPaymentWorkflow(
+            createSafeDb(
+              markRlsDatabase(db),
+              [workspaceId],
+              organizationId,
+              userId,
+            ),
+            {
+              workspaceId,
+              organizationId,
+              userId,
+              invoiceId,
+              recordAuditEvent,
+              now: PAYMENT_TIME,
+            },
+          );
+        const a = workflow(actors.a);
+        const b = workflow(actors.b);
+        let expected = initialPaymentSnapshot(issuedStatus);
+        let current = a;
+        for (const action of actions) {
+          expected = nextPaymentSnapshot(expected, action, issuedStatus);
+          expect(await current(action)).toEqual(expected);
+          current = current === a ? b : a;
+        }
+      });
+    },
+  );
 
   // The online phase runs as the table owner, which forced row security
   // admits only through the backfill's own policies: it must see existing

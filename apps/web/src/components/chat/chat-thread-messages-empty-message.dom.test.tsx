@@ -61,6 +61,7 @@ const answer = {
 const renderThread = async (
   threadMessages: ChatUIMessage[],
   stickyUserMessages: boolean,
+  textDensity: "compact" | "default" = "default",
 ) => {
   const view = render(
     <ChatThreadTestRouter>
@@ -81,6 +82,7 @@ const renderThread = async (
                     onAskUserSubmit={() => {}}
                     onCreateDocumentResolve={() => {}}
                     onOpenCreatedDocument={() => {}}
+                    textDensity={textDensity}
                     stickyUserMessages={stickyUserMessages}
                     streamdownComponents={{
                       a: ({ children, ...props }) => (
@@ -109,6 +111,25 @@ const renderedMessageIds = (container: HTMLElement): string[] =>
 
 for (const stickyUserMessages of [false, true]) {
   describe(`sticky questions ${stickyUserMessages ? "on" : "off"}`, () => {
+    for (const compact of [false, true]) {
+      const density = compact ? "compact" : "default";
+      test(`the question uses the ${density} transcript scale`, async () => {
+        const view = await renderThread(
+          [question, answer],
+          stickyUserMessages,
+          density,
+        );
+        const bubble = view.container.querySelector(
+          '.is-user [class*="group-[.is-user]:bg-secondary"]',
+        );
+        expect(
+          bubble?.classList.contains("group-[.is-user]:text-[0.8125rem]/5"),
+        ).toBe(density === "compact");
+        expect(bubble?.classList.contains("group-[.is-user]:text-base/6")).toBe(
+          density === "default",
+        );
+      });
+    }
     test("an assistant message that draws nothing leaves no block between the question and the answer", async () => {
       const view = await renderThread(
         [question, hiddenReasoning, answer],

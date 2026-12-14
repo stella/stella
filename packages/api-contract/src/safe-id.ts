@@ -104,6 +104,7 @@ export type SafeIdType =
   | "libraryEditorialCoverage"
   | "libraryCitationOccurrence"
   | "libraryIngestionJob"
+  | "libraryImportUpload"
   | "conflictCheck"
   | "conflictCheckMatter"
   | "contact"

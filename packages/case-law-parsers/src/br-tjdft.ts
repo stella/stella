@@ -29,6 +29,7 @@ import { panic } from "better-result";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { isExcludedHtmlTag } from "@stll/case-law-parsers/shared-inlines";
+import { decodeHtmlReferencesOnce } from "@stll/case-law-parsers/strip-html";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -778,11 +779,21 @@ export const parseBrTjdftDocument = ({
       }
       flush(state);
       break;
+    // The court's plain fields carry its text HTML-encoded once, without
+    // markup (`LS&amp;M ASSESSORIA`): one decode reads what it printed.
     case "text":
-      readPreformattedText(state, content.text);
+      readPreformattedText(state, decodeHtmlReferencesOnce(content.text));
       break;
     case "record":
-      readRecord(state, content.ementa, content.decisao);
+      readRecord(
+        state,
+        content.ementa === undefined
+          ? undefined
+          : decodeHtmlReferencesOnce(content.ementa),
+        content.decisao === undefined
+          ? undefined
+          : decodeHtmlReferencesOnce(content.decisao),
+      );
       break;
     default:
       content satisfies never;

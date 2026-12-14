@@ -1,6 +1,6 @@
 {
   "name": "@stll/chat",
-  "version": "0.6.47",
+  "version": "0.6.50",
   "description": "Typed React chat composer, message stream, model selector, and transport runtime primitives.",
   "keywords": [
     "ai",

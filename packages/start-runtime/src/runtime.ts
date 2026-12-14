@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadLocalModule, LocalModuleLoadError } from "./local-module-loader";
 
+const VERSION_PATH = "/version.json";
 const DEFAULT_HEALTH_PATH = "/health";
 const DEFAULT_IMMUTABLE_ASSET_PREFIX = "/assets/";
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
@@ -148,6 +149,9 @@ export const createStartRuntime = ({
                 ? IMMUTABLE_CACHE_CONTROL
                 : REVALIDATED_CACHE_CONTROL,
             });
+            if (requestUrl.pathname === VERSION_PATH) {
+              headers.set("cache-control", "no-store");
+            }
             if (asset.type) {
               headers.set("content-type", asset.type);
             }

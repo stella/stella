@@ -14,10 +14,13 @@ const SEARCH_SCORE_FILE = "src/tests/query-perf/search-score.test.ts";
 /** Engine requests per first page by caller, on the same path, in shard 2. */
 const SEARCH_SCORE_CALLERS_FILE =
   "src/tests/query-perf/search-score-callers.test.ts";
+/** Search call timing (`SEARCH_TIMING=true`) times the same search path. */
+const SEARCH_TIMING_FILE = "src/tests/query-perf/search-timing.test.ts";
 const CORPUS_INDEX_FILES: ReadonlySet<string> = new Set([
   REQUEST_WORK_FILE,
   SEARCH_SCORE_FILE,
   SEARCH_SCORE_CALLERS_FILE,
+  SEARCH_TIMING_FILE,
 ]);
 
 const SHARD_1_ONLY_FILES = new Set([

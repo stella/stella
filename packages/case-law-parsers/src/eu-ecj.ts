@@ -535,40 +535,111 @@ const walkEcjInlines = (
  * is dense with non-breaking spaces ("Article 267"). Collapse every
  * whitespace run to one plain space and trim the paragraph's outer
  * edges; explicit `<br/>` breaks survive as `line-break` inlines.
+ *
+ * The runs are read as one character sequence in document order, across
+ * wrappers: a wrapper may own the only gap between two words, and a gap
+ * already written before a wrapper (or a break, or the paragraph's start)
+ * absorbs the wrapper's own leading space. So the paragraph's plain text
+ * is its inlines joined, with no trim after the fact.
  */
 const collapseWhitespace = (inlines: readonly Inline[]): Inline[] => {
-  const mapped = inlines.map((node): Inline => {
-    if (node.type === "text") {
-      return { ...node, text: node.text.replace(/\s+/gu, " ") };
-    }
-    if (!hasInlineChildren(node)) {
-      return node;
-    }
-    return { ...node, children: collapseWhitespace(node.children) };
-  });
-
-  trimEdge(mapped, "start");
-  trimEdge(mapped, "end");
-  return mapped.filter((node) => node.type !== "text" || node.text !== "");
+  let atGap = true;
+  const collapse = (nodes: readonly Inline[]): Inline[] =>
+    nodes.flatMap((node): Inline[] => {
+      if (node.type === "text") {
+        const spaced = node.text.replace(/\s+/gu, " ");
+        const text = atGap && spaced.startsWith(" ") ? spaced.slice(1) : spaced;
+        if (text === "") {
+          return [];
+        }
+        atGap = text.endsWith(" ");
+        return [{ ...node, text }];
+      }
+      if (node.type === "line-break") {
+        atGap = true;
+        return [node];
+      }
+      if (!hasInlineChildren(node)) {
+        return [node];
+      }
+      return [{ ...node, children: collapse(node.children) }];
+    });
+  return trimEdge(
+    trimEdge(dropGapsBeforeBreaks(collapse(inlines)), "start"),
+    "end",
+  );
 };
 
-/** Trim the outermost text of an inline list, descending into wrappers. */
-const trimEdge = (inlines: Inline[], edge: "start" | "end"): void => {
-  const index = edge === "start" ? 0 : inlines.length - 1;
-  const node = inlines[index];
-  if (node === undefined) {
-    return;
+/**
+ * Drop the gap a break follows, read backwards across wrappers, so a line
+ * reads the same on both sides of a break: the gap after one is already
+ * absorbed while collapsing.
+ */
+const dropGapsBeforeBreaks = (inlines: readonly Inline[]): Inline[] => {
+  let beforeBreak = false;
+  const walk = (nodes: readonly Inline[]): Inline[] =>
+    nodes
+      .toReversed()
+      .flatMap((node): Inline[] => {
+        if (node.type === "text") {
+          const text = beforeBreak ? node.text.trimEnd() : node.text;
+          if (text === "") {
+            return [];
+          }
+          beforeBreak = false;
+          return [{ ...node, text }];
+        }
+        if (node.type === "line-break") {
+          beforeBreak = true;
+          return [node];
+        }
+        if (!hasInlineChildren(node)) {
+          return [node];
+        }
+        return [{ ...node, children: walk(node.children) }];
+      })
+      .toReversed();
+  return walk(inlines);
+};
+
+/**
+ * Drop the gaps and breaks at one edge of an inline list, descending into
+ * wrappers and past inlines that render nothing (page anchors, emptied
+ * wrappers), until the first visible character.
+ */
+const trimEdge = (
+  inlines: readonly Inline[],
+  edge: "start" | "end",
+): Inline[] => {
+  const nodes = edge === "start" ? inlines : inlines.toReversed();
+  const kept: Inline[] = [];
+  let trimming = true;
+  for (const node of nodes) {
+    if (!trimming) {
+      kept.push(node);
+      continue;
+    }
+    if (node.type === "line-break") {
+      continue;
+    }
+    if (node.type === "text") {
+      const text =
+        edge === "start" ? node.text.trimStart() : node.text.trimEnd();
+      if (text !== "") {
+        kept.push({ ...node, text });
+        trimming = false;
+      }
+      continue;
+    }
+    if (!hasInlineChildren(node)) {
+      kept.push(node);
+      continue;
+    }
+    const children = trimEdge(node.children, edge);
+    kept.push({ ...node, children });
+    trimming = inlinesToPlainText(children) === "";
   }
-  if (node.type === "text") {
-    inlines[index] = {
-      ...node,
-      text: edge === "start" ? node.text.trimStart() : node.text.trimEnd(),
-    };
-    return;
-  }
-  if (hasInlineChildren(node)) {
-    trimEdge(node.children, edge);
-  }
+  return edge === "start" ? kept : kept.toReversed();
 };
 
 const textOf = (el: cheerio.Cheerio<AnyNode>): string =>
@@ -923,11 +994,7 @@ const classListOf = (el: cheerio.Cheerio<AnyNode>): string[] =>
  * date): the line joins the decision title before it, its printed lines kept
  * apart. Returns whether the line was folded.
  */
-const foldTitleLine = (
-  builder: BlockBuilder,
-  inlines: Inline[],
-  plainText: string,
-): boolean => {
+const foldTitleLine = (builder: BlockBuilder, inlines: Inline[]): boolean => {
   const previous = builder.blocks.at(-1);
   if (
     !builder.inTitleRun ||
@@ -936,10 +1003,15 @@ const foldTitleLine = (
   ) {
     return false;
   }
+  const folded: Inline[] = [
+    ...previous.inlines,
+    { type: "line-break" },
+    ...inlines,
+  ];
   builder.blocks[builder.blocks.length - 1] = {
     ...previous,
-    inlines: [...previous.inlines, { type: "line-break" }, ...inlines],
-    plainText: `${previous.plainText} ${plainText}`,
+    inlines: folded,
+    plainText: inlinesToPlainText(folded),
   };
   // The line still takes its place in the anchor sequence, so every later
   // block keeps the anchor a link or an annotation already names.
@@ -989,11 +1061,12 @@ const visitCuriaClassedParagraph = ({
 }: CuriaParagraphOptions): boolean => {
   const lowerClasses = classes.map((name) => name.toLowerCase());
   const curiaHeadingMatch = lowerClasses
-    .map((name) => /^c04titre(?<depth>\d+)$/u.exec(name))
+    .map((name) => /^c\d{2}titre(?:numerote)?(?<depth>\d+)$/u.exec(name))
     .find((match) => match !== null);
   if (
     curiaHeadingMatch !== undefined ||
-    lowerClasses.includes("c75debutdesmotifs")
+    lowerClasses.includes("c75debutdesmotifs") ||
+    lowerClasses.includes("s48titre")
   ) {
     builder.zone = "body";
     const depth = curiaHeadingMatch?.groups?.["depth"];
@@ -1008,7 +1081,8 @@ const visitCuriaClassedParagraph = ({
     return true;
   }
   if (
-    lowerClasses.includes("c19centre") &&
+    (lowerClasses.includes("c19centre") ||
+      lowerClasses.includes("s73alineacentregras")) &&
     builder.zone === "header" &&
     builder.blocks.length === 0
   ) {
@@ -1132,7 +1206,7 @@ const visitChild = ({
     const inlines: Inline[] = [];
     appendTextInline(inlines, node.data);
     const normalizedInlines = collapseWhitespace(inlines);
-    const plainText = inlinesToPlainText(normalizedInlines).trim();
+    const plainText = inlinesToPlainText(normalizedInlines);
     if (!plainText) {
       return;
     }
@@ -1153,7 +1227,7 @@ const visitChild = ({
   // than being skipped. Losing text is the one failure this parser
   // must not have; rendering it with the wrong shape is recoverable.
   const inlines = walkEcjInlines($, $el);
-  const plainText = inlinesToPlainText(inlines).trim();
+  const plainText = inlinesToPlainText(inlines);
   if (!plainText) {
     return;
   }
@@ -1174,7 +1248,7 @@ const visitChild = ({
   }
 
   if (classes.includes(CLASS.title)) {
-    if (foldTitleLine(builder, inlines, plainText)) {
+    if (foldTitleLine(builder, inlines)) {
       return;
     }
     pushHeading(builder, {
@@ -1861,7 +1935,7 @@ const visitTable = (
 ): void => {
   $table.children("caption").each((_, caption) => {
     const inlines = walkEcjInlines($, $(caption));
-    const plainText = inlinesToPlainText(inlines).trim();
+    const plainText = inlinesToPlainText(inlines);
     if (plainText) {
       pushParagraph(builder, { ...roleOf(builder.zone), inlines, plainText });
     }
@@ -2000,7 +2074,7 @@ const visitCell = (
   const flushRun = (): void => {
     const inlines = collapseWhitespace(trimEdgeTrivia(run));
     run = [];
-    const plainText = inlinesToPlainText(inlines).trim();
+    const plainText = inlinesToPlainText(inlines);
     if (!plainText) {
       return;
     }
@@ -2057,7 +2131,7 @@ const visitCell = (
 
     // As in `visitChild`: anything else still contributes its text.
     const inlines = walkEcjInlines($, $child, inlineOptions);
-    const plainText = inlinesToPlainText(inlines).trim();
+    const plainText = inlinesToPlainText(inlines);
     if (!plainText) {
       return;
     }
@@ -2093,7 +2167,7 @@ const visitCell = (
 /** Re-attach an unanchored row marker to the text it numbers. */
 const prefixParagraph = (block: ParagraphBlock, prefix: string): void => {
   block.inlines = [{ type: "text", text: prefix }, ...block.inlines];
-  block.plainText = `${prefix}${block.plainText}`;
+  block.plainText = inlinesToPlainText(block.inlines);
 };
 
 const isSignature = (

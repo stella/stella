@@ -67,7 +67,6 @@ import {
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
-import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import { runBeforeRequestDeadline } from "@/api/lib/load/request-latency-budget";
 import {
   decodePaginationCursor,
@@ -109,7 +108,6 @@ import type {
 } from "@/api/mcp/tool-types";
 import {
   buildCaseLawDecisionAppUrl,
-  caseLawSearchFailureOutcome,
   caseLawSearchTimeoutResult,
   DEFAULT_SEARCH_LIMIT,
   handlerResultMessage,
@@ -120,6 +118,7 @@ import {
   legalCitationLinkFields,
   notFoundResult,
   searchRefusalResult,
+  searchToolCallOutcome,
   structuredErrorResult,
   toolDataResult,
   toPlainTextSnippet,
@@ -1388,41 +1387,19 @@ export const searchCaseLawCallProfile = (
 /** How a `search_case_law` call ended, from the result its caller is given. */
 export const searchCaseLawCallOutcome = (
   settled: SearchCallSettlement<InternalToolResult<FinishedSearchCaseLawData>>,
-): SearchCallOutcome => {
-  if (settled.type === "thrown") {
-    return caseLawSearchFailureOutcome(settled.error);
-  }
-  const response = settled.answer;
-  if (response.status === "error") {
-    if (response.error.type !== "structured") {
-      return SEARCH_CALL_OUTCOME.failed;
+): SearchCallOutcome =>
+  searchToolCallOutcome(settled, (data) => {
+    // The answer for a country whose search is not available.
+    if (!("results" in data)) {
+      return SEARCH_CALL_OUTCOME.refused;
     }
-    // Every other code is the caller's to fix.
-    const { code } = response.error;
-    if (code === "public_read_timeout") {
-      return SEARCH_CALL_OUTCOME.timeout;
+    if (data.paginationOutcome?.type === "truncated") {
+      return SEARCH_CALL_OUTCOME.partial;
     }
-    if (
-      code === SEARCH_INDEX_UNAVAILABLE_CODE ||
-      code === "upstream_unavailable"
-    ) {
-      return SEARCH_CALL_OUTCOME.capacity;
-    }
-    return code === "internal_error"
-      ? SEARCH_CALL_OUTCOME.failed
-      : SEARCH_CALL_OUTCOME.refused;
-  }
-  // The answer for a country whose search is not available.
-  if (!("results" in response.data)) {
-    return SEARCH_CALL_OUTCOME.refused;
-  }
-  if (response.data.paginationOutcome?.type === "truncated") {
-    return SEARCH_CALL_OUTCOME.partial;
-  }
-  return response.data.results.length === 0
-    ? SEARCH_CALL_OUTCOME.miss
-    : SEARCH_CALL_OUTCOME.hit;
-};
+    return data.results.length === 0
+      ? SEARCH_CALL_OUTCOME.miss
+      : SEARCH_CALL_OUTCOME.hit;
+  });
 export type SearchCaseLawData = v.InferInput<typeof SEARCH_CASE_LAW_PROJECTION>;
 export type SearchCaseLawPartial = NonNullable<
   Extract<SearchCaseLawData, { status: "running" }>["partial"]

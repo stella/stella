@@ -50,7 +50,7 @@ export const PromptSuggestions = ({
               {/* The slash marks a prompt the composer also answers to as a
                   command; a built-in question has none, and keeps the column
                   so the names still line up. */}
-              <span className="text-foreground-muted group-hover:text-muted-foreground mt-0.5 flex size-4 shrink-0 items-center justify-center font-mono text-[13px] leading-none">
+              <span className="text-foreground-muted group-hover:text-muted-foreground mt-0.5 flex size-4 shrink-0 items-center justify-center font-mono text-xs leading-none">
                 {prompt.command === undefined ? "" : "/"}
               </span>
               <span className="min-w-0 flex-1">

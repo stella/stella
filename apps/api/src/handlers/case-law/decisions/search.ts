@@ -4173,6 +4173,7 @@ export const searchCorpusIndexDecisions = async (
       facetMs,
       hitsReturned,
       pageRowsRead,
+      partialPass: trace.partialPass,
       queryClass,
       rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
       rankedCountsStart: trace.rankedCountsStart,
@@ -5181,11 +5182,12 @@ export const searchCorpusIndexDecisions = async (
     trace.arms[arm] = performance.now() - armStartedAt;
     return value;
   };
+  trace.partialPass = partialPassDue();
   const [relaxedOutcome, countsOutcome] = await stages.time(
     CASE_LAW_SEARCH_STAGE.postScan,
     async () =>
       await Promise.all([
-        partialPassDue()
+        trace.partialPass
           ? timedArm(
               "topUpMs",
               async () =>

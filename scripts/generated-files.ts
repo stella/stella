@@ -267,6 +267,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/agent-engine/src/sidecar/protocol.ts",
     "packages/api-contract/assets/stella-logo-512.png",
     "packages/deadlines/src/*",
+    "packages/docx-legal-ast/src/index.ts",
     "packages/legal-ast/src/__fixtures__/cz-262-2006-section-51.json",
     "packages/legal-ast/src/fixtures/*",
     "packages/playwright-tools/src/marketing-case-law.cs.json",

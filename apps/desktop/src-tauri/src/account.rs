@@ -1314,6 +1314,80 @@ fn require_account_window(window: &WebviewWindow) -> Result<(), String> {
   }
 }
 
+/// Minimal read-only account summary for sidebar footers in desktop windows:
+/// never exposes server URLs, expiry timestamps, or disconnect authority.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum AccountDisplayIdentity {
+  /// `name` is the member's name, or their email when they have none: the
+  /// one line the footer shows, so nothing else leaves the account window.
+  Connected {
+    name: String,
+    avatar: Option<String>,
+  },
+  ReconnectRequired,
+  Expired,
+  Disconnected,
+}
+
+/// Only the windows whose capability grants `account_get_display_identity`.
+fn display_identity_allowed(label: &str) -> bool {
+  label == crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL
+}
+
+fn require_display_identity_window(window: &WebviewWindow) -> Result<(), String> {
+  if display_identity_allowed(window.label()) {
+    Ok(())
+  } else {
+    Err("account identity is not available in this window".into())
+  }
+}
+
+/// The one line a sidebar shows for the member: their name, or their email
+/// when the name is missing or blank.
+fn display_name(name: Option<String>, email: String) -> String {
+  name
+    .map(|name| name.trim().to_owned())
+    .filter(|name| !name.is_empty())
+    .unwrap_or(email)
+}
+
+#[tauri::command]
+pub async fn account_get_display_identity(
+  window: WebviewWindow,
+  state: State<'_, AccountState>,
+) -> Result<AccountDisplayIdentity, String> {
+  require_display_identity_window(&window)?;
+  let _lease = lock_requests().await;
+  match current(&state).await {
+    Ok(Some(saved)) => {
+      if reconnect_cause() == Some(ReconnectCause::Server) {
+        return Ok(AccountDisplayIdentity::ReconnectRequired);
+      }
+      match saved.snapshot() {
+        DesktopAccountSnapshot::Connected {
+          account, avatar, ..
+        } => Ok(AccountDisplayIdentity::Connected {
+          name: display_name(account.name, account.email),
+          avatar,
+        }),
+        _ => Ok(AccountDisplayIdentity::Disconnected),
+      }
+    }
+    Err(error) if error == crate::device_proof::RECONNECT => {
+      Ok(AccountDisplayIdentity::ReconnectRequired)
+    }
+    Err(error) => Err(error),
+    Ok(None) => {
+      if state.lock().await.expired().await? {
+        Ok(AccountDisplayIdentity::Expired)
+      } else {
+        Ok(AccountDisplayIdentity::Disconnected)
+      }
+    }
+  }
+}
+
 #[tauri::command]
 pub async fn account_get_state(
   app: tauri::AppHandle,
@@ -2428,6 +2502,35 @@ fn new_browser_connection(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn display_identity_is_only_for_the_transcribe_window() {
+    assert!(display_identity_allowed(
+      crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL
+    ));
+    for label in [
+      "main",
+      crate::clipboard_window::CLIPBOARD_WINDOW_LABEL,
+      "activity",
+      "",
+    ] {
+      assert!(!display_identity_allowed(label), "{label}");
+    }
+  }
+
+  #[test]
+  fn display_name_is_the_trimmed_name_or_the_email() {
+    let email = || "member@example.test".to_owned();
+    assert_eq!(
+      display_name(Some("  Example Member ".into()), email()),
+      "Example Member"
+    );
+    assert_eq!(
+      display_name(Some("   ".into()), email()),
+      "member@example.test"
+    );
+    assert_eq!(display_name(None, email()), "member@example.test");
+  }
 
   #[test]
   fn initial_and_linked_redemptions_bind_the_grant_nonce_to_the_device_key() {

@@ -32,6 +32,22 @@ const validPage = {
 } satisfies CitationPage;
 
 describe("citation page parsing", () => {
+  test("preserves unread review coverage on a citation page", () => {
+    const payload = {
+      ...validPage,
+      appealReviews: {
+        status: "not_read",
+        reason: "reviews_not_extracted_check_court_register",
+        basis: "available_corpus",
+        reviewedBy: [],
+        reviews: [],
+        reviewedByTruncated: false,
+        reviewsTruncated: false,
+      },
+    } satisfies CitationPage;
+    expect(parseCitationPage(payload)).toEqual(payload);
+  });
+
   test("preserves the applied doctrine and polarity filters", () => {
     const payload = {
       ...validPage,
