@@ -1,5 +1,13 @@
 # @stll/ui
 
+## 0.117.1
+
+### Patch Changes
+
+- [#11139](https://github.com/stella/stella/pull/11139) [`ec2c170`](https://github.com/stella/stella/commit/ec2c1706a697b4e56c6f381de27f802f9b9ce541) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Align compact command search icons and spacing with command results. Position preview cards on the popup layer above floating controls.
+
+- [#11124](https://github.com/stella/stella/pull/11124) [`ce1149a`](https://github.com/stella/stella/commit/ce1149ad1124949b0141aae782ca0e084eb3c5ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `valibot` to `1.6.0`, `lucide-react` to `1.89.0` and `use-intl` to `4.16.1`.
+
 ## 0.117.0
 
 ### Minor Changes

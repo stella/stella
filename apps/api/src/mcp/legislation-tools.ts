@@ -448,10 +448,11 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "Entries return in input order: found carries text and governingText " +
       "(enclosing units' lead-in and closing wording; governingTextTruncated " +
       "if cut); invalid, not_found, " +
-      "uncovered_date (no applicable consolidation, including inconsistent publisher dates), " +
-      "provision_not_found, text_withheld (AI use barred) and unavailable (structure not readable, provision not checked) carry messages. " +
-      "Continue long text with nextTextCursor as text_cursor on the same entry until null. " +
-      "url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+      "uncovered_date (no applicable consolidation or inconsistent publisher dates), " +
+      "provision_not_found, text_withheld (AI use barred) and unavailable " +
+      "(provision not checked) carry messages. " +
+      "Continue long text with nextTextCursor as text_cursor on that entry until null. " +
+      "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteProvisionsArgsSchema,
     // Each entry is answered on its own, so an ELI no spelling rescues is that
     // entry's `not_found`, not a refusal of the whole batch.
@@ -479,15 +480,15 @@ const LEGISLATION_TOOL_DEFINITIONS = [
     },
     description:
       "Read one provision's wording in each consolidation " +
-      "of the work, newest validity window first, so two wordings can be " +
-      "compared without downloading whole statutes. Takes the work's `eli` and " +
+      "of the work, newest validity window first, to compare wordings " +
+      "without downloading whole statutes. Takes the work's `eli` and " +
       "an `anchor` from read_statute's outline. A consolidation that does " +
-      "not carry the anchor is left out of `items`; one listed as unavailable was not checked. Pass the returned " +
-      "nextCursor back as cursor for older versions. Long wording returns " +
+      "not carry the anchor is left out of `items`; an unavailable one was " +
+      "not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns " +
       "nextTextCursor on its item; pass it back as text_cursor with the same " +
       "eli, anchor, and version-page cursor until it is null. Items carry " +
       "governingText as read_statute_provisions does. " +
-      "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+      "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readProvisionHistoryArgsSchema,
     inputNormalization: READ_PROVISION_HISTORY_INPUT_NORMALIZATION,
     access: "read",
@@ -833,10 +834,12 @@ const readStatutePageContext = async ({
         statuteAnchorSchemeFor(document.country),
         LIMITS.legislationOutlineHeadingsMax,
       )
-    : { outline: [], outlineOmitted: null };
+    : null;
   return {
-    ...navigation,
-    outlineTruncated: navigation.outlineOmitted !== null,
+    outline: navigation?.outline ?? [],
+    outlineOmitted: navigation?.outlineOmitted ?? null,
+    // No readable structure leaves the outline unread, not empty.
+    outlineTruncated: navigation === null || navigation.outlineOmitted !== null,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,
