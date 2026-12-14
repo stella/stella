@@ -41,6 +41,7 @@ import { isThreadMemoryEnabled } from "@/api/lib/memory/memory-access";
 import {
   createTestHandlerContext,
   NO_AUDIT,
+  NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -136,6 +137,7 @@ const searchMemories = async (q: string) => {
       featureAccessSnapshot,
       query: { q, scope: "user" },
       safeDb: userA1Db(),
+      scopedDb: NO_DB,
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },
     }),

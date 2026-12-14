@@ -13,6 +13,7 @@ import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
 } from "@/api/lib/feature-access/registry";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 type ThreadMemoryAccessOptions = {
   tx: Pick<Transaction, "select">;
@@ -67,7 +68,7 @@ export const isThreadMemoryEnabled = async ({
   ) {
     return false;
   }
-  const writerId = userId ?? thread.userId;
+  const writerId = userId ?? brandPersistedUserId(thread.userId);
   if (!(await readMemoryInAnswers(tx, writerId))) {
     return false;
   }
