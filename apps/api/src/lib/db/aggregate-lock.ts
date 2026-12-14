@@ -29,7 +29,9 @@ import * as v from "valibot";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
+import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
@@ -88,6 +90,7 @@ import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
+import { pollAdvisoryLock } from "@/api/lib/db/advisory-lock-poll";
 import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
 import {
   CASE_LAW_MAINTENANCE_LANE,
@@ -1944,37 +1947,93 @@ type AggregateSessionConnection = {
   unsafe: (query: string, params?: unknown[]) => PromiseLike<unknown>;
 };
 
+const firstSessionRow = (rows: unknown): unknown => {
+  if (!Array.isArray(rows)) {
+    return undefined;
+  }
+  const values: unknown[] = rows;
+  return values.at(0);
+};
+
 /**
  * Hold the thread's stored-content egress fence on one physical session.
  * Transaction writers use the same key through `withAggregateLock`; holding
  * this session lock across provider I/O linearizes raw egress with a thread's
  * irreversible switch to anonymized mode without keeping a transaction open.
+ *
+ * The holder keeps the fence across a provider call, so a second egress may
+ * wait for a while. It waits with non-blocking tries and sleeps in the
+ * process between them, so its session stays idle; past `waitMs` it refuses
+ * with `AggregateLockBusy`. Owner key first, then the thread's, as every
+ * holder takes them.
  */
 export const withChatStoredContentEgressSessionLock = async <T>({
   connection,
   organizationId,
   threadId,
   userId,
+  waitMs,
+  signal,
+  now = () => Temporal.Now.instant().epochMilliseconds,
+  sleep = async (milliseconds) => {
+    await sleepFor(milliseconds, { signal });
+  },
   work,
 }: {
   connection: AggregateSessionConnection;
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
+  /** How long both keys together may take to come free. */
+  waitMs: number;
+  /** Ends the wait between tries. */
+  signal?: AbortSignal | undefined;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
   work: () => Promise<T>;
 }): Promise<T> => {
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
+  const startedAt = now();
+  const hold = async (
+    aggregate: "chatOwnerStoredContentEgress" | "chatStoredContentEgress",
+    namespace: number,
+    key: string,
+  ) => {
+    const outcome = await pollAdvisoryLock({
+      waitMs: Math.max(0, waitMs - (now() - startedAt)),
+      now,
+      sleep,
+      tryLock: async () =>
+        v.parse(
+          grantedLock,
+          firstSessionRow(
+            await connection.unsafe(
+              "SELECT pg_try_advisory_lock($1::integer, hashtext($2::text)) AS granted",
+              [namespace, key],
+            ),
+          ),
+        ).granted,
+    });
+    if (outcome.status === "timed-out") {
+      throw new AggregateLockBusy({
+        aggregate,
+        message: `Chat stored-content egress fence stayed held for ${String(outcome.waitedMs)} ms`,
+      });
+    }
+  };
   let ownerAcquired = false;
   let threadAcquired = false;
   try {
-    await connection.unsafe(
-      "SELECT pg_advisory_lock($1::integer, hashtext($2::text))",
-      [CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, ownerKey],
+    await hold(
+      "chatOwnerStoredContentEgress",
+      CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+      ownerKey,
     );
     ownerAcquired = true;
-    await connection.unsafe(
-      "SELECT pg_advisory_lock($1::integer, hashtext($2::text))",
-      [CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, threadId],
+    await hold(
+      "chatStoredContentEgress",
+      CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+      threadId,
     );
     threadAcquired = true;
     return await work();

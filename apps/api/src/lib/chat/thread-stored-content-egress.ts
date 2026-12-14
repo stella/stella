@@ -51,6 +51,8 @@ export const withThreadStoredContentEgress: WithThreadStoredContentEgress =
           organizationId,
           threadId,
           userId,
+          waitMs: CHAT_STORED_CONTENT_EGRESS_TIMEOUT_MS,
+          signal,
           work,
         }),
     );
