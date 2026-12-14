@@ -1,16 +1,3 @@
-/**
- * Why resolve did not find a decision, as far as the reconciled publisher
- * listings can tell.
- *
- * A bare `not_found` leaves a reader unable to tell a decision the publisher
- * never published from one stella failed to ingest, so readers re-scan the
- * publisher by hand. The coverage snapshot already knows, per source and
- * year, whether the publisher's listing was reconciled against the corpus and
- * found complete. This module reads that answer for the years an identifier
- * allows its decision to carry and the sources that could hold it, so every
- * `no_exact_identity` says which of the two it is. It is the only place the
- * verdict is made.
- */
 import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -248,7 +235,7 @@ export const sourceAbsenceVerdict = (
     }
   }
   return gapYears.length === 0 && unreconciled.length === 0
-    ? { verdict: "not_published", ...identity, years }
+    ? { verdict: "listing_reconciled", ...identity, years }
     : {
         verdict: "incomplete",
         ...identity,
@@ -348,17 +335,24 @@ export const decisionAbsenceCoverage = ({
     status: "read",
     asOf: snapshot.generatedAt,
     sources: candidateSources({ sources, country, intent, namedCourts }).map(
-      (source) =>
-        sourceAbsenceVerdict(source, {
-          from: Math.min(
-            earliest ??
-              source.decisionYearFrom ??
-              declaredDecisionYearFrom(source.adapterKey) ??
-              currentYear,
-            currentYear,
-          ),
-          to: currentYear,
-        }),
+      (source) => {
+        const from =
+          earliest ??
+          source.decisionYearFrom ??
+          declaredDecisionYearFrom(source.adapterKey);
+        if (from === null || from > currentYear) {
+          return {
+            verdict: "not_reconciled",
+            source: source.adapterKey,
+            sourceName: source.name,
+            reason:
+              from === null
+                ? "First decision year unknown."
+                : "Range starts after snapshot.",
+          };
+        }
+        return sourceAbsenceVerdict(source, { from, to: currentYear });
+      },
     ),
   };
 };
@@ -366,37 +360,27 @@ export const decisionAbsenceCoverage = ({
 const yearsText = ({ from, to }: YearRange) =>
   from === to ? String(from) : `${String(from)}–${String(to)}`;
 
-/**
- * The next step the verdicts allow, for the `hint` of the answer: stop where
- * every candidate listing is complete, else name the years still open.
- */
 export const decisionAbsenceHint = (
   coverage: DecisionAbsenceCoverage,
 ): string | undefined => {
   if (coverage.status !== "read" || coverage.sources.length === 0) {
     return undefined;
   }
-  if (coverage.sources.every(({ verdict }) => verdict === "not_published")) {
-    return "coverage: every candidate publisher listing is reconciled complete for these years; the publisher has not published this decision. Do not scan the publisher.";
-  }
-  const open = coverage.sources.flatMap((source) => {
+  const listings = coverage.sources.map((source) => {
     switch (source.verdict) {
-      case "not_published":
-        return [];
-      case "incomplete": {
-        const years = [
+      case "listing_reconciled":
+        return `${source.source} ${yearsText(source.years)} (reconciled)`;
+      case "incomplete":
+        return `${source.source} ${yearsText(source.years)} (open years: ${[
           ...source.gapYears.map(({ year }) => String(year)),
           ...source.unreconciledYears.map(yearsText),
-        ];
-        return [`${source.source} ${years.join(", ")}`];
-      }
+        ].join(", ")})`;
       case "not_reconciled":
-        return [`${source.source} (not reconciled)`];
-      default: {
+        return `${source.source} (not reconciled)`;
+      default:
         source satisfies never;
-        return panic(`Unhandled verdict: ${String(source)}`);
-      }
+        return panic("Unhandled listing verdict");
     }
   });
-  return `coverage: stella may lack it only in ${open.join("; ")}; elsewhere the publisher listing is reconciled complete.`;
+  return `No stored entry matched this identifier. Publisher listings compared with the corpus as of ${coverage.asOf}: ${listings.join("; ")}. Check the identifier, alternate references and the publisher's records.`;
 };

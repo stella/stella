@@ -263,13 +263,13 @@ describe("decision legal resolution", () => {
     expect(v.parse(legalResolveResponseSchema, result)).toEqual({
       status: "not_found",
       reason: "no_exact_identity",
-      hint: "coverage: every candidate publisher listing is reconciled complete for these years; the publisher has not published this decision. Do not scan the publisher.",
+      hint: "No stored entry matched this identifier. Publisher listings compared with the corpus as of 2026-11-17T19:00:00.000Z: cz-regional 2025–2026 (reconciled). Check the identifier, alternate references and the publisher's records.",
       coverage: {
         status: "read",
         asOf: "2026-11-17T19:00:00.000Z",
         sources: [
           {
-            verdict: "not_published",
+            verdict: "listing_reconciled",
             source: "cz-regional",
             sourceName: "Okresní, krajské a vrchní soudy",
             years: { from: 2025, to: 2026 },

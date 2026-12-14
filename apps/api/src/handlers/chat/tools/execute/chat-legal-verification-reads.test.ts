@@ -255,7 +255,7 @@ const FIXTURES: readonly Fixture[] = [
       asOf: "2026-11-01",
       sources: [
         {
-          verdict: "not_published",
+          verdict: "listing_reconciled",
           source: "cz-ns",
           sourceName: "NS ČR",
           years: { from: 2026, to: 2026 },

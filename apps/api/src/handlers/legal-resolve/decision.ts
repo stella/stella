@@ -532,8 +532,6 @@ const resolveConstrainedDecision = async ({
         return panic("Unhandled decision identity answer");
     }
   };
-  // Every absence says what the reconciled listings know about it, so a
-  // reader can tell "not published" from "not ingested" without the publisher.
   const withAbsenceCoverage = async (
     response: DecisionResolveResponse,
   ): Promise<DecisionResolveResponse> => {

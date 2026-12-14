@@ -92,17 +92,11 @@ const yearRangeSchema = v.strictObject({ from: v.number(), to: v.number() });
  * year through the current year; every year the source holds when the
  * identifier names none).
  *
- * - `not_published`: every one of those years is in the publisher listing
- *   stella reconciled against its corpus, complete. The publisher does not
- *   list the decision, so scanning its site finds nothing more.
- * - `incomplete`: some of those years are reconciled with decisions stella is
- *   known to miss (`gapYears`), or are not reconciled (`unreconciledYears`);
- *   the publisher may hold it there and only there.
- * - `not_reconciled`: the source's listing is not reconciled at all.
+ * Reconciliation describes listing coverage only. Identifier matching is a separate read.
  */
 const decisionAbsenceSourceVerdictSchema = v.variant("verdict", [
   v.strictObject({
-    verdict: v.literal("not_published"),
+    verdict: v.literal("listing_reconciled"),
     source: v.string(),
     sourceName: v.string(),
     years: yearRangeSchema,

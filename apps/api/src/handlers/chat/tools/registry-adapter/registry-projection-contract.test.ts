@@ -2348,7 +2348,7 @@ const CONTRACT_CORPUS = {
             asOf: "2026-11-01",
             sources: [
               {
-                verdict: "not_published",
+                verdict: "listing_reconciled",
                 source: "cz-ns",
                 sourceName: "NS ČR",
                 years: { from: 2020, to: 2026 },

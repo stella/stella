@@ -23,7 +23,7 @@ const [readableText, withheldText, unavailableText] =
   decisionDocument.entries.text.options;
 const [coverageRead, coverageUnavailable] =
   notFound.entries.coverage.wrapped.options;
-const [notPublished, incompleteListing, notReconciled] =
+const [reconciledListing, incompleteListing, notReconciled] =
   coverageRead.entries.sources.item.options;
 
 const candidate = v.strictObject({
@@ -86,7 +86,7 @@ const coverage = v.optional(
         ...coverageRead.entries,
         sources: v.array(
           v.variant("verdict", [
-            projectionBranch(notPublished),
+            projectionBranch(reconciledListing),
             projectionBranch(incompleteListing),
             projectionBranch(notReconciled),
           ]),
