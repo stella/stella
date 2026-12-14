@@ -80,7 +80,7 @@ describe("Czech legal-document signatures", () => {
   });
 
   test.each([
-    "Jan Novák dne 1. 2. 2024 podal žalobu.",
+    "Karel Dvořák dne 1. 2. 2024 podal žalobu.",
     "Krajský soud v Brně rozhodl dne 6. ledna 2016 o žalobě.",
     "V řízení bylo dne 15. května 2023 rozhodnuto takto:",
     "Žalobce podal dne 3. 4. 2024 odvolání.",
