@@ -9,10 +9,8 @@ import {
   StoredCorpusValidationError,
 } from "@/api/lib/errors/tagged-errors";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
-import {
-  type CorpusPayload,
-  decisionBodyState,
-} from "@/api/lib/legal-search/corpus-content-hash";
+import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
+import { decisionBodyState } from "@/api/lib/legal-search/decision-body-state";
 
 export const decisionSections = (
   result: Pick<IngestionResult, "sections" | "fulltext">,

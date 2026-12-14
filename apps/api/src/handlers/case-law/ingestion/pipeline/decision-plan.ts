@@ -51,7 +51,6 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
@@ -61,6 +60,7 @@ import {
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { logger } from "@/api/lib/observability/logger";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 import { sortDeep } from "@/api/lib/sort-deep";

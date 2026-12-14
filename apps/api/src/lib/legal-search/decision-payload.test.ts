@@ -8,7 +8,7 @@ import { assertProperty } from "@stll/property-testing";
 import {
   decisionBodyState,
   payloadCarriesDocument,
-} from "./corpus-content-hash";
+} from "./decision-body-state";
 import { caseLawCanonicalPayload } from "./decision-payload";
 
 test("the canonical writer refuses publisher markers and error pages across sources", () => {

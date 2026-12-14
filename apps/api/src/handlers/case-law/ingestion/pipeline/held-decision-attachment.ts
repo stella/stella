@@ -79,7 +79,6 @@ import {
   encodeCollectionDocumentBody,
   validateCollectionDocumentPart,
 } from "@/api/lib/legal-search/collection-document-part";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
@@ -92,6 +91,7 @@ import {
   isIsirProceedingStruckOffTx,
   isIsirProceedingWithdrawal,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { HELD_DECISION_ATTACHMENTS } from "@/api/lib/legal-search/held-decision-attachment";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {

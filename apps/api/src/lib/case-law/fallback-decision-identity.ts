@@ -20,10 +20,8 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
-import {
-  corpusContentHash,
-  payloadCarriesDocument,
-} from "@/api/lib/legal-search/corpus-content-hash";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   decisionIdentifiersFromPersistedMetadata,
   storeDecisionIdentifiersInMetadata,
