@@ -45,8 +45,8 @@ jobs:
     # main alone, so a dispatch of an edited workflow on another branch
     # cannot read them. It needs no reviewer: a release runs on dispatch.
     environment: mobile-release
-    # Expo SDK 58 builds with Swift 6.2, which only Xcode 26 and later ship.
-    runs-on: macos-26
+    # App Store Connect requires the iOS 27 SDK (Xcode 27+) starting April 2027.
+    runs-on: xcode-27
     timeout-minutes: 60
     permissions:
       contents: read
@@ -58,11 +58,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # The image carries several Xcodes; the default may lag the newest.
+      # The image carries one or more Xcodes; prefer the newest non-beta install.
       - name: Select the newest Xcode
         run: |
           set -euo pipefail
-          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' ! -iname '*beta*' | sort -V | tail -n 1)"
+          xcode="$(find /Applications -maxdepth 1 \( -name 'Xcode_*.app' -o -name 'Xcode.app' \) ! -iname '*beta*' | sort -V | tail -n 1)"
           if [ -z "$xcode" ]; then
             echo "no Xcode on this image" >&2
             exit 1
