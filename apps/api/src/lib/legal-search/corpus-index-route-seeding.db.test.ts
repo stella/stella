@@ -185,7 +185,8 @@ const insertDocuments = async (
 };
 
 const register = async (
-  generation: "case_law_v5" | "case_law_v6" | "legislation_v2",
+  generation:
+    "case_law_v5" | "case_law_v6" | "legislation_v2" | "legislation_v4",
   status: "building" | "serving",
 ) => {
   const manifest = CORPUS_INDEX_MANIFESTS[generation];
@@ -382,6 +383,49 @@ test("a route that did not exist when the walk began stays unseeded until a pass
   expect(
     (await readSeedings(LEGISLATION))?.routes.map(({ state }) => state),
   ).toEqual(["seeded", "seeded"]);
+});
+
+test("a generation that records its countries is seeded on each of them and takes no row of another", async () => {
+  const target = {
+    family: "legislation",
+    generation: "legislation_v4",
+  } as const;
+  const routes = [
+    "legislation_v4_cze",
+    "legislation_v4_svk",
+    "legislation_v4_usa",
+  ];
+  await standUpUnseeded(
+    async (tx) =>
+      await insertDocuments(tx, [
+        { n: 1, country: "CZE" },
+        { n: 2, country: "POL" },
+        { n: 3, country: "SVK" },
+      ]),
+  );
+  await register("legislation_v4", "building");
+
+  expect(await advance(target, 5)).toMatchObject({
+    type: "advanced",
+    walked: 2,
+    seeded: 2,
+    pass: { number: 1, routes },
+  });
+  expect(await advance(target, 5)).toMatchObject({ type: "completed" });
+  expect(await statesOf(target)).toEqual([1, 3].map(documentId));
+  const seeded = async () =>
+    (await readSeedings(target))?.routes.map(({ indexId, state }) => [
+      indexId,
+      state,
+    ]);
+  // The United States has no document yet; its route is accounted for, and a
+  // country outside the record adds none.
+  const everyRoute = routes.map((indexId) => [indexId, "seeded"]);
+  expect(await seeded()).toEqual(everyRoute);
+  await standUpUnseeded(
+    async (tx) => await insertDocuments(tx, [{ n: 4, country: "USA" }]),
+  );
+  expect(await seeded()).toEqual(everyRoute);
 });
 
 test("a jurisdiction routed to a seeded route after its pass began unseeds the route", async () => {

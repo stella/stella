@@ -4,6 +4,7 @@ import {
   CASE_LAW_JURISDICTIONS,
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 
 import type { CaseLawIndexGroup } from "@/api/lib/legal-search/case-law-index-groups";
 import {
@@ -74,7 +75,7 @@ const EXPECTED_DIGESTS = {
   legislation_v3:
     "a3a9c8005b8475abc0565d4c9ff7aa41b2e9882a86e7202217789ea02c6aa8d0",
   legislation_v4:
-    "6ed56e5c0953d7f4ef73bf54fcb8d4e5b8a5e1765b27254ead26e981e706bbc7",
+    "de111b38912c856274867d6340eb73a7772f2cda55b0abac288e6498edb0f1a2",
 } as const satisfies Record<keyof typeof CORPUS_INDEX_MANIFESTS, string>;
 
 /** The case-law generations that hold every jurisdiction. */
@@ -1054,6 +1055,40 @@ test("legislation v3 is v2 under the v8 commit window and maturation", () => {
   });
 });
 
+test("legislation v4 holds the countries it records and no other; earlier generations hold any", () => {
+  const { legislation_v3: v3, legislation_v4: v4 } = CORPUS_INDEX_MANIFESTS;
+  const countries = ["CZE", "SVK", "USA"] as const;
+  expect(corpusIndexManifestScopeJurisdictions(v4)).toEqual(countries);
+  expect(corpusIndexManifestScopeJurisdictions(v3)).toBeNull();
+  // It may serve the family: every country searched in is one it holds.
+  expect(corpusIndexManifestIsPartial(v4)).toBe(false);
+  for (const country of PUBLIC_LEGISLATION_COUNTRIES) {
+    expect(countries).toContain(country);
+  }
+
+  for (const country of countries) {
+    const indexId = `legislation_v4_${country.toLowerCase()}`;
+    expect(corpusIndexIdFromManifest(v4, country)).toBe(indexId);
+    expect(requireCorpusIndexIdForManifest(v4, indexId)).toBe(indexId);
+    expect(corpusIndexRoute(v4, country)).toEqual({
+      indexId,
+      jurisdictionClause: undefined,
+    });
+  }
+  for (const other of ["POL", "ROU"]) {
+    const suffix = other.toLowerCase();
+    expect(corpusIndexManifestCoversJurisdiction(v4, other)).toBe(false);
+    expect(() => corpusIndexIdFromManifest(v4, other)).toThrow("does not hold");
+    expect(() =>
+      requireCorpusIndexIdForManifest(v4, `legislation_v4_${suffix}`),
+    ).toThrow("is not a manifest route");
+    expect(corpusIndexManifestCoversJurisdiction(v3, other)).toBe(true);
+    expect(corpusIndexIdFromManifest(v3, other)).toBe(
+      `legislation_v3_${suffix}`,
+    );
+  }
+});
+
 test("legislation v4 prunes by the last day a text applies and keeps ended texts in splits of their own", () => {
   const v4 = CORPUS_INDEX_MANIFESTS.legislation_v4;
   const { doc_mapping: mapping } = v4.engine.indexConfig;
@@ -1063,7 +1098,6 @@ test("legislation v4 prunes by the last day a text applies and keeps ended texts
     "jurisdiction",
     "window_era",
   ]);
-  expect(v4.route).toEqual(CORPUS_INDEX_MANIFESTS.legislation_v3.route);
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
     if (manifest.family === "legislation") {
       expect(legislationIndexWindowContract(manifest)).toEqual(

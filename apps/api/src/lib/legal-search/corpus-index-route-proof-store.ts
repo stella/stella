@@ -86,6 +86,7 @@ import type {
 import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   caseLawManifestGroups,
+  recordedLegislationIndexIds,
   registeredCorpusIndexGroups,
   resolveCorpusIndexGroupContract,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -528,13 +529,20 @@ type DeclaredRoute = { indexId: string; gate: RouteGate };
 
 /**
  * Every route the manifest declares, or null when its routing is open (one
- * index per jurisdiction, any jurisdiction), so the code cannot name them.
+ * index per jurisdiction, any jurisdiction), so the code cannot name them. A
+ * legislation generation that records its countries declares one route for
+ * each, whether or not it holds a document of that country yet.
  */
 const declaredRoutes = (
   manifest: CorpusIndexManifest,
 ): DeclaredRoute[] | null => {
-  if (manifest.family !== "case_law") {
-    return null;
+  if (manifest.family === "legislation") {
+    return (
+      recordedLegislationIndexIds(manifest)?.map((indexId) => ({
+        indexId,
+        gate: { type: "manifest" },
+      })) ?? null
+    );
   }
   const registered = new Map(
     registeredCorpusIndexGroups(manifest).map((group) => [
@@ -562,10 +570,18 @@ const declaredRoutes = (
   });
 };
 
+/**
+ * Whether the guarded flip can ever promote the generation: it reads a
+ * current proof of every declared route, and an open route set has none.
+ */
+export const corpusIndexManifestDeclaresRoutes = (
+  manifest: CorpusIndexManifest,
+): boolean => declaredRoutes(manifest) !== null;
+
 /** Why a route cannot be walked, or proven, now. */
 export type CorpusIndexRouteRefusal =
   | { type: "generation_absent" }
-  /** The manifest routes per jurisdiction; it declares no closed route set. */
+  /** The manifest routes any jurisdiction; it declares no closed route set. */
   | { type: "open_route_set" }
   | { type: "undeclared_route" }
   | {

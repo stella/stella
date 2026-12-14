@@ -58,6 +58,7 @@ import {
   type CorpusIndexManifest,
   corpusIndexManifestCoversJurisdiction,
   corpusIndexManifestDigest,
+  corpusIndexManifestScopeJurisdictions,
   type CorpusIndexRoute,
   corpusIndexRoute,
   requireCorpusIndexIdForManifest,
@@ -303,6 +304,17 @@ export const caseLawManifestGroups = (
     ),
   );
 };
+
+/**
+ * The physical indexes a legislation generation consists of, in declaration
+ * order of the countries it records, or null when it takes any country.
+ */
+export const recordedLegislationIndexIds = (
+  manifest: Extract<CorpusIndexManifest, { family: "legislation" }>,
+): readonly string[] | null =>
+  corpusIndexManifestScopeJurisdictions(manifest)?.map((country) =>
+    corpusIndexIdFromManifest(manifest, country),
+  ) ?? null;
 
 const groupIndexId = (
   manifest: CorpusIndexManifest,

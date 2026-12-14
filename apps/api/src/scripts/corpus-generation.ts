@@ -252,9 +252,10 @@ import {
   createCorpusIndexRouteProofBrake,
   runCorpusIndexRouteProofs,
 } from "@/api/lib/legal-search/corpus-index-route-proof-runner";
-import type {
-  CorpusIndexGenerationRouteProofs,
-  CurrentCorpusIndexRouteProof,
+import {
+  type CorpusIndexGenerationRouteProofs,
+  corpusIndexManifestDeclaresRoutes,
+  type CurrentCorpusIndexRouteProof,
 } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import {
   advanceCorpusIndexGenerationSeedingTx,
@@ -1930,6 +1931,18 @@ const describeOutcome = (
 
 type FlipAnswer = Awaited<ReturnType<typeof runCorpusIndexGenerationFlip>>;
 
+/** What became of the generation the flip replaced, and whether it can serve again. */
+const replacedLine = (family: CorpusFamily, from: string | null): string => {
+  if (from === null) {
+    return "";
+  }
+  return corpusIndexManifestDeclaresRoutes(
+    requireCorpusIndexManifest(family, from),
+  )
+    ? `; ${from} is building and can serve again through the same guard`
+    : `; ${from} is building, and this guard cannot return it to serving: it declares no closed route set to prove`;
+};
+
 const runServe = async (
   context: CommandContext,
   command: Extract<CorpusGenerationCommand, { type: "serve" }>,
@@ -2056,7 +2069,7 @@ const runServe = async (
         write(line);
       }
       write(
-        `Applied: ${target.family}/${target.generation} serves${outcome.evidence.from === null ? "" : `; ${outcome.evidence.from} is building and can serve again through the same guard`}. Receipt ${outcome.receiptId}.`,
+        `Applied: ${target.family}/${target.generation} serves${replacedLine(target.family, outcome.evidence.from)}. Receipt ${outcome.receiptId}.`,
       );
       return Result.ok(SERVE_EXIT.flipped);
     default:

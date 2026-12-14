@@ -18,6 +18,10 @@ import { panic } from "better-result";
  * declaration cannot: a group this generation routes but was not created with
  * has no physical index yet.
  *
+ * Legislation has no groups: a country has an index of its own. Through v3
+ * the set of countries is open; from v4 on the manifest records it, so the
+ * code can name every index the generation consists of.
+ *
  * Index creation is Plane's, not this repository's: nothing here calls
  * `CorpusIndexClient.createIndex`. The contract Plane owes a newly routed
  * group is therefore stated rather than enforced here — for every serving and
@@ -36,6 +40,12 @@ import {
   type CaseLawJurisdiction,
   isCaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import type { PublicLegislationCountry } from "@stll/api-contract/legislation-publication";
+import {
+  isPublicCountry,
+  PUBLIC_COUNTRIES,
+  type PublicCountry,
+} from "@stll/api-contract/public-country-capability";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -478,8 +488,21 @@ export type LegislationIndexWindowContract = {
 };
 
 /**
- * One document per stored version of a statute or a section, for every
- * country. Beyond v3 each document stores its copy's identity and epoch, so a
+ * A legislation generation that records its countries: each has an index of
+ * its own, named by its suffix here, and nothing else is written to the
+ * generation or read from it. Recorded in the manifest, so the set is part of
+ * the generation's identity: a further country needs a further generation.
+ */
+type RecordedLegislationRoute = {
+  type: "recorded_jurisdiction";
+  byJurisdiction: {
+    readonly [TCountry in PublicCountry]?: Lowercase<TCountry>;
+  };
+};
+
+/**
+ * One document per stored version of a statute or a section, for the
+ * countries its route records. Beyond v3 each document stores its copy's identity and epoch, so a
  * hit proves which copy it comes from; states its validity window on the
  * engine's timestamp field, so a read for a date skips the splits of texts
  * that ended before it; and holds its stems in its own language.
@@ -494,7 +517,7 @@ type LegislationV4Manifest = CorpusIndexManifestBase & {
     copyEpochField: typeof COPY_EPOCH_FIELD;
     window: LegislationIndexWindowContract;
   };
-  route: { type: "jurisdiction" };
+  route: RecordedLegislationRoute;
 };
 
 export type CorpusIndexManifest =
@@ -1122,6 +1145,21 @@ const CASE_LAW_INDEXES_CREATED_WITH_V13 = {
   scope: "recorded",
 } as const satisfies CaseLawManifestRoute;
 
+/**
+ * The countries legislation_v4 holds: every one whose statutes are public,
+ * and the United States, whose statutes are not public yet. The index ids,
+ * the routes a flip needs proven, the routes the seeding walk covers and the
+ * rows projected into the generation all derive from this record. It does not
+ * compile without a country the public search offers, since a reader of that
+ * country would find nothing in this generation.
+ */
+const LEGISLATION_INDEXES_CREATED_WITH_V4 = {
+  type: "recorded_jurisdiction",
+  byJurisdiction: { CZE: "cze", SVK: "svk", USA: "usa" },
+} as const satisfies RecordedLegislationRoute & {
+  byJurisdiction: Record<PublicLegislationCountry, string>;
+};
+
 const legislationFields = (): CorpusIndexFieldMapping[] => [
   ...commonFields(),
   rawField("status", { stored: false, fast: true }),
@@ -1550,7 +1588,7 @@ export const CORPUS_INDEX_MANIFESTS = deepFreeze({
       copyEpochField: COPY_EPOCH_FIELD,
       window: LEGISLATION_V4_WINDOW,
     },
-    route: { type: "jurisdiction" },
+    route: LEGISLATION_INDEXES_CREATED_WITH_V4,
   },
 } as const satisfies Record<
   CorpusIndexManifestGeneration,
@@ -2064,8 +2102,9 @@ export const corpusIndexConfigFromManifest = (
  * jurisdiction declared today reaches every generation and no generation is
  * edited to let it in. It still fails closed off the declared union: a country
  * code nobody declared a group for would otherwise derive an index of its own
- * that nothing ever created. Legislation keeps the deliberate one-index-per-
- * jurisdiction rule and therefore accepts any valid jurisdiction code.
+ * that nothing ever created. An open legislation generation keeps the
+ * deliberate one-index-per-jurisdiction rule and therefore accepts any valid
+ * jurisdiction code; one that records its countries accepts those.
  */
 export const corpusIndexIdFromManifest = (
   manifest: CorpusIndexManifest,
@@ -2087,6 +2126,14 @@ export const corpusIndexIdFromManifest = (
         ? indexId
         : panic(`Corpus index id exceeds storage limit: ${indexId}`);
     }
+    case "recorded_jurisdiction": {
+      const suffix = isPublicCountry(canonical)
+        ? manifest.route.byJurisdiction[canonical]
+        : undefined;
+      return suffix === undefined
+        ? panic(`${manifest.generation} does not hold ${jurisdiction}`)
+        : `${manifest.generation}_${suffix}`;
+    }
     default:
       manifest.route satisfies never;
       return panic(`Unhandled route: ${String(manifest.route)}`);
@@ -2094,9 +2141,9 @@ export const corpusIndexIdFromManifest = (
 };
 
 /**
- * Whether the generation holds this jurisdiction's decisions. Every
- * generation does, except a partial one, which holds only the jurisdictions
- * its route records.
+ * Whether the generation holds this jurisdiction's rows. Every generation
+ * does, except one limited to the jurisdictions its route records
+ * (`corpusIndexManifestScopeJurisdictions`).
  */
 export const corpusIndexManifestCoversJurisdiction = (
   manifest: CorpusIndexManifest,
@@ -2107,6 +2154,8 @@ export const corpusIndexManifestCoversJurisdiction = (
       return manifest.route.scope === undefined
         ? true
         : Object.hasOwn(manifest.route.byJurisdiction, jurisdiction);
+    case "recorded_jurisdiction":
+      return Object.hasOwn(manifest.route.byJurisdiction, jurisdiction);
     case "jurisdiction":
       return true;
     default:
@@ -2117,7 +2166,9 @@ export const corpusIndexManifestCoversJurisdiction = (
 
 /**
  * A partial generation never serves a family: promoting it would retire the
- * generation that holds every other jurisdiction.
+ * generation that holds every other jurisdiction. A legislation generation
+ * that records its countries is whole: its record includes every country the
+ * family is searched in.
  */
 export const corpusIndexManifestIsPartial = (
   manifest: CorpusIndexManifest,
@@ -2125,17 +2176,32 @@ export const corpusIndexManifestIsPartial = (
   manifest.route.type === "case_law_group" &&
   manifest.route.scope !== undefined;
 
-/** The jurisdictions a partial generation holds, or null for a whole one. */
+/**
+ * The jurisdictions the generation is limited to, in declaration order: those
+ * of a partial case-law generation, or of a legislation generation that
+ * records its countries. Null when it takes every jurisdiction.
+ */
 export const corpusIndexManifestScopeJurisdictions = (
   manifest: CorpusIndexManifest,
-): readonly CaseLawJurisdiction[] | null => {
-  // Bound once: a property narrowing does not survive into the callback.
+): readonly PublicCountry[] | null => {
   const { route } = manifest;
-  return route.type === "case_law_group" && route.scope !== undefined
-    ? CASE_LAW_JURISDICTIONS.filter((jurisdiction) =>
-        Object.hasOwn(route.byJurisdiction, jurisdiction),
-      )
-    : null;
+  switch (route.type) {
+    case "case_law_group":
+      return route.scope === undefined
+        ? null
+        : CASE_LAW_JURISDICTIONS.filter((jurisdiction) =>
+            Object.hasOwn(route.byJurisdiction, jurisdiction),
+          );
+    case "recorded_jurisdiction":
+      return PUBLIC_COUNTRIES.filter((country) =>
+        Object.hasOwn(route.byJurisdiction, country),
+      );
+    case "jurisdiction":
+      return null;
+    default:
+      route satisfies never;
+      return panic(`Unhandled route: ${String(route)}`);
+  }
 };
 
 /** How many jurisdictions this manifest routes into one physical index. */
@@ -2154,6 +2220,7 @@ const manifestIndexJurisdictionCount = (
           corpusIndexId(manifest.generation, jurisdiction) === indexId,
       ).length;
     case "jurisdiction":
+    case "recorded_jurisdiction":
       return 1;
     default:
       manifest.route satisfies never;
@@ -2222,6 +2289,14 @@ export const requireCorpusIndexIdForManifest = (
         (jurisdiction) =>
           corpusIndexManifestCoversJurisdiction(manifest, jurisdiction) &&
           corpusIndexIdFromManifest(manifest, jurisdiction) === indexId,
+      )
+        ? indexId
+        : panic(
+            `Corpus index id is not a manifest route: ${manifest.generation}/${indexId}`,
+          );
+    case "recorded_jurisdiction":
+      return Object.values(manifest.route.byJurisdiction).some(
+        (suffix) => `${manifest.generation}_${suffix}` === indexId,
       )
         ? indexId
         : panic(

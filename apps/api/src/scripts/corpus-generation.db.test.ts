@@ -402,33 +402,36 @@ describe("corpus generation operator command", () => {
     expect(unregistered.err).toContain("refused (registry: not_registered)");
 
     await db.insert(corpusIndexGenerations).values(
-      (["case_law_v9", "legislation_v2"] as const).map((generation) => {
-        const manifest = CORPUS_INDEX_MANIFESTS[generation];
-        return {
-          family: manifest.family,
-          generation,
-          cluster: "q09" as const,
-          manifestDigest: corpusIndexManifestDigest(manifest),
-          status: "building" as const,
-        };
-      }),
+      (["case_law_v9", "legislation_v3", "legislation_v4"] as const).map(
+        (generation) => {
+          const manifest = CORPUS_INDEX_MANIFESTS[generation];
+          return {
+            family: manifest.family,
+            generation,
+            cluster: "q09" as const,
+            manifestDigest: corpusIndexManifestDigest(manifest),
+            status: "building" as const,
+          };
+        },
+      ),
     );
     const partial = await run({ args: caseLaw("serve", "case_law_v9") });
     expect(partial.code).toBe(10);
     expect(partial.err).toContain("refused (registry: partial_generation)");
-    // Legislation routes per jurisdiction: no route set to prove, so it
-    // never flips through this guard.
-    const legislation = await run({
-      args: [
-        "serve",
-        "--family",
-        "legislation",
-        "--generation",
-        "legislation_v2",
-      ],
-    });
-    expect(legislation.code).toBe(11);
-    expect(legislation.err).toContain("no closed route set");
+    // An open legislation generation has no route set to prove, so it never
+    // flips through this guard; one that records its countries needs each.
+    const serveLegislation = async (generation: string) =>
+      await run({
+        args: ["serve", "--family", "legislation", "--generation", generation],
+      });
+    const open = await serveLegislation("legislation_v3");
+    expect(open.code).toBe(11);
+    expect(open.err).toContain("no closed route set");
+    const recorded = await serveLegislation("legislation_v4");
+    expect(recorded.code).toBe(11);
+    for (const country of ["cze", "svk", "usa"]) {
+      expect(recorded.err).toContain(`legislation_v4_${country}: never proven`);
+    }
 
     const missingEndpoint = await run({
       args: caseLaw("serve", "case_law_v9"),
@@ -481,7 +484,7 @@ describe("corpus generation operator command", () => {
       expect(refused.code).toBe(1);
       expect(refused.err).toContain("Usage:");
     }
-    expect(await registryRows()).toHaveLength(2);
+    expect(await registryRows()).toHaveLength(3);
     expect(await auditCounts()).toEqual([]);
   });
 
