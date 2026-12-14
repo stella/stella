@@ -332,7 +332,7 @@ const listSlicePass = async (
       ) {
         return Result.err(
           new AdapterFetchError({
-            message: `Overlapping pages covered ${listing.keyed.size} documents of ${listing.publisherCount}`,
+            message: `Overlapping pages covered ${listing.keyed.size} documents of ${listing.publisherCount ?? "an unstated count"}`,
             adapterKey,
             cursor: slice,
           }),
