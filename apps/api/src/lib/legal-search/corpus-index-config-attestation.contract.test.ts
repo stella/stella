@@ -71,29 +71,37 @@ const SHAPES = Object.values(CORPUS_INDEX_MANIFESTS)
 describe.skipIf(!runEngineTests)("the configuration of", () => {
   const stage = Number(process.env["STELLA_CORPUS_ENGINE_TEST_STAGE"] ?? 0);
 
-  // timeout: creates an index on a real engine.
-  // Each shape uses a distinct indexId, so attestations run concurrently.
-  test.concurrent.each(SHAPES)(
-    "$name is admitted as the engine reports it",
-    async ({ contract }) => {
-      const { indexId, manifest } = contract;
-      const admission = async () =>
-        await admitCorpusIndexWrites({
-          client,
-          manifest,
-          indexId,
-          observer: "unobserved",
-        });
-      if (stage > 0) {
-        // Created by the build before this one.
-        expect(await admission()).toEqual({ type: "admitted" });
-        (await client.deleteIndex(indexId, "unobserved")).unwrap();
-      }
-      expect(await admission()).toMatchObject({ type: "refused" });
-      (
-        await client.createIndex(corpusIndexGroupConfig(contract), "unobserved")
-      ).unwrap();
-      expect(await admission()).toEqual({ type: "admitted" });
+  // timeout: creates indexes on a real engine.
+  // Each shape uses a distinct indexId, so attestations run concurrently via
+  // Promise.all (fetch-global-guard's onTestFinished disallows test.concurrent).
+  test(
+    "every declared generation configuration is admitted as the engine reports it",
+    async () => {
+      await Promise.all(
+        SHAPES.map(async ({ name, contract }) => {
+          const { indexId, manifest } = contract;
+          const admission = async () =>
+            await admitCorpusIndexWrites({
+              client,
+              manifest,
+              indexId,
+              observer: "unobserved",
+            });
+          if (stage > 0) {
+            // Created by the build before this one.
+            expect(await admission(), name).toEqual({ type: "admitted" });
+            (await client.deleteIndex(indexId, "unobserved")).unwrap();
+          }
+          expect(await admission(), name).toMatchObject({ type: "refused" });
+          (
+            await client.createIndex(
+              corpusIndexGroupConfig(contract),
+              "unobserved",
+            )
+          ).unwrap();
+          expect(await admission(), name).toEqual({ type: "admitted" });
+        }),
+      );
     },
     ENGINE_TIMEOUT_MS,
   );

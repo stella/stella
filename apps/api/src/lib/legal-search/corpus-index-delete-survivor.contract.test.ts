@@ -340,131 +340,133 @@ describe.skipIf(!runEngineTests)(
       );
     }, TEST_TIMEOUT_MS);
 
-    test.concurrent(
-      "a survivor is declared, and a new delete settles it",
+    // Run both independent two-cycle delete checks concurrently via Promise.all
+    // (fetch-global-guard's onTestFinished disallows test.concurrent).
+    test(
+      "single-revision and grouped-revision survivors are declared and settled by a new delete",
       async () => {
-        const indexId = SINGLE_INDEX_ID;
-        await ingestRevision({ indexId, write: 0 });
-        const first = await deleteRevision(indexId);
-        // The same revision again, after the task: the split it lands in is
-        // created after the task and carries its opstamp, so the task can
-        // never reach it.
-        await ingestRevision({ indexId, write: 1 });
+        const runSingleSurvivor = async () => {
+          const indexId = SINGLE_INDEX_ID;
+          await ingestRevision({ indexId, write: 0 });
+          const first = await deleteRevision(indexId);
+          // The same revision again, after the task: the split it lands in is
+          // created after the task and carries its opstamp, so the task can
+          // never reach it.
+          await ingestRevision({ indexId, write: 1 });
 
-        const survivor = await verifyOnceCaughtUp({ indexId, task: first });
+          const survivor = await verifyOnceCaughtUp({ indexId, task: first });
 
-        if (survivor.status !== "pending" || survivor.reason !== "survivor") {
-          throw new Error(
-            `expected a survivor, got ${JSON.stringify(survivor)}`,
-          );
-        }
-        expect(survivor.remainingRevisionCount).toBe(DOCUMENTS_PER_WRITE);
-        expect(survivor.settlement.laggingProvingSplits).toEqual([]);
-        expect(survivor.settlement.laggingExcludedSplits).toEqual([]);
-        expect(survivor.reissue.deleteOpstamp).toBe(first.opstamp);
-
-        // What the reissued cleanup does: a new delete for the same revision.
-        const second = await deleteRevision(indexId);
-        expect(second.opstamp).toBeGreaterThan(first.opstamp);
-
-        const settled = await verifyOnceCaughtUp({ indexId, task: second });
-
-        expect(settled.status).toBe("verified");
-      },
-      TEST_TIMEOUT_MS,
-    );
-
-    // A first-only or last-only count must not settle the whole revision group.
-    test.concurrent(
-      "a grouped delete counts an asymmetric survivor in either revision order",
-      async () => {
-        const indexId = GROUPED_INDEX_ID;
-        await ingestRevision({
-          indexId,
-          write: 2,
-          revision: GROUP_FIRST_REVISION,
-        });
-        await ingestRevision({
-          indexId,
-          write: 3,
-          revision: GROUP_SECOND_REVISION,
-        });
-        const first = await deleteRevision(indexId, GROUP_REVISIONS);
-        const initial = await verifyOnceCaughtUp({
-          indexId,
-          task: first,
-          intentIds: GROUP_REVISIONS,
-        });
-        expect(initial.status).toBe("verified");
-
-        // The first revision is gone; only the second is written after the task.
-        await ingestRevision({
-          indexId,
-          write: 4,
-          revision: GROUP_SECOND_REVISION,
-        });
-        await ingestRevision({
-          indexId,
-          write: 5,
-          revision: UNRELATED_REVISION,
-        });
-        const clean = await client.search({
-          indexId,
-          query: corpusProjectionRevisionsQuery([GROUP_FIRST_REVISION]),
-          maxHits: 0,
-          observer: "unobserved",
-        });
-        if (clean.isErr()) {
-          throw clean.error;
-        }
-        expect(clean.value.numHits).toBe(0);
-        const remaining = await client.search({
-          indexId,
-          query: corpusProjectionRevisionsQuery([GROUP_SECOND_REVISION]),
-          maxHits: 0,
-          observer: "unobserved",
-        });
-        if (remaining.isErr()) {
-          throw remaining.error;
-        }
-        expect(remaining.value.numHits).toBe(DOCUMENTS_PER_WRITE);
-
-        for (const intentIds of [
-          GROUP_REVISIONS,
-          GROUP_REVISIONS.toReversed(),
-        ]) {
-          const result = await verifyOnceCaughtUp({
-            indexId,
-            task: first,
-            intentIds,
-          });
-          if (result.status !== "pending" || result.reason !== "survivor") {
-            panic(
-              "Expected the remaining grouped revision to prevent settlement",
+          if (survivor.status !== "pending" || survivor.reason !== "survivor") {
+            throw new Error(
+              `expected a survivor, got ${JSON.stringify(survivor)}`,
             );
           }
-          expect(result.remainingRevisionCount).toBe(DOCUMENTS_PER_WRITE);
-          expect(result.reissue.intentIds).toEqual(intentIds);
-        }
+          expect(survivor.remainingRevisionCount).toBe(DOCUMENTS_PER_WRITE);
+          expect(survivor.settlement.laggingProvingSplits).toEqual([]);
+          expect(survivor.settlement.laggingExcludedSplits).toEqual([]);
+          expect(survivor.reissue.deleteOpstamp).toBe(first.opstamp);
 
-        const second = await deleteRevision(indexId, GROUP_REVISIONS);
-        expect(second.opstamp).toBeGreaterThan(first.opstamp);
-        const settled = await verifyOnceCaughtUp({
-          indexId,
-          task: second,
-          intentIds: GROUP_REVISIONS,
-        });
-        expect(settled.status).toBe("verified");
-        const unrelated = await client.search({
-          indexId,
-          query: corpusProjectionRevisionsQuery([UNRELATED_REVISION]),
-          maxHits: 0,
-          observer: "unobserved",
-        });
-        if (unrelated.isErr()) {
-          throw unrelated.error;
-        }
-        expect(unrelated.value.numHits).toBe(DOCUMENTS_PER_WRITE);
+          // What the reissued cleanup does: a new delete for the same revision.
+          const second = await deleteRevision(indexId);
+          expect(second.opstamp).toBeGreaterThan(first.opstamp);
+
+          const settled = await verifyOnceCaughtUp({ indexId, task: second });
+
+          expect(settled.status).toBe("verified");
+        };
+
+        // A first-only or last-only count must not settle the whole revision group.
+        const runGroupedSurvivor = async () => {
+          const indexId = GROUPED_INDEX_ID;
+          await ingestRevision({
+            indexId,
+            write: 2,
+            revision: GROUP_FIRST_REVISION,
+          });
+          await ingestRevision({
+            indexId,
+            write: 3,
+            revision: GROUP_SECOND_REVISION,
+          });
+          const first = await deleteRevision(indexId, GROUP_REVISIONS);
+          const initial = await verifyOnceCaughtUp({
+            indexId,
+            task: first,
+            intentIds: GROUP_REVISIONS,
+          });
+          expect(initial.status).toBe("verified");
+
+          // The first revision is gone; only the second is written after the task.
+          await ingestRevision({
+            indexId,
+            write: 4,
+            revision: GROUP_SECOND_REVISION,
+          });
+          await ingestRevision({
+            indexId,
+            write: 5,
+            revision: UNRELATED_REVISION,
+          });
+          const clean = await client.search({
+            indexId,
+            query: corpusProjectionRevisionsQuery([GROUP_FIRST_REVISION]),
+            maxHits: 0,
+            observer: "unobserved",
+          });
+          if (clean.isErr()) {
+            throw clean.error;
+          }
+          expect(clean.value.numHits).toBe(0);
+          const remaining = await client.search({
+            indexId,
+            query: corpusProjectionRevisionsQuery([GROUP_SECOND_REVISION]),
+            maxHits: 0,
+            observer: "unobserved",
+          });
+          if (remaining.isErr()) {
+            throw remaining.error;
+          }
+          expect(remaining.value.numHits).toBe(DOCUMENTS_PER_WRITE);
+
+          for (const intentIds of [
+            GROUP_REVISIONS,
+            GROUP_REVISIONS.toReversed(),
+          ]) {
+            const result = await verifyOnceCaughtUp({
+              indexId,
+              task: first,
+              intentIds,
+            });
+            if (result.status !== "pending" || result.reason !== "survivor") {
+              panic(
+                "Expected the remaining grouped revision to prevent settlement",
+              );
+            }
+            expect(result.remainingRevisionCount).toBe(DOCUMENTS_PER_WRITE);
+            expect(result.reissue.intentIds).toEqual(intentIds);
+          }
+
+          const second = await deleteRevision(indexId, GROUP_REVISIONS);
+          expect(second.opstamp).toBeGreaterThan(first.opstamp);
+          const settled = await verifyOnceCaughtUp({
+            indexId,
+            task: second,
+            intentIds: GROUP_REVISIONS,
+          });
+          expect(settled.status).toBe("verified");
+          const unrelated = await client.search({
+            indexId,
+            query: corpusProjectionRevisionsQuery([UNRELATED_REVISION]),
+            maxHits: 0,
+            observer: "unobserved",
+          });
+          if (unrelated.isErr()) {
+            throw unrelated.error;
+          }
+          expect(unrelated.value.numHits).toBe(DOCUMENTS_PER_WRITE);
+        };
+
+        await Promise.all([runSingleSurvivor(), runGroupedSurvivor()]);
       },
       TEST_TIMEOUT_MS,
     );
