@@ -68,6 +68,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { AdapterFetchError } from "./adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "./adapter-manifest";
+import { decodeCharacterReferencesInDecision } from "./body-character-references";
 import type { DecisionSupplementKind } from "./decision-supplement-kind";
 import {
   type DocumentStagePageOptions,
@@ -649,6 +650,16 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
     if (decision !== raw) {
       return toPlainTextIngestionResult<T>(
         { ...decision, sharedTextRuleEvidence },
+        metadataUrlSchema,
+      );
+    }
+    // A character reference a reader left in the body reads as its
+    // character, at every depth, as labels read. One that spells a refused
+    // control stays printed.
+    const body = decodeCharacterReferencesInDecision(raw);
+    if (body !== raw) {
+      return toPlainTextIngestionResult<T>(
+        { ...body, sharedTextRuleEvidence },
         metadataUrlSchema,
       );
     }
