@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -12,7 +13,8 @@ import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import {
   type DictationPreferences,
-  readDictationPreferences,
+  type DictationPreferencesUnreadableError,
+  readDictationChoice,
   writeDictationPreferences,
 } from "@/state/dictation-preferences";
 import { type AccountStore, keyPart } from "@/state/recent-searches";
@@ -66,7 +68,7 @@ const writeSyncMeta = async (
 };
 
 /** Projects local preferences into the portable synced wire payload, retaining synced desktop-only fields. */
-export const toSyncedDictationPreferences = (
+const toSyncedDictationPreferences = (
   preferences: DictationPreferences,
   updatedAt: number,
   retained: Pick<SyncMeta, "cleanupInstructions" | "cleanupModel"> = EMPTY_META,
@@ -171,19 +173,27 @@ export const pullDictationPreferences = async ({
   readonly now?: () => number;
   readonly source: AccessTokenSource;
   readonly store: AccountStore;
-}): Promise<DictationPreferences> => {
-  const local = await readDictationPreferences(store, account);
+}): Promise<
+  Result<DictationPreferences, DictationPreferencesUnreadableError>
+> => {
+  const localChoice = await readDictationChoice(store, account);
+  if (localChoice.isErr()) {
+    return localChoice;
+  }
+  const local = localChoice.value;
   const meta = await readSyncMeta(store, account);
   if (meta.pendingPush) {
-    return await pushDictationPreferences({
-      account,
-      fetch,
-      local,
-      now,
-      source,
-      store,
-      timestampOverride: meta.updatedAt > 0 ? meta.updatedAt : undefined,
-    });
+    return Result.ok(
+      await pushDictationPreferences({
+        account,
+        fetch,
+        local,
+        now,
+        source,
+        store,
+        timestampOverride: meta.updatedAt > 0 ? meta.updatedAt : undefined,
+      }),
+    );
   }
   const response = await requestApi({
     fetch,
@@ -197,7 +207,7 @@ export const pullDictationPreferences = async ({
     response.value.updatedAt === 0 ||
     response.value.updatedAt <= meta.updatedAt
   ) {
-    return local;
+    return Result.ok(local);
   }
   const merged = mergeSyncedDictationPreferences(local, response.value);
   await writeDictationPreferences(store, account, merged);
@@ -208,5 +218,5 @@ export const pullDictationPreferences = async ({
     cleanupInstructions: response.value.cleanupInstructions,
     cleanupModel: response.value.cleanupModel,
   }).catch(() => undefined);
-  return merged;
+  return Result.ok(merged);
 };

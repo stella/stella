@@ -61,12 +61,14 @@ export const DictationSetting = ({
 }) => {
   const t = useTranslations("settings");
   const read = async () =>
-    await pullDictationPreferences({
-      account: session,
-      fetch,
-      source,
-      store: deviceAccountStore,
-    }).catch(() => DEFAULT_DICTATION_PREFERENCES);
+    (
+      await pullDictationPreferences({
+        account: session,
+        fetch,
+        source,
+        store: deviceAccountStore,
+      })
+    ).unwrapOr(DEFAULT_DICTATION_PREFERENCES);
   const [stored, setStored] = useState(read);
   const [models] = useState(
     async () => await readDictationModels({ fetch, source }),

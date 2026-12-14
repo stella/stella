@@ -8,7 +8,6 @@
  */
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
-import { Temporal } from "temporal-polyfill";
 import * as v from "valibot";
 
 import {
@@ -25,6 +24,7 @@ import {
   dictationPreferencesSchema,
   type SyncedDictationPreferences,
 } from "@stll/api-contract/dictation-preferences";
+import { Temporal } from "@stll/time";
 import {
   LEARNED_FIX_LIMIT,
   LEARNED_FIX_STATUSES,

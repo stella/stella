@@ -111,7 +111,7 @@ describe("dictation preferences sync", () => {
     });
 
     const fetch: Fetch = async (input) => {
-      expect(String(input)).toEndWith(DICTATION_PREFERENCES_PATH);
+      expect(input).toEndWith(DICTATION_PREFERENCES_PATH);
       return Response.json({
         modelId: "elevenlabs/scribe-v3",
         cleanup: true,
@@ -124,12 +124,14 @@ describe("dictation preferences sync", () => {
       });
     };
 
-    const result = await pullDictationPreferences({
-      account: ACCOUNT,
-      fetch,
-      source: sourceFor(fetch),
-      store,
-    });
+    const result = (
+      await pullDictationPreferences({
+        account: ACCOUNT,
+        fetch,
+        source: sourceFor(fetch),
+        store,
+      })
+    ).unwrap();
 
     expect(result.microphone).toBe("system");
     expect(result.modelId).toBeNull();
@@ -194,12 +196,14 @@ describe("dictation preferences sync", () => {
       sent.push({ method: init?.method ?? "GET", body: parsed });
       return Response.json(parsed);
     };
-    const synced = await pullDictationPreferences({
-      account: ACCOUNT,
-      fetch: onlineFetch,
-      source: sourceFor(onlineFetch),
-      store,
-    });
+    const synced = (
+      await pullDictationPreferences({
+        account: ACCOUNT,
+        fetch: onlineFetch,
+        source: sourceFor(onlineFetch),
+        store,
+      })
+    ).unwrap();
 
     expect(sent).toHaveLength(1);
     expect(sent[0]?.method).toBe("PUT");
@@ -221,12 +225,14 @@ describe("dictation preferences sync", () => {
         updatedAt: 1000,
       });
 
-    const pulled = await pullDictationPreferences({
-      account: ACCOUNT,
-      fetch: pullFetch,
-      source: sourceFor(pullFetch),
-      store,
-    });
+    const pulled = (
+      await pullDictationPreferences({
+        account: ACCOUNT,
+        fetch: pullFetch,
+        source: sourceFor(pullFetch),
+        store,
+      })
+    ).unwrap();
 
     let pushedBody: unknown = null;
     const pushFetch: Fetch = async (_input, init) => {
