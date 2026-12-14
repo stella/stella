@@ -266,16 +266,91 @@ jobs:
         with:
           commit-message: "chore: sync CI image inventory"
 
-  dependabot-bun-autofix:
-    name: Autofix Dependabot dependency update
+  # A Cargo update builds the crates it changed, whose build scripts and
+  # macros run here. This job hands off only the generated directories as an
+  # artifact; the job below places the ones it selects itself, and the CI
+  # drift job proves the pushed bytes match a fresh build.
+  dependabot-cargo-wasm:
+    name: Rebuild WebAssembly for a Dependabot Cargo update
     if: >-
       github.actor != 'autofix-ci[bot]'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && startsWith(github.event.pull_request.head.ref, 'dependabot/cargo/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Dependabot head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+          bun-version-file: "package.json"
+
+      - name: Select WebAssembly to rebuild
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          git diff --name-only -z --no-renames "$BASE_SHA" "$HEAD_SHA" --
+          | bun --no-install --no-env-file scripts/dependabot-cargo-wasm.ts select
+          >> "$GITHUB_OUTPUT"
+
+      # The build formats the bindings with the root formatter, as the CI
+      # drift job's install does.
+      - name: Install dependencies
+        if: steps.select.outputs.ids != ''
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun install --frozen-lockfile --ignore-scripts --filter @stll/scan-engine --filter stella
+        env:
+          NPM_TOKEN: ""
+
+      - name: Build WebAssembly
+        if: steps.select.outputs.ids != ''
+        timeout-minutes: 20
+        env:
+          WASM_IDS: ${{ steps.select.outputs.ids }}
+        run: |
+          set -euo pipefail
+          read -r -a ids <<< "$WASM_IDS"
+          bun --no-env-file scripts/dependabot-cargo-wasm.ts build "$RUNNER_TEMP/cargo-wasm" "${ids[@]}"
+
+      - name: Upload WebAssembly
+        if: steps.select.outputs.ids != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependabot-cargo-wasm
+          path: ${{ runner.temp }}/cargo-wasm/
+          retention-days: 1
+          if-no-files-found: error
+
+  dependabot-bun-autofix:
+    name: Autofix Dependabot dependency update
+    needs: dependabot-cargo-wasm
+    # Bun updates skip the WebAssembly job; a Cargo update waits for it.
+    if: >-
+      !cancelled()
+      && (needs.dependabot-cargo-wasm.result == 'success'
+          || needs.dependabot-cargo-wasm.result == 'skipped')
+      && github.actor != 'autofix-ci[bot]'
       && github.event.pull_request.user.login == 'dependabot[bot]'
       && github.event.pull_request.head.repo.full_name == github.repository
       && (startsWith(github.event.pull_request.head.ref, 'dependabot/bun/')
           || startsWith(github.event.pull_request.head.ref, 'dependabot/cargo/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # The rebuilt WebAssembly comes from this run's artifacts.
+    permissions:
+      actions: read
+      contents: read
     env:
       DEPENDABOT_CHANGESET_PATH: .changeset/dependabot-dependencies-${{ github.event.pull_request.number }}.md
       # autofix-ci/action v1.3.4 declares Node 24 support, but its action
@@ -322,6 +397,41 @@ jobs:
           scripts/fix-tauri-package-alignment.ts
           scripts/check-patched-dependencies.ts
           scripts/fix-patched-dependencies.ts
+          scripts/dependabot-cargo-wasm.ts
+          scripts/generated-files.ts
+          packages/scripts/src/generated-files.ts
+          scripts/download-run-artifact.sh
+
+      # The selection is made here from the trusted manifest, never taken from
+      # the build job: only these directories are read from its artifact.
+      - name: Select rebuilt WebAssembly
+        id: wasm
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          git diff --name-only -z --no-renames "$BASE_SHA" "$HEAD_SHA" --
+          | bun --no-install --no-env-file scripts/dependabot-cargo-wasm.ts select
+          >> "$GITHUB_OUTPUT"
+
+      - name: Download rebuilt WebAssembly
+        if: steps.wasm.outputs.ids != ''
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/download-run-artifact.sh
+          --name dependabot-cargo-wasm
+          --path "$RUNNER_TEMP/cargo-wasm"
+
+      - name: Place rebuilt WebAssembly
+        if: steps.wasm.outputs.ids != ''
+        env:
+          WASM_IDS: ${{ steps.wasm.outputs.ids }}
+        run: |
+          set -euo pipefail
+          read -r -a ids <<< "$WASM_IDS"
+          bun --no-install --no-env-file scripts/dependabot-cargo-wasm.ts place "$RUNNER_TEMP/cargo-wasm" "${ids[@]}"
 
       - name: Align Tauri counterparts
         id: tauri
@@ -382,6 +492,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TAURI_ALLOWED: ${{ steps.tauri.outputs.allowed }}
           PATCHES_ALLOWED: ${{ steps.patches.outputs.allowed }}
+          WASM_ALLOWED: ${{ steps.wasm.outputs.outputs }}
         run: |
           set -euo pipefail
 
@@ -404,8 +515,15 @@ jobs:
             [[ -n "$path" ]] || continue
             patch_excludes+=(":(exclude,literal)$path")
           done
-          unexpected_tracked="$(git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${tauri_excludes[@]}" "${patch_excludes[@]}")"
-          unexpected_untracked="$(git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${patch_excludes[@]}")"
+          # The generated directories of the WebAssembly selected above.
+          IFS='|' read -r -a wasm_outputs <<< "$WASM_ALLOWED"
+          wasm_excludes=()
+          for output in "${wasm_outputs[@]}"; do
+            [[ -n "$output" ]] || continue
+            wasm_excludes+=(":(exclude,glob)$output")
+          done
+          unexpected_tracked="$(git diff --name-only "$HEAD_SHA" -- . ':(exclude)bun.lock' ':(exclude)package.json' ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${tauri_excludes[@]}" "${patch_excludes[@]}" "${wasm_excludes[@]}")"
+          unexpected_untracked="$(git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "${patch_excludes[@]}" "${wasm_excludes[@]}")"
           if [[ -n "${unexpected_tracked}${unexpected_untracked}" ]]; then
             echo "::error::Autofix changed files outside dependency repair outputs."
             git status --short
