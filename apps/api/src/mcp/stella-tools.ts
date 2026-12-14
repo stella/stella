@@ -67,11 +67,8 @@ import {
   SEARCH_CALL_SURFACE,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { dateOfBirthFromColumns } from "@/api/handlers/contacts/person-details";
-import {
-  identifyOrganizationJurisdictions,
-  normalizePracticeJurisdictions,
-  upsertPracticeJurisdictions,
-} from "@/api/handlers/organization-settings/practice-jurisdictions";
+import { savePracticeJurisdictions } from "@/api/handlers/organization-settings/practice-jurisdictions";
+import type { RawJurisdictionInput } from "@/api/handlers/organization-settings/practice-jurisdictions";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -539,9 +536,7 @@ const setPracticeJurisdictionsArgsSchema = nullAsAbsent(
 
 // MCP tool inputs are snake_case; the persisted jurisdiction shape is
 // camelCase.
-type PracticeJurisdictionHandlerInput = Parameters<
-  typeof normalizePracticeJurisdictions
->[0][number];
+type PracticeJurisdictionHandlerInput = RawJurisdictionInput;
 
 const toPracticeJurisdiction = (
   jurisdiction: v.InferOutput<typeof practiceJurisdictionInputSchema>,
@@ -3330,34 +3325,22 @@ const handleSetPracticeJurisdictionsTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
-  const primaryCount = parsed.output.jurisdictions.filter(
-    (jurisdiction) => jurisdiction.is_primary,
-  ).length;
-  if (primaryCount > 1) {
+  const saved = await context.scopedDb(
+    async (tx) =>
+      await savePracticeJurisdictions({
+        organizationId: context.organizationId,
+        requested: parsed.output.jurisdictions.map(toPracticeJurisdiction),
+        recordAuditEvent: context.recordAuditEvent,
+        tx,
+      }),
+  );
+  if (Result.isError(saved)) {
     return errorResult("Only one jurisdiction can be primary");
   }
 
-  const practiceJurisdictions = normalizePracticeJurisdictions(
-    parsed.output.jurisdictions.map(toPracticeJurisdiction),
-  );
-
-  await context.scopedDb(async (tx) => {
-    await upsertPracticeJurisdictions({
-      organizationId: context.organizationId,
-      practiceJurisdictions,
-      recordAuditEvent: context.recordAuditEvent,
-      tx,
-    });
-  });
-
-  identifyOrganizationJurisdictions(
-    context.organizationId,
-    practiceJurisdictions,
-  );
-
   return toolDataResult(
     projectionPayload(SET_PRACTICE_JURISDICTIONS_PROJECTION, {
-      practiceJurisdictions,
+      practiceJurisdictions: saved.value,
     }),
   );
 };

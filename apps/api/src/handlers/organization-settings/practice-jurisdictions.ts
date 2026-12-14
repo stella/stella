@@ -1,3 +1,4 @@
+import { Result, TaggedError } from "better-result";
 import { eq } from "drizzle-orm";
 
 import { isCountryCode } from "@stll/country-codes";
@@ -5,15 +6,18 @@ import { isCountryCode } from "@stll/country-codes";
 import { libraryUsageItems, organizationSettings } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { detached } from "@/api/lib/analytics/capture";
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIBRARY_USAGE_DUE_NOW } from "@/api/lib/templates/library-usage/recount";
+import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
-type RawJurisdictionInput = {
+export type RawJurisdictionInput = {
   countryCode: string;
   isPrimary: boolean;
 };
@@ -21,7 +25,7 @@ type RawJurisdictionInput = {
 // Drops entries whose countryCode is not in @stll/country-codes, deduplicates
 // by canonical (uppercased) code, and ensures at most one entry is primary.
 // If none was flagged, promote the first normalized item.
-export const normalizePracticeJurisdictions = (
+const normalizePracticeJurisdictions = (
   jurisdictions: readonly RawJurisdictionInput[],
 ): PracticeJurisdiction[] => {
   const normalized: PracticeJurisdiction[] = [];
@@ -58,7 +62,7 @@ export const normalizePracticeJurisdictions = (
 // so insights can break down usage by an organization's selected
 // jurisdictions. Called after the transaction commits, never inside it: a
 // rollback must not leave a phantom group profile.
-export const identifyOrganizationJurisdictions = (
+const identifyOrganizationJurisdictions = (
   organizationId: SafeId<"organization">,
   practiceJurisdictions: readonly PracticeJurisdiction[],
 ): void => {
@@ -82,7 +86,7 @@ type UpsertPracticeJurisdictionsOptions = {
   tx: Transaction;
 };
 
-export const upsertPracticeJurisdictions = async ({
+const upsertPracticeJurisdictions = async ({
   organizationId,
   practiceJurisdictions,
   recordAuditEvent,
@@ -125,4 +129,57 @@ export const upsertPracticeJurisdictions = async ({
       },
     },
   });
+};
+
+/** More than one requested jurisdiction was marked primary. */
+export class MultiplePrimaryJurisdictionsError extends TaggedError(
+  "MultiplePrimaryJurisdictionsError",
+)<{ message: string }> {}
+
+type SavePracticeJurisdictionsOptions = {
+  organizationId: SafeId<"organization">;
+  requested: readonly RawJurisdictionInput[];
+  recordAuditEvent: AuditRecorder;
+  tx: Transaction;
+};
+
+/**
+ * The one way an organization's practice jurisdictions change, for the
+ * settings page, onboarding and the MCP tool alike: refuse a second primary,
+ * keep known countries once each with exactly one primary, store and audit
+ * them, then, once committed, update the analytics profile and the MCP tool
+ * projection that depends on them.
+ */
+export const savePracticeJurisdictions = async ({
+  organizationId,
+  requested,
+  recordAuditEvent,
+  tx,
+}: SavePracticeJurisdictionsOptions): Promise<
+  Result<PracticeJurisdiction[], MultiplePrimaryJurisdictionsError>
+> => {
+  if (requested.filter((jurisdiction) => jurisdiction.isPrimary).length > 1) {
+    return Result.err(
+      new MultiplePrimaryJurisdictionsError({
+        message: "Only one jurisdiction can be primary",
+      }),
+    );
+  }
+  const practiceJurisdictions = normalizePracticeJurisdictions(requested);
+  await upsertPracticeJurisdictions({
+    organizationId,
+    practiceJurisdictions,
+    recordAuditEvent,
+    tx,
+  });
+  // Never inside the transaction: a rollback must not leave a phantom
+  // analytics profile or a projection that announces a change.
+  afterCommit(() => {
+    identifyOrganizationJurisdictions(organizationId, practiceJurisdictions);
+    detached(
+      async () => await publishMcpToolProjectionChange({ organizationId }),
+      "mcp.practice-jurisdiction-tool-projection",
+    );
+  });
+  return Result.ok(practiceJurisdictions);
 };
