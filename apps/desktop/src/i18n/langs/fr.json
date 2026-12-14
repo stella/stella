@@ -506,6 +506,8 @@
     "loadingAutostart": "Vérification du démarrage du presse-papiers à la connexion…",
     "loadingClips": "Chargement des extraits…",
     "local": "Local",
+    "longClip": "{size} : se colle en entier ; quitte l’historique un jour après sa dernière copie, sauf s’il est nommé ou dans un groupe",
+    "longClipPreview": "Cet extrait fait {size} : seul son début est affiché et il ne peut pas être modifié. Il se colle en entier et quitte l’historique un jour après sa dernière copie, sauf s’il est nommé ou ajouté à un groupe.",
     "memoryOnly": "Le stockage chiffré est indisponible. L’historique du presse-papiers et les réglages des applications exclues seront conservés uniquement jusqu’à la fermeture de stella desktop.",
     "moreItemActions": "Plus d’actions pour l’élément {number}",
     "moreOptions": "Plus d’options",

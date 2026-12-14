@@ -1503,5 +1503,7 @@
   "tray.transcriptionProgress": "Transcription in progress: {done} of {total} min",
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
-  "tray.updatesManaged": "Updates managed by your organization"
+  "tray.updatesManaged": "Updates managed by your organization",
+  "clipboard.longClip": "{size}: pastes whole; leaves history a day after its last copy unless named or grouped",
+  "clipboard.longClipPreview": "This clip is {size}, so only its start is shown and it cannot be edited. It pastes whole and leaves history a day after its last copy, unless it is named or added to a group."
 }

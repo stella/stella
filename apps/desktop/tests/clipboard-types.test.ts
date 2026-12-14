@@ -232,6 +232,31 @@ describe("clipboard dictation items", () => {
   });
 });
 
+describe("clipboard long text items", () => {
+  const long = {
+    copiedAt: "2026-12-14T19:48:00.000Z",
+    fullByteSize: 83_737,
+    groupId: null,
+    groupedAt: null,
+    id: "long-1",
+    name: null,
+    plainText: "Process: Streamyfin [3065]",
+    sourceApp: null,
+    type: "text",
+  } as const;
+
+  test("accepts a long clip with the whole text's size", () => {
+    expect(isClipboardItem(long)).toBe(true);
+  });
+
+  test("rejects a size the native side never sends", () => {
+    expect(isClipboardItem({ ...long, fullByteSize: 0 })).toBe(false);
+    expect(isClipboardItem({ ...long, fullByteSize: 1.5 })).toBe(false);
+    expect(isClipboardItem({ ...long, fullByteSize: "83737" })).toBe(false);
+    expect(isClipboardItem({ ...long, fullByteSize: null })).toBe(false);
+  });
+});
+
 describe("clipboard image items", () => {
   const image = {
     byteSize: 2048,

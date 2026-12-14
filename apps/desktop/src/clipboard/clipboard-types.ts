@@ -30,6 +30,12 @@ export const isClipboardImagePreviewDataUrl = (
 export type ClipboardItem =
   | {
       copiedAt: string;
+      /**
+       * Present only on a long clip: the whole text's size in bytes.
+       * `plainText` then holds a preview; the clip pastes whole, cannot be
+       * edited, and leaves history a day after it was copied unless kept.
+       */
+      fullByteSize?: number;
       groupId: string | null;
       /** When the clip joined its group; groups list clips by it. */
       groupedAt: string | null;
@@ -189,11 +195,17 @@ export const isClipboardItem = (value: unknown): value is ClipboardItem => {
   }
 
   switch (value["type"]) {
-    case "text":
+    case "text": {
+      const fullByteSize = value["fullByteSize"];
       return (
         typeof value["plainText"] === "string" &&
-        (value["origin"] === undefined || value["origin"] === "dictation")
+        (value["origin"] === undefined || value["origin"] === "dictation") &&
+        (fullByteSize === undefined ||
+          (typeof fullByteSize === "number" &&
+            Number.isSafeInteger(fullByteSize) &&
+            fullByteSize > 0))
       );
+    }
     case "formattedText":
       return (
         typeof value["plainText"] === "string" &&

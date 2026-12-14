@@ -506,6 +506,8 @@
     "loadingAutostart": "Es wird geprüft, ob die Zwischenablage bei der Anmeldung startet…",
     "loadingClips": "Clips werden geladen…",
     "local": "Lokal",
+    "longClip": "{size}: wird vollständig eingefügt; verlässt den Verlauf einen Tag nach dem letzten Kopieren, außer er ist benannt oder in einer Gruppe",
+    "longClipPreview": "Dieser Clip ist {size} groß, daher wird nur sein Anfang angezeigt und er kann nicht bearbeitet werden. Er wird vollständig eingefügt und verlässt den Verlauf einen Tag nach dem letzten Kopieren, außer er wird benannt oder einer Gruppe hinzugefügt.",
     "memoryOnly": "Der verschlüsselte Speicher ist nicht verfügbar. Zwischenablageverlauf und Einstellungen für ausgeschlossene Apps bleiben nur bis zum Beenden von stella desktop erhalten.",
     "moreItemActions": "Weitere Aktionen für Element {number}",
     "moreOptions": "Weitere Optionen",

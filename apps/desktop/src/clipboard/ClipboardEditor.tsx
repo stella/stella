@@ -51,6 +51,8 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
+  clipboardByteSize,
+  clipboardLongClipByteSize,
   clipboardSourceLabel,
   clipboardSourceTitle,
   clipboardUntitledName,
@@ -521,6 +523,8 @@ type RichTextAreaProps = {
   item: Exclude<ClipboardEditorContext["item"], { type: "image" }>;
   label: string;
   onInput: () => void;
+  /** A long clip's preview: shown and selectable, never edited. */
+  readOnly?: boolean;
 };
 
 const buildPlainTextLines = (plainText: string) => {
@@ -536,7 +540,7 @@ const buildPlainTextLines = (plainText: string) => {
 
 const RichTextArea = memo(
   forwardRef<HTMLDivElement, RichTextAreaProps>(
-    ({ item, label, onInput }, ref) => {
+    ({ item, label, onInput, readOnly = false }, ref) => {
       const content =
         item.type === "formattedText"
           ? {
@@ -556,13 +560,37 @@ const RichTextArea = memo(
       return (
         <div
           aria-label={label}
+          aria-readonly={readOnly || undefined}
           className="clipboard-rich-editor clipboard-html bg-card ring-border focus:ring-ring min-h-0 flex-1 overflow-y-auto rounded-[22px] p-5 text-sm leading-6 wrap-anywhere tab-4 ring-1 outline-none ring-inset focus:ring-2"
-          contentEditable
+          contentEditable={!readOnly}
           dir="auto"
           onInput={onInput}
+          // Outside contenteditable, select-all would take the whole window.
+          onKeyDown={
+            readOnly
+              ? (event) => {
+                  if (
+                    event.key.toLowerCase() === "a" &&
+                    hasClipboardPrimaryModifier({
+                      altGraphKey: event.getModifierState("AltGraph"),
+                      altKey: event.altKey,
+                      ctrlKey: event.ctrlKey,
+                      metaKey: event.metaKey,
+                    })
+                  ) {
+                    event.preventDefault();
+                    globalThis
+                      .getSelection()
+                      ?.selectAllChildren(event.currentTarget);
+                  }
+                }
+              : undefined
+          }
           ref={ref}
           role="textbox"
           suppressContentEditableWarning
+          // Still reachable by keyboard to scroll and select the preview.
+          tabIndex={readOnly ? 0 : undefined}
           {...content}
         />
       );
@@ -729,9 +757,10 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       return;
     }
     const { item } = state.context;
-    // An image has no text to edit; it saves its name and group alone.
+    // An image has no text to edit, and a long clip shows only a preview of
+    // its text; each saves its name and group alone.
     let text: { html: string | null; plainText: string } | null = null;
-    if (item.type !== "image") {
+    if (item.type !== "image" && clipboardLongClipByteSize(item) === null) {
       const editor = editorRef.current;
       if (!editor) {
         return;
@@ -933,6 +962,12 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   }
 
   const { item } = state.context;
+  const longClipByteSize = clipboardLongClipByteSize(item);
+  const longClipNumber =
+    longClipByteSize === null ? null : clipboardByteSize(longClipByteSize);
+  const longClipSize = longClipNumber
+    ? formatter.number(longClipNumber.value, longClipNumber.options)
+    : null;
   // While the group is being created the clip is already moving into it: the
   // choice is settled, so nothing that could change or abandon it stays live.
   const groupCreationPending =
@@ -1101,23 +1136,30 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           </div>
         ) : (
           <>
-            <div className="bg-muted/60 flex shrink-0 items-center gap-1 rounded-2xl p-1">
-              {toolbarItems.map(({ command, icon: Icon, label }) => (
-                <Button
-                  aria-label={label}
-                  className="size-11 rounded-xl"
-                  key={command}
-                  onClick={() => format(command)}
-                  onMouseDown={(event) => event.preventDefault()}
-                  size="icon"
-                  title={label}
-                  type="button"
-                  variant="ghost"
-                >
-                  <Icon aria-hidden="true" className="size-4" />
-                </Button>
-              ))}
-            </div>
+            {/* A long clip shows a read-only preview: a note, no toolbar. */}
+            {longClipSize === null ? (
+              <div className="bg-muted/60 flex shrink-0 items-center gap-1 rounded-2xl p-1">
+                {toolbarItems.map(({ command, icon: Icon, label }) => (
+                  <Button
+                    aria-label={label}
+                    className="size-11 rounded-xl"
+                    key={command}
+                    onClick={() => format(command)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    size="icon"
+                    title={label}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <Icon aria-hidden="true" className="size-4" />
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground shrink-0 text-xs text-pretty">
+                {t("longClipPreview", { size: longClipSize })}
+              </p>
+            )}
 
             <RichTextArea
               item={item}
@@ -1126,6 +1168,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
               onInput={() => {
                 editedRef.current = true;
               }}
+              readOnly={longClipSize !== null}
               ref={attachEditor}
             />
           </>

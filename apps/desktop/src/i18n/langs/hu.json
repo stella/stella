@@ -506,6 +506,8 @@
     "loadingAutostart": "A vágólap bejelentkezéskori indításának ellenőrzése…",
     "loadingClips": "Vágólapelemek betöltése…",
     "local": "Helyi",
+    "longClip": "{size}: teljes egészében beilleszthető; az utolsó másolás után egy nappal kikerül az előzményekből, hacsak nincs neve vagy csoportja",
+    "longClipPreview": "Ez a vágólapelem {size}, ezért csak az eleje látható, és nem szerkeszthető. Teljes egészében beilleszthető, és az utolsó másolás után egy nappal kikerül az előzményekből, hacsak nem kap nevet, vagy nem kerül csoportba.",
     "memoryOnly": "A titkosított tárhely nem érhető el. A vágólap előzményei és a kizárt alkalmazások beállításai csak a stella desktop bezárásáig maradnak meg.",
     "moreItemActions": "További műveletek a(z) {number}. elemhez",
     "moreOptions": "További lehetőségek",
