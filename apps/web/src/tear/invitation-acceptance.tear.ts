@@ -93,10 +93,12 @@ const flow = host<App, Action, Action, Snapshot>({
           view.cachedOrganization = view.activeOrganization;
         }),
       leaveInvitation: async () => {
-        await proceed("leave", () => {
-          view.left = true;
-          view.destinationOrganization = view.cachedOrganization;
-        });
+        (
+          await proceed("leave", () => {
+            view.left = true;
+            view.destinationOrganization = view.cachedOrganization;
+          })
+        ).unwrap("Navigation is never a generated failure stage");
       },
       invalidateSession: async () => await proceed("invalidate"),
     });
