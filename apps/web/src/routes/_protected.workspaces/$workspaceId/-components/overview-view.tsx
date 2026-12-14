@@ -77,7 +77,11 @@ import {
 
 import { resolveNextDeadline } from "./overview-next-deadline.logic";
 import type { NextDeadline } from "./overview-next-deadline.logic";
-import { OverviewTimeRead, OverviewTimeTrend } from "./overview-time-read";
+import {
+  isTeamWeekEmpty,
+  OverviewTimeRead,
+  OverviewTimeTrend,
+} from "./overview-time-read";
 
 type OverviewViewProps = {
   workspaceId: string;
@@ -553,7 +557,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
             />
             <OverviewTimeRead view={teamTimeSummaryView}>
               {(summary) =>
-                summary.totalTeamMinutes === 0 ? (
+                isTeamWeekEmpty(summary) ? (
                   <OverviewSummary>
                     <div className="flex flex-wrap items-center gap-2">
                       <div className="overlap-stack">

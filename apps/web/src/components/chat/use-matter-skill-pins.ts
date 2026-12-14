@@ -1,14 +1,17 @@
+import { useSyncExternalStore } from "react";
+
 import * as v from "valibot";
 
 import { browserStateStorage } from "@/lib/account/browser-storage";
 import { MATTER_SKILL_PINS_PREFIX } from "@/lib/account/storage-keys";
-import { useOwnerScopedState } from "@/lib/account/use-owner-scoped-state";
+import { useStorageOwner } from "@/lib/account/use-owner-scoped-state";
 import {
-  type StorageOwner,
+  isCurrentStorageOwner,
   userStorageKey,
 } from "@/lib/account/user-scoped-storage";
 
 const pinList = v.pipe(v.string(), v.parseJson(), v.array(v.string()));
+const PINS_CHANGED = "stella:skill-pins-changed";
 const noPins = (): string | null => null;
 
 const readPins = (raw: string | null) => {
@@ -29,7 +32,8 @@ export const useMatterSkillPins = ({
   userId,
   workspaceId,
 }: MatterSkillPinsOptions) => {
-  const keyFor = (owner: StorageOwner) =>
+  const owner = useStorageOwner();
+  const key =
     workspaceId !== undefined &&
     owner.kind === "user" &&
     owner.userId === userId
@@ -38,38 +42,50 @@ export const useMatterSkillPins = ({
           owner,
         )
       : null;
-  const { owner, value, updateValue } = useOwnerScopedState({
-    getDefaultValue: noPins,
-    read: (current) => {
-      const key = keyFor(current);
-      return key === null ? null : browserStateStorage("local").getItem(key);
-    },
-    write: (raw, current) => {
-      const key = keyFor(current);
+  const read = () =>
+    key === null ? null : browserStateStorage("local").getItem(key);
+  const value = useSyncExternalStore(
+    (notify) => {
       if (key === null) {
-        return;
+        return () => undefined;
       }
-      const area = browserStateStorage("local");
-      if (raw === null) {
-        area.removeItem(key);
-      } else {
-        area.setItem(key, raw);
-      }
+      const changed = (event: StorageEvent) => {
+        if (event.key === null || event.key === key) {
+          notify();
+        }
+      };
+      window.addEventListener("storage", changed);
+      window.addEventListener(PINS_CHANGED, notify);
+      return () => {
+        window.removeEventListener("storage", changed);
+        window.removeEventListener(PINS_CHANGED, notify);
+      };
     },
-  });
-  if (keyFor(owner) === null) {
+    read,
+    noPins,
+  );
+  if (key === null) {
     return null;
   }
   return {
     ids: readPins(value),
     toggle: (id: string) => {
-      updateValue((raw) => {
-        const ids = readPins(raw);
-        if (!ids.delete(id)) {
-          ids.add(id);
-        }
-        return ids.size === 0 ? null : JSON.stringify([...ids]);
-      });
+      if (!isCurrentStorageOwner(owner)) {
+        return;
+      }
+      // A second tab may have written before its storage event arrives here.
+      const ids = readPins(read());
+      if (!ids.delete(id)) {
+        ids.add(id);
+      }
+      const area = browserStateStorage("local");
+      if (ids.size === 0) {
+        area.removeItem(key);
+      } else {
+        area.setItem(key, JSON.stringify([...ids]));
+      }
+      // Native storage events only fire in other documents.
+      window.dispatchEvent(new Event(PINS_CHANGED));
     },
   };
 };

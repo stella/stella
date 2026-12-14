@@ -263,7 +263,20 @@ test("skill pins belong only to the signed-in member, organization and owning ma
   client.setQueryData(["session"], { user: { id: scope.userId } });
   const mounted = renderHook(useMatterSkillPins, { initialProps: scope });
   const current = () => mounted.result.current ?? panic("Expected matter pins");
-  act(() => current().toggle("review"));
+  const second = renderHook(useMatterSkillPins, { initialProps: scope });
+  const toggleFromSecond =
+    second.result.current?.toggle ?? panic("Expected second menu");
+  act(() => {
+    current().toggle("review");
+    toggleFromSecond("compare");
+  });
+  expect([...current().ids]).toEqual(["review", "compare"]);
+  expect([...(second.result.current?.ids ?? [])]).toEqual([
+    "review",
+    "compare",
+  ]);
+  act(() => toggleFromSecond("compare"));
+  second.unmount();
   expect([...current().ids]).toEqual(["review"]);
   mounted.rerender({ ...scope, workspaceId: "sale" });
   expect(current().ids.size).toBe(0);
