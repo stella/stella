@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 
 import {
   WORKSPACE_STATUS,
@@ -1128,36 +1128,36 @@ export const reconcileBufferObjectCleanupIntents = async ({
         }
         return { type: "failed", error: deleted.error } as const;
       }
-      if (row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED) {
-        return { type: "retire", id: row.id } as const;
-      }
       if (
-        row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING &&
-        row.attemptCount >= BUFFER_INTENT_RECOVERY_RETIRE_AFTER_ATTEMPTS
+        row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED ||
+        (row.status === BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING &&
+          row.attemptCount >= BUFFER_INTENT_RECOVERY_RETIRE_AFTER_ATTEMPTS)
       ) {
-        return { type: "retire", id: row.id } as const;
+        return { type: "retire", row } as const;
       }
       return { type: "keep" } as const;
     }),
   );
   signal?.throwIfAborted();
-  const retiredIds = cleanupResults.flatMap((outcome) =>
-    outcome.type === "retire" ? [outcome.id] : [],
-  );
-  if (retiredIds.length > 0) {
+  // The claim increments the attempt before storage I/O. A writer can
+  // restart recovery at count zero while that deletion is in flight.
+  const retirements = cleanupResults.flatMap((outcome) => {
+    if (outcome.type !== "retire") {
+      return [];
+    }
+    const { id, status, attemptCount } = outcome.row;
+    return [
+      and(
+        eq(bufferObjectCleanupIntents.id, id),
+        eq(bufferObjectCleanupIntents.status, status),
+        eq(bufferObjectCleanupIntents.attemptCount, attemptCount + 1),
+      ),
+    ];
+  });
+  if (retirements.length > 0) {
     const retired = await safeDb(async (tx) => {
       // audit: skip; terminal cleanup bookkeeping after exact-key deletion.
-      await tx
-        .delete(bufferObjectCleanupIntents)
-        .where(
-          and(
-            inArray(bufferObjectCleanupIntents.id, retiredIds),
-            ne(
-              bufferObjectCleanupIntents.status,
-              BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING,
-            ),
-          ),
-        );
+      await tx.delete(bufferObjectCleanupIntents).where(or(...retirements));
     });
     if (Result.isError(retired)) {
       throw retired.error;

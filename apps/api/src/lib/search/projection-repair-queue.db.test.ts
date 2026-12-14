@@ -1,10 +1,8 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { organization } from "@/api/db/auth-schema";
-import { databaseRelations } from "@/api/db/database-relations";
 import type { Transaction } from "@/api/db/root";
 import {
   contacts,
@@ -18,7 +16,6 @@ import type { SearchProjectionKind } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  createSearchProjectionRepairDeps,
   drainSearchProjectionRepairQueue,
   enqueueContactSearchRepairs,
   enqueueEntitySearchRepairs,
@@ -33,6 +30,7 @@ import type {
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { pgliteSearchRepairDeps } from "@/api/tests/search/projection-repair-pglite";
 
 // The queue is now the only durable record that a projection is behind, so
 // what is asserted here is the part no type can hold: that the mark commits
@@ -467,39 +465,6 @@ test("a flush repairs only the sources it was handed", async () => {
   ]);
 });
 
-const productionRepairDeps = () => {
-  // The rebuilds read through the relational API, so the handle carries the
-  // production relations over the same client. `execute` yields a result
-  // object on PGlite and a row array on the production driver; that is the
-  // one difference the transaction shim adapts, at every savepoint level.
-  // Contact and matter rebuilds read their sources inside the organization
-  // transaction the owner scope opens, so the shim carries reads too.
-  const relational = drizzle({ client, relations: databaseRelations });
-  type RelationalTransaction = Parameters<
-    Parameters<typeof relational.transaction>[0]
-  >[0];
-  const shim = (tx: RelationalTransaction): unknown => ({
-    execute: async (query: SQL) => (await tx.execute(query)).rows,
-    insert: tx.insert.bind(tx),
-    query: tx.query,
-    select: tx.select.bind(tx),
-    rollback: tx.rollback.bind(tx),
-    transaction: async (run: (savepoint: unknown) => Promise<unknown>) =>
-      await tx.transaction(async (savepoint) => await run(shim(savepoint))),
-  });
-  const handed = asTestRaw<
-    Parameters<typeof createSearchProjectionRepairDeps>[0]
-  >({
-    delete: relational.delete.bind(relational),
-    query: relational.query,
-    select: relational.select.bind(relational),
-    update: relational.update.bind(relational),
-    transaction: async (run: (tx: unknown) => Promise<unknown>) =>
-      await relational.transaction(async (tx) => await run(shim(tx))),
-  });
-  return createSearchProjectionRepairDeps(handed);
-};
-
 test("a second worker for a settled contact preserves a later matter retry", async () => {
   const party = await seedContact(contactId(20));
   const matter = await seedWorkspace(workspaceId(1));
@@ -508,7 +473,7 @@ test("a second worker for a settled contact preserves a later matter retry", asy
     .set({ clientId: party })
     .where(eq(workspaces.id, matter));
   await enqueueContactSearchRepairs(asTx(), [party]);
-  const deps = productionRepairDeps();
+  const deps = pgliteSearchRepairDeps(client);
   const failed = emptyLog();
   failed.failing.add(matter);
   const snapshots: Awaited<ReturnType<typeof queueRows>>[] = [];
@@ -573,7 +538,7 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
 
   expect(
     await drainSearchProjectionRepairQueue({
-      deps: productionRepairDeps(),
+      deps: pgliteSearchRepairDeps(client),
     }),
   ).toEqual({ failed: 0, repaired: 3 });
 
