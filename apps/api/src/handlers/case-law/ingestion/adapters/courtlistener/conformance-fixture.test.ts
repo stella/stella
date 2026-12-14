@@ -50,6 +50,8 @@ test("every alternate rendition proves exact nonempty Unicode and control-charac
     expect(readSourceRawField(parts, disposition.target)).toEqual(values);
   }
   // A principal row and the combined row kept as its further edition.
-  expect(decision.documentAst?.furtherEditions).toHaveLength(1);
+  expect(decision.documentAst).toMatchObject({
+    furtherEditions: [{ sourceRowId: "9109420" }],
+  });
   expect(observed.size).toBe(2 * COURTLISTENER_TEXT_FORMATS.length);
 });
