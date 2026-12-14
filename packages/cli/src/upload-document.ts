@@ -361,9 +361,7 @@ export type UploadReservation = {
   url: string;
 };
 
-export const parseUploadReservation = (
-  payload: unknown,
-): UploadReservation | null => {
+const parseUploadReservation = (payload: unknown): UploadReservation | null => {
   if (
     !isRecord(payload) ||
     typeof payload["uploadId"] !== "string" ||

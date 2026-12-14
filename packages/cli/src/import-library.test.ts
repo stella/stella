@@ -112,13 +112,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
             },
           };
         }
-        if (capability === LIBRARY_IMPORT_CAPABILITIES.assignCollections) {
-          return { status: "ok", payload: { ok: true } };
-        }
-        return {
-          status: "tool-error",
-          result: { isError: true, content: [] },
-        };
+        return { status: "ok", payload: { ok: true } };
       },
       put: async ({ url }) => {
         putUrls.push(url);

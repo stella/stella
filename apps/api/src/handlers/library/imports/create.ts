@@ -94,7 +94,7 @@ export const importCommitManifestSchema = v.strictObject({
     v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
   ),
   primaryActEli: v.optional(v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH))),
-  editorialCutoffDate: v.optional(v.nullable(trimmedString(16))),
+  editorialCutoffDate: v.optional(v.nullable(v.pipe(v.string(), v.isoDate()))),
   parts: v.pipe(
     v.array(importPartManifestSchema),
     v.minLength(1),

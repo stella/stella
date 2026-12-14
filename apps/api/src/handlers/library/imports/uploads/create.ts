@@ -82,7 +82,7 @@ export default createSafeRootHandler(
                 "tagged_failure",
               ),
             )
-          : result,
+          : Result.ok(result.value),
       ),
     );
     return Result.ok({
