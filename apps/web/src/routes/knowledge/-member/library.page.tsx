@@ -812,7 +812,7 @@ const LibraryCatalogueList = ({
           </p>
         </div>
         {canCreate ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <Button onClick={onOpenImportPicker} size="sm">
               <UploadIcon className="size-3.5" />
               {t("internalLibrary.chooseFiles")}
@@ -1641,7 +1641,10 @@ const MemberLibraryPage = () => {
   );
 
   return (
-    <div ref={dropRef} className="relative flex h-full min-h-0 w-full flex-col">
+    <div
+      ref={dropRef}
+      className="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
+    >
       {isDropTarget ? (
         <div className="bg-background/90 border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed backdrop-blur-xs">
           <UploadIcon className="text-primary size-8" />

@@ -793,7 +793,7 @@ export const LibraryCollectionsRail = ({
   return (
     <aside
       aria-label={t("internalLibrary.collectionsHeading")}
-      className="bg-muted/20 flex w-56 shrink-0 flex-col border-e"
+      className="bg-muted/20 hidden w-56 shrink-0 flex-col border-e md:flex"
     >
       <div className="flex flex-col gap-0.5 p-2">
         <Button
