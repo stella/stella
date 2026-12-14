@@ -747,7 +747,7 @@ export type SkCourtsDetailReader = (
 ) => Promise<SkCourtsDetailFetch>;
 
 /** Page-owned promise cache: bounded by the page, discarded on completion. */
-export const createSkCourtsDetailReader = (
+const createSkCourtsDetailReader = (
   signal?: AbortSignal,
 ): SkCourtsDetailReader => {
   const reads = new Map<string, Promise<SkCourtsDetailFetch>>();

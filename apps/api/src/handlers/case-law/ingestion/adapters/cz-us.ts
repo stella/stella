@@ -563,15 +563,15 @@ const extractAbstract = (
  * `unavailable` says nothing about the decision: the reconciliation walk of
  * the row's year reads it again (`recheckHeld`).
  */
-export const CZ_US_ABSTRACT_METADATA_KEY = "abstractState";
+const CZ_US_ABSTRACT_METADATA_KEY = "abstractState";
 
-export const CZ_US_ABSTRACT_STATE = {
+const CZ_US_ABSTRACT_STATE = {
   READ: "read",
   ABSENT: "absent",
   UNAVAILABLE: "unavailable",
 } as const;
 
-export type CzUsAbstractState =
+type CzUsAbstractState =
   (typeof CZ_US_ABSTRACT_STATE)[keyof typeof CZ_US_ABSTRACT_STATE];
 
 /**
@@ -579,7 +579,7 @@ export type CzUsAbstractState =
  * (404 or 410) that it holds no abstract page for the record; `unavailable`
  * is every other outcome and says nothing about the decision.
  */
-export type NalusAbstractOutcome =
+type NalusAbstractOutcome =
   | { type: typeof CZ_US_ABSTRACT_STATE.READ; html: string }
   | { type: typeof CZ_US_ABSTRACT_STATE.ABSENT }
   | { type: typeof CZ_US_ABSTRACT_STATE.UNAVAILABLE };
@@ -622,7 +622,7 @@ export const CZ_US_RECORD_CARD_STATE = {
   UNAVAILABLE: "unavailable",
 } as const;
 
-export type CzUsRecordCardState =
+type CzUsRecordCardState =
   (typeof CZ_US_RECORD_CARD_STATE)[keyof typeof CZ_US_RECORD_CARD_STATE];
 
 /**
@@ -666,8 +666,7 @@ const NALUS_DETAIL_LABELS = {
 
 type NalusDetailLabel = keyof typeof NALUS_DETAIL_LABELS;
 
-export type NalusDetailFieldKey =
-  (typeof NALUS_DETAIL_LABELS)[NalusDetailLabel];
+type NalusDetailFieldKey = (typeof NALUS_DETAIL_LABELS)[NalusDetailLabel];
 
 /**
  * One decision's record card, read.

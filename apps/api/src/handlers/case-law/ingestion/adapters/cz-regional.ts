@@ -1105,9 +1105,7 @@ const refuseMetadata = (key: keyof typeof CHECKED_METADATA_FIELDS): never => {
  * link that carries no segment, so identity falls back to the case number
  * rather than keying every such row on the same empty string.
  */
-export const documentIdFromLink = (
-  link: string | undefined,
-): string | undefined => {
+const documentIdFromLink = (link: string | undefined): string | undefined => {
   if (link === undefined) {
     return undefined;
   }
