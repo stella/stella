@@ -1055,6 +1055,16 @@ pub fn transcribe_stop(
   Ok(())
 }
 
+/// Opens the Settings window on its General tab, where the account lives,
+/// from the Transcribe sidebar footer.
+#[tauri::command]
+pub fn transcribe_open_settings(app: AppHandle, window: Window) -> Result<(), String> {
+  require_window(&window)?;
+  // The footer's account opens where the account is linked and reconnected.
+  crate::ensure_main_window(&app, crate::PreferencesTab::General);
+  Ok(())
+}
+
 pub(crate) fn valid_id(id: &str) -> Result<(), String> {
   if id.len() <= 200
     && id.chars().all(|character| {

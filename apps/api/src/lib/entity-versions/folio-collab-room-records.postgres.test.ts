@@ -8,6 +8,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
+  type DocumentBatch,
   ID_LEASE_KINDS,
   INHERIT_RUN_PROPS,
   OP_STORIES,
@@ -512,27 +513,31 @@ if (databaseUrl && postgresGate === "true") {
           if (paragraph?.type !== "paragraph" || !paragraph.paraId) {
             panic("The room base must contain its canonical paragraph ID");
           }
-          const actor = "reviewer";
           const authority = restoreCanonicalRoomAuthority({
             document,
             records: [],
           }).unwrap();
-          const lease = authority.grantIdLease(actor);
-          lease.answer.unwrap();
+          const actors = ["reviewer", "author"];
+          const grants = actors.flatMap((actor) => {
+            const lease = authority.grantIdLease(actor);
+            lease.answer.unwrap();
+            return lease.records;
+          });
+          const sent: DocumentBatch[] = [];
           let offset = ORIGINAL_TEXT.length;
           let fromSeq = (
             await appendFolioCollabRoomRecords({
               value,
               term,
               fromSeq: 0,
-              records: lease.records,
+              records: grants,
             })
           ).unwrap().nextSeq;
           const additions = [" Payment is due.", " Delivery follows."];
           for (const [index, addition] of additions.entries()) {
-            const submission = authority.submit({
+            const batch = {
               schema: DOCUMENT_OP_SCHEMA_VERSION,
-              actor,
+              actor: actors[index] ?? panic("Missing editor"),
               opId: `settlement-review-${index}`,
               baseRev: authority.headRev,
               ops: [
@@ -547,7 +552,9 @@ if (databaseUrl && postgresGate === "true") {
                   runProps: INHERIT_RUN_PROPS,
                 },
               ],
-            });
+            } as const satisfies DocumentBatch;
+            sent.push(batch);
+            const submission = authority.submit(batch);
             expect(submission.answer).toMatchObject({
               type: "ack",
               rev: index + 1,
@@ -568,6 +575,16 @@ if (databaseUrl && postgresGate === "true") {
             document,
             records: takeover.records,
           }).unwrap();
+          // A new holder must acknowledge redelivery even after a different
+          // editor has advanced the journal since the first commit.
+          for (const [index, batch] of sent.entries()) {
+            const replay = successor.submit(batch);
+            expect(replay.answer).toMatchObject({
+              type: "ack",
+              rev: index + 1,
+            });
+            expect(replay.records).toEqual([]);
+          }
           expect(successor.headRev).toBe(2);
           expect(successor.headRev).toBe(authority.headRev);
           expect(successor.journal).toEqual(authority.journal);

@@ -30,6 +30,7 @@ import { authRoute } from "./commands/auth.js";
 import { buildBatchCommand } from "./commands/batch.js";
 import { compatibilityRoute } from "./commands/compatibility.js";
 import { doctorCommand } from "./commands/doctor.js";
+import { libraryImportCommand } from "./commands/library-import.js";
 import { setSellerLogoCommand } from "./commands/seller-logo.js";
 import { updateCommand } from "./commands/update.js";
 import { uploadCommand } from "./commands/upload.js";
@@ -38,6 +39,7 @@ import { expandSchemaDefs } from "./expand-schema-defs.js";
 import { flagBrief } from "./flag-help.js";
 import { MCP_CAPABILITY_EXECUTORS } from "./generated/mcp-contract.js";
 import { generatedResourceTree } from "./generated/resource-tree.js";
+import { LIBRARY_IMPORT_CAPABILITIES } from "./import-library.js";
 import {
   buildInputContractHelp,
   formatInputExample,
@@ -666,6 +668,23 @@ const buildHandwrittenRouteDescriptors = (
     routes: { list: toolsListCommand },
   });
 
+  const libraryNode =
+    tree.kind === "route" ? tree.children["library"] : undefined;
+  const libraryRoute = buildRouteMap({
+    docs: {
+      brief:
+        libraryNode !== undefined
+          ? routeBrief({ name: "library", node: libraryNode })
+          : "Organization reference library",
+    },
+    routes: {
+      ...(libraryNode?.kind === "route"
+        ? buildGeneratedRoutes(libraryNode)
+        : {}),
+      import: libraryImportCommand,
+    },
+  });
+
   return {
     auth: {
       route: authRoute,
@@ -686,6 +705,11 @@ const buildHandwrittenRouteDescriptors = (
       route: doctorCommand,
       transport: "local",
       capabilities: [],
+    },
+    library: {
+      route: libraryRoute,
+      transport: "mcp-presigned-upload",
+      capabilities: Object.values(LIBRARY_IMPORT_CAPABILITIES),
     },
     update: {
       route: updateCommand,
@@ -757,8 +781,8 @@ const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
       fullDescription: rootFullDescription(),
     },
     routes: {
-      ...handwrittenRoutes,
       ...buildGeneratedRoutes(tree),
+      ...handwrittenRoutes,
     },
   });
 };
