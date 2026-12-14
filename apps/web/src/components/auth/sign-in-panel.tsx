@@ -17,6 +17,7 @@ import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -86,6 +87,8 @@ type SignInPanelProps = {
   className?: string;
   /** The method a link asked this page to open with. */
   entryMethod?: SignInEntryMethod | undefined;
+  /** Pre-selected sign-in provider forwarded from a native client. */
+  initialProvider?: SocialProvider | "sso" | undefined;
   redirectTo: string;
   reserveInvitationHint?: boolean;
   showHeading?: boolean;
@@ -139,9 +142,29 @@ const renderTermsLink = (chunks: ReactNode) => (
   </a>
 );
 
+const resolveAutoStartSocialProvider = (
+  initialProvider: InitialSignInProvider | undefined,
+  options: Pick<
+    ReturnType<typeof resolveSignInOptions>,
+    "showGoogle" | "showMicrosoft" | "showApple"
+  >,
+): SocialProvider | null => {
+  if (initialProvider === "google" && options.showGoogle) {
+    return "google";
+  }
+  if (initialProvider === "microsoft" && options.showMicrosoft) {
+    return "microsoft";
+  }
+  if (initialProvider === "apple" && options.showApple) {
+    return "apple";
+  }
+  return null;
+};
+
 const SignInOptionsPanel = ({
   className,
   entryMethod,
+  initialProvider,
   redirectTo,
   heading,
   feedback,
@@ -159,9 +182,6 @@ const SignInOptionsPanel = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const navigate = useNavigate();
-  const [socialLoading, setSocialLoading] = useState<SocialProvider | null>(
-    null,
-  );
   const signInOptions = resolveSignInOptions({
     authCapabilities,
     socialProviderFlags,
@@ -176,6 +196,13 @@ const SignInOptionsPanel = ({
     showApple,
     showSocialProviders,
   } = signInOptions;
+  const autoStartSocialProvider = resolveAutoStartSocialProvider(
+    initialProvider,
+    signInOptions,
+  );
+  const [socialLoading, setSocialLoading] = useState<SocialProvider | null>(
+    autoStartSocialProvider,
+  );
   const lastUsed = resolveLastUsedSignInMethod({
     stored: readLastUsedLoginMethod(),
     options: signInOptions,
@@ -186,7 +213,7 @@ const SignInOptionsPanel = ({
   // `returned`: the list is back from the single sign-on step, so its entry
   // button takes focus again.
   const [ssoEntry, setSsoEntry] = useState<"closed" | "open" | "returned">(
-    "closed",
+    initialProvider === "sso" && singleSignOn === "offered" ? "open" : "closed",
   );
   const hasCredentialOption =
     showBootstrap ||
@@ -206,8 +233,7 @@ const SignInOptionsPanel = ({
     });
   };
 
-  const handleSocialSignIn = async (provider: SocialProvider) => {
-    setSocialLoading(provider);
+  const startSocialSignIn = async (provider: SocialProvider) => {
     const callbackURL = new URL("/auth/organization", window.location.origin);
     const errorCallbackURL = new URL("/auth/error", window.location.origin);
     if (redirectTo) {
@@ -242,6 +268,20 @@ const SignInOptionsPanel = ({
     }
     setSocialLoading(null);
   };
+
+  const handleSocialSignIn = async (provider: SocialProvider) => {
+    setSocialLoading(provider);
+    await startSocialSignIn(provider);
+  };
+
+  useMountEffect(() => {
+    if (autoStartSocialProvider !== null) {
+      detached(
+        startSocialSignIn(autoStartSocialProvider),
+        "sign-in-panel.auto-start-social",
+      );
+    }
+  });
 
   if (singleSignOn === "offered" && ssoEntry === "open") {
     return (

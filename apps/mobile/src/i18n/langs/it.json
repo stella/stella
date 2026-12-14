@@ -1072,6 +1072,11 @@
     "toggleList": "Mostra o nascondi l’elenco"
   },
   "signIn": {
+    "continueWithApple": "Continua con Apple",
+    "continueWithEmail": "Continua con e-mail",
+    "continueWithGoogle": "Continua con Google",
+    "continueWithMicrosoft": "Continua con Microsoft",
+    "continueWithSso": "Single Sign-On (SSO)",
     "done": "Fatto",
     "errors": {
       "address": "Inserisci un indirizzo https, ad esempio stella.example.com.",

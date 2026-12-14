@@ -1072,6 +1072,11 @@
     "toggleList": "Rodyti arba slėpti sąrašą"
   },
   "signIn": {
+    "continueWithApple": "Tęsti su „Apple“",
+    "continueWithEmail": "Tęsti el. paštu",
+    "continueWithGoogle": "Tęsti su „Google“",
+    "continueWithMicrosoft": "Tęsti su „Microsoft“",
+    "continueWithSso": "Tęsti per SSO",
     "done": "Atlikta",
     "errors": {
       "address": "Įveskite https adresą, pavyzdžiui, stella.example.com.",

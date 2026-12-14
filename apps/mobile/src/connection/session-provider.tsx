@@ -5,6 +5,7 @@ import { panic, Result } from "better-result";
 import { apiOAuthResourceUrl } from "@stll/api-contract/api-oauth-resource";
 import { mobileRedirectUri } from "@stll/api-contract/mobile-client";
 
+import type { MobileSignInProvider } from "@/connection/capabilities";
 import { epochMilliseconds } from "@/connection/clock";
 import type { TokenError } from "@/connection/errors";
 import {
@@ -44,6 +45,7 @@ type SessionContextValue = {
   readonly state: SessionState;
   readonly signIn: (
     serverUrlInput: string,
+    provider?: MobileSignInProvider,
   ) => Promise<Result<void, SignInError>>;
   readonly signOut: () => Promise<Result<void, TokenError>>;
   /**
@@ -106,13 +108,14 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
 
   const value: SessionContextValue = {
     state,
-    signIn: async (serverUrlInput) => {
+    signIn: async (serverUrlInput, provider) => {
       const transition = deviceSessionStore.begin();
       const signedIn = await signInToServer({
         crypto: deviceCrypto,
         fetch,
         now: epochMilliseconds,
         openAuthSession: openDeviceAuthSession,
+        ...(provider === undefined ? {} : { provider }),
         redirectUri: mobileRedirectUri(APP_VARIANT),
         resourceFor: apiOAuthResourceUrl,
         serverUrlInput,

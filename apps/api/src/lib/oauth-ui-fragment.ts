@@ -6,6 +6,19 @@ import {
 
 const OAUTH_SIGNATURE_PARAM = "sig";
 const OAUTH_QUERY_HASH_PARAM = "oauth_query";
+export const OAUTH_UI_PROVIDER_PARAM = "stella_provider";
+
+const OAUTH_LOGIN_PROVIDERS = ["apple", "google", "microsoft", "sso"] as const;
+export type OauthLoginProvider = (typeof OAUTH_LOGIN_PROVIDERS)[number];
+
+export const parseOauthLoginProvider = (
+  value: string | null | undefined,
+): OauthLoginProvider | undefined => {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  return OAUTH_LOGIN_PROVIDERS.find((candidate) => candidate === value);
+};
 
 const OAUTH_UI_FRONTEND_PATHS = {
   [OAUTH_UI_CONSENT_PATH]: "/consent",
@@ -22,6 +35,7 @@ type BridgeOauthUiRedirectOptions = {
   authOrigin: string;
   frontendUrl: string;
   location: string;
+  loginProvider?: OauthLoginProvider | undefined;
 };
 
 const isOauthUiPath = (
@@ -42,6 +56,7 @@ export const bridgeOauthUiRedirect = ({
   authOrigin,
   frontendUrl,
   location,
+  loginProvider,
 }: BridgeOauthUiRedirectOptions): string | null => {
   const trustedAuthOrigin = new URL(authOrigin).origin;
   const trustedFrontendOrigin = new URL(frontendUrl).origin;
@@ -60,6 +75,9 @@ export const bridgeOauthUiRedirect = ({
     OAUTH_UI_FRONTEND_PATHS[source.pathname],
     `${frontendUrl.replace(/\/$/u, "")}/`,
   );
+  if (source.pathname === OAUTH_UI_LOGIN_PATH && loginProvider !== undefined) {
+    redirect.searchParams.set("provider", loginProvider);
+  }
   const fragment = new URLSearchParams();
   fragment.set(OAUTH_QUERY_HASH_PARAM, source.search.slice(1));
   redirect.hash = fragment.toString();

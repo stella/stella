@@ -9,6 +9,7 @@ import { useTranslations } from "use-intl";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import {
   Sheet,
@@ -21,6 +22,11 @@ import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
 import { AuthBackdrop } from "@/components/auth-backdrop-view";
+import {
+  fetchServerAuthCapabilities,
+  type MobileSignInProvider,
+  type ServerAuthCapabilities,
+} from "@/connection/capabilities";
 import { useSession } from "@/connection/session-provider";
 import type { SignInError } from "@/connection/sign-in";
 import { DEFAULT_SERVER_URL } from "@/env";
@@ -30,12 +36,42 @@ import { useUiColors } from "@/theme";
 /** The widest the sign-in panel grows. */
 const SIGN_IN_MAX_WIDTH = 520;
 
+const DIRECT_PROVIDER_KEYS = {
+  apple: "continueWithApple",
+  google: "continueWithGoogle",
+  microsoft: "continueWithMicrosoft",
+  email: "continueWithEmail",
+  sso: "continueWithSso",
+} as const satisfies Record<MobileSignInProvider, string>;
+
+const directProvidersFor = (
+  capabilities: ServerAuthCapabilities | null,
+): readonly MobileSignInProvider[] => {
+  if (capabilities === null) {
+    return [];
+  }
+  const providers: MobileSignInProvider[] = [];
+  if (capabilities.social.apple) {
+    providers.push("apple");
+  }
+  if (capabilities.social.google) {
+    providers.push("google");
+  }
+  if (capabilities.social.microsoft) {
+    providers.push("microsoft");
+  }
+  if (capabilities.emailOtp || capabilities.localPassword) {
+    providers.push("email");
+  }
+  providers.push("sso");
+  return providers;
+};
+
 /**
  * The web sign-in, on the phone: its backdrop, wordmark and beta mark, its
- * headline, and one way in. The web page itself takes the sign-in in the
- * browser sheet, so every method it offers is offered here too. The server
- * is stella's own; another one hides behind the options button, where the
- * web keeps its pickers.
+ * headline, and direct sign-in options matching the server's capabilities
+ * (falling back to a single Sign in button when capabilities are unavailable).
+ * Another server hides behind the options button.
  */
 const SignInScreen = () => {
   const t = useTranslations("signIn");
@@ -45,15 +81,43 @@ const SignInScreen = () => {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [failure, setFailure] = useState<SignInFailure | null>(null);
+  const [capabilities, setCapabilities] =
+    useState<ServerAuthCapabilities | null>(null);
+  const [activeProvider, setActiveProvider] =
+    useState<MobileSignInProvider | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const submit = () => {
+  useExternalSyncEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    void fetchServerAuthCapabilities({
+      fetch,
+      serverUrlInput: serverUrl,
+      signal: controller.signal,
+      transport: { allowPlainHttp: __DEV__ },
+    }).then((loaded) => {
+      if (active) {
+        setCapabilities(loaded);
+      }
+      return loaded;
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [serverUrl]);
+
+  const submit = (provider?: MobileSignInProvider) => {
     setOptionsOpen(false);
+    setActiveProvider(provider ?? null);
     startTransition(async () => {
-      const result = await signIn(serverUrl);
+      const result = await signIn(serverUrl, provider);
       setFailure(Result.isError(result) ? failureOf(result.error) : null);
+      setActiveProvider(null);
     });
   };
+
+  const directProviders = directProvidersFor(capabilities);
 
   const sessionEnded = state.status === "signed-out" && state.ended;
   let notice: string | null = null;
@@ -102,14 +166,35 @@ const SignInScreen = () => {
               {notice}
             </Text>
           )}
-          <Button
-            disabled={pending || serverUrl.trim() === ""}
-            loading={pending}
-            onPress={submit}
-            size="lg"
-          >
-            {t("submit")}
-          </Button>
+          {directProviders.length === 0 ? (
+            <Button
+              disabled={pending || serverUrl.trim() === ""}
+              loading={pending}
+              onPress={() => {
+                submit();
+              }}
+              size="lg"
+            >
+              {t("submit")}
+            </Button>
+          ) : (
+            <View className="gap-2.5">
+              {directProviders.map((provider, index) => (
+                <Button
+                  disabled={pending || serverUrl.trim() === ""}
+                  key={provider}
+                  loading={pending && activeProvider === provider}
+                  onPress={() => {
+                    submit(provider);
+                  }}
+                  size="lg"
+                  variant={index === 0 ? "default" : "outline"}
+                >
+                  {t(DIRECT_PROVIDER_KEYS[provider])}
+                </Button>
+              ))}
+            </View>
+          )}
           <Text variant="caption">
             {t.rich("terms", {
               terms: (chunks: ReactNode) => (
@@ -145,7 +230,9 @@ const SignInScreen = () => {
             disabled={pending}
             inputMode="url"
             onChangeText={setServerUrl}
-            onSubmitEditing={submit}
+            onSubmitEditing={() => {
+              submit();
+            }}
             placeholder={t("serverPlaceholder")}
             returnKeyType="go"
             textContentType="URL"

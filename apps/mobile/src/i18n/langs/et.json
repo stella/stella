@@ -1072,6 +1072,11 @@
     "toggleList": "Näita või peida loend"
   },
   "signIn": {
+    "continueWithApple": "Jätka Apple’iga",
+    "continueWithEmail": "Jätka e-postiga",
+    "continueWithGoogle": "Jätka Google’iga",
+    "continueWithMicrosoft": "Jätka Microsoftiga",
+    "continueWithSso": "Ühekordne sisselogimine (SSO)",
     "done": "Valmis",
     "errors": {
       "address": "Sisestage https-aadress, näiteks stella.example.com.",

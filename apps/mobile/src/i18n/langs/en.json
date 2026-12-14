@@ -1072,6 +1072,11 @@
     "toggleList": "Show or hide the list"
   },
   "signIn": {
+    "continueWithApple": "Continue with Apple",
+    "continueWithEmail": "Continue with email",
+    "continueWithGoogle": "Continue with Google",
+    "continueWithMicrosoft": "Continue with Microsoft",
+    "continueWithSso": "Single sign-on (SSO)",
     "done": "Done",
     "errors": {
       "address": "Enter an https address, such as stella.example.com.",

@@ -1072,6 +1072,11 @@
     "toggleList": "Lista megjelenítése vagy elrejtése"
   },
   "signIn": {
+    "continueWithApple": "Folytatás Apple-fiókkal",
+    "continueWithEmail": "Folytatás e-mail-címmel",
+    "continueWithGoogle": "Folytatás Google-fiókkal",
+    "continueWithMicrosoft": "Folytatás Microsoft-fiókkal",
+    "continueWithSso": "Egyszeri bejelentkezés (SSO)",
     "done": "Kész",
     "errors": {
       "address": "Adjon meg egy https-címet, például: stella.example.com.",
