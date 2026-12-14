@@ -568,6 +568,10 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
                     pages,
                     projection: undefined,
                   });
+                  // The reading search answered every page it walked, so the
+                  // comparison below is between answers, never refusals.
+                  expect(reading.length).toBeGreaterThan(0);
+                  expect(reading).not.toContainEqual({ refused: true });
                   for (const projection of [
                     LEGAL_SEARCH_PROJECTION.preview,
                     LEGAL_SEARCH_PROJECTION.citation,

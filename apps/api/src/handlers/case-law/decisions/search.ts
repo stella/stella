@@ -353,9 +353,11 @@ import type {
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
 import {
   LEGAL_SEARCH_HIT_WORDS,
+  type LegalSearchDefaultProjection,
   type LegalSearchProjection,
   legalSearchProjectionOf,
   legalSearchReads,
+  namedLegalSearchProjection,
 } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -418,7 +420,11 @@ import {
   wordsHeldAt,
   type WordsRead,
 } from "./search-relaxed";
-import { projectCaseLawSearchResponse } from "./search-response";
+import {
+  type CaseLawSearchResult,
+  projectCaseLawSearchResponse,
+  projectCaseLawSearchResult,
+} from "./search-response";
 import { createSharedKeyedReads } from "./search-shared-keyed-reads";
 
 const toNullableString = (x: unknown): string | null => {
@@ -602,7 +608,39 @@ export const isCacheableCaseLawSearch = (
   answer: CorpusIndexCaseLawSearchAnswer,
 ): boolean => "hits" in answer && answer.paginationOutcome.type === "complete";
 
-export const searchDecisionsHandler = async ({
+/**
+ * A case-law search, answered with what the caller's projection reads
+ * (`body.projection`; the public search names none and receives every field).
+ * The fields a projection did not read are absent from its answer and from
+ * its type, so a caller that would read one does not compile.
+ */
+export const searchDecisionsHandler = async <
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+>(
+  args: SearchDecisionsHandlerArgs & { body: { projection?: Projection } },
+): Promise<CaseLawSearchHandlerAnswer<Projection>> => {
+  const answer = await answerDecisionsSearch(args);
+  return "hits" in answer
+    ? projectCaseLawSearchResult(
+        namedLegalSearchProjection(args.body.projection),
+        answer,
+      )
+    : answer;
+};
+
+/** Every answer a search gives before its projection: a page, or a status. */
+type UnprojectedCaseLawSearchAnswer = Awaited<
+  ReturnType<typeof answerDecisionsSearch>
+>;
+
+/** What a caller that named `Projection` receives: its page, or a status. */
+export type CaseLawSearchHandlerAnswer<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> =
+  | Exclude<UnprojectedCaseLawSearchAnswer, { hits: unknown }>
+  | CaseLawSearchResult<Projection>;
+
+const answerDecisionsSearch = async ({
   body,
   caseLawDb,
   observer,
@@ -4869,8 +4907,9 @@ export const searchCorpusIndexDecisions = async (
     const pageOrder =
       rankedPlan === null ? PASSAGE_HIT_ORDER : CASE_LAW_RANKED_HIT_ORDER;
     if (!readsCaseLawHitWords(body.projection, pageOrder)) {
-      // The caller does not show them and the order does not read them;
-      // `projectCaseLawCountryHit` takes them off before any caller sees them.
+      // The caller does not show them and the order does not read them; the
+      // handler's projection takes them off its answer and its type
+      // (`projectCaseLawSearchResult`), so no caller reads these as found.
       return Result.ok({
         termsOf: (_id: string, _shown: CorpusProjectionRevision | null) =>
           NO_HIT_TERMS,

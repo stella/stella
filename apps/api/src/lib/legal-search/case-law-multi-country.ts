@@ -22,7 +22,8 @@ import {
 import {
   defaultSearchDecisionsHandler,
   isSearchCaseLawSuccess,
-  type SearchCaseLawSuccess,
+  type SearchCaseLawHit,
+  type SearchCaseLawRefusal,
 } from "@/api/mcp/public-law-handlers";
 
 /**
@@ -232,55 +233,12 @@ export const hasMoreCountryPages = (cursors: CorpusSubCursors): boolean =>
 
 export type CaseLawCountrySearch = typeof defaultSearchDecisionsHandler;
 
-type CaseLawCountryAnswer = Awaited<ReturnType<CaseLawCountrySearch>>;
-
-export type CaseLawSearchHit = SearchCaseLawSuccess["hits"][number];
-
 /**
- * The hit fields a projection does not read: the excerpt and its anchor come
- * from the highlight requests, the words and the match they decide from the
- * page's word reads. The search fills them with no value there, and they are
- * taken off here so no caller can read one.
+ * A country's hit as a caller that named `Projection` receives it: the
+ * search handler leaves out what that projection did not read.
  */
-type CaseLawUnreadHitFields = {
-  reading: never;
-  preview: "match" | "matchedTerms" | "missingTerms";
-  citation: "headline" | "anchorId" | "match" | "matchedTerms" | "missingTerms";
-};
-
-/** A hit as a caller that named `projection` sees it. */
 export type CaseLawProjectedHit<Projection extends LegalSearchProjection> =
-  Omit<CaseLawSearchHit, CaseLawUnreadHitFields[Projection]>;
-
-const CASE_LAW_HIT_PROJECTIONS: {
-  [Projection in LegalSearchProjection]: (
-    hit: CaseLawSearchHit,
-  ) => CaseLawProjectedHit<Projection>;
-} = {
-  reading: (hit) => hit,
-  preview: ({
-    match: _match,
-    matchedTerms: _matchedTerms,
-    missingTerms: _missingTerms,
-    ...hit
-  }) => hit,
-  citation: ({
-    headline: _headline,
-    anchorId: _anchorId,
-    match: _match,
-    matchedTerms: _matchedTerms,
-    missingTerms: _missingTerms,
-    ...hit
-  }) => hit,
-};
-
-/** A country's hit with the fields `projection` did not read taken off. */
-export const projectCaseLawCountryHit = <
-  Projection extends LegalSearchProjection,
->(
-  projection: Projection,
-  hit: CaseLawSearchHit,
-): CaseLawProjectedHit<Projection> => CASE_LAW_HIT_PROJECTIONS[projection](hit);
+  SearchCaseLawHit<Projection>;
 
 export type CaseLawMultiCountryOutcome<
   Projection extends LegalSearchProjection = LegalSearchProjection,
@@ -304,7 +262,7 @@ export type CaseLawMultiCountryOutcome<
        */
       type: "failed";
       country: PublicCaseLawCountry;
-      answer: Exclude<CaseLawCountryAnswer, SearchCaseLawSuccess>;
+      answer: SearchCaseLawRefusal;
     };
 
 export type SearchCaseLawCountriesOptions<
@@ -417,10 +375,7 @@ export const searchCaseLawCountries = async <
     if (result.paginationOutcome.type === "truncated") {
       paginationOutcome = result.paginationOutcome;
     }
-    answered.push({
-      country,
-      hits: result.hits.map((hit) => projectCaseLawCountryHit(projection, hit)),
-    });
+    answered.push({ country, hits: result.hits });
   }
   return {
     type: "page",

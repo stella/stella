@@ -11,13 +11,11 @@ import { status } from "@/api/http/status";
 import {
   CASE_LAW_COUNTRIES_CURSOR_MAX_LENGTH,
   type CaseLawCountrySearch,
-  type CaseLawSearchHit,
   decodeCaseLawCountriesCursor,
   encodeCaseLawCountriesCursor,
   hasMoreCountryPages,
   practisedCaseLawCountries,
   practisedCorpusCountries,
-  projectCaseLawCountryHit,
   searchCaseLawCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
@@ -244,51 +242,6 @@ describe("one page across countries", () => {
       countries: [],
       cursors: {},
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-    });
-  });
-});
-
-describe("what a projection answers of each hit", () => {
-  const hit = asTestRaw<CaseLawSearchHit>({
-    decisionId: "decision-CZE",
-    caseNumber: "1 A 1/2020",
-    headline: "<mark>smlouva</mark>",
-    anchorId: "p-3",
-    match: "all_terms",
-    matchedTerms: ["smlouva"],
-    missingTerms: [],
-    matchingPassages: 2,
-  });
-
-  test("reading keeps every field", () => {
-    expect(
-      projectCaseLawCountryHit(LEGAL_SEARCH_PROJECTION.reading, hit),
-    ).toEqual(hit);
-  });
-
-  test("preview takes off the words and the match they decide", () => {
-    expect(
-      asTestRaw<unknown>(
-        projectCaseLawCountryHit(LEGAL_SEARCH_PROJECTION.preview, hit),
-      ),
-    ).toEqual({
-      decisionId: "decision-CZE",
-      caseNumber: "1 A 1/2020",
-      headline: "<mark>smlouva</mark>",
-      anchorId: "p-3",
-      matchingPassages: 2,
-    });
-  });
-
-  test("citation also takes off the excerpt and its anchor", () => {
-    expect(
-      asTestRaw<unknown>(
-        projectCaseLawCountryHit(LEGAL_SEARCH_PROJECTION.citation, hit),
-      ),
-    ).toEqual({
-      decisionId: "decision-CZE",
-      caseNumber: "1 A 1/2020",
-      matchingPassages: 2,
     });
   });
 });

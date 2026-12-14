@@ -137,9 +137,12 @@ import {
 } from "@/api/lib/legal-search/rerank";
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
 import {
+  type LegalSearchDefaultProjection,
   type LegalSearchProjection,
   legalSearchProjectionOf,
   legalSearchReads,
+  type LegalSearchUnreadFields,
+  namedLegalSearchProjection,
 } from "@/api/lib/legal-search/search-projection";
 import {
   legislationPublicReadDb,
@@ -1799,11 +1802,99 @@ export const legislationSearchCoalescingKey = (
     }),
   );
 
-export const searchLegislationHandler = async (
-  body: SearchLegislationRequest,
+type SearchLegislationSuccess = v.InferOutput<
+  typeof searchLegislationSuccessResponseSchema
+>;
+
+/** A statute hit's fields by the read that fills them; it states no words. */
+type LegislationHitFieldsByRead = { excerpt: "headline"; words: never };
+
+/** A statute search hit as a caller that named `Projection` receives it. */
+export type LegislationSearchItem<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = {
+  // One mapped object, not an intersection: the default projection's item is
+  // then exactly the schema's.
+  [
+    Key in keyof SearchLegislationSuccess["items"][number] as Key extends LegalSearchUnreadFields<
+      Projection,
+      LegislationHitFieldsByRead
+    >
+      ? never
+      : Key
+  ]: SearchLegislationSuccess["items"][number][Key];
+};
+
+/**
+ * A statute search's answer as a caller that named `Projection` receives it:
+ * a field that projection did not read is absent, never a null that would
+ * read as no excerpt found.
+ */
+export type LegislationSearchResult<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = {
+  [Key in keyof SearchLegislationSuccess]: Key extends "items"
+    ? LegislationSearchItem<Projection>[]
+    : SearchLegislationSuccess[Key];
+};
+
+const LEGISLATION_RESULT_PROJECTIONS: {
+  [Projection in LegalSearchProjection]: (
+    response: SearchLegislationSuccess,
+  ) => LegislationSearchResult<Projection>;
+} = {
+  reading: (response) => response,
+  preview: (response) => response,
+  citation: ({ items, ...response }) => ({
+    ...response,
+    items: items.map(({ headline: _headline, ...item }) => item),
+  }),
+};
+
+/**
+ * A statute search, answered with what the caller's projection reads
+ * (`body.projection`; the public search names none and receives every field).
+ * The fields a projection did not read are absent from its answer and from
+ * its type, so a caller that would read one does not compile.
+ */
+export const searchLegislationHandler = async <
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+>(
+  body: SearchLegislationRequest & { projection?: Projection },
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
   dependencies = defaultSearchLegislationDependencies,
+): Promise<LegislationSearchHandlerAnswer<Projection>> => {
+  const answer = await answerLegislationSearch(
+    body,
+    legislationDb,
+    observer,
+    dependencies,
+  );
+  return "items" in answer
+    ? LEGISLATION_RESULT_PROJECTIONS[
+        namedLegalSearchProjection(body.projection)
+      ](answer)
+    : answer;
+};
+
+/** Every answer a statute search gives before its projection. */
+type UnprojectedLegislationSearchAnswer = Awaited<
+  ReturnType<typeof answerLegislationSearch>
+>;
+
+/** What a caller that named `Projection` receives: its page, or a status. */
+export type LegislationSearchHandlerAnswer<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> =
+  | Exclude<UnprojectedLegislationSearchAnswer, { items: unknown }>
+  | LegislationSearchResult<Projection>;
+
+const answerLegislationSearch = async (
+  body: SearchLegislationRequest,
+  legislationDb: LegislationReadDb,
+  observer: RegistryRequestObservation,
+  dependencies: SearchLegislationDependencies,
 ) => {
   // A continuation page is validated before any read, and an injected engine
   // or generation is a test's or script's own corpus: neither has an answer

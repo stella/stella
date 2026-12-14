@@ -268,7 +268,14 @@ test.each([
     expect(answer).toMatchObject({
       items: [{ documentId: timingHit.documentId }],
       nextCursor: null,
+      paginationOutcome: { type: "complete" },
     });
+    // An excerpt that was not read is absent, never a null that would read
+    // as none found.
+    const items = asTestRaw<{ items: Record<string, unknown>[] }>(answer).items;
+    expect(items.map((item) => "headline" in item)).toEqual([
+      fields.length > 0,
+    ]);
   },
 );
 

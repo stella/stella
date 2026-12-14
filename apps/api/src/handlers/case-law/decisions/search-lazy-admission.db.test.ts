@@ -1,6 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -27,6 +28,7 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import type { CaseLawCandidateAdmission } from "@/api/lib/legal-search/case-law-candidate-admission";
+import type { ServableCaseLawCopy } from "@/api/lib/legal-search/case-law-indexed-candidates";
 import {
   CASE_LAW_RANKING_SIGNAL_FIELDS,
   CITATION_AUTHORITY_BUCKET_MAX,
@@ -43,6 +45,10 @@ import {
 import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
+import {
+  LEGAL_SEARCH_PROJECTION,
+  type LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   installRecordingLogger,
@@ -302,6 +308,8 @@ type Page = {
  */
 const installEngine = (
   orders: ReadonlyMap<string, readonly CorpusIndexHit[]>,
+  /** Told each word read (aggregation) the search asks, by its query. */
+  onWordRead: (query: string) => void = () => undefined,
 ) => {
   const orderOf = (query: unknown): readonly CorpusIndexHit[] => {
     const text = JSON.stringify(query);
@@ -346,26 +354,26 @@ const installEngine = (
         );
       },
     ),
-    spyOn(engine, "aggregate").mockImplementation(
-      async ({ aggs }) =>
-        await Promise.resolve(
-          Result.ok(
-            Object.fromEntries(
-              Object.keys(aggs).map((name) => [
-                name,
-                // Every count says each decision holds every word, so no
-                // count ends the search before its scan.
-                {
-                  value: DECISIONS,
-                  sum_other_doc_count: 0,
-                  doc_count_error_upper_bound: 0,
-                  buckets: [],
-                },
-              ]),
-            ),
+    spyOn(engine, "aggregate").mockImplementation(async ({ aggs, query }) => {
+      onWordRead(JSON.stringify(query));
+      return await Promise.resolve(
+        Result.ok(
+          Object.fromEntries(
+            Object.keys(aggs).map((name) => [
+              name,
+              // Every count says each decision holds every word, so no
+              // count ends the search before its scan.
+              {
+                value: DECISIONS,
+                sum_other_doc_count: 0,
+                doc_count_error_upper_bound: 0,
+                buckets: [],
+              },
+            ]),
           ),
         ),
-    ),
+      );
+    }),
   ];
   return () => {
     for (const spy of spies) {
@@ -380,6 +388,7 @@ const runSearch = async (
   query: string,
   page: Page,
   callScope: CaseLawSearchCallScope,
+  projection?: LegalSearchProjection,
 ) =>
   await searchCorpusIndexDecisions({
     body: {
@@ -389,6 +398,7 @@ const runSearch = async (
       strict: page.strict,
       ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
       ...(page.offset === undefined ? {} : { offset: page.offset }),
+      ...(projection === undefined ? {} : { projection }),
     },
     caseLawDb,
     observer: "unobserved",
@@ -539,6 +549,217 @@ test("a search admitting its candidates lazily answers the pages an eager one do
   expect(settledEarly).toBeGreaterThan(0);
   expect(offsetPages).toBeGreaterThan(0);
   expect(multiRound).toBeGreaterThan(0);
+}, 600_000);
+
+/** What every projection must answer alike of one page. */
+const passagePageIdentity = (result: Awaited<ReturnType<typeof runSearch>>) => {
+  if (!("hits" in result)) {
+    return panic("A passage page every projection answers was refused");
+  }
+  return {
+    hits: result.hits.map((hit) => ({
+      decisionId: hit.decisionId,
+      language: hit.language,
+      alternates: hit.languageAlternates.map(({ id }) => id),
+      matchingPassages: hit.matchingPassages,
+    })),
+    total: result.total,
+    hitOrder: result.hitOrder,
+    nextCursor: result.nextCursor,
+    paginationOutcome: result.paginationOutcome,
+  };
+};
+
+type ProjectionWalk = {
+  seed: number;
+  limit: number;
+  pages: number;
+  strict: boolean;
+  projection: LegalSearchProjection | undefined;
+};
+
+/**
+ * Up to `pages` pages of one search under `projection`, following its cursor.
+ * Right after the first page admits its candidates, every copy it admitted
+ * is refreshed (a newer revision applied), so the page shows those decisions
+ * from copies newer than the ones scanned, and reads their words again. The
+ * fixture is put back as found afterwards.
+ */
+const walkRefreshedPassagePages = async ({
+  seed,
+  limit,
+  pages,
+  strict,
+  projection,
+}: ProjectionWalk) => {
+  const db = drizzle({ client });
+  const query = queryOf(seed);
+  const token =
+    /lazyq\d+x/u.exec(query)?.[0] ?? panic("A query without its token");
+  const wordReads: string[] = [];
+  const restoreEngine = installEngine(
+    new Map([[token, engineOrder(seed)]]),
+    (wordQuery) => {
+      wordReads.push(wordQuery);
+    },
+  );
+  const refreshed = new Map<
+    string,
+    {
+      next: SafeId<"corpusIndexProjectionIntent">;
+      state: typeof corpusIndexProjectionStates.$inferSelect;
+    }
+  >();
+  const refreshCopy = async (
+    copy: Pick<ServableCaseLawCopy, "id" | "appliedRevision">,
+  ) => {
+    const stateOf = and(
+      eq(corpusIndexProjectionStates.entityId, copy.id),
+      eq(corpusIndexProjectionStates.generation, GENERATION),
+    );
+    const [state] = await db
+      .select()
+      .from(corpusIndexProjectionStates)
+      .where(stateOf);
+    const [intent] = await db
+      .select()
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.id, copy.appliedRevision));
+    if (state === undefined || intent === undefined) {
+      return panic("An admitted copy without its state or intent");
+    }
+    const next = createSafeId<"corpusIndexProjectionIntent">();
+    await db
+      .insert(corpusIndexProjectionIntents)
+      .values({ ...intent, id: next, epoch: 2n });
+    await db
+      .update(corpusIndexProjectionStates)
+      .set({ desiredEpoch: 2n, appliedEpoch: 2n, appliedRevision: next })
+      .where(stateOf);
+    refreshed.set(copy.id, { next, state });
+  };
+  const walked: ReturnType<typeof passagePageIdentity>[] = [];
+  try {
+    let cursor: string | undefined;
+    for (let page = 0; page < pages; page += 1) {
+      const callScope = createCaseLawSearchCallScope();
+      const base = callScope.servableCopies;
+      callScope.servableCopies = async (request) =>
+        await base({
+          ...request,
+          read: async (keys) => {
+            const copies = await request.read(keys);
+            if (page === 0 && refreshed.size === 0) {
+              for (const copy of copies.values()) {
+                if (copy !== null) {
+                  // db-await-in-loop: one fixture row each, on PGlite's single connection.
+                  await refreshCopy(copy);
+                }
+              }
+            }
+            return copies;
+          },
+        });
+      resetPublicCaseLawConfigForTesting(caseLawDb);
+      // db-await-in-loop: each page continues from the cursor the page before it ended on.
+      const result = await runSearch(
+        "lazy",
+        query,
+        { limit, strict, cursor },
+        callScope,
+        projection,
+      );
+      const identity = passagePageIdentity(result);
+      walked.push(identity);
+      if (identity.nextCursor === null) {
+        break;
+      }
+      cursor = identity.nextCursor;
+    }
+  } finally {
+    restoreEngine();
+    resetPublicCaseLawConfigForTesting();
+    for (const [entityId, { next, state }] of refreshed) {
+      // db-await-in-loop: puts back one fixture row each, on PGlite's single connection.
+      await db
+        .update(corpusIndexProjectionStates)
+        .set({
+          desiredEpoch: state.desiredEpoch,
+          appliedEpoch: state.appliedEpoch,
+          appliedRevision: state.appliedRevision,
+        })
+        .where(
+          and(
+            eq(corpusIndexProjectionStates.entityId, entityId),
+            eq(corpusIndexProjectionStates.generation, GENERATION),
+          ),
+        );
+      // db-await-in-loop: removes the one intent that row was refreshed to.
+      await db
+        .delete(corpusIndexProjectionIntents)
+        .where(eq(corpusIndexProjectionIntents.id, next));
+    }
+  }
+  const refreshedRevisions = [...refreshed.values()].map(({ next }) => next);
+  return {
+    walked,
+    refreshedIds: new Set(refreshed.keys()),
+    // The word reads that read a refreshed copy's words, by its revision.
+    rereadRevisions: refreshedRevisions.filter((revision) =>
+      wordReads.some((wordQuery) => wordQuery.includes(revision)),
+    ).length,
+  };
+};
+
+// timeout: each run walks up to three pages under three projections against PGlite.
+test("every projection answers the same passage pages, copies refreshed after admission included", async () => {
+  // Over the runs: pages that showed a decision from its refreshed copy.
+  let refreshedShown = 0;
+  await assertProperty(
+    "every projection answers the same passage pages of a generated search, copies refreshed after admission included",
+    fc.asyncProperty(
+      fc.record({
+        seed: fc.integer({ min: 1, max: 1_000_000 }),
+        limit: fc.integer({ min: 1, max: 12 }),
+        pages: fc.integer({ min: 1, max: 3 }),
+        strict: fc.boolean(),
+      }),
+      async (generated) => {
+        // The public search names no projection.
+        const reading = await walkRefreshedPassagePages({
+          ...generated,
+          projection: undefined,
+        });
+        // Every page the reading search walked answered (a refusal fails the
+        // walk), and a passage page reads its words, refreshed copies too.
+        expect(reading.walked.length).toBeGreaterThan(0);
+        const shown = reading.walked.flatMap(({ hits }) =>
+          hits.filter(({ decisionId }) => reading.refreshedIds.has(decisionId)),
+        );
+        if (shown.length > 0) {
+          refreshedShown += 1;
+          expect(reading.rereadRevisions).toBeGreaterThan(0);
+        }
+        for (const projection of [
+          LEGAL_SEARCH_PROJECTION.preview,
+          LEGAL_SEARCH_PROJECTION.citation,
+        ]) {
+          // db-await-in-loop: each projection walks the same pages on the restored fixture in turn.
+          const projected = await walkRefreshedPassagePages({
+            ...generated,
+            projection,
+          });
+          expect(projected.walked).toEqual(reading.walked);
+          // The order of a passage page is decided by the words, so they are
+          // read under every projection, a refreshed copy's included.
+          expect(projected.rereadRevisions).toBe(reading.rereadRevisions);
+        }
+      },
+    ),
+    { numRuns: 12 },
+  );
+  // The runs reached pages showing decisions from their refreshed copies.
+  expect(refreshedShown).toBeGreaterThan(0);
 }, 600_000);
 
 /** A failure the test injects into one shared read; never a real one. */

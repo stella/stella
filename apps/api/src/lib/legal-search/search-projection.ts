@@ -51,3 +51,73 @@ export const legalSearchReads = (
   projection: LegalSearchProjection | undefined,
 ): LegalSearchReads =>
   LEGAL_SEARCH_PROJECTION_READS[legalSearchProjectionOf(projection)];
+
+/** The projection a request that names none answers. */
+export type LegalSearchDefaultProjection =
+  typeof LEGAL_SEARCH_PROJECTION.reading;
+
+/**
+ * A corpus's answer fields by the read that fills them: `excerpt` by the
+ * highlight requests, `words` by reading every hit's words.
+ */
+export type LegalSearchFieldsByRead = {
+  excerpt: PropertyKey;
+  words: PropertyKey;
+};
+
+type ReadsOf<Projection extends LegalSearchProjection> =
+  (typeof LEGAL_SEARCH_PROJECTION_READS)[Projection];
+
+/**
+ * The fields of `Fields` a projection does not read, derived from the same
+ * table the search takes its reads from, so the type of an answer and what
+ * the search asked for cannot disagree. A union of projections leaves out
+ * what any of them leaves unread.
+ */
+export type LegalSearchUnreadFields<
+  Projection extends LegalSearchProjection,
+  Fields extends LegalSearchFieldsByRead,
+> =
+  | (ReadsOf<Projection>["excerpts"] extends true ? never : Fields["excerpt"])
+  | (ReadsOf<Projection>["hitWords"] extends typeof LEGAL_SEARCH_HIT_WORDS.everyHit
+      ? never
+      : Fields["words"]);
+
+/**
+ * `Answer` as a caller that named `Projection` receives it: every field no
+ * read decides, and of the fields a read decides those `Projection` read.
+ * Spelled as the two parts, not as one `Omit`, so code generic in the
+ * projection still sees the fields every projection keeps.
+ */
+export type LegalSearchProjected<
+  Answer,
+  Projection extends LegalSearchProjection,
+  Fields extends LegalSearchFieldsByRead,
+> = Omit<Answer, Fields["excerpt"] | Fields["words"]> &
+  Pick<
+    Answer,
+    Extract<
+      Exclude<
+        Fields["excerpt"] | Fields["words"],
+        LegalSearchUnreadFields<Projection, Fields>
+      >,
+      keyof Answer
+    >
+  >;
+
+/**
+ * The projection a request named, or the default when it named none. The
+ * handlers are generic in the projection with the default as their default,
+ * so `undefined` reaches here typed as another projection only when a caller
+ * spells that projection out as a type argument and then sends none: it gets
+ * the default's answer, every field present, of which its type claims fewer.
+ */
+export const namedLegalSearchProjection = <
+  Projection extends LegalSearchProjection,
+>(
+  projection: Projection | undefined,
+): Projection =>
+  projection ??
+  // Sound as described above: the default answers a superset of every
+  // projection's fields.
+  (LEGAL_SEARCH_PROJECTION.reading as Projection);

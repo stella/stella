@@ -34,7 +34,10 @@ import {
   projectDecisionReader,
   readDecisionResponseSchema,
 } from "@/api/handlers/case-law/decisions/read-response";
-import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
+import {
+  type CaseLawSearchHandlerAnswer,
+  searchDecisionsHandler,
+} from "@/api/handlers/case-law/decisions/search";
 import {
   SEARCH_DECISIONS_INPUT_ROLES,
   searchCallCountry,
@@ -449,7 +452,7 @@ const listCitingDecisions = createSafeBoundedPublicHandler(
   },
 );
 
-type SearchDecisionsAnswer = Awaited<ReturnType<typeof searchDecisionsHandler>>;
+type SearchDecisionsAnswer = CaseLawSearchHandlerAnswer;
 
 /** The page a search answered, or null for a refusal. */
 const searchDecisionsPage = (answer: SearchDecisionsAnswer) =>

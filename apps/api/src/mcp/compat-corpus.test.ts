@@ -585,16 +585,19 @@ describe("the corpus page cap split across countries", () => {
           )({ args: { query: "promlčení" }, context: callContext }),
       });
 
-      const projections = [
-        ...searchDecisionsHandlerMock.mock.calls.map(
-          ([{ body }]) => asTestRaw<{ projection?: string }>(body).projection,
-        ),
-        ...searchLegislationHandlerMock.mock.calls.map(
-          ([body]) => asTestRaw<{ projection?: string }>(body).projection,
-        ),
-      ];
-      expect(projections.length).toBeGreaterThan(0);
-      expect(new Set(projections)).toEqual(
+      const decisions = searchDecisionsHandlerMock.mock.calls.map(
+        ([{ body }]) => asTestRaw<{ projection?: string }>(body).projection,
+      );
+      const statutes = searchLegislationHandlerMock.mock.calls.map(
+        ([body]) => asTestRaw<{ projection?: string }>(body).projection,
+      );
+      // Both corpora were asked, each for citations only.
+      expect(decisions.length).toBeGreaterThan(0);
+      expect(statutes.length).toBeGreaterThan(0);
+      expect(new Set(decisions)).toEqual(
+        new Set([LEGAL_SEARCH_PROJECTION.citation]),
+      );
+      expect(new Set(statutes)).toEqual(
         new Set([LEGAL_SEARCH_PROJECTION.citation]),
       );
     });
