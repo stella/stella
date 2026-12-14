@@ -18,17 +18,18 @@ for (const locale of ["en", "ar"] as const) {
     }
     const rail = page.getByTestId("rail");
     await expect(rail).toHaveAttribute("data-slot", "inspector-rail");
+    await expect(rail).toHaveCSS("width", "48px");
     const tabs = rail.getByRole("button");
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(5);
     await expect(
       tabs.nth(0).getByText("172/26", { exact: true }),
     ).toBeVisible();
     await expect(
-      tabs.nth(0).getByText("172/2026", { exact: true }),
-    ).toBeHidden();
-    await expect(
       tabs.nth(1).getByText("12345/01", { exact: true }),
     ).toBeVisible();
+    const decision = rail.getByRole("button", { name: "ÚOHS-R0159/2026/VZ" });
+    await expect(decision.getByText("ÚOHS")).toBeVisible();
+    await expect(decision.getByText("R0159/26")).toBeVisible();
     await expect(
       tabs.nth(2).getByText("SCOTUS", { exact: true }),
     ).toBeVisible();

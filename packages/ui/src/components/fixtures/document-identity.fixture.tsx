@@ -5,7 +5,10 @@ import { panic } from "better-result";
 
 import { InspectorRail } from "../../inspector/chrome";
 import { InspectorEntityTab } from "../../inspector/entity-tab";
-import { DocumentIdentityBadge } from "../document-identity-badge";
+import {
+  DocumentIdentityBadge,
+  DocumentRailReference,
+} from "../document-identity-badge";
 import { TooltipProvider } from "../tooltip";
 
 const LOCALE =
@@ -46,8 +49,13 @@ const Fixture = () => (
             label={TITLE}
             inactiveIcon="legible"
             icon={
-              <DocumentIdentityBadge
-                identity={{ kind: "statute", number: "172", year: "2026" }}
+              <DocumentRailReference
+                identity={{
+                  kind: "statute",
+                  caption: "§ 47",
+                  number: "172",
+                  year: "2026",
+                }}
               />
             }
           />
@@ -56,8 +64,13 @@ const Fixture = () => (
             label={TITLE}
             inactiveIcon="legible"
             icon={
-              <DocumentIdentityBadge
-                identity={{ kind: "statute", number: "12345", year: "2001" }}
+              <DocumentRailReference
+                identity={{
+                  kind: "statute",
+                  caption: "§ 47",
+                  number: "12345",
+                  year: "2001",
+                }}
               />
             }
           />
@@ -85,6 +98,19 @@ const Fixture = () => (
                   kind: "decision",
                   courtAbbreviation: "ÚS",
                   courtTier: "constitutional",
+                }}
+              />
+            }
+          />
+          <InspectorEntityTab
+            active={false}
+            label="ÚOHS-R0159/2026/VZ"
+            inactiveIcon="legible"
+            icon={
+              <DocumentRailReference
+                identity={{
+                  kind: "caseNumber",
+                  caseNumber: "ÚOHS-R0159/2026/VZ",
                 }}
               />
             }

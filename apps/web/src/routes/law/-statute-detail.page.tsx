@@ -439,6 +439,7 @@ export const PublicStatuteViewer = ({
               onChange={handleAsOfChange}
               placeholderLabel={t("common.today")}
               value={asOf ?? statute?.versionValidFrom ?? null}
+              variant="toolbar"
             />
             {/* Two dates side by side read as one range without a rule
                 between them: the date the reader asked for, then the
