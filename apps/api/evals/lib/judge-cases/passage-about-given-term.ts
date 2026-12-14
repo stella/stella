@@ -195,6 +195,35 @@ export const PASSAGE_ABOUT_GIVEN_TERM_CASES = {
       ),
     ],
   },
+  it: {
+    right: [
+      termText(
+        BREACH,
+        "Entro quanto tempo il responsabile del trattamento deve notificare una violazione dei dati personali? Manteniamo le 48 ore?",
+      ),
+      termText(SUB, "Sub-responsabili del trattamento"),
+      termText(
+        AUDIT,
+        "Con quale frequenza il titolare del trattamento può sottoporre ad audit il responsabile?",
+      ),
+    ],
+    wrong: [
+      termText(
+        BREACH,
+        "Quale legge applicabile dovrebbe assumere il playbook?",
+      ),
+    ],
+    nearMiss: [
+      termText(
+        BREACH,
+        "La responsabilità del responsabile del trattamento per violazioni della normativa sui dati personali dovrebbe essere illimitata?",
+      ),
+      termText(
+        AUDIT,
+        "Il responsabile del trattamento deve ottenere un’autorizzazione preventiva prima di avvalersi di un sub-responsabile?",
+      ),
+    ],
+  },
   lv: {
     right: [
       termText(

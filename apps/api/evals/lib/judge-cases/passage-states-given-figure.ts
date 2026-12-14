@@ -262,6 +262,37 @@ export const PASSAGE_STATES_GIVEN_FIGURE_CASES = {
       figureText(CAP, "A szállító felelőssége 150 000 euróra korlátozódik."),
     ],
   },
+  it: {
+    right: [
+      figureText(
+        NOTICE,
+        "Preavviso scritto di trenta giorni con diritto di opposizione\nNessun preavviso",
+      ),
+      figureText(
+        PAYMENT,
+        "Accettiamo come posizione di ripiego il pagamento delle fatture entro ventuno giorni?",
+      ),
+      figureText(
+        CAP,
+        "Il fornitore propone un limite fisso di responsabilità pari a 15.000 €. Lo consideriamo una linea rossa?",
+      ),
+      figureText(
+        DELAY,
+        "Penale per ritardo: 0,4 % del corrispettivo annuo per ciascun giorno.",
+      ),
+    ],
+    wrong: [figureText(PAYMENT, "Quale legge si applica ai contratti?")],
+    nearMiss: [
+      figureText(
+        PAYMENT,
+        "Le fatture sono pagabili entro 30 giorni dalla ricezione.",
+      ),
+      figureText(
+        CAP,
+        "La responsabilità del fornitore è limitata a 150.000 euro.",
+      ),
+    ],
+  },
   lv: {
     right: [
       figureText(
