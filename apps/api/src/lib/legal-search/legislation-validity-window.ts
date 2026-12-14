@@ -200,9 +200,12 @@ export const stillOpenOn = (
  * predicate: the listing (on the jurisdiction’s legal day) and the point-in-time read (at a
  * caller-supplied date) must not be able to disagree about a boundary, nor
  * about which versions may answer.
+ *
+ * A null date (a country without a legal day) is a date no window covers, an
+ * unstated one included: the answer is false, never true and never null.
  */
 export const inForceOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
-  sql`(${eligibleExpression(ref)} AND ${openedBy(ref, asOf)} AND ${stillOpenOn(ref, asOf)})`;
+  sql`(${asOf} IS NOT NULL AND ${eligibleExpression(ref)} AND ${openedBy(ref, asOf)} AND ${stillOpenOn(ref, asOf)})`;
 
 // The ELI need not encode a country. Use the selected row's jurisdiction,
 // with one instant across all statements in the read transaction.
@@ -235,7 +238,8 @@ const WINDOW_STATUSES_SQL = sql.raw(
  * with a stated window is `current` exactly while `inForceToday` holds and
  * `historical` before it opens and after it closes. A version with no stated
  * opening has no window to read, and `repealed`, `draft` and `unknown` are
- * publisher statements; those are returned as stored.
+ * publisher statements; those are returned as stored. Where today is no legal
+ * day, whether a version is in force is `unknown`, whatever window it states.
  *
  * Every read that shows or filters on a version's status goes through this,
  * so a consolidation published ahead of its start date turns `current` on
@@ -245,9 +249,10 @@ export const legislationStatusToday = (
   ref: LegislationVersionRef,
   storedStatus: SQLWrapper,
 ): SQL<string> => sql<string>`(CASE
-  WHEN ${storedStatus} IN (${WINDOW_STATUSES_SQL}) AND ${ref.validFrom} IS NOT NULL
+  WHEN ${storedStatus} NOT IN (${WINDOW_STATUSES_SQL}) THEN ${storedStatus}
+  WHEN ${legalDayAt(ref.country)} IS NULL THEN 'unknown'
+  WHEN ${ref.validFrom} IS NOT NULL
     THEN CASE
-      WHEN ${legalDayAt(ref.country)} IS NULL THEN 'unknown'
       WHEN ${inForceToday(ref)} THEN 'current'
       ELSE 'historical'
     END

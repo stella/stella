@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -33,7 +33,10 @@ import {
 } from "@/api/handlers/legislation/by-eli";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
-import { listStatutesHandler } from "@/api/handlers/legislation/list";
+import {
+  listStatutesHandler,
+  listValidity,
+} from "@/api/handlers/legislation/list";
 import { createPublicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
@@ -428,7 +431,23 @@ version({ eli: undatedEli, from: null, to: null, kind: "unversioned" });
 // Stored, but of a country no read serves and no legal day is defined for.
 const UNLISTED_ELI = "DE/2020/1";
 const UNLISTED_TERM = "unlistedcountryterm";
-const unlistedId = createSafeId<"legislationDocument">();
+const UNLISTED_UNDATED_ELI = "DE/2020/2";
+/** One row with a stated window, and one kept as a single unversioned text. */
+const unlisted = {
+  dated: {
+    id: createSafeId<"legislationDocument">(),
+    eli: UNLISTED_ELI,
+    versionValidFrom: daysFromToday(-1),
+    expressionKind: "consolidation",
+  },
+  undated: {
+    id: createSafeId<"legislationDocument">(),
+    eli: UNLISTED_UNDATED_ELI,
+    versionValidFrom: null,
+    expressionKind: "unversioned",
+  },
+} as const;
+const unlistedRows = Object.values(unlisted);
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -469,27 +488,28 @@ beforeAll(async () => {
     })),
   );
 
-  await db.insert(legislationDocuments).values({
-    id: unlistedId,
-    sourceId,
-    eli: UNLISTED_ELI,
-    title: `Act ${UNLISTED_TERM}`,
-    country: "DEU",
-    language: "de",
-    documentType: "act",
-    status: "current",
-    versionValidFrom: daysFromToday(-1),
-    versionValidTo: null,
-    expressionKind: "consolidation",
-    windowDisposition: "effective",
-  });
-  await db.insert(legislationSearchDocuments).values({
-    documentId: unlistedId,
-    searchableText: UNLISTED_TERM,
-    language: "de",
-    regconfig: "simple",
-    tsv: sql`to_tsvector('simple', ${UNLISTED_TERM})`,
-  });
+  await db.insert(legislationDocuments).values(
+    unlistedRows.map((row) => ({
+      ...row,
+      sourceId,
+      title: `Act ${UNLISTED_TERM}`,
+      country: "DEU",
+      language: "de",
+      documentType: "act",
+      status: "current" as const,
+      versionValidTo: null,
+      windowDisposition: "effective" as const,
+    })),
+  );
+  await db.insert(legislationSearchDocuments).values(
+    unlistedRows.map(({ id }) => ({
+      documentId: id,
+      searchableText: UNLISTED_TERM,
+      language: "de",
+      regconfig: "simple",
+      tsv: sql`to_tsvector('simple', ${UNLISTED_TERM})`,
+    })),
+  );
 
   legislationDb = async (read) =>
     await withPublicLawReaderRole(
@@ -1223,47 +1243,67 @@ test("one instant has a legal day per jurisdiction independent of the session zo
 
 describe("a stored row of a country without a legal day", () => {
   const ref = legislationVersionRef(legislationDocuments);
+  const unlistedIds = unlistedRows.map(({ id }) => id);
 
-  test("has no day and no standing, and never takes another zone's", async () => {
-    const rows = await legislationDb(
-      async (tx) =>
-        await tx.execute(sql`
-          select ${legalDayAt(ref.country)}::text as day,
-                 ${inForceToday(ref)} as in_force,
-                 ${legislationStatusToday(ref, legislationDocuments.status)} as status
-            from ${legislationDocuments}
-           where ${legislationDocuments.id} = ${unlistedId}`),
-    );
-    expect(executedRows(rows)).toEqual([
-      { day: null, in_force: null, status: "unknown" },
-    ]);
-  });
+  test.each(["dated", "undated"] as const)(
+    "%s: has no day and no standing, and never takes another zone's",
+    async (shape) => {
+      const rows = await legislationDb(
+        async (tx) =>
+          await tx.execute(sql`
+            select ${legalDayAt(ref.country)}::text as day,
+                   ${inForceToday(ref)} as in_force,
+                   ${legislationStatusToday(ref, legislationDocuments.status)} as status,
+                   ${listValidity(legalDayAt(ref.country))} as validity
+              from ${legislationDocuments}
+             where ${legislationDocuments.id} = ${unlisted[shape].id}`),
+      );
+      expect(executedRows(rows)).toEqual([
+        { day: null, in_force: false, status: "unknown", validity: "unknown" },
+      ]);
+    },
+  );
 
   // No country filter beside the dates: what a plan that evaluates the dates
   // first sees.
-  test("fails no read that meets it before the country filter does", async () => {
-    expect(
-      await legislationDb(
-        async (tx) =>
-          await resolveStoredWording(tx, {
-            workConditions: [eq(legislationDocuments.eli, UNLISTED_ELI)],
-            scope: UNLISTED_ELI,
-            date: undefined,
-          }),
-      ),
-    ).toMatchObject({ type: expect.not.stringContaining("expression") });
-    const open = await legislationDb(
+  test.each(["dated", "undated"] as const)(
+    "%s: is no wording in force where the country filter comes later",
+    async (shape) => {
+      const { eli } = unlisted[shape];
+      expect(
+        await legislationDb(
+          async (tx) =>
+            await resolveStoredWording(tx, {
+              workConditions: [eq(legislationDocuments.eli, eli)],
+              scope: eli,
+              date: undefined,
+            }),
+        ),
+      ).toMatchObject({ type: expect.not.stringContaining("expression") });
+    },
+  );
+
+  test("sorts below every wording in force and is selected by none", async () => {
+    const ordered = await legislationDb(
       async (tx) =>
         await tx
-          .select({ id: legislationDocuments.id })
+          .select({
+            id: legislationDocuments.id,
+            inForce: sql<boolean>`${inForceToday(ref)}`,
+          })
           .from(legislationDocuments)
-          .where(inForceToday(ref)),
+          .orderBy(desc(inForceToday(ref))),
     );
-    expect(open.length).toBeGreaterThan(0);
-    expect(open).not.toContainEqual({ id: unlistedId });
+    expect(ordered.at(0)?.inForce).toBe(true);
+    expect(
+      ordered.filter(({ id }) => unlistedIds.some((other) => other === id)),
+    ).toEqual([
+      { id: expect.any(String), inForce: false },
+      { id: expect.any(String), inForce: false },
+    ]);
   });
 
-  test("fails neither search, the read by ELI nor the shelf", async () => {
+  test("fails neither search, the read by ELI, the list nor the shelf", async () => {
     const searched = await searchLegislationHandler(
       { query: UNLISTED_TERM, limit: 20 },
       legislationDb,
@@ -1280,19 +1320,24 @@ describe("a stored row of a country without a legal day", () => {
       },
     );
     expect(searched).toMatchObject({ items: [] });
-    expect(
-      await resolveStatuteExpression(
-        { eli: UNLISTED_ELI },
-        legislationDb,
-        "search",
-      ),
-    ).toMatchObject({ type: "unknown-work" });
-    const shelf = await readLegislationShelf({ legislationDb, country: "CZE" });
-    expect(
-      [...shelf.recentlyInForce, ...shelf.enteringIntoForce].map(
-        ({ id }) => id,
-      ),
-    ).not.toContain(unlistedId);
+    for (const { eli } of unlistedRows) {
+      expect(
+        await resolveStatuteExpression({ eli }, legislationDb, "search"),
+      ).toMatchObject({ type: "unknown-work" });
+    }
+    const items = await listed();
+    expect(items.length).toBeGreaterThan(0);
+    for (const country of ["CZE", "DEU"]) {
+      const shelf = await readLegislationShelf({ legislationDb, country });
+      const shown = [
+        ...items,
+        ...shelf.recentlyInForce,
+        ...shelf.enteringIntoForce,
+      ].map(({ id }) => String(id));
+      for (const id of unlistedIds) {
+        expect(shown).not.toContain(String(id));
+      }
+    }
   });
 });
 

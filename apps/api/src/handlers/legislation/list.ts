@@ -373,9 +373,14 @@ const workNeverInForce = sql`coalesce((
     AND ${notWithdrawn(workRef)}
 ), false)`;
 
-/** Whether the listed wording still applies on `asOf`; see `LEGISLATION_LIST_VALIDITIES`. */
-const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
+/**
+ * Whether the listed wording still applies on `asOf`; see
+ * `LEGISLATION_LIST_VALIDITIES`. Without a day nothing is known to apply or to
+ * have ended.
+ */
+export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
   sql<LegislationListValidity>`(CASE
+    WHEN ${asOf} IS NULL THEN 'unknown'
     WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
     WHEN ${eligibleExpression(listedRef)} THEN 'ended'
     WHEN ${workNeverInForce} THEN 'never-in-force'
