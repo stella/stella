@@ -25,7 +25,7 @@ import {
   aliasedDecisionRetirementLockSql,
   aliasedDecisionRetirementPageSql,
   aliasedDecisionRetirementPickSql,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/pending-row-locks";
 import { isRecord } from "@/api/lib/type-guards";
 
 import {
