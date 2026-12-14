@@ -69,10 +69,7 @@ describe("release-candidate commit identity", () => {
     expect(recording).toContain(
       `PROOF_ENVIRONMENT: \${{ steps.candidate-served-after-smokes.outputs.status }}`,
     );
-    expect(recording).toContain('"$PROOF_ENVIRONMENT" != "ready"');
-    expect(recording).toContain(
-      'description="Staging environment interrupted; rerun proof:',
-    );
+    expect(recording).toContain('staging-proof-readiness-cli.ts" verdict');
     expect(recording).not.toContain(
       "steps.candidate-served-after-smokes.outcome == 'success'",
     );

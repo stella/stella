@@ -76,6 +76,8 @@ const PHRASING_FIELDS = [
 type TimedCall = {
   shape: string;
   callMs: number;
+  /** The call's own record: its slowest phrasing's breakdown among it. */
+  call: NonNullable<LogRecord["attributes"]>;
   phrasings: Record<(typeof PHRASING_FIELDS)[number], number>[];
 };
 
@@ -164,6 +166,7 @@ describe.skipIf(!enabled)(
               return {
                 shape,
                 callMs: numberAt(call, "totalMs"),
+                call: call?.attributes ?? {},
                 phrasings: recording.records
                   .filter(
                     ({ message }) => message === "case_law.search.completed",
