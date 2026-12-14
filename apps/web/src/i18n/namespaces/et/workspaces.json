@@ -1142,6 +1142,7 @@
       "matterDetails": "Toimiku detailid",
       "membersCount": "{count, plural, one {# liige} other {# liiget}}",
       "nextDeadline": "Järgmine tähtaeg",
+      "noUpcomingTasks": "Tulevasi ülesandeid pole",
       "openTasks": "Avatud agenda",
       "recentActivity": "Viimane tegevus",
       "timeAndTeam": "Aeg ja meeskond",

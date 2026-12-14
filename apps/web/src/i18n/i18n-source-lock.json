@@ -7944,6 +7944,7 @@
   "workspaces.overview.matterDetails": "Matter details",
   "workspaces.overview.membersCount": "{count, plural, one {# member} other {# members}}",
   "workspaces.overview.nextDeadline": "Next deadline",
+  "workspaces.overview.noUpcomingTasks": "No upcoming tasks",
   "workspaces.overview.openTasks": "Open agenda",
   "workspaces.overview.recentActivity": "Recent activity",
   "workspaces.overview.timeAndTeam": "Time & Team",

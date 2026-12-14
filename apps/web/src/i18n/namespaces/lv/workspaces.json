@@ -1142,6 +1142,7 @@
       "matterDetails": "Lietas detaļas",
       "membersCount": "{count, plural, zero {# dalībnieku} one {# dalībnieks} other {# dalībnieki}}",
       "nextDeadline": "Nākamais termiņš",
+      "noUpcomingTasks": "Nav gaidāmu uzdevumu",
       "openTasks": "Atvērta agenda",
       "recentActivity": "Pēdējā aktivitāte",
       "timeAndTeam": "Laiks un komanda",

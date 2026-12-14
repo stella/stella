@@ -93,6 +93,7 @@ import { DocumentIcon } from "@/components/document-icon";
 import { FileThumbnail } from "@/components/file-thumbnail";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { PersonMentionLabel } from "@/components/person-mention-label";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -189,7 +190,58 @@ const actionLabelKeys = {
   update: "workspaces.overview.activity.actorActions.updated",
 } as const satisfies Record<MatterActivityAction, TranslationKey>;
 
-export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => {
+const useActivityQuery = (
+  workspaceId: string,
+  filters: MatterActivityFilters,
+) => {
+  const user = useAuthenticatedUser();
+  return useSuspenseInfiniteQuery(
+    overviewActivityOptions({
+      viewer: { userId: user.id, organizationId: user.activeOrganizationId },
+      filters,
+      workspaceId,
+    }),
+  );
+};
+
+const advancedFilterCount = (filters: MatterActivityFilters) =>
+  [
+    filters.action !== "all",
+    filters.actorId !== null,
+    filters.from !== null,
+    filters.toExclusive !== null,
+  ].filter(Boolean).length;
+
+const ActivityHeading = () => {
+  const t = useTranslations();
+  return (
+    <h2
+      className="text-muted-foreground text-sm font-medium"
+      id="matter-activity-heading"
+    >
+      {t("workspaces.overview.activity.title")}
+    </h2>
+  );
+};
+
+export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => (
+  <section aria-labelledby="matter-activity-heading">
+    <Suspense
+      fallback={
+        <>
+          <div className="mb-3">
+            <ActivityHeading />
+          </div>
+          <ActivityTimelineSkeleton />
+        </>
+      }
+    >
+      <ActivityContent workspaceId={workspaceId} />
+    </Suspense>
+  </section>
+);
+
+const ActivityContent = ({ workspaceId }: ActivityPanelProps) => {
   const t = useTranslations();
   const [filters, setFilters] = useState<MatterActivityFilters>(
     DEFAULT_MATTER_ACTIVITY_FILTERS,
@@ -200,6 +252,24 @@ export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => {
   const { from: fromDate, to: toDate } =
     toMatterActivityDatePickerValues(filters);
   const isFilterPending = filters !== deferredFilters;
+  const query = useActivityQuery(workspaceId, deferredFilters);
+  if (
+    !isFilterPending &&
+    filters.category === "all" &&
+    advancedFilterCount(filters) === 0 &&
+    query.isSuccess &&
+    !query.hasNextPage &&
+    query.data.pages.every((page) => page.items.length === 0)
+  ) {
+    return (
+      <>
+        <ActivityHeading />
+        <p className="text-muted-foreground mt-2 text-sm">
+          {t("workspaces.overview.activity.empty")}
+        </p>
+      </>
+    );
+  }
   const viewOptions = [
     {
       icon: Clock3Icon,
@@ -214,14 +284,9 @@ export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => {
   ] as const;
 
   return (
-    <section aria-labelledby="matter-activity-heading">
+    <>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="text-muted-foreground text-sm font-medium"
-          id="matter-activity-heading"
-        >
-          {t("workspaces.overview.activity.title")}
-        </h2>
+        <ActivityHeading />
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <SegmentedIconToggle
             onChange={setViewMode}
@@ -297,17 +362,15 @@ export const ActivityPanel = ({ workspaceId }: ActivityPanelProps) => {
             : "opacity-100 transition-opacity duration-150",
         )}
       >
-        <Suspense fallback={<ActivityTimelineSkeleton />}>
-          <ActivityTimeline
-            filters={deferredFilters}
-            onSelectedGroupChange={setSelectedGroupId}
-            selectedGroupId={selectedGroupId}
-            viewMode={viewMode}
-            workspaceId={workspaceId}
-          />
-        </Suspense>
+        <ActivityTimeline
+          query={query}
+          onSelectedGroupChange={setSelectedGroupId}
+          selectedGroupId={selectedGroupId}
+          viewMode={viewMode}
+          workspaceId={workspaceId}
+        />
       </div>
-    </section>
+    </>
   );
 };
 
@@ -361,12 +424,7 @@ const ActivityAdvancedFilters = ({
   if (actorsQuery.error) {
     actorEmptyLabel = t("common.unexpectedError");
   }
-  const activeFilterCount = [
-    filters.action !== "all",
-    filters.actorId !== null,
-    filters.from !== null,
-    filters.toExclusive !== null,
-  ].filter(Boolean).length;
+  const activeFilterCount = advancedFilterCount(filters);
 
   return (
     <Popover
@@ -641,27 +699,19 @@ const ActivityExportMenu = ({
 };
 
 const ActivityTimeline = ({
-  filters,
+  query,
   onSelectedGroupChange,
   selectedGroupId,
   viewMode,
   workspaceId,
 }: {
-  filters: MatterActivityFilters;
+  query: ReturnType<typeof useActivityQuery>;
   onSelectedGroupChange: (groupId: string | null) => void;
   selectedGroupId: string | null;
   viewMode: ActivityViewMode;
   workspaceId: string;
 }) => {
   const t = useTranslations();
-  const user = useAuthenticatedUser();
-  const query = useSuspenseInfiniteQuery(
-    overviewActivityOptions({
-      viewer: { userId: user.id, organizationId: user.activeOrganizationId },
-      filters,
-      workspaceId,
-    }),
-  );
   const items = query.data.pages.flatMap((page) => page.items);
   const groups = groupActivityItems(items);
   const days = groupActivityDays(groups);
@@ -709,10 +759,16 @@ const ActivityTimeline = ({
   };
 
   let activityContent: ReactNode;
-  if (days.length === 0) {
+  if (days.length === 0 && query.isError) {
+    activityContent = (
+      <QueryViewFeedback
+        view={{ type: "error", error: query.error, retry: query.refetch }}
+      />
+    );
+  } else if (days.length === 0) {
     activityContent = (
       <p className="text-muted-foreground px-4 py-8 text-center text-sm">
-        {t("workspaces.overview.activity.empty")}
+        {t("common.noResults")}
       </p>
     );
   } else if (viewMode === "list") {

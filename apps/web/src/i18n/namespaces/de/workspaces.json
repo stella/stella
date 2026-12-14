@@ -1142,6 +1142,7 @@
       "matterDetails": "Aktendetails",
       "membersCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
       "nextDeadline": "Nächste Frist",
+      "noUpcomingTasks": "Keine anstehenden Aufgaben",
       "openTasks": "Offene Agenda",
       "recentActivity": "Letzte Aktivität",
       "timeAndTeam": "Zeit & Team",

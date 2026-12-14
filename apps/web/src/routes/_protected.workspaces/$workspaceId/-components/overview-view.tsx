@@ -31,7 +31,6 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import { EmptyScreen } from "@/components/empty-screen";
 import { isTerminalFlowRunStatus } from "@/components/flows/flow-meta";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { StatCard } from "@/components/overview-stat-card";
@@ -40,7 +39,7 @@ import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
-import { UserIdentity } from "@/components/user-avatar";
+import { UserIdentity, UserIdentityAvatar } from "@/components/user-avatar";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { getWeekStart, toISODate } from "@/components/workspaces/entity-utils";
 import { isTaskStatus } from "@/components/workspaces/tasks/task-detail-constants";
@@ -84,6 +83,7 @@ type OverviewViewProps = {
   workspaceId: string;
 };
 
+const MAX_VISIBLE_TEAM_AVATARS = 4;
 const OVERVIEW_PANEL_CLASS = "bg-background overflow-hidden rounded-lg border";
 const TEAM_HEATMAP_GRID_CLASS =
   "grid grid-cols-[minmax(3.5rem,1fr)_repeat(7,1.375rem)] items-center gap-x-1 px-3 sm:grid-cols-[minmax(8rem,1fr)_repeat(7,1.75rem)_2.5rem] sm:gap-x-2 sm:px-4";
@@ -183,8 +183,7 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
 
   const taskStatusAction = useTaskStatusAction(workspaceId);
 
-  const recentEntities = data.recentEntities.filter((e) => e.kind !== "folder");
-  const hasActivity = recentEntities.length > 0;
+  const hasDocuments = data.documentCount > 0;
 
   // Re-compute the current date when the user returns to the
   // tab so the heatmap refreshes across day/week boundaries.
@@ -435,7 +434,9 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
             actionDisabledReason={
               createTaskOnce.pending ? t("common.creating") : undefined
             }
-            actionLabel={t("common.add")}
+            actionLabel={
+              tasks.length > 0 ? t("common.add") : t("tasks.newTask")
+            }
             icon={<SquareCheckIcon />}
             onAction={() => {
               detached(handleCreateTask(), "overview-view.create-task");
@@ -527,20 +528,9 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
               );
             }
             return (
-              <Button
-                className="flex flex-1"
-                disabled={createTaskOnce.pending}
-                disabledReason={t("common.creating")}
-                onClick={() => {
-                  detached(handleCreateTask(), "overview-view.create-task");
-                }}
-                variant="plain"
-              >
-                <span className="text-muted-foreground hover:bg-muted/50 hover:text-foreground flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-6 text-center text-sm in-disabled:opacity-64">
-                  <PlusIcon className="size-3.5" />
-                  {t("tasks.newTask")}
-                </span>
-              </Button>
+              <OverviewSummary>
+                {t("workspaces.overview.noUpcomingTasks")}
+              </OverviewSummary>
             );
           })()}
         </EntityActions>
@@ -562,155 +552,184 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
               title={t("workspaces.overview.timeAndTeam")}
             />
             <OverviewTimeRead view={teamTimeSummaryView}>
-              {() => (
-                <div className={cn(OVERVIEW_PANEL_CLASS, "flex-1")}>
-                  <div
-                    className={cn(
-                      TEAM_HEATMAP_GRID_CLASS,
-                      "min-h-12 border-b py-2",
-                    )}
-                  >
-                    <span />
-                    {Array.from({ length: 7 }, (_, i) => (
-                      <span
-                        className="text-muted-foreground text-3xs text-center"
-                        key={i}
-                      >
-                        {getLocaleDayLabel(i, firstWeekday)}
-                      </span>
-                    ))}
-                    <span className="hidden sm:block" />
-                  </div>
-                  <div className="divide-y">
-                    {(() => {
-                      const maxDaily = Math.max(
-                        ...teamHeatmap.flatMap((member) => member.daily),
-                        0,
-                      );
-                      return teamHeatmap.map((member) => {
-                        const total = member.daily.reduce(
-                          (sum, hours) => sum + hours,
+              {(summary) =>
+                summary.totalTeamMinutes === 0 ? (
+                  <OverviewSummary>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="overlap-stack">
+                        {teamHeatmap
+                          .slice(0, MAX_VISIBLE_TEAM_AVATARS)
+                          .map((member) => (
+                            <TooltipRoot key={member.userId}>
+                              <TooltipTrigger
+                                render={
+                                  <UserIdentityAvatar
+                                    image={member.image}
+                                    name={member.name}
+                                    className="text-2xs size-6"
+                                  />
+                                }
+                              />
+                              <TooltipPopup>{member.name}</TooltipPopup>
+                            </TooltipRoot>
+                          ))}
+                      </div>
+                      {t("workspaces.overview.membersCount", {
+                        count: teamHeatmap.length,
+                      })}
+                    </div>
+                    <span className="tabular-nums">{formatHours(0)}</span>
+                  </OverviewSummary>
+                ) : (
+                  <div className={cn(OVERVIEW_PANEL_CLASS, "flex-1")}>
+                    <div
+                      className={cn(
+                        TEAM_HEATMAP_GRID_CLASS,
+                        "min-h-12 border-b py-2",
+                      )}
+                    >
+                      <span />
+                      {Array.from({ length: 7 }, (_, i) => (
+                        <span
+                          className="text-muted-foreground text-3xs text-center"
+                          key={i}
+                        >
+                          {getLocaleDayLabel(i, firstWeekday)}
+                        </span>
+                      ))}
+                      <span className="hidden sm:block" />
+                    </div>
+                    <div className="divide-y">
+                      {(() => {
+                        const maxDaily = Math.max(
+                          ...teamHeatmap.flatMap((member) => member.daily),
                           0,
                         );
+                        return teamHeatmap.map((member) => {
+                          const total = member.daily.reduce(
+                            (sum, hours) => sum + hours,
+                            0,
+                          );
 
-                        return (
-                          <div
-                            className={cn(
-                              TEAM_HEATMAP_GRID_CLASS,
-                              "min-h-14 py-2.5",
-                            )}
-                            key={member.userId}
-                          >
-                            <UserIdentity
-                              avatarClassName="size-5 shrink-0 text-[0.5rem]"
-                              image={member.image}
-                              name={member.name}
-                              nameClassName="text-sm font-normal"
-                            />
-                            {member.daily.map((hours, dayIdx) => {
-                              const dayLabel = getLocaleDayLabel(
-                                dayIdx,
-                                firstWeekday,
-                              );
-                              const opacity =
-                                maxDaily > 0 ? hours / maxDaily : 0;
-                              const cell = (
-                                <div
-                                  className={cn(
-                                    "bg-primary/10 size-5 rounded-sm transition-transform",
-                                    hours > 0 && "hover:scale-110",
-                                  )}
-                                  style={
-                                    hours > 0
-                                      ? {
-                                          backgroundColor: `color-mix(in srgb, var(--color-primary) ${Math.round(opacity * 80 + 10)}%, transparent)`,
-                                        }
-                                      : undefined
-                                  }
-                                />
-                              );
+                          return (
+                            <div
+                              className={cn(
+                                TEAM_HEATMAP_GRID_CLASS,
+                                "min-h-14 py-2.5",
+                              )}
+                              key={member.userId}
+                            >
+                              <UserIdentity
+                                avatarClassName="size-5 shrink-0 text-[0.5rem]"
+                                image={member.image}
+                                name={member.name}
+                                nameClassName="text-sm font-normal"
+                              />
+                              {member.daily.map((hours, dayIdx) => {
+                                const dayLabel = getLocaleDayLabel(
+                                  dayIdx,
+                                  firstWeekday,
+                                );
+                                const opacity =
+                                  maxDaily > 0 ? hours / maxDaily : 0;
+                                const cell = (
+                                  <div
+                                    className={cn(
+                                      "bg-primary/10 size-5 rounded-sm transition-transform",
+                                      hours > 0 && "hover:scale-110",
+                                    )}
+                                    style={
+                                      hours > 0
+                                        ? {
+                                            backgroundColor: `color-mix(in srgb, var(--color-primary) ${Math.round(opacity * 80 + 10)}%, transparent)`,
+                                          }
+                                        : undefined
+                                    }
+                                  />
+                                );
 
-                              if (hours === 0) {
+                                if (hours === 0) {
+                                  return (
+                                    <div
+                                      className="flex size-6 items-center justify-center sm:size-7"
+                                      // oxlint-disable-next-line react/no-array-index-key -- daily is a fixed 7-slot week array.
+                                      key={dayIdx}
+                                    >
+                                      {cell}
+                                    </div>
+                                  );
+                                }
+
                                 return (
                                   <div
                                     className="flex size-6 items-center justify-center sm:size-7"
                                     // oxlint-disable-next-line react/no-array-index-key -- daily is a fixed 7-slot week array.
                                     key={dayIdx}
                                   >
-                                    {cell}
+                                    <Popover>
+                                      <TooltipRoot>
+                                        <PopoverTrigger
+                                          render={
+                                            <TooltipTrigger
+                                              render={
+                                                <Button
+                                                  aria-label={`${member.name}, ${dayLabel}: ${formatHours(hours)}`}
+                                                  className="inline-flex size-6 items-center justify-center sm:size-7"
+                                                  variant="plain"
+                                                />
+                                              }
+                                            />
+                                          }
+                                        >
+                                          {cell}
+                                        </PopoverTrigger>
+                                        <TooltipPopup>
+                                          {formatHours(hours)}
+                                        </TooltipPopup>
+                                      </TooltipRoot>
+                                      <PopoverPopup
+                                        className="w-56"
+                                        sideOffset={8}
+                                      >
+                                        <p className="text-muted-foreground p-2 text-xs font-medium">
+                                          {member.name} · {dayLabel} ·{" "}
+                                          {formatHours(hours)}
+                                        </p>
+                                      </PopoverPopup>
+                                    </Popover>
                                   </div>
                                 );
-                              }
-
-                              return (
-                                <div
-                                  className="flex size-6 items-center justify-center sm:size-7"
-                                  // oxlint-disable-next-line react/no-array-index-key -- daily is a fixed 7-slot week array.
-                                  key={dayIdx}
-                                >
-                                  <Popover>
-                                    <TooltipRoot>
-                                      <PopoverTrigger
-                                        render={
-                                          <TooltipTrigger
-                                            render={
-                                              <Button
-                                                aria-label={`${member.name}, ${dayLabel}: ${formatHours(hours)}`}
-                                                className="inline-flex size-6 items-center justify-center sm:size-7"
-                                                variant="plain"
-                                              />
-                                            }
-                                          />
-                                        }
-                                      >
-                                        {cell}
-                                      </PopoverTrigger>
-                                      <TooltipPopup>
-                                        {formatHours(hours)}
-                                      </TooltipPopup>
-                                    </TooltipRoot>
-                                    <PopoverPopup
-                                      className="w-56"
-                                      sideOffset={8}
-                                    >
-                                      <p className="text-muted-foreground p-2 text-xs font-medium">
-                                        {member.name} · {dayLabel} ·{" "}
-                                        {formatHours(hours)}
-                                      </p>
-                                    </PopoverPopup>
-                                  </Popover>
-                                </div>
-                              );
-                            })}
-                            <span className="text-muted-foreground hidden text-end text-xs tabular-nums sm:block">
-                              {total > 0 ? formatHours(total) : ""}
-                            </span>
-                          </div>
-                        );
-                      });
-                    })()}
-                  </div>
-                  <div className="border-t px-4 py-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-muted-foreground text-xs">
-                        {t("workspaces.overview.totalThisWeek")}
-                      </span>
-                      <span className="text-sm font-medium tabular-nums">
-                        {totalTeamHoursThisWeek > 0
-                          ? formatHours(totalTeamHoursThisWeek)
-                          : ""}
-                      </span>
+                              })}
+                              <span className="text-muted-foreground hidden text-end text-xs tabular-nums sm:block">
+                                {total > 0 ? formatHours(total) : ""}
+                              </span>
+                            </div>
+                          );
+                        });
+                      })()}
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between">
-                      <span className="text-muted-foreground text-xs">
-                        {t("workspaces.overview.membersCount", {
-                          count: teamHeatmap.length,
-                        })}
-                      </span>
+                    <div className="border-t px-4 py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-muted-foreground text-xs">
+                          {t("workspaces.overview.totalThisWeek")}
+                        </span>
+                        <span className="text-sm font-medium tabular-nums">
+                          {totalTeamHoursThisWeek > 0
+                            ? formatHours(totalTeamHoursThisWeek)
+                            : ""}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between">
+                        <span className="text-muted-foreground text-xs">
+                          {t("workspaces.overview.membersCount", {
+                            count: teamHeatmap.length,
+                          })}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )
+              }
             </OverviewTimeRead>
           </section>
         ) : (
@@ -757,18 +776,14 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
         )}
       </div>
 
-      {!hasActivity && (
-        <EmptyScreen
-          className="min-h-[420px] overflow-visible p-0"
-          description={tWorkspaces("emptyDocuments.description")}
-          primaryAction={{
-            label: tWorkspaces("uploadDocuments"),
-            icon: UploadIcon,
-            onClick: openUploadPicker,
-          }}
-          showHelpBar={false}
-          title={tWorkspaces("emptyDocuments.title")}
-        />
+      {!hasDocuments && (
+        <OverviewSummary>
+          {tWorkspaces("noDocuments")}
+          <Button size="sm" variant="outline" onClick={openUploadPicker}>
+            <UploadIcon />
+            {tWorkspaces("uploadDocuments")}
+          </Button>
+        </OverviewSummary>
       )}
 
       <ActivityPanel key={workspaceId} workspaceId={workspaceId} />
@@ -795,6 +810,17 @@ const OverviewQueryFeedback = ({
       <QueryViewFeedback view={flowRunsView} />
     )}
   </>
+);
+
+const OverviewSummary = ({ children }: { children: React.ReactNode }) => (
+  <div
+    className={cn(
+      OVERVIEW_PANEL_CLASS,
+      "text-muted-foreground flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm",
+    )}
+  >
+    {children}
+  </div>
 );
 
 type OverviewSectionHeaderProps = {

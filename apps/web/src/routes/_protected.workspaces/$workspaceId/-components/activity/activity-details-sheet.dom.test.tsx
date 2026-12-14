@@ -8,13 +8,19 @@ import { toSafeId } from "@/lib/safe-id";
 import type { MatterActivityItem } from "@/lib/workspaces/queries";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
-const { cleanup, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { ActivityDetailsSheet, ActivityWorkspaceContext } =
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { DEFAULT_MATTER_ACTIVITY_FILTERS, overviewActivityOptions } =
+  await import("@/lib/workspaces/queries");
+const { ActivityDetailsSheet, ActivityPanel, ActivityWorkspaceContext } =
   await import("./activity-panel");
 
 afterEach(cleanup);
@@ -158,3 +164,89 @@ test.each([
     expect(document.body.textContent).toContain(sentence);
   },
 );
+
+test("an empty history leaves only the heading and note, while an empty filter keeps its controls", async () => {
+  const viewer = { userId: "user-1", organizationId: "org-1" };
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const all = overviewActivityOptions({
+    viewer,
+    workspaceId: WORKSPACE_ID,
+    filters: DEFAULT_MATTER_ACTIVITY_FILTERS,
+  });
+  const tasks = overviewActivityOptions({
+    viewer,
+    workspaceId: WORKSPACE_ID,
+    filters: { ...DEFAULT_MATTER_ACTIVITY_FILTERS, category: "tasks" },
+  });
+  const page = (items: MatterActivityItem[]) => ({
+    pages: [{ items, nextCursor: null, limit: 50 }],
+    pageParams: [all.initialPageParam],
+  });
+  client.setQueryData(all.queryKey, page([]));
+  client.setQueryData(tasks.queryKey, page([]));
+  const rootRoute = router.createRootRoute({
+    component: () => <ActivityPanel workspaceId={WORKSPACE_ID} />,
+  });
+  const appRouter = router.createRouter({
+    routeTree: rootRoute,
+    history: router.createMemoryHistory({
+      initialEntries: [`/workspaces/${WORKSPACE_ID}`],
+    }),
+    isServer: false,
+  });
+  await appRouter.load();
+  const mounted = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              id: viewer.userId,
+              activeOrganizationId: viewer.organizationId,
+              email: "marta@example.test",
+              name: "Marta Veselá",
+              image: null,
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <TooltipProvider>
+              <router.RouterProvider router={appRouter} />
+            </TooltipProvider>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  try {
+    const activity = englishMessages.workspaces.overview.activity;
+    expect(await screen.findByText(activity.empty)).toBeDefined();
+    expect(screen.getByRole("heading", { name: activity.title })).toBeDefined();
+    expect(screen.queryByRole("button")).toBeNull();
+
+    client.setQueryData(all.queryKey, page([createItem(EVENT_ID)]));
+    const filter = await screen.findByRole("button", {
+      name: activity.filterLabel,
+    });
+    fireEvent.pointerDown(filter, { pointerType: "mouse", button: 0 });
+    fireEvent.mouseDown(filter, { button: 0 });
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", {
+        name: activity.filters.tasks,
+      }),
+    );
+    expect(
+      await screen.findByText(englishMessages.common.noResults),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: activity.filterLabel }),
+    ).toBeDefined();
+    expect(screen.queryByText(activity.empty)).toBeNull();
+  } finally {
+    mounted.unmount();
+    client.clear();
+  }
+});

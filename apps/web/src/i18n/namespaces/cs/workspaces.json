@@ -1142,6 +1142,7 @@
       "matterDetails": "Podrobnosti spisu",
       "membersCount": "{count, plural, one {# člen} few {# členové} other {# členů} many {# člena}}",
       "nextDeadline": "Další termín",
+      "noUpcomingTasks": "Žádné nadcházející úkoly",
       "openTasks": "Otevřená agenda",
       "recentActivity": "Nedávná aktivita",
       "timeAndTeam": "Čas a tým",
