@@ -29,6 +29,7 @@ import {
 import type {
   SearchProjectionRepairClaim,
   SearchProjectionRepairDeps,
+  SearchProjectionRepairOutcome,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -255,6 +256,36 @@ test("a drained repair removes its row; a failed one backs off out of the batch"
   expect(await queueRows()).toHaveLength(1);
 });
 
+test("overlapping failures spend one retry and a late flush respects the delay", async () => {
+  const document = await seedEntity(
+    entityId(10),
+    await seedWorkspace(workspaceId(1)),
+  );
+  await enqueueEntitySearchRepairs(asTx(), [document]);
+  const log = emptyLog();
+  log.failing.add(document);
+  const deps = repairDeps(log);
+  const flush = async () =>
+    await flushSearchRepairs({ deps, kind: "entity", sourceIds: [document] });
+  const races: SearchProjectionRepairOutcome[] = [];
+  const outcome = await drainSearchProjectionRepairQueue({
+    deps: {
+      db: deps.db,
+      repair: {
+        ...deps.repair,
+        entity: async (claim) => {
+          races.push(await flush());
+          await deps.repair.entity(claim);
+        },
+      },
+    },
+  });
+  expect(races).toEqual([{ failed: 1, repaired: 0 }]);
+  expect(outcome).toEqual({ failed: 1, repaired: 0 });
+  expect(await queueRows()).toMatchObject([{ attempts: 1 }]);
+  expect(await flush()).toEqual({ failed: 0, repaired: 0 });
+});
+
 test("a permanently failing repair parks at the attempt cap and un-parks on a real edit", async () => {
   const matter = await seedWorkspace(workspaceId(1));
   const poison = await seedEntity(entityId(10), matter);
@@ -280,6 +311,15 @@ test("a permanently failing repair parks at the attempt cap and un-parks on a re
     await drainSearchProjectionRepairQueue({ deps: repairDeps(parked) }),
   ).toEqual({ failed: 0, repaired: 0 });
   expect(await queueRows()).toHaveLength(1);
+
+  expect(
+    await flushSearchRepairs({
+      deps: repairDeps(parked),
+      kind: "entity",
+      sourceIds: [poison],
+    }),
+  ).toEqual({ failed: 0, repaired: 0 });
+  expect(await queueRows()).toMatchObject([{ attempts: 8 }]);
 
   // A real edit re-marks the row, resetting the schedule and un-parking it.
   await enqueueEntitySearchRepairs(asTx(), [poison]);
