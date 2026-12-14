@@ -1964,6 +1964,27 @@
     "title": "library.get"
   },
   {
+    "access": "write",
+    "command": ["capability", "library", "imports-uploads-commits-create"],
+    "description": "Commit 1 to 100 presigned library import uploads into a new work, a new edition, or additional parts assembled into an existing edition.",
+    "name": "capability:library.imports.uploads.commits.create",
+    "title": "library.imports.uploads.commits.create"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "imports-uploads-create"],
+    "description": "Open a presigned upload slot for a DOCX, PDF, or EPUB file to inspect or commit into the organization library.",
+    "name": "capability:library.imports.uploads.create",
+    "title": "library.imports.uploads.create"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "imports-uploads-previews-create"],
+    "description": "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, detect duplicates, group multi-file parts, and suggest existing works or editions.",
+    "name": "capability:library.imports.uploads.previews.create",
+    "title": "library.imports.uploads.previews.create"
+  },
+  {
     "access": "read",
     "command": ["capability", "library", "list"],
     "description": "List the organization's internal library works (commentaries, monographs, textbooks, and manuals) with their editions and latest processing status.",
