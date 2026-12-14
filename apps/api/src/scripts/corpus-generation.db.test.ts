@@ -877,6 +877,16 @@ describe("corpus generation operator command", () => {
       caseLaw("parity", "case_law_v10", "--apply"),
       caseLaw("parity", "case_law_v10", "--exempt-minutes", "1441"),
       caseLaw("parity", "case_law_v10", "--exempt-minutes", "-1"),
+      // Legislation flips exempt no lag, so they take no watermark.
+      [
+        "parity",
+        "--family",
+        "legislation",
+        "--generation",
+        "legislation_v2",
+        "--exempt-minutes",
+        "0",
+      ],
       caseLaw("parity", "case_law_v10", "--coverage-pages", "20001"),
       caseLaw("parity", "case_law_v10", "--coverage-from", "case_law_v7_cs_sk"),
       caseLaw("parity", "case_law_v10", "--coverage-from", "end"),

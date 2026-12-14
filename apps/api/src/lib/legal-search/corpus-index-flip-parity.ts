@@ -18,14 +18,17 @@
  * - `stale`: the candidate shows an older copy than the serving generation;
  * - missing: the candidate has no state for it at all (the coverage walk).
  *
- * Only what the candidate will converge on by itself is exempt, and only when
- * the change is younger than the watermark: a `stale` decision whose newer
+ * A family whose flips may exempt lag (`CORPUS_INDEX_FLIP_LAG`) exempts only
+ * what the candidate will converge on by itself, and only when the change is
+ * younger than the watermark: a `stale` decision whose newer
  * change the candidate was handed after the watermark, and a `not_shown`
  * decision that did not exist before it (its serving state was created after
  * the watermark). Either way the candidate's state must be ordinary pending
  * work: a blocked state, a retrying or repairing one, a copy proven gone or a
  * delete in flight is never exempt, whenever the serving generation last
- * applied the decision. An erasure needs no rule of its own: every reader
+ * applied the decision. A family that exempts nothing flips, in either
+ * direction, only once the candidate shows every entity the serving
+ * generation shows, as current. An erasure needs no rule of its own: every reader
  * hides a decision as soon as its desired action is an erasure, in either
  * generation.
  *
@@ -334,13 +337,26 @@ const candidateShows = sql`coalesce((
 ), false)`;
 
 /**
+ * Whether lag younger than the watermark may hide an entity in a flip.
+ * Legislation never allows it: a version answers for a date no other version
+ * answers for, and its generations are small enough to converge first.
+ */
+export const CORPUS_INDEX_FLIP_LAG = {
+  case_law: "exempt_within_watermark",
+  legislation: "never_exempt",
+} as const satisfies Record<
+  CorpusFamily,
+  "exempt_within_watermark" | "never_exempt"
+>;
+
+/**
  * A regression the candidate will clear by itself within the watermark: its
  * state is ordinary pending work (not blocked, retrying or repairing; no copy
  * proven gone or being deleted), and the change is younger than the
  * watermark: the candidate was handed the newer content after it (`stale`),
  * or the decision itself is (`not_shown`, serving state created after it).
  */
-const exemptAfter = (watermark: Temporal.Instant): SQL => {
+const exemptWithin = (watermark: Temporal.Instant): SQL => {
   const at = sql`${microsecondToken(watermark)}::timestamptz`;
   // Every term is closed over NULL (a state that never applied has NULL
   // applied columns): an unknown is never an exemption, and the row is never
@@ -354,6 +370,22 @@ const exemptAfter = (watermark: Temporal.Instant): SQL => {
     ELSE ${servingState.createdAt} > ${at}
   END
 ), false)`;
+};
+
+const exemptAfter = (
+  family: CorpusFamily,
+  watermark: Temporal.Instant,
+): SQL => {
+  const lag = CORPUS_INDEX_FLIP_LAG[family];
+  switch (lag) {
+    case "exempt_within_watermark":
+      return exemptWithin(watermark);
+    case "never_exempt":
+      return sql`false`;
+    default:
+      lag satisfies never;
+      return panic(`Unhandled flip lag: ${String(lag)}`);
+  }
 };
 
 /**
@@ -505,7 +537,7 @@ export const corpusIndexFlipRegressionQuery = (
       SELECT walked.entity_id::text AS entity_id,
         coalesce(${candidateState.desiredIndexId}, ${candidateState.appliedIndexId}) AS route,
         CASE WHEN ${candidateShows} THEN 'stale' ELSE 'not_shown' END AS kind,
-        ${exemptAfter(watermark)} AS exempt,
+        ${exemptAfter(family, watermark)} AS exempt,
         ${servingState.appliedEpoch}::text AS serving_epoch,
         ${candidateState.appliedEpoch}::text AS candidate_epoch
       FROM walked

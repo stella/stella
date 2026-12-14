@@ -164,6 +164,7 @@ import {
   readCorpusIndexSearchBaseUrl,
 } from "@/api/lib/legal-search/corpus-index-client";
 import {
+  CORPUS_INDEX_FLIP_LAG,
   type CorpusIndexFlipCoverageCursor,
   type CorpusIndexFlipPairRefusedError,
   type CorpusIndexFlipParity,
@@ -408,7 +409,7 @@ Options (serve):
 Options (serve, parity):
   --exempt-minutes <n>   Serving applies newer than this many minutes are the
                          candidate's expected lag (default ${String(PARITY_DEFAULT_EXEMPT_MINUTES)}; serve --apply
-                         takes the default only).
+                         takes the default only). Legislation exempts none.
   --coverage-pages <n>   Coverage pages of ${String(PARITY_COVERAGE_PAGE)} serving copies to read
                          (default ${String(PARITY_DEFAULT_COVERAGE_PAGES)} for parity, ${String(PARITY_MAX_COVERAGE_PAGES)} for serve, at most
                          ${String(PARITY_MAX_COVERAGE_PAGES)}); a walk that does not reach the end leaves
@@ -1120,6 +1121,14 @@ const parseCorpusGenerationCommand = (
     return Result.err(target.error);
   }
   const mode = values.apply === true ? MODES.apply : MODES.dryRun;
+  if (
+    values["exempt-minutes"] !== undefined &&
+    CORPUS_INDEX_FLIP_LAG[family] === "never_exempt"
+  ) {
+    return usageError(
+      `--exempt-minutes does not belong to ${family}: its flips exempt no lag.`,
+    );
+  }
   const exemptMinutes = parseWholeNumber(
     values["exempt-minutes"],
     PARITY_DEFAULT_EXEMPT_MINUTES,
