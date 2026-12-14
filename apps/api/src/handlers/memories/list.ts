@@ -58,8 +58,9 @@ const config = {
     q: v.optional(
       v.pipe(
         v.string(),
-        v.trim(),
+        // Bounded as sent, before trimming, so the query string fits the edge.
         v.maxLength(MEMORY_SEARCH_MAX_CHARS),
+        v.trim(),
         v.description(
           "Words the memory contains, matched anywhere in it, ignoring case.",
         ),
