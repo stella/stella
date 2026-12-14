@@ -199,6 +199,11 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
 // as one gap, even in a list or a tightly spaced code token.
 const GAP = String.raw`(?:\n\u2007*(?!\u2007)|[^\S\n])`;
 
+// An item printed on its own line holds its number and what separates it from
+// the next one. A margin number has the page's own text after it.
+const LISTED_SECTION = /^[1-9]\d?(?:\s*(?:[,;&]|(?:and|or|to|through)\b))+$/iu;
+const LAST_LISTED_SECTION = /^[1-9]\d?\s*[.;,)]*$/u;
+
 // A page's line numbers stay within two digits; a column of years or of
 // section numbers does not.
 const blankMargins = (text: string): string => {
@@ -206,11 +211,22 @@ const blankMargins = (text: string): string => {
   const run: [number, string, number][] = [];
   let previous = 0;
   let nonblank = 0;
+  let list: "closed" | "opened" | "continued" = "closed";
   for (const [index, line] of lines.entries()) {
-    if (!line.trim()) {
+    const content = line.trim();
+    if (!content) {
       continue;
     }
     nonblank += 1;
+    if (list !== "closed" && LISTED_SECTION.test(content)) {
+      list = "continued";
+      continue;
+    }
+    if (list === "continued" && LAST_LISTED_SECTION.test(content)) {
+      list = "closed";
+      continue;
+    }
+    list = content.endsWith("§") ? "opened" : "closed";
     const digits = /^[^\S\r\n]*([1-9]\d?)(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
     if (digits === undefined) {
       continue;
