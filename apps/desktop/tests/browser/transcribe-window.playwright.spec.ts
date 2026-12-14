@@ -410,7 +410,7 @@ const open = async (
         }),
         account_get_display_identity: () => ({
           status: "connected",
-          name: "Example Person",
+          name: "Eva Novak",
           avatar: null,
         }),
         set_desktop_appearance: (args) => args["appearance"] ?? "system",
@@ -1489,7 +1489,7 @@ test("sidebar footer shows the signed-in user, switches appearance, and opens se
 }) => {
   const { pageErrors } = await open(page, "light");
   const accountButton = page.locator("button[data-sidebar-account]");
-  await expect(accountButton).toContainText("Example Person");
+  await expect(accountButton).toContainText("Eva Novak");
   await expect(accountButton).toContainText(en.settings.accountLinked);
 
   const appearance = page
