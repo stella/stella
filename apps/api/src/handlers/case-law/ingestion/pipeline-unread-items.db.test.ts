@@ -4492,7 +4492,16 @@ describe("a listed item whose read stays unavailable", () => {
       { ...fullDecision("inline-listing"), isListingOnly: true },
       postgresOnly,
     );
-    await storeDecision(inlineSource, blankText("inline-blank"), postgresOnly);
+    const inlineBlank = await storeDecision(
+      inlineSource,
+      blankText("inline-blank"),
+      postgresOnly,
+    );
+    // The writer stores no blank text, but rows written before it stopped do.
+    await db
+      .update(caseLawDecisions)
+      .set({ fulltext: " \t\n\u00a0 " })
+      .where(eq(caseLawDecisions.id, inlineBlank.id));
     const redactedEarlier = await storeDecision(
       inlineSource,
       fullDecision("inline-redacted-earlier"),
