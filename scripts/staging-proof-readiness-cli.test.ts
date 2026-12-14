@@ -6,6 +6,7 @@ import { readStagingReadiness } from "./staging-proof-readiness-cli";
 const COMMIT = "a".repeat(40);
 
 const options = (url: URL) => ({
+  surface: "api" as const,
   url,
   headers: new Headers(),
   expectedCommit: COMMIT,
@@ -190,6 +191,7 @@ const runFault = async (fault: string) => {
     STAGING_PROOF_STATE_PATH: statePath,
     STAGING_PROOF_PREFLIGHT: "ready",
     E2E_API_URL: "https://example.invalid",
+    E2E_WEB_URL: "https://example.invalid",
     EXPECTED_COMMIT: COMMIT,
     GITHUB_OUTPUT: output,
     GITHUB_STEP_SUMMARY: summary,
@@ -201,10 +203,7 @@ const runFault = async (fault: string) => {
     } else if (fault === "invalid-state") {
       await writeFile(statePath, JSON.stringify({ status: "unknown" }));
     } else if (fault === "report-output" || fault === "report-summary") {
-      await writeFile(
-        statePath,
-        JSON.stringify({ status: "ready", recoveredGapsMs: [] }),
-      );
+      await writeFile(statePath, JSON.stringify({ status: "ready", gaps: [] }));
       await mkdir(fault === "report-output" ? output : summary);
     } else if (fault === "invalid-url") {
       mode = "wait";
@@ -249,7 +248,7 @@ const runFault = async (fault: string) => {
   }
 };
 
-test("a recovered readiness gap finishes ready and is named as a warning", async () => {
+test("finish exports the longest gap per surface and warns on recovery", async () => {
   const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
   const { default: path } = await import("node:path");
   const directory = await mkdtemp(
@@ -259,16 +258,37 @@ test("a recovered readiness gap finishes ready and is named as a warning", async
   const summary = path.join(directory, "summary");
   const output = path.join(directory, "output");
   try {
-    for (const [recoveredGapsMs, warned] of [
-      [[42_400], true],
-      [[], false],
+    for (const [attempt, status, gaps, exit, expectedOutput] of [
+      [
+        "1",
+        "ready",
+        [{ surface: "web", durationMs: 42_400 }],
+        0,
+        "gaps=web 42400 ms\nstatus=recovered\n",
+      ],
+      ["2", "ready", [], 0, "status=ready\n"],
+      [
+        "2",
+        "ready",
+        [{ surface: "web", durationMs: 42_400 }],
+        0,
+        "gaps=web 42400 ms\nstatus=recovered\n",
+      ],
+      [
+        "1",
+        "environment-interrupted",
+        [
+          { surface: "web", durationMs: 12 },
+          { surface: "api", durationMs: 70_000 },
+          { surface: "web", durationMs: 59_000 },
+        ],
+        79,
+        "gaps=web 59000 ms, api 70000 ms\nstatus=environment-interrupted\n",
+      ],
     ] as const) {
       await rm(summary, { force: true });
       await rm(output, { force: true });
-      await writeFile(
-        statePath,
-        JSON.stringify({ status: "ready", recoveredGapsMs }),
-      );
+      await writeFile(statePath, JSON.stringify({ status, gaps }));
       const child = Bun.spawn(
         [
           process.execPath,
@@ -280,6 +300,7 @@ test("a recovered readiness gap finishes ready and is named as a warning", async
             PATH: process.env["PATH"] ?? "",
             STAGING_PROOF_STATE_PATH: statePath,
             STAGING_PROOF_PREFLIGHT: "ready",
+            GITHUB_RUN_ATTEMPT: attempt,
             GITHUB_OUTPUT: output,
             GITHUB_STEP_SUMMARY: summary,
           },
@@ -291,12 +312,16 @@ test("a recovered readiness gap finishes ready and is named as a warning", async
         child.exited,
         new Response(child.stdout).text(),
       ]);
-      expect(exitCode).toBe(0);
-      expect(await readFile(output, "utf-8")).toBe("status=ready\n");
+      expect(exitCode).toBe(exit);
+      expect(await readFile(output, "utf-8")).toBe(expectedOutput);
+      if (attempt === "2") {
+        expect(stdout).not.toContain("rerun");
+      }
+      const warned = status === "ready" && gaps.length > 0;
       const report = await readFile(summary, "utf-8");
       expect(
         report.includes(
-          "WARNING: task replaced during proof: readiness returned to the same commit after 42 s",
+          "WARNING: task replaced during proof: readiness returned to the same commit after 42 s (web)",
         ),
       ).toBe(warned);
       expect(stdout.includes("::warning title=task-replaced::")).toBe(warned);
@@ -365,6 +390,7 @@ test("current deployment initialization failures stop proof with an escaped summ
           STAGING_PROOF_STATE_PATH: statePath,
           EXPECTED_COMMIT: COMMIT,
           E2E_API_URL: "https://example.invalid",
+          E2E_WEB_URL: "https://example.invalid",
           GITHUB_STEP_SUMMARY: summary,
           GITHUB_OUTPUT: output,
         },
@@ -392,7 +418,7 @@ test("current deployment initialization failures stop proof with an escaped summ
 });
 
 for (const recorded of [true, false]) {
-  for (const status of ["ok", "unavailable"]) {
+  for (const status of ["ok", "unavailable", "stale-web", "rolling-web"]) {
     test(`preflight uses the deployment checker's stable readiness probes for ${status}${recorded ? "" : " without a receipt"}`, async () => {
       const { mkdtemp, readFile, rm, writeFile } =
         await import("node:fs/promises");
@@ -404,17 +430,28 @@ for (const recorded of [true, false]) {
       const output = path.join(directory, "output");
       const summary = path.join(directory, "summary");
       let reads = 0;
+      const webProbes = new Set<string>();
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
         fetch: (request) => {
-          expect(new URL(request.url).pathname).toBe("/ready");
+          expect(request.headers.get("cache-control")).toContain("no-cache");
           expect(request.headers.get("x-fixture-edge-token")).toBe(
             "fixture-access-token",
           );
+          if (new URL(request.url).pathname === "/version.json") {
+            const url = new URL(request.url);
+            expect(url.searchParams.has("probe")).toBe(true);
+            webProbes.add(url.href);
+            const stale =
+              status === "stale-web" ||
+              (status === "rolling-web" && webProbes.size === 2);
+            return Response.json({ commit: stale ? "b".repeat(40) : COMMIT });
+          }
+          expect(new URL(request.url).pathname).toBe("/ready");
           reads += 1;
           return Response.json({
-            status,
+            status: status === "unavailable" ? status : "ok",
             commit: COMMIT,
             deployEnvironment: "staging",
           });
@@ -451,9 +488,10 @@ for (const recorded of [true, false]) {
               STAGING_PROOF_STATE_PATH: statePath,
               EXPECTED_COMMIT: COMMIT,
               E2E_API_URL: server.url.toString(),
+              E2E_WEB_URL: server.url.toString(),
               E2E_EDGE_HEADER_NAME: "x-fixture-edge-token",
               E2E_EDGE_HEADER_VALUE: "fixture-access-token",
-              API_DEPLOYMENT_ATTEMPTS: "5",
+              API_DEPLOYMENT_ATTEMPTS: "7",
               API_DEPLOYMENT_DELAY_MS: "1",
               GITHUB_OUTPUT: output,
               GITHUB_STEP_SUMMARY: summary,
@@ -467,10 +505,12 @@ for (const recorded of [true, false]) {
           new Response(child.stdout).text(),
           new Response(child.stderr).text(),
         ]);
-        expect(reads).toBe(5);
-        expect(exitCode, stderr).toBe(status === "ok" ? 0 : 78);
+        const ready = status === "ok" || status === "rolling-web";
+        expect(reads).toBe(status === "ok" ? 5 : 7);
+        expect(webProbes.size).toBe(reads);
+        expect(exitCode, stderr).toBe(ready ? 0 : 78);
         expect(await readFile(output, "utf-8")).toBe(
-          `status=${status === "ok" ? "ready" : "environment-unavailable"}\n`,
+          `status=${ready ? "ready" : "environment-unavailable"}\n`,
         );
         expect(stdout).not.toContain("fixture-access-token");
         expect(stderr).not.toContain("fixture-access-token");
@@ -491,3 +531,25 @@ for (const recorded of [true, false]) {
     });
   }
 }
+
+test("web readiness requires the served commit and distinguishes an absent marker from another deployment", async () => {
+  for (const [code, commit, status] of [
+    [200, COMMIT, "ready"],
+    [200, "b".repeat(40), "wrong-deployment"],
+    [200, null, "not-ready"],
+    [503, COMMIT, "not-ready"],
+  ] as const) {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ commit }, { status: code }),
+    });
+    try {
+      expect(
+        await readStagingReadiness({ ...options(server.url), surface: "web" }),
+      ).toEqual({ status });
+    } finally {
+      await server.stop(true);
+    }
+  }
+});

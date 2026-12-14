@@ -1,9 +1,26 @@
-diff --git a/dist/authorize-BNRNu0Vn.mjs b/dist/authorize-BNRNu0Vn.mjs
-index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c80fce2fb9 100644
---- a/dist/authorize-BNRNu0Vn.mjs
-+++ b/dist/authorize-BNRNu0Vn.mjs
+Local changes to @better-auth/oauth-provider 1.7.30:
+- typed token refusal reasons on the request context
+  (Symbol.for("stella.oauth.token-refusal"), read by
+  apps/api/src/lib/auth/oauth-token-refusal.ts), never in the response body;
+- refresh keeps offline_access across a narrowed rotation and answers
+  invalid_grant when the stored grant can no longer refresh;
+- revocation deletes the whole refresh family, outside the reuse interval;
+- a fresh session after the signed request satisfies prompt=login on the
+  continue steps; the nested /oauth2/authorize dispatch is not re-entered;
+- every authorization error URL carries the issuer;
+- registration: an empty `contacts` array means absent, reverse-domain native
+  redirect schemes with `nativeRedirectUriExceptions`, and cleared metadata
+  fields fall back to their schema default;
+- native loopback redirects fold 127.0.0.1 and [::1] (RFC 8252);
+- `resourceSeedMode: "none"`.
+Remove each item when upstream ships it.
+
+diff --git a/dist/authorize-Bke2Pai_.mjs b/dist/authorize-Bke2Pai_.mjs
+index 8bfe09d76a0176b2fe0b2d48b016c769f69858bd..c7c1f4f0d09c00df1e4014363a8175e80ecea452 100644
+--- a/dist/authorize-Bke2Pai_.mjs
++++ b/dist/authorize-Bke2Pai_.mjs
 @@ -2,7 +2,7 @@ import { $ as getSupportedAuthMethods, A as parseClientMetadata, B as toAudience
- import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-haXg_oE7.mjs";
+ import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-DKH3M3_a.mjs";
  import { isBrowserFetchRequest } from "@better-auth/core/utils/fetch-metadata";
  import { isLoopbackHost, isLoopbackIP, isPublicRoutableHost } from "@better-auth/core/utils/host";
 -import { INSECURE_REDIRECT_URI_MESSAGE, RedirectUriSyntaxSchema, SafeUrlSchema, isNativePrivateUseRedirectUri } from "@better-auth/core/utils/redirect-uri";
@@ -373,7 +390,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  		error_description: "invalid refresh token",
  		error: "invalid_grant"
  	});
-@@ -2530,19 +2587,19 @@ async function handleRefreshTokenGrant(ctx, opts) {
+@@ -2530,7 +2587,7 @@ async function handleRefreshTokenGrant(ctx, opts) {
  				resources: resources ?? refreshToken.resources
  			}));
  			if (replay) return replayRefreshTokenRotationResponse(ctx, replay);
@@ -382,7 +399,9 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  				error_description: "invalid refresh token",
  				error: "invalid_grant"
  			});
- 		}
+@@ -2541,13 +2598,13 @@ async function handleRefreshTokenGrant(ctx, opts) {
+ 			refreshToken
+ 		});
  		await invalidateRefreshFamily(ctx, client_id, refreshToken.userId);
 -		throw new APIError("BAD_REQUEST", {
 +		throw oauthTokenError(ctx, refreshToken.rotatedAt ? "rotated_outside_replay" : "revoked", "BAD_REQUEST", {
@@ -396,7 +415,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  		error_description: "user not found",
  		error: "invalid_request"
  	});
-@@ -5247,10 +5304,14 @@ const METADATA_DOCUMENT_CLIENT_FIELDS = [
+@@ -5253,10 +5310,14 @@ const METADATA_DOCUMENT_CLIENT_FIELDS = [
  /**
  * The value a refresh stores for a document field the document omits. Some
  * adapters store a list field in a non-nullable array column, so a list is
@@ -413,7 +432,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  }
  function isCustomSchemeWithHost(redirectUri) {
  	const url = new URL(redirectUri);
-@@ -5277,6 +5338,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
+@@ -5283,6 +5344,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
  	if (configured !== "infer") return configured;
  	return (client.redirect_uris ?? []).some((uri) => isNonHttpRedirectUri(uri) || isExactLoopbackHttpRedirectUri(uri)) ? "native" : "web";
  }
@@ -428,7 +447,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  function invalidRedirectUri(description) {
  	throw new APIError("BAD_REQUEST", {
  		error: "invalid_redirect_uri",
-@@ -5321,6 +5390,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
+@@ -5327,6 +5396,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
  	return resources;
  }
  function validateClientRedirectUri(redirectUri, applicationType, opts) {
@@ -436,7 +455,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  	let url;
  	try {
  		url = new URL(redirectUri);
-@@ -5346,7 +5416,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
+@@ -5352,7 +5422,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
  		if (!isLoopbackHost(url.host) && isInsecureRedirectUriAllowed(opts, url)) return;
  		invalidRedirectUri(`native clients may use http only on the exact loopback hosts localhost, 127.0.0.1, or [::1]: ${redirectUri}`);
  	}
@@ -445,7 +464,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  }
  async function registerEndpoint(ctx, opts) {
  	const body = ctx.body;
-@@ -7190,45 +7260,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -7196,45 +7266,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  			value: await getStoredToken(opts.storeTokens, token, "refresh_token")
  		}]
  	});
@@ -495,7 +514,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  }
  /**
  * We don't know the access token format so we try to validate it
-@@ -7293,7 +7328,7 @@ async function revokeEndpoint(ctx, opts) {
+@@ -7299,7 +7334,7 @@ async function revokeEndpoint(ctx, opts) {
  	} catch (error) {
  		if (isAPIError(error)) {
  			if (error.body?.error === "unsupported_token_type") throw error;
@@ -504,7 +523,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  			throw error;
  		} else if (error instanceof Error) {
  			logger.error("Introspection error:", error.message, error.stack);
-@@ -7643,6 +7678,10 @@ const oauthProvider = (options) => {
+@@ -7649,6 +7684,10 @@ const oauthProvider = (options) => {
  			}],
  			after: [{
  				matcher(ctx) {
@@ -515,7 +534,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  					return parseSetCookieHeader(ctx.context.responseHeaders?.get("set-cookie") || "").has(ctx.context.authCookies.sessionToken.name);
  				},
  				handler: createAuthMiddleware(async (ctx) => {
-@@ -8575,8 +8614,8 @@ function getAcceptedIssuers(ctx, opts) {
+@@ -8581,8 +8620,8 @@ function getAcceptedIssuers(ctx, opts) {
  * Error page url if redirect_uri has not been verified yet
  * Generates Url for custom error page
  */
@@ -526,7 +545,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  }
  /**
  * Based on the loopback port matching approach in node-oidc-provider.
-@@ -8639,14 +8678,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
+@@ -8645,14 +8684,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
  	const hasFragment = requested.includes("#");
  	const hasUserinfo = requestedUrl.username.length > 0 || requestedUrl.password.length > 0;
  	if (hasFragment || hasUserinfo) return;
@@ -555,7 +574,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  * Keep URI syntax and credential checks outside the custom trust decision.
  * Callers apply the HTTPS policy first.
  */
-@@ -8701,7 +8751,7 @@ function authorizeRedirectOnError(opts) {
+@@ -8707,7 +8757,7 @@ function authorizeRedirectOnError(opts) {
  		const raw = ctx.query ?? {};
  		const trusted = await resolveTrustedRedirectUri(ctx, opts, typeof raw.client_id === "string" ? raw.client_id : void 0, typeof raw.redirect_uri === "string" ? raw.redirect_uri : void 0);
  		if (trusted) return handleRedirect(ctx, formatErrorURL(trusted, error, error_description, typeof raw.state === "string" ? raw.state : void 0, getIssuer(ctx, opts), deriveResponseMode(raw)));
@@ -564,7 +583,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  	};
  }
  async function authorizeEndpoint(ctx, opts, settings) {
-@@ -8770,17 +8820,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8776,17 +8826,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
  	});
  	const promptSet = ctx.query?.prompt ? parsePrompt(ctx.query?.prompt) : void 0;
  	const promptNone = promptSet?.has("none") ?? false;
@@ -588,7 +607,7 @@ index b0e23ec1cc3cb616cf02067cb78b598a6f171a4a..434127608be07f13cf046aa28ac310c8
  		const defaultResult = Boolean(findRegisteredRedirectUri(registeredUris, query.redirect_uri, isWebClient));
  		if (opts.validateRedirectUri && isSafeCustomRedirectUri(query.redirect_uri)) try {
  			isValidRedirectUri = await opts.validateRedirectUri(query.redirect_uri, registeredUris, defaultResult);
-@@ -8789,7 +8839,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8795,7 +8845,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
  		}
  		else if (!opts.validateRedirectUri) isValidRedirectUri = defaultResult;
  	}

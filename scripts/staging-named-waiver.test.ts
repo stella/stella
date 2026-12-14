@@ -237,6 +237,7 @@ const record = (overrides: Record<string, string> = {}, candidate = workflow) =>
       WAIVE_REASON:
         "Backend verification deferred; evidence=artifacts/corpus-check.log",
       JOB_STATUS: "success",
+      STAGING_PROOF_GATE_DIR: import.meta.dir,
       PROOF_READINESS: "ready",
       PROOF_ENVIRONMENT: "ready",
       ...overrides,
@@ -462,11 +463,9 @@ test("waiver scope, required reason and manual-only boundary mutations are rejec
   );
   expect(unknown).not.toEqual(workflow);
   expect(() => assertValidation(unknown)).toThrow("WAIVE_CHECK");
-  const ignoredWeb = parse(source.replace('"$WEB_SMOKE" == "success" && ', ""));
-  expect(ignoredWeb).not.toEqual(workflow);
-  expect(
-    statuses(record({ WEB_SMOKE: "failure" }, ignoredWeb)).at(0)?.state,
-  ).toBe("success");
+  expect(findStep("Record staging verification").env?.["WEB_SMOKE"]).toBe(
+    `\${{ steps.web-smoke.outcome }}`,
+  );
   expect(statuses(record({ WEB_SMOKE: "failure" })).at(0)?.state).toBe(
     "failure",
   );

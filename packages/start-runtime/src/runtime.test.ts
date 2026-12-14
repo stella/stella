@@ -32,6 +32,8 @@ describe("Start application runtime", () => {
     const clientDirectoryUrl = await createDirectoryUrl();
     await mkdir(new URL("assets/", clientDirectoryUrl), { recursive: true });
     await Bun.write(new URL("assets/app.js", clientDirectoryUrl), "export {};");
+    await Bun.write(new URL("version.json", clientDirectoryUrl), "{}");
+    await Bun.write(new URL("other.json", clientDirectoryUrl), "{}");
     const runtime = createStartRuntime({
       clientDirectoryUrl,
       handler: {
@@ -49,6 +51,18 @@ describe("Start application runtime", () => {
     expect(health.status).toBe(200);
     expect(await health.text()).toBe("ok");
     expect(health.headers.get("cache-control")).toBe("no-store");
+
+    for (const method of ["GET", "HEAD"]) {
+      const version = await runtime.fetch(
+        new Request("https://example.test/version.json", { method }),
+      );
+      expect(version.headers.get("cache-control")).toBe("no-store");
+      expect(await version.text()).toBe(method === "GET" ? "{}" : "");
+    }
+    const other = await runtime.fetch(
+      new Request("https://example.test/other.json"),
+    );
+    expect(other.headers.get("cache-control")).toBe("public, max-age=300");
 
     const asset = await runtime.fetch(
       new Request("https://example.test/assets/app.js"),
