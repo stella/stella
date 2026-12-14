@@ -747,17 +747,21 @@ test("a run that reads the same pages at twice the corpus passes; one that grows
   ]);
 });
 
-test("a b-tree level may cost one page per index search of the smaller run", () => {
+test("a b-tree level may cost one page per index search, unless the searches grow", () => {
   const searches = 1024;
-  const run = { size: 1815, indexSearches: searches };
-  expect(scaleViolations({ ...run, double: 1815 + searches })).toEqual([]);
-  expect(scaleViolations({ ...run, double: 2 * 1815 })).toHaveLength(1);
-  // Searches that double with the corpus are work over the corpus.
+  const stable = { size: searches, double: searches };
+  const level = { size: 1815, double: 1815 + searches };
+  expect(scaleViolations({ ...level, indexSearches: stable })).toEqual([]);
+  expect(scaleViolations(level)).toHaveLength(1);
+  expect(
+    scaleViolations({ size: 1815, double: 2 * 1815, indexSearches: stable }),
+  ).toHaveLength(1);
+  // One page per search, twice the searches: work over the corpus.
   expect(
     scaleViolations({
-      size: 3 * searches,
-      double: 6 * searches,
-      indexSearches: searches,
+      size: searches,
+      double: 2 * searches,
+      indexSearches: { size: searches, double: 2 * searches },
     }),
   ).toHaveLength(1);
 });

@@ -225,8 +225,9 @@ export const scheduledJobBudgetProblems = (
 /**
  * A run measured on a scenario and on its twin at twice the corpus size. The
  * twin may cost a b-tree level more, never a share of the extra rows. A level
- * costs one page per descent, so `indexSearches` is the smaller run's count:
- * a run that searches more often at the larger size gets nothing for it.
+ * costs one page per index search, so a run is allowed that only while it
+ * searches as often as at the smaller size; searches that grow are work over
+ * the corpus.
  */
 const SCALE_TOLERANCE = 1.1;
 const SCALE_SLACK_PAGES = 64;
@@ -234,14 +235,18 @@ const SCALE_SLACK_PAGES = 64;
 export const scaleViolations = ({
   size,
   double,
-  indexSearches = 0,
+  indexSearches,
 }: {
   size: number;
   double: number;
-  indexSearches?: number;
+  indexSearches?: { size: number; double: number };
 }) => {
+  const levelPages =
+    indexSearches !== undefined && indexSearches.double <= indexSearches.size
+      ? indexSearches.double
+      : 0;
   const allowed =
-    Math.floor(size * SCALE_TOLERANCE) + SCALE_SLACK_PAGES + indexSearches;
+    Math.floor(size * SCALE_TOLERANCE) + SCALE_SLACK_PAGES + levelPages;
   return double > allowed
     ? [
         `reads grow with the corpus: ${size} pages at one size, ${double} at twice the size (at most ${allowed})`,

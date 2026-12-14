@@ -103,7 +103,10 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
             ...scaleViolations({
               size: size.readMetrics.sharedBlocks,
               double: double.readMetrics.sharedBlocks,
-              indexSearches: size.readIndexSearches,
+              indexSearches: {
+                size: size.readIndexSearches,
+                double: double.readIndexSearches,
+              },
             }),
             ...writeScaleViolations({ size, double }),
           ]).toEqual([]);
