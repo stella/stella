@@ -397,12 +397,14 @@ const recordProof = (overrides: Record<string, string>, candidate = source) => {
 };
 
 test("environment conclusions remain errors before any named waiver is considered", () => {
+  expect(stepNamed("Record staging verification")["env"]).toMatchObject({
+    PROOF_READINESS: `\${{ steps.proof-readiness.outputs.status }}`,
+    PROOF_GAPS: `\${{ steps.candidate-served-after-smokes.outputs.gaps }}`,
+  });
   expect(recordProof({})).toStartWith("success|waived:");
-  for (const status of ["environment-unavailable"]) {
-    expect(recordProof({ PROOF_READINESS: status })).toStartWith(
-      "error|Staging environment unavailable; rerun proof:",
-    );
-  }
+  expect(recordProof({ PROOF_READINESS: "environment-unavailable" })).toBe(
+    "error|Staging environment unavailable; rerun proof: 1",
+  );
   for (const status of ["environment-interrupted"]) {
     expect(recordProof({ PROOF_ENVIRONMENT: status })).toStartWith(
       "error|Staging environment interrupted; rerun proof:",
@@ -412,6 +414,19 @@ test("environment conclusions remain errors before any named waiver is considere
     recordProof({ PROOF_ENVIRONMENT: "recovered", WEB_SMOKE: "failure" }),
   ).toBe("error|Staging environment interrupted; rerun proof: 1");
   expect(recordProof({ PROOF_READINESS: "" })).toStartWith("error|");
+});
+
+test("a repeat reports the affected surface and gap before waiver evaluation", () => {
+  for (const environment of ["recovered", "environment-interrupted"]) {
+    expect(
+      recordProof({
+        GITHUB_RUN_ATTEMPT: "2",
+        PROOF_ENVIRONMENT: environment,
+        PROOF_GAPS: "web 59000 ms",
+        WEB_SMOKE: "failure",
+      }),
+    ).toBe("failure|Staging readiness gap: web 59000 ms (run 1)");
+  }
 });
 
 test("proof tooling failures remain distinct before waiver evaluation", () => {
@@ -743,6 +758,10 @@ const sha = "a".repeat(40);
 const title = `Staging release proof v1.2.3-rc.2 ${sha}`;
 
 test("only the first failed staging dispatch from main enters the retry job", () => {
+  expect(retry["concurrency"]).toEqual({
+    group: `retry-staging-proof-\${{ github.event.workflow_run.id }}`,
+    "cancel-in-progress": false,
+  });
   const condition = text(retry, "if");
   const eligible = (
     expression: string,

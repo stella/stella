@@ -1339,6 +1339,7 @@ jobs:
           CORPUS_SEARCH_WAIVED: ${{ needs.resolve.outputs.corpus_search_waived }}
           WAIVE_REASON: ${{ inputs.waive_reason }}
           PROOF_READINESS: ${{ steps.proof-readiness.outputs.status }}
+          PROOF_GAPS: ${{ steps.candidate-served-after-smokes.outputs.gaps }}
           PROOF_ENVIRONMENT: ${{ steps.candidate-served-after-smokes.outputs.status }}
           JOB_STATUS: ${{ job.status }}
           PROOF_MAIN_BASE: ${{ needs.resolve.outputs.main-sha }}

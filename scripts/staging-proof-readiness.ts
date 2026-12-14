@@ -114,6 +114,9 @@ type ProofVerdict = { description: string } & (
   | { state: "error"; status: Exclude<ProofEnvironment, "ready" | "recovered"> }
 );
 
+export const isRepeatAttempt = (attempt: string | undefined) =>
+  Number(attempt) > 1;
+
 export const stagingProofVerdict = (
   env: Readonly<Record<string, string | undefined>>,
 ): ProofVerdict => {
@@ -137,6 +140,13 @@ export const stagingProofVerdict = (
       state: "error",
       status: "environment-unavailable",
       description: `Staging environment unavailable; rerun proof: ${run}`,
+    };
+  }
+  const gaps = env["PROOF_GAPS"];
+  if (gaps && isRepeatAttempt(env["GITHUB_RUN_ATTEMPT"])) {
+    return {
+      state: "failure",
+      description: `Staging readiness gap: ${gaps} (run ${run})`,
     };
   }
   const interrupted = {

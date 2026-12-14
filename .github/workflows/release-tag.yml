@@ -199,6 +199,9 @@ jobs:
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$tag"
 
   retry-staging-proof:
+    concurrency:
+      group: retry-staging-proof-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
     name: Repeat an interrupted staging proof once
     if: >-
       github.event_name == 'workflow_run' &&

@@ -76,7 +76,11 @@ test("every journey and readiness combination has a verdict", () => {
   } as const satisfies Record<ProofEnvironment, readonly [string, string]>;
   for (const [environment, expected] of Object.entries(matrix)) {
     for (const outcome of ["success", "failure"]) {
-      const verdict = stagingProofVerdict({
+      const hasGap =
+        environment === "recovered" ||
+        environment === "environment-interrupted";
+      const inputs = {
+        PROOF_GAPS: hasGap ? "api 30000 ms" : "",
         PROOF_READINESS:
           environment === "environment-unavailable" ? environment : "ready",
         PROOF_ENVIRONMENT: environment,
@@ -88,18 +92,31 @@ test("every journey and readiness combination has a verdict", () => {
         CORPUS_PREFLIGHT: "success",
         MCP_SMOKE: "success",
         GITHUB_RUN_ID: "7",
+      };
+      const verdict = stagingProofVerdict({
+        ...inputs,
+        GITHUB_RUN_ATTEMPT: "1",
       });
+      const repeat = stagingProofVerdict({
+        ...inputs,
+        GITHUB_RUN_ATTEMPT: "2",
+      });
+      expect(repeat).toEqual(
+        hasGap
+          ? {
+              state: "failure",
+              description: "Staging readiness gap: api 30000 ms (run 7)",
+            }
+          : verdict,
+      );
       const state = expected[outcome === "success" ? 0 : 1];
       expect(verdict.state, `${environment} ${outcome}`).toBe(state);
-      if (
-        state === "error" &&
-        (environment === "recovered" ||
-          environment === "environment-interrupted")
-      ) {
-        expect(verdict).toMatchObject({ status: "environment-interrupted" });
-        expect(verdict.description).toBe(
-          "Staging environment interrupted; rerun proof: 7",
-        );
+      if (state === "error" && hasGap) {
+        expect(verdict).toEqual({
+          state: "error",
+          status: "environment-interrupted",
+          description: "Staging environment interrupted; rerun proof: 7",
+        });
       }
     }
   }
@@ -164,7 +181,10 @@ test("readiness back only after the tolerance still interrupts the proof", async
     },
   });
   // Away from t=30, back at t=90: the gap (60) exceeds the tolerance (40).
-  expect(outcome).toMatchObject({ status: "environment-interrupted" });
+  expect(outcome).toEqual({
+    status: "environment-interrupted",
+    gaps: [{ surface: "api", durationMs: 60 }],
+  });
   expect(reads).toBe(4);
 });
 
@@ -186,7 +206,10 @@ test("a failed read counts toward the gap from when it began", async () => {
     },
   });
   // Started at t=30, timed out at t=50, back at t=80: a 50 gap, over 40.
-  expect(outcome).toMatchObject({ status: "environment-interrupted" });
+  expect(outcome).toEqual({
+    status: "environment-interrupted",
+    gaps: [{ surface: "api", durationMs: 50 }],
+  });
   expect(reads).toBe(3);
 });
 
@@ -203,7 +226,10 @@ test("readiness away longer than the tolerance interrupts the proof", async () =
     },
   });
   // Away from t=30; at t=90 the gap (60) exceeds the tolerance (40).
-  expect(outcome).toMatchObject({ status: "environment-interrupted" });
+  expect(outcome).toEqual({
+    status: "environment-interrupted",
+    gaps: [{ surface: "api", durationMs: 60 }],
+  });
   expect(reads).toBe(4);
 });
 
@@ -220,7 +246,10 @@ test("a sample from another deployment interrupts at once, within any tolerance"
       return { status: reads === 2 ? "wrong-deployment" : "ready" };
     },
   });
-  expect(outcome).toMatchObject({ status: "environment-interrupted" });
+  expect(outcome).toEqual({
+    status: "environment-interrupted",
+    gaps: [{ surface: "api", durationMs: 0 }],
+  });
   expect(reads).toBe(2);
 });
 
@@ -239,7 +268,10 @@ test("a failed final sample marks the proof interrupted", async () => {
       return { status: "ready" };
     },
   });
-  expect(outcome).toMatchObject({ status: "environment-interrupted" });
+  expect(outcome).toEqual({
+    status: "environment-interrupted",
+    gaps: [{ surface: "api", durationMs: 60 }],
+  });
 });
 
 test("monitoring has a bounded lifetime even when readiness stays healthy", async () => {
@@ -254,7 +286,7 @@ test("monitoring has a bounded lifetime even when readiness stays healthy", asyn
       return { status: "ready" };
     },
   });
-  expect(outcome).toMatchObject({ status: "environment-interrupted" });
+  expect(outcome).toEqual({ status: "environment-interrupted", gaps: [] });
   expect(clock.now()).toBe(timing.deadlineMs);
   expect(timeouts).toEqual([20, 20, 20, 10]);
 });
@@ -276,6 +308,6 @@ test("expired monitors never start a readiness read", async () => {
       ...options,
       signal: new AbortController().signal,
     }),
-  ).toMatchObject({ status: "environment-interrupted" });
+  ).toEqual({ status: "environment-interrupted", gaps: [] });
   expect(reads).toBe(0);
 });

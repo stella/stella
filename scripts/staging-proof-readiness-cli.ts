@@ -1,14 +1,15 @@
 import { existsSync } from "node:fs";
 import { appendFile, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 
 import {
   ApiDeploymentMismatchError,
   readApiDeployment,
+  readDeploymentProbePolicy,
 } from "./check-api-deployment";
 import { readStagingEcsReadiness } from "./staging-ecs-readiness";
 import {
   type Gap,
+  isRepeatAttempt,
   monitorStagingReadiness,
   type ProofEnvironment,
   type ReadinessMonitorOutcome,
@@ -120,8 +121,11 @@ const report = async (status: ProofEnvironment, detail = "") => {
     recovered: "Staging proof environment recovered.",
     "environment-unavailable":
       "Staging proof environment unavailable; rerun after readiness recovers.",
-    "environment-interrupted":
-      "Environment interrupted during proof; rerun the staging proof.",
+    "environment-interrupted": isRepeatAttempt(
+      process.env["GITHUB_RUN_ATTEMPT"],
+    )
+      ? "Readiness interrupted during the repeated staging proof."
+      : "Environment interrupted during proof; rerun the staging proof.",
     "proof-tooling-failure": toolingFailureMessage,
   } as const satisfies Record<ProofEnvironment, string>;
   const line = message[status];
@@ -154,6 +158,19 @@ const report = async (status: ProofEnvironment, detail = "") => {
 // Report observations here. The final verdict also accounts for the journeys.
 const reportGaps = async ({ status, gaps }: ReadinessMonitorOutcome) => {
   const summary = process.env["GITHUB_STEP_SUMMARY"];
+  const output = process.env["GITHUB_OUTPUT"];
+  if (output !== undefined && gaps.length > 0) {
+    // Keep the longest gap per surface within the commit status description limit.
+    const longest = new Map<Gap["surface"], number>();
+    for (const { surface, durationMs } of gaps) {
+      longest.set(surface, Math.max(longest.get(surface) ?? 0, durationMs));
+    }
+    const detail = Array.from(
+      longest,
+      ([surface, ms]) => `${surface} ${Math.round(ms)} ms`,
+    ).join(", ");
+    await appendFile(output, `gaps=${detail}\n`);
+  }
   for (const { surface, durationMs } of gaps) {
     if (status === "environment-interrupted") {
       const detail = `${surface} readiness interrupted for ${String(Math.round(durationMs))} ms`;
@@ -180,10 +197,15 @@ const finishMonitor = async (statePath: string): Promise<ProofEnvironment> => {
       state.status === "ready" ||
       state.status === "environment-interrupted"
     ) {
-      await reportGaps(state);
-      if (state.status === "ready" && state.gaps.length > 0) {
-        return "recovered";
+      if (state.gaps.length === 0) {
+        return state.status;
       }
+      // A recovered gap on the repeat must also fail the job when every journey passed.
+      const status = isRepeatAttempt(process.env["GITHUB_RUN_ATTEMPT"])
+        ? "environment-interrupted"
+        : state.status;
+      await reportGaps({ status, gaps: state.gaps });
+      return status === "ready" ? "recovered" : status;
     }
     if (state.status !== "monitoring") {
       return state.status;
@@ -233,12 +255,34 @@ const run = async (): Promise<number> => {
     return await report("proof-tooling-failure");
   }
   const url = new URL("/ready", apiUrl);
-  const headers = new Headers();
+  const headers = new Headers({ "cache-control": "no-cache" });
   const edgeName = process.env["E2E_EDGE_HEADER_NAME"];
   const edgeValue = process.env["E2E_EDGE_HEADER_VALUE"];
   if (edgeName !== undefined && edgeValue !== undefined) {
     headers.set(edgeName, edgeValue);
   }
+  const webUrl = process.env["E2E_WEB_URL"];
+  if (!webUrl) {
+    return await report("proof-tooling-failure");
+  }
+  const urls = {
+    api: url,
+    web: new URL("/version.json", webUrl),
+  } satisfies Record<Gap["surface"], URL>;
+  const read: ReadinessSource = async ({ surface, timeoutMs }) => {
+    const probe = new URL(urls[surface]);
+    if (surface === "web") {
+      // Older deployments can still have a cacheable version document during rollout.
+      probe.searchParams.set("probe", crypto.randomUUID());
+    }
+    return await readStagingReadiness({
+      surface,
+      url: probe,
+      headers,
+      expectedCommit,
+      timeoutMs,
+    });
+  };
   if (mode === "wait") {
     await Promise.all([
       rm(statePath, { force: true }),
@@ -261,46 +305,35 @@ const run = async (): Promise<number> => {
         await appendFile(summary, `WARNING: ${ecs.reason}\n`);
       }
     }
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        fileURLToPath(new URL("check-api-deployment.ts", import.meta.url)),
-      ],
-      {
-        env: {
-          ...process.env,
-          API_DEPLOYMENT_URL: apiUrl,
-          API_DEPLOYMENT_EXPECTED_COMMIT: expectedCommit,
-          API_DEPLOYMENT_EXPECTED_ENVIRONMENT: "staging",
-          API_DEPLOYMENT_PROBE_PATH: "ready",
-          EDGE_HEADER_NAME: edgeName,
-          EDGE_HEADER_VALUE: edgeValue,
-        },
-        stdout: "inherit",
-        stderr: "inherit",
-      },
-    );
-    return await report(
-      (await child.exited) === 0 ? "ready" : "environment-unavailable",
-    );
+    const { attempts, delayMs, requiredStableProbes } =
+      readDeploymentProbePolicy();
+    let streak = 0;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const samples = await Promise.all(
+        surfaces.map(async (surface) => {
+          const { status } = await read({
+            surface,
+            timeoutMs: READ_TIMEOUT_MS,
+          });
+          return { surface, status };
+        }),
+      );
+      streak = samples.every(({ status }) => status === "ready")
+        ? streak + 1
+        : 0;
+      console.log(
+        `Readiness ${attempt}/${attempts}: ${samples.map(({ surface, status }) => `${surface}=${status}`).join(", ")}`,
+      );
+      if (streak === requiredStableProbes) {
+        return await report("ready");
+      }
+      if (attempt < attempts) {
+        await Bun.sleep(delayMs);
+      }
+    }
+    return await report("environment-unavailable");
   }
   const controller = new AbortController();
-  const webUrl = process.env["E2E_WEB_URL"];
-  if (!webUrl) {
-    return await report("proof-tooling-failure");
-  }
-  const urls = {
-    api: url,
-    web: new URL("/version.json", webUrl),
-  } satisfies Record<Gap["surface"], URL>;
-  const read: ReadinessSource = async ({ surface, timeoutMs }) =>
-    await readStagingReadiness({
-      surface,
-      url: urls[surface],
-      headers,
-      expectedCommit,
-      timeoutMs,
-    });
   const options = {
     read,
     now: () => performance.now(),
