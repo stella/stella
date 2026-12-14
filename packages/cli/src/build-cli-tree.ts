@@ -39,6 +39,7 @@ import { expandSchemaDefs } from "./expand-schema-defs.js";
 import { flagBrief } from "./flag-help.js";
 import { MCP_CAPABILITY_EXECUTORS } from "./generated/mcp-contract.js";
 import { generatedResourceTree } from "./generated/resource-tree.js";
+import { LIBRARY_IMPORT_CAPABILITIES } from "./import-library.js";
 import {
   buildInputContractHelp,
   formatInputExample,
@@ -66,7 +67,6 @@ import {
 } from "./run-leaf-command.js";
 import { runResourceCommand } from "./run-resource-command.js";
 import { SELLER_LOGO_CAPABILITIES } from "./set-seller-logo.js";
-import { LIBRARY_IMPORT_CAPABILITIES } from "./import-library.js";
 import { UPLOAD_DOCUMENT_CAPABILITY_IDS } from "./upload-document.js";
 
 /** A stricli routing target: a leaf command or a nested route map. */
