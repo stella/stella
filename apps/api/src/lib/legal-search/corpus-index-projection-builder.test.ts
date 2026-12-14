@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
@@ -10,6 +11,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { CorpusDocumentLanguageUndeclaredError } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
+import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -1873,6 +1875,121 @@ test("case_law_v13 writes what v11 writes for the decision, beside its own field
         passage_kind: document.is_opening ? "opening" : "body",
         epoch: 3,
       }),
+    ),
+  );
+});
+
+test("case_law_v13 writes the keys of the sections the text cites on every passage, whatever links are recorded", () => {
+  const build = (text: string) =>
+    buildCaseLawProjection({
+      manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+      input: { ...US_DECISION, provisionKeys: PROVISION_KEYS },
+      payload: { text, ast: null },
+      revision: REVISION,
+      projectionEpoch: 1n,
+    });
+  const cited = build(
+    `${TWO_PASSAGES.text}\n\nThe claim arises under 42 U.S.C. § 2000e-2(a)(1); see 12 C.F.R. pt. 1026.`,
+  );
+  expect(cited.documents.length).toBeGreaterThan(1);
+  for (const document of cited.documents) {
+    expect(document.provision_keys).toEqual([
+      "42 U.S.C. 2000e-2|s2000e-2",
+      "42 U.S.C. 2000e-2|s2000e-2/a",
+      "42 U.S.C. 2000e-2|s2000e-2/a/1",
+    ]);
+  }
+  expect(cited.usProvisionKeys).toMatchObject({
+    dropped: 0,
+    ranges: 0,
+    refused: 1,
+  });
+  // A decision that cites no section writes no field at all.
+  for (const document of build(TWO_PASSAGES.text).documents) {
+    expect(document).not.toHaveProperty("provision_keys");
+  }
+  // A group whose keys come from recorded links reads none from the text.
+  expect(
+    buildCaseLawProjection({
+      manifest: CORPUS_INDEX_MANIFESTS.case_law_v9,
+      input: { ...DATED_CASE_LAW_INPUT, provisionKeys: PROVISION_KEYS },
+      payload: { text: "42 U.S.C. § 1983", ast: null },
+      revision: REVISION,
+      projectionEpoch: 1n,
+    }),
+  ).toMatchObject({
+    documents: [{ provision_keys: PROVISION_KEYS.toSorted() }],
+    usProvisionKeys: null,
+  });
+});
+
+const citedSection = fc.oneof(
+  fc
+    .record({
+      title: fc.integer({ min: 1, max: 54 }),
+      number: fc.integer({ min: 100, max: 9999 }),
+      letters: fc.constantFrom("", "a", "e", "bb"),
+      tail: fc.constantFrom("", "-2", "-17"),
+    })
+    .map(({ title, number, letters, tail }) => ({
+      work: `${String(title)} U.S.C. ${String(number)}${letters}${tail}`,
+      printed: `${String(title)} U.S.C. § ${String(number)}${letters}${tail}`,
+      anchor: `s${String(number)}${letters}${tail}`,
+    })),
+  fc
+    .record({
+      title: fc.integer({ min: 1, max: 50 }),
+      part: fc.integer({ min: 1, max: 2000 }),
+      number: fc.integer({ min: 1, max: 999 }),
+    })
+    .map(({ title, part, number }) => ({
+      work: `${String(title)} C.F.R. ${String(part)}.${String(number)}`,
+      printed: `${String(title)} C.F.R. § ${String(part)}.${String(number)}`,
+      anchor: `s${String(part)}.${String(number)}`,
+    })),
+);
+const citedPath = fc.array(fc.constantFrom("a", "1", "A", "ii", "10", "B"), {
+  maxLength: 5,
+});
+
+test("case_law_v13 documents carry a key at every depth of each printed section, and no other section's", () => {
+  assertProperty(
+    "case_law_v13 documents carry a key at every depth of each printed section, and no other section's",
+    fc.property(
+      fc.array(fc.record({ section: citedSection, path: citedPath }), {
+        minLength: 1,
+        maxLength: 12,
+      }),
+      (cited) => {
+        const text = cited
+          .map(
+            (citation) =>
+              `The court turned to ${citation.section.printed}${citation.path.map((label) => `(${label})`).join("")}.`,
+          )
+          .join(" ");
+        const expected = cited.flatMap((citation) => {
+          let anchor = citation.section.anchor;
+          const keys = [`${citation.section.work}|${anchor}`];
+          for (const label of citation.path) {
+            anchor = `${anchor}/${label}`;
+            keys.push(`${citation.section.work}|${anchor}`);
+          }
+          return keys;
+        });
+        const { documents } = buildCaseLawProjection({
+          manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+          input: US_DECISION,
+          payload: { text, ast: null },
+          revision: REVISION,
+          projectionEpoch: 1n,
+        });
+        expect(documents.length).toBeGreaterThan(0);
+        for (const document of documents) {
+          expect(document.provision_keys).toEqual(
+            [...new Set(expected)].toSorted(),
+          );
+        }
+      },
     ),
   );
 });

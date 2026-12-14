@@ -5,6 +5,7 @@ import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citatio
 import { provisionRefOf } from "@stll/legal-atlas/provision-key";
 import { assertProperty } from "@stll/property-testing";
 
+import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 import {
   PROVISION_KEY_MAX_BYTES,
   PROVISION_KEYS_MAX_COUNT,
@@ -240,6 +241,37 @@ test("keys of any links are distinct, sorted, bounded, and independent of order"
       },
     ),
     { numRuns: 200 },
+  );
+});
+
+test("an anchor deeper than a key can hold keeps its shallow prefixes and counts every other level", () => {
+  assertProperty(
+    "an anchor deeper than a key can hold keeps its shallow prefixes and counts every other level",
+    fc.property(
+      fc.array(fc.constantFrom("a", "1", "iii", "10", "BB"), {
+        minLength: 1,
+        maxLength: 240,
+      }),
+      (path) => {
+        const workIdentifier = "42 U.S.C. 1983";
+        const anchor = ["s1983", ...path].join("/");
+        const all = provisionAnchorLineage({ jurisdiction: "USA", anchor }).map(
+          (prefix) => provisionKey(workIdentifier, prefix),
+        );
+        const held = all.filter(
+          (key) =>
+            Buffer.byteLength(JSON.stringify(key)) <= PROVISION_KEY_MAX_BYTES,
+        );
+        expect(
+          provisionKeysOfLinks([
+            { jurisdiction: "USA", workIdentifier, anchor },
+          ]),
+        ).toEqual({
+          keys: held.toSorted(),
+          dropped: all.length - held.length,
+        });
+      },
+    ),
   );
 });
 

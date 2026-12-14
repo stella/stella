@@ -24,6 +24,10 @@ import {
   publisherSummaryOf,
 } from "@/api/lib/case-law/publisher-summary";
 import {
+  type UsProvisionKeys,
+  usProvisionKeysOfTexts,
+} from "@/api/lib/case-law/us-provision-keys";
+import {
   caseLawIndexedPassageText,
   ChunkBudgetError,
   chunkDocument,
@@ -243,43 +247,86 @@ const publisherProjection = (
 };
 
 /**
+ * The texts of the decision this build is given, one per edition. Provision
+ * keys are read from each of them: a section any edition cites is one the
+ * decision cites. The primary edition comes first, then the others in stored
+ * order: past the bound on citations, the first ones read are kept.
+ */
+const decisionTexts = (payload: CorpusDocumentPayload): readonly string[] => [
+  payload.text,
+];
+
+const provisionKeyFields = (
+  documentId: string,
+  keys: readonly string[],
+): { [PROVISION_KEYS_FIELD]?: readonly string[] } => {
+  // Every source bounds its set; a larger one here is a caller that skipped
+  // it, and a passage must not carry what a request cannot.
+  if (keys.length > PROVISION_KEYS_MAX_COUNT) {
+    return panic(
+      `Provision keys exceed ${PROVISION_KEYS_MAX_COUNT}: ${documentId}`,
+    );
+  }
+  return keys.length === 0 ? {} : { [PROVISION_KEYS_FIELD]: keys.toSorted() };
+};
+
+type GroupContractProjection = {
+  fields: {
+    [COURT_PARTITION_FIELD]?: string;
+    [PROVISION_KEYS_FIELD]?: readonly string[];
+  };
+  /** Null for a group that reads no keys from the text. */
+  usProvisionKeys: UsProvisionKeys | null;
+};
+
+/**
  * What the decision's group contract adds to every passage. A court-partitioned
  * group routes splits by the partition, so a passage without it would land in
  * no partition the reader prunes to: it is written on each one. A group with
  * provision keys writes them on every passage too, because a provision filter
  * is one exact term and any passage a query reaches has to answer it; a
- * decision with no recorded link writes none, rather than an empty array.
+ * decision that cites none writes none, rather than an empty array.
  */
-const groupContractFields = (
-  manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
-  input: CaseLawProjectionInput,
-): {
-  [COURT_PARTITION_FIELD]?: string;
-  [PROVISION_KEYS_FIELD]?: readonly string[];
-} => {
+const groupContractProjection = ({
+  manifest,
+  input,
+  payload,
+}: BuildCaseLawOptions): GroupContractProjection => {
   const contract = corpusIndexGroupContractForJurisdiction(
     manifest,
     input.jurisdiction,
   );
   switch (contract.type) {
     case "base":
-      return {};
+      return { fields: {}, usProvisionKeys: null };
     case "court_partition_v1":
       return {
-        [COURT_PARTITION_FIELD]:
-          requireCourtPartitionIdentity(input).courtPartition,
+        fields: {
+          [COURT_PARTITION_FIELD]:
+            requireCourtPartitionIdentity(input).courtPartition,
+        },
+        usProvisionKeys: null,
       };
-    case "provision_keys_v1":
-      // The loader bounds the set; a larger one here is a caller that skipped
-      // it, and a passage must not carry what a request cannot.
-      if (input.provisionKeys.length > PROVISION_KEYS_MAX_COUNT) {
-        return panic(
-          `Provision keys exceed ${PROVISION_KEYS_MAX_COUNT}: ${input.documentId}`,
-        );
+    case "provision_keys_v1": {
+      const { keySource } = contract;
+      switch (keySource.type) {
+        case "recorded_links":
+          return {
+            fields: provisionKeyFields(input.documentId, input.provisionKeys),
+            usProvisionKeys: null,
+          };
+        case "us_code_reader": {
+          const read = usProvisionKeysOfTexts(decisionTexts(payload));
+          return {
+            fields: provisionKeyFields(input.documentId, read.keys),
+            usProvisionKeys: read,
+          };
+        }
+        default:
+          keySource satisfies never;
+          return panic(`Unhandled provision key source: ${String(keySource)}`);
       }
-      return input.provisionKeys.length === 0
-        ? {}
-        : { [PROVISION_KEYS_FIELD]: input.provisionKeys.toSorted() };
+    }
     default:
       contract satisfies never;
       return panic(`Unhandled group contract: ${String(contract)}`);
@@ -370,10 +417,13 @@ type CaseLawDecisionTermsOutcome =
 
 type DecisionTermsForm = "stems" | "surface";
 
-export type CaseLawProjection = {
+type CaseLawPassages = {
   documents: CaseLawProjectionDocument[];
   decisionTerms: CaseLawDecisionTermsOutcome;
 };
+
+export type CaseLawProjection = CaseLawPassages &
+  Pick<GroupContractProjection, "usProvisionKeys">;
 
 const serializedLineBytes = (document: CaseLawProjectionDocument): number =>
   Buffer.byteLength(JSON.stringify(document), "utf-8");
@@ -410,7 +460,7 @@ const withDecisionTerms = (
   field: CorpusIndexDecisionTerms,
   terms: string,
   form: DecisionTermsForm,
-): CaseLawProjection => {
+): CaseLawPassages => {
   const [opening, ...rest] = documents;
   const bytes = Buffer.byteLength(terms, "utf-8");
   if (opening === undefined || terms === "") {
@@ -494,7 +544,7 @@ const decisionTermsCollector = (field: CorpusIndexDecisionTerms | null) => {
     finish: (
       documents: CaseLawProjectionDocument[],
       stemmed: boolean,
-    ): CaseLawProjection =>
+    ): CaseLawPassages =>
       field === null
         ? { documents, decisionTerms: { kind: "not_mapped" } }
         : withDecisionTerms(
@@ -546,14 +596,11 @@ const identifierFields = (
   ...(ecli === null || !mapped.has("ecli") ? {} : { ecli }),
 });
 
-/** A case-law decision's documents and how its terms were written. */
-export const buildCaseLawProjection = ({
-  manifest,
-  input,
-  payload,
-  revision,
-  projectionEpoch,
-}: BuildCaseLawOptions): CaseLawProjection => {
+/** A case-law decision's documents and how its terms and keys were written. */
+export const buildCaseLawProjection = (
+  options: BuildCaseLawOptions,
+): CaseLawProjection => {
+  const { manifest, input, payload, revision, projectionEpoch } = options;
   if (
     input.decisionDate !== null &&
     !CASE_LAW_DECISION_DATE_PATTERN.test(input.decisionDate)
@@ -567,12 +614,13 @@ export const buildCaseLawProjection = ({
       ({ name }) => name,
     ),
   );
+  const groupContract = groupContractProjection(options);
   const shared = {
     ...sharedFields(input, revision),
     ...(generationField === null
       ? {}
       : { [generationField]: manifest.generation }),
-    ...groupContractFields(manifest, input),
+    ...groupContract.fields,
     ...copyEpoch(manifest, projectionEpoch),
     ...identifierFields(mapped, input),
     court: input.court,
@@ -652,7 +700,10 @@ export const buildCaseLawProjection = ({
       ...(chunk.anchorId === null ? {} : { anchor_id: chunk.anchorId }),
     });
   }
-  return decisionTerms.finish(documents, stemmed !== null);
+  return {
+    ...decisionTerms.finish(documents, stemmed !== null),
+    usProvisionKeys: groupContract.usProvisionKeys,
+  };
 };
 
 export const buildCaseLawProjectionDocuments = (
@@ -965,12 +1016,16 @@ export const buildLegislationV2ProjectionDocuments = ({
   ChunkBudgetError
 > => buildLegislationDocuments(legislationV2Writer(input, revision), payload);
 
-export const buildCorpusProjectionDocuments = (
+type CorpusProjection = {
+  documents: Record<string, unknown>[];
+} & Pick<GroupContractProjection, "usProvisionKeys">;
+
+type CorpusProjectionBuildError =
+  ChunkBudgetError | CorpusDocumentLanguageUndeclaredError;
+
+export const buildCorpusProjection = (
   options: BuildCorpusProjectionDocumentsOptions,
-): Result<
-  Record<string, unknown>[],
-  ChunkBudgetError | CorpusDocumentLanguageUndeclaredError
-> => {
+): Result<CorpusProjection, CorpusProjectionBuildError> => {
   switch (options.family) {
     case "case_law": {
       const language = corpusDocumentStemLanguage(options.input);
@@ -979,7 +1034,7 @@ export const buildCorpusProjectionDocuments = (
       }
       return Result.try({
         try: () =>
-          buildCaseLawProjectionDocuments({
+          buildCaseLawProjection({
             manifest: options.manifest,
             input: options.input,
             payload: options.payload,
@@ -998,10 +1053,17 @@ export const buildCorpusProjectionDocuments = (
       const writer = requireLegislationWriter(options);
       return writer.isErr()
         ? Result.err(writer.error)
-        : buildLegislationDocuments(writer.value, options.payload);
+        : buildLegislationDocuments(writer.value, options.payload).map(
+            (documents) => ({ documents, usProvisionKeys: null }),
+          );
     }
     default:
       options satisfies never;
       return panic(`Unhandled options: ${String(options)}`);
   }
 };
+
+export const buildCorpusProjectionDocuments = (
+  options: BuildCorpusProjectionDocumentsOptions,
+): Result<Record<string, unknown>[], CorpusProjectionBuildError> =>
+  buildCorpusProjection(options).map(({ documents }) => documents);

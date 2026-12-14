@@ -30,7 +30,9 @@ import {
   type UsCourtPartition,
 } from "@stll/api-contract/us-courts";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
 
+import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
   CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT,
   type CaseLawIndexGroup,
@@ -38,6 +40,7 @@ import {
   caseLawIndexGroupContractAt,
   caseLawIndexGroupCountriesAt,
   caseLawIndexGroupNamesAt,
+  caseLawIndexGroupProvisionKeySource,
   type CorpusIndexGroupContractVersion,
   isCaseLawIndexGroup,
 } from "@/api/lib/legal-search/case-law-index-groups";
@@ -81,9 +84,27 @@ const COURT_PARTITION_PROJECTION_EXTENSION = "court-partition-every-passage-v1";
 
 /**
  * What a `provision_keys_v1` projection writes beyond the base projection: the
- * keys of the decision's recorded provision links on every passage.
+ * keys of the provisions the decision cites on every passage.
  */
 const PROVISION_KEYS_PROJECTION_EXTENSION = "provision-keys-every-passage-v1";
+
+/**
+ * What the US reader's keys depend on beyond the decision's text: how it is
+ * read, and how keys are built from what was read. Both are part of the
+ * group's contract, so keys made two ways never share an index.
+ */
+type UsCodeReaderKeySource = {
+  type: "us_code_reader";
+  readerRevision: typeof US_CODE_READER_REVISION;
+  keyBuilderDigest: string;
+};
+
+/**
+ * Where a `provision_keys_v1` group's keys come from: the provision links
+ * recorded for a decision, which its projection input carries, or the US
+ * reader over the text the builder is given.
+ */
+type ProvisionKeySource = { type: "recorded_links" } | UsCodeReaderKeySource;
 
 type UnindexedConfig = Omit<CorpusIndexConfig, "index_id">;
 type FieldMapping = CorpusIndexConfig["doc_mapping"]["field_mappings"][number];
@@ -127,6 +148,8 @@ type ProvisionKeysContractArtifact = {
   provisionKeys: {
     field: typeof PROVISION_KEYS_FIELD;
     keyFormat: "work-identifier-pipe-anchor-prefix";
+    /** Absent for recorded links (`artifactKeySource`). */
+    source?: UsCodeReaderKeySource;
   };
   projectionExtension: typeof PROVISION_KEYS_PROJECTION_EXTENSION;
 };
@@ -149,6 +172,7 @@ export type CourtPartitionGroupContract = GroupContractCommon & {
 
 export type ProvisionKeysGroupContract = GroupContractCommon & {
   type: "provision_keys_v1";
+  keySource: ProvisionKeySource;
   artifact: ProvisionKeysContractArtifact;
   effectiveDigest: string;
 };
@@ -374,12 +398,44 @@ const courtPartitionContract = (
   };
 };
 
+const provisionKeySourceOf = (
+  indexGroup: CaseLawIndexGroup,
+): ProvisionKeySource => {
+  const kind = caseLawIndexGroupProvisionKeySource(indexGroup);
+  switch (kind) {
+    case "recorded_links":
+      return { type: kind };
+    case "us_code_reader":
+      return {
+        type: kind,
+        readerRevision: US_CODE_READER_REVISION,
+        keyBuilderDigest: usKeyBuilderDigest(),
+      };
+    case null:
+      return panic(`Index group without a provision key source: ${indexGroup}`);
+    default:
+      kind satisfies never;
+      return panic(`Unhandled provision key source: ${String(kind)}`);
+  }
+};
+
+/**
+ * The key source as the artifact states it. Recorded links are the source an
+ * artifact names none for: groups enrolled before a second source existed are
+ * identified by that digest.
+ */
+const artifactKeySource = (
+  source: ProvisionKeySource,
+): { source?: UsCodeReaderKeySource } =>
+  source.type === "recorded_links" ? {} : { source };
+
 const provisionKeysContract = (
   manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
   indexGroup: CaseLawIndexGroup,
   indexId: string,
 ): ProvisionKeysGroupContract => {
   const indexConfig = provisionKeysIndexConfig(manifest.engine.indexConfig);
+  const keySource = provisionKeySourceOf(indexGroup);
   const artifact: ProvisionKeysContractArtifact = {
     contract: "provision_keys_v1",
     family: manifest.family,
@@ -390,6 +446,7 @@ const provisionKeysContract = (
     provisionKeys: {
       field: PROVISION_KEYS_FIELD,
       keyFormat: "work-identifier-pipe-anchor-prefix",
+      ...artifactKeySource(keySource),
     },
     projectionExtension: PROVISION_KEYS_PROJECTION_EXTENSION,
   };
@@ -399,6 +456,7 @@ const provisionKeysContract = (
     indexGroup,
     indexId,
     indexConfig,
+    keySource,
     artifact,
     effectiveDigest: corpusIndexContractDigest(artifact),
   };

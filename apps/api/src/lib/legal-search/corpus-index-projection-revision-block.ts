@@ -10,6 +10,7 @@ import {
   readAdmittedCaseLawSizedAst,
   readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
+import type { UsProvisionKeys } from "@/api/lib/case-law/us-provision-keys";
 import { PayloadBudgetError } from "@/api/lib/compression";
 import type { ChunkBudgetError } from "@/api/lib/corpus-index/chunking";
 import { settleBoth } from "@/api/lib/corpus-index/core";
@@ -20,7 +21,7 @@ import {
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { corpusIndexDecisionTerms } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
-  buildCorpusProjectionDocuments,
+  buildCorpusProjection,
   type LegislationCut,
   legislationCutOf,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
@@ -1052,6 +1053,11 @@ export type CorpusProjectionRevisionBlock = {
   storedAst: StoredAstOutcome;
   /** Why a statute version is in several documents, or null where it is not. */
   legislationCut: LegislationCut | null;
+  /**
+   * What the decision's text gave for its provision keys, null where the
+   * group reads none from it. The batch counts it.
+   */
+  usProvisionKeys: UsProvisionKeys | null;
 };
 
 /**
@@ -1160,7 +1166,7 @@ const buildCorpusProjectionRevisionBlock = (
   const built = (() => {
     switch (material.family) {
       case "case_law":
-        return buildCorpusProjectionDocuments({
+        return buildCorpusProjection({
           family: material.family,
           manifest: material.manifest,
           input: material.input,
@@ -1169,7 +1175,7 @@ const buildCorpusProjectionRevisionBlock = (
           projectionEpoch: material.projectionEpoch,
         });
       case "legislation":
-        return buildCorpusProjectionDocuments({
+        return buildCorpusProjection({
           family: material.family,
           manifest: material.manifest,
           input: material.input,
@@ -1187,7 +1193,7 @@ const buildCorpusProjectionRevisionBlock = (
   }
   const entry = {
     revision: material.lease.intentId,
-    documents: built.value,
+    documents: built.value.documents,
   } satisfies CorpusProjectionAppendEntry;
   const planned = planCorpusProjectionAppendRequests([entry]);
   if (planned.isErr()) {
@@ -1214,6 +1220,7 @@ const buildCorpusProjectionRevisionBlock = (
       payload.text,
       entry.documents.length,
     ),
+    usProvisionKeys: built.value.usProvisionKeys,
   });
 };
 

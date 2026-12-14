@@ -27,6 +27,11 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  countUsProvisionKeys,
+  emptyUsProvisionKeyCounts,
+  type UsProvisionKeyCounts,
+} from "@/api/lib/case-law/us-provision-keys";
 import type { CorpusProjectionReservationQueueKey } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
@@ -491,6 +496,8 @@ export type CorpusProjectionOfflineBuildProgress = {
   storedAst: StoredAstReadCounts;
   /** Statute versions written in several documents, by what cut them. */
   legislationCuts: LegislationCutCounts;
+  /** What the texts of the built revisions gave for their provision keys. */
+  usProvisionKeys: UsProvisionKeyCounts;
   shards: {
     delivered: number;
     ingested: number;
@@ -774,6 +781,7 @@ const emptyProgress = (
   decisionTermsPartial: 0,
   storedAst: emptyStoredAstReadCounts(),
   legislationCuts: emptyLegislationCutCounts(),
+  usProvisionKeys: emptyUsProvisionKeyCounts(),
   shards: {
     delivered: 0,
     ingested: 0,
@@ -2034,6 +2042,10 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         lease: material.lease,
         cut: built.value.legislationCut,
       });
+      countUsProvisionKeys(
+        this.#progress.usProvisionKeys,
+        built.value.usProvisionKeys,
+      );
       this.#options.onStoredAstOutcome?.({
         documentId: material.input.documentId,
         jurisdiction: material.input.jurisdiction,

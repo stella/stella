@@ -5,6 +5,11 @@ import { streamWithConcurrency } from "@stll/concurrency";
 import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/types";
+import {
+  countUsProvisionKeys,
+  emptyUsProvisionKeyCounts,
+  type UsProvisionKeyCounts,
+} from "@/api/lib/case-law/us-provision-keys";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import { drainCaseLawRankingSignalChanges } from "@/api/lib/legal-search/case-law-ranking-signal-drain";
 import type {
@@ -182,6 +187,8 @@ export type CorpusProjectionAppendCycleResult = {
   storedAst: StoredAstReadCounts;
   /** Statute versions written in several documents, by what cut them. */
   legislationCuts: LegislationCutCounts;
+  /** What the texts of the built revisions gave for their provision keys. */
+  usProvisionKeys: UsProvisionKeyCounts;
   requestCount: number;
   timing: CorpusProjectionAppendCycleTiming;
 };
@@ -205,6 +212,7 @@ const emptyResult = (
   decisionTermsPartial: 0,
   storedAst: emptyStoredAstReadCounts(),
   legislationCuts: emptyLegislationCutCounts(),
+  usProvisionKeys: emptyUsProvisionKeyCounts(),
   requestCount: 0,
 });
 
@@ -214,6 +222,7 @@ type PreparedProjectionEntry = {
   decisionTerms: CorpusProjectionRevisionBlock["decisionTerms"];
   storedAst: CorpusProjectionRevisionBlock["storedAst"];
   legislationCut: CorpusProjectionRevisionBlock["legislationCut"];
+  usProvisionKeys: CorpusProjectionRevisionBlock["usProvisionKeys"];
   indexId: string;
   ndjson: string;
   ndjsonBytes: number;
@@ -418,12 +427,14 @@ const planProjectionRevisionRequest = ({
   decisionTerms,
   storedAst,
   legislationCut,
+  usProvisionKeys,
 }: CorpusProjectionRevisionBlock): PreparedProjectionEntry => ({
   material,
   documentCount,
   decisionTerms,
   storedAst,
   legislationCut,
+  usProvisionKeys,
   indexId: material.lease.indexId,
   ndjson: parts[0],
   ndjsonBytes: Buffer.byteLength(parts[0], "utf-8") + 1,
@@ -1332,6 +1343,10 @@ const processPreparedStream = async ({
         lease: material.lease,
         cut: prepared.value.legislationCut,
       });
+      countUsProvisionKeys(
+        result.usProvisionKeys,
+        prepared.value.usProvisionKeys,
+      );
       if (prepared.value.decisionTerms === "prefix") {
         result.decisionTermsPartial += 1;
         logger.error("corpus_projection.decision_terms_partial", {

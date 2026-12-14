@@ -119,6 +119,8 @@ export type UsCopy = {
   court: (typeof US_TEST_COURTS)[number];
   /** Passages of the copy: one is an opening passage and nothing else. */
   paragraphs: number;
+  /** What its last paragraph cites, as printed; null for no citation. */
+  cites: string | null;
 };
 
 export const usCopyOf = (
@@ -129,6 +131,7 @@ export const usCopyOf = (
   epoch: 1n,
   court: US_TEST_COURTS[0],
   paragraphs: 4,
+  cites: null,
   ...fields,
 });
 
@@ -138,10 +141,13 @@ const usDocumentsOf = (copy: UsCopy) =>
     revision: copy.revision,
     projectionEpoch: copy.epoch,
     payload: {
-      text: Array.from(
-        { length: copy.paragraphs },
-        (_, index) =>
+      text: Array.from({ length: copy.paragraphs }, (_, index) =>
+        [
           `Paragraph ${String(index)} reads the ${US_COMMON_WORD} beside the ${copy.word}. ${FILLER}`,
+          ...(copy.cites === null || index + 1 < copy.paragraphs
+            ? []
+            : [`The claim arises under ${copy.cites}.`]),
+        ].join(" "),
       ).join("\n\n"),
       ast: null,
     },

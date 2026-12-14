@@ -1,0 +1,152 @@
+import { expect, test } from "bun:test";
+
+import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
+
+import { PROVISION_KEYS_MAX_COUNT } from "@/api/lib/case-law/provision-keys";
+import {
+  countUsProvisionKeys,
+  emptyUsProvisionKeyCounts,
+  US_CITATIONS_MAX_DISTINCT,
+  usProvisionKeysOfTexts,
+} from "@/api/lib/case-law/us-provision-keys";
+
+const OPINION = [
+  "Plaintiff sued under 42 U.S.C. § 1983 and 42 U.S.C. §§ 2000e-2(a)(1), 2000e-5(b).",
+  "The rule, 12 C.F.R. § 1026.18(c), and Treas. Reg. § 1.401(k)-1(a)(4)(iii) do not apply.",
+  "Section 1915A of title 28, United States Code, and 28 U.S.C. § 1915A(b) do.",
+  "See 42 U.S.C. §§ 1981-1983; 12 C.F.R. pt. 1026; 36 U.S.C. § 100101.",
+].join("\n\n");
+
+/** What each reader revision makes of the same opinion. */
+const READ_AT_REVISION = {
+  4: {
+    keys: [
+      "12 C.F.R. 1026.18|s1026.18",
+      "12 C.F.R. 1026.18|s1026.18/c",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4/iii",
+      "28 U.S.C. 1915a|s1915a",
+      "28 U.S.C. 1915a|s1915a/b",
+      "36 U.S.C. 100101|s100101",
+      "42 U.S.C. 1981|s1981",
+      "42 U.S.C. 1983|s1983",
+      "42 U.S.C. 2000e-2|s2000e-2",
+      "42 U.S.C. 2000e-2|s2000e-2/a",
+      "42 U.S.C. 2000e-2|s2000e-2/a/1",
+      "42 U.S.C. 2000e-5|s2000e-5",
+      "42 U.S.C. 2000e-5|s2000e-5/b",
+    ],
+    dropped: 0,
+    droppedCitations: 0,
+    ranges: 1,
+    refused: 1,
+    unproven: 0,
+    undecided: 0,
+  },
+};
+
+test("a reader revision gives an opinion one set of keys", () => {
+  expect(usProvisionKeysOfTexts([OPINION])).toEqual(
+    READ_AT_REVISION[US_CODE_READER_REVISION],
+  );
+});
+
+test("a section any edition cites is a key of the decision", () => {
+  const editions = [
+    "The claim rests on 42 U.S.C. § 1983.",
+    "The claim rests on 42 U.S.C. § 1983 and 28 U.S.C. § 1331(a).",
+    "The claim rests on 5 U.S.C. § 552(b)(6).",
+  ];
+  const apart = editions.flatMap(
+    (edition) => usProvisionKeysOfTexts([edition]).keys,
+  );
+  const { keys } = usProvisionKeysOfTexts(editions);
+  expect(keys).toEqual([...new Set(apart)].toSorted());
+  expect(keys).toContain("5 U.S.C. 552|s552/b/6");
+  expect(usProvisionKeysOfTexts(editions.toReversed()).keys).toEqual(keys);
+  expect(usProvisionKeysOfTexts([]).keys).toEqual([]);
+});
+
+test("a run counts its decisions, the keys they kept and what gave none", () => {
+  const counts = emptyUsProvisionKeyCounts();
+  countUsProvisionKeys(counts, null);
+  countUsProvisionKeys(counts, usProvisionKeysOfTexts([OPINION]));
+  const sections = PROVISION_KEYS_MAX_COUNT + 3;
+  countUsProvisionKeys(
+    counts,
+    usProvisionKeysOfTexts([
+      Array.from(
+        { length: sections },
+        (_, index) => `42 U.S.C. § ${String(1000 + index)}.`,
+      ).join(" "),
+    ]),
+  );
+  expect(counts).toEqual({
+    decisions: 2,
+    keys: READ_AT_REVISION[4].keys.length + PROVISION_KEYS_MAX_COUNT,
+    cappedDecisions: 1,
+    droppedKeys: 3,
+    droppedCitations: 0,
+    ranges: 1,
+    refused: 1,
+    unproven: 0,
+    undecided: 0,
+  });
+});
+
+test("what a text leaves open gives no key and is counted", () => {
+  expect(
+    usProvisionKeysOfTexts([
+      "42 U.S.C. § 1983, 100 Stat. 1234. 42 U.S.C. § 1396a(a)(1)(A)(i) and (v).",
+    ]),
+  ).toMatchObject({
+    keys: [
+      "42 U.S.C. 1396a|s1396a",
+      "42 U.S.C. 1396a|s1396a/a",
+      "42 U.S.C. 1396a|s1396a/a/1",
+      "42 U.S.C. 1396a|s1396a/a/1/A",
+      "42 U.S.C. 1396a|s1396a/a/1/A/i",
+      "42 U.S.C. 1983|s1983",
+    ],
+    unproven: 1,
+    undecided: 1,
+  });
+});
+
+test("a citation printed again changes neither the keys nor what the bound drops", () => {
+  const sections = (count: number, first = 1000) =>
+    Array.from(
+      { length: count },
+      (_, index) => `42 U.S.C. § ${String(first + index)}.`,
+    );
+  const full = sections(US_CITATIONS_MAX_DISTINCT);
+  const once = usProvisionKeysOfTexts([full.join(" ")]);
+  expect(once.droppedCitations).toBe(0);
+  expect(
+    usProvisionKeysOfTexts([[...full, ...full, ...full].join(" ")]),
+  ).toEqual(once);
+  // Past the bound the first citations printed are the ones that count.
+  const past = usProvisionKeysOfTexts([
+    [...full, ...sections(2, 90_000), ...full].join(" "),
+  ]);
+  expect(past).toEqual({ ...once, droppedCitations: 2 });
+  const counts = emptyUsProvisionKeyCounts();
+  countUsProvisionKeys(counts, past);
+  expect(counts).toMatchObject({ cappedDecisions: 1, droppedCitations: 2 });
+});
+
+test("past the bound the citations of the earlier editions are the ones kept", () => {
+  const edition = (first: number) =>
+    Array.from(
+      { length: US_CITATIONS_MAX_DISTINCT },
+      (_, index) => `42 U.S.C. § ${String(first + index)}.`,
+    ).join(" ");
+  const primary = edition(5000);
+  const other = edition(1000);
+  expect(usProvisionKeysOfTexts([primary, other])).toEqual({
+    ...usProvisionKeysOfTexts([primary]),
+    droppedCitations: US_CITATIONS_MAX_DISTINCT,
+  });
+});
