@@ -6,7 +6,11 @@ import {
   isLegislationDocumentStatus,
   type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import {
+  type DocumentAst,
+  documentParts,
+  hasUsableAst,
+} from "@stll/legal-ast/document-ast";
 import {
   type CorpusDocumentLanguageUndeclaredError,
   corpusDocumentStemLanguage,
@@ -252,8 +256,17 @@ const publisherProjection = (
  * decision cites. The primary edition comes first, then the others in stored
  * order: past the bound on citations, the first ones read are kept.
  */
-const decisionTexts = (payload: CorpusDocumentPayload): readonly string[] => [
-  payload.text,
+const decisionTexts = (
+  text: string,
+  ast: DocumentAst | null,
+): readonly string[] => [
+  text,
+  ...(ast === null
+    ? []
+    : documentParts(ast).editions.map(({ blocks }) =>
+        // Joined as the stored text of the primary edition is.
+        blocks.map(({ plainText }) => plainText).join("\n\n"),
+      )),
 ];
 
 const provisionKeyFields = (
@@ -287,11 +300,10 @@ type GroupContractProjection = {
  * is one exact term and any passage a query reaches has to answer it; a
  * decision that cites none writes none, rather than an empty array.
  */
-const groupContractProjection = ({
-  manifest,
-  input,
-  payload,
-}: BuildCaseLawOptions): GroupContractProjection => {
+const groupContractProjection = (
+  { manifest, input, payload }: BuildCaseLawOptions,
+  ast: DocumentAst | null,
+): GroupContractProjection => {
   const contract = corpusIndexGroupContractForJurisdiction(
     manifest,
     input.jurisdiction,
@@ -316,7 +328,7 @@ const groupContractProjection = ({
             usProvisionKeys: null,
           };
         case "us_code_reader": {
-          const read = usProvisionKeysOfTexts(decisionTexts(payload));
+          const read = usProvisionKeysOfTexts(decisionTexts(payload.text, ast));
           return {
             fields: provisionKeyFields(input.documentId, read.keys),
             usProvisionKeys: read,
@@ -614,7 +626,8 @@ export const buildCaseLawProjection = (
       ({ name }) => name,
     ),
   );
-  const groupContract = groupContractProjection(options);
+  const ast = hasUsableAst(payload.ast) ? payload.ast : null;
+  const groupContract = groupContractProjection(options, ast);
   const shared = {
     ...sharedFields(input, revision),
     ...(generationField === null
@@ -632,7 +645,6 @@ export const buildCaseLawProjection = (
   const title = caseLawProjectionTitle(input);
   const decisionYear =
     input.decisionDate === null ? null : Number(input.decisionDate.slice(0, 4));
-  const ast = hasUsableAst(payload.ast) ? payload.ast : null;
   const publisher = publisherProjection(corpusIndexPublisherFields(manifest), {
     documentAst: ast,
     metadata: input.metadata,
