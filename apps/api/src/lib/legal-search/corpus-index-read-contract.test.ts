@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 
+import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { FUNCTION_WORDS } from "@stll/legal-morphology/function-words";
 
+import { caseLawJurisdictionProvisionKeySource } from "@/api/lib/legal-search/case-law-index-groups";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   caseLawCorpusQueryFields,
@@ -486,4 +488,26 @@ test("the target serving a jurisdiction answers whether it has provision keys", 
   expect(caseLawJurisdictionReadContract("case_law_v9", undefined)).toEqual({
     provisionKeysField: null,
   });
+});
+
+test("a jurisdiction has a provision key source exactly where some generation maps its keys", () => {
+  const generations = Object.values(CORPUS_INDEX_MANIFESTS).flatMap(
+    ({ family, generation }) => (family === "case_law" ? [generation] : []),
+  );
+  for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
+    expect([
+      jurisdiction,
+      caseLawJurisdictionProvisionKeySource(jurisdiction) !== null,
+    ]).toEqual([
+      jurisdiction,
+      generations.some(
+        (generation) =>
+          caseLawJurisdictionReadContract(generation, jurisdiction)
+            .provisionKeysField !== null,
+      ),
+    ]);
+  }
+  expect(caseLawJurisdictionProvisionKeySource("CZE")).toBe("recorded_links");
+  expect(caseLawJurisdictionProvisionKeySource("USA")).toBe("us_code_reader");
+  expect(caseLawJurisdictionProvisionKeySource("xxx")).toBeNull();
 });

@@ -8,7 +8,11 @@
  * gives the same keys.
  */
 
-import { provisionRefOf } from "@stll/legal-atlas/provision-key";
+import type { ProvisionRef } from "@stll/api-contract/provision-key";
+import {
+  provisionRefOf,
+  type SupportedProvisionJurisdiction,
+} from "@stll/legal-atlas/provision-key";
 import {
   readUsCodeCitations,
   usCodeReference,
@@ -50,6 +54,27 @@ export type UsProvisionKeys = ProvisionKeySet & {
 type PrintedCitation = { work: UsCodeWork; path: readonly string[] };
 
 /**
+ * The provision a printed citation names, or null where none can be named. A
+ * decision's keys and the key a search filters by are both minted here.
+ */
+export const usProvisionOf = ({
+  work,
+  path,
+}: PrintedCitation): ProvisionRef<SupportedProvisionJurisdiction> | null => {
+  // `et seq.` names the section it follows and no other.
+  const reference = usCodeReference({ work, path, openEnded: false });
+  if (reference === null) {
+    return null;
+  }
+  const minted = provisionRefOf({
+    jurisdiction: "USA",
+    workIdentifier: usCodeWorkIdentifier(work),
+    reference,
+  });
+  return minted.status === "resolved" ? minted.provision : null;
+};
+
+/**
  * The distinct citations of one decision that name a provision. One that names
  * none is counted and takes no room from those that do.
  */
@@ -60,8 +85,7 @@ class DistinctCitations {
   refused = 0;
 
   add({ work, path }: PrintedCitation): void {
-    const workIdentifier = usCodeWorkIdentifier(work);
-    const printed = `${workIdentifier}(${path.join(")(")}`;
+    const printed = `${usCodeWorkIdentifier(work)}(${path.join(")(")}`;
     if (this.#keyed.has(printed)) {
       return;
     }
@@ -69,17 +93,12 @@ class DistinctCitations {
       this.dropped += 1;
       return;
     }
-    // `et seq.` names the section it follows and no other.
-    const reference = usCodeReference({ work, path, openEnded: false });
-    const minted =
-      reference === null
-        ? null
-        : provisionRefOf({ jurisdiction: "USA", workIdentifier, reference });
-    if (minted?.status !== "resolved") {
+    const provision = usProvisionOf({ work, path });
+    if (provision === null) {
       this.refused += 1;
       return;
     }
-    this.links.push(minted.provision);
+    this.links.push(provision);
     this.#keyed.add(printed);
   }
 }

@@ -150,6 +150,24 @@ export const usCodeWorkEli = (work: UsCodeWork): string =>
     : `https://www.ecfr.gov/current/title-${String(work.title)}/section-${encodeURIComponent(work.section)}`;
 
 /**
+ * Sections the Code prints twice under one number: two enactments both added
+ * it. A citation to the number alone does not say which of them it means.
+ */
+export const US_CODE_CONCURRENT_SECTIONS = [
+  "/us/usc/t5/s3598",
+  "/us/usc/t5/s5757",
+  "/us/usc/t10/s130g",
+  "/us/usc/t28/s1932",
+  "/us/usc/t38/s1167",
+  "/us/usc/t40/s3318",
+] as const;
+
+export const isConcurrentUsCodeSection = (work: UsCodeWork): boolean => {
+  const eli = usCodeWorkEli(work);
+  return US_CODE_CONCURRENT_SECTIONS.some((address) => address === eli);
+};
+
+/**
  * What the reader locates in a text, and how it names it. Raised whenever the
  * same text reads differently: index contracts carry it, so keys read under
  * two revisions never share an index (`us-code-citations.corpus.test.ts` pins

@@ -262,6 +262,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
   readServingCorpusIndexTargetTx,
+  type ServingCorpusIndexTarget,
   type ServingCorpusIndexTargetError,
 } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import {
@@ -401,6 +402,11 @@ import {
   createCaseLawSearchCallScope,
 } from "./search-call-scope";
 import {
+  provisionFilterRefusal,
+  provisionKeyFilterOf,
+  readDecisionsCitingKey,
+} from "./search-provision-key";
+import {
   pageWordsRefusal,
   planRankedSearch,
   rankedCursorTarget,
@@ -506,6 +512,13 @@ type SearchDecisionsBody = v.InferOutput<typeof searchDecisionsBodySchema> & {
    */
   provisionScope?: CaseLawProvisionScope;
   /**
+   * Internal: the index key of a provision the decisions must cite, for a
+   * country whose citations the index holds and no link records. The engine
+   * applies it, so it is apart from `provision`, which the links answer; an
+   * index that maps no keys refuses it.
+   */
+  provisionKey?: string;
+  /**
    * Internal: answer the first page's description (`facets`, `total`) and
    * no page. `POST /case/decisions/search/facets` asks this, so a reader
    * draws the hits from one request and the rail from another.
@@ -522,8 +535,13 @@ type SearchDecisionsBody = v.InferOutput<typeof searchDecisionsBodySchema> & {
 
 type PostgresSearchBody = Omit<
   SearchDecisionsBody,
-  "category" | "hasLegalSentence" | "docketRegisters" | "senate"
+  | "category"
+  | "hasLegalSentence"
+  | "docketRegisters"
+  | "senate"
+  | "provisionKey"
 > & {
+  provisionKey?: never;
   category?: never;
   hasLegalSentence?: never;
   docketRegisters?: never;
@@ -943,8 +961,13 @@ const answerDecisionsSearch = async ({
     hasLegalSentence,
     docketRegisters,
     senate,
+    provisionKey: _provisionKey,
     ...postgresBody
   } = scopedBody;
+  const provisionRefusal = provisionFilterRefusal(scopedBody, null);
+  if (provisionRefusal !== null) {
+    return provisionRefusal;
+  }
   if (docketRegisters !== undefined || senate !== undefined) {
     return status(400, {
       message:
@@ -1946,6 +1969,7 @@ const caseLawCorpusFiltersOf = ({
   documentType: body.decisionType,
   jurisdiction: jurisdictionClause,
   language: body.language,
+  provision: provisionKeyFilterOf(body.provisionKey, contract),
   source: body.sourceId,
 });
 
@@ -4165,6 +4189,27 @@ const servingTargetRefusal = (failure: ServingCorpusIndexTargetError) => {
   }
 };
 
+type SearchedIndex = Result<
+  ServingCorpusIndexTarget,
+  | ReturnType<typeof servingTargetRefusal>
+  | NonNullable<ReturnType<typeof provisionFilterRefusal>>
+>;
+
+/**
+ * The index a search reads, or the answer that ends it: no index serves the
+ * country, or the one that does cannot apply the request's provision filter.
+ */
+const searchedIndexOf = (
+  target: Awaited<ReturnType<typeof readServingCorpusIndexTargetTx>>,
+  body: SearchDecisionsBody,
+): SearchedIndex => {
+  if (Result.isError(target)) {
+    return Result.err(servingTargetRefusal(target.error));
+  }
+  const refusal = provisionFilterRefusal(body, target.value.contract);
+  return refusal === null ? Result.ok(target.value) : Result.err(refusal);
+};
+
 const cursorMatchesCorpusReadTarget = (
   cursor: CorpusSearchCursor | null,
   target: string | null,
@@ -4723,21 +4768,25 @@ const answerCorpusIndexSearch = async (
     });
   };
 
-  const target = await stages.time(
-    CASE_LAW_SEARCH_STAGE.servingTarget,
-    async () =>
-      await dbTimer.time(
-        CASE_LAW_SEARCH_DB_READ.servingGeneration,
-        readServingTarget,
-      ),
+  const target = searchedIndexOf(
+    await stages.time(
+      CASE_LAW_SEARCH_STAGE.servingTarget,
+      async () =>
+        await dbTimer.time(
+          CASE_LAW_SEARCH_DB_READ.servingGeneration,
+          readServingTarget,
+        ),
+    ),
+    body,
   );
   if (Result.isError(target)) {
     return {
-      answer: servingTargetRefusal(target.error),
+      answer: target.error,
       parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
     };
   }
   const { serving, route, contract } = target.value;
+  const provisionKeyFilter = provisionKeyFilterOf(body.provisionKey, contract);
   const rankingMode = corpusQueryRankingMode({
     configuredMode: envBase.CORPUS_INDEX_RANKING_MODE,
     sort,
@@ -4837,18 +4886,39 @@ const answerCorpusIndexSearch = async (
     // resumes from the same shared reads, so each step below is one
     // statement for all of them.
     const namedReads = namedDecisionReadsOf(callScope);
-    const ids = await stages.time(
+    const named = await stages.time(
       CASE_LAW_SEARCH_STAGE.identity,
-      async () =>
-        await findDecisionIdsByIdentity({
+      async () => {
+        const found = await findDecisionIdsByIdentity({
           caseLawDb,
           country: body.country,
           identity: intent,
           timeDbRead: async (run) =>
             await dbTimer.time(CASE_LAW_SEARCH_DB_READ.identity, run),
           readTogether: namedReads.identityHits,
-        }),
+        });
+        return provisionKeyFilter === undefined
+          ? Result.ok(found)
+          : await readDecisionsCitingKey({
+              aggregate: corpusEngineReads(
+                serving.cluster,
+                CORPUS_ENGINE_REQUEST_KIND.coverage,
+              ).aggregate,
+              observer,
+              signal,
+              indexId: route.indexId,
+              ids: found,
+              filter: provisionKeyFilter,
+            });
+      },
     );
+    if (Result.isError(named)) {
+      return {
+        answer: pageWordsRefusal(named.error),
+        parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+      };
+    }
+    const ids = named.value;
     if (identityRole === "pin") {
       // Every page drops them from the text ranking, so a pinned decision
       // never shows twice.

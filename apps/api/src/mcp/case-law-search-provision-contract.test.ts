@@ -6,6 +6,7 @@ import { PROFILED_PROVISION_JURISDICTIONS } from "@stll/legal-atlas/provision-ci
 import { provisionCitationProfileFor } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
 
+import { readUsProvisionFilter } from "@/api/lib/case-law/us-provision-filter";
 import { isRecord } from "@/api/lib/type-guards";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 
@@ -42,10 +43,15 @@ describe("the search_case_law provision description", () => {
   test("prints only provisions a filter can answer", () => {
     const profile =
       provisionCitationProfileFor("CZE") ?? panic("CZE must have a profile");
-    const examples = printedExamples(description);
+    const { us, recorded } = Object.groupBy(
+      printedExamples(description),
+      (text) =>
+        readUsProvisionFilter(text).type === "resolved" ? "us" : "recorded",
+    );
 
-    expect(examples.length).toBeGreaterThan(0);
-    for (const text of examples) {
+    expect(us).toHaveLength(1);
+    expect(recorded?.length).toBeGreaterThan(0);
+    for (const text of recorded ?? []) {
       expect({
         text,
         eu: locateEuProvisionCitations(text, { citedOn: CITED_ON }).length,
@@ -56,6 +62,10 @@ describe("the search_case_law provision description", () => {
         }).status,
       }).toEqual({ text, eu: 0, status: "resolved" });
     }
+  });
+
+  test("says what a US provision needs and when it is refused", () => {
+    expect(description).toContain("(US: add queries; refused if not indexed)");
   });
 
   // Fails when EU extraction joins the profiles: this sentence then goes stale.

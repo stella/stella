@@ -8,12 +8,14 @@ import {
 } from "@stll/property-testing";
 
 import {
+  isConcurrentUsCodeSection,
   isUsCodeWork,
   locateUsCodeCitations,
   normalizeUsCodeReference,
   parseUsCodeAnchor,
   parseUsCodeWorkIdentifier,
   readUsCodeCitations,
+  US_CODE_CONCURRENT_SECTIONS,
   usCodeAnchor,
   usCodeReference,
   usCodeWorkIdentifier,
@@ -156,14 +158,6 @@ const hostileText = fc.oneof(
 );
 
 const ECFR = "https://www.ecfr.gov/current";
-const concurrent = [
-  "/us/usc/t5/s3598",
-  "/us/usc/t5/s5757",
-  "/us/usc/t10/s130g",
-  "/us/usc/t28/s1932",
-  "/us/usc/t38/s1167",
-  "/us/usc/t40/s3318",
-];
 
 const publisherSections = [
   "/us/usc/t28/s1915A",
@@ -175,7 +169,10 @@ const publisherSections = [
   "/us/usc/t54/s100301",
   `${ECFR}/title-8/section-1.1`,
   `${ECFR}/title-29/section-2584.8477(e)-1`,
-  ...concurrent.flatMap((address) => [address, `${address}/other`]),
+  ...US_CODE_CONCURRENT_SECTIONS.flatMap((address) => [
+    address,
+    `${address}/other`,
+  ]),
 ];
 
 test("only concurrent pages share a printed section identity", () => {
@@ -191,12 +188,15 @@ test("only concurrent pages share a printed section identity", () => {
       }
       seen.add(eli);
       expect(usSectionIdentity(eli)).toEqual({ type: "section", eli, work });
+      expect(isConcurrentUsCodeSection(work)).toBe(
+        publisherSections.includes(`${eli}/other`),
+      );
       expect(
         locateUsCodeCitations(usCodeWorkIdentifier(work)).map((c) => c.work),
       ).toEqual([work]);
     }
   }
-  expect(shared).toEqual(concurrent);
+  expect(shared).toEqual([...US_CODE_CONCURRENT_SECTIONS]);
 });
 
 test("non-section addresses never supply a section key", () => {

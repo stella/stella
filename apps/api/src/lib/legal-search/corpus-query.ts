@@ -1140,6 +1140,12 @@ export type CaseLawCorpusFilters = {
   documentType?: string | undefined;
   jurisdiction?: string | undefined;
   language?: string | undefined;
+  /**
+   * A provision the decisions must cite, as one whole key of the field the
+   * index maps them under (`corpusIndexProvisionKeysField`). Every passage of
+   * a decision carries all its keys, so the term filters whole decisions.
+   */
+  provision?: { field: string; key: string } | undefined;
   source?: string | undefined;
 };
 
@@ -1262,6 +1268,10 @@ export const caseLawCorpusFilterClauses = (
     clauses.push(
       `decision_date:[${filters.dateFrom ?? "*"} TO ${filters.dateTo ?? "*"}]`,
     );
+  }
+  if (filters.provision !== undefined) {
+    const { field, key } = filters.provision;
+    clauses.push(`${field}:${quoteCorpusValue(key)}`);
   }
   if (filters.decisionIds !== undefined) {
     clauses.push(
