@@ -1261,6 +1261,144 @@
       }
     ]
   },
+  "corpus-index.flip-regressions-given-up": {
+    "scans": [
+      {
+        "position": "root/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pending_idx"
+      },
+      {
+        "position": "root/1/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_blocked_idx"
+      },
+      {
+        "position": "root/2/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_absent_idx"
+      },
+      {
+        "position": "root/3/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_delete_unproven_idx"
+      },
+      {
+        "position": "root/4/0/0/0/0/0/1/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pkey"
+      },
+      {
+        "position": "root/5/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_states_pending_route_idx"
+      },
+      {
+        "position": "root/5/0/1",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_blocked_idx"
+      },
+      {
+        "position": "root/5/1/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pkey"
+      },
+      {
+        "position": "root/6/0/0/0/1/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pkey"
+      },
+      {
+        "position": "root/6/0/0/1/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_identity_uidx"
+      },
+      {
+        "position": "root/6/0/1/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pkey"
+      },
+      {
+        "position": "root/6/1/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_identity_uidx"
+      },
+      {
+        "position": "root/15/0/1/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_pkey"
+      },
+      {
+        "position": "root/15/0/1/0/1/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      },
+      {
+        "position": "root/15/0/1/0/2",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      },
+      {
+        "position": "root/15/0/1/0/3/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      },
+      {
+        "position": "root/15/0/1/0/4/0/0",
+        "relation": "corpus_index_projection_intents",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_intents_outstanding_idx"
+      }
+    ]
+  },
+  "corpus-index.named-routes": {
+    "scans": [
+      {
+        "position": "root/0/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_states_applied_census_idx"
+      },
+      {
+        "position": "root/1/0/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_states_pending_route_idx"
+      },
+      {
+        "position": "root/2/0/0/2",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Scan",
+        "index": "corpus_index_projection_states_blocked_idx"
+      }
+    ]
+  },
+  "corpus-index.named-copy-counts": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_index_projection_states",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_index_projection_states_applied_census_idx"
+      }
+    ]
+  },
   "corpus-index.flip-coverage-page": {
     "scans": [
       {

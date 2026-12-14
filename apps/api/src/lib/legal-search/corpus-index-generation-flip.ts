@@ -4,6 +4,15 @@
  * pair reversed: the generation a flip replaces stays `building`, so it keeps
  * taking every change and passes the same guard.
  *
+ * Which routes it must prove. Those the candidate declares; a candidate that
+ * routes any country declares none, so those its own projection states name
+ * (`corpus-index-named-routes.ts`), read in phase 1 and again under the
+ * fence: a state that names a further route meanwhile refuses. For such a
+ * candidate alone the operator may give up, by name and for this one flip,
+ * countries it holds no copy of (`corpus-index-flip-give-up.ts`): their
+ * routes need no proof, the parity accepts the loss of their copies and of
+ * no other, and the receipt records them. Their routes must still be seeded.
+ *
  * Two phases, so nothing slow ever runs under the fence.
  *
  * Phase 1 (`prepareCorpusIndexGenerationFlip`), short read-only transactions
@@ -30,6 +39,8 @@
  * the fence no projection state, intent or registry row can change, and it
  * re-reads, from PostgreSQL only:
  * - the pair, by identity (any lifecycle transition since phase 1 refuses);
+ * - the countries given up, each of which the candidate must still hold no
+ *   copy of;
  * - the parity verdict (`decideCorpusIndexFlipParityTx`: the walk's tail,
  *   what changed behind its cursor, and the regression statement; that module
  *   says why that makes the walk exact);
@@ -82,6 +93,11 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import {
+  type CorpusIndexFlipGivenUp,
+  type CorpusIndexFlipGiveUpRefusedError,
+  readCorpusIndexFlipGivenUpTx,
+} from "@/api/lib/legal-search/corpus-index-flip-give-up";
+import {
   CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS,
   type CorpusIndexFlipCoverageWalk,
   type CorpusIndexFlipPairRefusedError,
@@ -98,6 +114,7 @@ import {
 import {
   corpusIndexManifestDigest,
   corpusIndexManifestIsPartial,
+  corpusIndexRouteSetIsOpen,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -152,6 +169,10 @@ export type CorpusIndexFlipRefusal =
         | "replacing_mismatch"
         | "generation_changed"
         | "jurisdiction_serving_pointer";
+    }
+  | {
+      class: "give_up";
+      reason: CorpusIndexFlipGiveUpRefusedError["reason"] | "country_indexed";
     }
   | { class: "parity"; reason: "regressions" }
   | { class: "route_proofs"; reason: "not_current" | "proof_changed" }
@@ -390,6 +411,11 @@ export type CorpusIndexFlipRequest = {
   coverage: { pageSize: number; pageBudget: number };
   /** The oldest route proof (from its pass's start) the flip accepts. */
   proofAge: CorpusIndexFlipProofAge;
+  /**
+   * Countries, each once, whose copies the operator gives up with this flip:
+   * the candidate holds none of them (`corpus-index-flip-give-up.ts`).
+   */
+  giveUp: readonly string[];
 };
 
 /**
@@ -535,11 +561,12 @@ const routeProofLines = (
   switch (proofs.type) {
     case "generation_absent":
       return ["the generation is not registered"];
-    case "open_route_set":
-      return [
-        "the generation routes per jurisdiction with no closed route set, so no route can be proven",
-      ];
     case "not_ready":
+      if (proofs.routes.length === 0) {
+        return [
+          "no state of the generation names a route this flip could prove",
+        ];
+      }
       return proofs.routes.map(({ indexId, status }) => {
         switch (status.type) {
           case "current":
@@ -563,6 +590,17 @@ const routeProofLines = (
   }
 };
 
+/** What else an operator can do about a candidate that routes any country. */
+const openRouteSetLines = ({
+  family,
+  candidate,
+}: CorpusIndexFlipRequest): string[] =>
+  corpusIndexRouteSetIsOpen(requireCorpusIndexManifest(family, candidate))
+    ? [
+        `the routes are those the states of ${candidate} name; a country it holds no copy of can be given up by name`,
+      ]
+    : [];
+
 const proofAgeLine = (age: CorpusIndexFlipProofAge) => {
   switch (age.type) {
     case "maximum_age":
@@ -575,9 +613,32 @@ const proofAgeLine = (age: CorpusIndexFlipProofAge) => {
   }
 };
 
+/** The countries the request gives up, as this transaction finds them. */
+const readGivenUpTx = async (
+  tx: Transaction,
+  { family, candidate, giveUp }: CorpusIndexFlipRequest,
+  serving: RegistryIdentity | null,
+): Promise<
+  Result<CorpusIndexFlipGivenUp[], CorpusIndexGenerationFlipRefusedError>
+> => {
+  const givenUp = await readCorpusIndexFlipGivenUpTx(tx, {
+    family,
+    serving: serving?.generation ?? null,
+    candidate,
+    countries: giveUp,
+  });
+  return givenUp.isErr()
+    ? refuse(
+        { class: "give_up", reason: givenUp.error.reason },
+        givenUp.error.message,
+      )
+    : Result.ok(givenUp.value);
+};
+
 const readCurrentProofsTx = async (
   tx: Transaction,
   request: CorpusIndexFlipRequest,
+  givenUp: readonly CorpusIndexFlipGivenUp[],
 ): Promise<
   Result<
     Extract<CorpusIndexGenerationRouteProofs, { type: "all_current" }>,
@@ -590,16 +651,18 @@ const readCurrentProofsTx = async (
     proofAge.type === "maximum_age"
       ? await readCorpusIndexRouteProofsTx(tx, target, {
           maxAgeHours: proofAge.maxAgeHours,
+          givenUp,
         })
       : await readCorpusIndexRouteProofsTx(tx, target, {
           operatorAcceptance: proofAge.acceptance,
+          givenUp,
         });
   return proofs.type === "all_current"
     ? Result.ok(proofs)
     : refuse(
         { class: "route_proofs", reason: "not_current" },
         `Not every route of ${request.family}/${request.candidate} has a current proof (${proofAgeLine(proofAge)})`,
-        routeProofLines(proofs),
+        [...routeProofLines(proofs), ...openRouteSetLines(request)],
       );
 };
 
@@ -718,10 +781,56 @@ const refuseParity = (
  * documents its applied revisions expect and the engine's total count, in
  * that order.
  */
+/**
+ * The engine's side of "the candidate holds none of it": the index of a
+ * given-up country is missing or empty. Documents there that no state names
+ * would otherwise go live unproven.
+ */
+const checkGivenUpIndexes = async (
+  engine: CorpusIndexFlipEngine,
+  { family, candidate }: CorpusIndexFlipRequest,
+  givenUp: readonly CorpusIndexFlipGivenUp[],
+): Promise<Result<void, CorpusIndexGenerationFlipRefusedError>> => {
+  const unreadable = (indexId: string, why: string) =>
+    refuse(
+      { class: "undecided", reason: "engine_unreadable" },
+      `Could not read whether ${indexId} is empty: ${why}`,
+    );
+  for (const { country, candidateIndexId: indexId } of givenUp) {
+    const incarnation = await engine.readIndexIncarnation(
+      indexId,
+      "unobserved",
+    );
+    if (incarnation.isErr()) {
+      return unreadable(indexId, incarnation.error.message);
+    }
+    if (incarnation.value.type === "missing") {
+      continue;
+    }
+    const counted = await engine.search({
+      observer: "unobserved",
+      indexId,
+      query: "*",
+      maxHits: 0,
+    });
+    if (counted.isErr()) {
+      return unreadable(indexId, counted.error.message);
+    }
+    if (counted.value.numHits > 0) {
+      return refuse(
+        { class: "give_up", reason: "country_indexed" },
+        `${indexId} of ${family}/${candidate} holds ${String(counted.value.numHits)} documents no state names, so ${country} cannot be given up; let their removal finish or prove the route`,
+      );
+    }
+  }
+  return Result.ok(undefined);
+};
+
 const checkEngine = async (
   runInTransaction: ProjectionTransactionRunner,
   engine: CorpusIndexFlipEngine,
   request: CorpusIndexFlipRequest,
+  givenUp: readonly CorpusIndexFlipGivenUp[],
 ): Promise<
   Result<
     { proofs: readonly CheckedRouteProof[]; documents: RouteDocuments[] },
@@ -729,8 +838,12 @@ const checkEngine = async (
   >
 > => {
   const { family, candidate } = request;
+  const empty = await checkGivenUpIndexes(engine, request, givenUp);
+  if (empty.isErr()) {
+    return Result.err(empty.error);
+  }
   const proofs = await runInTransaction(
-    async (tx) => await readCurrentProofsTx(tx, request),
+    async (tx) => await readCurrentProofsTx(tx, request, givenUp),
   );
   if (proofs.isErr()) {
     return Result.err(proofs.error);
@@ -860,9 +973,15 @@ const prepareFlip = async ({
     return Result.ok({ type: "already_serving", family, candidate });
   }
   const { serving } = pair.value;
+  const givenUp = await runInTransaction(
+    async (tx) => await readGivenUpTx(tx, request, serving),
+  );
+  if (givenUp.isErr()) {
+    return Result.err(givenUp.error);
+  }
   // Fail fast: a route with no current proof refuses before the long walk.
   const proven = await runInTransaction(
-    async (tx) => await readCurrentProofsTx(tx, request),
+    async (tx) => await readCurrentProofsTx(tx, request, givenUp.value),
   );
   if (proven.isErr()) {
     return Result.err(proven.error);
@@ -875,7 +994,12 @@ const prepareFlip = async ({
     return Result.err(walk.error);
   }
   // Last before the fence: the engine read, against the proofs current now.
-  const checked = await checkEngine(runInTransaction, engine, request);
+  const checked = await checkEngine(
+    runInTransaction,
+    engine,
+    request,
+    givenUp.value,
+  );
   if (checked.isErr()) {
     return Result.err(checked.error);
   }
@@ -921,6 +1045,11 @@ type CorpusIndexFlipEvidence = {
   to: string;
   /** The pair's registry rows, read in phase 1 and found unchanged under the fence. */
   registry: { candidate: RegistryIdentity; serving: RegistryIdentity | null };
+  /**
+   * The countries the operator gave up, read under the fence: the candidate
+   * names no copy of them, the replaced generation `lostCopies`.
+   */
+  givenUp: readonly Pick<CorpusIndexFlipGivenUp, "country" | "lostCopies">[];
   /** Read under the fence, from the walk phase 1 made. */
   parity: {
     exemptMinutes: number;
@@ -1208,10 +1337,17 @@ const commitCorpusIndexGenerationFlipTx = async (
   if (pair.isErr()) {
     return Result.err(pair.error);
   }
+  const givenUp = await readGivenUpTx(tx, plan.request, plan.serving);
+  if (givenUp.isErr()) {
+    return Result.err(givenUp.error);
+  }
   const parity =
     plan.walk === null
       ? Result.ok(null)
-      : await decideCorpusIndexFlipParityTx(tx, plan.walk, { exemptMinutes });
+      : await decideCorpusIndexFlipParityTx(tx, plan.walk, {
+          exemptMinutes,
+          givenUp: givenUp.value,
+        });
   if (parity.isErr()) {
     // A read the database cut short leaves this transaction aborted, so the
     // refusal commits nothing.
@@ -1222,7 +1358,7 @@ const commitCorpusIndexGenerationFlipTx = async (
   if (unsafe !== null) {
     return unsafe;
   }
-  const proofs = await readCurrentProofsTx(tx, plan.request);
+  const proofs = await readCurrentProofsTx(tx, plan.request, givenUp.value);
   if (proofs.isErr()) {
     return Result.err(proofs.error);
   }
@@ -1261,6 +1397,10 @@ const commitCorpusIndexGenerationFlipTx = async (
     from: plan.serving?.generation ?? null,
     to: candidate,
     registry: { candidate: plan.candidate, serving: plan.serving },
+    givenUp: givenUp.value.map(({ country, lostCopies }) => ({
+      country,
+      lostCopies,
+    })),
     parity:
       decided === null || plan.walk === null
         ? null

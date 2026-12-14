@@ -177,6 +177,7 @@ const request = (
     type: "maximum_age",
     maxAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
   },
+  giveUp: [],
   ...overrides,
 });
 

@@ -78,6 +78,9 @@ test("the routing primitives are called by the declaration, the write side, the 
     "scripts/corpus-index-query-diff-report.ts",
   ]);
   expect(modulesMatching(/\bcorpusIndexIdFromManifest\(/u)).toEqual([
+    // The guarded flip: which index of each generation holds a country an
+    // operator gives up. It serves no read from it.
+    "lib/legal-search/corpus-index-flip-give-up.ts",
     "lib/legal-search/corpus-index-group-contract.ts",
     "lib/legal-search/corpus-index-manifest.ts",
     "lib/legal-search/corpus-index-projection-descriptor.ts",

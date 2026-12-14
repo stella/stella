@@ -32,6 +32,15 @@
  * hides a decision as soon as its desired action is an erasure, in either
  * generation.
  *
+ * A flip may give up countries the candidate holds no copy of
+ * (`corpus-index-flip-give-up.ts`). The loss of a copy the serving generation
+ * shows in its own index of such a country is accepted, and of no other. The
+ * candidate's whole backlog of the country is owed work, so the walks leave
+ * out the states that want its index; those among them the serving generation
+ * shows in another index are read back in (`misfiled`), so leaving a state
+ * out never hides a loss nobody accepted. A state missing altogether is never
+ * accepted: the candidate must keep taking the country's changes.
+ *
  * Only candidate states that are not converged can be regressions, so the read
  * walks those alone, through the partial indexes that hold them: work pending,
  * blocked, a named copy proven gone, a named copy whose delete may be in
@@ -98,7 +107,7 @@
  * projection writer for tens of minutes at 10 M states.
  */
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { declareFingerprintFields } from "@stll/errors";
@@ -119,6 +128,7 @@ import {
   type CorpusFamily,
   isActiveCorpusIndexGenerationStatus,
 } from "@/api/lib/legal-search/corpus-generation-contract";
+import type { CorpusIndexFlipGivenUp } from "@/api/lib/legal-search/corpus-index-flip-give-up";
 import { readJurisdictionServingGenerationsTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   corpusIndexManifestIsPartial,
@@ -138,6 +148,7 @@ import {
   corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionRevisionDeleteIsUnproven,
+  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { isRecord } from "@/api/lib/type-guards";
@@ -425,6 +436,87 @@ const candidateKeepsUp = (family: CorpusFamily): SQL => {
 export const CORPUS_INDEX_FLIP_AT_RISK_SCAN_CAP =
   20 * CORPUS_INDEX_FLIP_WALK_CAP;
 
+/** What of a given-up country the statement reads; the decision takes the checked value. */
+type GivenUpIndexes = Pick<
+  CorpusIndexFlipGivenUp,
+  "candidateIndexId" | "servingIndexId"
+>;
+
+/** What giving up countries changes in the regression statement: nothing for none. */
+type GivenUpFragments = {
+  /** A walk's further condition: the row is not of a given-up index. */
+  ofOtherIndexes: (indexId: SQLWrapper) => SQL;
+  /** The CTE reading back in what the walks left out wrongly. */
+  misfiled: SQL;
+  walkedMisfiled: SQL;
+  /** `behind`'s further condition: the serving copy is not of a given-up country. */
+  ofOtherCountries: SQL;
+};
+
+const indexIdList = (indexIds: readonly string[]): SQL =>
+  sql.join(
+    indexIds.map((indexId) => sql`${indexId}`),
+    sql`, `,
+  );
+
+/**
+ * A candidate that gives a country up names no applied copy in its index
+ * there, so a state that wants that index is owed work or blocked, and a
+ * revision being deleted in it is none its state names: `misfiled` therefore
+ * reads every state the walks left out, through the two partial indexes that
+ * hold them, and it is normally empty.
+ */
+const givenUpFragments = (
+  { family, serving, candidate }: CorpusIndexFlipPair,
+  givenUp: readonly GivenUpIndexes[],
+): GivenUpFragments => {
+  if (givenUp.length === 0) {
+    return {
+      ofOtherIndexes: () => sql``,
+      misfiled: sql``,
+      walkedMisfiled: sql``,
+      ofOtherCountries: sql``,
+    };
+  }
+  const candidateIndexIds = indexIdList(
+    givenUp.map(({ candidateIndexId }) => candidateIndexId),
+  );
+  const servingIndexIds = givenUp.flatMap(({ servingIndexId }) =>
+    servingIndexId === null ? [] : [servingIndexId],
+  );
+  const leftOut = (held: SQL) => sql`
+          SELECT ${states.entityId} AS entity_id
+          FROM ${states}
+          WHERE ${generationOf(states, family, candidate)}
+            AND ${held}
+            AND ${states.desiredIndexId} IN (${candidateIndexIds})`;
+  return {
+    ofOtherIndexes: (indexId) => sql`
+        AND (${indexId} IS NULL OR ${indexId} NOT IN (${candidateIndexIds}))`,
+    misfiled: sql`misfiled AS MATERIALIZED (
+      SELECT walked.entity_id
+      FROM (${leftOut(corpusIndexProjectionNeedsWork(states))}
+        UNION ALL${leftOut(corpusIndexProjectionIsBlocked(states.workStatus))}
+      ) AS walked
+      ${stateLookup("serving_state", family, serving)}
+      WHERE ${lifecycleIs(servingState.appliedAction, "upsert")}${
+        servingIndexIds.length === 0
+          ? sql``
+          : sql`
+        AND ${servingState.appliedIndexId} NOT IN (${indexIdList(servingIndexIds)})`
+      }
+    ),
+    `,
+    walkedMisfiled: sql`
+      UNION SELECT entity_id FROM misfiled`,
+    ofOtherCountries:
+      servingIndexIds.length === 0
+        ? sql``
+        : sql`
+        AND NOT coalesce(${servingState.desiredIndexId} IN (${indexIdList(servingIndexIds)}), false)`,
+  };
+};
+
 /**
  * The candidate's revisions whose delete may be in flight, by entity, as the
  * walk's CTEs and the count the reading caps on.
@@ -445,12 +537,13 @@ export const CORPUS_INDEX_FLIP_AT_RISK_SCAN_CAP =
 const atRiskWalk = (
   { family, candidate }: CorpusIndexFlipPair,
   walkLimit: number,
+  { ofOtherIndexes }: GivenUpFragments,
 ): { ctes: SQL; walked: SQL } => {
   const retrieval = corpusIndexRevisionRetrieval(
     requireCorpusIndexManifest(family, candidate),
   );
   const unproven = sql`${generationOf(intents, family, candidate)}
-        AND ${corpusIndexProjectionRevisionDeleteIsUnproven(intents)}`;
+        AND ${corpusIndexProjectionRevisionDeleteIsUnproven(intents)}${ofOtherIndexes(intents.indexId)}`;
   const queueOrder = sql`coalesce(${intents.cleanupStartedAt}, ${intents.updatedAt})`;
   switch (retrieval.type) {
     case "query_only":
@@ -524,16 +617,19 @@ const atRiskWalk = (
 export const corpusIndexFlipRegressionQuery = (
   pair: CorpusIndexFlipPair,
   watermark: Temporal.Instant,
+  givenUp: readonly GivenUpIndexes[] = [],
 ): SQL => {
   const { family, serving, candidate } = pair;
   const walkLimit = CORPUS_INDEX_FLIP_WALK_CAP + 1;
-  const atRisk = atRiskWalk(pair, walkLimit);
+  const without = givenUpFragments(pair, givenUp);
+  const ofOtherIndexes = without.ofOtherIndexes(states.desiredIndexId);
+  const atRisk = atRiskWalk(pair, walkLimit, without);
   return sql`
     WITH pending_walk AS MATERIALIZED (
       SELECT ${states.entityId} AS entity_id
       FROM ${states}
       WHERE ${generationOf(states, family, candidate)}
-        AND ${corpusIndexProjectionNeedsWork(states)}
+        AND ${corpusIndexProjectionNeedsWork(states)}${ofOtherIndexes}
       ORDER BY coalesce(${states.retryNotBefore}, ${states.updatedAt}), ${states.entityId}
       LIMIT ${walkLimit}
     ),
@@ -541,7 +637,7 @@ export const corpusIndexFlipRegressionQuery = (
       SELECT ${states.entityId} AS entity_id
       FROM ${states}
       WHERE ${generationOf(states, family, candidate)}
-        AND ${corpusIndexProjectionIsBlocked(states.workStatus)}
+        AND ${corpusIndexProjectionIsBlocked(states.workStatus)}${ofOtherIndexes}
       ORDER BY ${states.entityId}
       LIMIT ${walkLimit}
     ),
@@ -549,16 +645,16 @@ export const corpusIndexFlipRegressionQuery = (
       SELECT ${states.entityId} AS entity_id
       FROM ${states}
       WHERE ${generationOf(states, family, candidate)}
-        AND ${corpusIndexProjectionIsAbsent(states)}
+        AND ${corpusIndexProjectionIsAbsent(states)}${ofOtherIndexes}
       ORDER BY ${states.entityId}
       LIMIT ${walkLimit}
     ),
     ${atRisk.ctes}
-    walked AS (
+    ${without.misfiled}walked AS (
       SELECT entity_id FROM pending_walk
       UNION SELECT entity_id FROM blocked_walk
       UNION SELECT entity_id FROM absent_walk
-      UNION SELECT entity_id FROM at_risk_walk
+      UNION SELECT entity_id FROM at_risk_walk${without.walkedMisfiled}
     ),
     behind AS (
       SELECT walked.entity_id::text AS entity_id,
@@ -575,7 +671,7 @@ export const corpusIndexFlipRegressionQuery = (
       WHERE ${servingShows}
         AND NOT (
           ${candidateKeepsUp(family)}
-        )
+        )${without.ofOtherCountries}
     ),
     regressions AS (
       SELECT * FROM behind WHERE NOT behind.exempt
@@ -909,12 +1005,13 @@ const readRegressionsTx = async (
   tx: Transaction,
   pair: CorpusIndexFlipPair,
   watermark: Temporal.Instant,
+  givenUp: readonly CorpusIndexFlipGivenUp[],
 ): Promise<
   Result<CorpusIndexFlipRegressionReading, CorpusIndexFlipParityReadError>
 > => {
   const rows = await readRows(
     tx,
-    corpusIndexFlipRegressionQuery(pair, watermark),
+    corpusIndexFlipRegressionQuery(pair, watermark, givenUp),
     pair,
   );
   if (Result.isError(rows)) {
@@ -1724,6 +1821,11 @@ type DecideOptions = {
    * it lower.
    */
   insertedMax?: number;
+  /**
+   * Countries the flip gives up, read in this transaction
+   * (`readCorpusIndexFlipGivenUpTx`): only their loss is accepted.
+   */
+  givenUp?: readonly CorpusIndexFlipGivenUp[];
 };
 
 /**
@@ -1741,6 +1843,7 @@ export const decideCorpusIndexFlipParityTx = async (
   {
     exemptMinutes,
     insertedMax = CORPUS_INDEX_FLIP_INSERTED_MAX,
+    givenUp = [],
   }: DecideOptions,
 ): Promise<Result<CorpusIndexFlipParity, CorpusIndexFlipParityError>> => {
   requireValidOptions(exemptMinutes, null);
@@ -1776,7 +1879,12 @@ export const decideCorpusIndexFlipParityTx = async (
     return behind;
   }
   const watermark = await readWatermarkTx(tx, exemptMinutes);
-  const regressions = await readRegressionsTx(tx, again.value, watermark);
+  const regressions = await readRegressionsTx(
+    tx,
+    again.value,
+    watermark,
+    givenUp,
+  );
   if (Result.isError(regressions)) {
     return regressions;
   }

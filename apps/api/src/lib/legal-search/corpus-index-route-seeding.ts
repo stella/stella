@@ -79,7 +79,9 @@ import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/cor
 import {
   corpusIndexIdFromManifest,
   type CorpusIndexManifest,
+  corpusIndexOpenRouteJurisdiction,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { readCorpusIndexNamedRoutesTx } from "@/api/lib/legal-search/corpus-index-named-routes";
 import {
   type CorpusIndexGenerationRouteModeRow,
   corpusIndexUpsertedCaseLawJurisdictions,
@@ -167,7 +169,9 @@ const routeSeedings = corpusIndexRouteSeedings;
  * generation that records its countries routes those, one without documents
  * included, so its seeded routes are the routes a flip needs proven. An open
  * one routes every jurisdiction its documents carry, so its routes are data:
- * a loose scan of the country index reads one entry per jurisdiction.
+ * a loose scan of the country index reads one entry per jurisdiction. It also
+ * keeps the routes its states name (the ones a flip needs proven), so a route
+ * whose last document left it is asked for until its last copy has too.
  */
 const routedJurisdictionsTx = async (
   tx: Transaction,
@@ -207,11 +211,23 @@ const routedJurisdictionsTx = async (
           ? row["country"]
           : panic("Malformed legislation jurisdiction row"),
       );
-      return rows.length > LEGISLATION_JURISDICTION_CAP
-        ? panic(
-            `Legislation holds more than ${LEGISLATION_JURISDICTION_CAP} jurisdictions`,
-          )
-        : rows;
+      if (rows.length > LEGISLATION_JURISDICTION_CAP) {
+        return panic(
+          `Legislation holds more than ${LEGISLATION_JURISDICTION_CAP} jurisdictions`,
+        );
+      }
+      const routed = new Set(
+        rows.map((row) => corpusIndexIdFromManifest(manifest, row)),
+      );
+      const named = await readCorpusIndexNamedRoutesTx(tx, manifest);
+      return [
+        ...rows,
+        ...named.flatMap((indexId) =>
+          routed.has(indexId)
+            ? []
+            : [corpusIndexOpenRouteJurisdiction(manifest, indexId)],
+        ),
+      ];
     }
     default:
       manifest satisfies never;

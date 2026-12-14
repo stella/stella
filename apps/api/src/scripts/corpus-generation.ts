@@ -30,7 +30,10 @@ import { panic, Result, TaggedError } from "better-result";
  * `--accept-proof-age-hours` accepts, for that one invocation, unrevoked
  * route proofs older than the maximum age up to the hours named; it is never
  * remembered, so the dry run and the apply each name it, and the receipt
- * records it with each proving pass's start and age.
+ * records it with each proving pass's start and age. `--give-up` names, for
+ * that one invocation alike, a country whose copies a flip back loses because
+ * the generation taking over holds none of it: only a generation that routes
+ * any country takes it, and any other loss still refuses.
  *
  * `register` covers an environment with no generation registered; it reports
  * the planned transition and writes only under `--apply`, in one transaction
@@ -201,6 +204,7 @@ import {
   type CorpusIndexManifest,
   corpusIndexManifestDigest,
   corpusIndexRevisionRetrieval,
+  corpusIndexRouteSetIsOpen,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -252,16 +256,16 @@ import {
   createCorpusIndexRouteProofBrake,
   runCorpusIndexRouteProofs,
 } from "@/api/lib/legal-search/corpus-index-route-proof-runner";
-import {
-  type CorpusIndexGenerationRouteProofs,
-  corpusIndexManifestDeclaresRoutes,
-  type CurrentCorpusIndexRouteProof,
+import type {
+  CorpusIndexGenerationRouteProofs,
+  CurrentCorpusIndexRouteProof,
 } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import {
   advanceCorpusIndexGenerationSeedingTx,
   type CorpusIndexSeedingAdvance,
   readCorpusIndexRouteSeedingsTx,
 } from "@/api/lib/legal-search/corpus-index-route-seeding";
+import { isCorpusIndexJurisdiction } from "@/api/lib/legal-search/index-naming";
 import { logger } from "@/api/lib/observability/logger";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
@@ -406,6 +410,13 @@ Options (serve):
                          proven, unattested or replaced route still refuses.
                          Name it on the dry run and on --apply alike; the
                          receipt records it. Contradicts --max-proof-age-hours.
+  --give-up <country>    Give up, for this run only, the copies of this country
+                         (repeatable), e.g. USA: the generation to serve holds
+                         none of it, so its route needs no proof and its loss
+                         is accepted. Only for a generation that routes any
+                         country; refused for a country it holds or never
+                         names. Name it on the dry run and on --apply alike;
+                         the receipt records it.
 
 Options (serve, parity):
   --exempt-minutes <n>   Serving applies newer than this many minutes are the
@@ -452,7 +463,8 @@ Options (prove):
 
 Exit codes (serve): 0 flipped (or, dry run, every check passed), 3 parity
 regressions, 4 undecided, 10 registry, 11 route proofs, 12 seeding, 13 engine
-evidence, 14 busy (a fence or read timed out; nothing changed), 1 refused.
+evidence, 14 busy (a fence or read timed out; nothing changed), 15 a country
+that cannot be given up, 1 refused.
 Exit codes (parity): 0 no regression, 3 regressions, 4 undecided, 1 refused.
 Exit codes (seed): 0 every route seeded, 5 page budget spent, 6 paused by
 the database-load brake (after 15 minutes of waiting), 7 next row held by a
@@ -579,6 +591,7 @@ type CorpusGenerationCommand =
       exemptMinutes: number;
       coveragePages: number;
       proofAge: CorpusIndexFlipProofAge;
+      giveUp: readonly string[];
     }
   | {
       type: "parity";
@@ -712,6 +725,7 @@ type CommandValues = {
   reason?: string | undefined;
   "max-proof-age-hours"?: string | undefined;
   "accept-proof-age-hours"?: string | undefined;
+  "give-up"?: string[] | undefined;
   "defer-cleanup"?: boolean | undefined;
   hours?: string | undefined;
   "until-current"?: boolean | undefined;
@@ -757,6 +771,9 @@ const singleCommandOptionRefusal = (
 ): string | null => {
   if (name !== "retire" && values["defer-cleanup"] === true) {
     return "--defer-cleanup belongs to retire.";
+  }
+  if (name !== "serve" && values["give-up"] !== undefined) {
+    return "--give-up belongs to serve.";
   }
   if (name !== "route-mode" && values.mode !== undefined) {
     return "--mode belongs to route-mode.";
@@ -967,6 +984,16 @@ const parseServeCommand = (
   if (proofAge.isErr()) {
     return Result.err(proofAge.error);
   }
+  const giveUp = new Set(values["give-up"]);
+  if (
+    [...giveUp].some(
+      (country) =>
+        country !== country.toUpperCase() ||
+        !isCorpusIndexJurisdiction(country),
+    )
+  ) {
+    return usageError("--give-up needs an uppercase country code, e.g. USA.");
+  }
   const replacing =
     values.replacing === undefined
       ? ({ type: "unchecked" } as const)
@@ -1004,6 +1031,7 @@ const parseServeCommand = (
     exemptMinutes,
     coveragePages,
     proofAge: proofAge.value,
+    giveUp: [...giveUp],
   });
 };
 
@@ -1066,6 +1094,7 @@ const parseCorpusGenerationCommand = (
           reason: { type: "string" },
           "max-proof-age-hours": { type: "string" },
           "accept-proof-age-hours": { type: "string" },
+          "give-up": { type: "string", multiple: true },
           "defer-cleanup": { type: "boolean" },
           "results-out": { type: "string" },
           hours: { type: "string" },
@@ -1786,6 +1815,7 @@ const SERVE_EXIT = {
   seeding: 12,
   engine: 13,
   busy: 14,
+  giveUp: 15,
 } as const satisfies Record<string, number>;
 
 const serveExitCode = ({ class: refusalClass }: CorpusIndexFlipRefusal) => {
@@ -1804,6 +1834,8 @@ const serveExitCode = ({ class: refusalClass }: CorpusIndexFlipRefusal) => {
       return SERVE_EXIT.engine;
     case "busy":
       return SERVE_EXIT.busy;
+    case "give_up":
+      return SERVE_EXIT.giveUp;
     default:
       refusalClass satisfies never;
       return panic(`Unhandled flip refusal class: ${String(refusalClass)}`);
@@ -1914,6 +1946,10 @@ const describeOutcome = (
           `checked under the fence: no regression against ${evidence.from ?? "(none)"}; tail ${evidence.parity.tail.type === "read" ? `${String(evidence.parity.tail.walked)} states read` : evidence.parity.tail.type}; walked ${String(evidence.parity.walked.pending)} pending, ${String(evidence.parity.walked.blocked)} blocked, ${String(evidence.parity.walked.absent)} proven gone, ${String(evidence.parity.walked.atRisk)} with a delete in flight; ${String(evidence.parity.exempt)} exempt as lag younger than ${evidence.parity.watermark} (${String(evidence.parity.exemptMinutes)} minutes)`,
           `checked under the fence: ${behindCursorLine(evidence.parity.behindCursor)}`,
         ]),
+    ...evidence.givenUp.map(
+      ({ country, lostCopies }) =>
+        `given up by the operator, recorded in the receipt: ${country} (${evidence.to} holds no copy; ${evidence.from ?? "no generation"} holds ${String(lostCopies)})`,
+    ),
     `checked under the fence: ${String(evidence.routeProofs.length)} route proofs current and unchanged since the engine was read${acceptedProofsLine(evidence)}`,
     `checked under the fence: every route of ${evidence.to} seeded (${evidence.seedings.candidate.map(({ indexId, passNumber }) => `${indexId} pass ${String(passNumber)}`).join(", ")})`,
     ...(evidence.seedings.serving === null
@@ -1936,11 +1972,10 @@ const replacedLine = (family: CorpusFamily, from: string | null): string => {
   if (from === null) {
     return "";
   }
-  return corpusIndexManifestDeclaresRoutes(
-    requireCorpusIndexManifest(family, from),
-  )
-    ? `; ${from} is building and can serve again through the same guard`
-    : `; ${from} is building, and this guard cannot return it to serving: it declares no closed route set to prove`;
+  const building = `; ${from} is building and can serve again through the same guard`;
+  return corpusIndexRouteSetIsOpen(requireCorpusIndexManifest(family, from))
+    ? `${building}, once every route its states name is proven; a country it holds no copy of has to be given up by name (--give-up)`
+    : building;
 };
 
 const runServe = async (
@@ -1978,6 +2013,7 @@ const runServe = async (
       pageBudget: command.coveragePages,
     },
     proofAge: command.proofAge,
+    giveUp: command.giveUp,
   };
   // Phase 1: no lock held, read-only transactions.
   const prepared = await withDatabase(
@@ -2499,7 +2535,6 @@ const describeProofs = (
           ({ indexId, status }) => `  ${generation}/${indexId}: ${status.type}`,
         );
       case "generation_absent":
-      case "open_route_set":
         return [`  ${generation}: ${proofs.type}`];
       default:
         proofs satisfies never;
@@ -2611,7 +2646,6 @@ const currentProofStartUs = (
   switch (proofs?.type) {
     case undefined:
     case "generation_absent":
-    case "open_route_set":
       return null;
     case "all_current":
       return (

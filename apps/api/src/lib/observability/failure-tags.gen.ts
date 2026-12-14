@@ -142,6 +142,7 @@ export const FAILURE_TAGS = [
   "CorpusGenerationUnknownRouteError",
   "CorpusGenerationUsageError",
   "CorpusIndexError",
+  "CorpusIndexFlipGiveUpRefusedError",
   "CorpusIndexFlipPairRefusedError",
   "CorpusIndexFlipParityReadError",
   "CorpusIndexGenerationFlipRefusedError",
