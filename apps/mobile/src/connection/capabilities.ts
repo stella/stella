@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { fetchWithTimeout } from "./http";
 import type { Fetch } from "./http";
 import { parseServerUrl } from "./server-url";
 import type { TransportPolicy } from "./server-url";
@@ -49,29 +50,23 @@ export const fetchServerAuthCapabilities = async ({
     "/v1/auth/capabilities",
     `${parsedServer.value.replace(/\/$/u, "")}/`,
   );
-  const timeoutSignal = AbortSignal.timeout(CAPABILITIES_TIMEOUT_MS);
-  const combinedSignal =
-    signal === undefined
-      ? timeoutSignal
-      : AbortSignal.any([signal, timeoutSignal]);
-
-  const response = await Result.tryPromise({
-    try: async () =>
-      await fetch(endpoint.toString(), {
-        headers: { accept: "application/json" },
-        signal: combinedSignal,
-      }),
-    catch: () => null,
-  });
-  if (Result.isError(response) || !response.value.ok) {
-    return null;
-  }
 
   const body = await Result.tryPromise({
-    try: async (): Promise<unknown> => await response.value.json(),
+    try: async (): Promise<unknown> => {
+      const response = await fetchWithTimeout(
+        fetch,
+        endpoint.toString(),
+        {
+          headers: { accept: "application/json" },
+          ...(signal === undefined ? {} : { signal }),
+        },
+        CAPABILITIES_TIMEOUT_MS,
+      );
+      return response.ok ? await response.json() : null;
+    },
     catch: () => null,
   });
-  if (Result.isError(body)) {
+  if (Result.isError(body) || body.value === null) {
     return null;
   }
 
