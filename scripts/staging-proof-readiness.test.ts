@@ -30,11 +30,11 @@ const timing = {
   gapToleranceMs: 40,
 };
 
-const monitorApi = ({
+const monitorApi = async ({
   read,
   ...options
 }: Parameters<typeof monitorStagingReadiness>[0]) =>
-  monitorStagingReadiness({
+  await monitorStagingReadiness({
     ...options,
     read: async (probe) =>
       probe.surface === "api" ? await read(probe) : { status: "ready" },

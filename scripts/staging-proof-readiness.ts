@@ -62,8 +62,10 @@ export const monitorStagingReadiness = async ({
       })),
     ],
   });
+  // The signal can fire during any read or pause, so it is asked each time.
+  const stopping = () => signal.aborted;
   while (now() < deadlineMs) {
-    const finalCheck = signal.aborted;
+    const finalCheck = stopping();
     const start = now();
     const timeoutMs = Math.min(readTimeoutMs, deadlineMs - start);
     // Timestamp each answer separately so a slow peer cannot extend a recovered gap.
@@ -94,7 +96,7 @@ export const monitorStagingReadiness = async ({
       if (finalCheck) {
         return { status: "ready", gaps };
       }
-      if (signal.aborted) {
+      if (stopping()) {
         continue;
       }
     }
@@ -120,7 +122,7 @@ export const isRepeatAttempt = (attempt: string | undefined) =>
 export const stagingProofVerdict = (
   env: Readonly<Record<string, string | undefined>>,
 ): ProofVerdict => {
-  const run = env["GITHUB_RUN_ID"];
+  const run = env["GITHUB_RUN_ID"] ?? "unknown";
   const readiness = env["PROOF_READINESS"];
   const environment = env["PROOF_ENVIRONMENT"];
   if (
@@ -193,7 +195,7 @@ export const stagingProofVerdict = (
     ) {
       return {
         state: "success",
-        description: `waived: corpus-search (${env["WAIVE_REASON"]})`,
+        description: `waived: corpus-search (${env["WAIVE_REASON"] ?? "no reason given"})`,
       };
     }
   }
