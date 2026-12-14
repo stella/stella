@@ -53,7 +53,7 @@ pub enum Backend {
   /// The graphics card failed to start the model [`MAX_CRASHED_STARTS`]
   /// times under this build.
   CpuAfterGpuCrash,
-  /// The graphics card failed to start the model in this session; the next
+  /// The graphics card failed on a request in this session; the next
   /// launch chooses again.
   CpuForThisSession,
 }
@@ -222,27 +222,46 @@ pub fn failed_start() {
   lock().backend = Backend::CpuForThisSession;
 }
 
+/// A warm worker died, or answered without text, on a later request on the
+/// graphics card: switch the rest of this session to the processor without
+/// leaving a startup crash marker behind.
+pub fn failed_later() {
+  tracing::warn!("dictation worker failed on the graphics card; switching session to CPU");
+  lock().backend = Backend::CpuForThisSession;
+}
+
+/// Which backend and lifecycle stage a transcription request ran under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attempt {
+  /// The worker's first request on the graphics card.
+  FirstOnGpu,
+  /// A later request on a warm graphics-card worker.
+  LaterOnGpu,
+  /// A request on the processor.
+  Processor,
+}
+
 /// What a worker's reply to a request comes to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Settled<T> {
   /// The reply stands, text or none.
   Answer(Option<T>),
-  /// The first request on the graphics card brought no text: the same audio
-  /// goes to a new worker on the processor.
+  /// The request failed on the graphics card: the same audio goes to a new
+  /// worker on the processor.
   RetryOnProcessor,
   /// The worker is gone; the next request starts a new one.
   Stopped,
 }
 
-/// Settles a worker's reply. Only the first request on the graphics card is
-/// retried, so a dictation is transcribed at most twice, and a request on
-/// the processor that fails is final.
-pub fn settle<T, E>(first_on_gpu: bool, reply: Result<Option<T>, E>) -> Settled<T> {
-  match (first_on_gpu, reply) {
+/// Settles a worker's reply. Any graphics-card failure (death or no text)
+/// retries once on the processor, so a dictation is transcribed at most
+/// twice, and a processor failure is final.
+pub fn settle<T, E>(attempt: Attempt, reply: Result<Option<T>, E>) -> Settled<T> {
+  match (attempt, reply) {
     (_, Ok(Some(text))) => Settled::Answer(Some(text)),
-    (true, Ok(None) | Err(_)) => Settled::RetryOnProcessor,
-    (false, Ok(None)) => Settled::Answer(None),
-    (false, Err(_)) => Settled::Stopped,
+    (Attempt::FirstOnGpu | Attempt::LaterOnGpu, Ok(None) | Err(_)) => Settled::RetryOnProcessor,
+    (Attempt::Processor, Ok(None)) => Settled::Answer(None),
+    (Attempt::Processor, Err(_)) => Settled::Stopped,
   }
 }
 
@@ -333,16 +352,23 @@ mod tests {
 
   #[test]
   fn a_first_request_on_the_graphics_card_without_text_goes_to_the_processor() {
-    assert_eq!(settle(true, NO_TEXT), Settled::RetryOnProcessor);
-    assert_eq!(settle(true, DIED), Settled::RetryOnProcessor);
-    assert_eq!(settle(true, TEXT), Settled::Answer(Some("text")));
+    assert_eq!(settle(Attempt::FirstOnGpu, NO_TEXT), Settled::RetryOnProcessor);
+    assert_eq!(settle(Attempt::FirstOnGpu, DIED), Settled::RetryOnProcessor);
+    assert_eq!(settle(Attempt::FirstOnGpu, TEXT), Settled::Answer(Some("text")));
   }
 
   #[test]
-  fn a_request_on_the_processor_or_a_warm_worker_is_final() {
-    assert_eq!(settle(false, NO_TEXT), Settled::Answer(None));
-    assert_eq!(settle(false, DIED), Settled::Stopped);
-    assert_eq!(settle(false, TEXT), Settled::Answer(Some("text")));
+  fn a_later_graphics_card_failure_falls_back_to_the_processor() {
+    assert_eq!(settle(Attempt::LaterOnGpu, DIED), Settled::RetryOnProcessor);
+    assert_eq!(settle(Attempt::LaterOnGpu, NO_TEXT), Settled::RetryOnProcessor);
+    assert_eq!(settle(Attempt::LaterOnGpu, TEXT), Settled::Answer(Some("text")));
+  }
+
+  #[test]
+  fn a_request_on_the_processor_is_final() {
+    assert_eq!(settle(Attempt::Processor, NO_TEXT), Settled::Answer(None));
+    assert_eq!(settle(Attempt::Processor, DIED), Settled::Stopped);
+    assert_eq!(settle(Attempt::Processor, TEXT), Settled::Answer(Some("text")));
   }
 
   /// The engine retries on a new worker, which never starts on the graphics
@@ -351,26 +377,28 @@ mod tests {
   #[test]
   fn any_replies_reach_at_most_two_workers_and_keep_the_text() {
     let replies = [TEXT, NO_TEXT, DIED];
-    for first in &replies {
-      for second in &replies {
-        let mut workers = 0;
-        let mut first_on_gpu = true;
-        let mut script = [*first, *second].into_iter();
-        let outcome = loop {
-          workers += 1;
-          let reply = script.next().expect("a third worker was asked");
-          match settle(first_on_gpu, reply) {
-            Settled::Answer(text) => break text,
-            Settled::Stopped => break None,
-            Settled::RetryOnProcessor => first_on_gpu = false,
-          }
-        };
-        assert!(workers <= 2);
-        let expected = match (first, second) {
-          (Ok(Some(text)), _) | (_, Ok(Some(text))) => Some(*text),
-          _ => None,
-        };
-        assert_eq!(outcome, expected, "{first:?} then {second:?}");
+    for initial in [Attempt::FirstOnGpu, Attempt::LaterOnGpu] {
+      for first in &replies {
+        for second in &replies {
+          let mut workers = 0;
+          let mut attempt = initial;
+          let mut script = [*first, *second].into_iter();
+          let outcome = loop {
+            workers += 1;
+            let reply = script.next().expect("a third worker was asked");
+            match settle(attempt, reply) {
+              Settled::Answer(text) => break text,
+              Settled::Stopped => break None,
+              Settled::RetryOnProcessor => attempt = Attempt::Processor,
+            }
+          };
+          assert!(workers <= 2);
+          let expected = match (first, second) {
+            (Ok(Some(text)), _) | (Ok(None) | Err(()), Ok(Some(text))) => Some(*text),
+            _ => None,
+          };
+          assert_eq!(outcome, expected, "{initial:?}: {first:?} then {second:?}");
+        }
       }
     }
   }

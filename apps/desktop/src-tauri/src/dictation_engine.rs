@@ -37,7 +37,7 @@ use crate::{
   dictation_focus::{self, FocusTarget, Insertion},
   dictation_format::{AppClass, Segment, Stroke},
   dictation_gesture::DictationId,
-  dictation_gpu::{self, Backend as GpuBackend, Settled},
+  dictation_gpu::{self, Attempt as GpuAttempt, Backend as GpuBackend, Settled},
   dictation_hold_key::{Action, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
@@ -1317,9 +1317,12 @@ fn transcribe(
       };
     }
     let current = worker.as_mut()?;
-    let first_on_gpu =
-      current.backend == GpuBackend::Gpu && current.answered == Answered::Nothing;
-    if first_on_gpu {
+    let attempt = match (current.backend, current.answered) {
+      (GpuBackend::Gpu, Answered::Nothing) => GpuAttempt::FirstOnGpu,
+      (GpuBackend::Gpu, _) => GpuAttempt::LaterOnGpu,
+      _ => GpuAttempt::Processor,
+    };
+    if attempt == GpuAttempt::FirstOnGpu {
       dictation_gpu::before_start();
     }
     let reply = current
@@ -1329,16 +1332,20 @@ fn transcribe(
         Response::Text(text) => Some(text),
         Response::Failed => None,
       });
-    match dictation_gpu::settle(first_on_gpu, reply) {
+    match dictation_gpu::settle(attempt, reply) {
       Settled::Answer(text) => {
-        if first_on_gpu {
+        if attempt == GpuAttempt::FirstOnGpu {
           dictation_gpu::started();
         }
         return text;
       }
       Settled::RetryOnProcessor => {
         *worker = None;
-        dictation_gpu::failed_start();
+        match attempt {
+          GpuAttempt::FirstOnGpu => dictation_gpu::failed_start(),
+          GpuAttempt::LaterOnGpu => dictation_gpu::failed_later(),
+          GpuAttempt::Processor => {}
+        }
       }
       Settled::Stopped => {
         *worker = None;
