@@ -468,6 +468,8 @@ type PendingTextMessageKey =
   | "settings.account.betaLocalAgents"
   | "settings.account.betaLocalAgentsDescription"
   | "settings.account.betaTimeBillingDescription"
+  | "settings.account.chatAnswerLanguage"
+  | "settings.account.chatAnswerLanguageDescription"
   | "settings.account.chatNotifications"
   | "settings.account.chatNotificationsDescription"
   | "settings.account.chatTechnicalDetails"

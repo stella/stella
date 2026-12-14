@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
 import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { ANSWER_LANGUAGE_OF_QUESTION } from "@stll/locales";
 
 import { envBase } from "@/api/env-base";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
@@ -58,6 +59,7 @@ describe.skipIf(!enabled)("active email storage boundaries", () => {
           subagents: false,
         },
         userContext: undefined,
+        answerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
         workspaceId: fixture.workspaceId,
       })
     ).unwrap();

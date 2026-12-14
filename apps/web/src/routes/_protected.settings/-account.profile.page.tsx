@@ -74,6 +74,7 @@ import {
   PROFILE_SHORTCUT_FIELD_CLASS,
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
+import { ChatAnswerLanguageRow } from "@/routes/_protected.settings/-components/account/chat-answer-language-row";
 import { ChatNotificationsRow } from "@/routes/_protected.settings/-components/account/chat-notifications-row";
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
@@ -355,6 +356,7 @@ function ProfilePageBody() {
     <ProfilePageShell
       chatPreferences={
         <>
+          <ChatAnswerLanguageRow />
           <ChatNotificationsRow />
           <ChatTechnicalDetailsRow />
         </>

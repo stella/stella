@@ -54,7 +54,7 @@ import {
   BILLING_ACCESS_MEMBER_FIELDS,
 } from "@stll/auth-model";
 import { errorOutputLogger } from "@stll/errors";
-import { isUiLocale } from "@stll/locales";
+import { isChatAnswerLanguage, isUiLocale } from "@stll/locales";
 import { ac, assignableRoles, roles } from "@stll/permissions";
 import { RUNTIME_MODE, type RuntimeMode } from "@stll/runtime-mode";
 import { isUuid } from "@stll/uuid-codec";
@@ -1386,6 +1386,18 @@ const normalizeUserPreferences = <TUser extends Record<string, unknown>>(
       return Result.err(
         new APIError("BAD_REQUEST", {
           message: "Use memory in answers must be true or false",
+        }),
+      );
+    }
+    const chatAnswerLanguage = user["chatAnswerLanguage"];
+    if (
+      chatAnswerLanguage !== undefined &&
+      !isChatAnswerLanguage(chatAnswerLanguage)
+    ) {
+      return Result.err(
+        new APIError("BAD_REQUEST", {
+          message:
+            "Choose a chat answer language from the list, or the language of the question",
         }),
       );
     }

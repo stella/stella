@@ -35,6 +35,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { EntityKind } from "@stll/api-contract";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
+import { ANSWER_LANGUAGE_OF_QUESTION } from "@stll/locales";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -1799,6 +1800,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
           webResearch: false,
         },
         userContext: undefined,
+        answerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
         userId: fx.memberA.userId,
         workspaceId: fx.matterA_accessible,
       });

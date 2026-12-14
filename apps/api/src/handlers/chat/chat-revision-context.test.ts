@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { ANSWER_LANGUAGE_OF_QUESTION } from "@stll/locales";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   buildChatRevisionNoteSection,
@@ -56,6 +58,7 @@ const assemble = async (changes: ChatRevisionContextChange[]) =>
       subagents: false,
     },
     userContext: undefined,
+    answerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
     workspaceId: null,
   });
 

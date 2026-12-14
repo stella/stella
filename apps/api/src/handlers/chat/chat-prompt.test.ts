@@ -13,6 +13,8 @@ import type { BrowserExtensionStatus } from "@stll/api-contract";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { ANSWER_LANGUAGE_OF_QUESTION, UI_LOCALES } from "@stll/locales";
+import type { ChatAnswerLanguage } from "@stll/locales";
 import { sha256Hex as legacyHex } from "@stll/sha256/node";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -48,6 +50,7 @@ import {
   buildActiveSkillSection,
   buildActiveStatutePrompt,
   buildActiveTemplatePrompt,
+  buildAnswerLanguageSection,
   buildChatPromptCacheKey,
   buildChatSystemPromptParts,
   buildContextMatterScopeSection,
@@ -138,6 +141,79 @@ test("not-paired browser state names the connect step only on a website request"
   );
 });
 
+describe("chat answer language in the prompt", () => {
+  const userContext = {
+    locale: "cs",
+    timezone: "Europe/Prague",
+    userName: "Sample User",
+  };
+  const builders = {
+    global: (answerLanguage?: ChatAnswerLanguage) =>
+      buildGlobalPromptParts({
+        skillMetadata: SKILL_METADATA,
+        userContext,
+        ...(answerLanguage === undefined ? {} : { answerLanguage }),
+      }),
+    workspace: (answerLanguage?: ChatAnswerLanguage) =>
+      buildWorkspacePromptParts({
+        entityCount: 1,
+        refRegistry: createChatRefRegistry(),
+        userContext,
+        workspaceId: WORKSPACE_ID,
+        workspaceName: "Matter Alpha",
+        ...(answerLanguage === undefined ? {} : { answerLanguage }),
+      }),
+  };
+
+  test.each(Object.entries(builders))(
+    "the question's language leaves the %s prompt as it is without the setting",
+    (_name, build) => {
+      const withoutSetting = build();
+      const sameAsQuestion = build(ANSWER_LANGUAGE_OF_QUESTION);
+      expect(sameAsQuestion.fullPrompt).toBe(withoutSetting.fullPrompt);
+      expect(sameAsQuestion.untrustedSuffix).toBe(
+        withoutSetting.untrustedSuffix,
+      );
+      expect(sameAsQuestion.fullPrompt).not.toContain("ANSWER LANGUAGE");
+      // The default keeps today's rule: the UI language, switching when the
+      // user writes in another language.
+      expect(sameAsQuestion.fullPrompt).toContain(
+        "switch only if the user themselves writes a natural-language message in another language",
+      );
+    },
+  );
+
+  test.each(Object.entries(builders))(
+    "a fixed language adds only its rule to the end of the %s prompt",
+    (_name, build) => {
+      const sameAsQuestion = build(ANSWER_LANGUAGE_OF_QUESTION);
+      for (const locale of UI_LOCALES) {
+        const fixed = build(locale);
+        expect<string>(fixed.fullPrompt).toBe(
+          `${sameAsQuestion.fullPrompt}\n\n${buildAnswerLanguageSection(locale)}`,
+        );
+        // Per-user text stays out of the shared cached prefix.
+        expect(fixed.cacheStablePrefix).toBe(sameAsQuestion.cacheStablePrefix);
+      }
+    },
+  );
+
+  test("the rule names the chosen language and overrides the reply-language rule", () => {
+    expect(buildAnswerLanguageSection(ANSWER_LANGUAGE_OF_QUESTION)).toBe("");
+    expect(buildAnswerLanguageSection("cs")).toContain(
+      "every chat answer in Czech (BCP-47: cs)",
+    );
+    expect(buildAnswerLanguageSection("pt-BR")).toContain("(BCP-47: pt-BR)");
+    for (const locale of UI_LOCALES) {
+      const section = buildAnswerLanguageSection(locale);
+      expect(section).toContain(`(BCP-47: ${locale})`);
+      expect(section).toContain(
+        "replaces the reply-language part of USER-FACING LANGUAGE",
+      );
+    }
+  });
+});
+
 describe("browser extension line in the chat prompt", () => {
   const promptFor = async (status: BrowserExtensionStatus) =>
     (
@@ -177,6 +253,7 @@ describe("browser extension line in the chat prompt", () => {
           subagents: false,
         },
         userContext: undefined,
+        answerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
         workspaceId: null,
       })
     ).unwrap();

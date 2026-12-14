@@ -2247,6 +2247,8 @@
         "column:public.member.billing_access:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.member.last_active_workspace_id:UPDATE:EFFECTIVE",
         "column:public.member.last_active_workspace_id:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.user.chat_answer_language:SELECT:EFFECTIVE",
+        "column:public.user.chat_answer_language:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.created_at:SELECT:EFFECTIVE",
         "column:public.user.created_at:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.deleted_at:SELECT:EFFECTIVE",

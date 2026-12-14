@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
+import { ANSWER_LANGUAGE_OF_QUESTION } from "@stll/locales";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 
@@ -983,6 +984,7 @@ if (!databaseUrl || !runPostgres) {
                 subagents: false,
               },
               userContext: undefined,
+              answerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
               workspaceId: null,
             })
           ).unwrap();

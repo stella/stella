@@ -56,6 +56,11 @@ import {
   placeReaderMarks,
 } from "@stll/legal-ast/reader-text-quote";
 import type { ReaderTextQuoteSelector } from "@stll/legal-ast/reader-text-quote";
+import {
+  ANSWER_LANGUAGE_OF_QUESTION,
+  displayLanguageName,
+} from "@stll/locales";
+import type { ChatAnswerLanguage } from "@stll/locales";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -1020,6 +1025,8 @@ type BuildChatSystemPromptProps = {
   /** Cloud unless a coding agent on the member's computer answers the turn. */
   promptTarget?: ChatPromptTarget | undefined;
   userContext: IncomingUserContext | undefined;
+  /** The person's saved chat answer language, read from their account. */
+  answerLanguage: ChatAnswerLanguage;
   workspaceId: SafeId<"workspace"> | null;
   organizationId?: SafeId<"organization"> | undefined;
   userId?: SafeId<"user"> | undefined;
@@ -1398,6 +1405,7 @@ export const buildChatSystemPromptParts = async ({
   toolAvailability,
   promptTarget = CLOUD_PROMPT_TARGET,
   userContext,
+  answerLanguage,
   userId,
   workspaceId,
 }: BuildChatSystemPromptProps): Promise<
@@ -1445,6 +1453,7 @@ export const buildChatSystemPromptParts = async ({
       skillMetadata: promptSkillMetadata,
       toolAvailability,
       userContext: userContext ?? null,
+      answerLanguage,
     };
     const safeParts =
       workspaceId === null
@@ -1711,6 +1720,7 @@ type BuildGlobalPromptProps = {
   skillMetadata?: readonly PromptSkillMetadata[] | undefined;
   toolAvailability?: ChatToolAvailability | undefined;
   userContext: UserContext | null;
+  answerLanguage?: ChatAnswerLanguage | undefined;
 };
 
 // The text is the parts' full prompt, from the same props: a wrapper that
@@ -1728,6 +1738,7 @@ export const buildGlobalPromptParts = ({
   skillMetadata = [],
   toolAvailability = DEFAULT_CHAT_TOOL_AVAILABILITY,
   userContext,
+  answerLanguage = ANSWER_LANGUAGE_OF_QUESTION,
 }: BuildGlobalPromptProps): ChatPromptParts =>
   buildPromptParts({
     featureAccessContext,
@@ -1739,6 +1750,7 @@ export const buildGlobalPromptParts = ({
     skillMetadata,
     toolAvailability,
     userContext,
+    answerLanguage,
   });
 
 export type ChatContextPromptEstimate = {
@@ -1795,6 +1807,7 @@ type BuildWorkspacePromptProps = {
   skillMetadata?: readonly PromptSkillMetadata[] | undefined;
   toolAvailability: ChatToolAvailability;
   userContext: UserContext | null;
+  answerLanguage?: ChatAnswerLanguage | undefined;
   workspaceId: SafeId<"workspace">;
 };
 
@@ -1809,6 +1822,7 @@ const buildWorkspacePromptPartsFromDb = async ({
   skillMetadata = [],
   toolAvailability,
   userContext,
+  answerLanguage,
   workspaceId,
 }: BuildWorkspacePromptProps): Promise<Result<ChatPromptParts, SafeDbError>> =>
   await Result.gen(async function* () {
@@ -1832,6 +1846,7 @@ const buildWorkspacePromptPartsFromDb = async ({
         skillMetadata,
         toolAvailability,
         userContext,
+        answerLanguage,
         workspaceId,
         workspaceName: workspacePromptData.workspaceName,
       }),
@@ -1963,6 +1978,7 @@ type BuildWorkspacePromptTextProps = {
   skillMetadata?: readonly PromptSkillMetadata[] | undefined;
   toolAvailability?: ChatToolAvailability | undefined;
   userContext: UserContext | null;
+  answerLanguage?: ChatAnswerLanguage | undefined;
   workspaceId: SafeId<"workspace">;
   workspaceName: string;
 };
@@ -1984,6 +2000,7 @@ export const buildWorkspacePromptParts = ({
   skillMetadata = [],
   toolAvailability = DEFAULT_CHAT_TOOL_AVAILABILITY,
   userContext,
+  answerLanguage = ANSWER_LANGUAGE_OF_QUESTION,
   workspaceId,
   workspaceName,
 }: BuildWorkspacePromptTextProps): ChatPromptParts =>
@@ -2003,6 +2020,7 @@ export const buildWorkspacePromptParts = ({
     skillMetadata,
     toolAvailability,
     userContext,
+    answerLanguage,
   });
 
 type BuildActiveFilePromptProps = {
@@ -3960,6 +3978,7 @@ type BuildPromptProps = {
   skillMetadata: readonly PromptSkillMetadata[];
   toolAvailability: ChatToolAvailability;
   userContext: UserContext | null;
+  answerLanguage: ChatAnswerLanguage;
 };
 
 const buildPromptParts = ({
@@ -3972,6 +3991,7 @@ const buildPromptParts = ({
   skillMetadata,
   toolAvailability,
   userContext,
+  answerLanguage,
 }: BuildPromptProps): ChatPromptParts => {
   // Built-in skills ship with stella, so their names and descriptions are
   // server-authored and join the cache-stable prefix; installed ones are
@@ -4049,6 +4069,10 @@ const buildPromptParts = ({
   const userContextBlock = buildUserContextBlock(userContext);
   if (userContextBlock !== "") {
     untrustedSections.push(userContextBlock);
+  }
+  const answerLanguageSection = buildAnswerLanguageSection(answerLanguage);
+  if (answerLanguageSection !== "") {
+    untrustedSections.push(answerLanguageSection);
   }
   const untrustedSuffix = brandChatUntrustedPromptSuffix(
     untrustedSections.length > 0
@@ -4154,6 +4178,23 @@ export const buildUserContextBlock = (
   }
 
   return chatUserPromptSection(lines.join("\n"));
+};
+
+/**
+ * The rule for a fixed chat answer language, or nothing when answers follow
+ * the question: that default is USER-FACING LANGUAGE as written, so the
+ * prompt stays exactly as it is without the setting.
+ */
+export const buildAnswerLanguageSection = (
+  answerLanguage: ChatAnswerLanguage,
+): ChatUserPromptSection | "" => {
+  if (answerLanguage === ANSWER_LANGUAGE_OF_QUESTION) {
+    return "";
+  }
+  const name = displayLanguageName(answerLanguage, { prefer: "english" });
+  return chatUserPromptSection(
+    `ANSWER LANGUAGE: The user chose to get every chat answer in ${name} (BCP-47: ${answerLanguage}). Write all replies and the plan line in ${name}, whatever language the user writes in and whatever the UI language is. This replaces the reply-language part of USER-FACING LANGUAGE.`,
+  );
 };
 
 // Untrusted multi-line content embedded in the prompt (document bodies,

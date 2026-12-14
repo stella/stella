@@ -25,3 +25,9 @@ export {
   negotiateAcceptLanguage,
   toLanguageCode,
 } from "./helpers.js";
+export {
+  ANSWER_LANGUAGE_OF_QUESTION,
+  CHAT_ANSWER_LANGUAGES,
+  isChatAnswerLanguage,
+} from "./answer-language.js";
+export type { ChatAnswerLanguage } from "./answer-language.js";

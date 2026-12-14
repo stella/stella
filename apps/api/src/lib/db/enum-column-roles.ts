@@ -891,6 +891,7 @@ export const ENUM_COLUMN_ROLES = {
     result: LIFECYCLE,
   },
   user: {
+    chat_answer_language: ATTRIBUTE,
     locale: ATTRIBUTE,
     reader_answer_language: ATTRIBUTE,
   },

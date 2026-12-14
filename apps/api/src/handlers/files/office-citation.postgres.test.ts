@@ -12,6 +12,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { ANSWER_LANGUAGE_OF_QUESTION } from "@stll/locales";
 
 import { member } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
@@ -306,6 +307,7 @@ describe.skipIf(!enabled)("Office citation read outcomes", () => {
           subagents: false,
         },
         userContext: undefined,
+        answerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
         workspaceId: fixture.workspaceId,
       }),
     );

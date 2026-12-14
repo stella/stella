@@ -50,6 +50,7 @@ const UNPROJECTED_USER_PROFILE_COLUMNS = [
   "readerAnswerLanguage",
   // Using memory in answers is a private assistant preference.
   "memoryInAnswers",
+  "chatAnswerLanguage",
   // Keyboard rebindings belong to the user's settings.
   "userShortcuts",
   // Onboarding progress belongs to the signed-in user's session.

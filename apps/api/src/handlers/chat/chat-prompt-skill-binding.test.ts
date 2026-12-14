@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { ANSWER_LANGUAGE_OF_QUESTION } from "@stll/locales";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
@@ -93,6 +94,7 @@ const build = async (activeSkillContext: ActiveChatSkillContext) =>
       subagents: false,
     },
     userContext: undefined,
+    answerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
     workspaceId: null,
   });
 

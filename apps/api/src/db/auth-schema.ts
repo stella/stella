@@ -15,7 +15,11 @@ import {
 import { ORGANIZATION_AI_CLIENT_ACCESS_MODES } from "@stll/api-contract/ai-client-access";
 import { ORGANIZATION_TWO_FACTOR_REQUIREMENTS } from "@stll/api-contract/two-factor-policy";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
-import { UI_LOCALES } from "@stll/locales";
+import {
+  ANSWER_LANGUAGE_OF_QUESTION,
+  CHAT_ANSWER_LANGUAGES,
+  UI_LOCALES,
+} from "@stll/locales";
 
 import { jsonb, sealedText, timestamptz } from "@/api/db/columns";
 import {
@@ -60,6 +64,12 @@ export const user = pgTable(
     // Whether chat reads this person's memories into its answers and may
     // save or suggest new ones. On until they turn it off.
     memoryInAnswers: boolean("memory_in_answers").default(true).notNull(),
+    // The language chat answers in: the question's, or one fixed UI locale.
+    chatAnswerLanguage: text("chat_answer_language", {
+      enum: CHAT_ANSWER_LANGUAGES,
+    })
+      .default(ANSWER_LANGUAGE_OF_QUESTION)
+      .notNull(),
     wordEditShortcut: text("word_edit_shortcut"),
     // Per-user keyboard-shortcut rebindings, serialized as a JSON object of
     // `{ [shortcutId]: "Mod+K" }`. Null when the user has never rebound a
@@ -134,6 +144,7 @@ export const AUTH_USER_STELLA_SELECT_COLUMNS = {
   preferredName: "preferred_name",
   readerAnswerLanguage: "reader_answer_language",
   memoryInAnswers: "memory_in_answers",
+  chatAnswerLanguage: "chat_answer_language",
   wordEditShortcut: "word_edit_shortcut",
   userShortcuts: "user_shortcuts",
   guideProgress: "guide_progress",

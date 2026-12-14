@@ -386,7 +386,10 @@ import {
 } from "@/api/lib/chat/thread-names";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
-import { readMemoryInAnswers } from "@/api/lib/db/account-row";
+import {
+  readChatAnswerLanguage,
+  readMemoryInAnswers,
+} from "@/api/lib/db/account-row";
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
@@ -4581,13 +4584,16 @@ const prepareChatContext = async ({
   workspaceId,
 }: PrepareChatContextProps): Promise<PrepareChatContextResult> =>
   await Result.gen(async function* () {
-    const orgSettingsRow = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.organizationSettings.findFirst({
+    // The person's answer language rides the same transaction: the account
+    // row, not the browser, says which language they chose.
+    const { orgSettingsRow, answerLanguage } = yield* Result.await(
+      safeDb(async (tx) => ({
+        orgSettingsRow: await tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: organizationId } },
           columns: { aiInstructions: true, practiceJurisdictions: true },
         }),
-      ),
+        answerLanguage: await readChatAnswerLanguage(tx, userId),
+      })),
     );
     const organizationAIInstructions = orgSettingsRow?.aiInstructions ?? "";
     const practiceJurisdictions = normalizeOptionalArray(
@@ -4628,6 +4634,7 @@ const prepareChatContext = async ({
         promptTarget,
         browserExtension,
         userContext,
+        answerLanguage,
         userId,
         workspaceId,
       }),

@@ -163,6 +163,24 @@ const ProfilePendingView = () => (
     <ProfilePageShell
       chatPreferences={
         <>
+          <SettingsRow
+            description={
+              <PendingText
+                barClassName="w-72 max-w-full"
+                id="settings.account.chatAnswerLanguageDescription"
+              />
+            }
+            title={
+              <PendingText
+                barClassName="w-40"
+                id="settings.account.chatAnswerLanguage"
+              />
+            }
+          >
+            <FieldTriggerFace className={LOCALE_PREFERENCE_TRIGGER_CLASS}>
+              <FaceLabelPending className="w-24" />
+            </FieldTriggerFace>
+          </SettingsRow>
           <SettingsSwitchRowPending
             description="settings.account.chatNotificationsDescription"
             title="settings.account.chatNotifications"
