@@ -1025,6 +1025,7 @@ jobs:
         continue-on-error: true
         env:
           E2E_API_URL: https://api-staging.stll.app
+          E2E_WEB_URL: https://staging.stll.app
           EXPECTED_COMMIT: ${{ needs.resolve.outputs.sha }}
           E2E_EDGE_HEADER_NAME: x-stella-edge-token
           E2E_EDGE_HEADER_VALUE: ${{ secrets.STAGING_VIEWER_ACCESS_TOKEN }}
@@ -1275,6 +1276,11 @@ jobs:
           set -euo pipefail
           for _ in {1..119}; do
             jobs="$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100")"
+            # A failed-jobs rerun omits a successful sibling. Only reuse its
+            # first-attempt result when this attempt has no such job.
+            if [[ "$GITHUB_RUN_ATTEMPT" == 2 ]] && jq -e 'all(.[].jobs[]; .name != "Mock-model application journeys")' <<< "$jobs" >/dev/null; then
+              jobs="$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/1/jobs?per_page=100")"
+            fi
             result="$(jq -r '
               [.[].jobs[] | select(.name == "Mock-model application journeys")] |
               if length != 1 then error("Expected exactly one mock-model journey job; rerun all jobs to regenerate the proof")
@@ -1338,29 +1344,9 @@ jobs:
           PROOF_MAIN_BASE: ${{ needs.resolve.outputs.main-sha }}
         run: |
           set -euo pipefail
-          state=failure
-          description="Staging smoke failure: run ${GITHUB_RUN_ID}"
-          if [[ "$PROOF_READINESS" == "proof-tooling-failure" || "$PROOF_ENVIRONMENT" == "proof-tooling-failure" || -z "$PROOF_READINESS" ]]; then
-            state=error
-            description="Staging proof tooling failure: ${GITHUB_RUN_ID}"
-          elif [[ "$PROOF_READINESS" != "ready" ]]; then
-            state=error
-            description="Staging environment unavailable; rerun proof: ${GITHUB_RUN_ID}"
-          elif [[ "$PROOF_ENVIRONMENT" != "ready" ]]; then
-            state=error
-            description="Staging environment interrupted; rerun proof: ${GITHUB_RUN_ID}"
-          elif [[ "$WEB_SMOKE" == "success" && "$API_SMOKE" == "success" && "$DEPLOYED_JOURNEYS" == "success" && "$MOCK_JOURNEYS" == "success" && "$JOB_STATUS" == "success" ]]; then
-            if [[ "$CORPUS_PREFLIGHT" == "success" && "$MCP_SMOKE" == "success" ]]; then
-              state=success
-              description="Staging smoke success: run ${GITHUB_RUN_ID}"
-            elif [[ "${CORPUS_DECLARED_GAP:-}" == "true" && "$CORPUS_PREFLIGHT" == "success" && "$MCP_SMOKE" == "skipped" ]]; then
-              state=success
-              description="Staging smoke success, corpus_reads=search-only: run ${GITHUB_RUN_ID}"
-            elif [[ "$CORPUS_SEARCH_WAIVED" == "true" && "$CORPUS_PREFLIGHT" == "failure" && "$MCP_SMOKE" == "skipped" ]]; then
-              state=success
-              description="waived: corpus-search (${WAIVE_REASON})"
-            fi
-          fi
+          verdict="$(bun "$STAGING_PROOF_GATE_DIR/staging-proof-readiness-cli.ts" verdict)"
+          state="$(jq -er '.state' <<< "$verdict")"
+          description="$(jq -er '.description' <<< "$verdict")"
           if [[ "$CORPUS_SEARCH_WAIVED" == "true" ]]; then
             {
               echo "### Named staging waiver: corpus-search"

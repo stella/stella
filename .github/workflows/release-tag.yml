@@ -198,6 +198,71 @@ jobs:
           git tag -a "$tag" "$RELEASE_SHA" -m "$tag"
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$tag"
 
+  retry-staging-proof:
+    name: Repeat an interrupted staging proof once
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.path == '.github/workflows/deploy-staging.yml' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      startsWith(github.event.workflow_run.display_title, 'Staging release proof ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      statuses: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted retry tooling and candidate tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: scripts/gh-retry.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Repeat failed jobs for the current candidate
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROOF_RUN: ${{ github.event.workflow_run.id }}
+          PROOF_TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          set -euo pipefail
+          pattern='^Staging release proof ((v[0-9]+[.][0-9]+[.][0-9]+)-rc[.][1-9][0-9]*) ([0-9a-f]{40})$'
+          [[ "$PROOF_TITLE" =~ $pattern ]] || exit 0
+          rc=${BASH_REMATCH[1]} final=${BASH_REMATCH[2]} sha=${BASH_REMATCH[3]}
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$PROOF_RUN"
+          # The dispatch head is main. Only the title and candidate tag identify the proof commit.
+          latest=$(git tag --list "$final-rc.*" --sort=-v:refname | sed -n '1p')
+          [[ "$latest" == "$rc" ]] || exit 0
+          target=$(git rev-parse --verify "refs/tags/$rc^{commit}")
+          [[ "$target" == "$sha" ]] || exit 0
+          if git show-ref --verify --quiet "refs/tags/$final"; then exit 0; fi
+          statuses=$(bash scripts/gh-retry.sh api --paginate --slurp "$repo/commits/$sha/statuses?per_page=100")
+          owner=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$PROOF_RUN" \
+            --arg message "Staging environment interrupted; rerun proof: $PROOF_RUN" '
+            [.[][] | select(.context == "staging/verified")][0] |
+            .creator.login == "github-actions[bot]" and .target_url == $url and .state == "error" and
+            ((.description // "") | sub("; main=[0-9a-f]{40}$"; "") == $message)' <<< "$statuses")
+          [[ "$owner" == true ]] || exit 0
+          pulls=$(bash scripts/gh-retry.sh api "$repo/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:release/$final")
+          current=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" 'any(.[]; .head.repo.full_name == $repo and .head.sha == $sha)' <<< "$pulls")
+          [[ "$current" == true ]] || exit 0
+          # Recheck the live attempt in case this completion event is replayed.
+          attempt=$(bash scripts/gh-retry.sh api "$run" --jq '.run_attempt')
+          [[ "$attempt" == 1 ]] || exit 0
+          if ! bash scripts/gh-retry.sh api "$run/rerun-failed-jobs" --method POST; then
+            echo "::error::Could not repeat interrupted staging proof $PROOF_RUN"
+            exit 1
+          fi
+
   # Runs without the release environment. The source facts stay in the job
   # condition; the script names every refusal, including those facts.
   finalize-eligibility:

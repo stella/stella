@@ -171,6 +171,14 @@ test("proof integrity is checked after journeys even when they fail or are cance
 });
 
 test("proof tooling is preserved from the workflow revision before target checkout", () => {
+  expect(
+    stepNamed("Verify staging serves the release commit and environment")[
+      "env"
+    ],
+  ).toMatchObject({
+    E2E_WEB_URL: "https://staging.stll.app",
+    E2E_API_URL: "https://api-staging.stll.app",
+  });
   const steps = promotionSteps();
   const tooling = stepNamed("Checkout GitHub API tooling");
   expect(tooling["with"]).toMatchObject({
@@ -365,6 +373,7 @@ const recordProof = (overrides: Record<string, string>, candidate = source) => {
           STAGING_STATUS_WRITER: path.join(directory, "status-writer.sh"),
           DEPLOYMENT_ID: "1",
           DEPLOY_SHA: "a".repeat(40),
+          STAGING_PROOF_GATE_DIR: import.meta.dir,
           PROOF_READINESS: "ready",
           PROOF_ENVIRONMENT: "ready",
           WEB_SMOKE: "success",
@@ -394,19 +403,14 @@ test("environment conclusions remain errors before any named waiver is considere
       "error|Staging environment unavailable; rerun proof:",
     );
   }
-  for (const status of ["", "environment-interrupted"]) {
+  for (const status of ["environment-interrupted"]) {
     expect(recordProof({ PROOF_ENVIRONMENT: status })).toStartWith(
       "error|Staging environment interrupted; rerun proof:",
     );
   }
-  const mutated = source.replace(
-    '"$PROOF_READINESS" != "ready"',
-    '"ready" != "ready"',
-  );
-  expect(mutated).not.toBe(source);
   expect(
-    recordProof({ PROOF_READINESS: "environment-unavailable" }, mutated),
-  ).toStartWith("success|waived:");
+    recordProof({ PROOF_ENVIRONMENT: "recovered", WEB_SMOKE: "failure" }),
+  ).toBe("error|Staging environment interrupted; rerun proof: 1");
   expect(recordProof({ PROOF_READINESS: "" })).toStartWith("error|");
 });
 
@@ -414,6 +418,7 @@ test("proof tooling failures remain distinct before waiver evaluation", () => {
   for (const overrides of [
     { PROOF_READINESS: "proof-tooling-failure" },
     { PROOF_ENVIRONMENT: "proof-tooling-failure" },
+    { PROOF_ENVIRONMENT: "" },
     { PROOF_READINESS: "" },
   ]) {
     const result = recordProof(overrides);
@@ -499,7 +504,7 @@ const runJourneyBarrier = (responses: readonly string[]) => {
       helper,
       `#!/usr/bin/env bash
 set -euo pipefail
-[[ "$*" == "api --paginate --slurp repos/stella/stella/actions/runs/7/attempts/2/jobs?per_page=100" ]] || exit 2
+[[ "$*" == "api --paginate --slurp repos/stella/stella/actions/runs/7/attempts/"[12]"/jobs?per_page=100" ]] || exit 2
 counter_file="$BARRIER_DIRECTORY/counter"
 count=0
 if [[ -f "$counter_file" ]]; then count="$(cat "$counter_file")"; fi
@@ -547,7 +552,13 @@ const journeyResponse = (status: string, conclusion: string | null) =>
     },
   ]);
 
-test("verification's locked barrier requires the current run attempt's completed successful journey job", () => {
+test("the barrier reuses a successful sibling only when a failed-jobs rerun omitted it", () => {
+  const absent = JSON.stringify([{ jobs: [] }]);
+  const passed = journeyResponse("completed", "success");
+  const failed = journeyResponse("completed", "failure");
+  expect(runJourneyBarrier([absent, passed]).code).toBe(0);
+  expect(runJourneyBarrier([absent, failed]).code).not.toBe(0);
+  expect(runJourneyBarrier([failed, passed]).code).not.toBe(0);
   expect(
     runJourneyBarrier([journeyResponse("completed", "success")]).code,
   ).toBe(0);
@@ -708,5 +719,167 @@ test("quarantine tooling survives a deployed checkout without the action", () =>
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const retryWorkflow: unknown = Bun.YAML.parse(
+  readFileSync(
+    new URL("../.github/workflows/release-tag.yml", import.meta.url),
+    "utf-8",
+  ),
+);
+if (!isRecord(retryWorkflow) || !isRecord(retryWorkflow["jobs"])) {
+  throw new TypeError("Release jobs required");
+}
+const retry = retryWorkflow["jobs"]["retry-staging-proof"];
+if (!isRecord(retry) || !Array.isArray(retry["steps"])) {
+  throw new TypeError("Retry job required");
+}
+const retryStep: unknown = retry["steps"].at(-1);
+if (!isRecord(retryStep)) {
+  throw new TypeError("Retry step required");
+}
+const sha = "a".repeat(40);
+const title = `Staging release proof v1.2.3-rc.2 ${sha}`;
+
+test("only the first failed staging dispatch from main enters the retry job", () => {
+  const condition = text(retry, "if");
+  const eligible = (
+    expression: string,
+    overrides: Record<string, string | number>,
+  ) =>
+    evaluate(expression, {
+      values: {
+        "github.event_name": "workflow_run",
+        "github.repository": "stella/stella",
+        "github.event.workflow_run.head_repository.full_name": "stella/stella",
+        "github.event.workflow_run.head_branch": "main",
+        "github.event.workflow_run.event": "workflow_dispatch",
+        "github.event.workflow_run.path":
+          ".github/workflows/deploy-staging.yml",
+        "github.event.workflow_run.conclusion": "failure",
+        "github.event.workflow_run.run_attempt": 1,
+        "github.event.workflow_run.display_title": title,
+        ...overrides,
+      },
+    });
+  expect(eligible(condition, {})).toBe(true);
+  for (const [field, value] of Object.entries({
+    run_attempt: 2,
+    conclusion: "success",
+    event: "push",
+    path: ".github/workflows/main-heavy.yml",
+    head_branch: "release/v1.2.3",
+    "head_repository.full_name": "fork/stella",
+    display_title: `Deploy main to staging ${sha}`,
+  })) {
+    expect(
+      eligible(condition, { [`github.event.workflow_run.${field}`]: value }),
+      field,
+    ).toBe(false);
+  }
+  const repeated = condition.replace("run_attempt == 1", "run_attempt <= 2");
+  expect(repeated).not.toBe(condition);
+  expect(
+    eligible(repeated, { "github.event.workflow_run.run_attempt": 2 }),
+  ).toBe(true);
+});
+
+test("only a current interruption repeats failed jobs of the owning run and a refused request fails visibly", () => {
+  const directory = mkdtempSync(
+    path.resolve(import.meta.dir, "../.staging-retry-"),
+  );
+  try {
+    mkdirSync(path.join(directory, "scripts"));
+    writeFileSync(
+      path.join(directory, "scripts/gh-retry.sh"),
+      `set -eu
+case "$*" in
+  "api --paginate --slurp repos/stella/stella/commits/$SHA/statuses?per_page=100") echo "$STATUSES" ;;
+  "api repos/stella/stella/pulls?state=open&base=main&head=stella:release/v1.2.3") echo "$PULLS" ;;
+  "api repos/stella/stella/actions/runs/7 --jq .run_attempt") echo "$ATTEMPT" ;;
+  "api repos/stella/stella/actions/runs/7/rerun-failed-jobs --method POST") echo repeat; exit "$POST_CODE" ;;
+  *) exit 99 ;;
+esac`,
+    );
+    const [state, description] = recordProof({
+      GITHUB_RUN_ID: "7",
+      PROOF_MAIN_BASE: sha,
+      PROOF_ENVIRONMENT: "recovered",
+      DEPLOYED_JOURNEYS: "failure",
+      JOB_STATUS: "failure",
+    }).split("|");
+    const status = {
+      context: "staging/verified",
+      creator: { login: "github-actions[bot]" },
+      target_url: "https://github.com/stella/stella/actions/runs/7",
+      state,
+      description,
+    };
+    const run = (overrides: Record<string, string>) =>
+      Bun.spawnSync(
+        [
+          "bash",
+          "-c",
+          `git() {
+      case "$1" in
+        tag) echo "$LATEST" ;;
+        rev-parse) echo "$TARGET" ;;
+        show-ref) [[ "$FINAL" == present ]] ;;
+        *) return 99 ;;
+      esac
+    }
+${text(retryStep, "run")}`,
+        ],
+        {
+          cwd: directory,
+          env: {
+            PATH: process.env["PATH"] ?? "",
+            GITHUB_REPOSITORY: "stella/stella",
+            GITHUB_REPOSITORY_OWNER: "stella",
+            GITHUB_SERVER_URL: "https://github.com",
+            PROOF_RUN: "7",
+            PROOF_TITLE: title,
+            SHA: sha,
+            TARGET: sha,
+            LATEST: "v1.2.3-rc.2",
+            FINAL: "absent",
+            ATTEMPT: "1",
+            POST_CODE: "0",
+            STATUSES: JSON.stringify([[status]]),
+            PULLS: JSON.stringify([
+              { head: { sha, repo: { full_name: "stella/stella" } } },
+            ]),
+            ...overrides,
+          },
+        },
+      );
+    const result = run({});
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toBe("repeat\n");
+    for (const overrides of [
+      { LATEST: "v1.2.3-rc.3" },
+      { TARGET: "b".repeat(40) },
+      { FINAL: "present" },
+      { PULLS: "[]" },
+      { ATTEMPT: "2" },
+      ...[
+        { state: "failure" },
+        { target_url: `${status.target_url}1` },
+        { description: "Staging proof tooling failure: 7" },
+        { creator: { login: "other" } },
+      ].map((change) => ({
+        STATUSES: JSON.stringify([[{ ...status, ...change }, status]]),
+      })),
+    ]) {
+      const skipped = run(overrides);
+      expect(skipped.exitCode, skipped.stderr.toString()).toBe(0);
+      expect(skipped.stdout.toString()).toBe("");
+    }
+    const refused = run({ POST_CODE: "1" });
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stdout.toString()).toContain("::error::");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });
