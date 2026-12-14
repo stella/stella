@@ -1314,6 +1314,68 @@ fn require_account_window(window: &WebviewWindow) -> Result<(), String> {
   }
 }
 
+/// Minimal read-only account summary for sidebar footers in desktop windows:
+/// never exposes server URLs, expiry timestamps, or disconnect authority.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum AccountDisplayIdentity {
+  Connected {
+    name: Option<String>,
+    email: String,
+    avatar: Option<String>,
+  },
+  ReconnectRequired,
+  Expired,
+  Disconnected,
+}
+
+fn require_display_identity_window(window: &WebviewWindow) -> Result<(), String> {
+  match window.label() {
+    "main"
+    | crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL
+    | crate::activity_window::ACTIVITY_WINDOW_LABEL
+    | crate::clipboard_window::CLIPBOARD_WINDOW_LABEL => Ok(()),
+    _ => Err("account identity is not available in this window".into()),
+  }
+}
+
+#[tauri::command]
+pub async fn account_get_display_identity(
+  window: WebviewWindow,
+  state: State<'_, AccountState>,
+) -> Result<AccountDisplayIdentity, String> {
+  require_display_identity_window(&window)?;
+  let _lease = lock_requests().await;
+  match current(&state).await {
+    Ok(Some(saved)) => {
+      if reconnect_cause() == Some(ReconnectCause::Server) {
+        return Ok(AccountDisplayIdentity::ReconnectRequired);
+      }
+      match saved.snapshot() {
+        DesktopAccountSnapshot::Connected {
+          account, avatar, ..
+        } => Ok(AccountDisplayIdentity::Connected {
+          name: account.name,
+          email: account.email,
+          avatar,
+        }),
+        _ => Ok(AccountDisplayIdentity::Disconnected),
+      }
+    }
+    Err(error) if error == crate::device_proof::RECONNECT => {
+      Ok(AccountDisplayIdentity::ReconnectRequired)
+    }
+    Err(error) => Err(error),
+    Ok(None) => {
+      if state.lock().await.expired().await? {
+        Ok(AccountDisplayIdentity::Expired)
+      } else {
+        Ok(AccountDisplayIdentity::Disconnected)
+      }
+    }
+  }
+}
+
 #[tauri::command]
 pub async fn account_get_state(
   app: tauri::AppHandle,

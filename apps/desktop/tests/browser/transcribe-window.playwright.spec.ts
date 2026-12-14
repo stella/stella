@@ -408,6 +408,14 @@ const open = async (
           },
           autoCleanup: true,
         }),
+        account_get_display_identity: () => ({
+          status: "connected",
+          name: "Eva Novak",
+          email: "eva@novak.law",
+          avatar: null,
+        }),
+        set_desktop_appearance: (args) => args["appearance"] ?? "system",
+        transcribe_open_settings: () => null,
         transcribe_pause: () => null,
         transcribe_resume: () => null,
         transcribe_stop: () => null,
@@ -1465,6 +1473,30 @@ test("tray live-dictation request auto-starts live recording in an open window",
     en.dictation.preview.listening,
   );
   expect(await lastCall(page, "transcribe_start_live")).toBeTruthy();
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("sidebar footer shows the signed-in user, switches appearance, and opens settings", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  const accountButton = page.locator("button[data-sidebar-account]");
+  await expect(accountButton).toContainText("Eva Novak");
+  await expect(accountButton).toContainText(en.settings.accountLinked);
+
+  await page
+    .getByRole("button", { name: en.settings.appearance.title })
+    .click();
+  await page
+    .getByRole("menuitemradio", { name: en.settings.appearance.choices.dark })
+    .click();
+  expect(await lastCall(page, "set_desktop_appearance")).toMatchObject({
+    appearance: "dark",
+  });
+
+  await accountButton.click();
+  expect(await lastCall(page, "transcribe_open_settings")).toBeTruthy();
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

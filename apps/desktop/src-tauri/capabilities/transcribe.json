@@ -4,7 +4,9 @@
   "windows": ["transcribe"],
   "permissions": [
     "allow-account-record-use",
+    "allow-account-get-display-identity",
     "allow-get-desktop-appearance",
+    "allow-set-desktop-appearance",
     "allow-get-desktop-language",
     "allow-set-desktop-language",
     "allow-desktop-report-error",
@@ -20,6 +22,7 @@
     "allow-transcribe-pause",
     "allow-transcribe-resume",
     "allow-transcribe-stop",
+    "allow-transcribe-open-settings",
     "allow-transcribe-copy-text",
     "allow-transcribe-copy-rich",
     "allow-transcribe-clean-up",

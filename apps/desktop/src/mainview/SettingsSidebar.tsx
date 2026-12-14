@@ -17,6 +17,7 @@ import { ListItemStatus } from "@stll/ui/list";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DesktopAppearanceMenuButton } from "../shared/DesktopSidebarFooter";
 import { accountDisplay, accountStatusTone } from "./account-presentation";
 import type { DesktopAccountState } from "./account-presentation";
 import { AccountAvatar } from "./AccountAvatar";
@@ -54,13 +55,7 @@ export const SettingsSidebar = ({
         topInset === "titleBar" ? "pt-11" : "pt-4",
       )}
     >
-      <SidebarIdentity
-        accountState={accountState}
-        onOpen={() => {
-          onSelect("general");
-        }}
-      />
-      <nav aria-label={t("title")} className="flex flex-col gap-2">
+      <nav aria-label={t("title")} className="flex flex-1 flex-col gap-2">
         <SidebarPages current={current} onSelect={onSelect} pages={before} />
         {after.length > 0 ? (
           <>
@@ -69,6 +64,15 @@ export const SettingsSidebar = ({
           </>
         ) : null}
       </nav>
+      <div className="border-sidebar-border mt-auto flex shrink-0 items-center gap-1 border-t pt-2.5">
+        <SidebarIdentity
+          accountState={accountState}
+          onOpen={() => {
+            onSelect("general");
+          }}
+        />
+        <DesktopAppearanceMenuButton />
+      </div>
     </aside>
   );
 };

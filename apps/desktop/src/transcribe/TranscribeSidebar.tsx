@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -8,6 +9,10 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import {
+  DesktopSidebarFooter,
+  useDisplayIdentity,
+} from "../shared/DesktopSidebarFooter";
 import type { HistoryListItem } from "./transcribe-history";
 import { recordingTitle, wholeMinutes } from "./transcribe-logic";
 
@@ -93,6 +98,7 @@ export const TranscribeSidebar = ({
 }) => {
   const t = useTranslations("transcribe");
   const format = useFormatter();
+  const identity = useDisplayIdentity();
   const detail = (createdAt: number, durationMs: number | null) =>
     [
       format.dateTime(createdAt, { dateStyle: "medium", timeStyle: "short" }),
@@ -225,6 +231,12 @@ export const TranscribeSidebar = ({
           </p>
         ) : null}
       </ScrollArea>
+      <DesktopSidebarFooter
+        identity={identity}
+        onOpenSettings={() => {
+          void invoke("transcribe_open_settings");
+        }}
+      />
     </nav>
   );
 };

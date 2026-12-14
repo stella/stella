@@ -1055,6 +1055,14 @@ pub fn transcribe_stop(
   Ok(())
 }
 
+/// Opens the Settings window on its Dictation tab from the Transcribe sidebar.
+#[tauri::command]
+pub fn transcribe_open_settings(app: AppHandle, window: Window) -> Result<(), String> {
+  require_window(&window)?;
+  crate::ensure_main_window(&app, crate::PreferencesTab::Dictation);
+  Ok(())
+}
+
 pub(crate) fn valid_id(id: &str) -> Result<(), String> {
   if id.len() <= 200
     && id.chars().all(|character| {
