@@ -729,6 +729,8 @@ const createCitationDigest = (
       status: "bounded",
       capped: { incoming: false, outgoing: false },
     },
+    incomingTracking: "tracked",
+    outgoingTracking: "tracked",
     incomingByYear: [],
   },
   topCiting: {
@@ -5959,6 +5961,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [],
         nextCursor: null,
         limit: 5,
+        tracking: "tracked",
         doctrineAvailability: "available",
       },
     });
@@ -6007,6 +6010,7 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
+        tracking: "tracked",
         doctrineAvailability: "available",
         items: [
           {
@@ -6092,6 +6096,7 @@ describe("OpenAI-compatible MCP tools", () => {
       decisionId: DECISION_ID,
       appealReviews: noDecisionReviewFound(),
       direction: "cited_by",
+      tracking: "tracked",
       doctrineAvailability: "available",
       doctrine: "limits",
       polarity: "negative",
@@ -6147,7 +6152,12 @@ describe("OpenAI-compatible MCP tools", () => {
     readGatedDecisionCitationsMock.mockResolvedValue({
       type: "page",
       decisionId: CITING_DECISION_ID,
-      page: { items: [], nextCursor: null, doctrineAvailability: "available" },
+      page: {
+        items: [],
+        nextCursor: null,
+        tracking: "tracked",
+        doctrineAvailability: "available",
+      },
     });
     const readReviews = mock(
       async ({ decisionIds }: Parameters<typeof readDecisionReviews>[0]) =>
@@ -6176,6 +6186,7 @@ describe("OpenAI-compatible MCP tools", () => {
       page: {
         items: [],
         nextCursor: null,
+        tracking: "tracked",
         doctrineAvailability: "available",
       },
     });
@@ -6250,6 +6261,7 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
+        tracking: "tracked",
         doctrineAvailability: "unavailable",
         items: [],
         nextCursor: null,
@@ -6287,6 +6299,7 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
+        tracking: "tracked",
         doctrineAvailability: "unavailable",
         items: [],
         nextCursor: "Y2l0YXRpb25fY3Vyc29yXzI",

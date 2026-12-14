@@ -23,6 +23,7 @@ import type {
   DecisionTextWithheldReason,
 } from "@stll/api-contract/case-law-text-field";
 import { CITATION_EVIDENCE_INCOMPLETE_REASON } from "@stll/api-contract/case-law-text-field";
+import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { declareFingerprintFields } from "@stll/errors";
@@ -151,6 +152,8 @@ export type CitationWithPassage = Omit<
   };
 
 type DecisionCitationsPage = {
+  /** How far the citations in this direction are read; see its owner. */
+  tracking: CitationTracking;
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -1204,6 +1207,7 @@ export const completeDecisionCitations = async ({
           ? items
           : items.filter(({ passage }) => passage !== null),
       nextCursor: gated.page.nextCursor,
+      tracking: gated.page.tracking,
       doctrineAvailability: gated.page.doctrineAvailability,
       ...(passageFilter === undefined
         ? {}

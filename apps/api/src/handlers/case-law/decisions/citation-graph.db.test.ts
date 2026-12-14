@@ -1445,6 +1445,51 @@ test("exact empty projections report zero totals without falling back", async ()
     CITATION_TREATMENTS.map(() => 0),
   );
   expect(exact.incomingByYear).toEqual([]);
+  expect(exact.incomingTracking).toBe("tracked");
+  expect(exact.outgoingTracking).toBe("tracked");
+});
+
+test("an empty list and summary say when the country's citations are not tracked", async () => {
+  const untrackedId = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    caseNumber: "untracked-citation-graph",
+    country: "USA",
+    court: "Court",
+    id: untrackedId,
+    language: "en",
+    sourceId: openSourceId,
+  });
+  const countries = ["USA"];
+  const read = await withRedistributableSubject(
+    caseLawDb,
+    {
+      surface: "pages",
+      surfaceCountries: {
+        identity: countries,
+        pages: countries,
+        search: countries,
+      },
+    },
+    { kind: "id", id: untrackedId },
+    async (subject) => ({
+      summary: await summaryOf({ currentYear: 2026, subject }),
+      incoming: await listDecisionCitationsHandler({
+        subject,
+        query: { direction: "incoming" },
+      }),
+      outgoing: await listDecisionCitationsHandler({
+        subject,
+        query: { direction: "outgoing" },
+      }),
+    }),
+  );
+  expect(read?.summary).toMatchObject({
+    incomingTracking: "not_tracked",
+    outgoingTracking: "not_tracked",
+  });
+  for (const page of [read?.incoming, read?.outgoing]) {
+    expect(page).toMatchObject({ items: [], tracking: "not_tracked" });
+  }
 });
 
 test("exact totals follow source redistribution changes without rebuilding buckets", async () => {

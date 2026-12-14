@@ -3183,6 +3183,7 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
         }),
         read.decisionId,
       ),
+      tracking: read.page.tracking,
       doctrineAvailability: read.page.doctrineAvailability,
       ...(doctrine === undefined ? {} : { doctrine }),
       ...(polarity === undefined ? {} : { polarity }),

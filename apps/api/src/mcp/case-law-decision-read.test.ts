@@ -118,6 +118,8 @@ const digestOf = (
       status: "bounded",
       capped: { incoming: false, outgoing: false },
     },
+    incomingTracking: "tracked",
+    outgoingTracking: "tracked",
     incomingByYear: [],
   },
   topCiting: { precision: "exact", items: [] },
@@ -270,6 +272,8 @@ describe("citation summary", () => {
             status: "bounded",
             capped: { incoming: true, outgoing: false },
           },
+          incomingTracking: "tracked",
+          outgoingTracking: "tracked",
           incomingByYear: [],
         },
       }),
@@ -288,6 +292,26 @@ describe("citation summary", () => {
     });
   });
 
+  test("a zero is a count only in a direction whose citations are tracked", () => {
+    const { summary } = digestOf();
+    const output = citationSummaryOutput(
+      digestOf({
+        summary: {
+          ...summary,
+          incomingTracking: "not_tracked",
+          outgoingTracking: "partly_tracked",
+        },
+      }),
+      appUrlOf,
+    );
+    expect(output.citedBy.count).toBeNull();
+    expect(output.cites.count).toBeNull();
+
+    const tracked = citationSummaryOutput(digestOf(), appUrlOf);
+    expect(tracked.citedBy.count).toBe(0);
+    expect(tracked.cites.count).toBe(0);
+  });
+
   test("exact counts omit bounded count markers", () => {
     const summary = citationSummaryOutput(
       digestOf({
@@ -295,6 +319,8 @@ describe("citation summary", () => {
           incoming: counts({ positive: 51 }),
           outgoing: counts({ neutral: 3 }),
           precision: { status: "exact" },
+          incomingTracking: "tracked",
+          outgoingTracking: "tracked",
           incomingByYear: [],
         },
       }),

@@ -317,7 +317,7 @@ export const searchDecisionsSuccessResponseSchema = v.object({
           v.null(),
         ]),
         anchorId: nullableBoundedString(bytes.anchorId),
-        citationCount: v.number(),
+        citationCount: v.nullable(v.number()),
         // The stored `ln(1 + weighted citations)` score search ranks by, so
         // a caller can order or threshold on the same number the blend uses.
         citationAuthority: v.number(),

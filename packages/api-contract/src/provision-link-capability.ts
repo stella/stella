@@ -3,6 +3,8 @@ import {
   isCaseLawJurisdiction,
 } from "./case-law-jurisdictions";
 import type { CaseLawJurisdiction } from "./case-law-jurisdictions";
+import { citationTracking } from "./citation-tracking";
+import type { CitationTracking } from "./citation-tracking";
 
 export type ProvisionLinkCapability =
   | { type: "supported"; languages: readonly string[] }
@@ -45,34 +47,18 @@ export const provisionLinkCapability = (
   return capability;
 };
 
-/**
- * How far the decisions that could cite a statute are read for the provisions
- * they cite: of every citing country, of some, or of none. Only `tracked`
- * supports reading an empty list, or a count of zero, as no citation.
- */
-export const PROVISION_LINK_TRACKINGS = [
-  "tracked",
-  "partly_tracked",
-  "not_tracked",
-] as const;
-export type ProvisionLinkTracking = (typeof PROVISION_LINK_TRACKINGS)[number];
-
 /** The countries whose decisions are read for the provisions they cite. */
 export const PROVISION_LINK_COUNTRIES = CASE_LAW_JURISDICTIONS.filter(
   (country) => PROVISION_LINK_CAPABILITIES[country].type === "supported",
 );
 
+/** How far the decisions of these countries are read for provisions. */
 export const provisionLinkTracking = (
   citingCountries: readonly string[],
-): ProvisionLinkTracking => {
-  const read = citingCountries.filter((country) =>
+): CitationTracking =>
+  citationTracking(citingCountries, (country) =>
     PROVISION_LINK_COUNTRIES.some((linked) => linked === country),
-  ).length;
-  if (read === 0) {
-    return "not_tracked";
-  }
-  return read === citingCountries.length ? "tracked" : "partly_tracked";
-};
+  );
 
 export type ProvisionPendingCount =
   | {

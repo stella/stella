@@ -64,6 +64,8 @@ const summary = {
     unclassified: 0,
   },
   precision: { status: "exact" },
+  incomingTracking: "tracked",
+  outgoingTracking: "tracked",
   incomingByYear: [
     {
       year: 2024,
@@ -122,6 +124,7 @@ const makeCitation = (
 const mount = (
   incomingItems: DecisionCitation[] = [],
   outgoingItems: DecisionCitation[] = [],
+  citationSummary: DecisionCitationSummary = summary,
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false, retry: false } },
@@ -129,7 +132,7 @@ const mount = (
   clients.push(client);
   client.setQueryData(
     decisionCitationSummaryOptions(decisionId).queryKey,
-    summary,
+    citationSummary,
   );
   for (const direction of CITATION_DIRECTIONS) {
     const options = decisionCitationsInfiniteOptions(decisionId, direction);
@@ -140,6 +143,7 @@ const mount = (
           items: direction === "incoming" ? incomingItems : outgoingItems,
           nextCursor: null,
           limit: 20,
+          tracking: "tracked",
           doctrineAvailability: "unavailable",
         },
       ],
@@ -327,4 +331,30 @@ test("collapses treatment groups with more than 5 rows behind a localized show m
       true,
     );
   });
+});
+
+test("a side whose citations are not tracked shows no zero", async () => {
+  const none = {
+    mixed: 0,
+    negative: 0,
+    neutral: 0,
+    positive: 0,
+    supportive: 0,
+    unclassified: 0,
+  };
+  mount([], [], {
+    ...summary,
+    incoming: none,
+    incomingByYear: [],
+    incomingTracking: "not_tracked",
+    outgoing: none,
+    outgoingTracking: "not_tracked",
+  });
+
+  expect(
+    await screen.findByRole("tab", { name: messages.caseLaw.viewer.citedBy }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("tab", { name: messages.caseLaw.viewer.cites }),
+  ).toBeTruthy();
 });

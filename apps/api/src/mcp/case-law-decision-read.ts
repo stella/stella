@@ -10,6 +10,7 @@ import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-tex
  * Kept apart from the handler so each rule is tested on its own, and so the
  * one projection MCP and chat share is built from the same functions.
  */
+import { trackedCitationCount } from "@stll/api-contract/citation-tracking";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import {
   documentTermMatcher,
@@ -360,7 +361,10 @@ export const citationSummaryOutput = (
               capped: digest.doctrineSummary.capped.incoming,
               candidateWindow: digest.doctrineSummary.candidateWindow,
             },
-      count: citedByCount,
+      count: trackedCitationCount(
+        citedByCount,
+        digest.summary.incomingTracking,
+      ),
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.incoming
         ? { capped: true as const }
@@ -380,7 +384,10 @@ export const citationSummaryOutput = (
               capped: digest.doctrineSummary.capped.outgoing,
               candidateWindow: digest.doctrineSummary.candidateWindow,
             },
-      count: totalOf(digest.summary.outgoing),
+      count: trackedCitationCount(
+        totalOf(digest.summary.outgoing),
+        digest.summary.outgoingTracking,
+      ),
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.outgoing
         ? { capped: true as const }

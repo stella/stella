@@ -12,6 +12,7 @@ import {
   graphElements,
   layoutGraph,
   mergePage,
+  readsAsNoCitation,
 } from "./model";
 import type { CitationPage } from "./parse";
 
@@ -25,6 +26,7 @@ const citationPage = ({
   citations?: CitationPage["citations"];
 } = {}) =>
   ({
+    tracking: "tracked",
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
     decisionId,
@@ -276,4 +278,20 @@ describe("citation graph model", () => {
     }
     expect(model).toEqual(before);
   });
+});
+
+test("an empty list reads as no citation only from a tracked, finished read", () => {
+  const empty = citationPage();
+  expect(readsAsNoCitation(createGraph(empty))).toBe(true);
+  for (const tracking of ["partly_tracked", "not_tracked"] as const) {
+    expect(readsAsNoCitation(createGraph({ ...empty, tracking }))).toBe(false);
+  }
+  expect(readsAsNoCitation(createGraph({ ...empty, nextCursor: "next" }))).toBe(
+    false,
+  );
+  expect(
+    readsAsNoCitation(
+      createGraph({ ...empty, citations: [citation({ citationId: "one" })] }),
+    ),
+  ).toBe(false);
 });

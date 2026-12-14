@@ -174,6 +174,37 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
 >;
 
 /**
+ * Jurisdictions whose decisions cite the European Court of Human Rights while
+ * the policy above resolves none of those citations: the convention states'
+ * courts and the Court of Justice. What cites a decision of that court is
+ * therefore known only in part.
+ */
+const CITES_UNRESOLVED = {
+  AUT: ["COE"],
+  BRA: [],
+  COE: [],
+  CZE: ["COE"],
+  EU: ["COE"],
+  GBR: ["COE"],
+  HUN: ["COE"],
+  POL: ["COE"],
+  SVK: ["COE"],
+  USA: [],
+} as const satisfies Record<
+  CaseLawJurisdiction,
+  readonly CaseLawJurisdiction[]
+>;
+
+/** Jurisdictions that cite `cited` without their citations resolving to it. */
+export const jurisdictionsCitingUnresolved = (
+  cited: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] =>
+  CASE_LAW_JURISDICTIONS.filter((citing) => {
+    const unresolved: readonly CaseLawJurisdiction[] = CITES_UNRESOLVED[citing];
+    return unresolved.includes(cited);
+  });
+
+/**
  * The jurisdictions a citation written in `jurisdiction` may resolve into,
  * own jurisdiction first. Derived rather than declared, so a policy cannot
  * accidentally omit the citing jurisdiction itself.
