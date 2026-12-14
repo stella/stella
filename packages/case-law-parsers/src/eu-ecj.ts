@@ -660,16 +660,24 @@ const CHAIN_DELIMITERS =
   /^[\p{Ps}\p{Pe}\p{Pi}\p{Pf}]|[\p{Ps}\p{Pe}\p{Pi}\p{Pf}]$/gu;
 
 /**
- * Keyword separator: a non-breaking space, an en or em dash, then an
+ * The typographic dashes a translation sets between keywords: hyphen,
+ * non-breaking hyphen, figure dash, en dash, em dash, horizontal bar. The
+ * Romanian chain uses the non-breaking hyphen where the English one uses an
+ * em dash. The ASCII hyphen-minus is not one of them.
+ */
+const KEYWORD_DASH = "[\\u2010-\\u2015]";
+
+/**
+ * Keyword separator: a non-breaking space, a keyword dash, then an
  * ordinary space. The trailing space must not be non-breaking — that
  * form ("Regula (ES) 2016/679 – 2. panta 2. punkts" in Latvian) is a
  * dash *inside* one keyword, and splitting on it would invent a
  * keyword boundary the court did not draw.
  */
-const KEYWORD_SEPARATOR = /\u00a0[–—] /u;
+const KEYWORD_SEPARATOR = new RegExp(`\u00a0${KEYWORD_DASH} `, "u");
 
 /** Fallback for documents whose separator carries ordinary spaces. */
-const LOOSE_KEYWORD_SEPARATOR = /\s[–—]\s/u;
+const LOOSE_KEYWORD_SEPARATOR = new RegExp(`\\s${KEYWORD_DASH}\\s`, "u");
 
 /**
  * The `coj-index` line is a bracketed chain of subject-matter keywords,
