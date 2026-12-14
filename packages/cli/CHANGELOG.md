@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.4.1
+
+### Patch Changes
+
+- [#11114](https://github.com/stella/stella/pull/11114) [`6b687d1`](https://github.com/stella/stella/commit/6b687d1ed60461dc1672d1dc8ff9e7acbb19cbcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an explicit handwritten CLI command manifest and verify its declared capability dependencies against the exported catalog.
+
 ## 9.4.0
 
 ### Minor Changes

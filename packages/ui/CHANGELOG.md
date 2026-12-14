@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.117.0
+
+### Minor Changes
+
+- [#11097](https://github.com/stella/stella/pull/11097) [`a5a080a`](https://github.com/stella/stella/commit/a5a080a0fe1555e12477b0327f56b3e4954c52ff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `DocumentRailReference` for two-line case and statute numbers.
+
 ## 0.116.0
 
 ### Minor Changes

@@ -1260,7 +1260,7 @@ if (!databaseUrl || !enabled) {
         });
         await tx.execute(sql`
           INSERT INTO case_law_decisions (id, source_id, case_number, country, court, language, parser_version, source_hash)
-          SELECT md5(${sourceId}::text || '-' || n::text)::uuid, ${sourceId}::uuid, 'completion-functional-' || n::text, 'EUR', 'fixture', 'en', 2, 'finished'
+          SELECT overlay(overlay(md5(${sourceId}::text || '-' || n::text) placing '4' from 13) placing '8' from 17)::uuid, ${sourceId}::uuid, 'completion-functional-' || n::text, 'EUR', 'fixture', 'en', 2, 'finished'
           FROM generate_series(1, 300) AS n
         `);
         await tx.execute(sql`
@@ -1270,7 +1270,7 @@ if (!databaseUrl || !enabled) {
         `);
         await tx.execute(sql`
           INSERT INTO case_law_index_jobs (id, decision_id, operation, status)
-          SELECT md5('withdrawal-' || id::text)::uuid, id, 'withdraw', 'succeeded'
+          SELECT overlay(overlay(md5('withdrawal-' || id::text) placing '4' from 13) placing '8' from 17)::uuid, id, 'withdraw', 'succeeded'
           FROM case_law_decisions WHERE source_id = ${sourceId}::uuid
         `);
         const page = await buildEuCompletionPageQuery(tx, {

@@ -1,8 +1,6 @@
 import { PDF_COMMENT_MARK } from "@stll/api-contract/pdf-mark-placement";
-import { BidiText } from "@stll/ui/bidi-text";
 import { textMarkBoxClass } from "@stll/ui/text-mark";
 import type { TextMarkOptions, TextMarkState } from "@stll/ui/text-mark";
-import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -100,41 +98,15 @@ export const DocumentMarkBoxes = ({
             ? []
             : [style];
         });
-        const comment =
-          hovered?.id === mark.id && mark.body !== null ? mark.body : null;
-        const first = boxes.at(0);
-        return [
-          ...boxes.map((style, index) => (
-            <div
-              className={cn("absolute", textMarkBoxClass({ ...look, state }))}
-              data-active={state === "active" ? "true" : undefined}
-              key={`${mark.id}:${String(index)}`}
-              style={style}
-              {...{ [DOCUMENT_MARK_BOX_ATTRIBUTE]: mark.id }}
-            />
-          )),
-          comment !== null && first !== undefined ? (
-            <div
-              className="bg-popover text-popover-foreground absolute z-10 max-w-64 rounded-md border px-2 py-1.5 text-xs shadow-md"
-              key={`${mark.id}:comment`}
-              style={{ left: first.left, top: first.top + first.height + 4 }}
-            >
-              <TruncatedText
-                className="text-muted-foreground mb-0.5"
-                render={<BidiText as="p" />}
-              >
-                {mark.authorName}
-              </TruncatedText>
-              <TruncatedText
-                className="whitespace-pre-wrap"
-                lines={3}
-                render={<BidiText as="p" />}
-              >
-                {comment}
-              </TruncatedText>
-            </div>
-          ) : null,
-        ];
+        return boxes.map((style, index) => (
+          <div
+            className={cn("absolute", textMarkBoxClass({ ...look, state }))}
+            data-active={state === "active" ? "true" : undefined}
+            key={`${mark.id}:${String(index)}`}
+            style={style}
+            {...{ [DOCUMENT_MARK_BOX_ATTRIBUTE]: mark.id }}
+          />
+        ));
       })}
     </div>
   );

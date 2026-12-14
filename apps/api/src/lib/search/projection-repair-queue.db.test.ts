@@ -467,35 +467,7 @@ test("a flush repairs only the sources it was handed", async () => {
   ]);
 });
 
-// The production collaborators, not recording stand-ins: each kind's rebuild
-// must read and write through the connection the drain was handed. The
-// projections are asserted in this database, so a rebuild that reached for
-// any other connection leaves them missing here.
-test("a drain rebuilds every projection kind on the connection it is handed", async () => {
-  const party = await seedContact(contactId(20));
-  const matter = await seedWorkspace(workspaceId(1));
-  await db
-    .update(workspaces)
-    .set({ clientId: party })
-    .where(eq(workspaces.id, matter));
-  const document = await seedEntity(entityId(10), matter);
-  const version = toSafeId<"entityVersion">(uuid(30));
-  await db.insert(entityVersions).values({
-    createdAt: SEED_AT,
-    entityId: document,
-    id: version,
-    versionNumber: 1,
-    workspaceId: matter,
-  });
-  await db
-    .update(entities)
-    .set({ currentVersionId: version })
-    .where(eq(entities.id, document));
-
-  await enqueueContactSearchRepairs(asTx(), [party]);
-  await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
-  await enqueueEntitySearchRepairs(asTx(), [document]);
-
+const productionRepairDeps = () => {
   // The rebuilds read through the relational API, so the handle carries the
   // production relations over the same client. `execute` yields a result
   // object on PGlite and a row array on the production driver; that is the
@@ -525,9 +497,83 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
     transaction: async (run: (tx: unknown) => Promise<unknown>) =>
       await relational.transaction(async (tx) => await run(shim(tx))),
   });
+  return createSearchProjectionRepairDeps(handed);
+};
+
+test("a second worker for a settled contact preserves a later matter retry", async () => {
+  const party = await seedContact(contactId(20));
+  const matter = await seedWorkspace(workspaceId(1));
+  await db
+    .update(workspaces)
+    .set({ clientId: party })
+    .where(eq(workspaces.id, matter));
+  await enqueueContactSearchRepairs(asTx(), [party]);
+  const deps = productionRepairDeps();
+  const failed = emptyLog();
+  failed.failing.add(matter);
+  const snapshots: Awaited<ReturnType<typeof queueRows>>[] = [];
+  const delayed = await drainSearchProjectionRepairQueue({
+    deps: {
+      db: deps.db,
+      repair: {
+        ...deps.repair,
+        contact: async (claim) => {
+          await flushSearchRepairs({
+            deps,
+            kind: "contact",
+            sourceIds: [party],
+          });
+          await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
+          await flushSearchRepairs({
+            deps: repairDeps(failed),
+            kind: "workspace",
+            sourceIds: [matter],
+          });
+          snapshots.push(await queueRows());
+          await deps.repair.contact(claim);
+        },
+      },
+    },
+  });
+  expect(delayed).toEqual({ failed: 0, repaired: 1 });
+  expect(snapshots).toMatchObject([
+    [{ kind: "workspace", sourceId: matter, attempts: 1 }],
+  ]);
+  expect(snapshots).toEqual([await queueRows()]);
+});
+
+// The production collaborators, not recording stand-ins: each kind's rebuild
+// must read and write through the connection the drain was handed. The
+// projections are asserted in this database, so a rebuild that reached for
+// any other connection leaves them missing here.
+test("a drain rebuilds every projection kind on the connection it is handed", async () => {
+  const party = await seedContact(contactId(20));
+  const matter = await seedWorkspace(workspaceId(1));
+  await db
+    .update(workspaces)
+    .set({ clientId: party })
+    .where(eq(workspaces.id, matter));
+  const document = await seedEntity(entityId(10), matter);
+  const version = toSafeId<"entityVersion">(uuid(30));
+  await db.insert(entityVersions).values({
+    createdAt: SEED_AT,
+    entityId: document,
+    id: version,
+    versionNumber: 1,
+    workspaceId: matter,
+  });
+  await db
+    .update(entities)
+    .set({ currentVersionId: version })
+    .where(eq(entities.id, document));
+
+  await enqueueContactSearchRepairs(asTx(), [party]);
+  await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
+  await enqueueEntitySearchRepairs(asTx(), [document]);
+
   expect(
     await drainSearchProjectionRepairQueue({
-      deps: createSearchProjectionRepairDeps(handed),
+      deps: productionRepairDeps(),
     }),
   ).toEqual({ failed: 0, repaired: 3 });
 

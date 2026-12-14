@@ -105,7 +105,7 @@ describe.skipIf(!enabled)("sitemap discovery fairness (postgres)", () => {
         await db.execute(sql`
           INSERT INTO case_law_decisions
             (id, source_id, source_document_id, country, language, court, case_number, decision_date, metadata)
-          SELECT md5('sitemap-fairness-' || country)::uuid,
+          SELECT overlay(overlay(md5('sitemap-fairness-' || country) placing '4' from 13) placing '8' from 17)::uuid,
             '00000000-0000-4000-8000-000000000001'::uuid,
             country, country, 'xx', 'Fixture court', country, '1900-01-01'::date, '{}'::jsonb
           FROM (VALUES ('XAA'), ('XBB'), ('XBC'), ('XBD')) AS fixture(country)

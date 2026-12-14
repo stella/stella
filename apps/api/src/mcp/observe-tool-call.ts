@@ -17,11 +17,15 @@ import {
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import { reportEmitFailure } from "@/api/lib/observability/failure-shadow";
 import { logger } from "@/api/lib/observability/logger";
+import { runWithPublicReadSlotWaitSink } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { isMcpErrorCode } from "@/api/mcp/error-codes";
 import { classifyMcpMetricToolName } from "@/api/mcp/metric-tool-name";
-import { currentMcpMetricTransport } from "@/api/mcp/request-metrics";
+import {
+  addMcpSlotWait,
+  currentMcpMetricTransport,
+} from "@/api/mcp/request-metrics";
 import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
 import {
   getMcpToolCallAnalyticsOutcome,
@@ -181,8 +185,13 @@ export const observeMcpToolCall = async ({
         let outcome: McpToolCallOutcome = "internal_error";
         let thrownError: unknown;
         let refusal: ReturnType<typeof describeRefusal>;
+        // Undefined for a call that asked for no public-read slot.
+        let slotWaitMs: number | undefined;
         try {
-          const result = await run();
+          const result = await runWithPublicReadSlotWaitSink((waitedMs) => {
+            slotWaitMs = (slotWaitMs ?? 0) + waitedMs;
+            addMcpSlotWait(waitedMs);
+          }, run);
           outcome = getMcpToolCallOutcome(result);
           resultOutcome = getMcpToolCallAnalyticsOutcome(result);
           refusal = describeRefusal({ result, toolName, mode });
@@ -198,6 +207,9 @@ export const observeMcpToolCall = async ({
             mode,
             outcome,
             duration_ms: durationMs,
+            ...(slotWaitMs === undefined
+              ? {}
+              : { slot_wait_ms: Math.round(slotWaitMs) }),
             ...refusal,
           });
           captureMcpToolCalled({

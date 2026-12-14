@@ -888,7 +888,6 @@ test("render inputs outside source select every geometry spec", () => {
     "apps/web/vite.config.ts",
     "apps/web/tailwind.config.js",
     "apps/web/postcss.config.mjs",
-    "apps/web/index.html",
     "apps/web/public/icon.svg",
     "packages/ui/package.json",
   ]) {

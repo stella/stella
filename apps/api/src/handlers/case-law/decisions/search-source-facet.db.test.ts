@@ -275,7 +275,7 @@ test(
     // and their per-row insert parameters.
     await db.execute(sql`
     INSERT INTO case_law_decisions (id, source_id, country, court, case_number, language)
-    SELECT md5(source.id::text || ':' || series.n::text)::uuid,
+    SELECT overlay(overlay(md5(source.id::text || ':' || series.n::text) placing '4' from 13) placing '8' from 17)::uuid,
       source.id, 'CZE', 'Synthetic court', series.n::text, 'cs'
     FROM case_law_sources source
     CROSS JOIN generate_series(1, ${LIMITS.caseLawSourceFacetCountCap + 1}) series(n)

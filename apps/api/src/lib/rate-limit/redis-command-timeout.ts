@@ -26,6 +26,8 @@ type WithCommandTimeoutOptions<T> = {
   /** `label` on the emitted `TimeoutError`, identifying the calling context. */
   label: string;
   scheduleTimeout?: ScheduleTimeout;
+  /** Handed the command given up on: the store may still carry it out. */
+  onAbandoned?: ((command: Promise<T>) => void) | undefined;
 };
 
 export const withCommandTimeout = async <T>({
@@ -33,20 +35,20 @@ export const withCommandTimeout = async <T>({
   commandTimeoutMs,
   label,
   scheduleTimeout = defaultScheduleTimeout,
+  onAbandoned,
 }: WithCommandTimeoutOptions<T>): Promise<T> => {
   let cancelTimeout: () => void = () => undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
-    cancelTimeout = scheduleTimeout(
-      () =>
-        reject(
-          new TimeoutError({
-            label,
-            message: "Redis command timed out",
-            timeoutMs: commandTimeoutMs,
-          }),
-        ),
-      commandTimeoutMs,
-    );
+    cancelTimeout = scheduleTimeout(() => {
+      onAbandoned?.(command);
+      reject(
+        new TimeoutError({
+          label,
+          message: "Redis command timed out",
+          timeoutMs: commandTimeoutMs,
+        }),
+      );
+    }, commandTimeoutMs);
   });
   return await Promise.race([command, timeout]).finally(cancelTimeout);
 };
