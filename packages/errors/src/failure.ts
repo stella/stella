@@ -11,6 +11,7 @@
 // parser-output-unchanged: [pl-kis] limiter/admission failure grades only classify telemetry; parsed values and rejection decisions are unchanged.
 // parser-output-unchanged: [pl-uokik] limiter/admission failure grades only classify telemetry; parsed values and rejection decisions are unchanged.
 // parser-output-unchanged: failure grading and guarded telemetry fingerprint reads preserve parsed values and rejection decisions.
+// parser-output-unchanged: one unused failure grade is removed; no parser reads it.
 // Failure vocabulary and classification, shared by every runtime that throws
 // or observes a failure.
 

@@ -1,5 +1,6 @@
 // parser-output-unchanged: The gate represents an absent cooldown with null and leaves response payloads unchanged.
 // parser-output-unchanged: adaptive pacing changes when a request is sent, never what an answer parses to.
+// parser-output-unchanged: every request waits for its slot; what an answer parses to is unchanged.
 
 import { DAY_IN_MS } from "@stll/time";
 
