@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
+import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
 import {
   resolveUsCourt,
   US_COURT_PARTITIONS,
@@ -17,6 +19,8 @@ import {
   caseLawIndexGroupContractAt,
   caseLawIndexGroupCountriesAt,
   caseLawIndexGroupNamesAt,
+  caseLawIndexGroupProvisionKeySource,
+  caseLawJurisdictionReadsProvisionLinks,
   isCaseLawIndexGroup,
   POSTGRES_INTEGER_MAX,
 } from "@/api/lib/legal-search/case-law-index-groups";
@@ -871,4 +875,22 @@ test("a read of the partial generation reaches its group only once attested, and
   expect(
     globalTarget(V9, { attested: ["cze"], enrolled: ["cze"] }).route.indexId,
   ).toBe("case_law_v9_cze");
+});
+
+test("every supported jurisdiction feeds recorded links to its current group without moving frozen indexes", () => {
+  for (const country of CASE_LAW_JURISDICTIONS) {
+    const supported = PROVISION_LINK_CAPABILITIES[country].type === "supported";
+    expect(caseLawJurisdictionReadsProvisionLinks(country)).toBe(supported);
+    if (supported) {
+      const group = caseLawIndexGroupAt(14, country);
+      if (!isCaseLawIndexGroup(group)) {
+        panic("Expected a declared index group");
+      }
+      expect(caseLawIndexGroupContractAt(14, group)).toBe("provision_keys_v1");
+      expect(caseLawIndexGroupProvisionKeySource(group)).toBe("recorded_links");
+    }
+  }
+  for (let order = 3; order <= 13; order++) {
+    expect(caseLawIndexGroupContractAt(order, "cs_sk")).toBe("base");
+  }
 });
