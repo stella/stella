@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 3,
+  "reason": "New @stll/docx-legal-ast workspace package declares @stll/docx-core, better-result, and bun-types via catalog: to own the Folio-to-legal-ast adapter."
+}

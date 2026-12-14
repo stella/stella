@@ -109,6 +109,7 @@
         "@stll/docx-authoring": "workspace:*",
         "@stll/docx-core": "catalog:",
         "@stll/docx-engine": "workspace:*",
+        "@stll/docx-legal-ast": "workspace:*",
         "@stll/docx-utils": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
@@ -1329,6 +1330,20 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
+      },
+    },
+    "packages/docx-legal-ast": {
+      "name": "@stll/docx-legal-ast",
+      "version": "0.0.0",
+      "dependencies": {
+        "@stll/agent-input": "workspace:*",
+        "@stll/docx-core": "catalog:",
+        "@stll/legal-ast": "workspace:*",
+        "better-result": "catalog:",
+      },
+      "devDependencies": {
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
       },
     },
     "packages/docx-utils": {
@@ -3857,6 +3872,8 @@
     "@stll/docx-core": ["@stll/docx-core@0.55.3", "", { "dependencies": { "@stll/utf8-boundaries": "0.2.0", "better-result": "3.0.1", "marked": "^18.4.0" } }, "sha512-Mo5rjoy6PiaT9MlfWH+P7Ocy6ARrDk+WBLtN6ZnrGhUAYfkDNCd+dAGo0zx2ztsDpW556SVO5cpjK5cZnzg6bA=="],
 
     "@stll/docx-engine": ["@stll/docx-engine@workspace:packages/docx-engine"],
+
+    "@stll/docx-legal-ast": ["@stll/docx-legal-ast@workspace:packages/docx-legal-ast"],
 
     "@stll/docx-utils": ["@stll/docx-utils@workspace:packages/docx-utils"],
 
