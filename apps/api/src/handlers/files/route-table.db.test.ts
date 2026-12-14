@@ -97,7 +97,6 @@ describe("filesRoute mounted download boundary", () => {
       await db.insert(workspaceMembers).values({
         workspaceId,
         userId: userAId,
-        role: "owner",
       });
       await db
         .insert(entities)
