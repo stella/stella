@@ -532,10 +532,10 @@ const inlineHasBoldText = (
       }
       case "italic":
       case "underline":
-      case "strikethrough":
       case "superscript":
       case "subscript":
-      case "link": {
+      case "link":
+      case "citation": {
         const nested = inlineHasBoldText(node.children, insideBold);
         if (nested.hasText) {
           hasText = true;
@@ -545,17 +545,8 @@ const inlineHasBoldText = (
         }
         break;
       }
-      case "citation":
-      case "cross-ref":
-        if (node.displayText.trim().length > 0) {
-          hasText = true;
-          if (!insideBold) {
-            allBold = false;
-          }
-        }
-        break;
       case "line-break":
-      case "footnote-ref":
+      case "page-anchor":
         break;
       default:
         node satisfies never;

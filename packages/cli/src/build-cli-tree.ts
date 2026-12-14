@@ -674,7 +674,7 @@ const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
           : "Organization reference library",
     },
     routes: {
-      ...(libraryNode !== undefined && libraryNode.kind === "route"
+      ...(libraryNode?.kind === "route"
         ? buildGeneratedRoutes(libraryNode)
         : {}),
       import: libraryImportCommand,
