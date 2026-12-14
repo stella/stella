@@ -352,8 +352,11 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` |
 | `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` |
 | `library.get` | read | stella:read | — | generic invoke → `stella capability library get` |
-| `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. No JSON-transport alternative: Library import commit requires uploaded source files. |
-| `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. No JSON-transport alternative: Library import inspection requires uploaded source files. |
+| `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.commits.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.commits.create with the manifest and upload IDs. |
+| `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. Use library.imports.uploads.create then library.imports.uploads.previews.create instead: Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.previews.create with the upload IDs. |
+| `library.imports.uploads.commits.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-commits-create` |
+| `library.imports.uploads.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-create` |
+| `library.imports.uploads.previews.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library imports-uploads-previews-create` |
 | `library.list` | read | stella:read | — | generic invoke → `stella capability library list` |
 | `library.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library update` |
 | `library.works.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library works-collections-update` |

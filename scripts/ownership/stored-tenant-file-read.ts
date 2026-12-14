@@ -33,6 +33,11 @@ export default {
           "Loads a presigned issuer-logo upload from its staging key for the upload scan; a staging key is never a stored file key.",
       },
       {
+        path: "apps/api/src/lib/library/source-upload.ts",
+        reason:
+          "Loads a presigned library import upload from its staging key for the upload scan; a staging key is never a stored file key.",
+      },
+      {
         path: "apps/api/src/lib/billing/seller-logo/storage.ts",
         reason:
           "Loads an issuer's stored logo, already scanned and checked when it was stored, for the invoice renderer to embed; the bytes reach no other parser.",

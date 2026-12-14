@@ -9,6 +9,7 @@ import {
   EPUB_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
+import { classifyFailure } from "@stll/errors";
 import { createSha256 } from "@stll/sha256/bun";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -26,13 +27,54 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
+import {
+  headObject,
+  readTenantS3ArrayBuffer,
+  S3ObjectMissingError,
+} from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
 export type LibrarySourceFormat = "docx" | "pdf" | "epub";
+
+export const LIBRARY_SOURCE_UPLOAD_MIME_TYPES = [
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  EPUB_MIME_TYPE,
+] as const;
+
+export type LibrarySourceUploadMimeType =
+  (typeof LIBRARY_SOURCE_UPLOAD_MIME_TYPES)[number];
+
+const UPLOAD_READ_TIMEOUT_MS = 60_000;
+
+export const libraryImportUploadKey = ({
+  organizationId,
+  uploadId,
+}: {
+  organizationId: SafeId<"organization">;
+  uploadId: SafeId<"libraryImportUpload">;
+}): string => `${organizationId}/library/import-uploads/${uploadId}`;
+
+export const librarySourceFormatForMimeType = (
+  mimeType: LibrarySourceUploadMimeType,
+): LibrarySourceFormat => {
+  switch (mimeType) {
+    case DOCX_MIME_TYPE:
+      return "docx";
+    case PDF_MIME_TYPE:
+      return "pdf";
+    case EPUB_MIME_TYPE:
+      return "epub";
+    default:
+      mimeType satisfies never;
+      return panic("Unsupported library source MIME type");
+  }
+};
 
 const DOCX_EXTENSION = ".docx";
 const PDF_EXTENSION = ".pdf";
@@ -99,19 +141,20 @@ export type ScannedLibrarySource = {
   mimeType: string;
 };
 
-export const scanLibrarySourceFile = async (
-  file: File,
-): Promise<Result<ScannedLibrarySource, HandlerError>> => {
-  const formatValid = validateLibrarySourceFormat(file);
-  if (Result.isError(formatValid)) {
-    return formatValid;
-  }
-
-  const fileName = sanitizeFilenamePreservingExtension(file.name);
-  const bytes = await file.arrayBuffer();
+const scanLibrarySourceBytes = async ({
+  bytes,
+  fileName: rawFileName,
+  format,
+}: {
+  bytes: ArrayBuffer;
+  fileName: string;
+  format: LibrarySourceFormat;
+}): Promise<Result<ScannedLibrarySource, HandlerError>> => {
+  const fileName = sanitizeFilenamePreservingExtension(rawFileName);
   const scanned = await scanUploadForHandler({
     bytes,
-    declaredMimeType: MIME_BY_FORMAT[formatValid.value],
+    ownership: "transfer",
+    declaredMimeType: MIME_BY_FORMAT[format],
     fileName,
   });
   if (Result.isError(scanned)) {
@@ -138,6 +181,92 @@ export const scanLibrarySourceFile = async (
     sha256Hex,
     byteSize: scanned.value.bytes.byteLength,
     mimeType: scanned.value.mimeType,
+  });
+};
+
+export const scanLibrarySourceFile = async (
+  file: File,
+): Promise<Result<ScannedLibrarySource, HandlerError>> => {
+  const formatValid = validateLibrarySourceFormat(file);
+  if (Result.isError(formatValid)) {
+    return formatValid;
+  }
+
+  const bytes = await file.arrayBuffer();
+  return await scanLibrarySourceBytes({
+    bytes,
+    fileName: sanitizeFilenamePreservingExtension(file.name),
+    format: formatValid.value,
+  });
+};
+
+export const readAndScanLibraryImportUpload = async ({
+  organizationId,
+  uploadId,
+  fileName,
+  mimeType,
+}: {
+  organizationId: SafeId<"organization">;
+  uploadId: SafeId<"libraryImportUpload">;
+  fileName: string;
+  mimeType: LibrarySourceUploadMimeType;
+}): Promise<Result<ScannedLibrarySource, HandlerError>> => {
+  const uploadKey = libraryImportUploadKey({ organizationId, uploadId });
+  const head = await headObject(uploadKey);
+  if (Result.isError(head)) {
+    return Result.err(
+      S3ObjectMissingError.is(head.error)
+        ? new HandlerError({
+            status: 409,
+            code: LIBRARY_SOURCE_EMPTY_CODE,
+            message: "The library import upload has not arrived.",
+            hint: "Reserve a new library import upload, PUT the file to its URL, and retry.",
+            cause: head.error,
+          })
+        : classifyFailure(
+            new HandlerError({
+              status: 500,
+              message: "Failed to read the library import upload",
+              cause: head.error,
+            }),
+            "upstream_unavailable",
+          ),
+    );
+  }
+  if (head.value.contentLength > FILE_SIZE_LIMIT_BYTES.document) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: LIBRARY_SOURCE_EMPTY_CODE,
+        message: "The library import upload is larger than its slot allows.",
+      }),
+    );
+  }
+  const safeFileName = sanitizeFilenamePreservingExtension(fileName);
+  const bytesResult = await Result.tryPromise({
+    try: async () =>
+      await readTenantS3ArrayBuffer({
+        key: uploadKey,
+        scope: { organizationId, workspaceId: null },
+        signal: AbortSignal.timeout(UPLOAD_READ_TIMEOUT_MS),
+      }),
+    catch: (cause) =>
+      classifyFailure(
+        new HandlerError({
+          status: 500,
+          message: "Failed to read the library import upload",
+          cause,
+        }),
+        "upstream_unavailable",
+      ),
+  });
+  if (Result.isError(bytesResult)) {
+    return Result.err(bytesResult.error);
+  }
+  return await scanLibrarySourceBytes({
+    bytes: bytesResult.value,
+    fileName: safeFileName,
+    format: librarySourceFormatForMimeType(mimeType),
   });
 };
 
