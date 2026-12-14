@@ -96,22 +96,32 @@ export const readCorpusIndexFlipGivenUpTx = async (
   const named = new Set(await readCorpusIndexNamedRoutesTx(tx, target));
   const servingManifest =
     serving === null ? null : requireCorpusIndexManifest(family, serving);
-  const givenUp: CorpusIndexFlipGivenUp[] = [];
-  for (const country of countries) {
-    const candidateIndexId = corpusIndexIdFromManifest(manifest, country);
-    if (!named.has(candidateIndexId)) {
-      return Result.err(
-        new CorpusIndexFlipGiveUpRefusedError({
-          message: `No state of ${family}/${candidate} names ${candidateIndexId}, so giving up ${country} gives up nothing; leave it out`,
-          reason: "country_not_named",
-        }),
-      );
-    }
-    // db-await-in-loop: one index-range count per named country, a handful
-    const held = await countCorpusIndexNamedCopiesTx(tx, {
-      ...target,
-      indexId: candidateIndexId,
-    });
+  const routes = countries.map((country) => ({
+    country,
+    candidateIndexId: corpusIndexIdFromManifest(manifest, country),
+    servingIndexId:
+      servingManifest !== null &&
+      corpusIndexManifestCoversJurisdiction(servingManifest, country)
+        ? corpusIndexIdFromManifest(servingManifest, country)
+        : null,
+  }));
+  const unnamed = routes.find(
+    ({ candidateIndexId }) => !named.has(candidateIndexId),
+  );
+  if (unnamed !== undefined) {
+    return Result.err(
+      new CorpusIndexFlipGiveUpRefusedError({
+        message: `No state of ${family}/${candidate} names ${unnamed.candidateIndexId}, so giving up ${unnamed.country} gives up nothing; leave it out`,
+        reason: "country_not_named",
+      }),
+    );
+  }
+  const heldCopies = await countCorpusIndexNamedCopiesTx(tx, {
+    ...target,
+    indexIds: routes.map(({ candidateIndexId }) => candidateIndexId),
+  });
+  for (const { country, candidateIndexId } of routes) {
+    const held = heldCopies.get(candidateIndexId) ?? 0;
     if (held > 0) {
       return Result.err(
         new CorpusIndexFlipGiveUpRefusedError({
@@ -120,26 +130,25 @@ export const readCorpusIndexFlipGivenUpTx = async (
         }),
       );
     }
-    const servingIndexId =
-      servingManifest !== null &&
-      corpusIndexManifestCoversJurisdiction(servingManifest, country)
-        ? corpusIndexIdFromManifest(servingManifest, country)
-        : null;
-    givenUp.push({
-      [GIVEN_UP]: true,
-      country,
-      candidateIndexId,
-      servingIndexId,
-      lostCopies:
-        serving === null || servingIndexId === null
-          ? 0
-          : // db-await-in-loop: one index-range count per named country, a handful
-            await countCorpusIndexNamedCopiesTx(tx, {
-              family,
-              generation: serving,
-              indexId: servingIndexId,
-            }),
-    });
   }
-  return Result.ok(givenUp);
+  const shownCopies =
+    serving === null
+      ? new Map<string, number>()
+      : await countCorpusIndexNamedCopiesTx(tx, {
+          family,
+          generation: serving,
+          indexIds: routes.flatMap(
+            ({ servingIndexId }) => servingIndexId ?? [],
+          ),
+        });
+  return Result.ok(
+    routes.map((route) => ({
+      [GIVEN_UP]: true,
+      ...route,
+      lostCopies:
+        route.servingIndexId === null
+          ? 0
+          : (shownCopies.get(route.servingIndexId) ?? 0),
+    })),
+  );
 };

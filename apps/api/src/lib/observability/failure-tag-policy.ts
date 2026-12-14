@@ -155,6 +155,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusGenerationUnknownRouteError: "tagged_failure",
   CorpusGenerationUsageError: "tagged_failure",
   CorpusIndexError: "tagged_failure",
+  CorpusIndexFlipGiveUpRefusedError: "tagged_failure",
   CorpusIndexFlipPairRefusedError: "tagged_failure",
   CorpusIndexFlipParityReadError: "tagged_failure",
   CorpusIndexGenerationFlipRefusedError: "tagged_failure",

@@ -98,7 +98,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-flip-parity";
 import { corpusIndexFlipAppliedCensusCursorQuery } from "@/api/lib/legal-search/corpus-index-generation-flip";
 import {
-  corpusIndexNamedCopyCountQuery,
+  corpusIndexNamedCopyCountsQuery,
   corpusIndexNamedRoutesQuery,
 } from "@/api/lib/legal-search/corpus-index-named-routes";
 import { corpusProjectionErasureClaimQuery } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
@@ -1230,15 +1230,18 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["corpus-index.named-routes"],
   },
   {
-    // The states naming a copy on one index: one index range.
-    id: "corpus-index.named-copy-count",
+    // The states naming a copy on each index asked for: one index range each.
+    id: "corpus-index.named-copy-counts",
     class: "page",
     role: "root",
     build: () =>
-      corpusIndexNamedCopyCountQuery({
+      corpusIndexNamedCopyCountsQuery({
         family: "case_law",
         generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
-        indexId: `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+        indexIds: [
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+          `${QUERY_PLAN_SAMPLE.caseLaw.generation}_svk`,
+        ],
       }),
     seed: "case-law",
     heapFetchMitigation: {
@@ -1247,7 +1250,7 @@ export const QUERY_PLAN_REGISTRY = [
       reason:
         "Operator-only, for one flip back: each copy of a given-up country once, and heap visits are only for pages not yet all-visible.",
     },
-    contract: planContracts["corpus-index.named-copy-count"],
+    contract: planContracts["corpus-index.named-copy-counts"],
   },
   {
     // One coverage page: the serving generation's states in primary-key

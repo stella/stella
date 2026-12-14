@@ -12,7 +12,7 @@
  * per route), the blocked states are read through theirs.
  */
 import { panic } from "better-result";
-import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
+import { inArray, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -104,24 +104,33 @@ export const readCorpusIndexNamedRoutesTx = async (
     : routes;
 };
 
-/** How many entities the generation's states name an applied copy of on one index. */
-export const corpusIndexNamedCopyCountQuery = (
-  target: NamedRoutesTarget & { indexId: string },
+/** How many entities the generation's states name an applied copy of, per index. */
+export const corpusIndexNamedCopyCountsQuery = (
+  target: NamedRoutesTarget & { indexIds: readonly string[] },
 ): SQL => sql`
-    SELECT count(*)::int AS named
+    SELECT ${states.appliedIndexId} AS index_id, count(*)::int AS named
     FROM ${states}
     WHERE ${ofGeneration(target)}
-        AND ${states.appliedIndexId} = ${target.indexId}
-        AND ${namesAppliedCopy}`;
+        AND ${inArray(states.appliedIndexId, [...target.indexIds])}
+        AND ${namesAppliedCopy}
+    GROUP BY ${states.appliedIndexId}`;
 
+/** The counts by index id; an index no state names a copy on has no entry. */
 export const countCorpusIndexNamedCopiesTx = async (
   tx: Transaction,
-  target: NamedRoutesTarget & { indexId: string },
-): Promise<number> => {
-  const row = executedRows(
-    await tx.execute(corpusIndexNamedCopyCountQuery(target)),
-  ).at(0);
-  return isRecord(row) && typeof row["named"] === "number"
-    ? row["named"]
-    : panic("Malformed named copy count");
+  target: NamedRoutesTarget & { indexIds: readonly string[] },
+): Promise<ReadonlyMap<string, number>> => {
+  if (target.indexIds.length === 0) {
+    return new Map();
+  }
+  return new Map(
+    executedRows(await tx.execute(corpusIndexNamedCopyCountsQuery(target))).map(
+      (row) =>
+        isRecord(row) &&
+        typeof row["index_id"] === "string" &&
+        typeof row["named"] === "number"
+          ? [row["index_id"], row["named"]]
+          : panic("Malformed named copy count"),
+    ),
+  );
 };
