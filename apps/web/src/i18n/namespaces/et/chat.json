@@ -382,9 +382,9 @@
     "diagramUnavailable": "Seda diagrammi ei õnnestunud kuvada. Selle lähtekood on allpool.",
     "dictate": "Dikteeri",
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see sellele saidile oma brauseris.",
-    "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationFailed": "Salvestist ei õnnestunud transkribeerida. Proovi uuesti.",
     "dictationFinish": "Lõpeta dikteerimine",
+    "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",
     "documentPassageCitation": "Ava dokument tsiteeritud kohast",
@@ -1223,6 +1223,10 @@
     "pageDescription": "Märkused ja kontekst, mida assistent vestlustes meeles peab.",
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "Kui see on sisse lülitatud, kaasatakse assistendi vastustesse teie isiklikud ja kaasuse märkmed. Büroo juhised kehtivad ka peatamise korral.",
+      "title": "Kasuta mälu vastustes"
+    },
     "restoredToast": "Mälu taastatud",
     "sources": {
       "extracted": "Eraldatud",

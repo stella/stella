@@ -12,6 +12,7 @@ type WorkspaceNavigationStatusScope =
 
 export type MemoryScope = "organization" | "user" | "workspace";
 export type MemoryStatus = "suggested" | "active" | "stale" | "archived";
+export type MemoryReadMode = "on" | "paused";
 type MemoryKind =
   "preference" | "instruction" | "fact" | "decision" | "relationship";
 
@@ -114,6 +115,20 @@ export const deleteMemory = async (memoryId: string) => {
       memoryId: toSafeId<"aiMemory">(memoryId),
     })
     .delete();
+  return unwrapApiResponse(response);
+};
+
+export const fetchMemoryPreferences = async (options?: {
+  signal?: AbortSignal | undefined;
+}) => {
+  const response = await api.memories.preferences.get(
+    options?.signal ? { fetch: { signal: options.signal } } : undefined,
+  );
+  return unwrapApiResponse(response);
+};
+
+export const updateMemoryPreferences = async (readMode: MemoryReadMode) => {
+  const response = await api.memories.preferences.patch({ readMode });
   return unwrapApiResponse(response);
 };
 

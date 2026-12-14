@@ -29,6 +29,7 @@ import {
   MEMORY_TABS,
   MemoryCardsPending,
 } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
+import { MemoryReadToggle } from "@/routes/_protected.settings/-components/account/memory/memory-read-toggle";
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
 import { memoriesOptions } from "@/routes/_protected.settings/-queries/memories";
@@ -49,30 +50,34 @@ const TAB_TO_SCOPE = {
 
 export const MemoryPanel = () => {
   const t = useTranslations();
+  const activeOrganizationId = useActiveOrganizationId();
   const [tab, setTab] = useState<MemoryTab>(MEMORY_TABS[0].key);
   const canManageFirmMemory = usePermissions({ firmMemory: ["create"] });
   const canManageWorkspaceMemory = usePermissions({ workspace: ["update"] });
 
   return (
-    <Tabs onValueChange={setTab} value={tab}>
-      <TabsList>
-        {MEMORY_TABS.map((entry) => (
-          <TabsTab key={entry.key} value={entry.key}>
-            {t(entry.labelKey)}
-          </TabsTab>
-        ))}
-      </TabsList>
+    <div className={MEMORY_TAB_CONTENT_CLASS}>
+      <MemoryReadToggle activeOrganizationId={activeOrganizationId} />
+      <Tabs onValueChange={setTab} value={tab}>
+        <TabsList>
+          {MEMORY_TABS.map((entry) => (
+            <TabsTab key={entry.key} value={entry.key}>
+              {t(entry.labelKey)}
+            </TabsTab>
+          ))}
+        </TabsList>
 
-      <TabsPanel value="mine">
-        <MineMemories />
-      </TabsPanel>
-      <TabsPanel value="firm">
-        <FirmMemories canManage={canManageFirmMemory} />
-      </TabsPanel>
-      <TabsPanel value="matter">
-        <MatterMemories canManage={canManageWorkspaceMemory} />
-      </TabsPanel>
-    </Tabs>
+        <TabsPanel value="mine">
+          <MineMemories />
+        </TabsPanel>
+        <TabsPanel value="firm">
+          <FirmMemories canManage={canManageFirmMemory} />
+        </TabsPanel>
+        <TabsPanel value="matter">
+          <MatterMemories canManage={canManageWorkspaceMemory} />
+        </TabsPanel>
+      </Tabs>
+    </div>
   );
 };
 

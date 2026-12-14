@@ -382,9 +382,9 @@
     "diagramUnavailable": "Šo diagrammu neizdevās attēlot. Tās pirmkods ir redzams zemāk.",
     "dictate": "Diktēt",
     "dictationDenied": "Diktēšanai vajag mikrofonu. Atļaujiet to šai vietnei savā pārlūkprogrammā.",
-    "dictationNoMicrophone": "Mikrofons netika atrasts. Pievienojiet mikrofonu un mēģiniet vēlreiz.",
     "dictationFailed": "Ierakstu neizdevās transkribēt. Mēģiniet vēlreiz.",
     "dictationFinish": "Pabeigt diktēšanu",
+    "dictationNoMicrophone": "Mikrofons netika atrasts. Pievienojiet mikrofonu un mēģiniet vēlreiz.",
     "dictationSilent": "Runa netika sadzirdēta.",
     "dictationTranscribing": "Transkribē…",
     "documentPassageCitation": "Atvērt dokumentu citētajā vietā",
@@ -1223,6 +1223,10 @@
     "pageDescription": "Piezīmes un konteksts, ko asistents atceras visās tērzēšanās.",
     "pageTitle": "Atmiņa",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "Kad ieslēgts, jūsu personīgās un lietu piezīmes tiek iekļautas asistenta atbildēs. Biroja norādījumi ir spēkā arī pauzes laikā.",
+      "title": "Izmantot atmiņu atbildēs"
+    },
     "restoredToast": "Atmiņa atjaunota",
     "sources": {
       "extracted": "Iegūts",

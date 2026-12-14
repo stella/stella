@@ -59,6 +59,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   agent_skill_revisions: { type: "exported" },
   agent_skills: { type: "exported" },
   ai_memories: { type: "exported" },
+  ai_memory_user_settings: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   anonymization_allowlist_entries: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,

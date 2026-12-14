@@ -382,9 +382,9 @@
     "diagramUnavailable": "Ezt a diagramot nem sikerült megjeleníteni. A forráskódja alább látható.",
     "dictate": "Diktálás",
     "dictationDenied": "A diktáláshoz mikrofon kell. Engedélyezze ehhez a webhelyhez a böngészőjében.",
-    "dictationNoMicrophone": "Nem található mikrofon. Csatlakoztasson egy mikrofont, majd próbálja újra.",
     "dictationFailed": "A felvételt nem sikerült átírni. Próbáld újra.",
     "dictationFinish": "Diktálás befejezése",
+    "dictationNoMicrophone": "Nem található mikrofon. Csatlakoztasson egy mikrofont, majd próbálja újra.",
     "dictationSilent": "Nem hallatszott beszéd.",
     "dictationTranscribing": "Átírás…",
     "documentPassageCitation": "A dokumentum megnyitása az idézett résznél",
@@ -1223,6 +1223,10 @@
     "pageDescription": "Megjegyzések és kontextus, amelyekre az asszisztens a csevegések között is emlékszik.",
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "Ha be van kapcsolva, a személyes és ügyszintű megjegyzések megjelennek az asszisztens válaszaiban. Az irodai utasítások szüneteltetéskor is érvényben maradnak.",
+      "title": "Memória használata a válaszokban"
+    },
     "restoredToast": "Emlék visszaállítva",
     "sources": {
       "extracted": "Kinyerve",

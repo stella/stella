@@ -2,6 +2,10 @@ import createMemory from "@/api/handlers/memories/create";
 import createFirmMemory from "@/api/handlers/memories/create-firm";
 import deleteMemory from "@/api/handlers/memories/delete";
 import listMemories from "@/api/handlers/memories/list";
+import {
+  getMemoryPreferences,
+  updateMemoryPreferences,
+} from "@/api/handlers/memories/preferences";
 import updateMemory from "@/api/handlers/memories/update";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
@@ -16,6 +20,10 @@ export const memoriesRoute = routes(
   {
     "/": { GET: listMemories, POST: createMemory },
     "/firm": { POST: createFirmMemory },
+    "/preferences": {
+      GET: getMemoryPreferences,
+      PATCH: updateMemoryPreferences,
+    },
     "/:memoryId": { PATCH: updateMemory, DELETE: deleteMemory },
   },
   {

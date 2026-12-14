@@ -131,6 +131,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One consent and preference row per organization and user, deleted on organization offboarding or with its organization or user.",
   },
+  ai_memory_user_settings: {
+    boundedBy:
+      "One AI memory read-mode preference row per organization and user, deleted on organization offboarding or with its organization or user.",
+  },
   billing_arrangements: {
     boundedBy: "Organization-owned billing configuration and deletion.",
   },

@@ -382,9 +382,9 @@
     "diagramUnavailable": "Impossible d’afficher ce diagramme. Son code source figure ci-dessous.",
     "dictate": "Dicter",
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour ce site dans votre navigateur.",
-    "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationFailed": "L’enregistrement n’a pas pu être transcrit. Réessayez.",
     "dictationFinish": "Terminer la dictée",
+    "dictationNoMicrophone": "Aucun micro n'a été détecté. Branchez un micro et réessayez.",
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTranscribing": "Transcription…",
     "documentPassageCitation": "Ouvrir le document au passage cité",
@@ -1223,6 +1223,10 @@
     "pageDescription": "Notes et contexte dont l'assistant se souvient d'une conversation à l'autre.",
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "Lorsque cette option est activée, vos notes personnelles et celles liées aux dossiers sont prises en compte dans les réponses de l’assistant. Les instructions du cabinet restent appliquées en cas de pause.",
+      "title": "Utiliser la mémoire dans les réponses"
+    },
     "restoredToast": "Mémoire restaurée",
     "sources": {
       "extracted": "Extrait",

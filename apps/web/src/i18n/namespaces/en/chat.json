@@ -382,9 +382,9 @@
     "diagramUnavailable": "This diagram could not be rendered. Its source is shown below.",
     "dictate": "Dictate",
     "dictationDenied": "Dictation needs the microphone. Allow it for this site in your browser.",
-    "dictationNoMicrophone": "No microphone was found. Connect a microphone and try again.",
     "dictationFailed": "The recording could not be transcribed. Try again.",
     "dictationFinish": "Done dictating",
+    "dictationNoMicrophone": "No microphone was found. Connect a microphone and try again.",
     "dictationSilent": "No speech was heard.",
     "dictationTranscribing": "Transcribing…",
     "documentPassageCitation": "Open the document at the quoted passage",
@@ -1223,6 +1223,10 @@
     "pageDescription": "Notes and context the assistant remembers across chats.",
     "pageTitle": "Memory",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "When enabled, your personal and matter memories are included in assistant responses. Firm instructions still apply when paused.",
+      "title": "Use memory in responses"
+    },
     "restoredToast": "Memory restored",
     "sources": {
       "extracted": "Extracted",

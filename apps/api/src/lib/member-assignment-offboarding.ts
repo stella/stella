@@ -19,6 +19,7 @@ import {
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
+  aiMemoryUserSettings,
   BILLING_STATUS,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
@@ -1633,6 +1634,14 @@ const clearMemberScopedData = async (options: ClearMemberScopedDataOptions) => {
             eq(billingDraftUserSettings.userId, userId),
           ),
         );
+      await scopedTx
+        .delete(aiMemoryUserSettings)
+        .where(
+          and(
+            eq(aiMemoryUserSettings.organizationId, organizationId),
+            eq(aiMemoryUserSettings.userId, userId),
+          ),
+        );
       // The member's phones in this organization, with the keys their Lock
       // Screen buttons act with.
       await scopedTx
@@ -2001,6 +2010,7 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   MemberCleanupDisposition,
 ])[] = [
   [billingDraftUserSettings.userId, "cleared"],
+  [aiMemoryUserSettings.userId, "cleared"],
   [requestIdempotencyReceipts.userId, "cleared"],
   [requestIdempotencyReceipts.responseBody, "cleared"],
   [member.userId, "cleared"],

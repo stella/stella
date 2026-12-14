@@ -47,6 +47,7 @@ import {
   accountExports,
   agentSkills,
   aiMemories,
+  aiMemoryUserSettings,
   billingDraftUserSettings,
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
@@ -1787,6 +1788,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   legalReaderAnnotations,
   savedTimeNarratives,
   billingDraftUserSettings,
+  aiMemoryUserSettings,
   savedSearches,
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
@@ -1829,6 +1831,10 @@ export const deletePersonalRecords = async (
   await tx
     .delete(billingDraftUserSettings)
     .where(eq(billingDraftUserSettings.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx
+    .delete(aiMemoryUserSettings)
+    .where(eq(aiMemoryUserSettings.userId, currentUserId));
   await tx.execute(
     sql`SELECT set_config(${ACCOUNT_ERASURE_USER_SETTING}, '', true)`,
   );

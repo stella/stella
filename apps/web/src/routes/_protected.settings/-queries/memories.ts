@@ -1,10 +1,14 @@
-import { infiniteQueryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { fetchMemoriesPage } from "@/lib/memory-api";
+import { fetchMemoriesPage, fetchMemoryPreferences } from "@/lib/memory-api";
 import type { MemoryScope, MemoryStatus } from "@/lib/memory-api";
 
-export type { MemoryListItem, MemoryScope } from "@/lib/memory-api";
+export type {
+  MemoryListItem,
+  MemoryReadMode,
+  MemoryScope,
+} from "@/lib/memory-api";
 
 const MEMORIES_PAGE_SIZE = 50;
 const INITIAL_PAGE_CURSOR = "";
@@ -20,6 +24,8 @@ type MemoriesPageKey = {
 export const memoriesKeys = {
   all: (activeOrganizationId: string) =>
     ["memories", activeOrganizationId] as const,
+  preferences: (activeOrganizationId: string, userId: string) =>
+    [...memoriesKeys.all(activeOrganizationId), userId, "preferences"] as const,
   list: (key: MemoriesPageKey) => [
     ...memoriesKeys.all(key.activeOrganizationId),
     key.userId,
@@ -29,6 +35,20 @@ export const memoriesKeys = {
     key.workspaceId ?? "any-workspace",
   ],
 };
+
+type MemoryPreferencesOptionsInput = {
+  activeOrganizationId: string;
+  userId: string;
+};
+
+export const memoryPreferencesOptions = ({
+  activeOrganizationId,
+  userId,
+}: MemoryPreferencesOptionsInput) =>
+  queryOptions({
+    queryKey: memoriesKeys.preferences(activeOrganizationId, userId),
+    queryFn: async ({ signal }) => await fetchMemoryPreferences({ signal }),
+  });
 
 type MemoriesOptionsInput = MemoriesPageKey;
 

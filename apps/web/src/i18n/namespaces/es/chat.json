@@ -382,9 +382,9 @@
     "diagramUnavailable": "No se ha podido mostrar este diagrama. Debajo aparece su código fuente.",
     "dictate": "Dictar",
     "dictationDenied": "El dictado necesita el micrófono. Permítelo para este sitio en tu navegador.",
-    "dictationNoMicrophone": "No se encontró ningún micrófono. Conecta un micrófono e inténtalo de nuevo.",
     "dictationFailed": "No se pudo transcribir la grabación. Inténtalo de nuevo.",
     "dictationFinish": "Terminar dictado",
+    "dictationNoMicrophone": "No se encontró ningún micrófono. Conecta un micrófono e inténtalo de nuevo.",
     "dictationSilent": "No se oyó ninguna voz.",
     "dictationTranscribing": "Transcribiendo…",
     "documentPassageCitation": "Abrir el documento en el pasaje citado",
@@ -1223,6 +1223,10 @@
     "pageDescription": "Notas y contexto que el asistente recuerda entre chats.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "Cuando está activada, tus notas personales y las de los asuntos se incluyen en las respuestas del asistente. Las instrucciones del despacho siguen aplicándose si se pausa.",
+      "title": "Usar la memoria en las respuestas"
+    },
     "restoredToast": "Recuerdo restaurado",
     "sources": {
       "extracted": "Extraído",

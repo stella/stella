@@ -382,9 +382,9 @@
     "diagramUnavailable": "Šios diagramos nepavyko atvaizduoti. Jos šaltinio kodas pateiktas žemiau.",
     "dictate": "Diktuoti",
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį šiai svetainei savo naršyklėje.",
-    "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationFailed": "Įrašo nepavyko transkribuoti. Bandykite dar kartą.",
     "dictationFinish": "Baigti diktuoti",
+    "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
     "documentPassageCitation": "Atidaryti dokumentą cituotoje vietoje",
@@ -1223,6 +1223,10 @@
     "pageDescription": "Pastabos ir kontekstas, kuriuos asistentas įsimena visuose pokalbiuose.",
     "pageTitle": "Atmintis",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "Kai įjungta, jūsų asmeninės ir bylų pastabos įtraukiamos į asistento atsakymus. Kontoros nurodymai galioja ir pristabdžius.",
+      "title": "Naudoti atmintį atsakymuose"
+    },
     "restoredToast": "Atmintis atkurta",
     "sources": {
       "extracted": "Išgauta",

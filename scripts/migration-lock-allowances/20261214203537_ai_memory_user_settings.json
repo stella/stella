@@ -1,0 +1,5 @@
+{
+  "create-table-references": "Creates the new ai_memory_user_settings table with foreign keys to organization and user under 1s lock_timeout (zero existing rows).",
+  "row-level-security": "Enables and forces tenant and user RLS on the newly created ai_memory_user_settings table in the same migration (zero existing rows).",
+  "create-policy": "Creates tenant-isolation and account-erasure RLS policies on the newly created ai_memory_user_settings table in the same migration."
+}

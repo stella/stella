@@ -139,6 +139,7 @@ const TABLE_CLASSIFICATIONS = {
   agentSkillRevisions: FORMAT_SCOPE_EXCLUSION,
   agentSkills: FORMAT_SCOPE_EXCLUSION,
   aiMemories: FORMAT_SCOPE_EXCLUSION,
+  aiMemoryUserSettings: FORMAT_SCOPE_EXCLUSION,
   anonymizationAllowlistEntries: FORMAT_SCOPE_EXCLUSION,
   anonymizationBlacklistEntries: FORMAT_SCOPE_EXCLUSION,
   dictationVocabularyTerms: FORMAT_SCOPE_EXCLUSION,

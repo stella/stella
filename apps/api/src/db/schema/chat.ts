@@ -16,6 +16,7 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner-stored";
 
+import { accountErasureUserOwnerPolicies } from "@/api/db/account-erasure-policies";
 import { chatContentJsonb } from "@/api/db/columns";
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 import {
@@ -72,6 +73,7 @@ import {
   timestamptz,
   tsvector,
   user,
+  userOrganizationPolicies,
   xid8,
 } from "./common";
 import type {
@@ -1924,6 +1926,49 @@ export const aiMemories = p.pgTable(
     ),
     p.check("ai_memories_dedup_key_check", sql`dedup_key ~ '^[0-9a-f]{64}$'`),
     ...aiMemoryPolicies(),
+  ],
+);
+
+export const AI_MEMORY_READ_MODES = ["on", "paused"] as const;
+export type AiMemoryReadMode = (typeof AI_MEMORY_READ_MODES)[number];
+
+const AI_MEMORY_READ_MODE_SQL_VALUES = AI_MEMORY_READ_MODES.map((mode) =>
+  sql.raw(`'${mode}'`),
+);
+
+/**
+ * Per-member AI memory read preference within an organization. When `paused`,
+ * chat omits personal, matter, and firm preference memories for that member
+ * while keeping firm-wide `instruction` memories active.
+ */
+export const aiMemoryUserSettings = p.pgTable(
+  "ai_memory_user_settings",
+  {
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    userId: p
+      .text("user_id")
+      .$type<SafeId<"user">>()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    readMode: p
+      .text("read_mode", { enum: AI_MEMORY_READ_MODES })
+      .notNull()
+      .default("on"),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    p.primaryKey({ columns: [table.organizationId, table.userId] }),
+    p.check(
+      "ai_memory_user_settings_read_mode_check",
+      sql`read_mode IN (${sql.join(AI_MEMORY_READ_MODE_SQL_VALUES, sql`, `)})`,
+    ),
+    ...userOrganizationPolicies(),
+    ...accountErasureUserOwnerPolicies("ai_memory_user_settings"),
   ],
 );
 

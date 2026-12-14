@@ -8,13 +8,24 @@ import { Result } from "better-result";
  * UNTRUSTED suffix so it crosses the anonymizer before reaching a
  * third-party model.
  */
-import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  lt,
+  not,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { aiMemories } from "@/api/db/schema";
+import { aiMemories, aiMemoryUserSettings } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
@@ -110,46 +121,73 @@ export const buildMemoryPromptParts = async ({
       ELSE 2
     END`;
     const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            id: aiMemories.id,
-            content: aiMemories.content,
-            kind: aiMemories.kind,
-            pinned: aiMemories.pinned,
-            scope: aiMemories.scope,
-            workspaceId: aiMemories.workspaceId,
-          })
-          .from(aiMemories)
-          .where(
-            and(
-              eq(aiMemories.organizationId, organizationId),
-              eq(aiMemories.status, "active"),
-              sourceMatterScope,
-              or(
-                eq(aiMemories.scope, "organization"),
-                ...(personalContextAllowed(contextMode, "personalMemory")
-                  ? [
-                      and(
-                        eq(aiMemories.scope, "user"),
-                        eq(aiMemories.userId, userId),
-                      ),
-                    ]
-                  : []),
-                ...(matterScope ? [matterScope] : []),
+      safeDb((tx) => {
+        const readModeActive = not(
+          exists(
+            tx
+              .select({ one: sql`1` })
+              .from(aiMemoryUserSettings)
+              .where(
+                and(
+                  eq(aiMemoryUserSettings.organizationId, organizationId),
+                  eq(aiMemoryUserSettings.userId, userId),
+                  eq(aiMemoryUserSettings.readMode, "paused"),
+                ),
               ),
-            ),
-          )
-          // Apply matter > user > firm before the global cap, then rank
-          // pinned and recently used rows within each scope.
-          .orderBy(
-            asc(scopeRank),
-            desc(aiMemories.pinned),
-            desc(aiMemories.lastUsedAt),
-            desc(aiMemories.createdAt),
-          )
-          .limit(MEMORY_ROW_LIMIT),
-      ),
+          ),
+        );
+        return (
+          tx
+            .select({
+              id: aiMemories.id,
+              content: aiMemories.content,
+              kind: aiMemories.kind,
+              pinned: aiMemories.pinned,
+              scope: aiMemories.scope,
+              workspaceId: aiMemories.workspaceId,
+            })
+            .from(aiMemories)
+            .where(
+              and(
+                eq(aiMemories.organizationId, organizationId),
+                eq(aiMemories.status, "active"),
+                sourceMatterScope,
+                // When the member pauses memory reads, keep firm-wide instruction
+                // memories active (firm governance / house style) and omit
+                // personal, matter, and firm preference rows.
+                // sql-perf-allow: index ai_memory_user_settings_pkey, bounded by organization_id and user_id primary key InitPlan
+                or(
+                  and(
+                    eq(aiMemories.scope, "organization"),
+                    eq(aiMemories.kind, "instruction"),
+                  ),
+                  readModeActive,
+                ),
+                or(
+                  eq(aiMemories.scope, "organization"),
+                  ...(personalContextAllowed(contextMode, "personalMemory")
+                    ? [
+                        and(
+                          eq(aiMemories.scope, "user"),
+                          eq(aiMemories.userId, userId),
+                        ),
+                      ]
+                    : []),
+                  ...(matterScope ? [matterScope] : []),
+                ),
+              ),
+            )
+            // Apply matter > user > firm before the global cap, then rank
+            // pinned and recently used rows within each scope.
+            .orderBy(
+              asc(scopeRank),
+              desc(aiMemories.pinned),
+              desc(aiMemories.lastUsedAt),
+              desc(aiMemories.createdAt),
+            )
+            .limit(MEMORY_ROW_LIMIT)
+        );
+      }),
     );
 
     const { block, omittedRowCount, renderedRowIds } = renderMemoryBlock({

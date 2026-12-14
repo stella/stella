@@ -1223,6 +1223,10 @@
     "pageDescription": "Note e contesto che l’assistente ricorda tra le chat.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
+    "readMode": {
+      "description": "Quando è attiva, le tue note personali e quelle delle pratiche vengono incluse nelle risposte dell’assistente. Le istruzioni dello studio continuano ad applicarsi anche in pausa.",
+      "title": "Usa la memoria nelle risposte"
+    },
     "restoredToast": "Memoria ripristinata",
     "sources": {
       "extracted": "Estratta",
