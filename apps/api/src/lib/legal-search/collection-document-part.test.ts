@@ -158,11 +158,11 @@ test("source extensions cannot bypass the canonical descriptor projection", () =
 });
 
 test("a complete collection needs decision text in every populated representation", () => {
-  const part = {
+  const part: CollectionDocumentPart = {
     extent: COLLECTION_DOCUMENT_EXTENT.COMPLETE,
     legalSentence: null,
     keywords: [],
-  } as const;
+  };
   const empty = { text: null, sections: null, ast: null };
   for (const text of [
     "  ",
