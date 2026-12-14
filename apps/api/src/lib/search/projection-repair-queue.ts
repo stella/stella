@@ -23,6 +23,7 @@ import {
   repairContactSearchDocument,
   repairWorkspaceSearchDocument,
 } from "@/api/lib/search/index-global";
+import { lockCurrentSearchProjectionRepair } from "@/api/lib/search/projection-repair-fence";
 
 /**
  * The one path by which an entity, contact, or matter search projection is
@@ -111,15 +112,15 @@ export type SearchProjectionRepairDeps = {
 };
 
 /**
- * Marks one keyset page of the matters a contact's text reaches. It reads
- * only matter rows and links, never the contact itself.
+ * Marks one keyset page of related matters without reading the contact
+ * outside its organization scope.
  */
 const markContactWorkspacePage = async (
   tx: Transaction,
-  contact: { id: SafeId<"contact">; organizationId: SafeId<"organization"> },
+  claim: SearchProjectionRepairClaimOf<"contact">,
   after: SafeId<"workspace"> | null,
 ): Promise<SafeId<"workspace">[]> => {
-  const contactId = contact.id;
+  const contactId = toSafeId<"contact">(claim.sourceId);
   const rows = await tx
     .select({ id: workspaces.id })
     .from(workspaces)
@@ -129,7 +130,7 @@ const markContactWorkspacePage = async (
     )
     .where(
       and(
-        eq(workspaces.organizationId, contact.organizationId),
+        eq(workspaces.organizationId, claim.organizationId),
         after ? gt(workspaces.id, after) : undefined,
         or(
           eq(workspaces.clientId, contactId),
@@ -140,13 +141,21 @@ const markContactWorkspacePage = async (
     .groupBy(workspaces.id)
     .orderBy(asc(workspaces.id))
     .limit(RELATED_WORKSPACE_REPAIR_BATCH_SIZE);
+  // Each page commits separately from the contact projection. A worker
+  // superseded between pages must not restart a matter's retry schedule.
+  if (
+    rows.length === 0 ||
+    !(await lockCurrentSearchProjectionRepair(tx, claim))
+  ) {
+    return [];
+  }
   const ids = rows.map(({ id }) => id);
   await enqueueWorkspaceSearchRepairs(tx, ids);
   return ids;
 };
 
 const enqueueAndFlushContactWorkspaces = async (
-  contact: { id: SafeId<"contact">; organizationId: SafeId<"organization"> },
+  claim: SearchProjectionRepairClaimOf<"contact">,
   database: SearchProjectionRepairDatabase,
 ): Promise<void> => {
   let after: SafeId<"workspace"> | null = null;
@@ -156,7 +165,7 @@ const enqueueAndFlushContactWorkspaces = async (
     const workspaceIds = await withAggregateTransaction(
       database,
       async (tx): Promise<SafeId<"workspace">[]> =>
-        await markContactWorkspacePage(tx, contact, pageAfter),
+        await markContactWorkspacePage(tx, claim, pageAfter),
     );
     if (workspaceIds.length === 0) {
       return;
@@ -189,10 +198,7 @@ const repairContactProjection = async (
     organizationId,
     async (tx) => await repairContactSearchDocument(claim, tx),
   );
-  await enqueueAndFlushContactWorkspaces(
-    { id: toSafeId<"contact">(claim.sourceId), organizationId },
-    database,
-  );
+  await enqueueAndFlushContactWorkspaces(claim, database);
 };
 
 /**
