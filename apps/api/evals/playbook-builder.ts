@@ -108,8 +108,12 @@ import type {
   WrittenQuestion,
 } from "./lib/playbook-builder-scenarios";
 import {
+  answerableText,
   findUnchangedResends,
   judgeQuestion,
+  judgeStatedFigures,
+  judgeTermsAbout,
+  offeredText,
 } from "./lib/playbook-builder-score";
 import {
   DEFAULT_PLAYBOOK_EVAL_MODELS,
@@ -762,17 +766,46 @@ const runScenario = async ({
     }
     const asked: AskedQuestion[] = [];
     const judged = await Promise.all(
-      questions.map(async (question) => ({
-        question,
-        judgements: await judgeQuestion(judge, question),
-      })),
+      questions.map(async (question) => {
+        const passage = answerableText(question);
+        const answers = offeredText(question);
+        const [judgements, figures, offered, terms] = await Promise.all([
+          judgeQuestion(judge, question),
+          judgeStatedFigures({ judge, figures: scenario.figures, passage }),
+          judgeStatedFigures({
+            judge,
+            figures: answers === "" ? [] : scenario.offers,
+            passage: answers,
+          }),
+          judgeTermsAbout({ judge, terms: scenario.terms, passage }),
+        ]);
+        return { question, judgements, figures, offered, terms };
+      }),
     );
-    for (const { question, judgements } of judged) {
+    for (const { question, judgements, figures, offered, terms } of judged) {
       if (Result.isError(judgements)) {
         judgeFailures.push(judgements.error.message);
         return null;
       }
-      asked.push({ ...question, judgements: judgements.value });
+      if (Result.isError(figures)) {
+        judgeFailures.push(figures.error.message);
+        return null;
+      }
+      if (Result.isError(offered)) {
+        judgeFailures.push(offered.error.message);
+        return null;
+      }
+      if (Result.isError(terms)) {
+        judgeFailures.push(terms.error.message);
+        return null;
+      }
+      asked.push({
+        ...question,
+        judgements: judgements.value,
+        figures: figures.value,
+        offered: offered.value,
+        terms: terms.value,
+      });
     }
     return asked;
   };
@@ -847,17 +880,26 @@ const runScenario = async ({
   if (error !== null || askFailures.length > 0) {
     return failed([...askFailures, ...(error === null ? [] : [error])]);
   }
-  const judged = await judgeBuilderRun({ judge, events, replies });
+  const playbooks = store.playbooks();
+  const judged = await judgeBuilderRun({
+    judge,
+    events,
+    replies,
+    figures: scenario.figures,
+    terms: scenario.terms,
+    playbooks,
+  });
   if (Result.isError(judged)) {
     return failed([`judge: ${judged.error.message}`]);
   }
-  const playbooks = store.playbooks();
   const defects = scoreScenario(scenario, {
     surface,
     documentedReads: new Set(skill.documentedChatReads),
     events: judged.value.events,
     replies: judged.value.replies,
     playbooks,
+    statesFigure: judged.value.statesFigure,
+    isAboutTerm: judged.value.isAboutTerm,
   });
   // What the tool stored must be what the HTTP route would have accepted.
   if (

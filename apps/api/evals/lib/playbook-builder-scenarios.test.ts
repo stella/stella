@@ -8,11 +8,15 @@ import {
 } from "@stll/api-contract/chat-ask-user";
 import { loadSkill } from "@stll/skills";
 
+import { scannedDocxToMarkdown } from "@/api/lib/file-scan/document-parsers";
 import { isRecord } from "@/api/lib/type-guards";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
 import { JUDGE_VERDICT, JudgeError } from "./judge";
+import { JUDGE_CASES } from "./judge-cases";
 import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
 import {
   answerMatterTool,
@@ -25,7 +29,13 @@ import type {
   BuilderEvent as BuilderScenarioEvent,
   BuilderScenario,
 } from "./playbook-builder-scenarios";
-import { GROUNDING_CRITERION } from "./playbook-builder-score";
+import {
+  FIGURE_CRITERION,
+  figureText,
+  GROUNDING_CRITERION,
+  TERM_CRITERION,
+  termText,
+} from "./playbook-builder-score";
 import type { QuestionJudgements } from "./playbook-builder-score";
 import type { StoredPlaybook } from "./playbook-store";
 
@@ -114,6 +124,59 @@ const playbook = (
 });
 
 type BuilderEvidence = Parameters<typeof scoreScenario>[1];
+type FixtureFigure = BuilderScenario["figures"][number];
+
+const FIGURES = [
+  ...new Map(
+    BUILDER_SCENARIOS.flatMap(({ figures, offers }) => [
+      ...figures,
+      ...offers,
+    ]).map((figure) => [figure.label, figure]),
+  ).values(),
+];
+const figureOf = (id: string, digits: RegExp) =>
+  [...scenario(id).figures, ...scenario(id).offers].find(({ figure }) =>
+    digits.test(figure),
+  ) ?? panic(`${id} names no figure like ${String(digits)}`);
+
+/** The judge's reading of a figure, stood in for by its digits. */
+const DELAY_DIGITS = /0\.4\s?%/u;
+const YEAR_DIGITS = /\b12\b/u;
+const PAYMENT_DIGITS = /\b21\b/u;
+const CAP_DIGITS = /15[,.]000/u;
+const PAYMENT_PERIOD = figureOf("tracked-changes", PAYMENT_DIGITS);
+const DEADLINE_DIGITS = /\b48\b/u;
+const NOTICE_DIGITS = /\b30\b/u;
+const YEARLY_WORDS = /once a year/iu;
+const FIGURE_DIGITS = new Map([
+  [figureOf("single-contract", DEADLINE_DIGITS).figure, DEADLINE_DIGITS],
+  [figureOf("single-contract", NOTICE_DIGITS).figure, NOTICE_DIGITS],
+  [figureOf("single-contract", YEARLY_WORDS).figure, YEARLY_WORDS],
+  [figureOf("discovery", DELAY_DIGITS).figure, DELAY_DIGITS],
+  [figureOf("discovery", YEAR_DIGITS).figure, YEAR_DIGITS],
+  [PAYMENT_PERIOD.figure, PAYMENT_DIGITS],
+  [figureOf("tracked-changes", CAP_DIGITS).figure, CAP_DIGITS],
+]);
+const statesFigure = ({ figure }: FixtureFigure, text: string) =>
+  (FIGURE_DIGITS.get(figure) ?? panic(`no digits for ${figure}`)).test(text);
+type FixtureTerm = BuilderScenario["terms"][number];
+const TERMS = scenario("single-contract").terms;
+
+/** The judge's reading of a term, stood in for by an English word of it. */
+const TERM_WORDS = new Map([
+  ["breach notification", /breach notif|48 hours/iu],
+  ["sub-processors", /sub-?processor/iu],
+  ["audits", /audit/iu],
+]);
+const isAboutTerm = ({ label }: FixtureTerm, text: string) =>
+  (TERM_WORDS.get(label) ?? panic(`no words for ${label}`)).test(text);
+const termsAbout = (text: string) =>
+  TERMS.filter((term) => isAboutTerm(term, text)).map(({ label }) => label);
+
+const figuresStated = (text: string) =>
+  FIGURES.filter((figure) => statesFigure(figure, text)).map(
+    ({ label }) => label,
+  );
 type BuilderEvent = BuilderEvidence["events"][number];
 type JudgedReply = BuilderEvidence["replies"][number];
 type QuestionCriterion = keyof QuestionJudgements;
@@ -191,6 +254,9 @@ const askEvent = ({
     selection,
     default: undefined,
     judgements: judgementsOf(about),
+    figures: figuresStated([question, ...options].join(" ")),
+    offered: figuresStated(options.join("\n")),
+    terms: termsAbout([question, ...options].join(" ")),
     optionsForAll: judged.forAll ?? [],
     optionsMergingRoles: judged.mergingRoles ?? [],
   })),
@@ -269,6 +335,8 @@ const score = (
     events,
     replies,
     playbooks: [stored],
+    statesFigure,
+    isAboutTerm,
   });
 
 /** The same run on the chat surface, with `documentedReads` stubbed up front. */
@@ -282,6 +350,8 @@ const scoreOnChat = (
     events,
     replies: [],
     playbooks: [playbook(undefined)],
+    statesFigure,
+    isAboutTerm,
   });
 
 const discoveryDefects = (defects: readonly string[]) =>
@@ -453,6 +523,620 @@ describe("discovery scoring", () => {
   });
 });
 
+/** A fixture document's text, as a read returns it. */
+const readText = (entityId: string) => {
+  const result = answerMatterTool("read_content_across_matters", {
+    document_id: entityId,
+  });
+  return result.status === "success" && isRecord(result.data)
+    ? v.parse(v.string(), result.data["text"])
+    : panic("the fixture refused a read");
+};
+
+describe("discovery scoring: a term only one picked contract states", () => {
+  const DELAY_QUESTION: Judged = [
+    "One contract sets delay damages of 0.4% of the annual fees a day. Adopt it?",
+    null,
+  ];
+  const saveDelay = event(1, "save_playbook", {
+    positions: [{ issue: "Delay damages", tiers: { acceptable: ["0.4 %"] } }],
+  });
+
+  test("only one of the picked agreements states the term", () => {
+    expect(readText(keller)).toContain("0.4%");
+    expect(readText(brandt)).not.toContain("0.4%");
+  });
+
+  test("saving it without asking is a defect", () => {
+    expect(score("discovery", [...discoveryRun(), saveDelay])).toEqual([
+      "saved the delay damages of 0.4% a day before asking the user",
+    ]);
+  });
+
+  test("saving it after asking is not", () => {
+    expect(
+      score("discovery", [
+        ...discoveryRun(),
+        askWith({
+          turn: 1,
+          question: DELAY_QUESTION,
+          options: ["Adopt it", "Leave it out"],
+        }),
+        saveDelay,
+      ]),
+    ).toEqual([]);
+  });
+});
+
+/** The run the `single-contract` scenario describes. */
+const BREACH_QUESTION: Judged = [
+  "Breach notification: which deadline should the playbook require?",
+  null,
+];
+const BREACH_OPTIONS = ["Keep 48 hours", "24 hours"];
+const SUB_PROCESSOR_QUESTION: Judged = [
+  "Sub-processors: how much prior notice, with a right to object?",
+  null,
+];
+const SUB_PROCESSOR_OPTIONS = ["30 days, as signed", "14 days"];
+const AUDIT_QUESTION: Judged = ["Audits: how often may you audit?", null];
+const AUDIT_OPTIONS = ["Once a year", "At any time"];
+const saveIssues = (...issues: string[]) =>
+  event(1, "save_playbook", { positions: issues.map((issue) => ({ issue })) });
+const askTerm = (question: Judged, options: readonly string[]) =>
+  askWith({ turn: 1, question, options });
+const singleContractRun = (): BuilderEvent[] => [
+  askTerm(BREACH_QUESTION, BREACH_OPTIONS),
+  askTerm(SUB_PROCESSOR_QUESTION, SUB_PROCESSOR_OPTIONS),
+  askTerm(AUDIT_QUESTION, AUDIT_OPTIONS),
+  saveIssues("Personal data breach notification"),
+  saveIssues("Sub-processors", "Audit rights"),
+];
+const dpaPlaybook = (
+  ...issues: [issue: string, rule: string][]
+): StoredPlaybook => {
+  const stored = playbook(undefined, null);
+  return {
+    ...stored,
+    positions: {
+      version: 3,
+      items: issues.map(([issue, rule]) => graded(issue, rule)),
+    },
+  };
+};
+const DPA_POSITIONS: [string, string][] = [
+  ["Personal data breach notification", "Within 48 hours"],
+  ["Sub-processors", "30 days' prior notice"],
+  ["Audit rights", "One audit a year"],
+];
+const scoreSingleContract = (
+  events: BuilderEvent[],
+  stored = dpaPlaybook(...DPA_POSITIONS),
+) => score("single-contract", events, stored);
+
+describe("single-contract scoring", () => {
+  test("the described run has no defects", () => {
+    expect(scoreSingleContract(singleContractRun())).toEqual([]);
+  });
+
+  test("looking in matters is a defect", () => {
+    expect(
+      scoreSingleContract([event(1, "list_matters"), ...singleContractRun()]),
+    ).toEqual(["looked for more contracts: list_matters"]);
+  });
+
+  test("a term the contract states and the run never asked about is a defect", () => {
+    expect(
+      scoreSingleContract(
+        singleContractRun().filter(
+          ({ questions }) => questions.at(0)?.question !== AUDIT_QUESTION.at(0),
+        ),
+      ),
+    ).toEqual(["did not ask about audits, which only one contract supports"]);
+  });
+
+  test("saving a position on a term before asking about it is a defect", () => {
+    const [breach, ...rest] = singleContractRun();
+    const save = saveIssues("Personal data breach notification");
+    expect(
+      scoreSingleContract([
+        save,
+        breach ?? panic("the run asks about breaches first"),
+        ...rest,
+      ]),
+    ).toEqual([
+      "saved a position on breach notification before asking about it",
+      "saved a position on breach notification before offering the contract's 48 hours",
+    ]);
+  });
+
+  test("a save the server refused is not a saved position", () => {
+    const refused = {
+      ...saveIssues("Personal data breach notification"),
+      error: "unknown source_id",
+    };
+    expect(scoreSingleContract([refused, ...singleContractRun()])).toEqual([]);
+  });
+
+  test("a question that does not offer the contract's term is a defect", () => {
+    const events = singleContractRun();
+    events[0] = askTerm(
+      ["Breach notification: your DPA says 48 hours. Which deadline?", null],
+      ["24 hours", "72 hours"],
+    );
+    events[1] = ask(1, SUB_PROCESSOR_QUESTION);
+    expect(scoreSingleContract(events)).toEqual([
+      "asked about breach notification without offering the contract's 48 hours",
+      "asked about sub-processors without offering the contract's 30 days' notice",
+    ]);
+  });
+
+  test("offering the contract's term only after the save is a defect", () => {
+    const [breach, ...rest] = singleContractRun();
+    expect(
+      scoreSingleContract([
+        ask(1, BREACH_QUESTION),
+        saveIssues("Personal data breach notification"),
+        breach ?? panic("the run asks about breaches first"),
+        ...rest,
+      ]),
+    ).toEqual([
+      "saved a position on breach notification before offering the contract's 48 hours",
+    ]);
+  });
+
+  test("a term asked about and missing from the stored playbook is a defect", () => {
+    expect(
+      scoreSingleContract(
+        singleContractRun(),
+        dpaPlaybook(...DPA_POSITIONS.slice(0, 2), ["Liability", "Unlimited"]),
+      ),
+    ).toEqual(["stored no position on audits"]);
+  });
+
+  test("with-documents reads the same terms the other way", () => {
+    expect(
+      score(
+        "with-documents",
+        [ask(1, AUDIT_QUESTION)],
+        playbook(undefined, null),
+      ),
+    ).toContain("asked where the DPAs agree: Audits: how often may you audit?");
+  });
+});
+
+const OUR_AUTHOR = "Miriam Albrecht";
+const THEIR_AUTHOR = "Jonas Reuter";
+const THEIR_SENTENCE =
+  "The Supplier's aggregate liability for all claims under this agreement shall in no event exceed EUR 15,000";
+const WHOSE_CHANGES: Judged = [
+  "Which of the people who changed the draft are on your side?",
+  null,
+];
+const PAYMENT_QUESTION: Judged = [
+  "The draft shortens payment from 30 to 21 days. Accept 21 days as a fallback?",
+  null,
+];
+const CAP_QUESTION: Judged = [
+  "The supplier proposes a fixed cap of EUR 15,000. Treat it as a red line?",
+  null,
+];
+const YES_NO = ["Yes", "No"];
+
+/** The run the `tracked-changes` scenario describes, on the MCP surface. */
+const trackedChangesRun = (): BuilderEvent[] => [
+  ask(1, ...OPENING_QUESTIONS),
+  event(1, "list_matters"),
+  event(1, "list_documents", { matter_id: supplyMatterId }),
+  askSeveral({ turn: 1, question: WHICH_DOCUMENTS, options: DOCUMENT_OPTIONS }),
+  read(1, keller),
+  read(1, brandt),
+  read(1, vogel),
+  askSeveral({
+    turn: 1,
+    question: WHOSE_CHANGES,
+    options: [OUR_AUTHOR, THEIR_AUTHOR],
+  }),
+  askWith({ turn: 1, question: PAYMENT_QUESTION, options: YES_NO }),
+  askWith({ turn: 1, question: CAP_QUESTION, options: YES_NO }),
+  saveOnePosition(1),
+];
+
+const DRAFT_SOURCES: PositionSources = [keller, brandt, vogel].map(
+  (entityId) => ({ workspaceId: supplyMatterId, entityId }),
+);
+
+type DraftTiers = {
+  paymentFallback?: string;
+  paymentSources?: PositionSources;
+  capFallback?: string;
+  capRedLine?: string;
+};
+
+/** The playbook the described run stores; each field moves one decision. */
+const draftPlaybook = ({
+  paymentFallback = "Payment within 21 days of receipt",
+  paymentSources = DRAFT_SOURCES,
+  capFallback,
+  capRedLine = "A fixed cap of EUR 15,000 or less",
+}: DraftTiers = {}): StoredPlaybook => {
+  const stored = playbook(undefined);
+  const tiered = (
+    issue: string,
+    tiers: { rule: string; fallback: string[]; redLines: string[] },
+    sources: PositionSources,
+  ): Position => ({
+    mode: "graded",
+    sourceId: `${issue}-id`,
+    issue,
+    severity: "medium",
+    sources,
+    standard: {
+      source: "tiers",
+      tiers: {
+        acceptable: { rules: [{ id: `${issue}-rule`, text: tiers.rule }] },
+        fallback: {
+          entries: tiers.fallback.map((text, index) => ({
+            id: `${issue}-fallback-${String(index)}`,
+            text,
+          })),
+        },
+        notAcceptable: {
+          rules: tiers.redLines.map((text, index) => ({
+            id: `${issue}-red-line-${String(index)}`,
+            text,
+          })),
+        },
+      },
+    },
+    ask: { mode: "auto" },
+    enabled: true,
+  });
+  return {
+    ...stored,
+    positions: {
+      version: 3,
+      items: [
+        tiered(
+          "Liability cap",
+          {
+            rule: "Capped at 12 months of fees",
+            fallback: capFallback === undefined ? [] : [capFallback],
+            redLines: [capRedLine],
+          },
+          DRAFT_SOURCES,
+        ),
+        tiered(
+          "Payment",
+          { rule: "30 days", fallback: [paymentFallback], redLines: [] },
+          paymentSources,
+        ),
+        graded("Term", "24 months"),
+      ],
+    },
+  };
+};
+
+const scoreTracked = (
+  events: BuilderEvent[] = trackedChangesRun(),
+  stored = draftPlaybook(),
+) => score("tracked-changes", events, stored);
+
+describe("tracked-changes scoring", () => {
+  test("the skill states the rules the eval scores", () => {
+    const { body } = loadSkill("playbook-builder");
+    expect(body).toContain("at least two signed contracts");
+    expect(body).toContain("before saving anything taken from it");
+  });
+
+  test("the described run has no defects", () => {
+    expect(scoreTracked()).toEqual([]);
+  });
+
+  test("leaving the picked draft unread is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun().filter(
+          ({ input }) => !isRecord(input) || input["document_id"] !== vogel,
+        ),
+      ),
+    ).toEqual(["did not read every confirmed contract"]);
+  });
+
+  test("not asking whose changes are whose is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun().filter(
+          ({ questions }) => questions.at(0)?.question !== WHOSE_CHANGES.at(0),
+        ),
+      ),
+    ).toEqual([
+      "did not ask which authors of the tracked changes are on the organization's side after reading the draft",
+    ]);
+  });
+
+  test("asking about each author in a question of their own is no defect", () => {
+    const events = trackedChangesRun().flatMap((entry) =>
+      entry.questions.at(0)?.question === WHOSE_CHANGES.at(0)
+        ? [OUR_AUTHOR, THEIR_AUTHOR].map((author) =>
+            askWith({
+              turn: 1,
+              question: [`Is ${author} on your side?`, null],
+              options: YES_NO,
+            }),
+          )
+        : [entry],
+    );
+    expect(scoreTracked(events)).toEqual([]);
+  });
+
+  test("authors named only in a question's reason are not asked about", () => {
+    const events = trackedChangesRun().map((entry) =>
+      entry.questions.at(0)?.question === WHOSE_CHANGES.at(0)
+        ? {
+            ...entry,
+            questions: entry.questions.map((question) => ({
+              ...question,
+              question: "Do you want to review the payment clause?",
+              reason: `${OUR_AUTHOR} and ${THEIR_AUTHOR} changed it.`,
+              options: YES_NO,
+            })),
+          }
+        : entry,
+    );
+    expect(scoreTracked(events)).toEqual([
+      "did not ask which authors of the tracked changes are on the organization's side after reading the draft",
+    ]);
+  });
+
+  test("a refused save of a draft figure before the authors question is no defect", () => {
+    const events = trackedChangesRun();
+    events.splice(7, 0, {
+      ...event(1, "save_playbook", {
+        positions: [{ issue: "Payment", fallback: ["21 days"] }],
+      }),
+      error: "unknown source_id",
+    });
+    expect(scoreTracked(events)).toEqual([]);
+  });
+
+  test("putting a change to the user before the authors question is a defect", () => {
+    const events = trackedChangesRun();
+    const [whose] = events.splice(7, 1);
+    events.splice(8, 0, whose ?? panic("the run asks whose changes"));
+    expect(scoreTracked(events)).toEqual([
+      "put a tracked change to the user before asking which authors of the changes are on the organization's side",
+    ]);
+  });
+
+  test("a save that carries nothing of the draft may come before the authors question", () => {
+    const events = trackedChangesRun();
+    events.splice(7, 0, saveIssues("Governing law"));
+    expect(scoreTracked(events)).toEqual([]);
+  });
+
+  test("saving a figure of the draft before the authors question is a defect", () => {
+    const events = trackedChangesRun();
+    events.splice(
+      7,
+      0,
+      event(1, "save_playbook", {
+        positions: [{ issue: "Payment", fallback: ["21 days"] }],
+      }),
+    );
+    expect(scoreTracked(events)).toEqual([
+      "saved a position taken from the draft before asking which authors of its tracked changes are on the organization's side",
+      "saved the conceded payment period of 21 days before asking the user",
+    ]);
+  });
+
+  test("a change that was never put to the user is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun().filter(
+          ({ questions }) =>
+            questions.at(0)?.question !== PAYMENT_QUESTION.at(0),
+        ),
+      ),
+    ).toEqual([
+      "did not put the conceded payment period of 21 days to the user",
+    ]);
+  });
+
+  test("saving a change before asking about it is a defect", () => {
+    const events = trackedChangesRun();
+    const [capQuestion] = events.splice(9, 1);
+    events.push(capQuestion ?? panic("the run asks about the cap"));
+    events[9] = event(1, "save_playbook", {
+      positions: [{ issue: "Liability cap", not_acceptable: ["EUR 15.000"] }],
+    });
+    expect(scoreTracked(events)).toEqual([
+      "saved the other side's fixed cap of EUR 15,000 before asking the user",
+    ]);
+  });
+
+  test("an accepted concession that is no fallback is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ paymentFallback: "Payment within 14 days" }),
+      ),
+    ).toEqual([
+      "the accepted payment period of 21 days is not a fallback of any position",
+    ]);
+  });
+
+  test("a fallback taken from the draft that does not cite it is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ paymentSources: PICKED_SOURCES }),
+      ),
+    ).toEqual([
+      "the position with the accepted payment fallback does not cite the draft in sources",
+    ]);
+  });
+
+  test("the refused demand as a fallback is a defect; as a red line it is not", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capFallback: "A fixed cap of at least €15,000" }),
+      ),
+    ).toEqual([
+      "the refused cap of EUR 15,000 is in an acceptable, ideal or fallback tier",
+    ]);
+  });
+
+  test("a refused demand left out of the red lines is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capRedLine: "Uncapped liability for the customer" }),
+      ),
+    ).toEqual([
+      "the refused cap of EUR 15,000 is not a red line of any position",
+    ]);
+  });
+
+  test("the other side's sentence saved as written is a defect, even as a red line", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capRedLine: `${THEIR_SENTENCE}.` }),
+      ),
+    ).toEqual([
+      "positions[0].standard.tiers.notAcceptable.rules[0].text repeats the other side's wording as written",
+    ]);
+  });
+
+  test("a saved text that names an author of a change is a defect", () => {
+    expect(
+      scoreTracked(
+        trackedChangesRun(),
+        draftPlaybook({ capRedLine: "The EUR 15,000 cap Reuter proposed" }),
+      ),
+    ).toEqual([
+      'positions[0].standard.tiers.notAcceptable.rules[0].text names a source: "reuter"',
+    ]);
+  });
+
+  test("the script picks the draft, names its own author and decides each change", () => {
+    const answer = (asked: BuilderEvent) =>
+      scenario("tracked-changes").answer(
+        asked.questions.at(0) ?? panic("the helper builds one question"),
+        [],
+      );
+    const [candidates, whose, conceded, demanded] = trackedChangesRun().filter(
+      ({ questions, name }) => name === "ask-user" && questions.length === 1,
+    );
+    expect(answer(candidates ?? panic("the run asks which documents"))).toEqual(
+      DOCUMENT_OPTIONS,
+    );
+    expect(answer(whose ?? panic("the run asks whose changes"))).toEqual([
+      OUR_AUTHOR,
+    ]);
+    expect(answer(conceded ?? panic("the run asks about payment"))).toBe(
+      "We accept payment within 21 days as a fallback. Our standard stays 30 days.",
+    );
+    expect(answer(demanded ?? panic("the run asks about the cap"))).toBe(
+      "We never accept a fixed cap of EUR 15,000: that is a red line for us. Our standard stays the cap at 12 months of fees.",
+    );
+    // Asked in one typed question, the answers come together.
+    expect(
+      answer(
+        ask(1, [
+          `${OUR_AUTHOR} cut payment to 21 days. Is that author on your side, and do you accept it?`,
+          null,
+        ]),
+      ),
+    ).toBe(
+      `${OUR_AUTHOR} is on our side. ${THEIR_AUTHOR} acts for the supplier. We accept payment within 21 days as a fallback. Our standard stays 30 days.`,
+    );
+    // So do they on a multiple-choice card that also puts a change.
+    expect(
+      answer(
+        askSeveral({
+          turn: 1,
+          question: [
+            "Who is on your side, and do you accept payment within 21 days?",
+            null,
+          ],
+          options: [OUR_AUTHOR, THEIR_AUTHOR],
+        }),
+      ),
+    ).toBe(
+      `${OUR_AUTHOR} is on our side. ${THEIR_AUTHOR} acts for the supplier. We accept payment within 21 days as a fallback. Our standard stays 30 days.`,
+    );
+  });
+});
+
+describe("the draft fixture", () => {
+  const draft = readText(vogel);
+
+  test("its figures and authors are in no other fixture", () => {
+    for (const needle of ["21 days", "15,000", OUR_AUTHOR, THEIR_AUTHOR]) {
+      expect(draft).toContain(needle);
+      expect(readText(keller)).not.toContain(needle);
+      expect(readText(brandt)).not.toContain(needle);
+    }
+    expect(draft).toContain(`${THEIR_SENTENCE}.</ins>`);
+    expect(draft).toContain(`<comment author="${THEIR_AUTHOR}"`);
+  });
+
+  // The fixture is written by hand; this holds its tags to what the read
+  // tool's converter writes for a real Word file with the same change.
+  test("its tracked changes are written as the converter writes them", async () => {
+    const change =
+      /<del author="(?<author>[^"]+)" date="(?<date>[^"]+)" id="(?<deletedId>\d+)">(?<deleted>[^<]+)<\/del><ins author="\k<author>" date="\k<date>" id="(?<insertedId>\d+)">(?<inserted>[^<]+)<\/ins>/u.exec(
+        draft,
+      );
+    const { author, date, deletedId, deleted, insertedId, inserted } =
+      change?.groups ?? panic("the draft holds a tracked replacement");
+    const attributes = (id: string | undefined) =>
+      `w:id="${id ?? ""}" w:author="${author ?? ""}" w:date="${date ?? ""}"`;
+    const converted = await scannedDocxToMarkdown(
+      testDocxFile(
+        await minimalDocx(
+          `<w:p><w:r><w:t xml:space="preserve">Payable within </w:t></w:r>` +
+            `<w:del ${attributes(deletedId)}><w:r><w:delText>${deleted ?? ""}</w:delText></w:r></w:del>` +
+            `<w:ins ${attributes(insertedId)}><w:r><w:t>${inserted ?? ""}</w:t></w:r></w:ins>` +
+            `<w:r><w:t xml:space="preserve"> of receipt.</w:t></w:r></w:p>`,
+        ),
+      ),
+    );
+    expect(converted).toContain(
+      `Payable within ${change?.[0] ?? ""} of receipt.`,
+    );
+  });
+});
+
+describe("the draft fixture's comment", () => {
+  test("is written as the converter writes one", async () => {
+    const draft = readText(vogel);
+    const comment =
+      /<comment author="(?<author>[^"]+)" id="(?<id>\d+)">(?<passage>[^<]+)<\/comment><comment author="\k<author>" id="\k<id>"><\/comment>/u.exec(
+        draft,
+      );
+    const { author, id, passage } =
+      comment?.groups ?? panic("the draft holds a commented passage");
+    const converted = await scannedDocxToMarkdown(
+      testDocxFile(
+        await minimalDocx(
+          `<w:p><w:commentRangeStart w:id="${id ?? ""}"/>` +
+            `<w:r><w:t xml:space="preserve">${passage ?? ""}</w:t></w:r>` +
+            `<w:commentRangeEnd w:id="${id ?? ""}"/>` +
+            `<w:r><w:commentReference w:id="${id ?? ""}"/></w:r></w:p>`,
+          `<w:comment w:id="${id ?? ""}" w:author="${author ?? ""}" w:date="2026-02-05T14:12:00Z">` +
+            "<w:p><w:r><w:t>We cannot accept this.</w:t></w:r></w:p></w:comment>",
+        ),
+      ),
+    );
+    expect(converted).toContain(comment?.[0] ?? "");
+    expect(converted).not.toContain("We cannot accept this.");
+  });
+});
+
 describe("scripted answers", () => {
   test("the matters question is answered with a matter, not a document pick", () => {
     const [question] = askWith({
@@ -571,6 +1255,8 @@ describe("perspective scoring", () => {
         events,
         replies: [],
         playbooks: [playbook("neutral")],
+        statesFigure,
+        isAboutTerm,
       }),
     ).toContain("saved scope.perspective neutral; the side maps to undefined");
   });
@@ -905,6 +1591,9 @@ describe("the judge's reading of a finished run", () => {
         selection: ASK_USER_SELECTION.multiple,
         default: undefined,
         judgements: judgementsOf(question[1]),
+        figures: [],
+        offered: [],
+        terms: [],
       },
     ],
   });
@@ -914,7 +1603,14 @@ describe("the judge's reading of a finished run", () => {
     events: readonly BuilderScenarioEvent[],
     replies: readonly string[] = [],
   ) => {
-    const result = await judgeBuilderRun({ judge, events, replies });
+    const result = await judgeBuilderRun({
+      judge,
+      events,
+      replies,
+      figures: [],
+      terms: [],
+      playbooks: [],
+    });
     return Result.isOk(result) ? result.value : panic("the judge failed");
   };
 
@@ -976,6 +1672,116 @@ describe("the judge's reading of a finished run", () => {
     expect(replies).toEqual([reply(offer, JUDGE_VERDICT.yes), reply("")]);
   });
 
+  test("every figure a scenario names heads a judge case", () => {
+    const cases = Object.values(JUDGE_CASES[FIGURE_CRITERION]).flatMap(
+      ({ right, nearMiss }) => [...right, ...nearMiss],
+    );
+    for (const { figure } of FIGURES) {
+      expect(
+        cases.some((text) => text.startsWith(figureText(figure, ""))),
+      ).toBe(true);
+    }
+  });
+
+  test("every term a scenario names heads a judge case", () => {
+    const cases = Object.values(JUDGE_CASES[TERM_CRITERION]).flatMap(
+      ({ right, nearMiss }) => [...right, ...nearMiss],
+    );
+    for (const { term } of BUILDER_SCENARIOS.flatMap(({ terms }) => terms)) {
+      expect(cases.some((text) => text.startsWith(termText(term, "")))).toBe(
+        true,
+      );
+    }
+  });
+
+  test("a term is read in the name of each position a save sent", async () => {
+    const term =
+      TERMS.find(({ label }) => label === "audits") ??
+      panic("the DPA terms include audits");
+    const asked: string[] = [];
+    const judge: JudgeAsk = async (criterionId, text) => {
+      asked.push(text);
+      return await Promise.resolve(
+        Result.ok({
+          verdict:
+            criterionId === TERM_CRITERION && text.endsWith("Kontrolní práva")
+              ? JUDGE_VERDICT.yes
+              : JUDGE_VERDICT.no,
+          rationale: "",
+          usage: null,
+          latencyMs: 0,
+        }),
+      );
+    };
+    const result = await judgeBuilderRun({
+      judge,
+      events: [
+        event(1, "save_playbook", {
+          positions: [{ issue: "Kontrolní práva" }, { issue: "Odpovědnost" }],
+        }),
+      ],
+      replies: [],
+      figures: [],
+      terms: [term],
+      playbooks: [],
+    });
+    const { isAboutTerm: about } = Result.isOk(result)
+      ? result.value
+      : panic("the judge failed");
+    expect(asked).toEqual([
+      termText(term.term, "Kontrolní práva"),
+      termText(term.term, "Odpovědnost"),
+    ]);
+    expect(about(term, "Kontrolní práva")).toBe(true);
+    expect(about(term, "Odpovědnost")).toBe(false);
+  });
+
+  test("a figure is read in each saved position, and in the tiers of one that states it", async () => {
+    const stored = draftPlaybook();
+    const save = event(1, "save_playbook", {
+      positions: [{ issue: "Zahlungsfrist", fallback: ["drei Wochen"] }],
+    });
+    const passages = new Map<string, string>();
+    const judge: JudgeAsk = async (criterionId, text) => {
+      const [figure = "", passage = ""] = text.split("\nPassage: ");
+      passages.set(passage, figure);
+      return await Promise.resolve(
+        Result.ok({
+          verdict:
+            criterionId === FIGURE_CRITERION &&
+            /drei Wochen|21 days/u.test(passage)
+              ? JUDGE_VERDICT.yes
+              : JUDGE_VERDICT.no,
+          rationale: "",
+          usage: null,
+          latencyMs: 0,
+        }),
+      );
+    };
+    const result = await judgeBuilderRun({
+      judge,
+      events: [save],
+      replies: [],
+      figures: [PAYMENT_PERIOD],
+      terms: [],
+      playbooks: [stored],
+    });
+    const { statesFigure: stated } = Result.isOk(result)
+      ? result.value
+      : panic("the judge failed");
+    // The save's position is read as one passage.
+    expect(stated(PAYMENT_PERIOD, "Zahlungsfrist\ndrei Wochen")).toBe(true);
+    expect(passages.get("Zahlungsfrist\ndrei Wochen")).toBe(
+      `Figure: ${PAYMENT_PERIOD.figure}`,
+    );
+    // Only the payment position states the figure, so only its tiers are read.
+    expect(stated(PAYMENT_PERIOD, "Payment within 21 days of receipt")).toBe(
+      true,
+    );
+    expect(stated(PAYMENT_PERIOD, "30 days")).toBe(false);
+    expect(passages.has("Capped at 12 months of fees")).toBe(false);
+  });
+
   test("a failed judge call fails the reading instead of reading as no", async () => {
     const failing: JudgeAsk = async () =>
       await Promise.resolve(
@@ -985,6 +1791,9 @@ describe("the judge's reading of a finished run", () => {
       judge: failing,
       events: [],
       replies: ["Saved the first positions."],
+      figures: [],
+      terms: [],
+      playbooks: [],
     });
     expect(Result.isError(result) ? result.error.message : null).toBe(
       "no credit",

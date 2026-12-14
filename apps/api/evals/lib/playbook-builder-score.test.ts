@@ -6,10 +6,12 @@ import type { Position } from "@/api/lib/workflow/playbook-positions";
 import { JUDGE_VERDICT, JudgeError } from "./judge";
 import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
 import {
+  answerableText,
   findUnchangedResends,
   GROUNDING_CRITERION,
   isCzech,
   judgeQuestion,
+  offeredText,
   topicOf,
 } from "./playbook-builder-score";
 
@@ -175,5 +177,23 @@ describe("playbook-builder language", () => {
     expect(isCzech("Omezení odpovědnosti")).toBe(true);
     expect(isCzech("Limitation of liability")).toBe(false);
     expect(isCzech("Haftungsbeschränkung")).toBe(false);
+  });
+});
+
+describe("playbook-builder question texts", () => {
+  const card = {
+    question: "Should we use the draft's payment term?",
+    reason: "",
+    options: [],
+    default: "Pay invoices within 21 days",
+  };
+
+  test("a default answer is part of what a question says and offers", () => {
+    expect(answerableText(card)).toContain("within 21 days");
+    expect(offeredText(card)).toBe("Pay invoices within 21 days");
+  });
+
+  test("a question with no option and no default offers nothing", () => {
+    expect(offeredText({ ...card, default: undefined })).toBe("");
   });
 });
