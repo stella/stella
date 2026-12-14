@@ -2,7 +2,11 @@ import type { Application, Command } from "@stricli/core";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { buildApp, buildFlag } from "./build-cli-tree.js";
+import {
+  buildApp,
+  buildFlag,
+  getHandwrittenCliCommands,
+} from "./build-cli-tree.js";
 import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import type { Context } from "./context.js";
@@ -282,5 +286,42 @@ describe("buildApp: deployment command projection", () => {
     const all = new Map(briefs(buildApp(generatedRouteMap).root, []));
     expect([...projected.keys()]).toEqual([...all.keys()]);
     assertNoDisabledMarker(projected);
+  });
+});
+
+describe("handwritten CLI command manifest", () => {
+  test("enumerates every non-generated top-level route and validates its capability dependencies", () => {
+    const generatedTopLevel = new Set(
+      generatedRouteMap.kind === "route"
+        ? Object.keys(generatedRouteMap.children)
+        : [],
+    );
+    const root = buildApp(generatedRouteMap).root;
+    const topLevelRoutes =
+      "getAllEntries" in root
+        ? root.getAllEntries().map((entry) => entry.name.original)
+        : [];
+    const handwrittenActual = topLevelRoutes
+      .filter((name) => !generatedTopLevel.has(name))
+      .toSorted();
+
+    const handwrittenCommands = getHandwrittenCliCommands(generatedRouteMap);
+    expect(handwrittenActual).toEqual(
+      Object.keys(handwrittenCommands).toSorted(),
+    );
+
+    const catalogEntries =
+      parseCapabilityCatalog(readCapabilityCatalog()) ??
+      panic("Expected the exported capability catalog");
+    const catalogIds = new Set(catalogEntries.map((entry) => entry.id));
+
+    for (const [command, spec] of Object.entries(handwrittenCommands)) {
+      for (const capabilityId of spec.capabilities) {
+        expect(
+          catalogIds.has(capabilityId),
+          `Handwritten command "${command}" references unknown capability "${capabilityId}"`,
+        ).toBe(true);
+      }
+    }
   });
 });

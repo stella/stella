@@ -397,6 +397,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-raw-e2e-route-fulfill.fixture.ts", [
     "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill",
   ]),
+  fixtureRuleOverride("no-direct-cli-transport.fixture.ts", [
+    "no-direct-cli-transport/no-direct-cli-transport",
+  ]),
   fixtureRuleOverride("no-raw-api-error-telemetry.fixture.ts", [
     "no-raw-api-error-telemetry/no-raw-api-error-telemetry",
   ]),
@@ -2569,6 +2572,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-stable-geometry.ts",
     "./.oxlint-plugins/no-raw-e2e-router-push.ts",
     "./.oxlint-plugins/no-raw-e2e-route-fulfill.ts",
+    "./.oxlint-plugins/no-direct-cli-transport.ts",
     "./.oxlint-plugins/no-workspace-field-value-drift.ts",
     "./.oxlint-plugins/icon-button-requires-tooltip.ts",
     "./.oxlint-plugins/semantic-controls.ts",
@@ -2950,6 +2954,16 @@ const config = defineConfig({
       excludeFiles: ["apps/web/e2e/helpers/route-mock.ts"],
       rules: {
         "no-raw-e2e-route-fulfill/no-raw-e2e-route-fulfill": "error",
+      },
+    },
+    {
+      // CLI OAuth tokens carry the MCP audience and are rejected by REST /v1/*
+      // routes; commands must route through MCP capabilities or the sanctioned
+      // CLI transport owners rather than calling fetch or apiFetch directly.
+      files: ["packages/cli/src/**/*.ts"],
+      excludeFiles: ["**/*.{test,spec}.ts", "**/__tests__/**"],
+      rules: {
+        "no-direct-cli-transport/no-direct-cli-transport": "error",
       },
     },
     {
