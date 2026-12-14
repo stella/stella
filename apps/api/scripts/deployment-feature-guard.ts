@@ -360,6 +360,10 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
     "A desktop member's learned dictation fixes enforce the caller's dictation feature decision on every deployment; nothing reaches a model",
   ],
   [
+    "/v1/desktop/dictation/preferences",
+    "A desktop member's dictation preferences enforce the caller's dictation feature decision on every deployment; nothing reaches a model",
+  ],
+  [
     "/v1/desktop/dictation/models",
     "Desktop dictation lists the region's transcription models only for a caller whose cloud dictation feature decision is enabled, on every deployment",
   ],

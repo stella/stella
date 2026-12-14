@@ -1,4 +1,4 @@
-import { useForm } from "@tanstack/react-form";
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -17,6 +17,7 @@ import {
   parseLocaleMinorUnits,
 } from "@stll/money";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -46,6 +47,7 @@ type InvoiceLineEditorProps = {
   invoiceId: string;
   currency: string;
   editable: boolean;
+  onDirtyChange?: (lineId: string, dirty: boolean) => void;
 };
 
 export const InvoiceLineEditor = ({
@@ -54,6 +56,7 @@ export const InvoiceLineEditor = ({
   invoiceId,
   currency,
   editable,
+  onDirtyChange,
 }: InvoiceLineEditorProps) => {
   // The flat fee keeps its snapshotted amount and cannot be removed; the
   // server refuses both, and a flat-fee invoice holds no other line.
@@ -182,6 +185,20 @@ export const InvoiceLineEditor = ({
       line.unitPrice !== line.recordedUnitPrice ||
       Math.abs(line.netAmount) !==
         Math.abs(line.recordedNetAmount ?? line.netAmount));
+  const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+  const isDirty = useSelector(form.store, (state) => !state.isDefaultValue);
+  const isBusy = isSubmitting || reset.isPending || remove.isPending;
+  const isDirtyOrSaving = isDirty || isBusy;
+  useExternalSyncEffect(() => {
+    if (!editable || onDirtyChange === undefined) {
+      return undefined;
+    }
+    onDirtyChange(line.id, isDirtyOrSaving);
+    return () => {
+      onDirtyChange(line.id, false);
+    };
+  }, [editable, isDirtyOrSaving, line.id, onDirtyChange]);
+
   if (!editable) {
     return (
       <div className="grid grid-cols-1 gap-2 border-b p-4 last:border-0 sm:grid-cols-[1fr_7rem_9rem_9rem]">
@@ -217,6 +234,7 @@ export const InvoiceLineEditor = ({
               <Field name={field.name}>
                 <Input
                   aria-label={t("common.description")}
+                  disabled={isBusy}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
@@ -231,6 +249,7 @@ export const InvoiceLineEditor = ({
                 <Input
                   aria-label={t("billing.invoices.lineOverrides.quantity")}
                   dir="ltr"
+                  disabled={isBusy}
                   inputMode="decimal"
                   readOnly={isFlatFeeLine}
                   value={field.state.value}
@@ -249,6 +268,7 @@ export const InvoiceLineEditor = ({
                 <Input
                   aria-label={t("billing.invoiceComposer.rate")}
                   dir="ltr"
+                  disabled={isBusy}
                   inputMode="decimal"
                   readOnly={isFlatFeeLine}
                   value={field.state.value}

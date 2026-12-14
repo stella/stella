@@ -16,6 +16,7 @@ type TimerCommand =
   | {
       type: "confirm";
       id: string;
+      billable?: boolean;
       preparation:
         | {
             type: "update";
@@ -72,6 +73,9 @@ export const useTimerMutation = () => {
           unwrapApiResponse(
             await api["time-timers"]({ id: command.id }).confirm.post({
               timezoneId: user.timezoneId,
+              ...(command.billable === undefined
+                ? {}
+                : { billable: command.billable }),
             }),
           );
           return;

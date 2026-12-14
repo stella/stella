@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NS",
   "key": "cz-ns",
-  "parserVersion": 36,
+  "parserVersion": 37,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Read the print page's tabs, source line breaks and space runs as one space, as a browser shows them, so no paragraph or heading keeps the page's raw indentation."
+    "reason": "Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage."
   }
 }

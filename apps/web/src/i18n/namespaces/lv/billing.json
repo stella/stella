@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Apstiprināt laiku",
       "discard": "Atmest taimeri",
+      "discardConfirmAction": "Atmest taimeri",
+      "discardConfirmDescription": "Tas noņems taimeri un tā reģistrēto laiku, nesaglabājot laika ierakstu.",
+      "discardConfirmTitle": "Atmest šo taimeri?",
+      "durationSummary": "Nostrādāts {elapsed} · rēķinam {billedMinutes} min",
       "matterInaccessible": "Izvēlieties lietu, kurai jums ir piekļuve.",
       "narrativeRequired": "Pirms laika apstiprināšanas pievienojiet aprakstu.",
       "pause": "Pauzēt",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Kopējā summa",
       "totalEntries": "{count, plural, zero {# ierakstu} one {# ieraksts} other {# ieraksti}}",
+      "unsavedLineEdits": "Pirms apstiprināšanas saglabājiet vai atiestatiet nesaglabātās rindu izmaiņas.",
       "void": "Anulēt"
     },
     "loading": "Ielādē…",

@@ -1,5 +1,8 @@
 import type { FieldContent } from "@/api/db/schema-validators";
-import type { VersionDiffSegment } from "@/api/lib/text-diff";
+import {
+  buildWordDiffRuns,
+  type VersionDiffSegment,
+} from "@/api/lib/text-diff";
 import {
   defineTextFieldSpec,
   deriveTextFieldPaths,
@@ -106,12 +109,33 @@ const diffSegmentTextUnits = (
 ): readonly TextUnit[] =>
   segments.flatMap((segment): TextUnit[] => {
     if (segment.kind === "changed") {
-      return segment.runs.map((run) => ({
-        read: () => run.text,
-        write: (value: string) => {
-          run.text = value;
+      // Anonymize the full reconstructed old and new paragraph sides before
+      // re-splitting into word-diff runs so a multi-word deny-list phrase
+      // spanning adjacent runs cannot evade anonymization.
+      let oldText = segment.runs
+        .filter((run) => run.kind !== "ins")
+        .map((run) => run.text)
+        .join("");
+      let newText = segment.runs
+        .filter((run) => run.kind !== "del")
+        .map((run) => run.text)
+        .join("");
+      return [
+        {
+          read: () => oldText,
+          write: (value: string) => {
+            oldText = value;
+            segment.runs = buildWordDiffRuns(oldText, newText);
+          },
         },
-      }));
+        {
+          read: () => newText,
+          write: (value: string) => {
+            newText = value;
+            segment.runs = buildWordDiffRuns(oldText, newText);
+          },
+        },
+      ];
     }
     return [
       {
