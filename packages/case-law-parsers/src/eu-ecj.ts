@@ -564,7 +564,42 @@ const collapseWhitespace = (inlines: readonly Inline[]): Inline[] => {
       }
       return [{ ...node, children: collapse(node.children) }];
     });
-  return trimEdge(trimEdge(collapse(inlines), "start"), "end");
+  return trimEdge(
+    trimEdge(dropGapsBeforeBreaks(collapse(inlines)), "start"),
+    "end",
+  );
+};
+
+/**
+ * Drop the gap a break follows, read backwards across wrappers, so a line
+ * reads the same on both sides of a break: the gap after one is already
+ * absorbed while collapsing.
+ */
+const dropGapsBeforeBreaks = (inlines: readonly Inline[]): Inline[] => {
+  let beforeBreak = false;
+  const walk = (nodes: readonly Inline[]): Inline[] =>
+    nodes
+      .toReversed()
+      .flatMap((node): Inline[] => {
+        if (node.type === "text") {
+          const text = beforeBreak ? node.text.trimEnd() : node.text;
+          if (text === "") {
+            return [];
+          }
+          beforeBreak = false;
+          return [{ ...node, text }];
+        }
+        if (node.type === "line-break") {
+          beforeBreak = true;
+          return [node];
+        }
+        if (!hasInlineChildren(node)) {
+          return [node];
+        }
+        return [{ ...node, children: walk(node.children) }];
+      })
+      .toReversed();
+  return walk(inlines);
 };
 
 /**

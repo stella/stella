@@ -63,6 +63,8 @@ const expectJoinedInlines = (blocks: unknown): void => {
     expect(block.plainText).toBe(inlinesToPlainText(block.inlines));
     expect(block.plainText).toBe(block.plainText.trim());
     expect(block.plainText).not.toMatch(/ {2}/u);
+    // A line reads the same on both sides of a break.
+    expect(block.plainText).not.toMatch(/ \n|\n /u);
   }
 };
 
