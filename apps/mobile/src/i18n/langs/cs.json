@@ -1072,6 +1072,11 @@
     "toggleList": "Zobrazit nebo skrýt seznam"
   },
   "signIn": {
+    "continueWithApple": "Pokračovat přes Apple",
+    "continueWithEmail": "Pokračovat e-mailem",
+    "continueWithGoogle": "Pokračovat přes Google",
+    "continueWithMicrosoft": "Pokračovat přes Microsoft",
+    "continueWithSso": "Jednotné přihlášení (SSO)",
     "done": "Hotovo",
     "errors": {
       "address": "Zadejte adresu https, například stella.example.com.",

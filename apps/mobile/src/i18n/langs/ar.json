@@ -1072,6 +1072,11 @@
     "toggleList": "إظهار القائمة أو إخفاؤها"
   },
   "signIn": {
+    "continueWithApple": "المتابعة باستخدام Apple",
+    "continueWithEmail": "المتابعة بالبريد الإلكتروني",
+    "continueWithGoogle": "المتابعة باستخدام Google",
+    "continueWithMicrosoft": "المتابعة باستخدام Microsoft",
+    "continueWithSso": "تسجيل الدخول الموحد (SSO)",
     "done": "تم",
     "errors": {
       "address": "أدخل عنوان https، مثل stella.example.com.",

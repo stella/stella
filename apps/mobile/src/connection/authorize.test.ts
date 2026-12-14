@@ -67,6 +67,47 @@ describe("authorization request", () => {
       prompt: "consent",
     });
   });
+
+  test("attaches stella_provider when a social or SSO provider is pre-selected, and omits it for email", () => {
+    const googleUrl = new URL(
+      buildAuthorizeUrl({
+        clientId: "client",
+        codeChallenge: "challenge",
+        metadata,
+        provider: "google",
+        redirectUri: REDIRECT_URI,
+        resource: "https://stella.example.com/v1",
+        state: "attempt-state",
+      }),
+    );
+    expect(googleUrl.searchParams.get("stella_provider")).toBe("google");
+
+    const ssoUrl = new URL(
+      buildAuthorizeUrl({
+        clientId: "client",
+        codeChallenge: "challenge",
+        metadata,
+        provider: "sso",
+        redirectUri: REDIRECT_URI,
+        resource: "https://stella.example.com/v1",
+        state: "attempt-state",
+      }),
+    );
+    expect(ssoUrl.searchParams.get("stella_provider")).toBe("sso");
+
+    const emailUrl = new URL(
+      buildAuthorizeUrl({
+        clientId: "client",
+        codeChallenge: "challenge",
+        metadata,
+        provider: "email",
+        redirectUri: REDIRECT_URI,
+        resource: "https://stella.example.com/v1",
+        state: "attempt-state",
+      }),
+    );
+    expect(emailUrl.searchParams.has("stella_provider")).toBe(false);
+  });
 });
 
 describe("authorization callback", () => {

@@ -1072,6 +1072,11 @@
     "toggleList": "Rādīt vai paslēpt sarakstu"
   },
   "signIn": {
+    "continueWithApple": "Turpināt ar Apple",
+    "continueWithEmail": "Turpināt ar e-pastu",
+    "continueWithGoogle": "Turpināt ar Google",
+    "continueWithMicrosoft": "Turpināt ar Microsoft",
+    "continueWithSso": "Vienotā pierakstīšanās (SSO)",
     "done": "Gatavs",
     "errors": {
       "address": "Ievadiet https adresi, piemēram, stella.example.com.",
