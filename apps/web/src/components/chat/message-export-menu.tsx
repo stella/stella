@@ -62,11 +62,9 @@ const DOWNLOAD_TIMEOUT_MS = 60_000;
 // pending state and surface the existing export error when the request stalls.
 const EXPORT_REQUEST_TIMEOUT_MS = 130_000;
 
-type MessageExportMenuProps = {
+type MessageExportOptions = {
   anchor: ComponentProps<typeof PopoverPopup>["anchor"];
   artifact?: CreateDocumentDraft | undefined;
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
   threadRef: ChatThreadRef;
   message: PersistedChatMessage;
 };
@@ -79,31 +77,29 @@ const compileArtifactDraft = async (artifact: CreateDocumentDraft) => {
   });
 };
 
-export const MessageExportMenu = ({
+type ExportSelection = {
+  citationStyle: CitationStyle;
+  includeArtifact: boolean;
+  includeMessage: boolean;
+};
+
+export const useMessageExport = ({
   anchor,
   artifact,
-  onOpenChange,
-  open,
   threadRef,
   message,
-}: MessageExportMenuProps) => {
+}: MessageExportOptions) => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
+  const [open, setOpen] = useState(false);
   const hasCitations = hasMessageExportCitations(message);
-  const [citationStyle, setCitationStyle] = useState<CitationStyle>(
-    hasCitations ? "footnotes" : "none",
-  );
-  const [includeMessage, setIncludeMessage] = useState(true);
-  const [includeArtifact, setIncludeArtifact] = useState(
-    artifact !== undefined,
-  );
   const [isExportPending, setIsExportPending] = useState(false);
-  const artifactFileName =
-    artifact === undefined
-      ? undefined
-      : buildCreateDocumentDownloadFileName(artifact.name);
 
-  const handleExport = async () => {
+  const handleExport = async ({
+    citationStyle,
+    includeMessage,
+    includeArtifact,
+  }: ExportSelection) => {
     setIsExportPending(true);
     const result = await Result.tryPromise(async () => {
       const downloads: { blob: Blob; fileName: string }[] = [];
@@ -196,11 +192,77 @@ export const MessageExportMenu = ({
       return;
     }
 
-    onOpenChange(false);
+    setOpen(false);
   };
 
+  const save = () => {
+    if (isExportPending) {
+      return;
+    }
+    if (hasCitations || artifact !== undefined) {
+      setOpen(true);
+      return;
+    }
+    detached(
+      handleExport({
+        includeMessage: true,
+        includeArtifact: false,
+        citationStyle: "none",
+      }),
+      "message-export-menu.export",
+    );
+  };
+
+  return {
+    save,
+    isExportPending,
+    menu: open && (
+      <MessageExportMenu
+        anchor={anchor}
+        artifact={artifact}
+        key={`${message.id}:${artifact?.toolCallId ?? "message-only"}`}
+        hasCitations={hasCitations}
+        isExportPending={isExportPending}
+        onOpenChange={setOpen}
+        onExport={handleExport}
+      />
+    ),
+  };
+};
+
+type MessageExportMenuProps = Pick<
+  MessageExportOptions,
+  "anchor" | "artifact"
+> & {
+  hasCitations: boolean;
+  isExportPending: boolean;
+  onExport: (selection: ExportSelection) => Promise<void>;
+  onOpenChange: (open: boolean) => void;
+};
+
+const MessageExportMenu = ({
+  anchor,
+  artifact,
+  hasCitations,
+  isExportPending,
+  onExport,
+  onOpenChange,
+}: MessageExportMenuProps) => {
+  const t = useTranslations();
+  const [citationStyle, setCitationStyle] = useState<CitationStyle>(
+    hasCitations ? "footnotes" : "none",
+  );
+  const [includeMessage, setIncludeMessage] = useState(true);
+  const [includeArtifact, setIncludeArtifact] = useState(
+    artifact !== undefined,
+  );
+  const artifactFileName =
+    artifact === undefined
+      ? undefined
+      : buildCreateDocumentDownloadFileName(artifact.name);
+
   return (
-    <Popover onOpenChange={onOpenChange} open={open}>
+    <Popover onOpenChange={onOpenChange} open>
       <PopoverPopup
         align="start"
         anchor={anchor}
@@ -287,7 +349,10 @@ export const MessageExportMenu = ({
                 : t("chat.selectExportContent")
             }
             onClick={() => {
-              detached(handleExport(), "message-export-menu.export");
+              detached(
+                onExport({ includeMessage, includeArtifact, citationStyle }),
+                "message-export-menu.export",
+              );
             }}
             size="sm"
           >

@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} sloupců × {rows} řádků = {answers, plural, one {# odpověď} few {# odpovědi} many {# odpovědi} other {# odpovědí}}. Odpovědi čerpají rozpočet.",
+    "countSummary": "{columns, plural, one {# sloupec} few {# sloupce} many {# sloupce} other {# sloupců}} × {rows, plural, one {# řádek} few {# řádky} many {# řádku} other {# řádků}} = {answers, plural, one {# odpověď} few {# odpovědi} many {# odpovědi} other {# odpovědí}}. Odpovědi čerpají rozpočet.",
+    "eligibleAnswers": "{answers, plural, one {# odpověď} few {# odpovědi} many {# odpovědi} other {# odpovědí}}. Odpovědi čerpají rozpočet.",
     "modelRefused": "Model odmítl odpovědět",
     "noRowsToRun": "Ve výběru nejsou žádné vhodné řádky.",
     "nothingFound": "Nic nenalezeno",
     "nothingFoundInCutDocument": "V přečtené části nebylo nic nalezeno",
     "refusedBudget": "Nespuštěno: rozpočet na odpovědi není k dispozici",
+    "replaceAnswers": "Nové spuštění nahradí stávající odpovědi.",
     "rerunAllPage": "Spustit vše znovu (tato stránka)",
     "rerunColumnPage": "Spustit sloupec znovu (tato stránka)",
+    "rerunSelected": "Spustit AI sloupce znovu",
     "runColumnPage": "Spustit sloupec (tato stránka)",
     "runPageRows": "Spustit pro {count, plural, one {# řádek na této stránce} few {# řádky na této stránce} many {# řádku na této stránce} other {# řádků na této stránce}}",
     "runRemainingPage": "Spustit zbývající (tato stránka)",

@@ -1195,7 +1195,7 @@
       "toggleOff": "Vypnout vyhledávání na webu",
       "toggleOn": "Zapnout vyhledávání na webu"
     },
-    "workedFor": "Pracovalo {duration}"
+    "workedFor": "Doba zpracování: {duration}"
   },
   "memory": {
     "addPlaceholder": "Přidejte poznámku, kterou si má asistent zapamatovat…",
