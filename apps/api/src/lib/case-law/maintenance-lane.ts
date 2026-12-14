@@ -68,7 +68,7 @@ import type { createLongRunningSession } from "@/api/db/long-running-connection"
 import type { rootDb as rootDatabase, Transaction } from "@/api/db/root";
 import {
   type AdvisoryLockPollOutcome,
-  pollAdvisoryLock,
+  pollAdvisoryLockInLine,
 } from "@/api/lib/db/advisory-lock-poll";
 import {
   type CaseLawMaintenanceLaneSession,
@@ -169,8 +169,8 @@ type LaneWaitOptions = {
 /**
  * The one wait for the lane, shared by every door that waits: a first try
  * behind the line, then tries from the line until granted or out of time.
- * The line is left once the wait ends; a wait that throws leaves it with its
- * session, which every caller then ends or discards.
+ * The line is left on every way out of the wait, a throw included, so it
+ * does not rest on the caller ending the session.
  */
 const waitForMaintenanceLane = async ({
   connection,
@@ -179,31 +179,23 @@ const waitForMaintenanceLane = async ({
   sleep: pause,
   random,
   onQueued,
-}: LaneWaitOptions): Promise<AdvisoryLockPollOutcome> => {
-  // Set from inside the tries, so it is a holder, not a narrowed local.
-  const line = { joined: false };
-  const outcome = await pollAdvisoryLock({
+}: LaneWaitOptions): Promise<AdvisoryLockPollOutcome> =>
+  await pollAdvisoryLockInLine({
     waitMs,
     now,
     sleep: pause,
     ...(random === undefined ? {} : { random }),
-    tryLock: async (attempt) => {
-      if (attempt > 0) {
-        return await tryCaseLawMaintenanceLane(connection);
-      }
-      if (await tryCaseLawMaintenanceLaneBehindLine(connection)) {
-        return true;
-      }
-      line.joined = await joinCaseLawMaintenanceLaneLine(connection);
-      await onQueued?.();
-      return false;
+    ...(onQueued === undefined ? {} : { onQueued }),
+    line: {
+      tryBehindLine: async () =>
+        await tryCaseLawMaintenanceLaneBehindLine(connection),
+      tryInLine: async () => await tryCaseLawMaintenanceLane(connection),
+      enter: async () => await joinCaseLawMaintenanceLaneLine(connection),
+      leave: async () => {
+        await leaveCaseLawMaintenanceLaneLine(connection);
+      },
     },
   });
-  if (line.joined) {
-    await leaveCaseLawMaintenanceLaneLine(connection);
-  }
-  return outcome;
-};
 
 // Read lazily, not at import: the env and root modules connect on load, and a
 // test that only exercises the session logic must import this module without

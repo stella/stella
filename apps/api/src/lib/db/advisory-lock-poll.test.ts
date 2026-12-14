@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  type AdvisoryLockLine,
   jitteredAdvisoryLockPollMs,
   maxAdvisoryLockPollMs,
   pollAdvisoryLock,
+  pollAdvisoryLockInLine,
 } from "@/api/lib/db/advisory-lock-poll";
 
 /** A clock that only the injected sleep moves. */
@@ -92,5 +94,119 @@ describe("pollAdvisoryLock", () => {
       expect(pause).toBeGreaterThanOrEqual(750);
       expect(pause).toBeLessThanOrEqual(maxAdvisoryLockPollMs(1000));
     }
+  });
+});
+
+/** A line whose lock is granted at the try `grantAt` counts to. */
+const recordingLine = ({
+  grantAt,
+  leaveFails = false,
+}: {
+  grantAt: number | null;
+  leaveFails?: boolean;
+}) => {
+  const calls: string[] = [];
+  let tries = 0;
+  const granted = async (name: string) => {
+    calls.push(name);
+    tries += 1;
+    return await Promise.resolve(grantAt !== null && tries >= grantAt);
+  };
+  const line: AdvisoryLockLine = {
+    tryBehindLine: async () => await granted("behind"),
+    tryInLine: async () => await granted("inLine"),
+    enter: async () => {
+      calls.push("enter");
+      return await Promise.resolve(true);
+    },
+    leave: async () => {
+      calls.push("leave");
+      await Promise.resolve();
+      if (leaveFails) {
+        throw new Error("The leave statement failed");
+      }
+    },
+  };
+  return { calls, line };
+};
+
+describe("pollAdvisoryLockInLine", () => {
+  test("a first try that is granted never joins the line", async () => {
+    const { calls, line } = recordingLine({ grantAt: 1 });
+    const outcome = await pollAdvisoryLockInLine({
+      line,
+      waitMs: 5000,
+      ...fakeTime(),
+    });
+    expect(outcome.status).toBe("held");
+    expect(calls).toEqual(["behind"]);
+  });
+
+  test("a refused first try joins, tries from the line and leaves once held", async () => {
+    const { calls, line } = recordingLine({ grantAt: 3 });
+    const queued: string[] = [];
+    const outcome = await pollAdvisoryLockInLine({
+      line,
+      waitMs: 5000,
+      onQueued: async () => {
+        queued.push("queued");
+        await Promise.resolve();
+      },
+      ...fakeTime(),
+    });
+    expect(outcome.status).toBe("held");
+    expect(calls).toEqual(["behind", "enter", "inLine", "inLine", "leave"]);
+    expect(queued).toEqual(["queued"]);
+  });
+
+  test("a wait that runs out leaves the line", async () => {
+    const { calls, line } = recordingLine({ grantAt: null });
+    const outcome = await pollAdvisoryLockInLine({
+      line,
+      waitMs: 2000,
+      random: () => 0.5,
+      ...fakeTime(),
+    });
+    expect(outcome.status).toBe("timed-out");
+    expect(calls.at(-1)).toBe("leave");
+    expect(calls.filter((call) => call === "leave")).toHaveLength(1);
+  });
+
+  test("an abort during the sleep between tries leaves the line and raises the abort", async () => {
+    const { calls, line } = recordingLine({ grantAt: null });
+    const reason = new Error("The caller stopped waiting");
+    const refusal = await rejectionOf(
+      pollAdvisoryLockInLine({
+        line,
+        waitMs: 5000,
+        now: () => 0,
+        sleep: async () => await Promise.reject(reason),
+      }),
+    );
+    expect(refusal).toBe(reason);
+    expect(calls).toEqual(["behind", "enter", "leave"]);
+  });
+
+  test("a failed leave after a failed wait does not hide the wait's error", async () => {
+    const { calls, line } = recordingLine({ grantAt: null, leaveFails: true });
+    const reason = new Error("The caller stopped waiting");
+    const refusal = await rejectionOf(
+      pollAdvisoryLockInLine({
+        line,
+        waitMs: 5000,
+        now: () => 0,
+        sleep: async () => await Promise.reject(reason),
+      }),
+    );
+    expect(refusal).toBe(reason);
+    expect(calls.at(-1)).toBe("leave");
+  });
+
+  test("a failed leave after a held wait is raised", async () => {
+    const { line } = recordingLine({ grantAt: 2, leaveFails: true });
+    const refusal = await rejectionOf(
+      pollAdvisoryLockInLine({ line, waitMs: 5000, ...fakeTime() }),
+    );
+    expect(refusal).toMatchObject({ message: "The leave statement failed" });
   });
 });

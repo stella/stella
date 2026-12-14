@@ -90,7 +90,7 @@ import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
-import { pollAdvisoryLock } from "@/api/lib/db/advisory-lock-poll";
+import { pollAdvisoryLockInLine } from "@/api/lib/db/advisory-lock-poll";
 import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
 import {
   CASE_LAW_MAINTENANCE_LANE,
@@ -477,6 +477,11 @@ const modeCovers = (
 // scripts/check-aggregate-locks.ts holds it to the base revision.
 const CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE = 0x0f_10_cc_b3;
 const CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE = 0x0f_10_cc_b4;
+// The lines of session waiters beside the two egress fences, same second key
+// as the fence they queue for. Only the session fence takes them, so they are
+// not aggregates and have no row in the namespace ledger.
+const CHAT_STORED_CONTENT_EGRESS_LINE_NAMESPACE = 0x0f_10_cd_b3;
+const CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE = 0x0f_10_cd_b4;
 const ORGANIZATION_OBJECT_INTENT_LOCK_NAMESPACE = 0x0f_10_cc_b0;
 const READER_ANNOTATION_LOCK_NAMESPACE = 0x0f_10_cc_af;
 // Legal-hold organization fences: a plain two-key namespace taken outside the
@@ -1963,9 +1968,16 @@ const firstSessionRow = (rows: unknown): unknown => {
  *
  * The holder keeps the fence across a provider call, so a second egress may
  * wait for a while. It waits with non-blocking tries and sleeps in the
- * process between them, so its session stays idle; past `waitMs` it refuses
- * with `AggregateLockBusy`. Owner key first, then the thread's, as every
- * holder takes them.
+ * process between them, so its session stays idle. Owner key first, then the
+ * thread's, as every holder takes them; each key gets its own `waitMs`, as
+ * the blocking form's `lock_timeout` gave each statement, and past it the
+ * wait refuses with `AggregateLockBusy`.
+ *
+ * Polling gives up the server's arrival order, so each key keeps a line of
+ * session waiters: a later egress's first try is refused while one waits, and
+ * cannot overtake it by arriving between two of its tries. Transaction
+ * writers still block in `withAggregateLock`; they queue inside the server
+ * and hold the key only for their transaction.
  */
 export const withChatStoredContentEgressSessionLock = async <T>({
   connection,
@@ -1984,7 +1996,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
-  /** How long both keys together may take to come free. */
+  /** How long each key may take to come free. */
   waitMs: number;
   /** Ends the wait between tries. */
   signal?: AbortSignal | undefined;
@@ -1993,26 +2005,58 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   work: () => Promise<T>;
 }): Promise<T> => {
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
-  const startedAt = now();
+  const granted = async (statement: string, params: unknown[]) =>
+    v.parse(
+      grantedLock,
+      firstSessionRow(await connection.unsafe(statement, params)),
+    ).granted;
   const hold = async (
     aggregate: "chatOwnerStoredContentEgress" | "chatStoredContentEgress",
     namespace: number,
+    lineNamespace: number,
     key: string,
   ) => {
-    const outcome = await pollAdvisoryLock({
-      waitMs: Math.max(0, waitMs - (now() - startedAt)),
+    const outcome = await pollAdvisoryLockInLine({
+      waitMs,
       now,
       sleep,
-      tryLock: async () =>
-        v.parse(
-          grantedLock,
-          firstSessionRow(
-            await connection.unsafe(
-              "SELECT pg_try_advisory_lock($1::integer, hashtext($2::text)) AS granted",
-              [namespace, key],
-            ),
+      line: {
+        // The `(int, int)` form stores its halves in classid and objid, with
+        // objsubid 2. CASE reads the line first and tries only when it is empty.
+        tryBehindLine: async () =>
+          await granted(
+            `SELECT CASE WHEN EXISTS (
+                 SELECT 1 FROM pg_catalog.pg_locks l
+                  WHERE l.locktype = 'advisory'
+                    AND l.granted
+                    AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+                    AND l.classid = $3::integer::oid
+                    AND l.objid = hashtext($2::text)::oid
+                    AND l.objsubid = 2
+                    AND l.pid <> pg_backend_pid())
+               THEN false
+               ELSE pg_try_advisory_lock($1::integer, hashtext($2::text))
+               END AS granted`,
+            [namespace, key, lineNamespace],
           ),
-        ).granted,
+        tryInLine: async () =>
+          await granted(
+            "SELECT pg_try_advisory_lock($1::integer, hashtext($2::text)) AS granted",
+            [namespace, key],
+          ),
+        // Nobody takes a line key exclusive, so joining is always granted.
+        enter: async () =>
+          await granted(
+            "SELECT pg_try_advisory_lock_shared($1::integer, hashtext($2::text)) AS granted",
+            [lineNamespace, key],
+          ),
+        leave: async () => {
+          await connection.unsafe(
+            "SELECT pg_advisory_unlock_shared($1::integer, hashtext($2::text))",
+            [lineNamespace, key],
+          );
+        },
+      },
     });
     if (outcome.status === "timed-out") {
       throw new AggregateLockBusy({
@@ -2027,12 +2071,14 @@ export const withChatStoredContentEgressSessionLock = async <T>({
     await hold(
       "chatOwnerStoredContentEgress",
       CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+      CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
       ownerKey,
     );
     ownerAcquired = true;
     await hold(
       "chatStoredContentEgress",
       CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+      CHAT_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
       threadId,
     );
     threadAcquired = true;

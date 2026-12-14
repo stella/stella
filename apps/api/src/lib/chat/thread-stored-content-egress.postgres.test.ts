@@ -756,5 +756,59 @@ if (!databaseUrl || !runPostgresTests) {
         await second.release();
       });
     }, 30_000);
+
+    // timeout: the waiter spends its full 1.5 s real-clock budget on the
+    // thread key before it refuses, on top of opening three sessions.
+    test("an egress that runs out on the thread key frees the owner key and leaves both lines", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient();
+        const writer = openClient();
+        const waiter = await openClient().sql.reserve();
+        const waiterPid = await backendPid(waiter);
+        const fence = {
+          organizationId: mintAuthProviderId<"organization">(),
+          threadId: createSafeId<"chatThread">(),
+          userId: mintAuthProviderId<"user">(),
+        };
+        // A thread transition holds the thread key in its transaction; the
+        // owner key stays free, so the waiter takes it and then waits.
+        const transitionLocked = deferred();
+        const endTransition = deferred();
+        const transition = writer.db.transaction(async (tx) => {
+          await lockThreadStoredContentTransitionOnTx(tx, fence.threadId);
+          transitionLocked.resolve();
+          await endTransition.promise;
+        });
+        try {
+          await transitionLocked.promise;
+          let ran = false;
+          const refusal = await rejectionOf(
+            withChatStoredContentEgressSessionLock({
+              connection: waiter,
+              ...fence,
+              waitMs: 1500,
+              work: async () => {
+                ran = true;
+              },
+            }),
+          );
+          expect(refusal).toBeInstanceOf(AggregateLockBusy);
+          expect(refusal).toMatchObject({
+            aggregate: "chatStoredContentEgress",
+          });
+          expect(ran).toBe(false);
+          // Neither fence key nor either line key outlives the refusal on the
+          // session the caller keeps.
+          const held = await observer.sql<{ held: number }[]>`
+            SELECT count(*)::integer AS held FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = ${waiterPid}`;
+          expect(held.at(0)?.held).toBe(0);
+        } finally {
+          endTransition.resolve();
+          await transition;
+          await waiter.release();
+        }
+      });
+    }, 30_000);
   });
 }

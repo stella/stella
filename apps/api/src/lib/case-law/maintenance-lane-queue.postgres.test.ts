@@ -288,6 +288,8 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
+    // timeout: five idle samples 300 ms apart, then up to one jittered try
+    // (at most 1.25 s) after the release, on a shared database.
     test("a bounded operator pass queues behind a holder and runs once it releases", async () => {
       await withGatedTestClients(
         databaseUrl,
@@ -326,8 +328,10 @@ if (!databaseUrl || !runPostgresTests) {
         },
         { closeMode: "force" },
       );
-    });
+    }, 30_000);
 
+    // timeout: a backend termination and its exit, then up to one jittered
+    // try (at most 1.25 s), on a shared database.
     test("a holder whose session dies frees the lane for the pass waiting in line", async () => {
       await withGatedTestClients(
         databaseUrl,
@@ -356,11 +360,105 @@ if (!databaseUrl || !runPostgresTests) {
         },
         { closeMode: "force" },
       );
-    });
+    }, 30_000);
+
+    // timeout: two waiters each take the lane after up to one jittered try
+    // (at most 1.25 s), one after the other, on a shared database.
+    test("two bounded passes in line both run, one at a time, once the holder releases", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const events: string[] = [];
+          const pass = async (name: string) =>
+            await enterCaseLawMaintenanceLane({
+              mode: "bounded",
+              laneWaitMs: 30_000,
+              workTimeoutMs: 10_000,
+              signal: AbortSignal.timeout(60_000),
+              ...STATEMENT_BUDGET,
+              work: async () => {
+                events.push(`${name} in`);
+                // Holds the lane across a turn of the event loop, so an
+                // overlapping grant would interleave the two names.
+                await Promise.resolve();
+                events.push(`${name} out`);
+                return name;
+              },
+            });
+          const first = pass("a");
+          const second = pass("b");
+          await waitForExternalState({
+            description: "both passes wait in line for the held lane",
+            read: async () => (await waitersInLine(observer)).length === 2,
+          });
+          await assertWaitersIdleInPostgres(observer);
+          await held.release();
+          expect(await Promise.all([first, second])).toEqual([
+            { status: "ran", value: "a" },
+            { status: "ran", value: "b" },
+          ]);
+          // One pass at a time, in either order.
+          expect([
+            ["a in", "a out", "b in", "b out"],
+            ["b in", "b out", "a in", "a out"],
+          ]).toContainEqual(events);
+          expect(await waitersInLine(observer)).toEqual([]);
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: the abort lands within one jittered pause (at most 1.25 s),
+    // on a shared database.
+    test("an abort between two tries ends the wait and leaves the line", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const caller = new AbortController();
+          const operator = Result.tryPromise(
+            async () =>
+              await enterCaseLawMaintenanceLane({
+                mode: "bounded",
+                laneWaitMs: 30_000,
+                workTimeoutMs: 10_000,
+                signal: caller.signal,
+                ...STATEMENT_BUDGET,
+                work: async () => "operator ran",
+              }),
+          );
+          try {
+            await waitUntilQueued(observer);
+            caller.abort(new Error("The operator stopped the pass"));
+            expect((await operator).isErr()).toBe(true);
+            // The run rejects as soon as its signal aborts; the leave in the
+            // wait's finally lands on the server a moment later.
+            await waitForExternalState({
+              description: "the aborted pass leaves the line",
+              read: async () => (await waitersInLine(observer)).length === 0,
+            });
+            // The holder still has the lane: the abort ended only the wait.
+            expect(await lanesHeld(observer)).toBe(1);
+          } finally {
+            await held.release();
+          }
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
 
     // A pass that takes the lane again right after releasing it makes a
     // first try, and a first try is refused while anyone is in line: the
     // loop cannot overtake the waiter however tightly it loops.
+    // timeout: the loop re-enters on new sessions while the waiter makes up
+    // to one jittered try (at most 1.25 s), on a shared database.
     test("a pass that loops on the lane cannot starve a pass waiting in line", async () => {
       await withGatedTestClients(
         databaseUrl,
@@ -431,7 +529,7 @@ if (!databaseUrl || !runPostgresTests) {
         },
         { closeMode: "force" },
       );
-    });
+    }, 30_000);
 
     test("a bounded operator pass refuses naming the holder once its budget runs out", async () => {
       await withGatedTestClients(

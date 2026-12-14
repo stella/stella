@@ -134,6 +134,25 @@ describe("dedicated connection lifecycle", () => {
     expect(stats().active).toBe(0);
   });
 
+  test("the maintenance connection never closes for idling", async () => {
+    const opened: unknown[] = [];
+    const owner = createDedicatedConnectionOwner({
+      capacity: 3,
+      openClient: (options, purpose) => {
+        opened.push({ purpose, max: options.max, idle: options.idleTimeout });
+        return {
+          unsafe: async () => await Promise.resolve([]),
+          end: async () => {
+            await Promise.resolve();
+          },
+        };
+      },
+    });
+    const lane = await owner.openMaintenanceSql("postgres://localhost/test");
+    await lane.end();
+    expect(opened).toEqual([{ purpose: "maintenance", max: 1, idle: 0 }]);
+  });
+
   test("a constructor failure returns capacity for the next job", async () => {
     const { owner, failure, stats } = recordingOwner({
       capacity: 3,

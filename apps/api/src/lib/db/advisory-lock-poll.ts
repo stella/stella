@@ -77,3 +77,76 @@ export const pollAdvisoryLock = async ({
     await sleep(waitMs === null ? pause : Math.min(pause, waitMs - elapsed));
   }
 };
+
+/**
+ * The line of waiters beside one lock: a waiter refused at its first try
+ * holds a second key shared while it polls, and a first try is refused while
+ * another session holds that key, so a holder that comes straight back never
+ * overtakes a waiter already in line.
+ */
+export type AdvisoryLockLine = {
+  /** The first try: refused while another session is in line. */
+  tryBehindLine: () => Promise<boolean>;
+  /** Every later try, made from the line. */
+  tryInLine: () => Promise<boolean>;
+  /** Joins the line; true once this session holds the line key. */
+  enter: () => Promise<boolean>;
+  /** Leaves the line this session joined. */
+  leave: () => Promise<void>;
+};
+
+export type AdvisoryLockLinePollOptions = Omit<
+  AdvisoryLockPollOptions,
+  "tryLock"
+> & {
+  line: AdvisoryLockLine;
+  /** Runs once, when the first try is refused and the waiter has joined. */
+  onQueued?: () => Promise<void>;
+};
+
+/**
+ * `pollAdvisoryLock` from the line. The line is left on every way out, so it
+ * never outlives the wait on a session its caller keeps. When the wait itself
+ * failed, a failure to leave is not raised over that error: the caller
+ * receives the wait's error, and the session that holds the line is the one
+ * its owner now ends.
+ */
+export const pollAdvisoryLockInLine = async ({
+  line,
+  onQueued,
+  ...poll
+}: AdvisoryLockLinePollOptions): Promise<AdvisoryLockPollOutcome> => {
+  // Set from inside the tries, so it is a holder, not a narrowed local.
+  const state = { joined: false, failed: false };
+  try {
+    return await pollAdvisoryLock({
+      ...poll,
+      tryLock: async (attempt) => {
+        if (attempt > 0) {
+          return await line.tryInLine();
+        }
+        if (await line.tryBehindLine()) {
+          return true;
+        }
+        state.joined = await line.enter();
+        await onQueued?.();
+        return false;
+      },
+    });
+  } catch (error) {
+    state.failed = true;
+    throw error;
+  } finally {
+    if (state.joined) {
+      if (state.failed) {
+        try {
+          await line.leave();
+        } catch {
+          // The wait's own error is already on its way to the caller.
+        }
+      } else {
+        await line.leave();
+      }
+    }
+  }
+};
