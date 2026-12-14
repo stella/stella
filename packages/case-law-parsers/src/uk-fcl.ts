@@ -89,6 +89,9 @@ const isNonNumContent = (node: slimdom.Node): boolean =>
 
 const hasBlockDescendant = (el: slimdom.Node): boolean => {
   for (const child of el.childNodes) {
+    if (isAuthorialNote(child)) {
+      continue;
+    }
     if (isBlockElement(child) || hasBlockDescendant(child)) {
       return true;
     }
@@ -200,6 +203,23 @@ const resolveDeferredNotes = (
   return carryDeferred && deferredNotes !== null ? deferredNotes : [];
 };
 
+const isStructuralSourceChild = (node: slimdom.Node): boolean =>
+  !isAuthorialNote(node) && (isBlockElement(node) || hasBlockDescendant(node));
+
+const formatAuthorialNoteMarker = (
+  node: slimdom.Element,
+  parts: readonly string[],
+): string | null => {
+  const marker = node.getAttribute("marker")?.trim() ?? "";
+  if (marker === "") {
+    return null;
+  }
+  const previousChar = parts.join("").at(-1) ?? "";
+  return /\d/u.test(previousChar) && /^\d+$/u.test(marker)
+    ? `^${marker}`
+    : marker;
+};
+
 // Read the source's text nodes directly, independently of inline rendering or AST construction.
 // Footnotes (`<authorialNote>`) are deferred to the end of their emitted host block (flushed
 // before any structural child block and at block end) so retention matches the AST block order.
@@ -234,8 +254,8 @@ const sourceTextOf = (root: slimdom.Node) => {
       return;
     }
     if (isAuthorialNote(node) && deferredNotes !== null) {
-      const marker = node.getAttribute("marker")?.trim() ?? "";
-      if (marker !== "") {
+      const marker = formatAuthorialNoteMarker(node, parts);
+      if (marker !== null) {
         parts.push(marker);
       }
       deferredNotes.push(node);
@@ -252,9 +272,7 @@ const sourceTextOf = (root: slimdom.Node) => {
     );
     let labelOnly = isBlockElement(node) || carryDeferred;
     for (const child of node.childNodes) {
-      const isStructuralChild =
-        !isAuthorialNote(child) &&
-        (isBlockElement(child) || hasBlockDescendant(child));
+      const isStructuralChild = isStructuralSourceChild(child);
       if (
         isStructuralChild &&
         !labelOnly &&
@@ -264,7 +282,9 @@ const sourceTextOf = (root: slimdom.Node) => {
         flushNotes(ownDeferred);
       }
       visit(child, ownDeferred, labelOnly);
-      if (isNonNumContent(child)) {
+      if (isStructuralChild) {
+        labelOnly = true;
+      } else if (isNonNumContent(child)) {
         labelOnly = false;
       }
     }

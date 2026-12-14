@@ -366,3 +366,25 @@ test("defers notes in non-block containers and flushes before structural wrapper
     true,
   );
 });
+
+test("handles numeric markers after digits, inline wrappers containing notes, and post-block num notes", () => {
+  const withMoreNotes = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `<paragraph eId="para_num_digit"><content><p>Section 5<authorialNote marker="1" eId="f_digit"><p>Digit note.</p></authorialNote> applies.</p></content></paragraph><paragraph eId="para_inline_span"><content><p>Lead<authorialNote marker="2" eId="f_span1"><p>First note.</p></authorialNote><span>Middle<authorialNote marker="3" eId="f_span2"><p>Second note.</p></authorialNote> tail.</span> end.</p></content></paragraph><table><tr><td><p>First.</p><num>2<authorialNote marker="a" eId="f_post_num"><p>Post-block num note.</p></authorialNote></num><p>Second.</p></td></tr></table></judgmentBody>`,
+  );
+  const result = parse(withMoreNotes).unwrap();
+  const blocks = result.documentAst.blocks;
+  expect(blocks.some(({ plainText }) => plainText === "Digit note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "First note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Second note.")).toBe(
+    true,
+  );
+  expect(
+    blocks.some(({ plainText }) => plainText === "Post-block num note."),
+  ).toBe(true);
+});
