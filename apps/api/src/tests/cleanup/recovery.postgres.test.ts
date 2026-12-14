@@ -53,7 +53,12 @@ const postgresStore = (
 });
 
 const databaseUrl = process.env["DATABASE_URL"];
-if (databaseUrl && process.env["STELLA_RUN_POSTGRES_TESTS"] === "true") {
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("cleanup recovery parity", () => {
+    test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {});
+  });
+} else {
   describe("cleanup recovery parity", () => {
     for (const first of outcomes) {
       for (const second of outcomes) {
