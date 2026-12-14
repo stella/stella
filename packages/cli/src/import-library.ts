@@ -5,10 +5,10 @@ import * as v from "valibot";
 import type { CliActionAdmissionRefusal } from "./action-admission-refusal.js";
 import {
   type CapabilityInvocation,
+  completePresignedUpload,
   invocationFailure,
   invokeCapabilityTool,
   type LocalFile,
-  parseUploadReservation,
   putPresignedObject,
   readBoundedLocalFile,
   type UploadFailure,
@@ -16,15 +16,15 @@ import {
 
 const MAX_IMPORT_FILES = 100;
 
-export const LIBRARY_IMPORT_MODES = [
+export const CLI_LIBRARY_IMPORT_MODES = [
   "new_work",
   "new_edition",
   "append_parts",
 ] as const;
 
-export type LibraryImportMode = (typeof LIBRARY_IMPORT_MODES)[number];
+export type CliLibraryImportMode = (typeof CLI_LIBRARY_IMPORT_MODES)[number];
 
-export const LIBRARY_WORK_KINDS = [
+export const CLI_LIBRARY_WORK_KINDS = [
   "commentary",
   "monograph",
   "textbook",
@@ -32,7 +32,7 @@ export const LIBRARY_WORK_KINDS = [
   "other",
 ] as const;
 
-export type LibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
+export type CliLibraryWorkKind = (typeof CLI_LIBRARY_WORK_KINDS)[number];
 
 const LIBRARY_PARSE_STATUSES = [
   "queued",
@@ -78,12 +78,12 @@ const CAPABILITY_ACCESS = {
 
 export type ImportLibraryInput = {
   readonly filePaths: readonly string[];
-  readonly mode?: LibraryImportMode | undefined;
+  readonly mode?: CliLibraryImportMode | undefined;
   readonly workId?: string | undefined;
   readonly editionId?: string | undefined;
   readonly title?: string | undefined;
   readonly authors?: readonly string[] | undefined;
-  readonly workKind?: LibraryWorkKind | undefined;
+  readonly workKind?: CliLibraryWorkKind | undefined;
   readonly editionLabel?: string | undefined;
   readonly publicationYear?: number | undefined;
   readonly publisher?: string | undefined;
@@ -144,7 +144,7 @@ type CommitLibraryImportResult = {
   readonly parseStatus: LibraryParseStatus;
   readonly parseError: string | null;
   readonly sectionCount: number;
-  readonly mode: LibraryImportMode;
+  readonly mode: CliLibraryImportMode;
   readonly title?: string | undefined;
   readonly collectionIds?: readonly string[];
   readonly collectionError?: string | undefined;
@@ -250,7 +250,7 @@ const mimeTypeForLibraryFile = (filePath: string): string | null => {
   return EXTENSION_TO_MIME[ext] ?? null;
 };
 
-const resolveImportMode = (input: ImportLibraryInput): LibraryImportMode => {
+const resolveImportMode = (input: ImportLibraryInput): CliLibraryImportMode => {
   if (input.mode !== undefined) {
     return input.mode;
   }
@@ -313,7 +313,7 @@ const buildCommitManifest = ({
   hasMultipleGroups,
 }: {
   readonly input: ImportLibraryInput;
-  readonly mode: LibraryImportMode;
+  readonly mode: CliLibraryImportMode;
   readonly primaryGroup: InspectGroupProposal;
   readonly parts: readonly InspectPlannedPart[];
   readonly uploads: readonly UploadedPartRef[];
@@ -433,31 +433,17 @@ const stageLibraryUploads = async ({
         },
       },
     );
-    if (reserved.status !== "ok") {
-      return Result.err(invocationFailure(reserved));
-    }
-    const reservation = parseUploadReservation(reserved.payload);
-    if (reservation === null) {
-      return Result.err({
-        type: "server-response",
-        message: `${LIBRARY_IMPORT_CAPABILITIES.reserve} returned an unexpected response`,
-      });
-    }
-    const put = await dependencies.put({
+    const uploaded = await completePresignedUpload({
+      capability: LIBRARY_IMPORT_CAPABILITIES.reserve,
+      reserved,
       bytes,
-      headers: reservation.headers,
-      url: reservation.url,
+      put: dependencies.put,
     });
-    if (Result.isError(put)) {
-      return Result.err({
-        type: "put",
-        message: typeof put.error === "string" ? put.error : put.error.message,
-        ...(typeof put.error === "string" ? {} : { admission: put.error }),
-        cleanupWarning: undefined,
-      });
+    if (Result.isError(uploaded)) {
+      return uploaded;
     }
     uploads.push({
-      uploadId: reservation.uploadId,
+      uploadId: uploaded.value.uploadId,
       fileName: path.basename(filePath),
       mimeType,
     });

@@ -53,39 +53,42 @@ const config = {
 
 export default createSafeRootHandler(
   config,
-  async ({ body, session, user }) => {
+  async function* ({ body, session, user }) {
     const organizationId = session.activeOrganizationId;
     const uploadId = createSafeId<"libraryImportUpload">();
     const expiresAt = new Date(
       Temporal.Now.instant().epochMilliseconds +
         PRESIGN_URL_EXPIRY_SECONDS * 1000,
     );
-    const presign = await presignUploadUrl({
-      userId: user.id,
-      key: libraryImportUploadKey({ organizationId, uploadId }),
-      expiresIn: PRESIGN_URL_EXPIRY_SECONDS,
-      contentType: body.mimeType,
-      contentLength: body.size,
-      sha256Base64: sha256HexToBase64(body.sha256Hex),
-      scope: { organizationId, workspaceId: null },
-      tagAsTemporaryUpload: true,
-    });
-    if (Result.isError(presign)) {
-      return Result.err(
-        classifyFailure(
-          new HandlerError({
-            status: 500,
-            message: "Failed to issue library import upload URL",
-            cause: presign.error,
-          }),
-          "tagged_failure",
-        ),
-      );
-    }
+    const presign = yield* Result.await(
+      presignUploadUrl({
+        userId: user.id,
+        key: libraryImportUploadKey({ organizationId, uploadId }),
+        expiresIn: PRESIGN_URL_EXPIRY_SECONDS,
+        contentType: body.mimeType,
+        contentLength: body.size,
+        sha256Base64: sha256HexToBase64(body.sha256Hex),
+        scope: { organizationId, workspaceId: null },
+        tagAsTemporaryUpload: true,
+      }).then((result) =>
+        Result.isError(result)
+          ? Result.err(
+              classifyFailure(
+                new HandlerError({
+                  status: 500,
+                  message: "Failed to issue library import upload URL",
+                  cause: result.error,
+                }),
+                "tagged_failure",
+              ),
+            )
+          : result,
+      ),
+    );
     return Result.ok({
       uploadId,
-      url: presign.value.url,
-      headers: presign.value.headers,
+      url: presign.url,
+      headers: presign.headers,
       expiresAt: expiresAt.toISOString(),
     });
   },

@@ -79,8 +79,10 @@ export default createSafeRootHandler(
       });
     }
 
-    return yield* Result.await(
-      executeInspectLibraryImport({ safeDb, organizationId, inputs }),
+    return Result.ok(
+      yield* Result.await(
+        executeInspectLibraryImport({ safeDb, organizationId, inputs }),
+      ),
     );
   },
 );

@@ -532,7 +532,7 @@ const prepareImportParts = async ({
   const preparedParts: PreparedImportPart[] = [];
   for (const partResult of preparedResults) {
     if (Result.isError(partResult)) {
-      return partResult;
+      return Result.err(partResult.error);
     }
     preparedParts.push(partResult.value);
   }
@@ -560,7 +560,7 @@ export const executeCommitLibraryImport = async ({
 }) => {
   const validIndices = validateManifestFileIndices(manifest, inputs.length);
   if (Result.isError(validIndices)) {
-    return validIndices;
+    return Result.err(validIndices.error);
   }
 
   const targetResult = await resolveImportTarget({
@@ -569,7 +569,7 @@ export const executeCommitLibraryImport = async ({
     manifest,
   });
   if (Result.isError(targetResult)) {
-    return targetResult;
+    return Result.err(targetResult.error);
   }
   const { targetWorkId, targetEditionId, nextRevisionNumber, existingParts } =
     targetResult.value;
@@ -579,7 +579,7 @@ export const executeCommitLibraryImport = async ({
     existingParts,
   });
   if (Result.isError(existingAssemblyResult)) {
-    return existingAssemblyResult;
+    return Result.err(existingAssemblyResult.error);
   }
   const existingAssemblyInputs = existingAssemblyResult.value;
 
@@ -591,7 +591,7 @@ export const executeCommitLibraryImport = async ({
     inputs,
   });
   if (Result.isError(preparedResult)) {
-    return preparedResult;
+    return Result.err(preparedResult.error);
   }
   const preparedParts = preparedResult.value;
 
@@ -633,7 +633,7 @@ export const executeCommitLibraryImport = async ({
           }),
       ),
     );
-    return persisted;
+    return Result.err(persisted.error);
   }
 
   const assemblyInputs: MultiPartRevisionInput[] = [
@@ -847,15 +847,17 @@ const commitLibraryImport = createSafeRootHandler(
       inputs.push({ format, scanned });
     }
 
-    return yield* Result.await(
-      executeCommitLibraryImport({
-        safeDb,
-        organizationId,
-        user,
-        manifest,
-        inputs,
-        recordAuditEvent,
-      }),
+    return Result.ok(
+      yield* Result.await(
+        executeCommitLibraryImport({
+          safeDb,
+          organizationId,
+          user,
+          manifest,
+          inputs,
+          recordAuditEvent,
+        }),
+      ),
     );
   },
 );

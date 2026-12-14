@@ -20,14 +20,9 @@ import {
   reserveObjectCleanupIntentsForKey,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  createLibrarySourceKey,
-  type FileKey,
-  storedKeyForOrganization,
-} from "@/api/lib/file-key";
+import { createLibrarySourceKey, type FileKey } from "@/api/lib/file-key";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
 import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
@@ -37,7 +32,11 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
-import { headObject, S3ObjectMissingError } from "@/api/lib/s3-presign";
+import {
+  headObject,
+  readTenantS3ArrayBuffer,
+  S3ObjectMissingError,
+} from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
 export type LibrarySourceFormat = "docx" | "pdf" | "epub";
@@ -139,7 +138,7 @@ export type ScannedLibrarySource = {
   mimeType: string;
 };
 
-export const scanLibrarySourceBytes = async ({
+const scanLibrarySourceBytes = async ({
   bytes,
   fileName: rawFileName,
   format,
@@ -210,10 +209,6 @@ export const readAndScanLibraryImportUpload = async ({
   mimeType: LibrarySourceUploadMimeType;
 }): Promise<Result<ScannedLibrarySource, HandlerError>> => {
   const uploadKey = libraryImportUploadKey({ organizationId, uploadId });
-  const scopedKey = storedKeyForOrganization(uploadKey, organizationId);
-  if (!scopedKey) {
-    return panic("Library import upload key outside organization scope");
-  }
   const head = await headObject(uploadKey);
   if (Result.isError(head)) {
     return Result.err(
@@ -245,15 +240,12 @@ export const readAndScanLibraryImportUpload = async ({
     );
   }
   const safeFileName = sanitizeFilenamePreservingExtension(fileName);
-  const storedFileResult = await Result.tryPromise({
+  const bytesResult = await Result.tryPromise({
     try: async () =>
-      await readTenantStoredFile({
-        key: scopedKey,
-        mimeType,
-        fileName: safeFileName,
+      await readTenantS3ArrayBuffer({
+        key: uploadKey,
         scope: { organizationId, workspaceId: null },
         signal: AbortSignal.timeout(UPLOAD_READ_TIMEOUT_MS),
-        maxBytes: FILE_SIZE_LIMIT_BYTES.document,
       }),
     catch: (cause) =>
       classifyFailure(
@@ -265,14 +257,11 @@ export const readAndScanLibraryImportUpload = async ({
         "upstream_unavailable",
       ),
   });
-  if (Result.isError(storedFileResult)) {
-    return storedFileResult;
+  if (Result.isError(bytesResult)) {
+    return Result.err(bytesResult.error);
   }
-  const rawBytes = new Uint8Array(storedFileResult.value.bytes);
-  const copy = new ArrayBuffer(rawBytes.byteLength);
-  new Uint8Array(copy).set(rawBytes);
   return await scanLibrarySourceBytes({
-    bytes: copy,
+    bytes: bytesResult.value,
     fileName: safeFileName,
     format: librarySourceFormatForMimeType(mimeType),
   });

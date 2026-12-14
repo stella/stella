@@ -158,7 +158,7 @@ export const executeInspectLibraryImport = async ({
     }));
   });
   if (Result.isError(existingWorks)) {
-    return existingWorks;
+    return Result.err(existingWorks.error);
   }
 
   const plan = planLibraryImport({
@@ -195,8 +195,10 @@ const inspectLibraryImport = createSafeRootHandler(
       inputs.push({ format, scanned });
     }
 
-    return yield* Result.await(
-      executeInspectLibraryImport({ safeDb, organizationId, inputs }),
+    return Result.ok(
+      yield* Result.await(
+        executeInspectLibraryImport({ safeDb, organizationId, inputs }),
+      ),
     );
   },
 );

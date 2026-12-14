@@ -7,12 +7,12 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { scopeGranted } from "../auth/command-scopes.js";
 import type { Context } from "../context.js";
 import {
+  CLI_LIBRARY_IMPORT_MODES,
+  CLI_LIBRARY_WORK_KINDS,
+  type CliLibraryImportMode,
+  type CliLibraryWorkKind,
   createImportLibraryDependencies,
   importLibraryFiles,
-  LIBRARY_IMPORT_MODES,
-  LIBRARY_WORK_KINDS,
-  type LibraryImportMode,
-  type LibraryWorkKind,
 } from "../import-library.js";
 import { EXIT_CODES } from "../mcp-constants.js";
 import { buildCommonFlags, type CommonFlagValues } from "../output-flags.js";
@@ -32,33 +32,33 @@ const parseString = (input: string): string => input;
 
 const validateImportMode = (
   raw: string | undefined,
-): Result<LibraryImportMode | undefined, string> => {
+): Result<CliLibraryImportMode | undefined, string> => {
   if (raw === undefined) {
     return Result.ok(undefined);
   }
-  for (const mode of LIBRARY_IMPORT_MODES) {
+  for (const mode of CLI_LIBRARY_IMPORT_MODES) {
     if (mode === raw) {
       return Result.ok(mode);
     }
   }
   return Result.err(
-    `Invalid --mode "${raw}". Expected one of: ${LIBRARY_IMPORT_MODES.join(", ")}.`,
+    `Invalid --mode "${raw}". Expected one of: ${CLI_LIBRARY_IMPORT_MODES.join(", ")}.`,
   );
 };
 
 const validateWorkKind = (
   raw: string | undefined,
-): Result<LibraryWorkKind | undefined, string> => {
+): Result<CliLibraryWorkKind | undefined, string> => {
   if (raw === undefined) {
     return Result.ok(undefined);
   }
-  for (const kind of LIBRARY_WORK_KINDS) {
+  for (const kind of CLI_LIBRARY_WORK_KINDS) {
     if (kind === raw) {
       return Result.ok(kind);
     }
   }
   return Result.err(
-    `Invalid --work-kind "${raw}". Expected one of: ${LIBRARY_WORK_KINDS.join(", ")}.`,
+    `Invalid --work-kind "${raw}". Expected one of: ${CLI_LIBRARY_WORK_KINDS.join(", ")}.`,
   );
 };
 

@@ -387,6 +387,54 @@ export const parseUploadReservation = (
   };
 };
 
+export const completePresignedUpload = async ({
+  capability,
+  reserved,
+  bytes,
+  put,
+}: {
+  readonly capability: string;
+  readonly reserved: CapabilityInvocation;
+  readonly bytes: Uint8Array;
+  readonly put: (request: {
+    bytes: Uint8Array;
+    headers: Readonly<Record<string, string>>;
+    url: string;
+  }) => Promise<Result<void, string | CliActionAdmissionRefusal>>;
+}): Promise<
+  Result<UploadReservation, Exclude<UploadFailure, { type: "finalize" }>>
+> => {
+  if (reserved.status !== "ok") {
+    return Result.err(invocationFailure(reserved));
+  }
+  const reservation = parseUploadReservation(reserved.payload);
+  if (reservation === null) {
+    return Result.err({
+      type: "server-response",
+      message: `${capability} returned an unexpected response`,
+    });
+  }
+  const putResult = await put({
+    bytes,
+    headers: reservation.headers,
+    url: reservation.url,
+  });
+  if (Result.isError(putResult)) {
+    return Result.err({
+      type: "put",
+      message:
+        typeof putResult.error === "string"
+          ? putResult.error
+          : putResult.error.message,
+      ...(typeof putResult.error === "string"
+        ? {}
+        : { admission: putResult.error }),
+      cleanupWarning: undefined,
+    });
+  }
+  return Result.ok(reservation);
+};
+
 const abortUpload = async ({
   dependencies,
   uploadId,

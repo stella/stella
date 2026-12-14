@@ -75,15 +75,17 @@ export default createSafeRootHandler(
       });
     }
 
-    return yield* Result.await(
-      executeCommitLibraryImport({
-        safeDb,
-        organizationId,
-        user,
-        manifest: body.manifest,
-        inputs,
-        recordAuditEvent,
-      }),
+    return Result.ok(
+      yield* Result.await(
+        executeCommitLibraryImport({
+          safeDb,
+          organizationId,
+          user,
+          manifest: body.manifest,
+          inputs,
+          recordAuditEvent,
+        }),
+      ),
     );
   },
 );
