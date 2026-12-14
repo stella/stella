@@ -12,32 +12,6 @@
          Lives in /public so the strict frontend CSP doesn't need
          'unsafe-inline' or a hash. -->
     <script src="/prepaint-init.js"></script>
-    <script type="module">
-      import { getStorageKey } from "/src/consts.ts";
-
-      if (import.meta.env.DEV) {
-        try {
-          const raw = localStorage.getItem(getStorageKey("dev"));
-          const enabled = raw
-            ? JSON.parse(raw).state?.reactGrab === true
-            : false;
-          if (enabled) {
-            window.addEventListener(
-              "react-grab:init",
-              () => {
-                window.__REACT_GRAB__?.setEnabled(true);
-              },
-              { once: true },
-            );
-            import("react-grab").catch(() => {
-              // react-grab failed to load; stays unloaded
-            });
-          }
-        } catch {
-          // react-grab stays unloaded
-        }
-      }
-    </script>
   </head>
   <body>
     <div id="app"></div>
