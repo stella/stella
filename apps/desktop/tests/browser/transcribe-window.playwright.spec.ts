@@ -1492,15 +1492,24 @@ test("sidebar footer shows the signed-in user, switches appearance, and opens se
   await expect(accountButton).toContainText("Example Person");
   await expect(accountButton).toContainText(en.settings.accountLinked);
 
-  await page
-    .getByRole("button", { name: en.settings.appearance.title })
-    .click();
+  const appearance = page
+    .locator("[data-slot=sidebar-footer]")
+    .getByRole("button", { name: en.settings.appearance.title });
+  await expect(appearance).not.toContainText(
+    en.settings.appearance.choices.dark,
+  );
+  await appearance.click();
   await page
     .getByRole("menuitemradio", { name: en.settings.appearance.choices.dark })
     .click();
   expect(await lastCall(page, "set_desktop_appearance")).toMatchObject({
     appearance: "dark",
   });
+  // The row names the choice the native side saved.
+  await expect(appearance).toHaveAccessibleName(
+    `${en.settings.appearance.title}: ${en.settings.appearance.choices.dark}`,
+  );
+  await expect(appearance).toContainText(en.settings.appearance.choices.dark);
 
   await accountButton.click();
   expect(await lastCall(page, "transcribe_open_settings")).toBeTruthy();

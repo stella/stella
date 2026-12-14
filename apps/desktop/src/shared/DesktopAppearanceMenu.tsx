@@ -14,6 +14,7 @@ import {
   MenuTrigger,
 } from "@stll/ui/menu";
 
+import { commandErrorMessage } from "../mainview/command-error";
 import { DESKTOP_APPEARANCES, isDesktopAppearance } from "./desktop-appearance";
 import type { DesktopAppearance } from "./desktop-appearance";
 import { useDesktopAppearance } from "./use-desktop-appearance";
@@ -29,69 +30,58 @@ const AppearanceIcon = ({ appearance }: { appearance: DesktopAppearance }) => {
   return <Icon aria-hidden="true" className="size-3.5" />;
 };
 
-const failureMessage = (cause: unknown, fallback: string): string => {
-  if (cause instanceof Error && cause.message.trim() !== "") {
-    return cause.message;
-  }
-  if (typeof cause === "string" && cause.trim() !== "") {
-    return cause;
-  }
-  return fallback;
-};
-
-/** Compact 3-way appearance switcher (`Match system` / `Light` / `Dark`) synced
- *  across all desktop windows via `set_desktop_appearance`. */
-export const DesktopAppearanceMenuButton = ({
-  onError,
-  labelled = false,
-}: {
-  onError?: (message: string | null) => void;
-  /** Names the current choice beside the icon, for a row of its own. */
-  labelled?: boolean;
-}) => {
+/**
+ * Saves an appearance for every window and takes the saved choice from the
+ * answer, so the caller never waits on the change event. Resolves to the
+ * message to show, or `null` once it is saved.
+ */
+export const useChooseDesktopAppearance = () => {
   const t = useTranslations("settings");
-  const { appearance, adopt } = useDesktopAppearance();
-  const label = `${t("appearance.title")}: ${t(`appearance.choices.${appearance}`)}`;
-
+  const { adopt, appearance } = useDesktopAppearance();
   const choose = async (next: DesktopAppearance) => {
     const result = await Result.tryPromise(async () =>
       invoke<unknown>("set_desktop_appearance", { appearance: next }),
     );
     if (Result.isError(result)) {
-      onError?.(failureMessage(result.error.cause, t("errorUpdateAppearance")));
-      return;
+      return commandErrorMessage(
+        result.error.cause,
+        t("errorUpdateAppearance"),
+      );
     }
     if (!isDesktopAppearance(result.value)) {
-      onError?.(t("errorUpdateAppearance"));
-      return;
+      return t("errorUpdateAppearance");
     }
     adopt(result.value);
-    onError?.(null);
+    return null;
   };
+  return { appearance, choose };
+};
+
+/** The sidebar's appearance switcher (`Match system` / `Light` / `Dark`):
+ *  a row of its own that names the current choice. */
+export const DesktopAppearanceMenuButton = ({
+  onError,
+}: {
+  onError: (message: string | null) => void;
+}) => {
+  const t = useTranslations("settings");
+  const { appearance, choose } = useChooseDesktopAppearance();
+  const label = `${t("appearance.title")}: ${t(`appearance.choices.${appearance}`)}`;
 
   return (
     <Menu>
       <MenuTrigger
         render={
-          labelled ? (
-            <Button
-              aria-label={label}
-              className="text-muted-foreground w-full justify-start gap-2 px-2 font-normal"
-              size="xs"
-              variant="ghost"
-            />
-          ) : (
-            <Button
-              aria-label={label}
-              className="shrink-0"
-              size="icon-xs"
-              variant="ghost"
-            />
-          )
+          <Button
+            aria-label={label}
+            className="text-muted-foreground w-full justify-start gap-2 px-2 font-normal"
+            size="xs"
+            variant="ghost"
+          />
         }
       >
         <AppearanceIcon appearance={appearance} />
-        {labelled ? t(`appearance.choices.${appearance}`) : null}
+        {t(`appearance.choices.${appearance}`)}
       </MenuTrigger>
       <MenuPopup align="end" className="w-44" side="top">
         <MenuGroup>
@@ -99,7 +89,7 @@ export const DesktopAppearanceMenuButton = ({
           <MenuRadioGroup
             onValueChange={(value) => {
               if (isDesktopAppearance(value) && value !== appearance) {
-                void choose(value);
+                void choose(value).then(onError);
               }
             }}
             value={appearance}

@@ -1330,12 +1330,26 @@ pub enum AccountDisplayIdentity {
   Disconnected,
 }
 
+/// Only the windows whose capability grants `account_get_display_identity`.
+fn display_identity_allowed(label: &str) -> bool {
+  label == crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL
+}
+
 fn require_display_identity_window(window: &WebviewWindow) -> Result<(), String> {
-  match window.label() {
-    // Only the windows whose capability grants the command.
-    crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL => Ok(()),
-    _ => Err("account identity is not available in this window".into()),
+  if display_identity_allowed(window.label()) {
+    Ok(())
+  } else {
+    Err("account identity is not available in this window".into())
   }
+}
+
+/// The one line a sidebar shows for the member: their name, or their email
+/// when the name is missing or blank.
+fn display_name(name: Option<String>, email: String) -> String {
+  name
+    .map(|name| name.trim().to_owned())
+    .filter(|name| !name.is_empty())
+    .unwrap_or(email)
 }
 
 #[tauri::command]
@@ -1354,10 +1368,7 @@ pub async fn account_get_display_identity(
         DesktopAccountSnapshot::Connected {
           account, avatar, ..
         } => Ok(AccountDisplayIdentity::Connected {
-          name: account
-            .name
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or(account.email),
+          name: display_name(account.name, account.email),
           avatar,
         }),
         _ => Ok(AccountDisplayIdentity::Disconnected),
@@ -2491,6 +2502,35 @@ fn new_browser_connection(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn display_identity_is_only_for_the_transcribe_window() {
+    assert!(display_identity_allowed(
+      crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL
+    ));
+    for label in [
+      "main",
+      crate::clipboard_window::CLIPBOARD_WINDOW_LABEL,
+      "activity",
+      "",
+    ] {
+      assert!(!display_identity_allowed(label), "{label}");
+    }
+  }
+
+  #[test]
+  fn display_name_is_the_trimmed_name_or_the_email() {
+    let email = || "member@example.test".to_owned();
+    assert_eq!(
+      display_name(Some("  Example Member ".into()), email()),
+      "Example Member"
+    );
+    assert_eq!(
+      display_name(Some("   ".into()), email()),
+      "member@example.test"
+    );
+    assert_eq!(display_name(None, email()), "member@example.test");
+  }
 
   #[test]
   fn initial_and_linked_redemptions_bind_the_grant_nonce_to_the_device_key() {

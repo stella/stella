@@ -1,7 +1,5 @@
 import { panic } from "better-result";
 
-import { getInitials } from "@stll/ui/initials";
-
 import type { DesktopAccountSnapshot } from "../shared/rpc";
 
 export type DesktopAccountState =
@@ -17,6 +15,22 @@ export const serverHost = (origin: string) => {
 };
 
 /**
+ * The status each account state shows, one word with its dot: the single
+ * source for General, the Settings sidebar and the read-only sidebars.
+ */
+export const ACCOUNT_STATUS = {
+  connected: { status: "linked", statusKey: "accountLinked" },
+  disconnected: { status: "not-linked", statusKey: "notConnected" },
+  expired: { status: "attention", statusKey: "connectionExpired" },
+  loading: { status: "loading", statusKey: "notAvailableYet" },
+  reconnectRequired: { status: "attention", statusKey: "reconnectNeeded" },
+  unavailable: { status: "unavailable", statusKey: "notAvailableYet" },
+} as const satisfies Record<
+  DesktopAccountState["status"],
+  { status: string; statusKey: string }
+>;
+
+/**
  * One presentation per account state, so the settings card always shows
  * which server it talks to, what is wrong, and the single action that fixes
  * it.
@@ -29,8 +43,7 @@ export const accountPresentation = (state: DesktopAccountState) => {
         actionVariant: "ghost",
         descriptionKey: null,
         host: serverHost(state.server),
-        status: "linked",
-        statusKey: "accountLinked",
+        ...ACCOUNT_STATUS.connected,
       } as const;
     case "expired":
       return {
@@ -38,8 +51,7 @@ export const accountPresentation = (state: DesktopAccountState) => {
         actionVariant: "default",
         descriptionKey: "reconnectHostDescription",
         host: serverHost(state.server),
-        status: "attention",
-        statusKey: "connectionExpired",
+        ...ACCOUNT_STATUS.expired,
       } as const;
     case "reconnectRequired":
       return {
@@ -47,8 +59,7 @@ export const accountPresentation = (state: DesktopAccountState) => {
         actionVariant: "default",
         descriptionKey: "reconnectHostDescription",
         host: serverHost(state.server),
-        status: "attention",
-        statusKey: "reconnectNeeded",
+        ...ACCOUNT_STATUS.reconnectRequired,
       } as const;
     case "disconnected":
       return {
@@ -56,8 +67,7 @@ export const accountPresentation = (state: DesktopAccountState) => {
         actionVariant: "default",
         descriptionKey: "connectToHostDescription",
         host: serverHost(state.server),
-        status: "not-linked",
-        statusKey: "notConnected",
+        ...ACCOUNT_STATUS.disconnected,
       } as const;
     case "loading":
       return {
@@ -65,8 +75,7 @@ export const accountPresentation = (state: DesktopAccountState) => {
         actionVariant: "outline",
         descriptionKey: null,
         host: null,
-        status: "loading",
-        statusKey: "notAvailableYet",
+        ...ACCOUNT_STATUS.loading,
       } as const;
     case "unavailable":
       return {
@@ -74,8 +83,7 @@ export const accountPresentation = (state: DesktopAccountState) => {
         actionVariant: "outline",
         descriptionKey: "errorReadAccount",
         host: null,
-        status: "unavailable",
-        statusKey: "notAvailableYet",
+        ...ACCOUNT_STATUS.unavailable,
       } as const;
     default:
       state satisfies never;
@@ -83,7 +91,8 @@ export const accountPresentation = (state: DesktopAccountState) => {
   }
 };
 
-type AccountStatus = ReturnType<typeof accountPresentation>["status"];
+type AccountStatus =
+  (typeof ACCOUNT_STATUS)[keyof typeof ACCOUNT_STATUS]["status"];
 
 /** The status dot's tone; null while the account is still being read, when
  *  there is nothing to say yet. */
@@ -116,14 +125,13 @@ export const accountAvatar = (avatar: string | null) =>
   avatar !== null && ACCOUNT_AVATAR_DATA_URL.test(avatar) ? avatar : null;
 
 /** Who the window shows as linked: the name (or the email when there is no
- *  name), initials for the avatar, and the account's presentation. */
+ *  name), the picture, and the account's presentation. */
 export const accountDisplay = (state: DesktopAccountState) => {
   const presentation = accountPresentation(state);
   if (state.status !== "connected") {
     return {
       avatar: null,
       email: null,
-      initials: null,
       name: null,
       presentation,
     };
@@ -132,7 +140,6 @@ export const accountDisplay = (state: DesktopAccountState) => {
   return {
     avatar: accountAvatar(state.avatar),
     email: account.email,
-    initials: getInitials(account.name?.trim() || account.email),
     name: account.name?.trim() || account.email,
     presentation,
   };
