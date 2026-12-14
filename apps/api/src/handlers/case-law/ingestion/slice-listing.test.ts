@@ -376,3 +376,37 @@ test("verification refuses changing census court evidence while keeping the same
   }));
   expect(Result.isError(listed)).toBe(true);
 });
+
+test("overlapping pages prove every distinct publisher document on both passes", async () => {
+  for (const count of [3, 30, 300]) {
+    const ids = Array.from({ length: count }, (_, index) => String(index));
+    const split = Math.floor(count / 2);
+    for (const missing of [false, true]) {
+      let pass = 0;
+      const result = await listWith(async ({ page }) => {
+        if (page === 0) {
+          pass++;
+        }
+        const order = pass === 1 ? ids : ids.toReversed();
+        const window =
+          page === 0 ? order.slice(0, split + 1) : order.slice(split);
+        return await Promise.resolve({
+          pagination: "overlapping-documents" as const,
+          totalPages: 2,
+          publisherCount: count,
+          items: window
+            .filter((id) => !missing || id !== "0")
+            .map(documentItem),
+        });
+      });
+      if (missing) {
+        expect(result.isErr()).toBe(true);
+      } else {
+        const listed = unwrapListing(result);
+        expect(listed.keyed.size).toBe(count);
+        expect(listed.censusIdentities).toHaveLength(count);
+        expect(pass).toBe(2);
+      }
+    }
+  }
+});

@@ -31,10 +31,7 @@ import {
   settleClaimedCaseLawCorpusUploadsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type { StagedCorpusUploadClaim } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
-import {
-  corpusContentHash,
-  payloadCarriesDocument,
-} from "@/api/lib/legal-search/corpus-content-hash";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   type ActiveCorpusProjectionSourceLock,
   CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
@@ -51,6 +48,7 @@ import type {
   CorpusPayloadColumns,
   WriteCorpusResult,
 } from "@/api/lib/legal-search/corpus-storage";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 
 type CaseLawDecisionInsert = typeof caseLawDecisions.$inferInsert;
 

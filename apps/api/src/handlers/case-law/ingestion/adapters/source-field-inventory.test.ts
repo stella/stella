@@ -74,6 +74,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import {
   CASE_LAW_CONFORMANCE_FIXTURES,
   coeEchrPlaceholderFixture,
+  huBhgyFixture,
   plCourtsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
@@ -255,6 +256,14 @@ const metadataDisplayTextCensus = (
 };
 
 const additionalFieldFixtures = (key: SourceRegistrationKey) => {
+  if (key === ADAPTER_KEYS.HU_BHGY) {
+    return [
+      () =>
+        huBhgyFixture(
+          new URL("__fixtures__/hu-bhgy-header-variants.rtf", import.meta.url),
+        ),
+    ];
+  }
   if (key === ADAPTER_KEYS.CZ_NSS) {
     return [nssRecoveryFixture];
   }
@@ -461,6 +470,27 @@ describe("every adapter accounts for the fields its source states", () => {
       // The other direction, or a disposition could be declared and never
       // exercised: the checks below only walk what the envelope states, so a
       // stored field the fixture never carries would be certified by nothing.
+      if (key === ADAPTER_KEYS.EU_ECJ) {
+        // Older reports have manifestation fields absent from modern notices.
+        const file = new URL(
+          "__fixtures__/eu-ecj-62003TJ0033.en.notice.xml.gz",
+          import.meta.url,
+        );
+        const notice = new TextDecoder().decode(
+          Bun.gunzipSync(await Bun.file(file).bytes()),
+        );
+        const fields = await sourceFields.listSourceFields({ notice });
+        expect(fields.length).toBeGreaterThan(0);
+        for (const field of fields) {
+          if (!observed.has(field)) {
+            expect(sourceFields.fields[field]).toMatchObject({
+              disposition: "stored",
+              target: { type: "raw", part: "notice", path: [] },
+            });
+          }
+          observed.add(field);
+        }
+      }
       const neverObserved = Object.keys(sourceFields.fields).filter(
         (field) => !observed.has(field),
       );

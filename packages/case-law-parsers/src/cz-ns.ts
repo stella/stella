@@ -383,6 +383,10 @@ export const extractNsMetadata = ($: cheerio.CheerioAPI): MetadataResult => {
       canonical.decisionType = valueText;
       return;
     }
+    if (labelText.includes("Publikováno ve sbírce pod číslem")) {
+      source["collectionNumber"] = valueText;
+      return;
+    }
     if (labelText.includes("Kategorie rozhodnutí")) {
       source["kategorieRozhodnuti"] = valueText.trim();
       return;
