@@ -147,6 +147,19 @@ test("the SQL acceptance of an indexed hit resolves its generation through the p
   ]);
 });
 
+test("which copy answers for a row is stated once, and each family asks for it in one module", () => {
+  expect(modulesMatching(/\bcorpusCopyStateAnswers = /u)).toEqual([
+    "lib/legal-search/corpus-index-served-copy.ts",
+  ]);
+  expect(modulesMatching(/\bcorpusCopyStateAnswers\(/u)).toEqual([
+    "lib/legal-search/case-law-corpus-projection.ts",
+    "lib/legal-search/legislation-corpus-projection.ts",
+  ]);
+  expect(modulesMatching(/\bservedLegislationCorpusProjection\(/u)).toEqual([
+    "handlers/legislation/search.ts",
+  ]);
+});
+
 test("the pointer is written only by the gated flip and cleared only by a promotion or the unflip", () => {
   expect(
     modulesMatching(/\.insert\(corpusIndexJurisdictionServing\)/u),

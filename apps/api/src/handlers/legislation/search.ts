@@ -87,9 +87,9 @@ import {
   isCorpusIndexJurisdiction,
 } from "@/api/lib/legal-search/index-naming";
 import {
-  currentLegislationCorpusProjection,
   legislationCorpusAppliedRevision,
   legislationCorpusWorkCanRecur,
+  servedLegislationCorpusProjection,
 } from "@/api/lib/legal-search/legislation-corpus-projection";
 import {
   isCurrentVersionOfWork,
@@ -562,7 +562,7 @@ export const legislationCandidateRowsStatement = (
       and(
         inArray(legislationDocuments.id, ids),
         ...legislationRequestFilters(body),
-        currentLegislationCorpusProjection(generation, ids),
+        servedLegislationCorpusProjection(generation, ids),
       ),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
