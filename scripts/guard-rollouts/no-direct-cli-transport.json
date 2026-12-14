@@ -1,0 +1,18 @@
+{
+  "id": "no-direct-cli-transport",
+  "rules": ["no-direct-cli-transport/no-direct-cli-transport"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-21T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-direct-cli-transport/no-direct-cli-transport",
+    "packages/cli/src"
+  ]
+}
