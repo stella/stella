@@ -100,6 +100,13 @@ export const DIFF_SCOPED_STEPS = {
     diffComplete("Verifies the provenance of the commits being fixed."),
   "autofix.yml:dependabot-bun-autofix#Verify trusted autofix sources":
     diffComplete("Verifies the provenance of the commits being fixed."),
+  "autofix.yml:dependabot-cargo-wasm#Select WebAssembly to rebuild":
+    diffComplete(
+      "Rebuilds the WebAssembly whose Cargo files the update changed.",
+    ),
+  "autofix.yml:dependabot-bun-autofix#Select rebuilt WebAssembly": diffComplete(
+    "Places the WebAssembly whose Cargo files the update changed.",
+  ),
   "autofix.yml:dependabot-bun-autofix#Align Tauri counterparts": diffComplete(
     "Aligns the counterpart of each changed Tauri package.",
   ),

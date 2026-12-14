@@ -1,16 +1,17 @@
 import { createContext, use } from "react";
-import type { ReactNode, Ref } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 
 import { useParams, useSearch } from "@tanstack/react-router";
 
-import { FaceLabelPending } from "@stll/ui/control-face";
-import { PlusIcon } from "@stll/ui/icons";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { NewChatIcon, PlusIcon } from "@stll/ui/icons";
 import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { cn } from "@stll/ui/utils";
 import { ViewChromeBar, ViewToolbarChrome } from "@stll/ui/view-toolbar-shell";
 import { WorkspaceViewSwitcherFace } from "@stll/workspace-ui/view-strip";
 
 import { usePendingCache } from "@/components/pending-cache";
+import { PendingText } from "@/components/pending-text";
 import type { WorkspaceView } from "@/lib/types";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { ViewBodyPending } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-body.pending";
@@ -43,6 +44,31 @@ export const ViewChromeRowFace = ({
     {toolbar}
   </ViewChromeBar>
 );
+
+export const OVERVIEW_CHAT_BUTTON = { size: "sm", variant: "outline" } as const;
+
+export const OverviewChatContent = ({ label }: { label: ReactNode }) => (
+  <>
+    <NewChatIcon />
+    <span className="hidden sm:inline">{label}</span>
+  </>
+);
+
+/** Keep the overview out of the entity toolbar's property queries. */
+export const ViewChromeActions = ({
+  view,
+  overview,
+  children,
+}: {
+  view: WorkspaceView;
+  overview: ReactElement;
+  children: ReactElement;
+}) => {
+  if (view.layout.type === "overview") {
+    return <ViewToolbarChrome>{overview}</ViewToolbarChrome>;
+  }
+  return hasViewToolbar(view) ? children : null;
+};
 
 type ViewShellFaceProps = {
   /** The tabs row over the body. */
@@ -164,9 +190,20 @@ const ViewChromePending = ({ chrome }: { chrome: CachedViewChrome | null }) => {
           />
         }
         toolbar={
-          hasViewToolbar(chrome.activeView) ? (
+          <ViewChromeActions
+            view={chrome.activeView}
+            overview={
+              <ButtonFace {...OVERVIEW_CHAT_BUTTON}>
+                <OverviewChatContent
+                  label={
+                    <PendingText id="workspaces.overview.askAboutMatter" />
+                  }
+                />
+              </ButtonFace>
+            }
+          >
             <ViewToolbarPending view={chrome.activeView} />
-          ) : null
+          </ViewChromeActions>
         }
       />
     </div>

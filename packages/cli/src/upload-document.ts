@@ -32,6 +32,8 @@ const UPLOAD_CAPABILITIES = {
   finalize: DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability.finalize,
   listProperties: LIST_PROPERTIES_CAPABILITY,
 } as const;
+export const UPLOAD_DOCUMENT_CAPABILITY_IDS: readonly string[] =
+  Object.values(UPLOAD_CAPABILITIES);
 type UploadCapability =
   | (typeof DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability)[keyof typeof DOCUMENT_VERSION_UPLOAD_TRANSPORT.capability]
   | typeof LIST_PROPERTIES_CAPABILITY;

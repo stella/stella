@@ -19,6 +19,7 @@ import {
   CpuIcon,
   NewChatIcon,
   PaperclipIcon,
+  PinIcon,
   PlusIcon,
   ServerIcon,
   SkillIcon,
@@ -38,6 +39,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
@@ -85,6 +87,7 @@ import {
   COMPOSER_MENU_SHORTCUT_CHAR,
   type ComposerMenuShortcut,
   contextMentionSearchKey,
+  prioritizePinnedSkills,
   resolveComposerMenuShortcut,
   SHORTCUT_POPUP_SIDE,
   type ShortcutPopupSide,
@@ -100,6 +103,7 @@ import {
 } from "@/components/chat/composer-submenu-search";
 import { slashItemChipAttrs } from "@/components/chat/prompt-slash-extension";
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
+import { useMatterSkillPins } from "@/components/chat/use-matter-skill-pins";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use-browser-extension-store-url";
 import { useSetChatWebSearch } from "@/features/chat/components/chat-web-search-toggle";
@@ -750,11 +754,32 @@ export const ComposerSkillsMenu = ({
     [reservedCommands, shortcutRows, data?.pages, unavailableSkillIds],
   );
 
+  const pins = useMatterSkillPins({
+    organizationId: activeOrganizationId,
+    userId,
+    workspaceId:
+      open && chat?.threadRef.scope === "workspace"
+        ? chat.threadRef.workspaceId
+        : undefined,
+  });
+  // A favorite can be on a later page. Check raw ids, so a hidden skill
+  // already on hand never causes another load.
+  const missingPin =
+    pins !== null &&
+    Array.from(pins.ids).some(
+      (id) =>
+        !data?.pages.some(
+          (page) =>
+            page.builtIn.some((skill) => skill.id === id) ||
+            page.installed.some((skill) => skill.id === id),
+        ),
+    );
   const query = search.trim();
   useExternalSyncEffect(() => {
     if (
       skillsQuery.isError ||
       !shouldDrainSkillPages({
+        missingPin,
         hasNextPage,
         isFetchingNextPage,
         open,
@@ -768,6 +793,7 @@ export const ComposerSkillsMenu = ({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    missingPin,
     open,
     query,
     skillsQuery.isError,
@@ -802,20 +828,59 @@ export const ComposerSkillsMenu = ({
       </ComposerSubmenuEmpty>
     );
   } else {
-    skillItemsContent = filteredItems.map((item) => (
-      <ComposerSkillMenuItem
-        browserExtensionStoreUrl={browserExtensionStoreUrl}
-        chat={chat}
-        item={item}
-        key={itemKey(item)}
-        onSelect={handleSelect}
-        state={chatSkillRowState({
-          availability,
-          oneClickNeeds,
-          skillId: slashItemSkillId(item),
-        })}
-      />
-    ));
+    skillItemsContent = prioritizePinnedSkills(filteredItems, pins?.ids).map(
+      (item) => {
+        const skillId = slashItemSkillId(item);
+        const row = (
+          <ComposerSkillMenuItem
+            browserExtensionStoreUrl={browserExtensionStoreUrl}
+            chat={chat}
+            item={item}
+            key={itemKey(item)}
+            onSelect={handleSelect}
+            state={chatSkillRowState({
+              availability,
+              oneClickNeeds,
+              skillId,
+            })}
+          />
+        );
+        if (!pins || skillId === null) {
+          return row;
+        }
+        const pinned = pins.ids.has(skillId);
+        const label = pinned
+          ? t("chat.composerMenu.unpinSkill", { name: itemName(item) })
+          : t("chat.composerMenu.pinSkill", { name: itemName(item) });
+        return (
+          <div
+            key={itemKey(item)}
+            className="group/row grid grid-cols-[minmax(0,1fr)_auto] items-center"
+          >
+            {row}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <MenuItem
+                    aria-label={label}
+                    className={cn(
+                      "justify-center pointer-coarse:min-w-11",
+                      !pinned &&
+                        "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-highlighted:opacity-100 pointer-coarse:opacity-100",
+                    )}
+                    closeOnClick={false}
+                    onClick={() => pins.toggle(skillId)}
+                  />
+                }
+              >
+                <PinIcon aria-hidden className={cn(pinned && "fill-current")} />
+              </TooltipTrigger>
+              <TooltipPopup>{label}</TooltipPopup>
+            </Tooltip>
+          </div>
+        );
+      },
+    );
   }
 
   const handleOpenChange = (nextOpen: boolean) => {
