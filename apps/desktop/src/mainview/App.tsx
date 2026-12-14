@@ -1291,7 +1291,7 @@ const App = () => {
         <div
           className={cn(
             "flex min-w-0 flex-1 flex-col pb-4",
-            isMacDesktop ? "pt-9" : "pt-4",
+            isMacDesktop ? "pt-9" : "pt-2",
           )}
         >
           <ScrollArea className="min-h-0 flex-1" key={shownPage}>

@@ -42,38 +42,21 @@ const withServer = (
 ): DesktopAccountSnapshot | null =>
   account === null ? null : { ...account, server };
 
-/** The status line's box, its children's tops, and what was cut. */
+/** The status line's box and whether its word was cut. */
 const statusLine = async (page: Page) =>
   page.locator("[data-slot=sidebar-account-status]").evaluate((line) => {
-    // Every run of text: the status, the separator and the host.
-    const tops = [...line.querySelectorAll("*")]
-      .filter(
-        (element) =>
-          element.children.length === 0 &&
-          element.textContent.trim() !== "" &&
-          element.getClientRects().length > 0,
-      )
-      .map((element) => Math.round(element.getBoundingClientRect().top));
-    const host = line.querySelector<HTMLElement>(
-      "[data-slot=sidebar-account-host]",
-    );
-    const status = line.querySelector<HTMLElement>(
-      "[data-slot=truncated-text]:not([data-slot=sidebar-account-host])",
-    );
-    const lineHeight = Number.parseFloat(getComputedStyle(line).lineHeight);
+    const word = line.querySelector<HTMLElement>("[data-slot=truncated-text]");
     return {
       height: line.getBoundingClientRect().height,
-      hostCut: host === null ? null : host.scrollWidth > host.clientWidth,
-      lineHeight,
-      rows: new Set(tops).size,
-      statusCut:
-        status === null ? null : status.scrollWidth > status.clientWidth,
+      lineHeight: Number.parseFloat(getComputedStyle(line).lineHeight),
+      statusCut: word === null ? null : word.scrollWidth > word.clientWidth,
+      text: line.textContent,
     };
   });
 
 for (const { name, account } of ACCOUNT_STATES) {
   for (const width of [SETTINGS_WINDOW_MIN_WIDTH, 760]) {
-    test(`the sidebar's ${name} status stays on one row with a long host at ${width} px`, async ({
+    test(`the sidebar's ${name} status reads whole on one row at ${width} px`, async ({
       page,
     }) => {
       await openSettingsWindow(page, "about", {
@@ -88,41 +71,39 @@ for (const { name, account } of ACCOUNT_STATES) {
       ).toBeVisible();
 
       const line = await statusLine(page);
-      expect(line.rows, JSON.stringify(line)).toBe(1);
       expect(line.height).toBeLessThanOrEqual(line.lineHeight + 1);
-      // The host gives way; the status word stays whole.
       expect(line.statusCut).toBe(false);
-      expect(line.hostCut).toBe(account === null ? null : true);
+      // The host is on General, never in the sidebar.
+      expect(line.text).not.toContain(LONG_HOST);
     });
   }
 }
 
-test("the sidebar names the usual host whole on one row", async ({ page }) => {
+test("a long name is cut on one row and the status stays whole", async ({
+  page,
+}) => {
   await openSettingsWindow(page, "about", {
-    account: { ...ACCOUNT, server: "https://my.stll.app" },
+    account: {
+      ...ACCOUNT,
+      account: {
+        ...ACCOUNT.account,
+        name: "Alexandra Konstantinopolská-Wittelsbachová",
+      },
+    },
     language: "en",
     platform: "mac",
     scheme: "light",
     width: SETTINGS_WINDOW_MIN_WIDTH,
   });
-  const host = page.locator("[data-slot=sidebar-account-host]");
-  await expect(host).toHaveText("my.stll.app");
-
-  const line = await statusLine(page);
-  expect(line.rows, JSON.stringify(line)).toBe(1);
-  expect(line.hostCut).toBe(false);
-});
-
-test("a cut host shows whole in a tooltip", async ({ page }) => {
-  await openSettingsWindow(page, "about", {
-    account: { ...ACCOUNT, server: `https://${LONG_HOST}` },
-    language: "en",
-    platform: "mac",
-    scheme: "light",
-    width: SETTINGS_WINDOW_MIN_WIDTH,
-  });
-
-  await page.locator("[data-slot=sidebar-account-host]").hover();
-
-  await expect(page.locator("[data-slot=tooltip-popup]")).toHaveText(LONG_HOST);
+  const button = page.locator("button[data-sidebar-account]");
+  const name = button.locator("[data-slot=truncated-text]").first();
+  await expect(name).toHaveText("Alexandra Konstantinopolská-Wittelsbachová");
+  const box = await name.evaluate((element) => ({
+    cut: element.scrollWidth > element.clientWidth,
+    height: element.getBoundingClientRect().height,
+    lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
+  }));
+  expect(box.cut).toBe(true);
+  expect(box.height).toBeLessThanOrEqual(box.lineHeight + 1);
+  expect((await statusLine(page)).statusCut).toBe(false);
 });

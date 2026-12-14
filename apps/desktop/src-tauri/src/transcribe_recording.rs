@@ -1055,11 +1055,13 @@ pub fn transcribe_stop(
   Ok(())
 }
 
-/// Opens the Settings window on its Dictation tab from the Transcribe sidebar.
+/// Opens the Settings window on its General tab, where the account lives,
+/// from the Transcribe sidebar footer.
 #[tauri::command]
 pub fn transcribe_open_settings(app: AppHandle, window: Window) -> Result<(), String> {
   require_window(&window)?;
-  crate::ensure_main_window(&app, crate::PreferencesTab::Dictation);
+  // The footer's account opens where the account is linked and reconnected.
+  crate::ensure_main_window(&app, crate::PreferencesTab::General);
   Ok(())
 }
 

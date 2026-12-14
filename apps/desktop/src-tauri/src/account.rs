@@ -1319,9 +1319,10 @@ fn require_account_window(window: &WebviewWindow) -> Result<(), String> {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum AccountDisplayIdentity {
+  /// `name` is the member's name, or their email when they have none: the
+  /// one line the footer shows, so nothing else leaves the account window.
   Connected {
-    name: Option<String>,
-    email: String,
+    name: String,
     avatar: Option<String>,
   },
   ReconnectRequired,
@@ -1331,10 +1332,8 @@ pub enum AccountDisplayIdentity {
 
 fn require_display_identity_window(window: &WebviewWindow) -> Result<(), String> {
   match window.label() {
-    "main"
-    | crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL
-    | crate::activity_window::ACTIVITY_WINDOW_LABEL
-    | crate::clipboard_window::CLIPBOARD_WINDOW_LABEL => Ok(()),
+    // Only the windows whose capability grants the command.
+    crate::transcribe_recording::TRANSCRIBE_WINDOW_LABEL => Ok(()),
     _ => Err("account identity is not available in this window".into()),
   }
 }
@@ -1355,8 +1354,10 @@ pub async fn account_get_display_identity(
         DesktopAccountSnapshot::Connected {
           account, avatar, ..
         } => Ok(AccountDisplayIdentity::Connected {
-          name: account.name,
-          email: account.email,
+          name: account
+            .name
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(account.email),
           avatar,
         }),
         _ => Ok(AccountDisplayIdentity::Disconnected),

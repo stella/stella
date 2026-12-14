@@ -1,9 +1,8 @@
 import { panic } from "better-result";
 
-import type {
-  DesktopAccountSnapshot,
-  LinkedAccountSnapshot,
-} from "../shared/rpc";
+import { getInitials } from "@stll/ui/initials";
+
+import type { DesktopAccountSnapshot } from "../shared/rpc";
 
 export type DesktopAccountState =
   DesktopAccountSnapshot | { status: "loading" } | { status: "unavailable" };
@@ -113,21 +112,8 @@ export const accountStatusTone = (status: AccountStatus) => {
 const ACCOUNT_AVATAR_DATA_URL =
   /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z\d+/]+={0,2}$/u;
 
-const accountAvatar = (avatar: string | null) =>
+export const accountAvatar = (avatar: string | null) =>
   avatar !== null && ACCOUNT_AVATAR_DATA_URL.test(avatar) ? avatar : null;
-
-const initialsOf = (account: LinkedAccountSnapshot) => {
-  const name = account.name?.trim();
-  if (name) {
-    return name
-      .split(/\s+/u)
-      .map((part) => part[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase();
-  }
-  return account.email.slice(0, 2).toUpperCase();
-};
 
 /** Who the window shows as linked: the name (or the email when there is no
  *  name), initials for the avatar, and the account's presentation. */
@@ -146,7 +132,7 @@ export const accountDisplay = (state: DesktopAccountState) => {
   return {
     avatar: accountAvatar(state.avatar),
     email: account.email,
-    initials: initialsOf(account),
+    initials: getInitials(account.name?.trim() || account.email),
     name: account.name?.trim() || account.email,
     presentation,
   };

@@ -12,7 +12,15 @@ import { cn } from "@stll/ui/utils";
 import {
   DesktopSidebarFooter,
   useDisplayIdentity,
+  useIdentityAccount,
 } from "../shared/DesktopSidebarFooter";
+import {
+  DESKTOP_TELEMETRY_ERROR_CODES,
+  DESKTOP_TELEMETRY_OPERATIONS,
+  DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
+  reportDesktopError,
+} from "../telemetry/desktop-telemetry";
 import type { HistoryListItem } from "./transcribe-history";
 import { recordingTitle, wholeMinutes } from "./transcribe-logic";
 
@@ -98,7 +106,7 @@ export const TranscribeSidebar = ({
 }) => {
   const t = useTranslations("transcribe");
   const format = useFormatter();
-  const identity = useDisplayIdentity();
+  const account = useIdentityAccount(useDisplayIdentity());
   const detail = (createdAt: number, durationMs: number | null) =>
     [
       format.dateTime(createdAt, { dateStyle: "medium", timeStyle: "short" }),
@@ -232,9 +240,16 @@ export const TranscribeSidebar = ({
         ) : null}
       </ScrollArea>
       <DesktopSidebarFooter
-        identity={identity}
-        onOpenSettings={() => {
-          void invoke("transcribe_open_settings");
+        account={account}
+        onOpenAccount={() => {
+          invoke("transcribe_open_settings").catch((error: unknown) => {
+            reportDesktopError({
+              code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+              operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+              ...rejectionReason(error),
+              window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
+            });
+          });
         }}
       />
     </nav>
