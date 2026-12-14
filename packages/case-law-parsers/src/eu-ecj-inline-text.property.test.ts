@@ -35,6 +35,12 @@ type TextBlock = {
   plainText: string;
 };
 
+const isTextBlock = (value: object): value is TextBlock =>
+  "inlines" in value &&
+  Array.isArray(value.inlines) &&
+  "plainText" in value &&
+  typeof value.plainText === "string";
+
 /** Every node of the tree that carries both inlines and a plain text. */
 const textBlocks = (value: unknown): TextBlock[] => {
   if (Array.isArray(value)) {
@@ -43,13 +49,7 @@ const textBlocks = (value: unknown): TextBlock[] => {
   if (value === null || typeof value !== "object") {
     return [];
   }
-  const own =
-    "inlines" in value &&
-    Array.isArray(value.inlines) &&
-    "plainText" in value &&
-    typeof value.plainText === "string"
-      ? [value as TextBlock]
-      : [];
+  const own = isTextBlock(value) ? [value] : [];
   return [
     ...own,
     ...Object.entries(value)
@@ -144,7 +144,7 @@ test(
     const page = await readFixture("62017CJ0258.pl.html.gz");
     expect(page).toContain(ANCHOR);
     assertProperty(
-      "eu-ecj inline whitespace collapse",
+      "nested and whitespace-only wrappers keep plain text equal to the joined inlines",
       fc.property(tree, tree, (before, after) => {
         const body = `${renderTree(before)} ${MARKER} ${renderTree(after)}`;
         const html = page.replace(

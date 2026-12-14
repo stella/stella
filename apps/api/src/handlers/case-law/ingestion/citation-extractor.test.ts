@@ -4298,7 +4298,7 @@ test("a printed citation keeps every letter whole when marks are decomposed or t
     "I. ÚS 1135/17",
   ];
   assertProperty(
-    "printed citation spans end on letter boundaries",
+    "a printed citation keeps every letter whole when marks are decomposed or trail its last character",
     fc.property(
       fc.constantFrom(...citations),
       fc.array(fc.boolean(), { minLength: 32, maxLength: 32 }),
@@ -4306,7 +4306,7 @@ test("a printed citation keeps every letter whole when marks are decomposed or t
         maxLength: 2,
       }),
       (citation, decompose, trailing) => {
-        const spelled = [...citation]
+        const spelled = Array.from(citation)
           .map((character, position) =>
             decompose[position % decompose.length] === true
               ? normalizeUnicode(character, "NFD")
