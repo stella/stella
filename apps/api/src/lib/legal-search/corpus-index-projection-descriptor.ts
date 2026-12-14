@@ -18,6 +18,7 @@ import { UNDATED_DECISION_TIMESTAMP } from "@/api/lib/legal-search/corpus-index-
 import {
   type CorpusIndexGroupContract,
   corpusIndexGroupContractForJurisdiction,
+  type ProvisionKeysGroupContract,
   requireCourtPartitionIdentity,
 } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
@@ -85,8 +86,8 @@ export type CaseLawProjectionInput = ProjectionInputBase & {
   /**
    * The provision keys of the decision's recorded provision links, distinct
    * and sorted (`@/api/lib/case-law/provision-keys`). Empty for a decision of
-   * a group whose contract carries no such field: only a `provision_keys_v1`
-   * group reads them, writes them and fingerprints them.
+   * a group that takes no keys from recorded links: only a `provision_keys_v1`
+   * group with that source reads them, writes them and fingerprints them.
    */
   provisionKeys: readonly string[];
   /**
@@ -214,14 +215,31 @@ const publisherFingerprintFields = (
   }
 };
 
+const linkedKeysFingerprintFields = (
+  source: ProvisionKeysGroupContract["keySource"],
+  input: CaseLawProjectionInput,
+): { provisionKeys?: readonly string[] } => {
+  switch (source.type) {
+    case "recorded_links":
+      return { provisionKeys: input.provisionKeys.toSorted() };
+    case "us_code_reader":
+      return {};
+    default:
+      source satisfies never;
+      return panic(`Unhandled provision key source: ${String(source)}`);
+  }
+};
+
 /**
  * What a group contract adds to a fingerprint: nothing for a group under its
  * manifest's contract, so every such fingerprint keeps its bytes. A
  * court-partitioned group covers its effective contract and the court
  * identity it writes, so a contract change or a court correction re-projects
- * the decision. A group with provision keys covers its effective contract and
- * the sorted keys it writes, so a link recorded, corrected or removed
- * re-projects the decision.
+ * the decision. A group with provision keys covers its effective contract and,
+ * where they come from recorded links, the sorted keys it writes, so a link
+ * recorded, corrected or removed re-projects the decision. Keys the builder
+ * reads from the text follow from the content hash and the reader's revision
+ * in the effective contract, and nothing else moves them.
  */
 const groupContractFingerprintFields = (
   contract: CorpusIndexGroupContract,
@@ -244,7 +262,7 @@ const groupContractFingerprintFields = (
       return {
         groupContract: {
           effectiveDigest: contract.effectiveDigest,
-          provisionKeys: input.provisionKeys.toSorted(),
+          ...linkedKeysFingerprintFields(contract.keySource, input),
         },
       };
     default:

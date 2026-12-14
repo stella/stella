@@ -1,8 +1,8 @@
 /**
  * The provision keys a case-law index carries and a provision search asks for.
  *
- * One function family serves the writer (the projection of a decision's
- * recorded provision links) and the reader (a provision filter), so the two
+ * One function family serves the writer (the projection of the provisions a
+ * decision cites) and the reader (a provision filter), so the two
  * can only disagree if this file does.
  *
  * A key is `<work identifier>|<anchor prefix>`. A link to
@@ -74,7 +74,7 @@ export const PROVISION_KEYS_MAX_COUNT = Math.floor(
  */
 export const PROVISION_LINK_READ_MAX_ROWS = 2048;
 
-/** What the stored provision links of one decision contribute. */
+/** One provision a decision cites, recorded as a link or read from its text. */
 export type ProvisionKeyLink = {
   /** The jurisdiction whose grammar minted the anchor. */
   jurisdiction: string;
@@ -111,13 +111,50 @@ const compareText = (left: string, right: string): number => {
   return left > right ? 1 : 0;
 };
 
-/** Every anchor prefix of a link, shallowest first. Empty for no anchor. */
-const anchorPrefixes = ({ jurisdiction, anchor }: ProvisionKeyLink) => {
+type AnchorPrefixes = {
+  /** Shallowest first. Empty for no anchor. */
+  prefixes: readonly string[];
+  /** Deeper prefixes left uncut, each longer than any key. */
+  overlong: number;
+};
+
+/**
+ * Every anchor prefix of a link that a key can hold. An anchor is cut to the
+ * longest key before its prefixes are: they are as many as its levels and each
+ * as long as all before it, so cutting them all would take time and memory in
+ * the square of an anchor's length.
+ */
+const anchorPrefixes = ({
+  jurisdiction,
+  anchor,
+}: ProvisionKeyLink): AnchorPrefixes => {
   const nesting = provisionAnchorNesting(jurisdiction);
-  return nesting.type === "nested" &&
-    anchor.split(nesting.separator).includes("")
-    ? []
-    : provisionAnchorLineage({ jurisdiction, anchor });
+  if (nesting.type === "flat" || anchor === "") {
+    return {
+      prefixes: provisionAnchorLineage({ jurisdiction, anchor }),
+      overlong: 0,
+    };
+  }
+  const levels = anchor.split(nesting.separator);
+  if (levels.includes("")) {
+    return { prefixes: [], overlong: 0 };
+  }
+  let kept = 0;
+  let length = -nesting.separator.length;
+  for (const level of levels) {
+    length += nesting.separator.length + level.length;
+    if (length > PROVISION_KEY_MAX_BYTES) {
+      break;
+    }
+    kept += 1;
+  }
+  return {
+    prefixes: provisionAnchorLineage({
+      jurisdiction,
+      anchor: levels.slice(0, kept).join(nesting.separator),
+    }),
+    overlong: levels.length - kept,
+  };
 };
 
 type DepthKey = { key: string; depth: number };
@@ -137,7 +174,9 @@ export const provisionKeysOfLinks = (
   const byKey = new Map<string, DepthKey>();
   let overlong = 0;
   for (const link of links) {
-    for (const [index, prefix] of anchorPrefixes(link).entries()) {
+    const cut = anchorPrefixes(link);
+    overlong += cut.overlong;
+    for (const [index, prefix] of cut.prefixes.entries()) {
       const key = provisionKey(link.workIdentifier, prefix);
       if (byKey.has(key)) {
         continue;

@@ -10,7 +10,7 @@ import {
   provisionKeysOfLinks,
 } from "@/api/lib/case-law/provision-keys";
 import { readBounded } from "@/api/lib/db/read-bounded";
-import { caseLawJurisdictionHasProvisionKeys } from "@/api/lib/legal-search/case-law-index-groups";
+import { caseLawJurisdictionReadsProvisionLinks } from "@/api/lib/legal-search/case-law-index-groups";
 import { logger } from "@/api/lib/observability/logger";
 
 type ProvisionKeyDecision = {
@@ -79,9 +79,11 @@ const readProvisionLinkRows = async (
  * all call it, so the three derive the same keys from the same links, and a
  * batch of decisions costs one statement, not one per decision.
  *
- * A decision of a group whose contract has no `provision_keys` field is not
- * read at all and maps to no keys: its fingerprint and its documents do not
- * change, and a jurisdiction without the field pays no query.
+ * A decision whose groups take no keys from recorded links is not read at all
+ * and maps to no keys: its fingerprint and its documents do not change, and
+ * its jurisdiction pays no query. That holds for a group without the
+ * `provision_keys` field and for one whose keys the builder reads from the
+ * decision's text.
  *
  * A decision with more links than the bound keeps the keys of its first links
  * in text order; that, and a key set past its own bound, is a typed, logged
@@ -93,7 +95,7 @@ export const readCaseLawProvisionKeys = async (
 ): Promise<ReadonlyMap<string, readonly string[]>> => {
   const keyed = decisions
     .filter(({ jurisdiction }) =>
-      caseLawJurisdictionHasProvisionKeys(jurisdiction),
+      caseLawJurisdictionReadsProvisionLinks(jurisdiction),
     )
     .map(({ id }) => id);
   // Every decision starts with no links, so a decision the read returns

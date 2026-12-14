@@ -541,8 +541,8 @@ export const DECISION_TIMESTAMP_FIELD = "decision_date_ts";
 export const UNDATED_DECISION_TIMESTAMP = "1800-01-01";
 
 /**
- * The index field carrying the provision keys of a decision's recorded
- * provision links (`@/api/lib/case-law/provision-keys`): a raw, multi-valued
+ * The index field carrying the keys of the provisions a decision cites
+ * (`@/api/lib/case-law/provision-keys`): a raw, multi-valued
  * keyword, written on every passage of the decision so a provision filter is
  * one exact term on any passage a query reaches.
  *

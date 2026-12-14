@@ -131,11 +131,12 @@ export const CASE_LAW_INDEX_GROUP_CONTRACT_OF = {
  * generations before keep `CASE_LAW_INDEX_GROUP_CONTRACT_OF`, so their
  * configurations and effective digests never move.
  *
- * `usa` is `base` from v13: that manifest partitions by passage kind itself,
- * and a court partition on top would only cut each kind's splits smaller.
+ * `usa` drops its court partition from v13: that manifest partitions by
+ * passage kind itself, and a court partition on top would only cut each
+ * kind's splits smaller. It carries provision keys instead.
  */
 export const CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES = {
-  usa: { contract: "base", fromGeneration: 13 },
+  usa: { contract: "provision_keys_v1", fromGeneration: 13 },
 } as const satisfies Record<
   Extract<CaseLawIndexGroup, "usa">,
   {
@@ -143,6 +144,50 @@ export const CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES = {
     fromGeneration: number;
   }
 >;
+
+type ContractOf = typeof CASE_LAW_INDEX_GROUP_CONTRACT_OF;
+type ContractChanges = typeof CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES;
+
+/** Every group under `provision_keys_v1` in some generation. */
+type ProvisionKeysGroup =
+  | {
+      [G in keyof ContractOf]: ContractOf[G] extends "provision_keys_v1"
+        ? G
+        : never;
+    }[keyof ContractOf]
+  | {
+      [
+        G in keyof ContractChanges
+      ]: ContractChanges[G]["contract"] extends "provision_keys_v1" ? G : never;
+    }[keyof ContractChanges];
+
+/**
+ * Where a group under `provision_keys_v1` takes its decisions' keys from: the
+ * provision links recorded for each decision, or the US reader over the
+ * decision's own text, which needs no stored row. Total over those groups, so
+ * a group that gains the field states its source.
+ */
+export const CASE_LAW_PROVISION_KEY_SOURCE_OF = {
+  cze: "recorded_links",
+  usa: "us_code_reader",
+} as const satisfies Record<
+  ProvisionKeysGroup,
+  "recorded_links" | "us_code_reader"
+>;
+
+type ProvisionKeySourceKind =
+  (typeof CASE_LAW_PROVISION_KEY_SOURCE_OF)[ProvisionKeysGroup];
+
+const hasProvisionKeySource = (
+  group: CaseLawIndexGroup,
+): group is ProvisionKeysGroup =>
+  Object.hasOwn(CASE_LAW_PROVISION_KEY_SOURCE_OF, group);
+
+/** The group's key source, or null for a group that never carries keys. */
+export const caseLawIndexGroupProvisionKeySource = (
+  group: CaseLawIndexGroup,
+): ProvisionKeySourceKind | null =>
+  hasProvisionKeySource(group) ? CASE_LAW_PROVISION_KEY_SOURCE_OF[group] : null;
 
 const changesContract = (
   group: CaseLawIndexGroup,
@@ -276,28 +321,24 @@ export const caseLawIndexGroupCountriesAt = (
   );
 };
 
-/** Whether documents of an index group ever carry the `provision_keys` field. */
-const caseLawIndexGroupHasProvisionKeys = (group: CaseLawIndexGroup): boolean =>
-  [
-    CASE_LAW_INDEX_GROUP_CONTRACT_OF[group],
-    ...(changesContract(group)
-      ? [CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES[group].contract]
-      : []),
-  ].includes("provision_keys_v1");
-
 /**
- * Whether a jurisdiction's documents carry the `provision_keys` field in any
- * generation. A generation that was created before the rehome writes none, so
- * the decision input carries the keys and each group's contract decides
- * whether they are written and fingerprinted.
+ * Whether a jurisdiction's documents carry keys of its recorded provision
+ * links in any generation. A generation that was created before the rehome
+ * writes none, so the decision input carries the keys and each group's
+ * contract decides whether they are written and fingerprinted. A group whose
+ * keys are read from the text has no links to ask for.
  */
-export const caseLawJurisdictionHasProvisionKeys = (
+export const caseLawJurisdictionReadsProvisionLinks = (
   jurisdiction: string,
 ): boolean =>
   isCaseLawJurisdictionKey(jurisdiction) &&
-  isRehomedJurisdiction(jurisdiction) &&
-  caseLawIndexGroupHasProvisionKeys(
-    CASE_LAW_INDEX_GROUP_REHOMES[jurisdiction].group,
+  [
+    CASE_LAW_INDEX_GROUP_OF[jurisdiction],
+    ...(isRehomedJurisdiction(jurisdiction)
+      ? [CASE_LAW_INDEX_GROUP_REHOMES[jurisdiction].group]
+      : []),
+  ].some(
+    (group) => caseLawIndexGroupProvisionKeySource(group) === "recorded_links",
   );
 
 /**

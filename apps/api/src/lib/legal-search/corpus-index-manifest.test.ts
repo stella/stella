@@ -1731,17 +1731,16 @@ test("case_law_v13 is v11 for United States decisions, split and tagged by passa
     "0.9.3",
   ]);
   // A partial generation: US decisions alone, in the group they hold in
-  // every generation, under the manifest's own contract.
+  // every generation, with the keys of the provisions they cite.
   expect(corpusIndexManifestIsPartial(v13)).toBe(true);
   expect(corpusIndexManifestScopeJurisdictions(v13)).toEqual(["USA"]);
   expect(corpusIndexManifestCoversJurisdiction(v13, "USA")).toBe(true);
   expect(corpusIndexManifestCoversJurisdiction(v13, "CZE")).toBe(false);
   expect(corpusIndexRoute(v13, "USA").indexId).toBe("case_law_v13_usa");
   const usa = corpusIndexGroupContractForJurisdiction(v13, "USA");
-  expect(usa.type).toBe("base");
-  expect(usa.indexConfig).toEqual(v13.engine.indexConfig);
-  expect(corpusIndexConfigFromManifest(v13, "case_law_v13_usa").index_id).toBe(
-    "case_law_v13_usa",
+  expect(usa.type).toBe("provision_keys_v1");
+  expect(() => corpusIndexConfigFromManifest(v13, "case_law_v13_usa")).toThrow(
+    "provision_keys_v1 group contract",
   );
 });
 

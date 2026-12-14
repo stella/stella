@@ -49,6 +49,17 @@ const PAYLOAD = {
   ast: null,
 };
 
+/** A decision text with what a group that reads its keys from it can meet. */
+const CITING_PAYLOAD = {
+  text: [
+    PAYLOAD.text,
+    "The claim arises under 42 U.S.C. §§ 2000e-2(a)(1), (b) and 2000e-5(f)(1)(A)-(C).",
+    "See 28 U.S.C. § 1915(e)(2)(B)(i), (ii); 20 C.F.R. § 404.1520(a)(4)(v), (g); Treas. Reg. § 1.401(k)-1(a)(4)(iii).",
+    "Nothing follows from 5 U.S.C. § 552(b)(6), 100 Stat. 1234.",
+  ].join("\n\n"),
+  ast: null,
+};
+
 /** A decision that fills every optional field a generation may write. */
 const decisionOf = (jurisdiction: CaseLawJurisdiction) =>
   ({
@@ -113,6 +124,13 @@ const sampleOf = (manifest: CorpusIndexManifest) => {
           corpusIndexManifestCoversJurisdiction(manifest, jurisdiction),
         ).map((jurisdiction) => {
           const input = decisionOf(jurisdiction);
+          const contract = corpusIndexGroupContractForJurisdiction(
+            manifest,
+            jurisdiction,
+          );
+          const readsText =
+            contract.type === "provision_keys_v1" &&
+            contract.keySource.type === "us_code_reader";
           return {
             jurisdiction,
             fingerprint: deriveCorpusIndexProjectionDescriptor(manifest, input),
@@ -120,7 +138,7 @@ const sampleOf = (manifest: CorpusIndexManifest) => {
               family: "case_law",
               manifest,
               input,
-              payload: PAYLOAD,
+              payload: readsText ? CITING_PAYLOAD : PAYLOAD,
               revision: REVISION,
               projectionEpoch: 1n,
             }),
@@ -248,11 +266,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "73449d07f62bddca4c4d209030ed6c566a4ae600e02f1486db71076a44b497fd",
+    groups: "1fd72c51076a248bf3d83763a34737a5499fa5e663669db1868762965e0de5b9",
     fingerprints:
-      "f856208e324c892b9662f2ab33b4eae10f4db8601d8c6d024c3e5c037ac51c1b",
+      "8d18a6c0adb66f101b4517e0e05c7b09daf454537ed1764689525936c4309263",
     documents:
-      "f22b1cc512ee77d3ec09c7cd668672378fd2d13bddd9dddf51e3a8f29e33ec0f",
+      "42da33891ad3c5663d3d81824b3095929be27e9515158fc1bd70231a579a95c2",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",
@@ -302,4 +320,21 @@ test("every generation keeps the contract, fingerprints and documents it was bui
       ]),
     ),
   ).toEqual(FROZEN_CONTRACTS);
+});
+
+test("the sampled decision of a group that reads its keys carries them on every passage", () => {
+  const samples = sampleOf(CORPUS_INDEX_MANIFESTS.case_law_v13).filter(
+    ({ jurisdiction }) => jurisdiction === "USA",
+  );
+  expect(samples).toHaveLength(1);
+  for (const document of samples.flatMap(({ documents }) => documents)) {
+    expect(document).toHaveProperty(
+      "provision_keys",
+      expect.arrayContaining([
+        "42 U.S.C. 2000e-5|s2000e-5/f/1/C",
+        "20 C.F.R. 404.1520|s404.1520/g",
+        "5 U.S.C. 552|s552/b/6",
+      ]),
+    );
+  }
 });
