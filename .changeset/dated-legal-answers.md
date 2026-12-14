@@ -1,5 +1,5 @@
 ---
-"@stll/cli": major
+"@stll/cli": minor
 ---
 
-Read legal lookup evidence and wording dates with API protocol 4. Upgrade the CLI and server together.
+Show the read, scope and date behind a legal lookup that found no stored wording.

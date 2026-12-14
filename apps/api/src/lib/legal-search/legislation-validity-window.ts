@@ -12,7 +12,7 @@ import {
 import { LEGISLATION_WINDOW_STATUSES } from "@stll/api-contract/legislation-status";
 import { PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE } from "@stll/api-contract/public-country-legal-day";
 
-import { SQL_NULL, sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 /** Works with no version window sort below every dated consolidation. */
 export const UNVERSIONED_SORT_DATE = "0001-01-01";
@@ -215,8 +215,9 @@ export const legalDayAt = (
     branches: Object.entries(PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE).map(
       ([code, zone]) => sql`WHEN ${code} THEN ${zone}`,
     ),
-    // A country without a legal day has no day, so no window covers it.
-    fallback: sql.raw(SQL_NULL),
+    // No public read serves a country outside the map. A null day would read
+    // an undated text as applicable on no date, so the day stays defined.
+    fallback: sql`'UTC'`,
   })}))::date`;
 
 export const inForceToday = (ref: LegislationVersionRef): SQL =>

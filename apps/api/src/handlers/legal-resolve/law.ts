@@ -502,7 +502,9 @@ const createLawResolver =
       today = () => todayFor(legalDayTimeZone(grammar.country)).toString(),
     }: LawDependencies = {},
   ): Promise<LegalResolveResponse> => {
-    const asOf = input.asOf ?? today();
+    // One legal day for the whole answer, also across midnight.
+    const legalDay = today();
+    const asOf = input.asOf ?? legalDay;
     const actBasis = {
       read: "act_identifier",
       scope: grammar.country,
@@ -673,7 +675,7 @@ const createLawResolver =
         versionStatus:
           document.wordingCheck === "date_unchecked"
             ? "date_unchecked"
-            : versionStatusOn(inForce.from, inForce.to, today()),
+            : versionStatusOn(inForce.from, inForce.to, legalDay),
         blocks: preview.blocks,
       },
     };
