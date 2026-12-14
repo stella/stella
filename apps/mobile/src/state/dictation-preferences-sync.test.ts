@@ -95,8 +95,8 @@ describe("dictation preferences sync", () => {
     });
     expect(merged.enabled).toBe(false);
     expect(merged.microphone).toBe("system");
-    expect(merged.modelId).toBe("model-b");
-    expect(merged.modelClass).toBeNull();
+    expect(merged.modelId).toBe("model-a");
+    expect(merged.modelClass).toEqual(local.modelClass);
     expect(merged.cleanup).toBe(true);
     expect(merged.style).toBe("notes");
     expect(merged.translateTo).toBe("en");
@@ -132,7 +132,7 @@ describe("dictation preferences sync", () => {
     });
 
     expect(result.microphone).toBe("system");
-    expect(result.modelId).toBe("elevenlabs/scribe-v3");
+    expect(result.modelId).toBeNull();
     expect(result.cleanup).toBe(true);
     expect(result.style).toBe("casual");
     expect(result.translateTo).toBe("de");

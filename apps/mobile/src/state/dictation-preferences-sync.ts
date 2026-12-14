@@ -24,6 +24,7 @@ type AccountKeys = { readonly serverUrl: string; readonly userId: string };
 const syncMetaSchema = v.object({
   updatedAt: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   pendingPush: v.boolean(),
+  modelId: v.optional(v.nullable(v.string()), null),
   cleanupInstructions: v.nullable(v.string()),
   cleanupModel: v.nullable(v.string()),
 });
@@ -33,6 +34,7 @@ type SyncMeta = v.InferOutput<typeof syncMetaSchema>;
 const EMPTY_META: SyncMeta = {
   updatedAt: 0,
   pendingPush: false,
+  modelId: null,
   cleanupInstructions: null,
   cleanupModel: null,
 };
@@ -81,16 +83,14 @@ export const toSyncedDictationPreferences = (
 
 /**
  * Merges portable synced preferences into local preferences while preserving
- * device-local choices (enabled toggle, microphone routing, and cached modelClass
- * when modelId did not change).
+ * device-local choices (enabled toggle, microphone routing, and local model
+ * selection with its per-device label acknowledgement).
  */
 export const mergeSyncedDictationPreferences = (
   local: DictationPreferences,
   remote: SyncedDictationPreferences,
 ): DictationPreferences => ({
   ...local,
-  modelId: remote.modelId,
-  modelClass: remote.modelId === local.modelId ? local.modelClass : null,
   cleanup: remote.cleanup,
   style: remote.style,
   translateTo: remote.translateTo,
@@ -146,6 +146,7 @@ export const pushDictationPreferences = async ({
   await writeSyncMeta(store, account, {
     updatedAt: response.value.updatedAt,
     pendingPush: false,
+    modelId: response.value.modelId,
     cleanupInstructions: response.value.cleanupInstructions,
     cleanupModel: response.value.cleanupModel,
   }).catch(() => undefined);
@@ -203,6 +204,7 @@ export const pullDictationPreferences = async ({
   await writeSyncMeta(store, account, {
     updatedAt: response.value.updatedAt,
     pendingPush: false,
+    modelId: response.value.modelId,
     cleanupInstructions: response.value.cleanupInstructions,
     cleanupModel: response.value.cleanupModel,
   }).catch(() => undefined);

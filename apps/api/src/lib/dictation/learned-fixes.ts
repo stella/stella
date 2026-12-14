@@ -8,6 +8,7 @@
  */
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
+import { Temporal } from "temporal-polyfill";
 import * as v from "valibot";
 
 import {
@@ -267,24 +268,33 @@ export const readSyncedDictationPreferences = async (
   return row?.stored.preferences ?? DEFAULT_SYNCED_DICTATION_PREFERENCES;
 };
 
+const MAX_PREFERENCES_CLOCK_SKEW_MS = 60_000;
+
 /**
- * Stores synced dictation preferences when `incoming.updatedAt` is at least
- * as recent as the stored copy, returning the winning preferences.
+ * Stores synced dictation preferences when `incoming.updatedAt` (clamped to
+ * server time plus a small skew allowance) is at least as recent as the stored
+ * copy, returning the winning preferences.
  */
 export const writeSyncedDictationPreferences = async (
   tx: Transaction,
   owner: LearnedFixOwner,
   incoming: SyncedDictationPreferences,
 ): Promise<SyncedDictationPreferences> => {
+  const maxAllowed =
+    Temporal.Now.instant().epochMilliseconds + MAX_PREFERENCES_CLOCK_SKEW_MS;
+  const bounded: SyncedDictationPreferences = {
+    ...incoming,
+    updatedAt: Math.min(incoming.updatedAt, maxAllowed),
+  };
   const { stored } = await rewriteRow(tx, owner, (read) => {
     const existing = read?.stored.preferences;
-    if (existing !== undefined && incoming.updatedAt < existing.updatedAt) {
+    if (existing !== undefined && bounded.updatedAt < existing.updatedAt) {
       return null;
     }
     const base = read?.stored ?? EMPTY;
     return {
       generation: read?.generation ?? 0,
-      next: { ...base, preferences: incoming },
+      next: { ...base, preferences: bounded },
     };
   });
   return stored.preferences ?? DEFAULT_SYNCED_DICTATION_PREFERENCES;
