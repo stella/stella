@@ -157,15 +157,220 @@ describe("ingestDocxDocument", () => {
     expect(book.toc.at(0)?.children).toHaveLength(1);
   });
 
-  test("sub-splits oversized chapters when exceeding maxBlocksPerShard", () => {
+  test("sub-splits oversized chapters with bounded part numbering", () => {
     const book = ingestDocxDocument(createFixtureDocument(), {
-      maxBlocksPerShard: 3,
+      maxBlocksPerShard: 1,
     });
 
     expect(book.sections.length).toBeGreaterThan(2);
     for (const section of book.sections) {
-      expect(section.blocks.length).toBeLessThanOrEqual(3);
+      expect(section.blocks.length).toBeLessThanOrEqual(1);
     }
-    expect(book.sections.some((s) => s.title.endsWith("(cont.)"))).toBe(true);
+    const splitTitles = book.sections
+      .filter((s) => s.title.startsWith("§ 1729"))
+      .map((s) => s.title);
+    expect(splitTitles).toEqual([
+      "§ 1729 Pre-contractual liability",
+      "§ 1729 Pre-contractual liability (2/4)",
+      "§ 1729 Pre-contractual liability (3/4)",
+      "§ 1729 Pre-contractual liability (4/4)",
+    ]);
+    expect(book.sections.some((s) => s.title.includes("(cont.)"))).toBe(false);
+  });
+
+  test("infers structural headings from standalone bold division and provision paragraphs", () => {
+    const doc = {
+      package: {
+        styles: { styles: [] },
+        document: {
+          content: [
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    { type: "text" as const, text: "Chapter 1 General rules" },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    { type: "text" as const, text: "§ 51 Duty of care" },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "A board member acts with due care.",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Art. 6 Lawfulness of processing",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Processing shall be lawful under consent.",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    { type: "text" as const, text: "Schedule 1 Remedies" },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Section 172 Duty to promote success",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    { type: "text" as const, text: "الفصل 1 الأحكام العامة" },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    { type: "text" as const, text: "المادة 12 نطاق التطبيق" },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        footnotes: [],
+        endnotes: [],
+      },
+    };
+
+    const book = ingestDocxDocument(doc);
+    expect(
+      book.sections.map((s) => ({ title: s.title, level: s.headingLevel })),
+    ).toEqual([
+      { title: "Chapter 1 General rules", level: 1 },
+      { title: "§ 51 Duty of care", level: 2 },
+      { title: "Art. 6 Lawfulness of processing", level: 2 },
+      { title: "Schedule 1 Remedies", level: 1 },
+      { title: "Section 172 Duty to promote success", level: 2 },
+      { title: "الفصل 1 الأحكام العامة", level: 1 },
+      { title: "المادة 12 نطاق التطبيق", level: 2 },
+    ]);
+    expect(book.toc).toHaveLength(3);
+    expect(book.toc.at(0)?.children).toHaveLength(2);
+    expect(book.toc.at(1)?.children).toHaveLength(1);
+    expect(book.toc.at(2)?.children).toHaveLength(1);
+  });
+
+  test("promotes a short bold opening title when a document has no headings", () => {
+    const doc = {
+      package: {
+        styles: { styles: [] },
+        document: {
+          content: [
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  formatting: { bold: true },
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Practical Guide to Arbitration",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Introductory commentary text.",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        footnotes: [],
+        endnotes: [],
+      },
+    };
+
+    const book = ingestDocxDocument(doc);
+    expect(book.sections).toHaveLength(1);
+    expect(book.sections.at(0)?.title).toBe("Practical Guide to Arbitration");
   });
 });

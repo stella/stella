@@ -30,6 +30,7 @@ import { authRoute } from "./commands/auth.js";
 import { buildBatchCommand } from "./commands/batch.js";
 import { compatibilityRoute } from "./commands/compatibility.js";
 import { doctorCommand } from "./commands/doctor.js";
+import { libraryImportCommand } from "./commands/library-import.js";
 import { setSellerLogoCommand } from "./commands/seller-logo.js";
 import { updateCommand } from "./commands/update.js";
 import { uploadCommand } from "./commands/upload.js";
@@ -662,6 +663,24 @@ const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
     routes: { list: toolsListCommand },
   });
 
+  const generatedRoutes = buildGeneratedRoutes(tree);
+  const libraryNode =
+    tree.kind === "route" ? tree.children["library"] : undefined;
+  const libraryRoute = buildRouteMap({
+    docs: {
+      brief:
+        libraryNode !== undefined
+          ? routeBrief({ name: "library", node: libraryNode })
+          : "Organization reference library",
+    },
+    routes: {
+      ...(libraryNode !== undefined && libraryNode.kind === "route"
+        ? buildGeneratedRoutes(libraryNode)
+        : {}),
+      import: libraryImportCommand,
+    },
+  });
+
   return buildRouteMap({
     docs: {
       brief: "Stella command-line client",
@@ -680,7 +699,8 @@ const buildRootRoute = (tree: RouteNode): RouteMap<Context> => {
       }),
       tools: toolsRoute,
       reference: buildResourceRoutes(generatedResourceTree),
-      ...buildGeneratedRoutes(tree),
+      ...generatedRoutes,
+      library: libraryRoute,
     },
   });
 };

@@ -495,8 +495,113 @@ const convertTableBlock = ({
   };
 };
 
+const IMPLICIT_HEADING_MAX_LENGTH = 160;
+const OPENING_TITLE_MAX_LENGTH = 140;
+
+const IMPLICIT_DIVISION_HEADING_PATTERN =
+  /^(?:chapter|part|title|subtitle|book|division|subdivision|subchapter|schedule|appendix|annex|volume|vol\.|kapitel|teil|buch|abschnitt|unterabschnitt|anhang|chapitre|partie|titre|sous-titre|livre|annexe|libro|título|capítulo|sección|parte|anexo|titolo|capo|sezione|allegato|seção|boek|afdeling|hoofdstuk|avdelning|kapittel|afsnit|kapitola|část|hlava|díl|oddíl|pododdíl|kniha|příloha|część|księga|tytuł|dział|rozdział|załącznik|rész|könyv|cím|fejezet|melléklet|osa|peatükk|jagu|skyrius|skirsnis|nodaļa|sadaļa|الباب|الفصل|القسم|الكتاب|الفرع|الملحق)\s+(?:\d+|[ivxlcdm]+|\p{L}+)/iu;
+
+const IMPLICIT_PROVISION_HEADING_PATTERN =
+  /^(?:§§?\s*\d+[a-z]?|art\.?\s*\d+[a-z]?|article\s+\d+[a-z]?|artikel\s+\d+[a-z]?|articolo\s+\d+[a-z]?|artículo\s+\d+[a-z]?|artigo\s+\d+[a-z]?|artykuł\s+\d+[a-z]?|čl\.?\s*\d+[a-z]?|článek\s+\d+[a-z]?|článok\s+\d+[a-z]?|section\s+\d+[a-z]?|sec\.?\s*\d+[a-z]?|ss?\.\s*\d+[a-z]?|rule\s+\d+[a-z]?|order\s+\d+[a-z]?|regulation\s+\d+[a-z]?|reg\.?\s*\d+[a-z]?|clause\s+\d+[a-z]?|المادة\s+\d+)(?:\b|\s|$)/iu;
+
+const inlineHasBoldText = (
+  inlines: readonly Inline[],
+  insideBold: boolean,
+): { hasText: boolean; allBold: boolean } => {
+  let hasText = false;
+  let allBold = true;
+  for (const node of inlines) {
+    switch (node.type) {
+      case "text":
+        if (node.text.trim().length > 0) {
+          hasText = true;
+          if (!insideBold) {
+            allBold = false;
+          }
+        }
+        break;
+      case "bold": {
+        const nested = inlineHasBoldText(node.children, true);
+        if (nested.hasText) {
+          hasText = true;
+          if (!nested.allBold) {
+            allBold = false;
+          }
+        }
+        break;
+      }
+      case "italic":
+      case "underline":
+      case "strikethrough":
+      case "superscript":
+      case "subscript":
+      case "link": {
+        const nested = inlineHasBoldText(node.children, insideBold);
+        if (nested.hasText) {
+          hasText = true;
+          if (!nested.allBold) {
+            allBold = false;
+          }
+        }
+        break;
+      }
+      case "citation":
+      case "cross-ref":
+        if (node.displayText.trim().length > 0) {
+          hasText = true;
+          if (!insideBold) {
+            allBold = false;
+          }
+        }
+        break;
+      case "line-break":
+      case "footnote-ref":
+        break;
+      default:
+        node satisfies never;
+        panic("Unhandled inline node while checking bold formatting");
+    }
+  }
+  return { hasText, allBold };
+};
+
+const isAllBoldInlines = (inlines: readonly Inline[]): boolean => {
+  const { hasText, allBold } = inlineHasBoldText(inlines, false);
+  return hasText && allBold;
+};
+
+/**
+ * Infers a structural heading level for legal reference documents whose
+ * division or provision headings (e.g. `§ 51`, `Art. 6`, `Chapter II`) are
+ * formatted as standalone bold paragraphs without explicit Word heading styles.
+ */
+const inferImplicitHeadingLevel = (
+  text: string,
+  inlines: readonly Inline[],
+): HeadingLevel | null => {
+  if (
+    text.length < 2 ||
+    text.length > IMPLICIT_HEADING_MAX_LENGTH ||
+    text.endsWith(";")
+  ) {
+    return null;
+  }
+  if (!isAllBoldInlines(inlines)) {
+    return null;
+  }
+  if (IMPLICIT_DIVISION_HEADING_PATTERN.test(text)) {
+    return 1;
+  }
+  if (IMPLICIT_PROVISION_HEADING_PATTERN.test(text)) {
+    return 2;
+  }
+  return null;
+};
+
 type RawSectionBuilder = {
-  title: string;
+  baseTitle: string;
+  continuationGroupId: number;
+  partNumber: number;
   headingLevel: HeadingLevel;
   blocks: Block[];
   byteSize: number;
@@ -576,6 +681,87 @@ const buildTocTree = (
   return roots;
 };
 
+const finalizeRawSections = ({
+  rawSections,
+  allNotes,
+  sawExplicitOrImplicitHeading,
+  warnings,
+}: {
+  rawSections: readonly RawSectionBuilder[];
+  allNotes: ReadonlyMap<string, LibraryShardNote>;
+  sawExplicitOrImplicitHeading: boolean;
+  warnings: string[];
+}): { sections: IngestedLibrarySection[]; totalBlocks: number } => {
+  // When a document has no heading styles or implicit section headers, promote a
+  // short bold opening paragraph as the document's section title instead of
+  // leaving a generic "Front Matter" label.
+  if (!sawExplicitOrImplicitHeading && rawSections.length > 0) {
+    const firstBlock = rawSections.at(0)?.blocks.at(0);
+    if (
+      firstBlock?.type === "paragraph" &&
+      firstBlock.plainText.length >= 2 &&
+      firstBlock.plainText.length <= OPENING_TITLE_MAX_LENGTH &&
+      isAllBoldInlines(firstBlock.inlines)
+    ) {
+      for (const section of rawSections) {
+        section.baseTitle = firstBlock.plainText;
+      }
+    }
+  }
+
+  const groupCounts = new Map<number, number>();
+  for (const raw of rawSections) {
+    groupCounts.set(
+      raw.continuationGroupId,
+      (groupCounts.get(raw.continuationGroupId) ?? 0) + 1,
+    );
+  }
+
+  const usedSlugs = new Set<string>();
+  const sections: IngestedLibrarySection[] = [];
+  let totalBlocks = 0;
+
+  for (const [sectionIndex, raw] of rawSections.entries()) {
+    const partCount = groupCounts.get(raw.continuationGroupId) ?? 1;
+    const displayTitle =
+      partCount > 1 && raw.partNumber > 1
+        ? `${raw.baseTitle} (${String(raw.partNumber)}/${String(partCount)})`
+        : raw.baseTitle;
+    const baseSlug = slugifyHeading(displayTitle, sectionIndex);
+    let slug = baseSlug;
+    let suffix = 2;
+    while (usedSlugs.has(slug)) {
+      slug = `${baseSlug}-${String(suffix)}`;
+      suffix += 1;
+    }
+    usedSlugs.add(slug);
+
+    const shardNotes: LibraryShardNote[] = [];
+    for (const noteId of raw.noteIds) {
+      const note = allNotes.get(noteId);
+      if (note) {
+        shardNotes.push(note);
+      } else {
+        warnings.push(`Referenced note ${noteId} had no body in DOCX package.`);
+      }
+    }
+
+    totalBlocks += raw.blocks.length;
+    sections.push({
+      sectionIndex,
+      slug,
+      title: displayTitle.slice(0, 512),
+      headingLevel: raw.headingLevel,
+      parentSectionIndex: null,
+      blocks: raw.blocks,
+      notes: shardNotes,
+      plainText: collectPlainText(raw.blocks, shardNotes),
+    });
+  }
+
+  return { sections, totalBlocks };
+};
+
 export const ingestDocxDocument = (
   document: DocxIngestionInput | FolioDocument,
   {
@@ -610,13 +796,22 @@ export const ingestDocxDocument = (
   const warnings: string[] = [];
   const rawSections: RawSectionBuilder[] = [];
   let globalBlockIndex = 0;
+  let nextContinuationGroupId = 0;
+  let sawExplicitOrImplicitHeading = false;
 
   const startNewSection = (
-    title: string,
+    baseTitle: string,
     headingLevel: HeadingLevel,
+    continuation?: { groupId: number; partNumber: number },
   ): RawSectionBuilder => {
+    const groupId = continuation
+      ? continuation.groupId
+      : nextContinuationGroupId++;
+    const partNumber = continuation ? continuation.partNumber : 1;
     const section: RawSectionBuilder = {
-      title,
+      baseTitle,
+      continuationGroupId: groupId,
+      partNumber,
       headingLevel,
       blocks: [],
       byteSize: 0,
@@ -642,7 +837,10 @@ export const ingestDocxDocument = (
       (target.blocks.length > 0 &&
         target.byteSize + blockBytes > maxBytesPerShard)
     ) {
-      target = startNewSection(`${target.title} (cont.)`, target.headingLevel);
+      target = startNewSection(target.baseTitle, target.headingLevel, {
+        groupId: target.continuationGroupId,
+        partNumber: target.partNumber + 1,
+      });
     }
     target.blocks.push(block);
     target.byteSize += blockBytes;
@@ -655,14 +853,17 @@ export const ingestDocxDocument = (
   for (const item of topLevelItems) {
     const noteRefs: NoteRef[] = [];
     if (item.type === "paragraph") {
-      const headingLevel = resolveHeadingLevel(item);
+      const explicitHeadingLevel = resolveHeadingLevel(item);
       const inlines = extractParagraphInlines(item, noteRefs, noteLabels);
       const text = plainTextOf(inlines).trim();
+      const headingLevel =
+        explicitHeadingLevel ?? inferImplicitHeadingLevel(text, inlines);
       if (text.length > 0) {
         const anchorId = `b-${String(globalBlockIndex)}`;
         globalBlockIndex += 1;
 
         if (headingLevel !== null) {
+          sawExplicitOrImplicitHeading = true;
           const headingBlock: Block = {
             id: anchorId,
             anchorId,
@@ -721,42 +922,12 @@ export const ingestDocxDocument = (
     extractedUnits += 1;
   }
 
-  const usedSlugs = new Set<string>();
-  const sections: IngestedLibrarySection[] = [];
-  let totalBlocks = 0;
-
-  for (const [sectionIndex, raw] of rawSections.entries()) {
-    const baseSlug = slugifyHeading(raw.title, sectionIndex);
-    let slug = baseSlug;
-    let suffix = 2;
-    while (usedSlugs.has(slug)) {
-      slug = `${baseSlug}-${String(suffix)}`;
-      suffix += 1;
-    }
-    usedSlugs.add(slug);
-
-    const shardNotes: LibraryShardNote[] = [];
-    for (const noteId of raw.noteIds) {
-      const note = allNotes.get(noteId);
-      if (note) {
-        shardNotes.push(note);
-      } else {
-        warnings.push(`Referenced note ${noteId} had no body in DOCX package.`);
-      }
-    }
-
-    totalBlocks += raw.blocks.length;
-    sections.push({
-      sectionIndex,
-      slug,
-      title: raw.title.slice(0, 512),
-      headingLevel: raw.headingLevel,
-      parentSectionIndex: null,
-      blocks: raw.blocks,
-      notes: shardNotes,
-      plainText: collectPlainText(raw.blocks, shardNotes),
-    });
-  }
+  const { sections, totalBlocks } = finalizeRawSections({
+    rawSections,
+    allNotes,
+    sawExplicitOrImplicitHeading,
+    warnings,
+  });
 
   const toc = buildTocTree(sections);
   const completenessManifest: LibraryCompletenessManifest = {
