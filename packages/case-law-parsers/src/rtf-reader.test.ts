@@ -822,3 +822,28 @@ test.each(["line", "par", "sect", "page"])(
     ).toEqual([[[true, false]], [[false, true]]]);
   },
 );
+
+test("Word controls have the same visible meaning in text, escaped bytes and Unicode runs", () => {
+  for (let code = 0; code < 32; code++) {
+    const character = String.fromCodePoint(code);
+    const expected =
+      new Map([
+        [9, "\t"],
+        [10, "\n"],
+        [11, "\n"],
+        [12, "\n"],
+        [13, "\r"],
+        [30, "‑"],
+        [31, ""],
+      ]).get(code) ?? "�";
+    expect(
+      runContentVisibleText({ type: "text", text: `A${character}B` }),
+    ).toBe(`A${expected}B`);
+    for (const escape of [
+      `\\'${code.toString(16).padStart(2, "0")}`,
+      `\\u${code}?`,
+    ]) {
+      expect(paragraphsOf(`${HEADER}A${escape}B}`)).toEqual([`A${expected}B`]);
+    }
+  }
+});

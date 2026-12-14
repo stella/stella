@@ -1,16 +1,22 @@
 import { existsSync } from "node:fs";
 import { appendFile, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 
 import {
   ApiDeploymentMismatchError,
   readApiDeployment,
+  readDeploymentProbePolicy,
 } from "./check-api-deployment";
 import { readStagingEcsReadiness } from "./staging-ecs-readiness";
 import {
+  type Gap,
+  isRepeatAttempt,
   monitorStagingReadiness,
+  type ProofEnvironment,
   type ReadinessMonitorOutcome,
   type ReadinessSample,
+  type ReadinessSource,
+  stagingProofVerdict,
+  surfaces,
 } from "./staging-proof-readiness";
 
 const MONITOR_DEADLINE_MS = 180 * 60_000;
@@ -25,6 +31,7 @@ const FINISH_DEADLINE_MS =
   READINESS_GAP_TOLERANCE_MS + READ_TIMEOUT_MS + SAMPLE_INTERVAL_MS + 15_000;
 
 type ReadStagingReadinessOptions = {
+  surface: Gap["surface"];
   url: URL;
   headers: Headers;
   expectedCommit: string;
@@ -33,6 +40,7 @@ type ReadStagingReadinessOptions = {
 
 // Kept dependency-free so the workflow can preserve its own tooling across checkout.
 export const readStagingReadiness = async ({
+  surface,
   url,
   headers,
   expectedCommit,
@@ -43,12 +51,16 @@ export const readStagingReadiness = async ({
       url,
       headers,
       timeoutMs,
-      expectedEnvironment: "staging",
+      expectedEnvironment: surface === "api" ? "staging" : undefined,
     });
     if (probe.commit !== expectedCommit) {
       return { status: "wrong-deployment" };
     }
-    return { status: probe.statusCode === 200 ? probe.status : "not-ready" };
+    if (probe.statusCode !== 200) {
+      return { status: "not-ready" };
+    }
+    // The web marker contains the commit only. The API also declares health.
+    return { status: surface === "web" ? "ready" : probe.status };
   } catch (error) {
     return {
       status:
@@ -59,10 +71,16 @@ export const readStagingReadiness = async ({
   }
 };
 
-type ProofStatus =
-  | "environment-unavailable"
-  | ReadinessMonitorOutcome["status"]
-  | "proof-tooling-failure";
+const isGap = (gap: unknown): gap is Gap =>
+  typeof gap === "object" &&
+  gap !== null &&
+  "surface" in gap &&
+  surfaces.some((surface) => surface === gap.surface) &&
+  "durationMs" in gap &&
+  typeof gap.durationMs === "number" &&
+  Number.isFinite(gap.durationMs) &&
+  gap.durationMs >= 0;
+
 type MonitorState =
   | { status: "monitoring" }
   | ReadinessMonitorOutcome
@@ -72,18 +90,13 @@ const readMonitorState = async (statePath: string): Promise<MonitorState> => {
   const body: unknown = JSON.parse(await readFile(statePath, "utf-8"));
   if (typeof body === "object" && body !== null) {
     const status = Reflect.get(body, "status");
-    if (status === "ready") {
-      const gaps = Reflect.get(body, "recoveredGapsMs");
-      return Array.isArray(gaps) &&
-        gaps.every((gap) => typeof gap === "number" && gap >= 0)
-        ? { status, recoveredGapsMs: gaps }
+    if (status === "ready" || status === "environment-interrupted") {
+      const gaps = Reflect.get(body, "gaps");
+      return Array.isArray(gaps) && gaps.every(isGap)
+        ? { status, gaps }
         : { status: "proof-tooling-failure" };
     }
-    if (
-      status === "monitoring" ||
-      status === "environment-interrupted" ||
-      status === "proof-tooling-failure"
-    ) {
+    if (status === "monitoring" || status === "proof-tooling-failure") {
       return { status };
     }
   }
@@ -102,15 +115,19 @@ const toolingFailureMessage =
 const annotationData = (value: string) =>
   value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 
-const report = async (status: ProofStatus, detail = "") => {
+const report = async (status: ProofEnvironment, detail = "") => {
   const message = {
     ready: "Staging proof environment is ready.",
+    recovered: "Staging proof environment recovered.",
     "environment-unavailable":
       "Staging proof environment unavailable; rerun after readiness recovers.",
-    "environment-interrupted":
-      "Environment interrupted during proof; rerun the staging proof.",
+    "environment-interrupted": isRepeatAttempt(
+      process.env["GITHUB_RUN_ATTEMPT"],
+    )
+      ? "Readiness interrupted during the repeated staging proof."
+      : "Environment interrupted during proof; rerun the staging proof.",
     "proof-tooling-failure": toolingFailureMessage,
-  } as const satisfies Record<ProofStatus, string>;
+  } as const satisfies Record<ProofEnvironment, string>;
   const line = message[status];
   const summary = process.env["GITHUB_STEP_SUMMARY"];
   if (summary !== undefined) {
@@ -123,25 +140,47 @@ const report = async (status: ProofStatus, detail = "") => {
   if (output !== undefined) {
     await appendFile(output, `status=${status}\n`);
   }
-  if (status === "ready") {
+  if (status === "ready" || status === "recovered") {
     console.log(line);
     return 0;
   }
   console.log(`::error title=${status}::${annotationData(line)}`);
   const exitCodes = {
     ready: 0,
+    recovered: 0,
     "environment-unavailable": 78,
     "environment-interrupted": 79,
     "proof-tooling-failure": 80,
-  } as const satisfies Record<ProofStatus, number>;
+  } as const satisfies Record<ProofEnvironment, number>;
   return exitCodes[status];
 };
 
-// A tolerated gap is never silent: the journeys passed across a replacement.
-const warnRecoveredGaps = async (gapsMs: readonly number[]) => {
+// Report observations here. The final verdict also accounts for the journeys.
+const reportGaps = async ({ status, gaps }: ReadinessMonitorOutcome) => {
   const summary = process.env["GITHUB_STEP_SUMMARY"];
-  for (const gapMs of gapsMs) {
-    const line = `task replaced during proof: readiness returned to the same commit after ${String(Math.round(gapMs / 1000))} s`;
+  const output = process.env["GITHUB_OUTPUT"];
+  if (output !== undefined && gaps.length > 0) {
+    // Keep the longest gap per surface within the commit status description limit.
+    const longest = new Map<Gap["surface"], number>();
+    for (const { surface, durationMs } of gaps) {
+      longest.set(surface, Math.max(longest.get(surface) ?? 0, durationMs));
+    }
+    const detail = Array.from(
+      longest,
+      ([surface, ms]) => `${surface} ${Math.round(ms)} ms`,
+    ).join(", ");
+    await appendFile(output, `gaps=${detail}\n`);
+  }
+  for (const { surface, durationMs } of gaps) {
+    if (status === "environment-interrupted") {
+      const detail = `${surface} readiness interrupted for ${String(Math.round(durationMs))} ms`;
+      console.log(detail);
+      if (summary !== undefined) {
+        await appendFile(summary, `${detail}\n`);
+      }
+      continue;
+    }
+    const line = `task replaced during proof: readiness returned to the same commit after ${String(Math.round(durationMs / 1000))} s (${surface})`;
     console.log(`::warning title=task-replaced::${annotationData(line)}`);
     if (summary !== undefined) {
       await appendFile(summary, `WARNING: ${line}\n`);
@@ -149,13 +188,20 @@ const warnRecoveredGaps = async (gapsMs: readonly number[]) => {
   }
 };
 
-const finishMonitor = async (statePath: string): Promise<ProofStatus> => {
+const finishMonitor = async (statePath: string): Promise<ProofEnvironment> => {
   await writeFile(`${statePath}.stop`, "finish");
   const deadline = performance.now() + FINISH_DEADLINE_MS;
   while (performance.now() < deadline) {
     const state = await readMonitorState(statePath);
-    if (state.status === "ready") {
-      await warnRecoveredGaps(state.recoveredGapsMs);
+    if (
+      state.status === "ready" ||
+      state.status === "environment-interrupted"
+    ) {
+      if (state.gaps.length === 0) {
+        return state.status;
+      }
+      await reportGaps(state);
+      return state.status === "ready" ? "recovered" : state.status;
     }
     if (state.status !== "monitoring") {
       return state.status;
@@ -167,6 +213,16 @@ const finishMonitor = async (statePath: string): Promise<ProofStatus> => {
 
 const run = async (): Promise<number> => {
   const mode = process.argv.at(2);
+  if (mode === "verdict") {
+    const verdict = stagingProofVerdict(process.env);
+    if (verdict.state === "error") {
+      console.error(
+        `::error title=${verdict.status}::${annotationData(verdict.description)}`,
+      );
+    }
+    console.log(JSON.stringify(verdict));
+    return 0;
+  }
   const statePath = process.env["STAGING_PROOF_STATE_PATH"];
   if (statePath === undefined) {
     return await report("proof-tooling-failure");
@@ -195,27 +251,33 @@ const run = async (): Promise<number> => {
     return await report("proof-tooling-failure");
   }
   const url = new URL("/ready", apiUrl);
-  const headers = new Headers();
+  const headers = new Headers({ "cache-control": "no-cache" });
   const edgeName = process.env["E2E_EDGE_HEADER_NAME"];
   const edgeValue = process.env["E2E_EDGE_HEADER_VALUE"];
   if (edgeName !== undefined && edgeValue !== undefined) {
     headers.set(edgeName, edgeValue);
   }
-  const controller = new AbortController();
-  const read = async ({ timeoutMs }: { timeoutMs: number }) =>
-    await readStagingReadiness({ url, headers, expectedCommit, timeoutMs });
-  const options = {
-    read,
-    now: () => performance.now(),
-    sleep: async (durationMs: number) => {
-      await Bun.sleep(durationMs);
-      if (mode === "monitor" && existsSync(`${statePath}.stop`)) {
-        controller.abort();
-      }
-    },
-    intervalMs: SAMPLE_INTERVAL_MS,
-    readTimeoutMs: READ_TIMEOUT_MS,
-    gapToleranceMs: READINESS_GAP_TOLERANCE_MS,
+  const webUrl = process.env["E2E_WEB_URL"];
+  if (!webUrl) {
+    return await report("proof-tooling-failure");
+  }
+  const urls = {
+    api: url,
+    web: new URL("/version.json", webUrl),
+  } satisfies Record<Gap["surface"], URL>;
+  const read: ReadinessSource = async ({ surface, timeoutMs }) => {
+    const probe = new URL(urls[surface]);
+    if (surface === "web") {
+      // Older deployments can still have a cacheable version document during rollout.
+      probe.searchParams.set("probe", crypto.randomUUID());
+    }
+    return await readStagingReadiness({
+      surface,
+      url: probe,
+      headers,
+      expectedCommit,
+      timeoutMs,
+    });
   };
   if (mode === "wait") {
     await Promise.all([
@@ -239,29 +301,48 @@ const run = async (): Promise<number> => {
         await appendFile(summary, `WARNING: ${ecs.reason}\n`);
       }
     }
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        fileURLToPath(new URL("check-api-deployment.ts", import.meta.url)),
-      ],
-      {
-        env: {
-          ...process.env,
-          API_DEPLOYMENT_URL: apiUrl,
-          API_DEPLOYMENT_EXPECTED_COMMIT: expectedCommit,
-          API_DEPLOYMENT_EXPECTED_ENVIRONMENT: "staging",
-          API_DEPLOYMENT_PROBE_PATH: "ready",
-          EDGE_HEADER_NAME: edgeName,
-          EDGE_HEADER_VALUE: edgeValue,
-        },
-        stdout: "inherit",
-        stderr: "inherit",
-      },
-    );
-    return await report(
-      (await child.exited) === 0 ? "ready" : "environment-unavailable",
-    );
+    const { attempts, delayMs, requiredStableProbes } =
+      readDeploymentProbePolicy();
+    let streak = 0;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const samples = await Promise.all(
+        surfaces.map(async (surface) => {
+          const { status } = await read({
+            surface,
+            timeoutMs: READ_TIMEOUT_MS,
+          });
+          return { surface, status };
+        }),
+      );
+      streak = samples.every(({ status }) => status === "ready")
+        ? streak + 1
+        : 0;
+      console.log(
+        `Readiness ${attempt}/${attempts}: ${samples.map(({ surface, status }) => `${surface}=${status}`).join(", ")}`,
+      );
+      if (streak === requiredStableProbes) {
+        return await report("ready");
+      }
+      if (attempt < attempts) {
+        await Bun.sleep(delayMs);
+      }
+    }
+    return await report("environment-unavailable");
   }
+  const controller = new AbortController();
+  const options = {
+    read,
+    now: () => performance.now(),
+    sleep: async (durationMs: number) => {
+      await Bun.sleep(durationMs);
+      if (existsSync(`${statePath}.stop`)) {
+        controller.abort();
+      }
+    },
+    intervalMs: SAMPLE_INTERVAL_MS,
+    readTimeoutMs: READ_TIMEOUT_MS,
+    gapToleranceMs: READINESS_GAP_TOLERANCE_MS,
+  };
   await writeMonitorState(statePath, { status: "monitoring" });
   const outcome = await monitorStagingReadiness({
     ...options,

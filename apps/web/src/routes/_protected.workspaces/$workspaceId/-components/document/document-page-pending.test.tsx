@@ -10,9 +10,9 @@ import {
 } from "@stll/api-contract/mime-types";
 
 import {
-  PDF_PAGE_FIELD_ROW_CLASS,
   PDF_ZOOM_GROUP_CLASS,
   PdfLoadingShell,
+  PdfPageField,
   PdfToolbarFace,
 } from "@/components/pdf/pdf-viewer.pending";
 import { toSafeId } from "@/lib/safe-id";
@@ -165,11 +165,28 @@ describe("the PDF toolbar's loading face", () => {
       <PdfToolbarFace colorMode="system" page={3} />,
     );
     expect(markup).toContain(`class="${PDF_ZOOM_GROUP_CLASS}"`);
-    expect(markup).toContain(`class="${PDF_PAGE_FIELD_ROW_CLASS}"`);
+    expect(markup).toContain("justify-center");
     // Zoom out, in, reset, colour mode, previous, next, print, translate.
     expect(markup.split('data-slot="button-face"').length - 1).toBe(8);
     expect(markup).toContain(">3<");
     expect(markup).not.toMatch(/<(button|input|a)\b|tabindex=/u);
+  });
+
+  test("reserves the same digit width for every page in a document", () => {
+    for (const [total, digits] of [
+      [2, 1],
+      [10, 2],
+      [100, 3],
+      [1532, 4],
+      [10_000, 5],
+    ] as const) {
+      for (const page of [1, total]) {
+        const markup = renderToStaticMarkup(
+          <PdfPageField pageLimit={total}>{page}</PdfPageField>,
+        );
+        expect(markup).toContain(`width:calc(${digits}ch + 1.25rem)`);
+      }
+    }
   });
 
   test("leaves the colour control out when the PDF has none", () => {

@@ -408,6 +408,12 @@ const open = async (
           },
           autoCleanup: true,
         }),
+        account_get_display_identity: () => ({
+          status: "connected",
+          name: "Eva Novak",
+          avatar: null,
+        }),
+        transcribe_open_settings: () => null,
         transcribe_pause: () => null,
         transcribe_resume: () => null,
         transcribe_stop: () => null,
@@ -650,11 +656,19 @@ const cleanedPane = (page: Page) =>
 const cleanedEditor = (page: Page) =>
   page.getByRole("region", { name: en.transcribe.cleaned.editorLabel });
 
-/** The arguments of the last call of `command`. */
+/** The arguments of the last call of `command`, once the window made one:
+ *  the window can show a step's outcome before the call behind it lands. */
 const lastCall = async (page: Page, command: string) => {
-  const call = (await tauriInvocations(page)).findLast(
-    (invocation) => invocation.command === command,
-  );
+  const latest = async () =>
+    (await tauriInvocations(page)).findLast(
+      (invocation) => invocation.command === command,
+    );
+  await expect
+    .poll(async () => (await latest()) !== undefined, {
+      message: `The window never called ${command}`,
+    })
+    .toBe(true);
+  const call = await latest();
   if (call === undefined) {
     panic(`The window never called ${command}`);
   }
@@ -1465,6 +1479,23 @@ test("tray live-dictation request auto-starts live recording in an open window",
     en.dictation.preview.listening,
   );
   expect(await lastCall(page, "transcribe_start_live")).toBeTruthy();
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("sidebar footer shows the signed-in user and opens settings", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  const footer = page.locator("[data-slot=sidebar-footer]");
+  const accountButton = footer.locator("button[data-sidebar-account]");
+  await expect(accountButton).toContainText("Eva Novak");
+  await expect(accountButton).toContainText(en.settings.accountLinked);
+  // The footer is the account alone; appearance is chosen on General.
+  await expect(footer.getByRole("button")).toHaveCount(1);
+
+  await accountButton.click();
+  expect(await lastCall(page, "transcribe_open_settings")).toBeTruthy();
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

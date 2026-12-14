@@ -1,3 +1,4 @@
+// parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: Annual count validation and sequencing do not change document parsing.
 // parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
 // parser-output-unchanged: [cz-regional] Empty-page refusal preserves accepted listing rows and documents.
@@ -1105,9 +1106,7 @@ const refuseMetadata = (key: keyof typeof CHECKED_METADATA_FIELDS): never => {
  * link that carries no segment, so identity falls back to the case number
  * rather than keying every such row on the same empty string.
  */
-export const documentIdFromLink = (
-  link: string | undefined,
-): string | undefined => {
+const documentIdFromLink = (link: string | undefined): string | undefined => {
   if (link === undefined) {
     return undefined;
   }

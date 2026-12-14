@@ -30,6 +30,9 @@ import {
   DOCKED_CHAT_COLUMN_SLOT,
   useDockedChatSlotRef,
 } from "@/components/chat/docked-chat-stack";
+import { FLOATING_GLASS_TINT_CLASS } from "@/components/floating-surface";
+
+import "./docked-composer.css";
 
 /**
  * Styled placeholder label rendered in the prompt bar when the editor
@@ -202,13 +205,23 @@ export const DockedComposer = ({ chips, bar, dock }: DockedComposerProps) => {
           className={cn(
             "pointer-events-auto relative z-50 flex flex-col",
             DOCKED_COMPOSER_WIDTH_CLASS,
+            // The veil already blurs the page. Tint just the composer so the
+            // controls stay readable over a page of the opposite colour.
+            dock !== undefined && [
+              FLOATING_GLASS_TINT_CLASS,
+              "-mb-1 rounded-2xl pb-1",
+            ],
           )}
           data-slot="docked-chat-composer"
         >
           {bar}
           {/* No extra top margin: `ComposerStatusRow` owns the single
                 bar-to-row gap (mt-1.5), matching the main chat tray's rhythm. */}
-          {dock !== undefined && <div className="px-1">{dock}</div>}
+          {dock !== undefined && (
+            <div className="px-1" data-slot="docked-chat-controls">
+              {dock}
+            </div>
+          )}
         </div>
       </div>
     </div>

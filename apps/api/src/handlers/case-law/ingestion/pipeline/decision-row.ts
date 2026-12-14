@@ -201,7 +201,6 @@ const insertedRowValues = (write: DecisionRowWrite, slug: string) => {
   const {
     decisionId,
     sourceId,
-    result,
     observedAt,
     observationOrder,
     plan: { payloadColumns, reviews },
@@ -218,13 +217,11 @@ const insertedRowValues = (write: DecisionRowWrite, slug: string) => {
     sourceRawS3Key,
     sourceObservedAt: observedAt,
     sourceObservationOrder: observationOrder,
-    // What `writeDecisionReviews` stamps on a CZE decision whose reviews it
+    // What `writeDecisionReviews` stamps on a decision whose reviews it
     // writes, in the same transaction; written here, so that stamp finds the
     // row already holding it and takes no second version.
     reviewExtractionVersion:
-      result.country === "CZE" && reviews !== null
-        ? CASE_LAW_REVIEW_EXTRACTION_VERSION
-        : null,
+      reviews !== null ? CASE_LAW_REVIEW_EXTRACTION_VERSION : null,
     ...(stagedCorpus?.settledAtInsert === true
       ? settledInsertColumns(write, stagedCorpus)
       : {}),

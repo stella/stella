@@ -37,7 +37,7 @@ export const seedRequestReceiptScenario = async (
     await tx.execute(sql`INSERT INTO request_idempotency_receipts
     (id, organization_id, user_id, idempotency_key, route, request_fingerprint,
      state, response_status, response_body, claimed_at, completed_at)
-    SELECT md5('receipt-' || i)::uuid, ${ORGANIZATION_ID}, ${USER_ID}, 'receipt-' || i,
+    SELECT overlay(overlay(md5('receipt-' || i) placing '4' from 13) placing '8' from 17)::uuid, ${ORGANIZATION_ID}, ${USER_ID}, 'receipt-' || i,
       '/query-perf/receipts', repeat('a', 64),
       CASE WHEN ${cohort} = 'mixed' AND i % 16 = 0 THEN 'pending' ELSE 'completed' END,
       CASE WHEN ${cohort} = 'mixed' AND i % 16 = 0 THEN NULL ELSE 200 END,

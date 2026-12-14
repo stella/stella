@@ -1578,6 +1578,80 @@ export const installPgliteCorpusProjectionWorkGuard = async (
   }
 };
 
+/** The functions the intents update guard calls, then the guard itself. */
+const CORPUS_PROJECTION_INTENT_UPDATE_GUARD_FUNCTIONS = [
+  "corpus_index_projection_queued_copy_is_kept",
+  "corpus_index_projection_intent_transition_allowed",
+  "guard_corpus_index_projection_intent_update",
+] as const;
+
+const CORPUS_PROJECTION_INTENT_UPDATE_GUARD_TRIGGER =
+  'CREATE TRIGGER "corpus_index_projection_intents_update_guard"';
+
+/**
+ * The newest migration statement that starts with `matches`. Found, not
+ * named, so a migration that replaces the guard moves the tests with it.
+ * Migrations sort by their timestamp prefix; within one, the last wins.
+ */
+const latestMigrationStatement = (
+  matches: (executable: string) => boolean,
+  description: string,
+): string => {
+  for (const directory of readdirSync(DRIZZLE_DIR).toSorted().toReversed()) {
+    const migrationPath = nodePath.join(
+      DRIZZLE_DIR,
+      directory,
+      "migration.sql",
+    );
+    if (!existsSync(migrationPath)) {
+      continue;
+    }
+    const found = readMigrationStatements(migrationPath).findLast((statement) =>
+      matches(executableSql(statement)),
+    );
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return panic(`No migration defines ${description}`);
+};
+
+/**
+ * Install the lifecycle guard on projection intents, omitted by declarative
+ * schema push: the transitions a revision may take and the instants that
+ * never change once recorded. Each function at its latest definition, then
+ * the trigger, so a suite that drives a revision through its lifecycle runs
+ * against the rules production enforces.
+ */
+export const installPgliteCorpusProjectionIntentUpdateGuard = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const functions = CORPUS_PROJECTION_INTENT_UPDATE_GUARD_FUNCTIONS.map(
+    (name) => {
+      const definition = new RegExp(
+        String.raw`^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+"?${name}"?\s*\(`,
+        "u",
+      );
+      return latestMigrationStatement(
+        (executable) => definition.test(executable),
+        `function ${name}`,
+      );
+    },
+  );
+  const trigger = latestMigrationStatement(
+    (executable) =>
+      executable.startsWith(CORPUS_PROJECTION_INTENT_UPDATE_GUARD_TRIGGER),
+    "the projection intents update guard trigger",
+  );
+  for (const statement of [...functions, trigger]) {
+    await db.execute(
+      sql.raw(
+        statement.replace(/^CREATE FUNCTION/mu, "CREATE OR REPLACE FUNCTION"),
+      ),
+    );
+  }
+};
+
 const SERVICE_OAUTH_CLIENTS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261009190500_service_oauth_clients",

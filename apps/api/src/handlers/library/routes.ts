@@ -19,6 +19,9 @@ import getLibrarySection from "@/api/handlers/library/editions/sections/get";
 import getLibraryWork from "@/api/handlers/library/get";
 import commitLibraryImport from "@/api/handlers/library/imports/create";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
+import commitLibraryImportUploads from "@/api/handlers/library/imports/uploads/commits/create";
+import createLibraryImportUpload from "@/api/handlers/library/imports/uploads/create";
+import inspectLibraryImportUploads from "@/api/handlers/library/imports/uploads/previews/create";
 import listLibraryWorks from "@/api/handlers/library/list";
 import updateLibraryWork from "@/api/handlers/library/update";
 import setLibraryWorkCollections from "@/api/handlers/library/works/collections/update";
@@ -63,6 +66,15 @@ export const libraryRoute = routes(
     },
     "/imports/commit": {
       POST: commitLibraryImport,
+    },
+    "/imports/uploads": {
+      POST: createLibraryImportUpload,
+    },
+    "/imports/uploads/inspect": {
+      POST: inspectLibraryImportUploads,
+    },
+    "/imports/uploads/commit": {
+      POST: commitLibraryImportUploads,
     },
     "/editions/:editionId/sections/:sectionId/annotations": {
       GET: listLibrarySectionAnnotations,

@@ -184,6 +184,14 @@ const named = ({ applied, revisions }: ModelEntity) =>
     ? revisions.find(({ id }) => id === applied.revisionId)
     : undefined;
 
+/**
+ * A revision the desired state still wants. Only such a revision may start
+ * or record its acceptance; the lifecycle guard refuses any other, and the
+ * writers route a superseded one to cleanup instead.
+ */
+const stillDesired = (entity: ModelEntity, revision: ModelRevision) =>
+  entity.desired.action === "upsert" && revision.epoch === entity.desired.epoch;
+
 const quiescent = (entity: ModelEntity) =>
   entity.revisions.every(
     ({ status }) => status === "settled" || status === "cancelled",
@@ -283,7 +291,7 @@ const applyOperation = async (
     }
     case "start": {
       const revision = newest(entity, "reserved");
-      if (revision !== undefined) {
+      if (revision !== undefined && stillDesired(entity, revision)) {
         await updateIntent(
           revision,
           "append_started",
@@ -294,7 +302,7 @@ const applyOperation = async (
     }
     case "record_accepted": {
       const revision = newest(entity, "append_started");
-      if (revision !== undefined) {
+      if (revision !== undefined && stillDesired(entity, revision)) {
         await updateIntent(
           revision,
           "append_committed",
@@ -307,11 +315,7 @@ const applyOperation = async (
     }
     case "prove": {
       const revision = newest(entity, "append_committed");
-      if (
-        revision === undefined ||
-        entity.desired.action !== "upsert" ||
-        revision.epoch !== entity.desired.epoch
-      ) {
+      if (revision === undefined || !stillDesired(entity, revision)) {
         return;
       }
       await updateIntent(

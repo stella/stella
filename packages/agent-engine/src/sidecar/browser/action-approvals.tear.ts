@@ -31,6 +31,7 @@ type ApprovalsHarness = {
   events: HarnessEvent[];
   idMap: Map<string, number>;
   nextNormalizedId: number;
+  lateAnswersTaken: number;
   streamClosed: boolean;
   closeHarness: () => void;
   drainPromise: Promise<void>;
@@ -49,6 +50,7 @@ type Act =
       decision: "approve" | "approve_for_session" | "deny";
     }
   | { op: "abort"; idx: number }
+  | { op: "cancelAndReplay"; idx: number }
   | { op: "settleAllowed" }
   | { op: "finishTicket"; idx: number; status: "completed" | "failed" }
   | { op: "closeStream" };
@@ -57,6 +59,7 @@ type Reply = { op: Act["op"]; ok: boolean };
 
 type Snap = {
   streamClosed: boolean;
+  lateAnswersTaken: number;
   reqCount: number;
   openReqIndices: number[];
   approvedTicketIndices: number[];
@@ -109,6 +112,7 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
       events,
       idMap: new Map(),
       nextNormalizedId: 1,
+      lateAnswersTaken: 0,
       streamClosed: false,
       closeHarness: () => closeHarness(undefined),
       drainPromise: Promise.resolve(),
@@ -207,6 +211,23 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
       return { op: "abort", ok: true };
     }
 
+    if (a.op === "cancelAndReplay") {
+      const requestId = h.reqs.at(a.idx)?.requestId ?? null;
+      if (requestId === null) {
+        return { op: "cancelAndReplay", ok: false };
+      }
+      // The sidecar declines all pending questions when a run is cancelled.
+      // A reconnect can replay an approval before that run's stream closes.
+      h.approvals.declineAll();
+      const siteCount = h.allowedSites.size;
+      const taken = h.approvals.answer(requestId, "approve_for_session");
+      if (taken || h.allowedSites.size !== siteCount) {
+        h.lateAnswersTaken += 1;
+      }
+      await flushMicrotasks();
+      return { op: "cancelAndReplay", ok: !taken };
+    }
+
     if (a.op === "settleAllowed") {
       h.approvals.settleAllowed(() => undefined);
       await flushMicrotasks();
@@ -239,6 +260,7 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
   },
   observe: (h) => ({
     streamClosed: h.streamClosed,
+    lateAnswersTaken: h.lateAnswersTaken,
     reqCount: h.reqs.length,
     openReqIndices: h.reqs.filter((r) => r.ticket === null).map((r) => r.idx),
     approvedTicketIndices: h.reqs
@@ -355,6 +377,7 @@ export default test<
       );
       out.push(choice<Act>({ op: "answer", idx, decision: "deny" }, 2));
       out.push(choice<Act>({ op: "abort", idx }, 2));
+      out.push(choice<Act>({ op: "cancelAndReplay", idx }, 2));
     }
 
     if (snap.reqCount > 0) {
@@ -381,6 +404,10 @@ export default test<
   },
   check(w) {
     const snap = w.snapshots.approvals;
+    expect(
+      snap.lateAnswersTaken,
+      "cancelled-approvals-cannot-grant-sites",
+    ).toEqual(0);
     const requested = new Set<number>();
     const resolved = new Map<number, number>();
     const completed = new Map<number, number>();

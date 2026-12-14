@@ -1138,9 +1138,11 @@
           "timeline": "Timeline view"
         }
       },
+      "askAboutMatter": "Ask about this matter",
       "matterDetails": "Matter details",
       "membersCount": "{count, plural, one {# member} other {# members}}",
       "nextDeadline": "Next deadline",
+      "noUpcomingTasks": "No upcoming tasks",
       "openTasks": "Open agenda",
       "recentActivity": "Recent activity",
       "timeAndTeam": "Time & Team",

@@ -1,0 +1,37 @@
+Response terminal events retain provider stop evidence, and incomplete
+responses retain reported usage. Missing-terminal handling is upstream.
+Regression: apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
+
+diff --git a/dist/esm/adapters/responses-text.js b/dist/esm/adapters/responses-text.js
+index a9442ad..199515b 100644
+--- a/dist/esm/adapters/responses-text.js
++++ b/dist/esm/adapters/responses-text.js
+@@ -1337,7 +1337,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+ 					const usage = this.responsesTokenUsage(chunk.response.usage, chunk.response);
+ 					yield {
+ 						type: EventType.RUN_ERROR,
+-						metadata: this.sourceMetadata(options.model),
++						metadata: { ...this.sourceMetadata(options.model), providerStopReason: chunk.response.incomplete_details?.reason ?? chunk.response.status ?? null },
+ 						model: chunk.response.model,
+ 						timestamp: Date.now(),
+ 						message: errorMessage,
+@@ -1711,8 +1711,10 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+ 					}
+ 					if (unendedUserCalls.size > 0) {
+ 						const message = `Response completed with user tool calls still in progress: ${[...unendedUserCalls].join(", ")}`;
++						const usage = this.responsesTokenUsage(chunk.response.usage, chunk.response);
+ 						yield {
+ 							type: EventType.RUN_ERROR,
++							...usage && { usage },
+ 							metadata: this.sourceMetadata(options.model),
+ 							model: model || options.model,
+ 							timestamp: Date.now(),
+@@ -1748,7 +1750,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+ 					yield {
+ 						type: EventType.RUN_FINISHED,
+ 						...responseId ? { responseId } : {},
+-						...Object.keys(tanstack).length > 0 ? { metadata: { tanstack } } : {},
++						metadata: { tanstack, providerStopReason: chunk.response.incomplete_details?.reason ?? chunk.response.status ?? null },
+ 						runId: aguiState.runId,
+ 						threadId: aguiState.threadId,
+ 						model: model || options.model,

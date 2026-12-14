@@ -1138,9 +1138,11 @@
           "timeline": "عرض الخط الزمني"
         }
       },
+      "askAboutMatter": "اسأل عن الملف القانوني",
       "matterDetails": "تفاصيل الملف القانوني",
       "membersCount": "{count, plural, zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}}",
       "nextDeadline": "الموعد النهائي التالي",
+      "noUpcomingTasks": "لا توجد مهام قادمة",
       "openTasks": "جدول الأعمال المفتوح",
       "recentActivity": "النشاط الأخير",
       "timeAndTeam": "الوقت والفريق",

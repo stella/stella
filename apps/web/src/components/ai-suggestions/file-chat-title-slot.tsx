@@ -59,7 +59,7 @@ export const FileChatTitleSlot = ({
       return <QueryViewFeedback view={title.view} />;
     case "settled":
       return (
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium">
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
           <ChatTitleRename
             hasMessages={hasMessages}
             ownsRenameCommand

@@ -40,6 +40,7 @@ type McpRequestMetricState = {
   phases: Record<McpMetricPhase, number>;
   activePhase: McpMetricPhase | undefined;
   overlap: boolean;
+  slotWaitMs: number | undefined;
 };
 
 export type { McpTransport };
@@ -85,6 +86,14 @@ export const addMcpPhaseDuration = (
   const state = phaseStore.getStore();
   if (state !== undefined) {
     state.phases[phase] += durationMs;
+  }
+};
+
+/** Add to the request's wait for a public-read slot. */
+export const addMcpSlotWait = (waitedMs: number): void => {
+  const state = phaseStore.getStore();
+  if (state !== undefined) {
+    state.slotWaitMs = (state.slotWaitMs ?? 0) + waitedMs;
   }
 };
 
@@ -139,6 +148,7 @@ export const observeMcpRequest = async <T>({
     phases: emptyPhases(),
     activePhase: undefined,
     overlap: false,
+    slotWaitMs: undefined,
   };
   return await phaseStore.run(state, async () => {
     try {
@@ -158,6 +168,9 @@ export const observeMcpRequest = async <T>({
                 : {}),
             }),
         phases: state.phases,
+        ...(state.slotWaitMs === undefined
+          ? {}
+          : { slotWaitMs: state.slotWaitMs }),
         queryCount: Math.max(
           0,
           (currentQueryCount() ?? state.startedQueries) - state.startedQueries,
