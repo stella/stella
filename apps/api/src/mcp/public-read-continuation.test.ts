@@ -4,14 +4,13 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { createCorpusSearchAdmission } from "@/api/lib/legal-search/corpus-index-admission";
 import type { PublicReadContinuationLimits } from "@/api/lib/legal-search/public-read-continuation";
 import {
   flushFailureObservations,
   resetFailureObservationsForTesting,
 } from "@/api/lib/observability/failure-shadow";
-import type { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   createToolContinuation,
@@ -21,6 +20,10 @@ import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult, toolDataResult } from "@/api/mcp/tool-utils";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
+import {
+  createFakePublicReadSlots,
+  createManualTiming,
+} from "@/api/tests/helpers/fake-public-read-slots";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const limits: PublicReadContinuationLimits = {
@@ -213,29 +216,36 @@ describe("public read continuation over MCP", () => {
   });
 
   test("a full fleet-wide caller pool is waited out, not refused", async () => {
-    let refusals = 1;
+    const clock = createManualTiming();
+    const slots = createFakePublicReadSlots(clock.timing.now);
+    const admission = { limit: 1, timing: clock.timing, redis: slots.redis };
+    const finish = Promise.withResolvers<undefined>();
+    const holder = withMcpPublicReadAdmission({
+      caller: { organizationId, userId, clientId: null },
+      ...admission,
+      run: async () => {
+        await finish.promise;
+      },
+    });
     const run = harness(
       () => toolDataResult<Data, Data>({ ok: true }),
-      async ({ run: admitted }) => {
-        if (refusals > 0) {
-          refusals -= 1;
-          return Result.err(
-            new ActionAdmissionError({
-              message: "Concurrent action limit reached",
-              reason: "busy",
-            }),
-          );
-        }
-        return Result.ok({
-          status: "leased" as const,
-          value: await admitted(new AbortController().signal),
-        });
-      },
+      async (options) =>
+        await withMcpPublicReadAdmission({ ...options, ...admission }),
     );
     run.release();
-    const response = await run.call(3000);
-    expect(response).toMatchObject({ status: "success", data: { ok: true } });
+    const response = run.call(3000);
+    // Longer than a request-held read waits for a slot.
+    await clock.advance(10_000);
+    expect(slots.waiting()).toBe(1);
+    expect(run.runs()).toBe(0);
+    finish.resolve(undefined);
+    await clock.advance(100);
+    expect(await response).toMatchObject({
+      status: "success",
+      data: { ok: true },
+    });
     expect(run.runs()).toBe(1);
+    await holder;
   });
 
   describe("a read that runs out of time", () => {

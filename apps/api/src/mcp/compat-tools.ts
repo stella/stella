@@ -16,6 +16,7 @@ import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
+import { reportPublicReadSlotWait } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -58,7 +59,11 @@ import {
 import type { McpRequestResources } from "@/api/mcp/context";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
 import { legalFileReadError } from "@/api/mcp/legal-file-read-error";
-import { underFleetCallerSlot } from "@/api/mcp/public-read-continuation";
+import {
+  PUBLIC_READ_RESPONSE_DEADLINE_MS,
+  requestSlotWait,
+  underFleetCallerSlot,
+} from "@/api/mcp/public-read-continuation";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import type {
   McpCompatSearchResult,
@@ -462,6 +467,10 @@ const handleCompatSearchTool: McpToolHandler<
         await underFleetCallerSlot({
           context,
           signal: getPublicReadSignal() ?? new AbortController().signal,
+          // As long as a continued read holds its caller: this search has
+          // a longer budget than one corpus read.
+          wait: requestSlotWait(PUBLIC_READ_RESPONSE_DEADLINE_MS),
+          onWaited: reportPublicReadSlotWait,
           run: async () =>
             await searchMatterKnowledge({
               context,

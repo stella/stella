@@ -1,6 +1,9 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { assertProperty } from "@stll/property-testing";
+import { coordinationKey } from "@stll/redis-config/keys";
 import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -11,12 +14,16 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createRedisClient } from "@/api/lib/redis-client";
 import {
+  createFakePublicReadSlots,
+  createManualTiming,
+} from "@/api/tests/helpers/fake-public-read-slots";
+import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 
 import {
-  ACQUIRE_SCRIPT,
+  QUEUED_ACQUIRE_SCRIPT,
   RELEASE_SCRIPT,
   RENEW_SCRIPT,
 } from "./concurrency-lease";
@@ -29,6 +36,13 @@ const caller = () => ({
   clientId: "public_read_client",
 });
 const leased = <T>(value: T) => Result.ok({ status: "leased" as const, value });
+
+/** The store's clock as a script reads it, fixed to a moment of the test's. */
+const atStoreTime = (script: string, storeNowMs: number): string =>
+  script.replace(
+    'redis.call("TIME")',
+    () => `{${Math.floor(storeNowMs / 1000)}, ${(storeNowMs % 1000) * 1000}}`,
+  );
 
 const withStore = async (
   run: (
@@ -90,9 +104,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             send: async (...call): Promise<unknown> => {
               const [, args] = call;
               const script = args.at(0);
-              if (script === ACQUIRE_SCRIPT) {
+              if (script === QUEUED_ACQUIRE_SCRIPT) {
                 const key = args.at(2);
-                const leaseId = args.at(7);
+                const leaseId = args.at(6);
                 if (key === undefined || leaseId === undefined) {
                   panic("Expected the acquired lease identity");
                 }
@@ -220,6 +234,141 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             run: async () => "next",
           }),
         ).toEqual(leased("next"));
+      });
+    });
+
+    test("reads sent together beyond the cap wait for the slots and all answer", async () => {
+      await withStore(async (client) => {
+        const identity = caller();
+        const { timing, advance } = createManualTiming();
+        let active = 0;
+        let mostActive = 0;
+        // A round trip takes real time, so the test's clock moves only once
+        // every command sent so far has its reply.
+        const inFlight = new Set<Promise<unknown>>();
+        const redis = {
+          send: async (_command: string, args: string[]): Promise<unknown> => {
+            const [script, ...rest] = args;
+            const reply = client.send("EVAL", [
+              atStoreTime(script ?? panic("Missing script"), timing.now()),
+              ...rest,
+            ]);
+            inFlight.add(reply);
+            try {
+              return await reply;
+            } finally {
+              inFlight.delete(reply);
+            }
+          },
+        };
+        const reads = Array.from(
+          { length: 10 },
+          async (_, id) =>
+            await withMcpPublicReadAdmission({
+              caller: identity,
+              redis,
+              timing,
+              limit: 4,
+              wait: { type: "bounded", maxMs: 2500 },
+              run: async () => {
+                active += 1;
+                mostActive = Math.max(mostActive, active);
+                const finished = Promise.withResolvers<undefined>();
+                timing.schedule(() => {
+                  finished.resolve(undefined);
+                }, 300);
+                await finished.promise;
+                active -= 1;
+                return id;
+              },
+            }),
+        );
+        for (let elapsed = 0; elapsed < 2500; elapsed += 100) {
+          await advance(0);
+          while (inFlight.size > 0) {
+            await Promise.all(inFlight);
+            await advance(0);
+          }
+          await advance(100);
+        }
+        expect(await Promise.all(reads)).toEqual(
+          Array.from({ length: 10 }, (_, id) => leased(id)),
+        );
+        expect(mostActive).toBe(4);
+      });
+    });
+
+    test("the slot scripts answer as the fake the unit suites run on", async () => {
+      await withStore(async (client) => {
+        await assertProperty(
+          "mcp-public-read-slot-scripts",
+          fc.asyncProperty(
+            fc.array(
+              fc.record({
+                script: fc.constantFrom(
+                  QUEUED_ACQUIRE_SCRIPT,
+                  QUEUED_ACQUIRE_SCRIPT,
+                  QUEUED_ACQUIRE_SCRIPT,
+                  RENEW_SCRIPT,
+                  RELEASE_SCRIPT,
+                ),
+                read: fc.nat({ max: 5 }),
+                placeMs: fc.constantFrom(0, 1000, 1000),
+                passMs: fc.constantFrom(0, 0, 1, 300, 1000),
+              }),
+              { minLength: 20, maxLength: 40 },
+            ),
+            async (steps) => {
+              const slot = Bun.randomUUIDv7();
+              const leaseKey = coordinationKey({
+                scope: "action-admission",
+                slot,
+                suffix: "mcp-public-read",
+              });
+              const lineKey = coordinationKey({
+                scope: "action-admission",
+                slot,
+                suffix: "mcp-public-read:waiting",
+              });
+              const ids = Array.from({ length: 6 }, () => Bun.randomUUIDv7());
+              let now = 1_000_000;
+              const fake = createFakePublicReadSlots(() => now);
+              // One connection answers in order, so the steps go out together.
+              const replies = steps.map(({ script, read, placeMs, passMs }) => {
+                now += passMs;
+                const id = ids.at(read) ?? panic("Missing read");
+                const command = (() => {
+                  switch (script) {
+                    case QUEUED_ACQUIRE_SCRIPT:
+                      return {
+                        keys: [leaseKey, lineKey],
+                        args: ["5000", "2", id, String(placeMs), "3"],
+                      };
+                    case RENEW_SCRIPT:
+                      return {
+                        keys: [leaseKey, leaseKey],
+                        args: [id, "5000"],
+                      };
+                    default:
+                      return { keys: [leaseKey, lineKey], args: [id] };
+                  }
+                })();
+                const tail = ["2", ...command.keys, ...command.args];
+                return {
+                  real: client.send("EVAL", [
+                    atStoreTime(script, now),
+                    ...tail,
+                  ]),
+                  fake: fake.evaluate([script, ...tail]),
+                };
+              });
+              expect(replies.map((reply) => reply.fake)).toEqual(
+                await Promise.all(replies.map((reply) => reply.real)),
+              );
+            },
+          ),
+          { numRuns: 60 },
+        );
       });
     });
 
@@ -371,12 +520,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             }
             if (script.includes("ZREMRANGEBYSCORE")) {
               leaseKey = args.at(2);
-              leaseId = args.at(7);
+              leaseId = args.at(6);
             }
-            const storeNow = storeStart + now;
-            const fixedClock = `{${Math.floor(storeNow / 1000)}, ${(storeNow % 1000) * 1000}}`;
             const result = await client.send(command, [
-              script.replace('redis.call("TIME")', () => fixedClock),
+              atStoreTime(script, storeStart + now),
               ...args.slice(1),
             ]);
             if (script === RENEW_SCRIPT) {
@@ -533,9 +680,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           redis: {
             send: async (...call): Promise<unknown> => {
               const [, args] = call;
-              if (args.at(0) === ACQUIRE_SCRIPT) {
+              if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
                 leaseKey = args.at(2);
-                leaseId = args.at(7);
+                leaseId = args.at(6);
               }
               return args.at(0) === RELEASE_SCRIPT
                 ? await Promise.reject(offline)

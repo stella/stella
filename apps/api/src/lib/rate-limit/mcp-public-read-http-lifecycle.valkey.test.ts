@@ -25,7 +25,7 @@ import {
 } from "@/api/tests/helpers/recording-telemetry";
 
 import {
-  ACQUIRE_SCRIPT,
+  QUEUED_ACQUIRE_SCRIPT,
   RELEASE_SCRIPT,
   RENEW_SCRIPT,
 } from "./concurrency-lease";
@@ -403,9 +403,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           send: async (...call: ValkeySendCall): Promise<unknown> => {
             const [, args] = call;
             const script = args.at(0);
-            if (script === ACQUIRE_SCRIPT) {
+            if (script === QUEUED_ACQUIRE_SCRIPT) {
               const key = args.at(2);
-              const leaseId = args.at(7);
+              const leaseId = args.at(6);
               if (key === undefined || leaseId === undefined) {
                 panic("Expected acquired lease details");
               }

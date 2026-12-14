@@ -145,6 +145,72 @@ redis.call("PEXPIRE", KEYS[2], ARGV[1])
 return 1
 `;
 
+/** Reply marker of `QUEUED_ACQUIRE_SCRIPT`: no slot, but a place in the line. */
+const WAITING_REPLY = 2;
+
+/**
+ * One pool whose callers may wait for a slot. KEYS: the leases, then the line,
+ * in one hash slot. ARGV: lease ms, slots, lease id, place ms, line length.
+ *
+ * A place in the line is the lease id a waiter will hold, kept alive by its own
+ * attempts: one that stops asking loses it after `place ms`, so a dead process
+ * cannot hold up the line. Ids are UUIDv7, so their order is the order of
+ * arrival, and a waiter whose place lapsed returns to the same one. An attempt
+ * takes a slot only when more are free than waiters stand ahead of it, which
+ * holds for a new arrival as well. `place ms` of zero does not wait: the
+ * attempt takes a slot or leaves the line.
+ *
+ * The line is bounded by its length argument, so reading it whole is cheap.
+ */
+export const QUEUED_ACQUIRE_SCRIPT = `
+local clock = redis.call("TIME")
+local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
+redis.call("ZREMRANGEBYSCORE", KEYS[1], "-inf", now)
+redis.call("ZREMRANGEBYSCORE", KEYS[2], "-inf", now)
+local active = redis.call("ZCARD", KEYS[1])
+local line = redis.call("ZRANGE", KEYS[2], 0, -1)
+local ahead = 0
+local placed = false
+for _, id in ipairs(line) do
+  if id == ARGV[3] then
+    placed = true
+  elseif id < ARGV[3] then
+    ahead = ahead + 1
+  end
+end
+if active + ahead < tonumber(ARGV[2]) then
+  redis.call("ZREM", KEYS[2], ARGV[3])
+  redis.call("ZADD", KEYS[1], now + tonumber(ARGV[1]), ARGV[3])
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+  return 1
+end
+local held = KEYS[1]
+if active == 0 then
+  held = KEYS[2]
+end
+local oldest = redis.call("ZRANGE", held, 0, 0, "WITHSCORES")
+local retry = math.max(1, tonumber(oldest[2]) - now)
+local place = tonumber(ARGV[4])
+if place > 0 and (placed or #line < tonumber(ARGV[5])) then
+  redis.call("ZADD", KEYS[2], now + place, ARGV[3])
+  redis.call("PEXPIRE", KEYS[2], ARGV[4])
+  return {${WAITING_REPLY}, retry}
+end
+redis.call("ZREM", KEYS[2], ARGV[3])
+return {0, retry}
+`;
+
+const waitingReplySchema = v.tuple([
+  v.literal(WAITING_REPLY),
+  v.pipe(v.number(), v.integer(), v.minValue(1)),
+]);
+
+/** The refusal a waiter answers with if its wait ends without a slot. */
+export const concurrencyWaitingRefusal = (reply: unknown) =>
+  v.is(waitingReplySchema, reply)
+    ? concurrencyBusyRefusal([0, reply[1]])
+    : null;
+
 export const RENEW_SCRIPT = `
 local clock = redis.call("TIME")
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)

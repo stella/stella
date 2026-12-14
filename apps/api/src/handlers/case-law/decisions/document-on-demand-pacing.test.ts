@@ -139,6 +139,51 @@ test("a deferred read returns metadata when its request budget is spent", async 
   }
 });
 
+test("the wait for a document leaves its request time to answer", async () => {
+  const { deps } = pacedDeps({ tokens: 1 });
+  const fetch = Promise.withResolvers<DecisionDocumentOutcome>();
+  deps.fetchDocument = async () => await fetch.promise;
+  const settle = async () => {
+    for (let turn = 0; turn < 40; turn += 1) {
+      await Promise.resolve();
+    }
+  };
+  jest.useFakeTimers();
+  const now = jest.spyOn(performance, "now").mockReturnValue(10_000);
+  let resolved = false;
+  const read = runWithinRequestLatencyBudget(
+    { label: "fetch", budgetMs: 4000 },
+    async () =>
+      await readThroughDeferredDocument({
+        decision: decision(),
+        adapterKey: "sk-courts",
+        deps,
+        recordDemand: false,
+        textEligibilityFingerprint: TEXT_ELIGIBILITY_FINGERPRINT,
+        textRevisionFingerprint: TEXT_ELIGIBILITY_FINGERPRINT,
+      }),
+  ).then((result) => {
+    resolved = true;
+    return result;
+  });
+  try {
+    await settle();
+    jest.advanceTimersByTime(2999);
+    await settle();
+    expect(resolved).toBe(false);
+    jest.advanceTimersByTime(1);
+    await settle();
+    expect(resolved).toBe(true);
+    expect(await read).toEqual({ status: "deferred" });
+  } finally {
+    now.mockRestore();
+    fetch.resolve({ status: "claimed" });
+    jest.runAllTimers();
+    await read;
+    jest.useRealTimers();
+  }
+});
+
 for (const state of [{ tokens: 0 }, { tokens: 1, backoff: true }]) {
   test(`source pacing returns metadata and records deferral with ${state.backoff ? "backoff" : "no slot"}`, async () => {
     const { deps, fetched, deferred } = pacedDeps(state);

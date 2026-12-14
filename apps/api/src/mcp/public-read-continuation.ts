@@ -49,6 +49,8 @@ import {
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import {
   remainingRequestBudgetMs,
+  requestStartedAtMs,
+  runBeforeRequestDeadline,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
 import { requestOriginAttributes } from "@/api/lib/observability/exception-scope";
@@ -58,11 +60,13 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { getRequestId } from "@/api/lib/observability/request-context";
 import {
   mcpPublicReadCallerKey,
+  type PublicReadSlotWait,
   withMcpPublicReadAdmission,
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import { MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS } from "@/api/mcp/tool-latency-budgets";
 import type {
   InternalToolResult,
   TypedMcpToolResponse,
@@ -85,12 +89,21 @@ import {
  * can depend on the organization's page limit.
  */
 
-const FLEET_SLOT_RETRY_MS = 500;
-
 /** How long a call holds its caller before answering that the work continues. */
 export const PUBLIC_READ_RESPONSE_DEADLINE_MS = 6000;
 /** What a call keeps of its latency budget to shape and write the response. */
 const RESPONSE_RESERVE_MS = 1500;
+/**
+ * How long a read waits for one of its caller's slots. Well under the response
+ * deadline, so a waited read still answers no later than a continued one would
+ * say it is running.
+ */
+const REQUEST_SLOT_WAIT_MS = 2500;
+/**
+ * What a waiting read keeps of its tool's budget for the work. The budget table
+ * holds every healthy ordinary read under half the default budget.
+ */
+const WAITED_READ_WORK_RESERVE_MS = MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS / 2;
 /** How long a detached run may take; its reads are clamped to this. */
 const PUBLIC_READ_RUN_BUDGET_MS = 60_000;
 
@@ -494,39 +507,68 @@ type RunContinuablePublicReadOptions<TArgs, TData, P> = {
   ) => Promise<InternalToolResult<TData>>;
 };
 
+/**
+ * The slot wait of a read whose request is held open, inside what is left of
+ * the request's budget: a wait never spends the time the work needs.
+ */
+export const requestSlotWait = (
+  maxMs = REQUEST_SLOT_WAIT_MS,
+): PublicReadSlotWait => ({
+  type: "bounded",
+  maxMs: Math.max(
+    0,
+    Math.min(
+      maxMs,
+      (remainingRequestBudgetMs() ?? Number.POSITIVE_INFINITY) -
+        WAITED_READ_WORK_RESERVE_MS,
+    ),
+  ),
+});
+
+/**
+ * Run a read that waited for its slot under the deadline a continued read
+ * answers by, when its tool's own budget is longer. A read that did not wait
+ * keeps its tool's budget.
+ */
+export const runAfterSlotWait = <T>(
+  { label, waitedMs }: { label: string; waitedMs: number },
+  run: () => T,
+): T => {
+  const startedAtMs = requestStartedAtMs();
+  const remainingMs = remainingRequestBudgetMs();
+  if (
+    waitedMs === 0 ||
+    startedAtMs === undefined ||
+    remainingMs === undefined
+  ) {
+    return run();
+  }
+  const untilResponseMs =
+    startedAtMs + PUBLIC_READ_RESPONSE_DEADLINE_MS - performance.now();
+  return runBeforeRequestDeadline(
+    { label, reserveMs: Math.max(0, remainingMs - untilResponseMs) },
+    run,
+  );
+};
+
 type UnderFleetCallerSlotOptions<T> = {
   context: Parameters<typeof withMcpPublicReadAdmission>[0]["caller"] &
     Pick<McpRequestContext, "testDependencies">;
   signal: AbortSignal;
+  wait: PublicReadSlotWait;
+  onWaited?: (waitedMs: number) => void;
   run: (signal: AbortSignal) => Promise<Result<T, unknown>>;
 };
 
-/**
- * Hold the caller's fleet-wide slot for the whole run. Work that has no request
- * waiting on it waits out a full pool instead of being refused; the run budget
- * ends the wait.
- */
+/** Hold one of the caller's fleet-wide slots for the whole run. */
 export const underFleetCallerSlot = async <T>({
   context,
-  signal,
-  run,
+  ...options
 }: UnderFleetCallerSlotOptions<T>): Promise<Result<T, unknown>> => {
   const admit =
     context.testDependencies?.admitPublicRead ?? withMcpPublicReadAdmission;
-  for (;;) {
-    const admitted = await admit({ caller: context, signal, run });
-    if (Result.isOk(admitted)) {
-      return admitted.value.value;
-    }
-    if (
-      !ActionAdmissionError.is(admitted.error) ||
-      admitted.error.reason !== "busy" ||
-      signal.aborted
-    ) {
-      return Result.err(admitted.error);
-    }
-    await sleep(FLEET_SLOT_RETRY_MS);
-  }
+  const admitted = await admit({ caller: context, ...options });
+  return Result.isOk(admitted) ? admitted.value.value : admitted;
 };
 
 type ContinuedWorkOptions<TArgs, TData, P> = {
@@ -586,6 +628,9 @@ const continuedWork = <TArgs, TData, P>({
                           await underFleetCallerSlot({
                             context,
                             signal: run.signal,
+                            // No request waits on it: the run budget ends
+                            // the wait, as capacity.
+                            wait: { type: "until_aborted" },
                             run: async (signal) =>
                               await runWithPublicReadScope(
                                 { budgetMs: statementBudgetMs, signal },

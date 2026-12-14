@@ -56,7 +56,10 @@ import type {
   DocumentFetchRequest,
   PendingDocument,
 } from "@/api/lib/legal-search/sk-document-backfill";
-import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
+import {
+  requestBoundedTimeoutMs,
+  runBeforeRequestDeadline,
+} from "@/api/lib/load/request-latency-budget";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -66,6 +69,12 @@ import { withTimeout } from "@/api/lib/with-timeout";
  * the fetch it started keeps running for the next one.
  */
 const READ_BUDGET_MS = 6000;
+
+/**
+ * What the wait leaves of the request's budget, so a request that reached it
+ * late still answers without the document instead of running out of time.
+ */
+const ANSWER_RESERVE_MS = 1000;
 
 /** Names the budget's own expiry apart from a genuine failure. */
 const READ_BUDGET_LABEL = "caseLaw.deferredDocumentRead";
@@ -430,7 +439,10 @@ export const readThroughDeferredDocument = async ({
           await withPublicReadIo("hydration", async () => await attempt()),
         {
           label: READ_BUDGET_LABEL,
-          timeoutMs: requestBoundedTimeoutMs(READ_BUDGET_MS),
+          timeoutMs: runBeforeRequestDeadline(
+            { label: READ_BUDGET_LABEL, reserveMs: ANSWER_RESERVE_MS },
+            () => requestBoundedTimeoutMs(READ_BUDGET_MS),
+          ),
         },
       ),
   );
