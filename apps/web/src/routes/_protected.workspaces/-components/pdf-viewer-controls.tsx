@@ -23,9 +23,8 @@ import type { DownloadRendition } from "@/components/inspector/file-download-ser
 import { PdfSignButton } from "@/components/inspector/pdf-sign-action";
 import type { PdfSignTarget } from "@/components/inspector/pdf-sign-action";
 import {
-  PDF_PAGE_FIELD_ROW_CLASS,
   PDF_ZOOM_GROUP_CLASS,
-  PdfPageCount,
+  PdfPageField,
 } from "@/components/pdf/pdf-viewer.pending";
 import {
   fetchPrintPdf,
@@ -223,13 +222,16 @@ export const PdfViewerControls = ({
           >
             <ChevronDownIcon className="size-3.5" />
           </Button>
-          {/* The "/ total" sits on the field's centre line, so it never
-              floats above the box. */}
-          <div className={PDF_PAGE_FIELD_ROW_CLASS}>
+          <PdfPageField
+            formattedCount={
+              totalPages > 0 ? format.number(totalPages) : undefined
+            }
+            pageLimit={totalPages || currentPage}
+          >
             <Input
               aria-label={t("common.currentPage")}
               autoComplete="off"
-              className="me-1 w-14 *:text-end"
+              className="*:text-center"
               dir="ltr"
               inputMode="numeric"
               onBlur={() => {
@@ -258,13 +260,7 @@ export const PdfViewerControls = ({
               size="sm"
               value={pageInputValue}
             />
-            <span>/</span>
-            <PdfPageCount
-              formattedCount={
-                totalPages > 0 ? format.number(totalPages) : undefined
-              }
-            />
-          </div>
+          </PdfPageField>
         </>
       )}
     </div>
