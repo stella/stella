@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} kolonnas × {rows} rindas = {answers, plural, zero {# atbildes} one {# atbilde} other {# atbildes}}. Atbildes patērē budžetu.",
+    "countSummary": "{columns, plural, zero {# kolonnu} one {# kolonna} other {# kolonnas}} × {rows, plural, zero {# rindu} one {# rinda} other {# rindas}} = {answers, plural, zero {# atbildes} one {# atbilde} other {# atbildes}}. Atbildes patērē budžetu.",
+    "eligibleAnswers": "{answers, plural, zero {# atbildes} one {# atbilde} other {# atbildes}}. Atbildes patērē budžetu.",
     "modelRefused": "Modelis atteicās atbildēt",
     "noRowsToRun": "Atlasē nav piemērotu rindu.",
     "nothingFound": "Nekas netika atrasts",
     "nothingFoundInCutDocument": "Izlasītajā daļā nekas nav atrasts",
     "refusedBudget": "Nav palaists: atbilžu budžets nav pieejams",
+    "replaceAnswers": "Šī palaišana aizstās esošās atbildes.",
     "rerunAllPage": "Palaist visu vēlreiz (šajā lapā)",
     "rerunColumnPage": "Palaist kolonnu vēlreiz (šajā lapā)",
+    "rerunSelected": "Palaist AI kolonnas vēlreiz",
     "runColumnPage": "Palaist kolonnu (šajā lapā)",
     "runPageRows": "Palaist {count, plural, zero {# rindai šajā lapā} one {# rindai šajā lapā} other {# rindām šajā lapā}}",
     "runRemainingPage": "Palaist atlikušās (šajā lapā)",

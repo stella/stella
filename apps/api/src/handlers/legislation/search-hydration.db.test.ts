@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { getTableName, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { dbClock } from "@stll/test-kit/db";
@@ -18,7 +18,8 @@ import {
   rehydrateLegislationCandidates,
 } from "@/api/handlers/legislation/search";
 import type { SearchLegislationBody } from "@/api/handlers/legislation/search-schema";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -37,6 +38,7 @@ import type {
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
 import { caseLawFreshnessPendingStatesQuery } from "@/api/lib/observability/case-law-freshness-metrics";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   installCorpusDispositionScan,
   installCorpusRevisionScan,
@@ -494,6 +496,53 @@ test("the legislation read separates eligible content from id-only dispositions"
       /Index(?: Only)? Scan using legislation_documents_pkey|Bitmap Index Scan on legislation_documents_pkey/u,
     );
   });
+});
+
+/** How often the executed plan read `table`, summed over its scans. */
+const readsOf = (node: unknown, table: string): number => {
+  if (Array.isArray(node)) {
+    return node.reduce<number>((sum, child) => sum + readsOf(child, table), 0);
+  }
+  if (!isRecord(node)) {
+    return 0;
+  }
+  const loops = node["Actual Loops"];
+  return (
+    (node["Relation Name"] === table && typeof loops === "number" ? loops : 0) +
+    readsOf(node["Plan"], table) +
+    readsOf(node["Plans"], table)
+  );
+};
+
+test("a candidate with another stored version reads no passage count", async () => {
+  const passageCountReads = async (id: SafeId<"legislationDocument">) =>
+    await legislationDb(async (tx) => {
+      const statement = legislationCandidateRowsStatement(tx, {
+        body: { query: "smlouva" },
+        generation: PROJECTED_GENERATION,
+        ids: [id],
+      });
+      const [explained] = executedRows(
+        await tx.execute(
+          sql`EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ${statement.getSQL()}`,
+        ),
+      );
+      const [record] = await statement;
+      return {
+        canRecur: record?.row?.canRecur,
+        reads: readsOf(
+          isRecord(explained) ? explained["QUERY PLAN"] : undefined,
+          getTableName(corpusIndexProjectionIntents),
+        ),
+      };
+    });
+
+  expect(await passageCountReads(endedId)).toEqual({
+    canRecur: true,
+    reads: 0,
+  });
+  // The only stored version: its passage count decides.
+  expect((await passageCountReads(projectedId)).reads).toBeGreaterThan(0);
 });
 
 test("legislation scan counts retained omissions once as eligible candidates grow", async () => {

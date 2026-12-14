@@ -204,7 +204,7 @@ for (const stickyUserMessages of [false, true]) {
           '[data-turn-live-status], [data-slot="loader"], [data-status="running"]',
         ),
       ).toHaveLength(0);
-      expect(view.container.textContent).toContain("Worked for 5s");
+      expect(view.container.textContent).toContain("Processing time: 5s");
       expect(
         view.container.querySelectorAll("[data-tool-duration]"),
       ).toHaveLength(1);
@@ -227,7 +227,7 @@ for (const stickyUserMessages of [false, true]) {
           '[data-turn-live-status], [data-slot="loader"], [data-status="running"]',
         ),
       ).toHaveLength(0);
-      expect(reloaded.container.textContent).toContain("Worked for 5s");
+      expect(reloaded.container.textContent).toContain("Processing time: 5s");
       expect(
         reloaded.container.querySelectorAll(
           "[data-tool-duration], [data-process-duration]",

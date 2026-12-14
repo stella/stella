@@ -1,7 +1,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use heifer::heifer_isobmff::HeifFile;
-use heifer::heifer_isobmff::writer::{HeifWriter, ImageSpec};
+use heifer::HeifFile;
+use heifer_isobmff::boxes::{ColorInfo, HevcConfig};
+use heifer_isobmff::writer::{HeifWriter, ImageSpec};
 
 use crate::{Limits, MAX_GRID_TILES, Preview, Refusal, decode_preview, fit_rgba};
 
@@ -94,7 +95,7 @@ fn decodes_a_single_image_at_its_own_size() {
 fn decodes_a_tiled_grid_as_one_picture() {
     // Larger than one 512x512 tile in both directions: a 3x2 grid.
     let bytes = heic(1100, 700);
-    let file = heifer::heifer_isobmff::HeifFile::parse(&bytes).expect("parses");
+    let file = HeifFile::parse(&bytes).expect("parses");
     let primary = file.item(file.primary_id).expect("primary");
     assert_eq!(&primary.item_type.0, b"grid");
     let preview = decode_preview(&bytes, GENEROUS).expect("decodes");
@@ -160,18 +161,13 @@ fn bounds_a_grid_by_its_canvas_and_each_tile_not_by_the_decoded_budget() {
     assert_eq!(decode_preview(&bytes, small_tiles), Err(Refusal::TooLarge));
 }
 
-/// A grid of `columns` x `rows` copies of one coded tile, cropped to
-/// `width` x `height`: a large photo made without encoding one.
-fn repeated_grid(tile_source: &[u8], columns: u16, rows: u16, width: u32, height: u32) -> Vec<u8> {
-    let source = HeifFile::parse(tile_source).expect("parses");
-    let tile = source.primary_id;
-    let (tile_width, tile_height) = source.image_size(tile).expect("ispe").expect("ispe");
-    let config = source
-        .hevc_config(tile)
-        .expect("hvcC")
-        .expect("hvcC")
-        .clone();
-    let data = source.item_data(tile).expect("data");
+/// The primary image of `source`: its size, `hvcC` and slice segments.
+fn coded_picture(source: &[u8]) -> (u32, u32, HevcConfig, Vec<Vec<u8>>) {
+    let source = HeifFile::parse(source).expect("parses");
+    let id = source.primary_id;
+    let (width, height) = source.image_size(id).expect("ispe").expect("ispe");
+    let config = source.hevc_config(id).expect("hvcC").expect("hvcC").clone();
+    let data = source.item_data(id).expect("data");
     let length = usize::from(config.nal_length_size);
     let mut slices = Vec::new();
     let mut offset = 0;
@@ -182,18 +178,75 @@ fn repeated_grid(tile_source: &[u8], columns: u16, rows: u16, width: u32, height
         slices.push(data[offset + length..offset + length + size].to_vec());
         offset += length + size;
     }
+    (width, height, config, slices)
+}
+
+/// A grid of `columns` x `rows` copies of one coded tile, cropped to
+/// `width` x `height`, with `colour` on the grid: a large photo made without
+/// encoding one.
+fn repeated_grid(
+    tile_source: &[u8],
+    columns: u16,
+    rows: u16,
+    width: u32,
+    height: u32,
+    colour: Option<&ColorInfo>,
+) -> Vec<u8> {
+    let (tile_width, tile_height, config, slices) = coded_picture(tile_source);
     let mut writer = HeifWriter::new();
     let ids: Vec<_> = (0..u32::from(columns) * u32::from(rows))
         .map(|_| {
-            writer.add_image(&ImageSpec {
-                hidden: true,
-                ..ImageSpec::new(tile_width, tile_height, config.clone(), &slices)
-            })
+            let mut spec = ImageSpec::new(tile_width, tile_height, config.clone(), &slices);
+            spec.hidden = true;
+            writer.add_image(&spec)
         })
         .collect();
-    let grid = writer.add_grid(rows, columns, width, height, &ids, None, None);
+    let grid = writer.add_grid(rows, columns, width, height, &ids, colour, None);
     writer.set_primary(grid);
     writer.finish()
+}
+
+/// `source`'s single image tagged with `colour` instead of its own.
+fn recoloured(source: &[u8], colour: ColorInfo) -> Vec<u8> {
+    let (width, height, config, slices) = coded_picture(source);
+    let mut writer = HeifWriter::new();
+    let mut spec = ImageSpec::new(width, height, config, &slices);
+    spec.color = Some(colour);
+    writer.add_image(&spec);
+    writer.finish()
+}
+
+/// An ICC profile the decoder cannot convert from: a header without the
+/// `acsp` signature every profile carries.
+fn unreadable_icc() -> ColorInfo {
+    ColorInfo::Icc(vec![0; 132])
+}
+
+#[test]
+fn keeps_the_coded_colours_of_an_image_whose_profile_it_cannot_read() {
+    let source = heic(320, 200);
+    let bytes = recoloured(&source, unreadable_icc());
+    let preview = decode_preview(&bytes, GENEROUS).expect("decodes");
+    let coded = heifer::decode_rgba8(&bytes, &heifer::Options::new().with_max_threads(1))
+        .expect("decodes as coded");
+    assert_eq!((preview.width, preview.height), (320, 200));
+    assert_eq!(preview.rgba, coded.data);
+}
+
+#[test]
+fn keeps_the_coded_colours_of_a_grid_whose_profile_it_cannot_read() {
+    let tile = heic(512, 512);
+    let plain = repeated_grid(&tile, 2, 2, 1000, 1000, None);
+    let tagged = repeated_grid(&tile, 2, 2, 1000, 1000, Some(&unreadable_icc()));
+    let limits = Limits {
+        max_decoded_pixels: 512 * 512,
+        max_canvas_pixels: 1_000_000,
+        max_output_pixels: 250_000,
+    };
+    let preview = decode_preview(&tagged, limits).expect("decodes");
+    // The test tile carries no colour information of its own, so its coded
+    // colours are what the untagged grid shows.
+    assert_eq!(preview, decode_preview(&plain, limits).expect("decodes"));
 }
 
 #[test]
@@ -201,7 +254,7 @@ fn previews_a_48_megapixel_grid_tile_by_tile() {
     // One 512x512 tile repeated as iPhone's 48 MP layout: 16 x 12 tiles
     // cropped to 8064 x 6048.
     let tile = heic(512, 512);
-    let bytes = repeated_grid(&tile, 16, 12, 8064, 6048);
+    let bytes = repeated_grid(&tile, 16, 12, 8064, 6048, None);
     let limits = Limits {
         max_decoded_pixels: 25_000_000,
         max_canvas_pixels: 200_000_000,
@@ -276,7 +329,7 @@ fn refuses_a_grid_whose_tiles_do_not_match_its_layout() {
 
 /// Offset of the grid item's payload (its `version` byte) inside `bytes`.
 fn grid_payload(bytes: &[u8]) -> usize {
-    let file = heifer::heifer_isobmff::HeifFile::parse(bytes).expect("parses");
+    let file = HeifFile::parse(bytes).expect("parses");
     let data = file
         .item_data(file.primary_id)
         .expect("grid data")

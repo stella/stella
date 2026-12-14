@@ -25,8 +25,6 @@ import {
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UserIdentity } from "@/components/user-avatar";
 import {
-  ITEM_TYPE_TRANSLATION_KEYS,
-  LIST_ITEM_TYPES,
   PRIORITY_COLORS,
   PRIORITY_ICONS,
   STATUS_COLORS,
@@ -46,7 +44,6 @@ import {
 import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 
 import type {
-  ListItemType,
   TaskPriority,
   TaskStatus,
   WorkType,
@@ -168,42 +165,6 @@ export const WorkTypeSelect = ({ value, onChange }: WorkTypeSelectProps) => {
         {WORK_TYPES.map((type) => (
           <SelectItem key={type} value={type}>
             {t(`workTypeValues.${type}`)}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  );
-};
-
-// -- List item type select --
-
-type ItemTypeSelectProps = {
-  ariaLabel: string;
-  value: ListItemType;
-  onChange: (value: ListItemType | null) => void;
-};
-
-export const ItemTypeSelect = ({
-  ariaLabel,
-  value,
-  onChange,
-}: ItemTypeSelectProps) => {
-  const t = useTranslations();
-
-  return (
-    <Select onValueChange={onChange} value={value}>
-      <SelectTrigger
-        align="start"
-        aria-label={ariaLabel}
-        className="h-7 min-h-7 min-w-0 border-none bg-transparent px-1.5 shadow-none"
-        size="sm"
-      >
-        <TruncatedText>{t(ITEM_TYPE_TRANSLATION_KEYS[value])}</TruncatedText>
-      </SelectTrigger>
-      <SelectPopup>
-        {LIST_ITEM_TYPES.map((itemType) => (
-          <SelectItem key={itemType} value={itemType}>
-            {t(ITEM_TYPE_TRANSLATION_KEYS[itemType])}
           </SelectItem>
         ))}
       </SelectPopup>

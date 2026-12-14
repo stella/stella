@@ -1195,7 +1195,7 @@
       "toggleOff": "Desactivar búsqueda web",
       "toggleOn": "Activar búsqueda web"
     },
-    "workedFor": "Tiempo de trabajo: {duration}"
+    "workedFor": "Tiempo de procesamiento: {duration}"
   },
   "memory": {
     "addPlaceholder": "Añada una nota para que el asistente la recuerde…",

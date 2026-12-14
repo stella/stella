@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 
-import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
+import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
 import { registerInspectorView } from "@/components/inspector/view-registry";
 import type {
@@ -27,7 +27,12 @@ const LazyProvisionInspectorView = lazy(async () => {
 const ProvisionRailIcon = ({
   tab,
 }: InspectorRailIconProps<ProvisionViewPayload>) => (
-  <DocumentIdentityBadge identity={statuteDocumentIdentity(tab.payload.eli)} />
+  <DocumentRailReference
+    identity={{
+      ...statuteDocumentIdentity(tab.payload.eli),
+      caption: tab.payload.provisionLabel,
+    }}
+  />
 );
 
 const ProvisionView = (

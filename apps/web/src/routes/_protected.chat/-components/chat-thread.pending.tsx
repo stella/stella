@@ -42,7 +42,8 @@ export const CHAT_THREAD_MOVE_TO_SIDE_CLASS = "hidden md:inline-flex";
  * The label of the labelled "new chat" header button: read aloud on narrow
  * screens, shown on wide.
  */
-export const CHAT_THREAD_NEW_CHAT_LABEL_CLASS = "sr-only md:not-sr-only";
+export const CHAT_THREAD_NEW_CHAT_LABEL_CLASS =
+  "sr-only md:not-sr-only md:text-sm";
 
 type ChatThreadShellProps = {
   /** The page's header actions (`ChromeHeaderActions`), in the app's top bar. */

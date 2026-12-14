@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { printError } from "@stll/errors";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
@@ -25,8 +26,11 @@ import { API_TEST_PRELOADS } from "./test-preloads";
 const corpusRunner = packageJson.ciGateTestRunners["test:corpus"];
 export const CORPUS_ENGINE_GATE = corpusRunner.gate;
 const TEMPLATE_CONTAINER = "corpus-engine";
-// Two PGlite schema builders can overlap with the longest engine-only suite.
-const ENGINE_TEST_LANES = 3;
+// A suite mostly waits: the engine polls for deletes about once a minute, so
+// more lanes than cores shorten the run instead of slowing each suite down.
+export const ENGINE_TEST_LANES = 6;
+/** PGlite keeps more than one core busy and takes the most memory of a run. */
+export const ENGINE_HEAVY_LIMIT = 2;
 const COMMAND_TIMEOUT_MS = 90_000;
 const ENGINE_STARTUP_TIMEOUT_MS = 60_000;
 const SUITE_TIMEOUT_MS = 40 * 60_000;
@@ -55,12 +59,18 @@ export const CORPUS_ENGINE_RUNTIMES = {
 type CorpusEngineBuild = keyof typeof CORPUS_ENGINE_RUNTIMES;
 
 /** The build every suite runs against unless it lists its own. */
-const DEFAULT_ENGINE_BUILD = "v09" satisfies CorpusEngineBuild;
+const DEFAULT_ENGINE_BUILD = "v093" satisfies CorpusEngineBuild;
 
 /** The builds that take over one index from each other, in order. */
 type CorpusEngineStages = readonly [CorpusEngineBuild, ...CorpusEngineBuild[]];
 
-type CorpusEngineTestSuite = { file: string } & (
+type CorpusEngineTestSuite = {
+  file: string;
+  /** Measured on CI, per run; the longest run starts first. */
+  seconds: number;
+  /** Heavy when the run builds a PGlite schema of its own. */
+  kind?: typeof TEST_BATCH_KIND.heavyDb;
+} & (
   | {
       metastore: CorpusEngineMetastore;
       /** One run per build, each with an engine of its own. */
@@ -79,101 +89,132 @@ type CorpusEngineTestSuite = { file: string } & (
     }
 );
 
-// Longest suite first; every file owns its engine, index storage and process.
+// Every file owns its engine, index storage and process.
 export const CORPUS_ENGINE_TEST_SUITES = [
-  // First: each waits for a delete to settle against the engine, the
-  // longest wait of any suite, so they start before the short ones.
   {
     file: "src/lib/legal-search/corpus-index-split-pruning.contract.test.ts",
+    seconds: 116,
     metastore: CORPUS_ENGINE_METASTORE.file,
     builds: ["v09", "v093"],
   },
   {
     file: "src/lib/legal-search/corpus-index-engine-handover.contract.test.ts",
+    seconds: 120,
     metastore: CORPUS_ENGINE_METASTORE.postgres,
     handover: ["v09", "v093", "v09"],
   },
   {
     file: "src/lib/legal-search/corpus-index-config-attestation.contract.test.ts",
+    seconds: 79,
     metastore: CORPUS_ENGINE_METASTORE.postgres,
     handover: ["v09", "v093"],
   },
   {
     file: "src/lib/legal-search/corpus-index-replacement-gap.contract.test.ts",
+    seconds: 92,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-projection-late-publication-ranked.contract.test.ts",
+    seconds: 101,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-projection-late-publication-named.contract.test.ts",
+    seconds: 101,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-delete-survivor.contract.test.ts",
+    seconds: 221,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-append-beside-committed-delete.contract.test.ts",
+    seconds: 145,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-offline-indexer.contract.test.ts",
+    seconds: 121,
     metastore: CORPUS_ENGINE_METASTORE.postgres,
   },
   {
     file: "src/lib/legal-search/corpus-index-projection-offline-build.contract.test.ts",
+    seconds: 17,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.postgres,
   },
   {
     file: "src/lib/legal-search/legislation-index.contract.test.ts",
+    seconds: 47,
     metastore: CORPUS_ENGINE_METASTORE.file,
     builds: ["v09", "v093"],
   },
   {
     file: "src/handlers/legislation/search-relaxed.contract.test.ts",
+    seconds: 20,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/handlers/legislation/statute-recall.contract.test.ts",
+    seconds: 37,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
     builds: ["v09", "v093"],
   },
   {
     file: "src/handlers/case-law/decisions/search-applied-copy.contract.test.ts",
+    seconds: 18,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-scored-scan.contract.test.ts",
+    seconds: 69,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-query-features.contract.test.ts",
+    seconds: 8,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-projection-refused-persisted.contract.test.ts",
+    seconds: 87,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-ingest-refusal.contract.test.ts",
+    seconds: 18,
     metastore: CORPUS_ENGINE_METASTORE.file,
+    // The refusal text it binds is read from whichever build answers.
+    builds: ["v09", "v093"],
   },
   {
     file: "src/lib/legal-search/corpus-index-projection-queued-append.contract.test.ts",
+    seconds: 85,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-index-incarnation.contract.test.ts",
+    seconds: 4,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/lib/legal-search/corpus-ranked-decision-query.contract.test.ts",
+    seconds: 7,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/handlers/case-law/decisions/search-ranked.contract.test.ts",
+    seconds: 16,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
 ] as const satisfies readonly CorpusEngineTestSuite[];
@@ -244,25 +285,28 @@ export const planCorpusEngineSuites = ({
 }: PlanCorpusEngineSuitesOptions) =>
   CORPUS_ENGINE_TEST_SUITES.flatMap((suite: CorpusEngineTestSuite) =>
     stagesOf(suite).map((stages) => ({ suite, stages })),
-  ).map(({ suite, stages }, index) => {
-    const containerName = `corpus-suite-${runId}-${index}`;
-    const outputDir = path.join(outputRoot, containerName);
-    const engines = stages
-      .map((build) => CORPUS_ENGINE_RUNTIMES[build].version)
-      .join(" to ");
-    return {
-      file: suite.file,
-      stages,
-      label:
-        stages.length === 1 && stages[0] === DEFAULT_ENGINE_BUILD
-          ? suite.file
-          : `${suite.file} [engine ${engines}]`,
-      kind: TEST_BATCH_KIND.regular,
-      containerName,
-      outputDir,
-      engine: plannedEngine(suite, containerName),
-    };
-  });
+  )
+    .toSorted((left, right) => right.suite.seconds - left.suite.seconds)
+    .map(({ suite, stages }, index) => {
+      const containerName = `corpus-suite-${runId}-${index}`;
+      const outputDir = path.join(outputRoot, containerName);
+      const engines = stages
+        .map((build) => CORPUS_ENGINE_RUNTIMES[build].version)
+        .join(" to ");
+      return {
+        file: suite.file,
+        seconds: suite.seconds,
+        stages,
+        label:
+          stages.length === 1 && stages[0] === DEFAULT_ENGINE_BUILD
+            ? suite.file
+            : `${suite.file} [engine ${engines}]`,
+        kind: suite.kind ?? TEST_BATCH_KIND.regular,
+        containerName,
+        outputDir,
+        engine: plannedEngine(suite, containerName),
+      };
+    });
 
 /** The stages of each run a suite gets: one build, or a handover of several. */
 const stagesOf = (suite: CorpusEngineTestSuite): CorpusEngineStages[] =>
@@ -299,6 +343,7 @@ export const runCorpusEngineSuites = async ({
   const outcomes = await runInLanes({
     batches: suites,
     lanes: ENGINE_TEST_LANES,
+    heavyLimit: ENGINE_HEAVY_LIMIT,
     failurePolicy: "complete",
     signal,
     runBatch: async (suite) => {
@@ -698,6 +743,31 @@ type RunCorpusSuiteStageOptions = {
   log: number;
 };
 
+const engineVersionSchema = v.object({
+  build: v.object({ commit_hash: v.string() }),
+});
+
+/**
+ * The node is the build its run is planned and labelled as. The images reach
+ * the runner by two routes, and one build under both names would pass every
+ * suite that compares them.
+ */
+export const assertCorpusEngineBuild = (
+  version: string,
+  build: CorpusEngineBuild,
+): void => {
+  const { commit_hash: commit } = v.parse(
+    v.pipe(v.string(), v.parseJson(), engineVersionSchema),
+    version,
+  ).build;
+  const expected = CORPUS_ENGINE_RUNTIMES[build].commit;
+  if (commit !== expected) {
+    throw new CorpusSuiteCommandError({
+      message: `Engine ${build} runs commit ${commit}, expected ${expected}`,
+    });
+  }
+};
+
 /** Start one build's node over the suite's storage and run the file on it. */
 const runCorpusSuiteStage = async ({
   apiRoot,
@@ -719,6 +789,18 @@ const runCorpusSuiteStage = async ({
   );
   const endpoint = `http://${binding}`;
   await waitForCorpusEngineReadiness({ apiRoot, endpoint, signal, run });
+  assertCorpusEngineBuild(
+    await command([
+      "curl",
+      "--fail",
+      "--silent",
+      "--show-error",
+      "--max-time",
+      "10",
+      `${endpoint}/api/v1/version`,
+    ]),
+    build,
+  );
   const reportPath = corpusSuiteReportPath(suite, stage);
   await run({
     command: buildApiTestCommand({
@@ -738,7 +820,6 @@ const runCorpusSuiteStage = async ({
     environment: {
       ...environment,
       STELLA_CORPUS_ENGINE_TEST_ENDPOINT: endpoint,
-      STELLA_CORPUS_ENGINE_TEST_COMMIT: CORPUS_ENGINE_RUNTIMES[build].commit,
       STELLA_CORPUS_ENGINE_TEST_STAGE:
         suite.stages.length === 1 ? undefined : String(stage),
     },
@@ -877,11 +958,11 @@ if (import.meta.main) {
       signal: abort.signal,
     });
     const images = {
-      v09: templateImage,
-      v093:
-        process.env["STELLA_CORPUS_ENGINE_V093_IMAGE"] ??
+      v093: templateImage,
+      v09:
+        process.env["STELLA_CORPUS_ENGINE_V09_IMAGE"] ??
         panic(
-          `STELLA_CORPUS_ENGINE_V093_IMAGE names the pulled ${QUICKWIT_V093_RUNTIME.image}`,
+          `STELLA_CORPUS_ENGINE_V09_IMAGE names the pulled ${QUICKWIT_V09_RUNTIME.image}`,
         ),
     } as const satisfies Record<CorpusEngineBuild, string>;
     // The workflow passes the Postgres image its service container already pulled.

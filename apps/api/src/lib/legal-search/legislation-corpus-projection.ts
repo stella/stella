@@ -23,15 +23,19 @@ const legislationCopyOf = (generation: string) => ({
   entityId: sql`${legislationDocuments}.${sql.identifier(legislationDocuments.id.name)}`,
 });
 
-/** A Work can recur through another passage or another stored version. */
+/**
+ * A Work can recur through another passage or another stored version. The
+ * versions are asked first: their index is dense and near the candidate's own,
+ * while the copy's passage count is a separate row per candidate.
+ */
 export const legislationCorpusWorkCanRecur = (generation: string) =>
-  sql<boolean>`CASE WHEN ${corpusAppliedCopyCanRecur(legislationCopyOf(generation))} THEN true ELSE EXISTS (
+  sql<boolean>`CASE WHEN EXISTS (
     SELECT 1 FROM ${legislationDocuments} sibling
     WHERE sibling.source_id = ${legislationDocuments}.${sql.identifier(legislationDocuments.sourceId.name)}
       AND sibling.eli = ${legislationDocuments}.${sql.identifier(legislationDocuments.eli.name)}
       AND sibling.language = ${legislationDocuments}.${sql.identifier(legislationDocuments.language.name)}
       AND sibling.id <> ${legislationDocuments}.${sql.identifier(legislationDocuments.id.name)}
-  ) END`;
+  ) THEN true ELSE ${corpusAppliedCopyCanRecur(legislationCopyOf(generation))} END`;
 
 /** The copy of the version a passage read may return (`corpusAppliedRevision`). */
 export const legislationCorpusAppliedRevision = (generation: string) =>
