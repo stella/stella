@@ -75,7 +75,8 @@ const readPage = async (
         target: listed,
       }),
     );
-    if (page.items.length === 0) {
+    // An empty page with a cursor is short of rows, not past the last one.
+    if (page.items.length === 0 && page.nextCursor === null) {
       missing();
     }
     return {

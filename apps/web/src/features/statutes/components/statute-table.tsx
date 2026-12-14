@@ -83,6 +83,8 @@ type StatuteTableProps = {
   findHighlight?: TableFindHighlight | null | undefined;
   /** The ordinal of the first row: a page's first position in the whole list. */
   firstRowNumber: number;
+  /** See `PublicLawTable`. */
+  hasLaterRows: boolean;
   isLoading: boolean;
   /** See `PublicLawTable`. */
   isRefreshing?: boolean | undefined;
@@ -100,6 +102,7 @@ export const StatuteTable = ({
   expectedRowCount,
   findHighlight = null,
   firstRowNumber,
+  hasLaterRows,
   isLoading,
   isRefreshing = false,
   layout,
@@ -124,6 +127,7 @@ export const StatuteTable = ({
         findHighlight={findHighlight}
         firstRowNumber={firstRowNumber}
         getRowId={statuteRowId}
+        hasLaterRows={hasLaterRows}
         isLoading={isLoading}
         isRefreshing={isRefreshing}
         layout={layout}

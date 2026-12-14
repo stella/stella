@@ -77,7 +77,8 @@ export const CaseLawFilterNotice = ({
 type CaseLawResultsFeedbackOptions = {
   notice: CaseLawFilterNoticeProps;
   phase: RouteRowsPhase;
-  resultCount: number;
+  /** The search settled and its whole answer holds no rows. */
+  answeredEmpty: boolean;
   unavailable: boolean;
   isTextSearch: boolean;
   noResults: ComponentProps<typeof CaseLawNoResults>;
@@ -87,7 +88,7 @@ type CaseLawResultsFeedbackOptions = {
 export const caseLawResultsFeedback = ({
   notice,
   phase,
-  resultCount,
+  answeredEmpty,
   unavailable,
   isTextSearch,
   noResults,
@@ -102,7 +103,7 @@ export const caseLawResultsFeedback = ({
     return { aboveResults: null, emptyState };
   }
   const filterNotice = <CaseLawFilterNotice {...notice} />;
-  if (phase === "rows" && resultCount === 0 && !unavailable) {
+  if (phase === "rows" && answeredEmpty && !unavailable) {
     return { aboveResults: null, emptyState: filterNotice };
   }
   return { aboveResults: filterNotice, emptyState };

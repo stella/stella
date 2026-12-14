@@ -259,8 +259,10 @@ export const ProvisionCitingDecisions = ({
   const snapshot = firstPage?.snapshot;
   // An empty list says that nothing cites the provision only where the
   // decisions that could are read for it; a filter that matches none may
-  // always be cleared.
-  const sayEmpty = firstPage?.tracking === "tracked" || !pinLeading;
+  // always be cleared. An empty page with a next one is not an empty list
+  // either: the last page has to be read first.
+  const sayEmpty =
+    !hasNextPage && (firstPage?.tracking === "tracked" || !pinLeading);
   return (
     <div className="flex flex-col gap-2">
       <CitingDecisionsFilters

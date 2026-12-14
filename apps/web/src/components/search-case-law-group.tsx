@@ -123,6 +123,7 @@ export const SearchCaseLawResults = ({
       {ready &&
         result.isSuccess &&
         !result.isPlaceholderData &&
+        !result.hasNextPage &&
         hits.length === 0 && (
           <p className="text-muted-foreground py-2 text-sm">
             {t("common.noResults")}

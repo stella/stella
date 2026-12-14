@@ -35,9 +35,17 @@ const LAYOUT: PublicLawTableLayout = {
 const NO_ROWS: StatuteRowData[] = [];
 const NO_RESULTS = messages.common.noResults;
 
-type TableState = { isLoading: boolean; isRefreshing: boolean };
+type TableState = {
+  isLoading: boolean;
+  isRefreshing: boolean;
+  hasLaterRows?: boolean;
+};
 
-const renderTable = ({ isLoading, isRefreshing }: TableState) =>
+const renderTable = ({
+  isLoading,
+  isRefreshing,
+  hasLaterRows = false,
+}: TableState) =>
   render(
     <IntlProvider locale="en" messages={messages}>
       <FormattingProvider locale="en" timeZone="UTC">
@@ -45,6 +53,7 @@ const renderTable = ({ isLoading, isRefreshing }: TableState) =>
           columns={[]}
           firstRowNumber={1}
           getRowId={(row) => row.statute.id}
+          hasLaterRows={hasLaterRows}
           isLoading={isLoading}
           isRefreshing={isRefreshing}
           layout={LAYOUT}
@@ -89,6 +98,15 @@ describe("the empty results card", () => {
     const view = renderTable(
       tableFor({ isLoading: false, isPlaceholderData: true }),
     );
+    expect(view.queryByText(NO_RESULTS)).toBeNull();
+  });
+
+  test("never stands for an empty page with rows on a later one", () => {
+    const view = renderTable({
+      isLoading: false,
+      isRefreshing: false,
+      hasLaterRows: true,
+    });
     expect(view.queryByText(NO_RESULTS)).toBeNull();
   });
 
