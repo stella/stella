@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} Spalten × {rows} Zeilen = {answers, plural, one {# Antwort} other {# Antworten}}. Antworten verbrauchen Budget.",
+    "countSummary": "{columns, plural, one {# Spalte} other {# Spalten}} × {rows, plural, one {# Zeile} other {# Zeilen}} = {answers, plural, one {# Antwort} other {# Antworten}}. Antworten verbrauchen Budget.",
+    "eligibleAnswers": "{answers, plural, one {# Antwort} other {# Antworten}}. Antworten verbrauchen Budget.",
     "modelRefused": "Das Modell hat die Antwort verweigert",
     "noRowsToRun": "In dieser Auswahl gibt es keine geeigneten Zeilen.",
     "nothingFound": "Nichts gefunden",
     "nothingFoundInCutDocument": "Im gelesenen Teil nichts gefunden",
     "refusedBudget": "Nicht ausgeführt: Antwortbudget nicht verfügbar",
+    "replaceAnswers": "Dieser Durchlauf ersetzt vorhandene Antworten.",
     "rerunAllPage": "Alle erneut ausführen (diese Seite)",
     "rerunColumnPage": "Spalte erneut ausführen (diese Seite)",
+    "rerunSelected": "KI-Spalten erneut ausführen",
     "runColumnPage": "Spalte ausführen (diese Seite)",
     "runPageRows": "Ausführen für {count, plural, one {# Zeile auf dieser Seite} other {# Zeilen auf dieser Seite}}",
     "runRemainingPage": "Verbleibende ausführen (diese Seite)",

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -10,8 +10,8 @@ import {
   type ChatConsultWorkerTarget,
 } from "@stll/api-contract/chat-consult";
 import { Button } from "@stll/ui/button";
-import { CheckIcon, SplitIcon } from "@stll/ui/icons";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { CheckIcon } from "@stll/ui/icons";
+import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -150,20 +150,21 @@ const ConsultCatalogSection = ({
 
 type ChatConsultPickerProps = {
   activeOrganizationId: string;
-  anonymized: boolean;
-  disabled: boolean;
+  anchor: RefObject<HTMLButtonElement | null>;
+  open: boolean;
+  onClose: () => void;
   threadRef: ChatThreadRef;
 };
 
 export const ChatConsultPicker = ({
   activeOrganizationId,
-  anonymized,
-  disabled,
+  anchor,
+  open,
+  onClose,
   threadRef,
 }: ChatConsultPickerProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [open, setOpen] = useState(false);
   const [draftWorkers, setDraftWorkers] = useState<
     readonly ChatConsultWorkerTarget[]
   >([]);
@@ -263,10 +264,6 @@ export const ChatConsultPicker = ({
     setChatConsult(threadRef, null);
   };
 
-  const activeCount = activeConsult?.workers.length ?? 0;
-  const allLocal =
-    activeConsult !== null && isAllLocalConsult(activeConsult.workers);
-  const isDisabled = disabled || anonymized;
   const selectRangeHint = t("chat.consult.selectRangeHint", {
     min: format.number(CHAT_CONSULT_MIN_WORKERS),
     max: format.number(CHAT_CONSULT_MAX_WORKERS),
@@ -285,45 +282,30 @@ export const ChatConsultPicker = ({
 
   return (
     <Popover
-      onOpenChange={(nextOpen) => {
-        if (!isDisabled) {
-          setOpen(nextOpen);
+      onOpenChange={(nextOpen, details) => {
+        // The shared model trigger toggles the picker itself on click.
+        if (
+          details.reason === "outside-press" &&
+          details.event.target instanceof Node &&
+          anchor.current?.contains(details.event.target)
+        ) {
+          details.cancel();
+          return;
+        }
+        if (!nextOpen) {
+          onClose();
         }
       }}
-      open={open && !isDisabled}
+      open={open}
     >
-      <PopoverTrigger
-        render={
-          <Button
-            aria-label={t("chat.consult.combineModels")}
-            disabled={isDisabled}
-            disabledReason={
-              anonymized ? t("chat.consult.disabledAnonymized") : undefined
-            }
-            size={activeCount > 0 ? "xs" : "icon-xs"}
-            tooltip={
-              anonymized
-                ? t("chat.consult.disabledAnonymized")
-                : t("chat.consult.combineModels")
-            }
-            variant={activeCount > 0 ? "secondary" : "muted"}
-          >
-            <SplitIcon className="size-3.5 shrink-0" />
-            {activeCount > 0 && (
-              <span className="text-xs tabular-nums">
-                {allLocal
-                  ? t("chat.consult.activeLocalCount", {
-                      count: format.number(activeCount),
-                    })
-                  : t("chat.consult.activeCount", {
-                      count: format.number(activeCount),
-                    })}
-              </span>
-            )}
-          </Button>
-        }
-      />
-      <PopoverPopup align="start" className="w-80" side="top">
+      <PopoverPopup
+        anchor={anchor}
+        finalFocus={anchor}
+        aria-label={t("chat.consult.combineModels")}
+        align="end"
+        className="w-80"
+        side="top"
+      >
         <div className="border-border flex items-center justify-between border-b pb-2">
           <div className="min-w-0">
             <p className="text-xs font-medium">

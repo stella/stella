@@ -17,6 +17,8 @@ const { installUserScopedStorage } =
   await import("./install-user-scoped-storage");
 const { releaseUserStorage, userStorageKey, userScopedStateStorage } =
   await import("./user-scoped-storage");
+const { useMatterSkillPins } =
+  await import("@/components/chat/use-matter-skill-pins");
 const { useColumnWidths } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/filesystem/use-column-widths");
 const decode = (value: string | null) => value ?? "empty";
@@ -248,4 +250,60 @@ test("registered storage families follow an account switch", () => {
 
 test("registered storage families follow sign-out and account sign-in", () => {
   assertRegisteredSessionTransition("sign-out");
+});
+
+test("skill pins belong only to the signed-in member, organization and owning matter", () => {
+  const client = new QueryClient();
+  const unsubscribe = installUserScopedStorage(client, areas);
+  const scope: Parameters<typeof useMatterSkillPins>[0] = {
+    organizationId: "org",
+    userId: "a",
+    workspaceId: "lease",
+  };
+  client.setQueryData(["session"], { user: { id: scope.userId } });
+  const mounted = renderHook(useMatterSkillPins, { initialProps: scope });
+  const current = () => mounted.result.current ?? panic("Expected matter pins");
+  const second = renderHook(useMatterSkillPins, { initialProps: scope });
+  const toggleFromSecond =
+    second.result.current?.toggle ?? panic("Expected second menu");
+  act(() => {
+    current().toggle("review");
+    toggleFromSecond("compare");
+  });
+  expect([...current().ids]).toEqual(["review", "compare"]);
+  expect([...(second.result.current?.ids ?? [])]).toEqual([
+    "review",
+    "compare",
+  ]);
+  act(() => toggleFromSecond("compare"));
+  second.unmount();
+  expect([...current().ids]).toEqual(["review"]);
+  mounted.rerender({ ...scope, workspaceId: "sale" });
+  expect(current().ids.size).toBe(0);
+  mounted.rerender({ ...scope, organizationId: "other" });
+  expect(current().ids.size).toBe(0);
+  mounted.rerender({ ...scope, workspaceId: undefined });
+  expect(mounted.result.current).toBeNull();
+  mounted.rerender(scope);
+  const stale = current().toggle;
+  act(() => {
+    client.setQueryData(["session"], { user: { id: "b" } });
+    stale("stale");
+  });
+  expect(mounted.result.current).toBeNull();
+  mounted.rerender({ ...scope, userId: "b" });
+  expect(current().ids.size).toBe(0);
+  act(() => {
+    client.setQueryData(["session"], { user: { id: "a" } });
+  });
+  mounted.rerender(scope);
+  expect([...current().ids]).toEqual(["review"]);
+  act(() => current().toggle("review"));
+  mounted.unmount();
+  expect(
+    renderHook(useMatterSkillPins, { initialProps: scope }).result.current?.ids
+      .size,
+  ).toBe(0);
+  unsubscribe();
+  client.clear();
 });

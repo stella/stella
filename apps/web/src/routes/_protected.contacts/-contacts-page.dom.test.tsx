@@ -331,6 +331,38 @@ describe("contacts page empty states", () => {
     expect(unexpected).toEqual([]);
   });
 
+  test("selection offers Open only for a single contact and clears as a group", async () => {
+    serve(BOTH);
+    const ui = await openContacts();
+    await testing.waitFor(() =>
+      expect(ui.queryAllByRole("checkbox").length).toBe(BOTH.length),
+    );
+    const selection = () =>
+      ui.container.querySelector('[data-slot="floating-selection-bar"]');
+    expect(selection() === null).toBe(true);
+    for (const [index, item] of BOTH.entries()) {
+      const box = ui.getByRole("checkbox", {
+        name: messages.contacts.selectContact.replace(
+          "{name}",
+          () => item.displayName,
+        ),
+      });
+      await testing.act(async () => {
+        testing.fireEvent.click(box);
+      });
+      expect(selection()?.querySelector("a")?.getAttribute("href")).toBe(
+        index === 0 ? `/contacts/${KROUPA.id}` : undefined,
+      );
+    }
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.common.clearSelection }),
+      );
+    });
+    expect(selection() === null).toBe(true);
+    expect(ui.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+  });
+
   test("a blank search sends no query and keeps the contacts listed", async () => {
     serve(BOTH);
     const ui = await openContacts();

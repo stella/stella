@@ -52,9 +52,26 @@ runs:
         tail -200 /tmp/api.log || true
         exit 1
 
+    # The stack step logs out of the mirror once its service images are pulled,
+    # so the browser image lookup below needs its own login; the image script
+    # logs out again as soon as the image is pulled.
+    - name: Log in to the CI image mirror for the browser image
+      if: steps.stack.outcome == 'success' && github.event.pull_request.head.repo.fork != true && github.token != ''
+      continue-on-error: true
+      uses: ./.github/actions/docker-login
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+
     - name: Install Playwright browsers
       if: steps.stack.outcome == 'success'
       uses: ./.github/actions/setup-playwright
+
+    - name: Log out of the CI image mirror
+      if: always()
+      shell: bash
+      run: docker logout ghcr.io
 
     - name: Download production web build
       if: steps.stack.outcome == 'success'

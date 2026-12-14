@@ -40,7 +40,7 @@ const { aiAvailabilityOptions } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { Menu, MenuPopup } = await import("@stll/ui/menu");
 const { Button } = await import("@stll/ui/button");
-const { RowFeatureMenuActions, RowOcrMenuActions } =
+const { RowFeatureMenuActions, RowOcrMenuActions, SelectionChatButton } =
   await import("@/components/workspaces/row-actions");
 const { TranslateDocumentDialog } =
   await import("@/components/translate-document-dialog");
@@ -196,6 +196,12 @@ const surfaces = [
     label: "Run action",
   },
   {
+    name: "selection chat",
+    capability: "ai",
+    surface: "control",
+    label: messages.common.ask,
+  },
+  {
     name: "chat insert",
     capability: "ai",
     surface: "menu",
@@ -299,6 +305,14 @@ for (const fixture of surfaces) {
           });
           const action = (() => {
             switch (fixture.name) {
+              case "selection chat":
+                return (
+                  <SelectionChatButton
+                    onChatAbout={() => {
+                      calls += 1;
+                    }}
+                  />
+                );
               case "command palette":
                 return (
                   <CommandActionItem

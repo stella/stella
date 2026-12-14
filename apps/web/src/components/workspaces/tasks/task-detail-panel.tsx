@@ -30,6 +30,7 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import { taskTabDetailOptions } from "@/components/inspector/task-tab-query";
+import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
 import { notifyTaskCompletion } from "@/components/workspaces/tasks/task-completion-toast";
 import {
   isListItemType,
@@ -53,7 +54,6 @@ import { LinksSection } from "@/components/workspaces/tasks/task-links";
 import {
   AssigneePicker,
   DatePickerPopover,
-  ItemTypeSelect,
   MetadataRow,
   OwnerPicker,
   PrioritySelect,
@@ -111,6 +111,10 @@ const TaskDetailPanelContent = ({
   const tCommon = useTranslations("common");
   const format = useFormatter();
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
+  const openedFromList = useInspectorTabsStore((s) => {
+    const tab = s.tabs.find((item) => item.id === taskId);
+    return tab?.type === "task" && tab.openedFrom === "list";
+  });
   const isNewTask = useInspectorTabsStore((s) => {
     const found = s.tabs.find((tab) => tab.id === taskId);
     return found?.type === "task" && found.isNew;
@@ -641,9 +645,10 @@ const TaskDetailPanelContent = ({
 
         {/* Metadata */}
         <div className="space-y-3 px-4 py-3">
-          {legalListsEnabled && (
+          {legalListsEnabled && openedFromList && (
             <MetadataRow label={tCommon("type")}>
               <ItemTypeSelect
+                placement="inspector"
                 ariaLabel={tCommon("type")}
                 onChange={handleItemTypeChange}
                 value={currentItemType}

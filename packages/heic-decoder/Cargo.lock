@@ -16,9 +16,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "heifer"
-version = "0.5.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42a5b50fde4e3cbde838ba1f5b450034658033cb6e9a94466edf9278a30a380d"
+checksum = "34cf19e8352168a2203d5cd4b803140c3f6e32fdc770a428f374b7ad808a0d29"
 dependencies = [
  "heifer-hevc-dec",
  "heifer-hevc-enc",
@@ -28,18 +28,18 @@ dependencies = [
 
 [[package]]
 name = "heifer-hevc-dec"
-version = "0.5.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "39e44e38f72a6e1ebfdbefb766f6c781dc7364a3181c50c00f89e8991e25844f"
+checksum = "a95f1f561ca711e678db95396a2bec64f8a1b9f07a7c2df0f49b2e0739642b01"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "heifer-hevc-enc"
-version = "0.5.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bdfff8dd00dac3f773cc033ab909afbd9090fef39168f6f100e89dff5200c76"
+checksum = "f71132142edc81a645bb4608ac86a412015165770937bfc4a95ff8735002a34d"
 dependencies = [
  "heifer-hevc-dec",
  "thiserror",
@@ -47,9 +47,9 @@ dependencies = [
 
 [[package]]
 name = "heifer-isobmff"
-version = "0.5.1"
+version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdec6b5afdb5b6dbfbcceea2855c38abe818a704d61a134861895d75a04f5d9a"
+checksum = "54a39d9fb00baeecbf7141e183ea63c518f73579269dcf00d5f313ca4d12cce1"
 dependencies = [
  "thiserror",
 ]
@@ -83,6 +83,7 @@ name = "stella-heic-decoder"
 version = "0.0.1"
 dependencies = [
  "heifer",
+ "heifer-isobmff",
  "wasm-bindgen",
 ]
 

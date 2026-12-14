@@ -35,8 +35,11 @@ strip = true
 incremental = false
 
 [dependencies]
-# Decoding only: the encoder feature is off.
-heifer = { version = "=0.5.1", default-features = false }
+# HEIC decoding only: no encoder, no AVIF.
+heifer = { version = "=1.2.0", default-features = false, features = ["heic"] }
+# The container reader and writer the tile-by-tile grid decoder uses; heifer
+# requires this exact version of it.
+heifer-isobmff = "=1.2.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.130"
@@ -44,4 +47,4 @@ wasm-bindgen = "=0.2.130"
 [dev-dependencies]
 # Tests build their inputs with the same crate's encoder, so no third-party
 # photo is ever committed.
-heifer = { version = "=0.5.1", default-features = true }
+heifer = { version = "=1.2.0", default-features = false, features = ["heic", "encoder"] }

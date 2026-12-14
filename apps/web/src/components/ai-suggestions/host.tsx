@@ -68,6 +68,7 @@ import {
   isPressOutsideDockedChat,
 } from "@/components/chat/docked-chat-stack";
 import { DockedComposer } from "@/components/chat/docked-composer";
+import { FLOATING_GLASS_CLASS } from "@/components/floating-surface";
 import { PromptEditorContent } from "@/components/prompt-editor";
 import { usePulse } from "@/hooks/use-pulse";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -406,12 +407,9 @@ export const ChatThreadCard = ({
       <div
         aria-label={t("chat.aiThread")}
         className={cn(
-          "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl border",
-          "bg-popover/90 border-border text-popover-foreground",
-          "[backdrop-filter:blur(18px)_saturate(160%)] [-webkit-backdrop-filter:blur(18px)_saturate(160%)]",
+          "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl",
+          FLOATING_GLASS_CLASS,
           "before:bg-foreground/[0.06] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
-          "hover:bg-popover focus-within:bg-popover",
-          "shadow-[0_1px_2px_rgb(0_0_0/0.06),0_20px_64px_rgb(0_0_0/0.18)]",
           "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 motion-reduce:animate-none",
         )}
         ref={watchOutsidePresses}

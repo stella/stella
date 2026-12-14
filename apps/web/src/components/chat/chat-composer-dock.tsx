@@ -17,7 +17,6 @@ import {
   CHAT_COMPOSER_DOCK_END_CLASS,
   CHAT_COMPOSER_DOCK_START_CLASS,
 } from "@/components/chat/chat-composer-dock.pending";
-import { ChatConsultPicker } from "@/components/chat/chat-consult-picker";
 import {
   ChatContextMeter,
   type ChatContextUsage,
@@ -235,7 +234,9 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
             {/* Beside the model it qualifies: while the local mock answers,
               the selected model is not the one replying. */}
             <ChatMockModelBadge />
-            {models && <ChatComposerChips models={models} />}
+            {models && (
+              <ChatComposerChips disabled={disabled} models={models} />
+            )}
             {/* The meter renders on every surface: it shows an empty ring
               for a brand-new thread (context null) and fills in once an
               estimate lands. */}
@@ -294,14 +295,6 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
                 }
               />
             </span>
-            {models !== null && (
-              <ChatConsultPicker
-                activeOrganizationId={models.activeOrganizationId}
-                anonymized={anonymized}
-                disabled={disabled}
-                threadRef={threadRef}
-              />
-            )}
             {!disabled && <BrowserExtensionChip />}
             {endExtras}
           </div>

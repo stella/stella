@@ -279,6 +279,7 @@
       "open": "Ouvrir le menu des pièces jointes et des outils",
       "openMcpSettings": "Ouvrir les paramètres MCP",
       "openSkills": "Ouvrir les compétences",
+      "pinSkill": "Épingler « {name} » dans ce dossier",
       "referenceMatter": "Référencer ce dossier",
       "searchFiles": "Rechercher des fichiers",
       "searchMatters": "Rechercher des dossiers",
@@ -291,7 +292,8 @@
         "rawSendMode": "Indisponible dans les conversations anonymisées",
         "reviewEdits": "Passez les modifications en révision manuelle pour utiliser cette compétence",
         "webSearch": "Activez la recherche web pour utiliser cette compétence"
-      }
+      },
+      "unpinSkill": "Désépingler « {name} » de ce dossier"
     },
     "connectConnector": {
       "checkAction": "Vérifier la connexion",
@@ -1195,7 +1197,7 @@
       "toggleOff": "Désactiver la recherche web",
       "toggleOn": "Activer la recherche web"
     },
-    "workedFor": "Temps de travail : {duration}"
+    "workedFor": "Temps de traitement : {duration}"
   },
   "memory": {
     "addPlaceholder": "Ajoutez une note dont l'assistant se souviendra…",

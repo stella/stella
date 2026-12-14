@@ -279,6 +279,7 @@
       "open": "Open attachments and tools menu",
       "openMcpSettings": "Open MCP Settings",
       "openSkills": "Open Skills",
+      "pinSkill": "Pin {name} for this matter",
       "referenceMatter": "Reference this matter",
       "searchFiles": "Search files",
       "searchMatters": "Search matters",
@@ -291,7 +292,8 @@
         "rawSendMode": "Not available in anonymized chats",
         "reviewEdits": "Switch edits to manual review to use this skill",
         "webSearch": "Turn on web search to use this skill"
-      }
+      },
+      "unpinSkill": "Unpin {name} for this matter"
     },
     "connectConnector": {
       "checkAction": "Check connection",
@@ -1195,7 +1197,7 @@
       "toggleOff": "Turn off web search",
       "toggleOn": "Turn on web search"
     },
-    "workedFor": "Worked for {duration}"
+    "workedFor": "Processing time: {duration}"
   },
   "memory": {
     "addPlaceholder": "Add a note for the assistant to remember…",
