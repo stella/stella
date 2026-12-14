@@ -117,7 +117,7 @@
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/flows/runs-list.tsx": 1,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx": 2,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/new-document-from-template-dialog.tsx": 1,
-    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx": 3,
+    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/overview-view.tsx": 2,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-cells.tsx": 2,
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/template-picker-dialog.tsx": 2,
     "apps/web/src/routes/_protected.workspaces/-components/alphabet-index.tsx": 1,

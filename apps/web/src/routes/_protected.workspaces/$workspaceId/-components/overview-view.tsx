@@ -566,7 +566,6 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                                   <UserIdentityAvatar
                                     image={member.image}
                                     name={member.name}
-                                    className="text-2xs size-6"
                                   />
                                 }
                               />

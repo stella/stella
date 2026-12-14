@@ -866,7 +866,7 @@ export const ComposerSkillsMenu = ({
                     className={cn(
                       "justify-center pointer-coarse:min-w-11",
                       !pinned &&
-                        "text-muted-foreground opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-highlighted:opacity-100 pointer-coarse:opacity-100",
+                        "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 data-highlighted:opacity-100 pointer-coarse:opacity-100",
                     )}
                     closeOnClick={false}
                     onClick={() => pins.toggle(skillId)}
