@@ -10,6 +10,8 @@ import * as coalescedDrain from "@stll/concurrency/coalesced-drain";
 
 import {
   createDocumentDemand,
+  DEMAND_WRITE_TIMEOUT_MS,
+  demandTransactionTimeouts,
   isDeferredDocumentFetchable,
   WAITING_DOCUMENT_REQUESTS_MAX,
 } from "@/api/handlers/case-law/decisions/document-demand";
@@ -278,5 +280,24 @@ describe("which decisions a request is worth leaving for", () => {
     { why: "of a source that defers none", change: { adapterKey: "cz-ns" } },
   ])("never one $why", ({ change }) => {
     expect(isDeferredDocumentFetchable({ ...missing, ...change })).toBe(false);
+  });
+});
+
+describe("the bounds of a request's transaction", () => {
+  test("a write that waited for its connection ends by its deadline", () => {
+    for (
+      let waitedMs = 0;
+      waitedMs <= DEMAND_WRITE_TIMEOUT_MS + 1000;
+      waitedMs += 250
+    ) {
+      const { lockTimeoutMs, statementTimeoutMs } =
+        demandTransactionTimeouts(waitedMs);
+      const leftMs = Math.max(1, DEMAND_WRITE_TIMEOUT_MS - waitedMs);
+      // Zero would switch the database's bound off.
+      expect(Math.min(lockTimeoutMs, statementTimeoutMs)).toBeGreaterThan(0);
+      expect(Math.max(lockTimeoutMs, statementTimeoutMs)).toBeLessThanOrEqual(
+        leftMs,
+      );
+    }
   });
 });

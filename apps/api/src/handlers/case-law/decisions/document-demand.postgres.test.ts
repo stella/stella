@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 /**
  * A reader's request written against rows another transaction holds. The
  * database ends a request's transaction that waits on the lock before the
@@ -20,6 +21,7 @@ import {
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import type { DocumentFetchRequest } from "@/api/lib/legal-search/deferred-document-state";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import {
   guardPostgresSuiteSeeding,
@@ -129,11 +131,22 @@ if (!databaseUrl || !runPostgresTests) {
           ...(await Promise.all(held.map(requestFor))),
           await requestFor(free),
         ];
-        const requestDocument = createDocumentDemand(
-          createDocumentRequestWriter(() =>
-            createIngestionDb(markRlsDatabase(db)),
-          ),
+        const writeRequest = createDocumentRequestWriter(() =>
+          createIngestionDb(markRlsDatabase(db)),
         );
+        const lostLockWaits: SafeId<"caseLawDecision">[] = [];
+        const requestDocument = createDocumentDemand(async (request) => {
+          const written = await Result.tryPromise({
+            try: async () => await writeRequest(request),
+            catch: (error) => error,
+          });
+          if (Result.isError(written)) {
+            if (isPgError(written.error, PG_ERROR.LOCK_NOT_AVAILABLE)) {
+              lostLockWaits.push(request.decisionId);
+            }
+            throw written.error;
+          }
+        });
 
         const locked = Promise.withResolvers<undefined>();
         const release = Promise.withResolvers<undefined>();
@@ -146,10 +159,12 @@ if (!databaseUrl || !runPostgresTests) {
           locked.resolve(undefined);
           await release.promise;
         });
-        await locked.promise;
 
         let mostOpen = 0;
         try {
+          // A holder that cannot take the lock fails the test with its own
+          // error instead of leaving this wait to the test's timeout.
+          await Promise.race([locked.promise, holder]);
           for (const request of requests) {
             requestDocument(request);
           }
@@ -171,6 +186,8 @@ if (!databaseUrl || !runPostgresTests) {
         // A locked write that only the deadline ended would still be open
         // when the drain started the next one.
         expect(mostOpen).toBeLessThanOrEqual(1);
+        // Both held writes reached the row and lost their wait for it.
+        expect(lostLockWaits).toEqual(held);
         expect(await requestedAt(free)).not.toBeNull();
         expect(await Promise.all(held.map(requestedAt))).toEqual([null, null]);
       },

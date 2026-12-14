@@ -2842,12 +2842,25 @@ const preferredDecisionVersions = async (
 const withRequestedDecisionId = (
   requestedDecisionId: string | undefined,
   item: DecisionItemResult,
-): DecisionItemResult =>
-  "decision" in item &&
-  requestedDecisionId !== undefined &&
-  requestedDecisionId !== item.decisionId
-    ? { ...item, decision: { ...item.decision, requestedDecisionId } }
-    : item;
+): DecisionItemResult => {
+  if (
+    requestedDecisionId === undefined ||
+    requestedDecisionId === item.decisionId
+  ) {
+    return item;
+  }
+  switch (item.status) {
+    case DECISION_READ_STATUS.found:
+    case DECISION_READ_STATUS.pending:
+      return { ...item, decision: { ...item.decision, requestedDecisionId } };
+    case DECISION_READ_STATUS.notFound:
+    case DECISION_READ_STATUS.readFailed:
+      return item;
+    default:
+      item satisfies never;
+      return panic("Unknown decision read status");
+  }
+};
 
 const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_CASE_LAW_DECISION_PROJECTION>

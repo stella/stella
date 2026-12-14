@@ -80,6 +80,18 @@ const DEMAND_LOCK_TIMEOUT_MS = 2000;
 const DEMAND_STATEMENT_TIMEOUT_MS = 10_000;
 
 /**
+ * The bounds for a transaction that opened `waitedMs` into the deadline: a
+ * write that waited for its connection gets only what the deadline has left.
+ */
+export const demandTransactionTimeouts = (waitedMs: number) => {
+  const leftMs = Math.max(1, Math.floor(DEMAND_WRITE_TIMEOUT_MS - waitedMs));
+  return {
+    statementTimeoutMs: Math.min(DEMAND_STATEMENT_TIMEOUT_MS, leftMs),
+    lockTimeoutMs: Math.min(DEMAND_LOCK_TIMEOUT_MS, leftMs),
+  };
+};
+
+/**
  * Decisions whose request may wait for the writer at once. Past it a request
  * is dropped: the next reader of that decision leaves it again.
  */
@@ -100,21 +112,23 @@ export const createDocumentRequestWriter =
   (ingestionDb: () => IngestionScopedDb) =>
   async (request: DocumentFetchRequest): Promise<void> =>
     await withTimeout(
-      async (signal) =>
-        await recordDocumentFetchRequest({
+      async (signal) => {
+        const startedAt = performance.now();
+        return await recordDocumentFetchRequest({
           ...request,
           scopedDb: async (write) =>
             await ingestionDb()(
               async (tx) => {
-                await setSharedTransactionTimeouts(tx, {
-                  statementTimeoutMs: DEMAND_STATEMENT_TIMEOUT_MS,
-                  lockTimeoutMs: DEMAND_LOCK_TIMEOUT_MS,
-                });
+                await setSharedTransactionTimeouts(
+                  tx,
+                  demandTransactionTimeouts(performance.now() - startedAt),
+                );
                 return await write(tx);
               },
               { signal },
             ),
-        }),
+        });
+      },
       {
         label: "caseLaw.recordDocumentFetchRequest",
         timeoutMs: DEMAND_WRITE_TIMEOUT_MS,
