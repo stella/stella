@@ -1,5 +1,10 @@
+Await the user lookup in better-auth 1.7.30 `internalAdapter.findUserById`,
+so the async stack keeps the caller and the query counter
+(apps/api/src/lib/db-query-counter.ts) attributes user lookups to it.
+Remove when upstream awaits the lookup in findUserById.
+
 diff --git a/dist/db/internal-adapter.mjs b/dist/db/internal-adapter.mjs
-index 1eb3fe182c42eda227b34e7448c796da6dfada22..ef598922f7151abba3ac5e7d7e25506c31a0f431 100644
+index 76f3abdc0f84dcd69e7be3030a4a8bf5bbacaff2..15ca196f0ad7cc97139752462e959c140396f9d0 100644
 --- a/dist/db/internal-adapter.mjs
 +++ b/dist/db/internal-adapter.mjs
 @@ -669,7 +669,7 @@ const createInternalAdapter = (adapter, ctx) => {
