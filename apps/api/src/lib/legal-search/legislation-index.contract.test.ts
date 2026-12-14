@@ -318,6 +318,29 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
     });
   });
 
+  test("a range of dates wider than the engine can hold finds every text dated within it", async () => {
+    const indexId = indexOf("CZE");
+    const request = { query: "občanský zákoník", jurisdiction: "CZE" };
+    const { found: undated } = await searched(indexId, queryOf(request));
+    for (const range of [
+      { dateFrom: "0500-01-01", dateTo: "9999-12-31" },
+      { dateFrom: "0500-01-01" },
+      { dateTo: "9999-12-31" },
+    ]) {
+      expect(
+        (await searched(indexId, queryOf({ ...request, ...range }))).found,
+      ).toEqual(undated);
+    }
+    expect(
+      (
+        await searched(
+          indexId,
+          queryOf({ ...request, dateFrom: "0500-01-01", dateTo: "1999-12-31" }),
+        )
+      ).found,
+    ).toEqual(["first"]);
+  });
+
   test("a section of unknown standing is found by that standing", async () => {
     // The United States are not public yet, so no request names them; the
     // clauses are the ones a request adds once they are.
@@ -325,7 +348,9 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
       .split(" AND ")
       .filter((clause) => !clause.includes("jurisdiction:"))
       .join(" AND ");
-    expect(unknown).toBe('("civil") AND status:"unknown"');
+    expect(unknown).toBe(
+      '(("civil" OR text_stem:"civil")) AND status:"unknown"',
+    );
     expect((await searched(indexOf("USA"), unknown)).found).toEqual([
       "omitted",
     ]);
@@ -352,6 +377,12 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
           .toSorted(),
       );
     }
+    // No country is named, and only the Slovak stemmer takes "zdravia" to the
+    // stem of the text's "zdraví".
+    expect(
+      (await searched(ALL_INDEXES, queryOf({ query: "zdravia zákonníka" })))
+        .found,
+    ).toEqual(["slovak"]);
     const [english] = queryOf({ query: "injuring", language: "en" }).split(
       " AND ",
     );
