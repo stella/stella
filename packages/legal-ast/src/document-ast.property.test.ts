@@ -14,8 +14,13 @@ import fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
+import { replacedBlockAnchorsOf } from "./anchor-redirects.js";
+import { normalizeCaseLawDecisionAst } from "./case-law-normalize.js";
 import type { ReporterCitationIdentifier } from "./decision-identifier.js";
 import {
+  CitationDocument,
+  documentParts,
+  normalizeEditionHyphens,
   omitDerivablePlainText,
   parseDocumentAst,
   plainTextOf,
@@ -42,6 +47,7 @@ import type {
   InlineLegislationTarget,
 } from "./inline.js";
 import { projectionDigest, projectionPieces } from "./projection-digest.js";
+import { withStableBlockAnchors } from "./stable-block-anchors.js";
 
 // Seeded in PR CI so a counterexample is reproducible from the log, and
 // unseeded under the nightly sweep so it explores new inputs. See
@@ -59,6 +65,125 @@ const textContent = fc
     },
   )
   .map((parts) => parts.join(""));
+
+test("citation readers require a document view with explicit edition access", () => {
+  const primaryBlocksHidden: "blocks" extends keyof CitationDocument
+    ? never
+    : true = true;
+  const rawAstRejected: DocumentAst extends CitationDocument ? never : true =
+    true;
+  expect(primaryBlocksHidden).toBe(true);
+  expect(rawAstRejected).toBe(true);
+});
+
+test("document transformations preserve every edition and transform its blocks", () => {
+  assertProperty(
+    "document transformations preserve every edition and transform its blocks",
+    fc.property(
+      fc.array(textContent, { minLength: 2, maxLength: 5 }),
+      (texts) => {
+        const editions = texts.map((text, index) => {
+          const sourceRowId = String(index + 1);
+          const headingText = "Odůvodnění";
+          const sectionText = "I. Dosavadní průběh řízení";
+          const bodyText = ` ${text}\u001eprávně `;
+          const blocks: Block[] = [
+            {
+              id: `o${sourceRowId}-h1`,
+              anchorId: `o${sourceRowId}-h1`,
+              type: "heading",
+              level: 2,
+              inlines: [{ type: "text", text: headingText }],
+              plainText: headingText,
+            },
+            {
+              id: `o${sourceRowId}-p1`,
+              anchorId: `o${sourceRowId}-p1`,
+              type: "paragraph",
+              inlines: [{ type: "text", text: sectionText }],
+              plainText: sectionText,
+            },
+            {
+              id: `o${sourceRowId}-p2`,
+              anchorId: `o${sourceRowId}-p2`,
+              type: "paragraph",
+              inlines: [{ type: "text", text: bodyText }],
+              plainText: bodyText,
+            },
+          ];
+          return { sourceRowId, blocks };
+        });
+        const primary = editions.shift();
+        if (primary === undefined) {
+          return false;
+        }
+        const base = {
+          version: 1,
+          source: { system: "", documentId: "", webUrl: "", printUrl: "" },
+          metadata: {
+            caseNumber: null,
+            ecli: null,
+            court: null,
+            decisionDate: null,
+            decisionType: null,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: primary.blocks,
+        } satisfies DocumentAst;
+        const multi = { ...base, furtherEditions: editions };
+        const transformations = [
+          normalizeCaseLawDecisionAst,
+          withProjectedPlainText,
+          withStableBlockAnchors,
+          normalizeEditionHyphens,
+          (ast: DocumentAst) =>
+            parseDocumentAst(
+              omitDerivablePlainText(withProjectedPlainText(ast)),
+            ),
+        ];
+        for (const transform of transformations) {
+          expect(transform(base)?.blocks).not.toEqual(base.blocks);
+          const transformed = transform(multi);
+          expect(transformed).not.toBeNull();
+          if (transformed === null) {
+            return false;
+          }
+          expect(documentParts(transformed)).toMatchObject({
+            primary: transform(base)?.blocks,
+            editions: editions.map(({ sourceRowId, blocks }) => ({
+              sourceRowId,
+              blocks: transform({ ...base, blocks })?.blocks,
+            })),
+          });
+        }
+        const standalone = [primary, ...editions].map(({ blocks }) => ({
+          ...base,
+          blocks,
+        }));
+        const [primaryWire, ...editionsWire] = standalone.map(
+          omitDerivablePlainText,
+        );
+        expect(documentParts(omitDerivablePlainText(multi))).toMatchObject({
+          primary: primaryWire?.blocks,
+          editions: editionsWire.map(({ blocks }, index) => ({
+            sourceRowId: editions.at(index)?.sourceRowId,
+            blocks,
+          })),
+        });
+        expect(projectionPieces(multi)).toEqual(
+          standalone.flatMap(projectionPieces),
+        );
+        expect(replacedBlockAnchorsOf(new CitationDocument(multi))).toEqual(
+          standalone.flatMap((ast) =>
+            replacedBlockAnchorsOf(new CitationDocument(ast)),
+          ),
+        );
+        return true;
+      },
+    ),
+  );
+});
 
 /**
  * The emphasis kinds are one shape — a discriminator plus children — so

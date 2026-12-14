@@ -274,6 +274,7 @@
       "documentUpdated": "The document was updated.",
       "expandProvisions": "Expand provisions",
       "headMatter": "Case information",
+      "otherEdition": "Other edition",
       "sourceAttribution": "The source data is freely available at <link>{source}</link>."
     },
     "research": {

@@ -4499,7 +4499,9 @@ describe("OpenAI-compatible MCP tools", () => {
       const continuation_token = tokenOf(await search(context, args));
       await waitFor(
         () => (hasProgress(continuation_token) ? true : undefined),
-        { description: "the finished phrasings' progress is stored" },
+        {
+          description: "the finished phrasings' progress is stored",
+        },
       );
       return parseToolPayload(
         await search(context, { ...args, continuation_token }),
@@ -4699,7 +4701,9 @@ describe("OpenAI-compatible MCP tools", () => {
       try {
         await waitFor(
           () => (hasProgress(continuation_token) ? true : undefined),
-          { description: "the first phrasing's progress is stored" },
+          {
+            description: "the first phrasing's progress is stored",
+          },
         );
         expect(parseToolPayload(await search(collector, poll))).toMatchObject({
           status: "running",
@@ -4712,7 +4716,9 @@ describe("OpenAI-compatible MCP tools", () => {
       }
       await waitFor(
         () => (hasFinished(continuation_token) ? true : undefined),
-        { description: "the old generation's finished page is stored" },
+        {
+          description: "the old generation's finished page is stored",
+        },
       );
       await expectExpired();
       expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(2);
@@ -9425,7 +9431,9 @@ describe("OpenAI-compatible MCP tools", () => {
 
       expect(
         resolveStatuteExpressionMock.mock.calls.at(0)?.at(0),
-      ).toMatchObject({ eli: canonical });
+      ).toMatchObject({
+        eli: canonical,
+      });
     },
   );
 
@@ -9930,6 +9938,7 @@ describe("OpenAI-compatible MCP tools", () => {
         numbering: "court" | "none";
         paragraphs: {
           hit?: true;
+          otherEdition?: string;
           url?: string;
           position: number;
           headingPath: string[];
@@ -10425,6 +10434,70 @@ describe("OpenAI-compatible MCP tools", () => {
       for (const publishedParagraph of fulltext.split("\n")) {
         expect(whole.decision?.text).toContain(publishedParagraph);
       }
+    });
+
+    test("MCP and CLI distinguish another edition on whole and passage reads", async () => {
+      const base = createReadDecisionResult();
+      const blocks = [
+        {
+          type: "heading",
+          level: 1,
+          anchorId: "reporter",
+          id: "reporter",
+          plainText: "Reporter",
+          inlines: [],
+        },
+        {
+          type: "paragraph",
+          anchorId: "additional",
+          id: "additional",
+          plainText: "Rehearing was denied.",
+          inlines: [],
+          number: 12,
+        },
+      ] satisfies Block[];
+      readDecisionHandlerMock.mockResolvedValue({
+        ...base,
+        documentAst: {
+          ...base.documentAst,
+          furtherEditions: [{ sourceRowId: "19", blocks }],
+        },
+      });
+      const result = await callRead();
+      const expected = {
+        items: [
+          {
+            decision: {
+              text: "29 Cdo 123/2024\n\nThe court dismissed the appeal.\n\n[Other edition]\n\nReporter\n\n¶ 12 Rehearing was denied.",
+            },
+          },
+        ],
+      };
+      expect(parseToolPayload(result)).toMatchObject(expected);
+      expect(renderThroughCli(result, undefined).printed).toMatchObject(
+        expected,
+      );
+      const entry = await readOne({ query: "Rehearing", include: ["outline"] });
+      expect(
+        entry.decision?.matches?.paragraphs.map(
+          ({ otherEdition }) => otherEdition,
+        ),
+      ).toEqual(["19", "19"]);
+      expect(entry.decision?.outline?.map(({ title }) => title)).toEqual([
+        "29 Cdo 123/2024",
+      ]);
+      expect(
+        entry.decision?.matches?.paragraphs.find(({ hit }) => hit),
+      ).toMatchObject({
+        text: "Rehearing was denied.",
+        otherEdition: "19",
+        headingPath: ["Reporter"],
+        url: `${DECISION_APP_URL}#additional`,
+      });
+      const primary = await readOne({ query: "dismissed" });
+      expect(
+        primary.decision?.matches?.paragraphs.map(({ text }) => text),
+      ).toEqual(["29 Cdo 123/2024", "The court dismissed the appeal."]);
     });
 
     test("promoted section headings match the web outline and passage path", async () => {

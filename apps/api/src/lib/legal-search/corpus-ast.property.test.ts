@@ -1,11 +1,13 @@
 import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import {
   headMatterOrderDegradations,
   headMatterPrecedesBody,
   PARAGRAPH_ROLES,
 } from "@stll/legal-ast/document-ast";
+import { emptyAstSchema } from "@stll/legal-ast/document-types";
 import { assertProperty } from "@stll/property-testing";
 
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
@@ -65,16 +67,14 @@ test("block order never refuses a stored row, and writers store it as given", ()
       "block order never refuses a stored row, and writers store it as given",
       fc.property(anyOrderDocument, (ast) => {
         const read = parsePersistedCorpusAst(ast);
-        if (read === null || !("blocks" in read)) {
+        if (read === null || v.is(emptyAstSchema, read)) {
           throw new Error("a stored document AST must read as a document");
         }
         expect(read.blocks.map(({ id }) => id)).toEqual(
           ast.blocks.map(({ id }) => id),
         );
         const ordered = headMatterPrecedesBody(read.blocks);
-        expect(headMatterOrderDegradations(read.blocks).length === 0).toBe(
-          ordered,
-        );
+        expect(headMatterOrderDegradations(read).length === 0).toBe(ordered);
         const warnedBefore = warn.mock.calls.length;
         const prepared = prepareCorpusAst({ ast, fallbackText: "x" }).unwrap();
         // Late head matter is reported once, never silently stored.

@@ -21,6 +21,7 @@ import {
 } from "@stll/legal-ast/decision-identifier";
 import {
   type DocumentAst,
+  normalizeEditionHyphens,
   withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
@@ -183,6 +184,24 @@ export const markListingOnly = (
   };
 };
 
+const deepSanitize = (value: unknown): unknown => {
+  if (typeof value === "string") {
+    return stripDangerousChars(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => deepSanitize(item));
+  }
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([entryKey, entryValue]) => [
+        entryKey,
+        deepSanitize(entryValue),
+      ]),
+    );
+  }
+  return value;
+};
+
 const isPreparedDocumentAst = (
   ast: PreparedCorpusAst["ast"],
 ): ast is DocumentAst => ast !== null && Array.isArray(ast.blocks);
@@ -261,31 +280,18 @@ export const sanitizeResult = (
     return canonicalDecisionDate(raw, result.country) ?? undefined;
   };
 
-  const deepSanitize = (value: unknown): unknown => {
-    if (typeof value === "string") {
-      return stripDangerousChars(value);
-    }
-    if (Array.isArray(value)) {
-      return value.map((item) => deepSanitize(item));
-    }
-    if (isRecord(value)) {
-      return Object.fromEntries(
-        Object.entries(value).map(([entryKey, entryValue]) => [
-          entryKey,
-          deepSanitize(entryValue),
-        ]),
-      );
-    }
-    return value;
-  };
-
   // Block text is derived here, not sanitized in place: `projectPlainText`
   // recomputes every rebuildable `plainText` from the `inlines` stored
   // beside it, so the two can never drift and a public read may drop the
   // field entirely. It runs after `deepSanitize` because sanitization
   // rewrites inline text (no-break spaces become spaces), which can turn a
   // run into a collapsible one.
-  const sanitizedDocumentAst = deepSanitize(result.documentAst);
+  const sanitizedDocumentAst = deepSanitize(
+    isPreparedDocumentAst(result.documentAst) &&
+      result.documentAst.furtherEditions
+      ? normalizeEditionHyphens(result.documentAst)
+      : result.documentAst,
+  );
   const preparedAstResult = prepareCorpusAst({
     ast: sanitizedDocumentAst,
     fallbackText: result.fulltext,

@@ -13,7 +13,11 @@ import { panic } from "better-result";
 // parser-output-unchanged: The SHA-256 owner receives the same revision and ordered piece JSON as UTF-8, preserving every stored projection digest.
 import { sha256Hex } from "@stll/sha256/browser";
 
-import { plainTextOf, tableCellPieceId } from "./document-ast.js";
+import {
+  allDocumentBlocks,
+  plainTextOf,
+  tableCellPieceId,
+} from "./document-ast.js";
 import type { Block, DocumentAst } from "./document-ast.js";
 
 /**
@@ -54,8 +58,8 @@ const piecesOfBlock = (block: Block): ProjectionPiece[] => {
 
 /** Every piece of the document in reading order, table cells row-major. */
 export const projectionPieces = (
-  ast: Pick<DocumentAst, "blocks">,
-): ProjectionPiece[] => ast.blocks.flatMap(piecesOfBlock);
+  ast: Pick<DocumentAst, "blocks" | "furtherEditions">,
+): ProjectionPiece[] => allDocumentBlocks(ast).flatMap(piecesOfBlock);
 
 /**
  * SHA-256, as lowercase hex, of the projection revision and every piece's
@@ -64,7 +68,7 @@ export const projectionPieces = (
  * included), so the digest is a pure function of the pieces.
  */
 export const projectionDigest = async (
-  ast: Pick<DocumentAst, "blocks">,
+  ast: Pick<DocumentAst, "blocks" | "furtherEditions">,
 ): Promise<string> => {
   const encoded = JSON.stringify([
     PROVISION_SPAN_PROJECTION_REVISION,

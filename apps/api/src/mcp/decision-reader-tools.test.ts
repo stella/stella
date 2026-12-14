@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -164,6 +165,42 @@ const preview = async (call: ReaderCall<"preview_cited_provision">) =>
   );
 
 describe("decision reader tool contracts", () => {
+  test("reader pages stay within one edition and the opening uses only the primary", async () => {
+    const source = astOf(3);
+    const otherBlocks = source.blocks.slice(1);
+    const ast = {
+      ...source,
+      blocks: source.blocks.slice(0, 1),
+      furtherEditions: [{ sourceRowId: "22", blocks: otherBlocks }],
+    } satisfies DocumentAst;
+    const context = contextWith({
+      readDecisionReaderSource: async () => sourceOf(ast),
+    });
+    const args = { decision_id: id };
+    const opened = await open({ args, context });
+    expect(opened).toMatchObject({
+      status: "success",
+      data: { window: [{ anchorId: "court-0" }], truncated: true },
+    });
+    const first = await blocks({ args, context });
+    if (
+      first.status !== "success" ||
+      first.data.content.status !== "available" ||
+      !first.data.content.nextCursor
+    ) {
+      panic("Expected a second page");
+    }
+    expect(first.data.content.items).toEqual(ast.blocks);
+    expect(first.data.content.otherEdition).toBeUndefined();
+    const next = await blocks({
+      args: { ...args, cursor: first.data.content.nextCursor },
+      context,
+    });
+    expect(next).toMatchObject({
+      status: "success",
+      data: { content: { otherEdition: "22", items: otherBlocks } },
+    });
+  });
   test("reader outputs keep the decision's link as their one publisher link", async () => {
     const collection = {
       id: "af6c7d89-41ab-42ba-814e-b657703584ed",

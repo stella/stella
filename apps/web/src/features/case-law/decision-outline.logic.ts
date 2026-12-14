@@ -1,7 +1,13 @@
+import type { AnalysisHeading } from "@stll/legal-ast/analysis";
 import { separateOpinionStartAnchorId } from "@stll/legal-ast/case-law-reader";
-import type { Block } from "@stll/legal-ast/document-ast";
+import {
+  type Block,
+  type DocumentAst,
+  documentParts,
+} from "@stll/legal-ast/document-ast";
 import type { OutlineItem } from "@stll/ui/outline-rail";
 
+import { getHeadingDisplayAnchorId } from "@/features/case-law/components/case-viewer/analysis/types";
 import {
   decisionBenchSeats,
   dissentingJudges,
@@ -16,6 +22,26 @@ export type DecisionOutline = {
 };
 
 const SEPARATE_OPINION_ITEM_ID = "separate-opinion";
+
+/** An analysis section follows the block where its heading is rendered. */
+export const primaryDecisionOutline = (
+  ast: DocumentAst | null,
+  tree: readonly AnalysisHeading[] = [],
+) => {
+  const { primary, editions } = documentParts(ast ?? { blocks: [] });
+  if (editions.length === 0 || tree.length === 0) {
+    return { primary, tree };
+  }
+  const anchors = new Set(primary.map(({ anchorId }) => anchorId));
+  const select = (nodes: readonly AnalysisHeading[]): AnalysisHeading[] =>
+    nodes.flatMap((node) => {
+      const children = select(node.children);
+      return anchors.has(getHeadingDisplayAnchorId(node))
+        ? [{ ...node, children }]
+        : children;
+    });
+  return { primary, tree: select(tree) };
+};
 
 type WithSeparateOpinionOptions = {
   blocks: readonly Block[];

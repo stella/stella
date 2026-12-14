@@ -4,7 +4,7 @@ import {
   DECISION_READ_RESOLUTION,
   type DecisionReadResolution,
 } from "@stll/api-contract/case-law-decision-resolution";
-import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import { documentParts, parseDocumentAst } from "@stll/legal-ast/document-ast";
 
 type AnchorAfterResolutionOptions = {
   resolution: DecisionReadResolution;
@@ -32,11 +32,15 @@ export const anchorAfterResolution = ({
     case DECISION_READ_RESOLUTION.DIRECT:
       return anchorId;
     case DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT: {
-      const blocks = parseDocumentAst(documentAst)?.blocks;
-      if (blocks === undefined) {
+      const ast = parseDocumentAst(documentAst);
+      if (ast === null) {
         return undefined;
       }
-      const inReasons = blocks
+      const { primary, editions } = documentParts(ast);
+      const inReasons = [
+        ...primary,
+        ...editions.flatMap(({ blocks }) => blocks),
+      ]
         .map((block) => block.anchorId)
         .filter((anchor) => anchor.startsWith(resolution.anchorPrefix));
       const named =

@@ -35,6 +35,7 @@ import {
   ReaderPresentationProvider,
 } from "./reader-adapters";
 import type { DecisionReaderAdapters } from "./reader-adapters";
+import { ReaderDisclosure } from "./reader-disclosure";
 import type {
   CitedProvisionTarget,
   DecisionProvisionAnchor,
@@ -43,6 +44,44 @@ import type {
 } from "./reader-types";
 
 const text = "Soud odkázal na rozhodnutí 1 As 1/2026 a § 90.";
+
+test("a later anchor opens the edition and clearing its marker keeps it open", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
+  GlobalRegistrator.register();
+  const previousActEnvironment = Reflect.get(
+    globalThis,
+    "IS_REACT_ACT_ENVIRONMENT",
+  );
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+  const { createRoot } = await import("react-dom/client");
+  const { act } = await import("react");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = (landingAnchorId?: string) => {
+    act(() => {
+      root.render(
+        <ReaderDisclosure
+          label="Other edition"
+          landingAnchorId={landingAnchorId}
+        >
+          <p id="o19-p-4">The motion was denied.</p>
+        </ReaderDisclosure>,
+      );
+    });
+    return container.querySelector("button")?.getAttribute("aria-expanded");
+  };
+  try {
+    expect(render()).toBe("false");
+    expect(render("o19-p-4")).toBe("true");
+    expect(render()).toBe("true");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
+    await GlobalRegistrator.unregister();
+  }
+});
 
 test("the instrument renderer receives the full printed path and every atomic target", () => {
   const printed =
@@ -502,6 +541,87 @@ test("a field supplement preserves saved selectors in the web anchor namespace",
         expect(markup).not.toContain("Judgment.");
       }
     }
+  }
+});
+
+test("each additional edition is folded intact without supplying primary headnotes or references", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
+  GlobalRegistrator.register();
+  try {
+    const editions = ["41", "72"].map((sourceRowId) => {
+      const blocks = (["headnotes", "case-number", "dissent"] as const).map(
+        (role) => {
+          const id = `opinion-${sourceRowId}-${role}`;
+          return {
+            id,
+            anchorId: id,
+            role,
+            type: "paragraph",
+            inlines: [{ type: "text", text: id }],
+            plainText: id,
+          } satisfies DocumentAst["blocks"][number];
+        },
+      );
+      return { sourceRowId, blocks };
+    });
+    const documentAst = {
+      ...ast,
+      furtherEditions: editions,
+    } satisfies DocumentAst;
+    for (const [label, landingAnchorId] of [
+      ["Other edition", undefined],
+      ["طبعة أخرى", "opinion-72-dissent"],
+    ] as const) {
+      const markup = renderToStaticMarkup(
+        <DecisionReaderProvider
+          adapters={{
+            ...fakeReaderAdapters,
+            messages: {
+              ...fakeReaderAdapters.messages,
+              "caseLaw.reader.otherEdition": label,
+            },
+          }}
+        >
+          <DecisionText
+            decision={{ ...decision, documentAst }}
+            decisionId={decision.id}
+            landingAnchorId={landingAnchorId}
+            placements={{
+              anchorsByPieceId: {},
+              drawnAnswerIds: new Set(),
+              provisionsByAnchorId: new Map(),
+              failures: [],
+            }}
+          />
+        </DecisionReaderProvider>,
+      );
+      const document = new DOMParser().parseFromString(markup, "text/html");
+      const folds = document.querySelectorAll(".reader-apparatus");
+      expect(folds).toHaveLength(editions.length);
+      expect(document.querySelector('[data-slot="headnote-block"]')).toBeNull();
+      for (const [index, { blocks }] of editions.entries()) {
+        const fold = folds[index];
+        const trigger = fold?.querySelector(
+          '[data-slot="collapsible-trigger"]',
+        );
+        expect(trigger?.textContent).toBe(label);
+        const landsHere = blocks.some(
+          ({ anchorId }) => anchorId === landingAnchorId,
+        );
+        expect(trigger?.getAttribute("aria-expanded")).toBe(String(landsHere));
+        const panel = fold?.querySelector('[data-slot="collapsible-panel"]');
+        expect(panel?.hasAttribute("hidden")).toBe(!landsHere);
+        expect(panel?.textContent).not.toContain(text);
+        for (const block of blocks) {
+          expect(panel?.textContent).toContain(block.plainText);
+          expect(document.body.textContent.split(block.plainText)).toHaveLength(
+            2,
+          );
+        }
+      }
+    }
+  } finally {
+    await GlobalRegistrator.unregister();
   }
 });
 

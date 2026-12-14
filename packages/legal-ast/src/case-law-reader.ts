@@ -8,6 +8,7 @@ import {
 import {
   type Block,
   type DocumentAst,
+  documentParts,
   type ParagraphBlock,
   parseUsableDocumentAst,
   plainTextOf,
@@ -83,15 +84,15 @@ export const buildFulltextParagraphBlocks = (text: string): ParagraphBlock[] =>
  * a leading dash) places it in the outline; storage keeps both as the source
  * gave them.
  */
-export const visibleDecisionBlocks = (
+export const visibleDecisionParts = (
   ast: DocumentAst | null,
   caseNumberType: DecisionPrimaryReferenceType,
-  fulltext?: string | null,
-): Block[] => {
+) => {
+  const { primary, editions } = documentParts(ast ?? { blocks: [] });
   const docketIsReferenceLine = isPrintedPrimaryReference(caseNumberType);
-  const sourceContents = leadingSourceContentsBlockIds(ast?.blocks ?? []);
+  const sourceContents = leadingSourceContentsBlockIds(primary);
   const visible: Block[] = [];
-  for (const block of ast?.blocks ?? []) {
+  for (const block of primary) {
     if (
       sourceContents.has(block.id) ||
       (docketIsReferenceLine &&
@@ -103,10 +104,27 @@ export const visibleDecisionBlocks = (
     }
     visible.push(block);
   }
-  if (visible.length > 0 || !fulltext) {
-    return withDesignatorHeadingLevels(visible);
-  }
-  return buildFulltextParagraphBlocks(fulltext);
+  // Only the primary's structural fields are drawn elsewhere in the reader.
+  const shown = withDesignatorHeadingLevels(visible);
+  return {
+    primary: shown,
+    editions,
+    visibleBlocks:
+      editions.length === 0
+        ? shown
+        : shown.concat(editions.flatMap((part) => part.blocks)),
+  };
+};
+
+export const visibleDecisionBlocks = (
+  ast: DocumentAst | null,
+  caseNumberType: DecisionPrimaryReferenceType,
+  fulltext?: string | null,
+): Block[] => {
+  const { visibleBlocks } = visibleDecisionParts(ast, caseNumberType);
+  return visibleBlocks.length === 0 && fulltext
+    ? buildFulltextParagraphBlocks(fulltext)
+    : visibleBlocks;
 };
 
 /**

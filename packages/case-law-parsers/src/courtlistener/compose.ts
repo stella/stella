@@ -29,7 +29,11 @@ import {
 } from "@stll/case-law-parsers/us-citation-scanner";
 import type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
 // parser-output-unchanged: imports the document AST from its package owner
-import { isApparatusRole } from "@stll/legal-ast/document-ast";
+// parser-output-unchanged: The scope index receives the same ordered publisher blocks through the citation view.
+import {
+  CitationDocument,
+  isApparatusRole,
+} from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 import type {
   DecisionSection,
@@ -431,7 +435,10 @@ export const composeCourtListenerText = (
     return report(opinion, selection, scoped, duplicateCaptionParagraphs);
   });
 
-  const indexed = indexCitationScopes(blocks, citationScopes);
+  const indexed = indexCitationScopes(
+    new CitationDocument({ blocks }),
+    citationScopes,
+  );
   if (Result.isError(indexed)) {
     return {
       status: "scope-defect",

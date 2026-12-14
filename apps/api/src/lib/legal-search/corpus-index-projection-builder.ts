@@ -643,7 +643,11 @@ export const buildCaseLawProjection = (
       ? null
       : stemCorpusText(publisher.summary.value, stemmed.language);
   const chunks = chunkDocument({ ast, fallbackText: payload.text });
-  const signals = rankingSignalFields(manifest, input, chunks.length);
+  const signals = rankingSignalFields(
+    manifest,
+    input,
+    chunks.filter((chunk) => !chunk.otherEdition).length,
+  );
   const passageIdentity = mapped.has("chunk_id");
   const passageKind = corpusIndexPassageKind(manifest);
   const decisionTerms = decisionTermsCollector(
@@ -655,7 +659,9 @@ export const buildCaseLawProjection = (
     const text = caseLawIndexedPassageText(chunk.text);
     const textStem =
       stemmed === null ? null : stemCorpusText(text, stemmed.language);
-    decisionTerms.add(text, textStem);
+    if (!chunk.otherEdition) {
+      decisionTerms.add(text, textStem);
+    }
     documents.push({
       ...shared,
       ...signals,

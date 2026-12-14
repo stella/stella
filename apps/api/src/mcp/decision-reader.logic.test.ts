@@ -172,7 +172,9 @@ describe("decision reader bounded pages", () => {
   test("an oversized indivisible block is refused and cannot create a repeating page", () => {
     expect(
       packReaderPage([paragraph(1, "x".repeat(READER_PAGE_CONTENT_CHARS))], 0),
-    ).toEqual({ status: "too_large" });
+    ).toEqual({
+      status: "too_large",
+    });
     expect(packReaderPage([paragraph(1)], 2)).toEqual({
       status: "invalid_offset",
     });
@@ -186,7 +188,7 @@ describe("decision reader bounded pages", () => {
     for (const phase of ["blocks", "citations", "provisions"] as const) {
       const cursor = {
         decisionId: "decision",
-        version: readerVersion([paragraph(48)]),
+        version: readerVersion({ primary: [paragraph(48)], editions: [] }),
         phase,
         offset: 12,
         blockOffset: 0,
@@ -206,8 +208,8 @@ describe("decision reader bounded pages", () => {
     ]) {
       expect(decodeReaderCursor(cursor)).toBeNull();
     }
-    expect(readerVersion([paragraph(48)])).not.toBe(
-      readerVersion([paragraph(48, "Changed")]),
+    expect(readerVersion({ primary: [paragraph(48)], editions: [] })).not.toBe(
+      readerVersion({ primary: [paragraph(48, "Changed")], editions: [] }),
     );
   });
 });

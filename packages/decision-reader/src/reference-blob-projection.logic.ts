@@ -7,7 +7,7 @@ import {
 import {
   buildFulltextParagraphBlocks,
   readerAnchorPiecesOf,
-  visibleDecisionBlocks,
+  visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
@@ -438,9 +438,12 @@ export const projectReferenceReaderPieces = (
     try: (): Result<ReferenceReaderPiece[], ReferenceCoordinateError> => {
       const decision = admitted.value;
       const ast = parseDocumentAst(decision.documentAst);
-      const visible = visibleDecisionBlocks(ast, decision.caseNumberType);
+      const { primary, visibleBlocks: visible } = visibleDecisionParts(
+        ast,
+        decision.caseNumberType,
+      );
       const topMatter = decisionTopMatter({
-        blocks: visible,
+        blocks: primary,
         textFields: decision.textFields,
       });
       const pieces: ReferenceReaderPiece[] = [];
