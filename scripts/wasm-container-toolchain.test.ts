@@ -60,6 +60,9 @@ describe("WebAssembly container builds", () => {
           ),
         ),
       )?.[1];
+      if (channel === undefined) {
+        throw new Error(`${relative} has no rust-toolchain.toml channel`);
+      }
       expect(imageTag(script, "RUST_IMAGE")).toBe(`${channel}-bookworm`);
     },
   );
