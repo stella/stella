@@ -248,7 +248,7 @@ mod tests {
 
   #[test]
   fn the_speakers_instructions_go_as_their_own_field_only_when_set() {
-    let body = |custom_instructions| {
+    let body = |custom_instructions, style, translate_to| {
       serde_json::to_value(CleanupRequest {
         transcript: "pošli to Petrovi",
         previous_text: None,
@@ -256,14 +256,19 @@ mod tests {
         languages: &[],
         vocabulary: &[],
         custom_instructions,
+        style,
+        translate_to,
       })
       .unwrap()
     };
-    assert!(body(None).get("customInstructions").is_none());
-    assert_eq!(
-      body(Some("Piš spisovně."))["customInstructions"],
-      "Piš spisovně."
-    );
+    let plain = body(None, None, None);
+    assert!(plain.get("customInstructions").is_none());
+    assert!(plain.get("style").is_none());
+    assert!(plain.get("translateTo").is_none());
+    let customised = body(Some("Piš spisovně."), Some("notes"), Some("en"));
+    assert_eq!(customised["customInstructions"], "Piš spisovně.");
+    assert_eq!(customised["style"], "notes");
+    assert_eq!(customised["translateTo"], "en");
   }
 
   #[test]

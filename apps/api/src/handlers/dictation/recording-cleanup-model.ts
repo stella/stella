@@ -267,7 +267,12 @@ export const recordingInstructionText = (instruction: string): string =>
 // spellings; it never needs more text than was dictated. An answer longer
 // than this added something.
 const ALLOWED_GROWTH_RATIO = 1.1;
-const TRANSLATED_GROWTH_RATIO = 1.5;
+const TRANSLATED_GROWTH_RATIO = 1.8;
+// Compact scripts (abjads, logographic, and space-free scripts) routinely
+// expand 2x-4x in letter count when translated into Latin or Cyrillic.
+const COMPACT_SCRIPT_TRANSLATED_GROWTH_RATIO = 4;
+const COMPACT_SCRIPT_PATTERN =
+  /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
 const ALLOWED_GROWTH_CHARACTERS = 16;
 // Hesitations, layout commands and abandoned drafts can be a large share of
 // a recording, but an answer that keeps less than this share of the rest
@@ -356,10 +361,11 @@ export const acceptRecordingCleanup = (
     markdown: recordingMarkdownSubset(output.markdown),
   };
   const kept = answerContentLength(answer);
+  const translatedRatio = COMPACT_SCRIPT_PATTERN.test(transcript)
+    ? COMPACT_SCRIPT_TRANSLATED_GROWTH_RATIO
+    : TRANSLATED_GROWTH_RATIO;
   const growthRatio =
-    form?.translateTo !== undefined
-      ? TRANSLATED_GROWTH_RATIO
-      : ALLOWED_GROWTH_RATIO;
+    form?.translateTo !== undefined ? translatedRatio : ALLOWED_GROWTH_RATIO;
   const minKeptPercent =
     form?.style === "notes" || form?.translateTo !== undefined
       ? CONDENSED_MIN_KEPT_PERCENT
