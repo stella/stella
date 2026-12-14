@@ -1331,8 +1331,14 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
-    "source": "us-courtlistener",
-    "parserVersion": 32,
+    "source": "br-tjdft",
+    "parserVersion": 3,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-regional",
+    "parserVersion": 33,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   }

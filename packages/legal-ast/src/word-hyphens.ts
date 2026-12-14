@@ -17,9 +17,6 @@
  *
  * Unicode's own soft hyphen (U+00AD) is not one of these codes: it is a
  * printable character a reader keeps or drops on its own terms.
- *
- * {@link mapDecisionTexts} is the one walk over every text a decision
- * carries; the boundary's other text readings use it too.
  */
 
 import { panic } from "better-result";
@@ -34,7 +31,7 @@ import type { DecisionSection, EmptyAst } from "./document-types.js";
 import type { Inline } from "./inline.js";
 
 /** What Word's non-breaking hyphen reads as. */
-export const WORD_NON_BREAKING_HYPHEN = "‑";
+export const WORD_NON_BREAKING_HYPHEN = "\u2011";
 
 /** What Word's optional hyphen reads as: nothing. */
 export const WORD_OPTIONAL_HYPHEN = "";
@@ -63,6 +60,194 @@ const mapSame = <T>(items: T[], map: (item: T) => T): T[] => {
   return mapped ?? items;
 };
 
+const inlineWithWordHyphens = (inline: Inline): Inline => {
+  switch (inline.type) {
+    case "text": {
+      const text = normalizeWordHyphens(inline.text);
+      return text === inline.text ? inline : { ...inline, text };
+    }
+    case "line-break":
+      return inline;
+    case "page-anchor": {
+      const label = normalizeWordHyphens(inline.label);
+      return label === inline.label ? inline : { ...inline, label };
+    }
+    case "bold":
+    case "italic":
+    case "underline":
+    case "superscript":
+    case "subscript":
+    case "link": {
+      const children = mapSame(inline.children, inlineWithWordHyphens);
+      return children === inline.children ? inline : { ...inline, children };
+    }
+    case "citation": {
+      const cite = normalizeWordHyphens(inline.cite);
+      const children = mapSame(inline.children, inlineWithWordHyphens);
+      if (inline.pin === undefined) {
+        return cite === inline.cite && children === inline.children
+          ? inline
+          : { ...inline, cite, children };
+      }
+      const raw = normalizeWordHyphens(inline.pin.raw);
+      return cite === inline.cite &&
+        children === inline.children &&
+        raw === inline.pin.raw
+        ? inline
+        : {
+            ...inline,
+            cite,
+            children,
+            pin: raw === inline.pin.raw ? inline.pin : { ...inline.pin, raw },
+          };
+    }
+    default:
+      inline satisfies never;
+      return panic("Unhandled inline kind");
+  }
+};
+
+const cellWithWordHyphens = (cell: TableCell): TableCell => {
+  const inlines = mapSame(cell.inlines, inlineWithWordHyphens);
+  const plainText = normalizeWordHyphens(cell.plainText);
+  return inlines === cell.inlines && plainText === cell.plainText
+    ? cell
+    : { ...cell, inlines, plainText };
+};
+
+const noteWithWordHyphens = <
+  T extends { note?: { label: string } | undefined },
+>(
+  block: T,
+): T["note"] => {
+  if (block.note === undefined) {
+    return undefined;
+  }
+  const label = normalizeWordHyphens(block.note.label);
+  return label === block.note.label ? block.note : { ...block.note, label };
+};
+
+const blockWithWordHyphens = (block: Block): Block => {
+  const plainText = normalizeWordHyphens(block.plainText);
+  switch (block.type) {
+    case "heading": {
+      const inlines = mapSame(block.inlines, inlineWithWordHyphens);
+      return inlines === block.inlines && plainText === block.plainText
+        ? block
+        : { ...block, inlines, plainText };
+    }
+    case "paragraph": {
+      const inlines = mapSame(block.inlines, inlineWithWordHyphens);
+      const note = noteWithWordHyphens(block);
+      return inlines === block.inlines &&
+        plainText === block.plainText &&
+        note === block.note
+        ? block
+        : {
+            ...block,
+            inlines,
+            plainText,
+            ...(note === undefined ? {} : { note }),
+          };
+    }
+    case "table": {
+      const rows = mapSame(block.rows, (row) =>
+        mapSame(row, cellWithWordHyphens),
+      );
+      const note = noteWithWordHyphens(block);
+      return rows === block.rows &&
+        plainText === block.plainText &&
+        note === block.note
+        ? block
+        : {
+            ...block,
+            rows,
+            plainText,
+            ...(note === undefined ? {} : { note }),
+          };
+    }
+    case "image": {
+      const alt =
+        block.alt === undefined ? undefined : normalizeWordHyphens(block.alt);
+      return alt === block.alt && plainText === block.plainText
+        ? block
+        : { ...block, plainText, ...(alt === undefined ? {} : { alt }) };
+    }
+    default:
+      block satisfies never;
+      return panic("Unhandled block kind");
+  }
+};
+
+const nullableWithWordHyphens = (text: string | null): string | null =>
+  text === null ? null : normalizeWordHyphens(text);
+
+const metadataWithWordHyphens = (
+  metadata: DocumentAstMetadata,
+): DocumentAstMetadata => {
+  if (metadata.type === "guidance") {
+    const title = normalizeWordHyphens(metadata.title);
+    const reference = nullableWithWordHyphens(metadata.reference);
+    const name = normalizeWordHyphens(metadata.issuer.name);
+    return title === metadata.title &&
+      reference === metadata.reference &&
+      name === metadata.issuer.name
+      ? metadata
+      : {
+          ...metadata,
+          title,
+          reference,
+          issuer:
+            name === metadata.issuer.name
+              ? metadata.issuer
+              : { ...metadata.issuer, name },
+        };
+  }
+  const caseNumber = nullableWithWordHyphens(metadata.caseNumber);
+  const ecli = nullableWithWordHyphens(metadata.ecli);
+  const court = nullableWithWordHyphens(metadata.court);
+  const decisionType = nullableWithWordHyphens(metadata.decisionType);
+  const keywords = mapSame(metadata.keywords, normalizeWordHyphens);
+  const statutes = mapSame(metadata.statutes, normalizeWordHyphens);
+  return caseNumber === metadata.caseNumber &&
+    ecli === metadata.ecli &&
+    court === metadata.court &&
+    decisionType === metadata.decisionType &&
+    keywords === metadata.keywords &&
+    statutes === metadata.statutes
+    ? metadata
+    : {
+        ...metadata,
+        caseNumber,
+        ecli,
+        court,
+        decisionType,
+        keywords,
+        statutes,
+      };
+};
+
+const isDocumentAst = (ast: DocumentAst | EmptyAst): ast is DocumentAst =>
+  "blocks" in ast;
+
+/** `ast` with Word's hyphen codes read in its blocks and metadata. */
+const astWithWordHyphens = <T extends DocumentAst>(ast: T): T => {
+  const blocks = mapSame(ast.blocks, blockWithWordHyphens);
+  const metadata = metadataWithWordHyphens(ast.metadata);
+  return blocks === ast.blocks && metadata === ast.metadata
+    ? ast
+    : { ...ast, blocks, metadata };
+};
+
+const sectionWithWordHyphens = (section: DecisionSection): DecisionSection => {
+  const title =
+    section.title === null ? null : normalizeWordHyphens(section.title);
+  const text = normalizeWordHyphens(section.text);
+  return title === section.title && text === section.text
+    ? section
+    : { ...section, title, text };
+};
+
 /** The texts a parsed decision carries: its full text, AST and sections. */
 type DecisionText = {
   fulltext?: string | undefined;
@@ -70,232 +255,36 @@ type DecisionText = {
   sections?: DecisionSection[] | undefined;
 };
 
-const isDocumentAst = (ast: DocumentAst | EmptyAst): ast is DocumentAst =>
-  "blocks" in ast;
-
-/** A reading of one text: the text itself when the reading changes nothing. */
-type TextReading = (text: string) => string;
-
-const inlineReader = (read: TextReading) => {
-  const readInline = (inline: Inline): Inline => {
-    switch (inline.type) {
-      case "text": {
-        const text = read(inline.text);
-        return text === inline.text ? inline : { ...inline, text };
-      }
-      case "line-break":
-        return inline;
-      case "page-anchor": {
-        const label = read(inline.label);
-        return label === inline.label ? inline : { ...inline, label };
-      }
-      case "bold":
-      case "italic":
-      case "underline":
-      case "superscript":
-      case "subscript":
-      case "link": {
-        const children = mapSame(inline.children, readInline);
-        return children === inline.children ? inline : { ...inline, children };
-      }
-      case "citation": {
-        const cite = read(inline.cite);
-        const children = mapSame(inline.children, readInline);
-        if (inline.pin === undefined) {
-          return cite === inline.cite && children === inline.children
-            ? inline
-            : { ...inline, cite, children };
-        }
-        const raw = read(inline.pin.raw);
-        return cite === inline.cite &&
-          children === inline.children &&
-          raw === inline.pin.raw
-          ? inline
-          : {
-              ...inline,
-              cite,
-              children,
-              pin: raw === inline.pin.raw ? inline.pin : { ...inline.pin, raw },
-            };
-      }
-      default:
-        inline satisfies never;
-        return panic("Unhandled inline kind");
-    }
-  };
-  return readInline;
-};
-
-const blockReader = (read: TextReading) => {
-  const readInline = inlineReader(read);
-  const readCell = (cell: TableCell): TableCell => {
-    const inlines = mapSame(cell.inlines, readInline);
-    const plainText = read(cell.plainText);
-    return inlines === cell.inlines && plainText === cell.plainText
-      ? cell
-      : { ...cell, inlines, plainText };
-  };
-  const readNote = <T extends { note?: { label: string } | undefined }>(
-    block: T,
-  ): T["note"] => {
-    if (block.note === undefined) {
-      return undefined;
-    }
-    const label = read(block.note.label);
-    return label === block.note.label ? block.note : { ...block.note, label };
-  };
-  return (block: Block): Block => {
-    const plainText = read(block.plainText);
-    switch (block.type) {
-      case "heading": {
-        const inlines = mapSame(block.inlines, readInline);
-        return inlines === block.inlines && plainText === block.plainText
-          ? block
-          : { ...block, inlines, plainText };
-      }
-      case "paragraph": {
-        const inlines = mapSame(block.inlines, readInline);
-        const note = readNote(block);
-        return inlines === block.inlines &&
-          plainText === block.plainText &&
-          note === block.note
-          ? block
-          : {
-              ...block,
-              inlines,
-              plainText,
-              ...(note === undefined ? {} : { note }),
-            };
-      }
-      case "table": {
-        const rows = mapSame(block.rows, (row) => mapSame(row, readCell));
-        const note = readNote(block);
-        return rows === block.rows &&
-          plainText === block.plainText &&
-          note === block.note
-          ? block
-          : {
-              ...block,
-              rows,
-              plainText,
-              ...(note === undefined ? {} : { note }),
-            };
-      }
-      case "image": {
-        const alt = block.alt === undefined ? undefined : read(block.alt);
-        return alt === block.alt && plainText === block.plainText
-          ? block
-          : { ...block, plainText, ...(alt === undefined ? {} : { alt }) };
-      }
-      default:
-        block satisfies never;
-        return panic("Unhandled block kind");
-    }
-  };
-};
-
-const metadataReader =
-  (read: TextReading) =>
-  (metadata: DocumentAstMetadata): DocumentAstMetadata => {
-    const readNullable = (text: string | null): string | null =>
-      text === null ? null : read(text);
-    if (metadata.type === "guidance") {
-      const title = read(metadata.title);
-      const reference = readNullable(metadata.reference);
-      const name = read(metadata.issuer.name);
-      return title === metadata.title &&
-        reference === metadata.reference &&
-        name === metadata.issuer.name
-        ? metadata
-        : {
-            ...metadata,
-            title,
-            reference,
-            issuer:
-              name === metadata.issuer.name
-                ? metadata.issuer
-                : { ...metadata.issuer, name },
-          };
-    }
-    const caseNumber = readNullable(metadata.caseNumber);
-    const ecli = readNullable(metadata.ecli);
-    const court = readNullable(metadata.court);
-    const decisionType = readNullable(metadata.decisionType);
-    const keywords = mapSame(metadata.keywords, read);
-    const statutes = mapSame(metadata.statutes, read);
-    return caseNumber === metadata.caseNumber &&
-      ecli === metadata.ecli &&
-      court === metadata.court &&
-      decisionType === metadata.decisionType &&
-      keywords === metadata.keywords &&
-      statutes === metadata.statutes
-      ? metadata
-      : {
-          ...metadata,
-          caseNumber,
-          ecli,
-          court,
-          decisionType,
-          keywords,
-          statutes,
-        };
-  };
-
-const sectionReader =
-  (read: TextReading) =>
-  (section: DecisionSection): DecisionSection => {
-    const title = section.title === null ? null : read(section.title);
-    const text = read(section.text);
-    return title === section.title && text === section.text
-      ? section
-      : { ...section, title, text };
-  };
-
 /**
- * `read` applied to every text a decision carries: the full text, every
- * text node, block and cell text, note label, image alt text, printed
- * citation and metadata text of the AST, and the sections. The decision
- * itself, unchanged, when `read` changes none of them.
+ * `decision` with Word's hyphen codes read in every text it carries: the
+ * full text, every text node, block and cell text, note label, image alt
+ * text, printed citation and metadata text of the AST, and the sections.
+ * The decision itself, unchanged, when none of them holds a code.
  */
-export const mapDecisionTexts = (read: TextReading) => {
-  const readBlock = blockReader(read);
-  const readMetadata = metadataReader(read);
-  const readSection = sectionReader(read);
-  const readAst = <T extends DocumentAst>(ast: T): T => {
-    const blocks = mapSame(ast.blocks, readBlock);
-    const metadata = readMetadata(ast.metadata);
-    return blocks === ast.blocks && metadata === ast.metadata
-      ? ast
-      : { ...ast, blocks, metadata };
-  };
-  return <T extends DecisionText>(decision: T): T => {
-    const fulltext =
-      decision.fulltext === undefined ? undefined : read(decision.fulltext);
-    const ast = decision.documentAst;
-    const documentAst = isDocumentAst(ast) ? readAst(ast) : ast;
-    const sections =
-      decision.sections === undefined
-        ? undefined
-        : mapSame(decision.sections, readSection);
-    if (
-      fulltext === decision.fulltext &&
-      documentAst === ast &&
-      sections === decision.sections
-    ) {
-      return decision;
-    }
-    return {
-      ...decision,
-      ...(fulltext === undefined ? {} : { fulltext }),
-      ...(sections === undefined ? {} : { sections }),
-      documentAst,
-    };
+export const normalizeWordHyphensInDecision = <T extends DecisionText>(
+  decision: T,
+): T => {
+  const fulltext =
+    decision.fulltext === undefined
+      ? undefined
+      : normalizeWordHyphens(decision.fulltext);
+  const ast = decision.documentAst;
+  const documentAst = isDocumentAst(ast) ? astWithWordHyphens(ast) : ast;
+  const sections =
+    decision.sections === undefined
+      ? undefined
+      : mapSame(decision.sections, sectionWithWordHyphens);
+  if (
+    fulltext === decision.fulltext &&
+    documentAst === ast &&
+    sections === decision.sections
+  ) {
+    return decision;
+  }
+  return {
+    ...decision,
+    ...(fulltext === undefined ? {} : { fulltext }),
+    ...(sections === undefined ? {} : { sections }),
+    documentAst,
   };
 };
-
-/**
- * `decision` with Word's hyphen codes read in every text it carries. The
- * decision itself, unchanged, when none of them holds a code.
- */
-export const normalizeWordHyphensInDecision =
-  mapDecisionTexts(normalizeWordHyphens);

@@ -104,11 +104,18 @@ const decodeEntity = (
 };
 
 /**
+ * Decode the character references of text a publisher HTML-encoded once and
+ * delivered without markup, in one pass: a court's own `&amp;lt;` comes back
+ * as the `&lt;` it printed, never as a bracket.
+ */
+export const decodeHtmlReferencesOnce = (text: string): string =>
+  text.replace(HTML_ENTITY_PATTERN, decodeEntity);
+
+/**
  * Strip HTML tags, decode common entities (including numeric
  * &#xNN; and &#NNNN; forms), and collapse excessive newlines.
  */
 export const stripHtml = (html: string): string =>
-  stripTags(html.replace(/<br\s*\/?>/giu, "\n"))
-    .replace(HTML_ENTITY_PATTERN, decodeEntity)
+  decodeHtmlReferencesOnce(stripTags(html.replace(/<br\s*\/?>/giu, "\n")))
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
