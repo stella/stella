@@ -3,7 +3,10 @@ import { Result, TaggedError } from "better-result";
 import { toSafeId } from "@/api/lib/branded-types";
 import { S3_DELETION_EFFECT_CHUNK_SIZE } from "@/api/lib/destructive-effect-chunks";
 import { createEffectLease } from "@/api/lib/effect-lease";
-import { processEntityDeletionCleanupRequest } from "@/api/lib/entity-deletion-cleanup-queue";
+import {
+  type EntityDeletionCleanupRequestDeps,
+  processEntityDeletionCleanupRequest,
+} from "@/api/lib/entity-deletion-cleanup-request";
 import {
   ENTITY_DELETION_EFFECT_KIND,
   type EntityDeletionEffectClaim,
@@ -16,9 +19,11 @@ export const keys = Array.from(
   (_, i) => `org/storage/${String(i).padStart(3, "0")}.pdf`,
 );
 
-type Worker = Parameters<typeof processEntityDeletionCleanupRequest>[1];
 type Claim = EntityDeletionEffectClaim;
-export type Store = Omit<Worker, "deleteS3Keys" | "storageDeleteTimeoutMs"> & {
+export type Store = Omit<
+  EntityDeletionCleanupRequestDeps,
+  "deleteS3Keys" | "storageDeleteTimeoutMs"
+> & {
   requestId: Claim["requestId"];
   advance: () => Promise<void>;
 };

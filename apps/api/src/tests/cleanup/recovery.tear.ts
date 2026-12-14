@@ -41,7 +41,6 @@ export default test<
   hosts: { cleanup },
   maxSteps: 14,
   // Takeover happens inside the storage call, before the old worker settles.
-  concurrency: 1,
   state: () => ({ expected: initial() }),
   choices: () => outcomes.map((op) => choice({ op })),
   act(w, a) {

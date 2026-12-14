@@ -15,7 +15,7 @@ Tear (`@anomaly/tear/mbt`) drives **real code** through seeded sequences of acti
 ## Stella wiring
 
 1. **Per-package dependency:** declare `"@anomaly/tear": "catalog:"` in the owning package's `devDependencies` (not root-only, so `dependencies:check` passes).
-2. **Package scripts:** use `bun ../../scripts/run-tear.ts` in the package's `test:tear` script. The runner owns the fixed seed and run budget. For explicit target lists (including the API), add the model there. Follow the owning package's test wiring and check `scripts/check-workspace-test-gating.ts`.
+2. **Package scripts:** use the shared runner at `scripts/run-tear.ts` in the package's `test:tear` script. The runner owns the fixed seed and run budget. For explicit target lists (including the API), add the model there. Follow the owning package's test wiring and check `scripts/check-workspace-test-gating.ts`.
 3. **Knip entry:** list `"src/**/*.tear.ts"` in the package's `entry` array in `knip.json`.
 4. **Stella coding conventions apply:** use `TaggedError` (never bare `new Error()`), no `console.*`, `as const` unions, and avoid wall-clock time or `Math.random()` so `--replay <token> --twice` is deterministic; normalize any UUIDs in `observe` snapshots.
 
