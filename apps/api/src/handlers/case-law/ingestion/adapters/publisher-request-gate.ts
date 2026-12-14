@@ -6,7 +6,6 @@ export {
   type PublisherGateClient,
   publisherGateKeys,
   publisherGateReserves,
-  PublisherPacingStopped,
   type PublisherRequestGateDependencies,
   resetPublisherGateFixtures,
   withPublisherGateFixture,

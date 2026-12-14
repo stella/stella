@@ -16,9 +16,9 @@ import {
 } from "@/api/db/schema";
 import {
   CASE_LAW_COVERAGE_AVAILABILITY,
-  computeCaseLawCoverageAnswer,
   readCaseLawCoverageSourcesQuery,
 } from "@/api/handlers/case-law/decisions/coverage";
+import { computeCaseLawCoverageAnswer } from "@/api/handlers/case-law/decisions/coverage-computation";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";

@@ -2149,6 +2149,14 @@ export const READ_CASE_LAW_DECISION_PROJECTION = v.strictObject({
           status: v.literal(DECISION_READ_STATUS.found),
         }),
       ),
+      projectionBranch(
+        v.strictObject({
+          decision: caseLawDecisionProjection,
+          decisionId: passthroughId(),
+          message: v.string(),
+          status: v.literal(DECISION_READ_STATUS.pending),
+        }),
+      ),
       ...DECISION_READ_ABSENCE_STATUSES.map((status) =>
         projectionBranch(
           v.strictObject({

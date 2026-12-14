@@ -15,11 +15,11 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import {
+  completeDecisionDocumentRead,
   decisionDocumentState,
-  hydrateDeferredDocument,
   prepareDecisionDocumentRead,
-  STORED_ONLY_DOCUMENT_HYDRATION,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import type { DecisionReadCaller } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -126,6 +126,7 @@ const checkDeferredRead = async (
     | "permission withdrawn"
     | "revision changed"
     | "completion read failed",
+  caller: DecisionReadCaller = "attributed",
 ) => {
   const client = await createTestPglite();
   try {
@@ -148,7 +149,7 @@ const checkDeferredRead = async (
     };
     await db.insert(caseLawSources).values(
       caseLawSourceRow({
-        adapterKey: "cz-ns",
+        adapterKey: "sk-courts",
         descriptor: INITIAL_DESCRIPTOR,
         id: sourceId,
         name: "Deferred test source",
@@ -197,7 +198,8 @@ const checkDeferredRead = async (
     }
     expect(prepared.read.documentPending).toBe(true);
 
-    const hydrated = await hydrateDeferredDocument({
+    const requested: string[] = [];
+    const hydrated = await completeDecisionDocumentRead({
       prepared,
       caseLawDb:
         change === "completion read failed"
@@ -211,9 +213,11 @@ const checkDeferredRead = async (
               caseLawPublicReadDb,
             )
           : caseLawDb,
-      recordDemand: false,
-      documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
-      hydrateDocument: async ({ decision }) => {
+      caller,
+      requestDocument: ({ decisionId: requestedId }) => {
+        requested.push(requestedId);
+      },
+      replaceDocument: async (decision) => {
         if (change === "publication changed") {
           await db
             .update(caseLawDecisions)
@@ -253,6 +257,10 @@ const checkDeferredRead = async (
       },
     });
 
+    // Only a decision whose text may still travel is worth a place in the queue.
+    expect(requested).toEqual(
+      change === "unchanged" && caller === "attributed" ? [decisionId] : [],
+    );
     if (change === "unchanged") {
       expect(hydrated).toMatchObject({
         documentAst: { blocks: [{ id: "fetched-paragraph" }] },
@@ -355,19 +363,23 @@ test("a deferred document remains transient when completion is unchanged", async
   await checkDeferredRead("unchanged");
 });
 
-test("a deferred document is withheld when publication changes during hydration", async () => {
+test("an anonymous reader leaves no request with the ingestion queue", async () => {
+  await checkDeferredRead("unchanged", "anonymous");
+});
+
+test("a deferred document is withheld when publication changes during the read", async () => {
   await checkDeferredRead("publication changed");
 });
 
-test("a deferred document is withheld when its country leaves the admitted surface during hydration", async () => {
+test("a deferred document is withheld when its country leaves the admitted surface during the read", async () => {
   await checkDeferredRead("country changed");
 });
 
-test("a deferred document is withheld when its source withdraws text permission during hydration", async () => {
+test("a deferred document is withheld when its source withdraws text permission during the read", async () => {
   await checkDeferredRead("permission withdrawn");
 });
 
-test("a deferred document is withheld when its text revision changes during hydration", async () => {
+test("a deferred document is withheld when its text revision changes during the read", async () => {
   await checkDeferredRead("revision changed");
 });
 

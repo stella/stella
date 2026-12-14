@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import {
   afterEach,
   beforeEach,
@@ -14,7 +14,6 @@ import { PUBLISHER_BODY_MAX_BYTES } from "@stll/case-law-adapters/publisher-read
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -182,54 +181,37 @@ for (const publisher of ["hu-bhgy", "pl-sn"] as const) {
       });
     });
 
-    test.each(["parent", "caller"] as const)(
-      "%s cancellation settles a body that stopped after headers",
-      async (owner) => {
-        const controller = new AbortController();
-        const started = Promise.withResolvers<undefined>();
-        const failure = new DOMException(
-          "Publisher read stopped",
-          "AbortError",
-        );
-        let cancelled = false;
-        testFetch.set(
-          asFetchMock(
-            async () =>
-              new Response(
-                new ReadableStream<Uint8Array>(
-                  {
-                    pull() {
-                      started.resolve(undefined);
-                    },
-                    cancel() {
-                      cancelled = true;
-                    },
+    test("caller cancellation settles a body that stopped after headers", async () => {
+      const controller = new AbortController();
+      const started = Promise.withResolvers<undefined>();
+      const failure = new DOMException("Publisher read stopped", "AbortError");
+      testFetch.set(
+        asFetchMock(
+          async (_input, init) =>
+            new Response(
+              new ReadableStream<Uint8Array>(
+                {
+                  // As fetch does: the request's signal ends its body too.
+                  start(body) {
+                    init?.signal?.addEventListener(
+                      "abort",
+                      () => body.error(init.signal?.reason),
+                      { once: true },
+                    );
                   },
-                  { highWaterMark: 0 },
-                ),
+                  pull() {
+                    started.resolve(undefined);
+                  },
+                },
+                { highWaterMark: 0 },
               ),
-          ),
-        );
-        const reading = runWithPublicReadScope(
-          {
-            budgetMs: 1000,
-            signal: owner === "parent" ? controller.signal : undefined,
-          },
-          async () =>
-            await listSlice(
-              publisher,
-              owner === "caller" ? controller.signal : undefined,
             ),
-        );
-        await started.promise;
-        controller.abort(failure);
-        const result = await reading;
-        expect(Result.isError(result)).toBe(true);
-        if (Result.isError(result)) {
-          expect(result.error).toBe(failure);
-        }
-        expect(cancelled).toBe(true);
-      },
-    );
+        ),
+      );
+      const reading = rejectionOf(listSlice(publisher, controller.signal));
+      await started.promise;
+      controller.abort(failure);
+      expect(await reading).toBe(failure);
+    });
   });
 }

@@ -160,7 +160,7 @@ export const compareFullOutputRow = (
   const hydrationStarts = reference.hydrationStartsFor(cell);
   if (
     hydrationStarts !== undefined &&
-    hydrationStarts !== row.result.fetchStarts
+    hydrationStarts !== row.result.replacements
   ) {
     issues.push("full-reference:hydration-start");
   }

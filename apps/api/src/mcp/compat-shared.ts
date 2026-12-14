@@ -208,7 +208,10 @@ export const compatCorpusFetchResponse = async <TData>({
         cursor,
         id: encodeCompatId(compatId),
         maxChars: MCP_CONTENT_MAX_CHARS,
-        subject: { kind: compatId.kind },
+        subject:
+          compatId.kind === "decision" && read.textState !== undefined
+            ? { kind: compatId.kind, textState: read.textState }
+            : { kind: compatId.kind },
         text: read.text,
         title: read.title,
         ...(read.reference && { reference: read.reference }),

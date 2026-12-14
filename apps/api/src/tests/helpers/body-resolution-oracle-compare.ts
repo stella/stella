@@ -275,12 +275,10 @@ const bodyIdentityIssues = (
 
 export const bodyResolutionIdentityIssues = (
   row: BodyResolutionOracleRow,
-): string[] => [
-  ...(row.result.storedFetchStarts === 0 ? [] : ["stored:hydration-start"]),
-  ...(["stored", "hydrated"] as const).flatMap((phase) =>
+): string[] =>
+  (["stored", "hydrated"] as const).flatMap((phase) =>
     bodyIdentityIssues(row.result[phase], phase),
-  ),
-];
+  );
 
 const historicalOwnershipIssues = (
   before: CompactOracleSnapshot,
@@ -325,7 +323,7 @@ export const compareBodyResolutionOracleRow = (
     normalizedOracleIdentity(row.result, row.inputReceipt.id),
   );
   const failures = bodyResolutionIdentityIssues(row);
-  if (before.hydrationStarts !== result.fetchStarts) {
+  if (before.hydrationStarts !== result.replacements) {
     failures.push("hydration-start");
   }
   for (const phase of ["stored", "hydrated"] as const) {

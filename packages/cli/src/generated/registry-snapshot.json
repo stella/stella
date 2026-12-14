@@ -179,6 +179,11 @@
             },
             "workspaceId": {
               "type": "string"
+            },
+            "textState": {
+              "examples": ["pending", "unavailable"],
+              "type": "string",
+              "description": "Why text is empty. pending: not stored yet, fetch again later; unavailable: this corpus has none. source_url opens the decision at the publisher."
             }
           },
           "required": ["kind", "charCount", "source", "truncated"]
@@ -1389,7 +1394,7 @@
                 "type": "string"
               },
               "status": {
-                "examples": ["found", "not_found", "pending", "read_failed"],
+                "examples": ["found", "pending", "not_found", "read_failed"],
                 "type": "string"
               }
             },

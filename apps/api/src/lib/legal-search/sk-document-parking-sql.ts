@@ -16,7 +16,8 @@ import { sql } from "drizzle-orm";
  * every cooldown for as long as the corpus exists, and each return is a
  * download. A parked decision keeps its NULL text, so it stays countable
  * and `requeueParkedDocuments` puts it back when the cause is fixed. A
- * reader who opens it still fetches it directly.
+ * reader's request is recorded but does not bring it back: the requested
+ * tier leaves out a decision with these attempts too.
  */
 export const MAX_DOCUMENT_FETCH_ATTEMPTS = 8;
 

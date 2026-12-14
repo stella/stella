@@ -220,18 +220,15 @@ describe("served decision AST projection", () => {
     );
   });
 
-  test("a deferred AST replacement describes the final wire AST", async () => {
+  test("a replacement AST describes the final wire AST", async () => {
     const resolvedAst = ast("newly fetched text");
-    const projected = await transientDecisionAstProjection({
-      resolvedAst,
-      plainText: "omit",
-    });
+    const projected = await transientDecisionAstProjection(resolvedAst);
     if (projected.documentAst === null) {
-      throw new Error("Deferred AST was empty after normalization");
+      throw new Error("Replacement AST was empty after normalization");
     }
     const reparsed = parseDocumentAst(JSON.stringify(projected.documentAst));
     if (reparsed === null) {
-      throw new Error("Deferred AST failed to parse from the response");
+      throw new Error("Replacement AST failed to parse from the response");
     }
 
     expect(projected.documentAst.blocks.at(0)).not.toHaveProperty("plainText");

@@ -7,7 +7,7 @@
  * environment module validates its settings the first time it evaluates,
  * whenever that is.
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -83,4 +83,71 @@ export const collectApiModuleGraph = async (
     ),
   );
   return visited;
+};
+
+type WorkspaceImportGraphOptions = {
+  entrypoints: readonly string[];
+  /** Modules kept in the graph but not followed. */
+  leaves: ReadonlySet<string>;
+};
+
+/**
+ * Every repository module `entrypoints` can load, workspace packages included,
+ * each with the module that first imports it (null for an entrypoint).
+ *
+ * A repository specifier that does not resolve fails: a graph that skips a
+ * module proves nothing about what lies behind it.
+ */
+export const collectWorkspaceImportGraph = async ({
+  entrypoints,
+  leaves,
+}: WorkspaceImportGraphOptions): Promise<Map<string, string | null>> => {
+  const importers = new Map<string, string | null>(
+    entrypoints.map((entrypoint) => [entrypoint, null]),
+  );
+  for (const module of importers.keys()) {
+    if (leaves.has(module)) {
+      continue;
+    }
+    for (const specifier of await scanModuleImports(module)) {
+      const resolved = resolveWorkspaceModule(specifier, module);
+      if (resolved !== null && !importers.has(resolved)) {
+        importers.set(resolved, module);
+      }
+    }
+  }
+  return importers;
+};
+
+const REPOSITORY_SPECIFIER = /^(?:\.|@\/api\/|@stll\/)/u;
+
+const resolveWorkspaceModule = (
+  specifier: string,
+  importer: string,
+): string | null => {
+  if (!REPOSITORY_SPECIFIER.test(specifier)) {
+    return null;
+  }
+  const resolved = realpathSync(
+    Bun.resolveSync(specifier, nodePath.dirname(importer)),
+  );
+  return resolved.startsWith(repoRoot) && !resolved.includes("/node_modules/")
+    ? resolved
+    : null;
+};
+
+/** The import chain from an entrypoint to `module`, nearest first. */
+export const importChainOf = (
+  importers: ReadonlyMap<string, string | null>,
+  module: string,
+): string[] => {
+  const chain: string[] = [];
+  for (
+    let current: string | null = module;
+    current !== null;
+    current = importers.get(current) ?? null
+  ) {
+    chain.push(current);
+  }
+  return chain;
 };

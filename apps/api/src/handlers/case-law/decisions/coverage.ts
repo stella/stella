@@ -53,7 +53,6 @@ import {
   type SourceFailureRuns,
   sourceFailureRunsOf,
 } from "@/api/handlers/case-law/ingestion/adapter-park";
-import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
 import { coverageSnapshotSchema } from "@/api/handlers/case-law/public-response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -1531,7 +1530,13 @@ export const createCoverageCompletenessReader =
     };
   };
 
-export const computeCaseLawCoverageAnswer = async (
+type CensusAdapterLoader = Parameters<
+  typeof currentCensusSourceScopes
+>[0]["loadAdapter"];
+
+/** `coverage-computation.ts` supplies the adapters; see there. */
+export const computeCaseLawCoverage = async (
+  loadAdapter: CensusAdapterLoader,
   caseLawDb: CaseLawCoverageReadDb,
   excludedSourceIds: readonly SafeId<"caseLawSource">[],
 ): Promise<CaseLawCoverageComputation> => {
@@ -1570,7 +1575,7 @@ export const computeCaseLawCoverageAnswer = async (
           const scopes = await currentCensusSourceScopes({
             sources,
             now,
-            loadAdapter: loadAdapterByKey,
+            loadAdapter,
           });
           return await readCompletenessCensusQuery(tx, scopes);
         },
