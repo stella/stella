@@ -819,6 +819,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/release-tag.yml/retry-staging-proof": {
+    "kind": "support",
+    "qualifier": "Reruns a staging proof once after a readiness gap; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/release-tag.yml/tag": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."

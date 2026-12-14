@@ -816,6 +816,7 @@ jobs:
       deployments: write
       statuses: write
       actions: read
+      pull-requests: read
     # Release App key lives in this environment (main and v* tags only).
     environment: release-app
     env:
@@ -887,6 +888,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           STAGING_OWNER_MODE: ${{ inputs.release_ref != '' && 'candidate' || 'ordinary' }}
         run: bash "$STAGING_OWNER_SCRIPT"
+
+      # A repeated attempt keeps the first attempt's candidate, and the owner
+      # wait can outlast it: dispatch only a candidate that is still current.
+      - name: Require the release candidate to be current
+        if: inputs.release_ref != ''
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ inputs.release_ref }}
+          CANDIDATE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          stale() {
+            echo "::error::Release candidate $RELEASE_REF at $CANDIDATE_SHA is no longer current: $1. Staging was not promoted; dispatch the current candidate."
+            exit 1
+          }
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || stale "the candidate commit is not a full SHA"
+          pattern='^(v[0-9]+[.][0-9]+[.][0-9]+)-rc[.][1-9][0-9]*$'
+          [[ "$RELEASE_REF" =~ $pattern ]] || stale "the candidate is not a release candidate tag"
+          final=${BASH_REMATCH[1]}
+          repo="repos/$GITHUB_REPOSITORY"
+          tags=$(bash "$GH_RETRY_SCRIPT" api --paginate "$repo/git/matching-refs/tags/$final-rc." --jq '.[].ref')
+          latest=$(sed -n 's|^refs/tags/||p' <<< "$tags" | grep -E "^${final//./[.]}-rc[.][1-9][0-9]*\$" | sort -V | tail -n 1 || true)
+          [[ "$latest" == "$RELEASE_REF" ]] || stale "the newest candidate tag is ${latest:-absent}"
+          object=$(bash "$GH_RETRY_SCRIPT" api "$repo/git/ref/tags/$RELEASE_REF" --jq '.object.type + " " + .object.sha')
+          case "$object" in
+            "commit "*) target=${object#commit } ;;
+            "tag "*) target=$(bash "$GH_RETRY_SCRIPT" api "$repo/git/tags/${object#tag }" --jq 'select(.object.type == "commit") | .object.sha') ;;
+            *) target="" ;;
+          esac
+          [[ "$target" == "$CANDIDATE_SHA" ]] || stale "tag $RELEASE_REF points at ${target:-no commit}"
+          pulls=$(bash "$GH_RETRY_SCRIPT" api "$repo/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:release/$final")
+          current=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$CANDIDATE_SHA" \
+            'any(.[]; .head.repo.full_name == $repo and .head.sha == $sha)' <<< "$pulls")
+          [[ "$current" == true ]] || stale "the open release/$final pull request no longer heads it"
 
       # Watches the dispatched run to completion: a promote that fails after
       # the dispatch is accepted must fail this job, so verify-staging is
@@ -1025,6 +1061,7 @@ jobs:
         continue-on-error: true
         env:
           E2E_API_URL: https://api-staging.stll.app
+          E2E_WEB_URL: https://staging.stll.app
           EXPECTED_COMMIT: ${{ needs.resolve.outputs.sha }}
           E2E_EDGE_HEADER_NAME: x-stella-edge-token
           E2E_EDGE_HEADER_VALUE: ${{ secrets.STAGING_VIEWER_ACCESS_TOKEN }}
@@ -1275,6 +1312,11 @@ jobs:
           set -euo pipefail
           for _ in {1..119}; do
             jobs="$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100")"
+            # A failed-jobs rerun omits a successful sibling. Only reuse its
+            # first-attempt result when this attempt has no such job.
+            if [[ "$GITHUB_RUN_ATTEMPT" == 2 ]] && jq -e 'all(.[].jobs[]; .name != "Mock-model application journeys")' <<< "$jobs" >/dev/null; then
+              jobs="$(bash "$GH_RETRY_SCRIPT" api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/1/jobs?per_page=100")"
+            fi
             result="$(jq -r '
               [.[].jobs[] | select(.name == "Mock-model application journeys")] |
               if length != 1 then error("Expected exactly one mock-model journey job; rerun all jobs to regenerate the proof")
@@ -1333,33 +1375,20 @@ jobs:
           CORPUS_SEARCH_WAIVED: ${{ needs.resolve.outputs.corpus_search_waived }}
           WAIVE_REASON: ${{ inputs.waive_reason }}
           PROOF_READINESS: ${{ steps.proof-readiness.outputs.status }}
+          PROOF_GAPS: ${{ steps.candidate-served-after-smokes.outputs.gaps }}
           PROOF_ENVIRONMENT: ${{ steps.candidate-served-after-smokes.outputs.status }}
           JOB_STATUS: ${{ job.status }}
           PROOF_MAIN_BASE: ${{ needs.resolve.outputs.main-sha }}
         run: |
           set -euo pipefail
-          state=failure
-          description="Staging smoke failure: run ${GITHUB_RUN_ID}"
-          if [[ "$PROOF_READINESS" == "proof-tooling-failure" || "$PROOF_ENVIRONMENT" == "proof-tooling-failure" || -z "$PROOF_READINESS" ]]; then
+          if command -v bun >/dev/null; then
+            verdict="$(bun "$STAGING_PROOF_GATE_DIR/staging-proof-readiness-cli.ts" verdict)"
+            state="$(jq -er '.state' <<< "$verdict")"
+            description="$(jq -er '.description' <<< "$verdict")"
+          else
+            # A checkout failed before Bun was set up; the pending status still ends.
             state=error
-            description="Staging proof tooling failure: ${GITHUB_RUN_ID}"
-          elif [[ "$PROOF_READINESS" != "ready" ]]; then
-            state=error
-            description="Staging environment unavailable; rerun proof: ${GITHUB_RUN_ID}"
-          elif [[ "$PROOF_ENVIRONMENT" != "ready" ]]; then
-            state=error
-            description="Staging environment interrupted; rerun proof: ${GITHUB_RUN_ID}"
-          elif [[ "$WEB_SMOKE" == "success" && "$API_SMOKE" == "success" && "$DEPLOYED_JOURNEYS" == "success" && "$MOCK_JOURNEYS" == "success" && "$JOB_STATUS" == "success" ]]; then
-            if [[ "$CORPUS_PREFLIGHT" == "success" && "$MCP_SMOKE" == "success" ]]; then
-              state=success
-              description="Staging smoke success: run ${GITHUB_RUN_ID}"
-            elif [[ "${CORPUS_DECLARED_GAP:-}" == "true" && "$CORPUS_PREFLIGHT" == "success" && "$MCP_SMOKE" == "skipped" ]]; then
-              state=success
-              description="Staging smoke success, corpus_reads=search-only: run ${GITHUB_RUN_ID}"
-            elif [[ "$CORPUS_SEARCH_WAIVED" == "true" && "$CORPUS_PREFLIGHT" == "failure" && "$MCP_SMOKE" == "skipped" ]]; then
-              state=success
-              description="waived: corpus-search (${WAIVE_REASON})"
-            fi
+            description="Staging proof tooling failure: Bun was not set up (run $GITHUB_RUN_ID)"
           fi
           if [[ "$CORPUS_SEARCH_WAIVED" == "true" ]]; then
             {

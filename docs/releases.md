@@ -88,7 +88,14 @@ still refuse an off environment. After promotion the deployment is
 `in_progress`; gating web and API chat smokes must pass before it becomes
 `success`. `staging/verified` records the result on the exact deployed SHA and
 links to its workflow run. Promotion resets the status to `pending`; failed or
-incomplete smokes record `failure`. Before each write, the workflow rechecks the
+incomplete smokes record `failure` on a healthy environment. A gap on the API
+or web origin of up to 60 seconds warns when journeys pass, while a longer
+gap, a different deployment or any gap alongside failed journeys records
+`error` (environment interrupted). For a current RC, the first interrupted
+attempt automatically repeats the same run’s failed jobs once. On the
+repeat, such an interruption records `failure` with the affected origin and
+duration.
+Before each write, the workflow rechecks the
 newest run and status owner, so a superseded proof cannot overwrite its
 replacement's status. The API model-turn smoke remains report-only.
 
