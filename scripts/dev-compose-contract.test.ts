@@ -313,10 +313,10 @@ describe("local Quickwit generation", () => {
     expect(
       Object.keys(services).filter((name) => name.startsWith("quickwit")),
     ).toEqual(["quickwit09-postgres-setup", "quickwit09"]);
-    expect(stringField(q09, "image")).toBe(QUICKWIT_V09_RUNTIME.image);
+    expect(stringField(q09, "image")).toBe(QUICKWIT_V093_RUNTIME.image);
     // A patch release of the line that built the generations reads their splits.
     const line = (version: string) => version.split(".").slice(0, 2).join(".");
-    expect(line(QUICKWIT_V09_RUNTIME.version)).toBe(
+    expect(line(QUICKWIT_V093_RUNTIME.version)).toBe(
       line(QUICKWIT_V09_BUILD_VERSION),
     );
     expect(stringField(q09Environment, "QW_METASTORE_URI")).toBe(
@@ -391,19 +391,19 @@ describe("local Quickwit generation", () => {
       throw new TypeError("CI image inventory must declare Quickwit");
     }
     expect(image.source).toBe(composeImage);
-    expect(image.source).toBe(QUICKWIT_V09_RUNTIME.image);
+    expect(image.source).toBe(QUICKWIT_V093_RUNTIME.image);
 
-    expect(stringField(recordField(engine, "env"), "QUICKWIT_V093_IMAGE")).toBe(
-      `\${{ needs.ci-plan.outputs.quickwit_v093 }}`,
+    expect(stringField(recordField(engine, "env"), "QUICKWIT_V09_IMAGE")).toBe(
+      `\${{ needs.ci-plan.outputs.quickwit_v09 }}`,
     );
-    expect(stringField(recordField(planner, "outputs"), "quickwit_v093")).toBe(
-      `\${{ steps.images.outputs.quickwit-v093 }}`,
+    expect(stringField(recordField(planner, "outputs"), "quickwit_v09")).toBe(
+      `\${{ steps.images.outputs.quickwit-v09 }}`,
     );
     expect(run).toContain(
-      '--pull-images "$QUICKWIT_IMAGE" "$QUICKWIT_V093_IMAGE"',
+      '--pull-images "$QUICKWIT_IMAGE" "$QUICKWIT_V09_IMAGE"',
     );
-    expect(images.find(({ name }) => name === "quickwit-v093")?.source).toBe(
-      QUICKWIT_V093_RUNTIME.image,
+    expect(images.find(({ name }) => name === "quickwit-v09")?.source).toBe(
+      QUICKWIT_V09_RUNTIME.image,
     );
   });
 });

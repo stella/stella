@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { printError } from "@stll/errors";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
@@ -55,7 +56,7 @@ export const CORPUS_ENGINE_RUNTIMES = {
 type CorpusEngineBuild = keyof typeof CORPUS_ENGINE_RUNTIMES;
 
 /** The build every suite runs against unless it lists its own. */
-const DEFAULT_ENGINE_BUILD = "v09" satisfies CorpusEngineBuild;
+const DEFAULT_ENGINE_BUILD = "v093" satisfies CorpusEngineBuild;
 
 /** The builds that take over one index from each other, in order. */
 type CorpusEngineStages = readonly [CorpusEngineBuild, ...CorpusEngineBuild[]];
@@ -159,6 +160,8 @@ export const CORPUS_ENGINE_TEST_SUITES = [
   {
     file: "src/lib/legal-search/corpus-index-ingest-refusal.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
+    // The refusal text it binds is read from whichever build answers.
+    builds: ["v09", "v093"],
   },
   {
     file: "src/lib/legal-search/corpus-index-projection-queued-append.contract.test.ts",
@@ -698,6 +701,31 @@ type RunCorpusSuiteStageOptions = {
   log: number;
 };
 
+const engineVersionSchema = v.object({
+  build: v.object({ commit_hash: v.string() }),
+});
+
+/**
+ * The node is the build its run is planned and labelled as. The images reach
+ * the runner by two routes, and one build under both names would pass every
+ * suite that compares them.
+ */
+export const assertCorpusEngineBuild = (
+  version: string,
+  build: CorpusEngineBuild,
+): void => {
+  const { commit_hash: commit } = v.parse(
+    v.pipe(v.string(), v.parseJson(), engineVersionSchema),
+    version,
+  ).build;
+  const expected = CORPUS_ENGINE_RUNTIMES[build].commit;
+  if (commit !== expected) {
+    throw new CorpusSuiteCommandError({
+      message: `Engine ${build} runs commit ${commit}, expected ${expected}`,
+    });
+  }
+};
+
 /** Start one build's node over the suite's storage and run the file on it. */
 const runCorpusSuiteStage = async ({
   apiRoot,
@@ -719,6 +747,18 @@ const runCorpusSuiteStage = async ({
   );
   const endpoint = `http://${binding}`;
   await waitForCorpusEngineReadiness({ apiRoot, endpoint, signal, run });
+  assertCorpusEngineBuild(
+    await command([
+      "curl",
+      "--fail",
+      "--silent",
+      "--show-error",
+      "--max-time",
+      "10",
+      `${endpoint}/api/v1/version`,
+    ]),
+    build,
+  );
   const reportPath = corpusSuiteReportPath(suite, stage);
   await run({
     command: buildApiTestCommand({
@@ -738,7 +778,6 @@ const runCorpusSuiteStage = async ({
     environment: {
       ...environment,
       STELLA_CORPUS_ENGINE_TEST_ENDPOINT: endpoint,
-      STELLA_CORPUS_ENGINE_TEST_COMMIT: CORPUS_ENGINE_RUNTIMES[build].commit,
       STELLA_CORPUS_ENGINE_TEST_STAGE:
         suite.stages.length === 1 ? undefined : String(stage),
     },
@@ -877,11 +916,11 @@ if (import.meta.main) {
       signal: abort.signal,
     });
     const images = {
-      v09: templateImage,
-      v093:
-        process.env["STELLA_CORPUS_ENGINE_V093_IMAGE"] ??
+      v093: templateImage,
+      v09:
+        process.env["STELLA_CORPUS_ENGINE_V09_IMAGE"] ??
         panic(
-          `STELLA_CORPUS_ENGINE_V093_IMAGE names the pulled ${QUICKWIT_V093_RUNTIME.image}`,
+          `STELLA_CORPUS_ENGINE_V09_IMAGE names the pulled ${QUICKWIT_V09_RUNTIME.image}`,
         ),
     } as const satisfies Record<CorpusEngineBuild, string>;
     // The workflow passes the Postgres image its service container already pulled.

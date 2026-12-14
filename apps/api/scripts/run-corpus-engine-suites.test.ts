@@ -7,6 +7,7 @@ import path from "node:path";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  assertCorpusEngineBuild,
   assertCorpusEngineTestCoverage,
   CORPUS_ENGINE_GATE,
   CORPUS_ENGINE_METASTORE,
@@ -22,7 +23,11 @@ import {
 } from "./run-corpus-engine-suites";
 
 const apiRoot = path.resolve(import.meta.dir, "..");
-const IMAGES = { v09: "engine-image", v093: "engine-image-v093" } as const;
+const IMAGES = { v09: "engine-image-v09", v093: "engine-image" } as const;
+const versionOf = (build: keyof typeof CORPUS_ENGINE_RUNTIMES) =>
+  JSON.stringify({
+    build: { commit_hash: CORPUS_ENGINE_RUNTIMES[build].commit },
+  });
 const suites = () =>
   planCorpusEngineSuites({
     outputRoot: "/tmp/corpus-runner-test",
@@ -34,6 +39,27 @@ type SuiteCommand = Parameters<
 >[0];
 
 type PlannedSuite = ReturnType<typeof planCorpusEngineSuites>[number];
+
+/** Answers as Docker and the node each stage started would. */
+const engineAnswers = ({ stages }: PlannedSuite) => {
+  let started = 0;
+  return ({ command }: SuiteCommand): string => {
+    if (command.at(1) === "port") {
+      return command.at(3) === "5432/tcp"
+        ? "127.0.0.1:15432"
+        : "127.0.0.1:12345";
+    }
+    if (command.at(-1)?.endsWith("/api/v1/version") !== true) {
+      return "";
+    }
+    const build = stages.at(started);
+    started += 1;
+    if (build === undefined) {
+      throw new TypeError("more nodes were started than the suite has stages");
+    }
+    return versionOf(build);
+  };
+};
 
 const fileEngine = ({ engine }: PlannedSuite) => {
   if (engine.type !== CORPUS_ENGINE_METASTORE.file) {
@@ -68,6 +94,7 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
     expect(planned).toHaveLength(2);
     for (const suite of planned) {
       const { dataVolume } = fileEngine(suite);
+      const answer = engineAnswers(suite);
       const result = await executeCorpusSuite({
         apiRoot,
         images: IMAGES,
@@ -76,7 +103,7 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
         suite,
         run: async (options) => {
           commands.push(options);
-          return options.command.at(1) === "port" ? "127.0.0.1:12345" : "";
+          return answer(options);
         },
       });
       expect(result.exitCode).toBe(0);
@@ -117,9 +144,6 @@ test("suite execution mounts isolated daemon-owned data and passes isolated endp
           `--reporter-outfile=${corpusSuiteReportPath(suite, 0)}`,
         );
       const child = commands.find(isTestRun);
-      expect(child?.environment?.["STELLA_CORPUS_ENGINE_TEST_COMMIT"]).toBe(
-        CORPUS_ENGINE_RUNTIMES[suite.stages[0]].commit,
-      );
       expect(child?.environment?.["STELLA_CORPUS_ENGINE_TEST_ENDPOINT"]).toBe(
         "http://127.0.0.1:12345",
       );
@@ -166,6 +190,7 @@ test.each([
       if (suite === undefined) {
         throw new TypeError("fixture suite is missing");
       }
+      const answer = engineAnswers(suite);
       const error = await rejectionOf(
         executeCorpusSuite({
           apiRoot,
@@ -191,7 +216,7 @@ test.each([
               abort.abort();
               throw new TypeError(`${failure} fixture failure`);
             }
-            return options.command.at(1) === "port" ? "127.0.0.1:12345" : "";
+            return answer(options);
           },
         }),
       );
@@ -300,6 +325,52 @@ test("a suite that lists engine builds gets one run of its own per build", () =>
   }
 });
 
+test("the engine builds differ in commit and image", () => {
+  const runtimes = Object.values(CORPUS_ENGINE_RUNTIMES);
+  for (const field of ["commit", "image"] as const) {
+    expect(new Set(runtimes.map((runtime) => runtime[field])).size).toBe(
+      runtimes.length,
+    );
+  }
+});
+
+test("a run fails before its tests when the node is another build than planned", async () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), "corpus-build-"));
+  try {
+    const suite = plannedSuite(fixture, CORPUS_ENGINE_METASTORE.file);
+    const [build] = suite.stages;
+    expect(() =>
+      assertCorpusEngineBuild(versionOf(build), build),
+    ).not.toThrow();
+    const other = build === "v09" ? "v093" : "v09";
+    const commands: SuiteCommand[] = [];
+    const answer = engineAnswers({ ...suite, stages: [other] });
+    const error = await rejectionOf(
+      executeCorpusSuite({
+        apiRoot,
+        images: IMAGES,
+        metastoreImage: "metastore-image",
+        signal: new AbortController().signal,
+        suite,
+        run: async (options) => {
+          commands.push(options);
+          return answer(options);
+        },
+      }),
+    );
+    expect(error).toMatchObject({
+      message: expect.stringContaining(
+        `Engine ${build} runs commit ${CORPUS_ENGINE_RUNTIMES[other].commit}`,
+      ),
+    });
+    expect(commands.some(({ command }) => command.includes(suite.file))).toBe(
+      false,
+    );
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
 test("a genuinely signalled Bun child fails even when its exit code is null", async () => {
   const messages: string[] = [];
   const result = await runCorpusEngineSuites({
@@ -399,6 +470,7 @@ describe("a suite whose engine keeps its metastore in Postgres", () => {
     fail: (command: readonly string[]) => boolean = () => false,
   ) => {
     const suite = plannedSuite(fixture, CORPUS_ENGINE_METASTORE.postgres);
+    const answer = engineAnswers(suite);
     const commands: SuiteCommand[] = [];
     const outcome = await Result.tryPromise(
       async () =>
@@ -413,12 +485,7 @@ describe("a suite whose engine keeps its metastore in Postgres", () => {
             if (fail(options.command)) {
               throw new TypeError("fixture failure");
             }
-            if (options.command.at(1) !== "port") {
-              return "";
-            }
-            return options.command.at(3) === "5432/tcp"
-              ? "127.0.0.1:15432"
-              : "127.0.0.1:12345";
+            return answer(options);
           },
         }),
     );
@@ -570,6 +637,7 @@ test("a handover passes one metastore and one data volume from build to build, e
       throw new TypeError("no handover suite is planned");
     }
     const { dataVolume, metastoreContainerName, network } = suite.engine;
+    const answer = engineAnswers(suite);
     await executeCorpusSuite({
       apiRoot,
       images: IMAGES,
@@ -578,7 +646,7 @@ test("a handover passes one metastore and one data volume from build to build, e
       suite,
       run: async (options) => {
         commands.push(options);
-        return options.command.at(1) === "port" ? "127.0.0.1:12345" : "";
+        return answer(options);
       },
     });
     expect(
@@ -608,7 +676,6 @@ test("a handover passes one metastore and one data volume from build to build, e
         .filter(({ command }) => command.includes(suite.file))
         .map(({ command, environment }) => [
           environment?.["STELLA_CORPUS_ENGINE_TEST_STAGE"],
-          environment?.["STELLA_CORPUS_ENGINE_TEST_COMMIT"],
           command.includes(
             `--reporter-outfile=${corpusSuiteReportPath(
               suite,
@@ -616,13 +683,7 @@ test("a handover passes one metastore and one data volume from build to build, e
             )}`,
           ),
         ]),
-    ).toEqual(
-      suite.stages.map((build, stage) => [
-        String(stage),
-        CORPUS_ENGINE_RUNTIMES[build].commit,
-        true,
-      ]),
-    );
+    ).toEqual(suite.stages.map((_, stage) => [String(stage), true]));
     // Each node is stopped and removed before the next one starts over its
     // data, and the store is removed once, after the last.
     const order = commands.flatMap((entry) => {
