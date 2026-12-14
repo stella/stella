@@ -8,6 +8,7 @@ import {
   desktopDictationCleanupResponseSchema,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type {
+  DesktopDictationAppKind,
   DesktopDictationCleanupResponse,
   DesktopDictationCleanupStyle,
   DesktopDictationTranslationLanguage,
@@ -24,6 +25,7 @@ import type { TRANSCRIPTION_AUDIO_MEDIA_TYPES } from "@stll/api-contract/transcr
 import { writeDictationCitations } from "@stll/transcript/citations";
 import type { DictationCitationForm } from "@stll/transcript/citations";
 import { joinDictation } from "@stll/transcript/join";
+import { stripTrailingSubtitleCredits } from "@stll/transcript/post-process";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -240,6 +242,9 @@ export const cleanUpDictation = async ({
   locale,
   style,
   translateTo,
+  appKind = "chat",
+  customInstructions = null,
+  cleanupModel = null,
 }: {
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
@@ -249,6 +254,9 @@ export const cleanUpDictation = async ({
   readonly style: DesktopDictationCleanupStyle;
   /** The language to write the text in; null keeps the spoken one. */
   readonly translateTo: DesktopDictationTranslationLanguage | null;
+  readonly appKind?: DesktopDictationAppKind;
+  readonly customInstructions?: string | null;
+  readonly cleanupModel?: string | null;
 }): Promise<Result<string, ApiError>> => {
   if (
     countDictationCodePoints(transcript) >
@@ -256,16 +264,21 @@ export const cleanUpDictation = async ({
   ) {
     return Result.ok(transcript);
   }
+  const trimmedInstructions = customInstructions?.trim() ?? "";
   const writing = {
     ...(style === DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE ? {} : { style }),
     ...(translateTo === null ? {} : { translateTo }),
+    ...(trimmedInstructions === ""
+      ? {}
+      : { customInstructions: trimmedInstructions }),
+    ...(cleanupModel === null ? {} : { model: cleanupModel }),
   };
   const request = async (asked: typeof writing) =>
     await requestApi({
       fetch,
       source,
       path: "/v1/dictation/cleanup",
-      body: { transcript, locale, context: { appKind: "chat" }, ...asked },
+      body: { transcript, locale, context: { appKind }, ...asked },
       schema: desktopDictationCleanupResponseSchema,
       timeoutMs: CLEANUP_TIMEOUT_MS,
     });
@@ -296,6 +309,9 @@ export const finalText = async ({
   spoken,
   joined,
   locale,
+  appKind = "chat",
+  customInstructions = null,
+  cleanupModel = null,
 }: {
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
@@ -309,9 +325,16 @@ export const finalText = async ({
   readonly joined: string;
   /** The app's language, which names the spoken commands to expect. */
   readonly locale: string;
+  readonly appKind?: DesktopDictationAppKind;
+  readonly customInstructions?: string | null;
+  readonly cleanupModel?: string | null;
 }): Promise<string> => {
+  const sanitized = stripTrailingSubtitleCredits(joined);
+  if (sanitized === "") {
+    return "";
+  }
   const written = writeDictationCitations({
-    text: joined,
+    text: sanitized,
     form: citations,
     tags: spoken,
   });
@@ -325,6 +348,9 @@ export const finalText = async ({
     locale,
     style,
     translateTo,
+    appKind,
+    customInstructions,
+    cleanupModel,
   });
   return cleaned.isOk() && cleaned.value !== "" ? cleaned.value : written;
 };

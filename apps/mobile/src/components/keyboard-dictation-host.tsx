@@ -15,6 +15,7 @@ import {
   endKeyboardSession,
   keyboardDictationAvailable,
   onKeyboardDictation,
+  setKeyboardMicrophone,
   takeKeyboardPieces,
 } from "@/native/keyboard-dictation";
 import { finalText, transcribeWithinClass } from "@/state/dictation";
@@ -112,9 +113,11 @@ const readSetup = async (
       ? []
       : readLearnedFixes(deviceAccountStore, session).catch(() => []),
   ]);
-  return preferences.isOk()
-    ? { preferences: preferences.value, learned }
-    : null;
+  if (preferences.isOk()) {
+    setKeyboardMicrophone(preferences.value.microphone);
+    return { preferences: preferences.value, learned };
+  }
+  return null;
 };
 
 /**
@@ -190,6 +193,9 @@ const keyboardText = async ({
     spoken: picked.length > 0 ? picked : [locale],
     joined,
     locale,
+    appKind: "other",
+    customInstructions: preferences.cleanupInstructions,
+    cleanupModel: preferences.cleanupModel,
   });
   return applyLearnedFixes(text, learned);
 };

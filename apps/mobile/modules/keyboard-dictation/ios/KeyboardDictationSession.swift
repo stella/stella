@@ -77,6 +77,7 @@ final class KeyboardDictationSession {
   private var observedGroup: String?
 
   private var active = false
+  private var preferredMicrophone = "built-in"
   private var warmMs: Int64 = 0
   private var warmUntil: Int64 = 0
   private var rules: KeyboardChunkRules?
@@ -128,6 +129,17 @@ final class KeyboardDictationSession {
       store.write(layout.rawValue, KeyboardDictationBridge.layoutKey)
       return true
     }
+  }
+
+  /// Selects whether keyboard dictation pins the built-in mic or follows system routing.
+  func setMicrophone(_ microphone: String) -> Bool {
+    guard microphone == "built-in" || microphone == "system" else {
+      return false
+    }
+    queue.sync {
+      preferredMicrophone = microphone
+    }
+    return true
   }
 
   func start(warmSeconds: Int, rules: KeyboardChunkRules) -> KeyboardSessionStart {
@@ -462,13 +474,20 @@ final class KeyboardDictationSession {
 
   private func startEngine() throws {
     let session = AVAudioSession.sharedInstance()
-    // Mixed with what else plays, from the phone's own microphone, so music
-    // in headphones keeps playing and a headset never switches to call audio.
-    try session.setCategory(
-      .playAndRecord, mode: .default,
-      options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker])
-    if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
-      try? session.setPreferredInput(builtIn)
+    if preferredMicrophone == "system" {
+      try session.setCategory(
+        .playAndRecord, mode: .default,
+        options: [.mixWithOthers, .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
+      try? session.setPreferredInput(nil)
+    } else {
+      // Mixed with what else plays, from the phone's own microphone, so music
+      // in headphones keeps playing and a headset never switches to call audio.
+      try session.setCategory(
+        .playAndRecord, mode: .default,
+        options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker])
+      if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+        try? session.setPreferredInput(builtIn)
+      }
     }
     try session.setActive(true)
     let engine = AVAudioEngine()

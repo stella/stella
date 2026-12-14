@@ -6,6 +6,7 @@ import {
   DICTATION_CHUNK_RULES,
   DICTATION_TOTAL_MAX_MS,
 } from "@/state/dictation-chunks";
+import type { DictationMicrophone } from "@/state/dictation-preferences";
 import {
   parseKeyboardPieces,
   parseKeyboardStatus,
@@ -38,6 +39,7 @@ type KeyboardDictationModule = {
   configure: (group: string) => boolean;
   setKeepWarm: (seconds: number) => boolean;
   setLayout: (layout: string) => boolean;
+  setMicrophone?: (microphone: string) => boolean;
   start: (
     warmSeconds: number,
     rules: {
@@ -56,29 +58,31 @@ type KeyboardDictationModule = {
   deliver: (jobId: string, outcome: string, text: string | null) => boolean;
   takeCaptures: () => unknown;
   status: () => unknown;
+  openInputMethodSettings?: () => boolean;
+  showInputMethodPicker?: () => boolean;
 };
 
 let resolved: { module: KeyboardDictationModule | null } | undefined;
 
 /**
- * The native session, configured with the build's App Group; null in a
- * build without the keyboard (Android, or a release that leaves it out).
+ * The native session: configured with the build's App Group on iOS, or
+ * in-process with the Android IME on Android; null in a build without the
+ * keyboard.
  */
 const keyboardDictation = (): KeyboardDictationModule | null => {
   if (resolved === undefined) {
-    const native =
-      Platform.OS === "ios" && KEYBOARD_DICTATION !== null
-        ? requireOptionalNativeModule<KeyboardDictationModule>(
-            "KeyboardDictation",
-          )
-        : null;
+    const supported =
+      Platform.OS === "android" ||
+      (Platform.OS === "ios" && KEYBOARD_DICTATION !== null);
+    const native = supported
+      ? requireOptionalNativeModule<KeyboardDictationModule>(
+          "KeyboardDictation",
+        )
+      : null;
+    const group =
+      Platform.OS === "ios" ? (KEYBOARD_DICTATION?.appGroup ?? "") : "";
     resolved = {
-      module:
-        native !== null &&
-        KEYBOARD_DICTATION !== null &&
-        native.configure(KEYBOARD_DICTATION.appGroup)
-          ? native
-          : null,
+      module: native !== null && native.configure(group) ? native : null,
     };
   }
   return resolved.module;
@@ -158,9 +162,22 @@ export const readKeyboardStatus = (): KeyboardStatus | null => {
 export const setKeepWarm = (seconds: KeepWarm): boolean =>
   keyboardDictation()?.setKeepWarm(seconds) ?? false;
 
-/** Keeps the keyboard's letter layout in the App Group, for it to read as it next appears. */
+/** Keeps the keyboard's letter layout, for it to read as it next appears. */
 export const setKeyboardLayout = (layout: KeyboardLayout): boolean =>
   keyboardDictation()?.setLayout(layout) ?? false;
+
+/** Selects whether keyboard dictation pins the built-in mic or follows system routing. */
+export const setKeyboardMicrophone = (
+  microphone: DictationMicrophone,
+): boolean => keyboardDictation()?.setMicrophone?.(microphone) ?? false;
+
+/** Opens Android's system keyboard settings; false on iOS. */
+export const openKeyboardInputMethodSettings = (): boolean =>
+  keyboardDictation()?.openInputMethodSettings?.() ?? false;
+
+/** Opens Android's system keyboard picker; false on iOS. */
+export const showKeyboardInputMethodPicker = (): boolean =>
+  keyboardDictation()?.showInputMethodPicker?.() ?? false;
 
 /** Calls `listener` on the session's event; returns the unsubscribe. */
 export const onKeyboardDictation = (
