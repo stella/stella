@@ -1111,18 +1111,22 @@ export const RowActions = ({
   // handler is undefined, so the item hides.
   const openAction = offer(sections, "open", openVersionHistory);
   const editPagesAction = offer(sections, "edit-pages", openPDFPageEditor);
-  const chatAction = offer(sections, "chat", handleChatAbout);
+  const { menuChatAction, selectionChatButton } = placeChatAction(
+    offer(sections, "chat", handleChatAbout),
+    selectionActions,
+  );
   const offeredTranslationTarget =
     offer(sections, "translate", translationTarget) ?? null;
   const hasFeatureActions = [
     openAction,
     editPagesAction,
-    chatAction,
+    menuChatAction,
     offeredTranslationTarget,
   ].some((action) => action !== undefined && action !== null);
 
   return (
     <Menu onOpenChange={onOpenChange} open={open}>
+      {selectionChatButton}
       {selectionActions &&
         offer(
           sections,
@@ -1279,7 +1283,7 @@ export const RowActions = ({
           file={file}
           isBulk={isBulk}
           isFolder={isFolder}
-          onChatAbout={chatAction}
+          onChatAbout={menuChatAction}
           onOpenVersionHistory={openAction}
           onEditPages={editPagesAction}
           onTranslate={openTranslationDialog}
@@ -1346,6 +1350,43 @@ export const RowActions = ({
       {pdfSignTarget !== null && <PdfSignRequiredDialog flow={pdfSignFlow} />}
       <DesktopRequiredDialog {...desktopEditGate.requiredDialog} />
     </Menu>
+  );
+};
+
+const placeChatAction = (
+  action: (() => void) | undefined,
+  selectionActions: boolean | undefined,
+) => {
+  if (selectionActions && action !== undefined) {
+    return {
+      menuChatAction: undefined,
+      selectionChatButton: <SelectionChatButton onChatAbout={action} />,
+    };
+  }
+  return { menuChatAction: action, selectionChatButton: null };
+};
+
+export const SelectionChatButton = ({
+  onChatAbout,
+}: {
+  onChatAbout: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <CapabilityAction action={{ capability: "ai" }} surface="control">
+      {(capabilityProps) => (
+        <Button
+          size="sm"
+          variant="ghost"
+          tooltip={t("common.askInChat")}
+          onClick={onChatAbout}
+          {...capabilityProps}
+        >
+          <MessageSquareIcon />
+          <span className="@max-xl/selection:sr-only">{t("common.ask")}</span>
+        </Button>
+      )}
+    </CapabilityAction>
   );
 };
 
