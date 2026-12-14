@@ -1152,31 +1152,11 @@ const LISTING_FIELDS = [
   "DownloadLink",
 ] as const;
 
-/**
- * The labels the decision file prints down its header, which state what no
- * listing row does: the panel, the parties, their counsel, the subject of the
- * suit and the courts below.
- *
- * Read from the parser's own list, so a label it learns to read is a label
- * this inventory has to decide about.
- */
-const DOCUMENT_FIELDS = [
-  "Az ügy száma",
-  "A tanács tagjai",
-  "A felperes",
-  "A felperes képviselője",
-  "Az alperes",
-  "Az alperes képviselője",
-  "A per tárgya",
-  "A felülvizsgálati kérelmet benyújtó fél",
-  "A másodfokú bíróság neve",
-  "Az elsőfokú bíróság neve",
-] as const satisfies readonly HuBhgyHeaderLabel[];
-
-const SOURCE_FIELDS = [...LISTING_FIELDS, ...DOCUMENT_FIELDS] as const;
-
 type HuBhgyPublisherRecord = Readonly<
-  Record<(typeof SOURCE_FIELDS)[number] | keyof HuBhgyRow, unknown>
+  Record<
+    (typeof LISTING_FIELDS)[number] | HuBhgyHeaderLabel | keyof HuBhgyRow,
+    unknown
+  >
 >;
 
 const HU_BHGY_SOURCE_FIELDS = {
@@ -1287,6 +1267,18 @@ const HU_BHGY_SOURCE_FIELDS = {
   "Az alperes képviselője": {
     disposition: "stored",
     target: { type: "document" },
+  },
+  "A kérelmező képviselője": {
+    disposition: "stored",
+    target: { type: "document" },
+  },
+  "A kérelmező": { disposition: "stored", target: { type: "document" } },
+  "A kérelmezett": { disposition: "stored", target: { type: "document" } },
+  "A terhelt": { disposition: "stored", target: { type: "document" } },
+  "Az ügy tárgya": { disposition: "stored", target: { type: "document" } },
+  "A harmadfokú bíróság neve": {
+    disposition: "stored",
+    target: { type: "metadata", key: "instanceChainLines" },
   },
   "A per tárgya": { disposition: "stored", target: { type: "document" } },
   "A felülvizsgálati kérelmet benyújtó fél": {

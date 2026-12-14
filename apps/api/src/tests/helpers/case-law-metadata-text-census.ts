@@ -494,6 +494,7 @@ export const METADATA_TEXT_DISPOSITIONS = {
   regulations: INSPECTED,
   relatedDecisions: INSPECTED,
   relatedDocuments: INSPECTED,
+  relatedCaseNumbers: INSPECTED,
   relatedProceedings: INSPECTED,
   reporterCitation: INSPECTED,
   reporters: INSPECTED,

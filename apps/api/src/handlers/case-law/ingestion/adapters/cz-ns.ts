@@ -271,6 +271,8 @@ const LABEL_PATTERNS: Record<string, RegExp> = {
     /Dotčené předpisy:<\/font><\/b><\/td><td[^>]*><b><font[^>]*>(?<value>[\s\S]*?)<\/font>/iu,
   category:
     /Kategorie rozhodnutí:<\/font><\/b><\/td><td[^>]*><b><font[^>]*>(?<value>[\s\S]*?)<\/font>/iu,
+  collectionNumber:
+    /Publikováno ve sbírce pod číslem:<\/font><\/b><\/td><td[^>]*>(?<value>[\s\S]*?)<\/td>/iu,
   legalSentence:
     /Právní věta:<\/font><\/b><\/td><td[^>]*>(?<value>[\s\S]*?)<\/td>/iu,
   /**
@@ -309,6 +311,7 @@ const CZ_NS_SOURCE_FIELDS = [
   "Kategorie rozhodnutí",
   "Podána ústavní stížnost",
   "Právní věta",
+  "Publikováno ve sbírce pod číslem",
   "Senátní značka",
   "Soud",
   "Spisová značka",
@@ -349,6 +352,10 @@ const CZ_NS_SOURCE_FIELD_DISPOSITIONS = {
   "Právní věta": {
     disposition: "stored",
     target: { type: "textField", key: "legalSentence" },
+  },
+  "Publikováno ve sbírce pod číslem": {
+    disposition: "stored",
+    target: { type: "metadata", key: "collectionNumber" },
   },
   "Senátní značka": {
     disposition: "stored",
@@ -813,6 +820,8 @@ const buildCzNsDecisionFromPages = ({
       ...sourceMetadata,
       judge,
       category: publishedSummary.category,
+      collectionNumber:
+        meta["collectionNumber"] ?? sourceMetadata["collectionNumber"],
       zverejnenoNaWebu:
         publishedOnWeb ?? isoDate(sourceMetadata["zverejnenoNaWebu"]),
       keywords: meta["keywords"]?.split("\n").flatMap((s) => {
