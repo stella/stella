@@ -61,6 +61,16 @@ test("citation format wins within each author's writing regardless of publisher 
   );
 });
 
+test("anonymous separate writings never fold into one another", () => {
+  const rows = [
+    writing({ id: "1" }),
+    writing({ id: "2", format: "html_with_citations" }),
+  ];
+  expect(
+    [...chooseRenderings(rows).values()].map(({ outcome }) => outcome),
+  ).toEqual(["shown", "shown"]);
+});
+
 test("a combined row yields only to a principal writing", () => {
   const combined = writing({ id: "1", type: "010combined" });
   const dissent = writing({ id: "2" });

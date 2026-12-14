@@ -422,11 +422,7 @@ const opinionAttributionOf = ({
 /** What the publisher states about the rows kept as further editions. */
 export const furtherEditionAttribution = (
   opinions: readonly AdmittedOpinion[],
-) =>
-  opinions.toSorted(compareOpinionOrder).map((opinion) => ({
-    ...opinionAttributionOf(opinion),
-    ...stated({ documentUrl: sanitizeUrl(opinion.row.download_url) ?? "" }),
-  }));
+) => opinions.toSorted(compareOpinionOrder).map(opinionAttributionOf);
 
 const planMetadata = (
   admitted: AdmittedCourtListenerRecord,

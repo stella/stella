@@ -49,5 +49,7 @@ test("every alternate rendition proves exact nonempty Unicode and control-charac
     }
     expect(readSourceRawField(parts, disposition.target)).toEqual(values);
   }
-  expect(observed.size).toBe(COURTLISTENER_TEXT_FORMATS.length);
+  // A principal row and the combined row kept as its further edition.
+  expect(decision.documentAst?.furtherEditions).toHaveLength(1);
+  expect(observed.size).toBe(2 * COURTLISTENER_TEXT_FORMATS.length);
 });

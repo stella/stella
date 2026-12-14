@@ -16,6 +16,8 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { documentParts } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
+import { METADATA_TEXT_DISPOSITIONS } from "@/api/tests/helpers/case-law-metadata-text-census";
+
 import {
   hasPreparedUsableAst,
   readDocumentCitations,
@@ -106,7 +108,6 @@ test("primary metadata follows selected opinions and identical versions remain w
               perCuriam: false,
               extractedByOcr: true,
               authorStr: "Other",
-              documentUrl: "https://example.org/slip",
             },
           ],
           structure: { opinionTypes: ["020lead", "040dissent"] },
@@ -126,6 +127,11 @@ test("primary metadata follows selected opinions and identical versions remain w
         });
         expect(decision.sourceRaw).toContain("https://example.org/slip");
         expect(direct.metadata).not.toHaveProperty("furtherEditionAttribution");
+        expect(
+          Object.keys(decision.metadata).filter(
+            (key) => !Object.hasOwn(METADATA_TEXT_DISPOSITIONS, key),
+          ),
+        ).toEqual([]);
       },
     ),
   );

@@ -26,12 +26,16 @@ export type Rendering =
       primaryId: string | null;
     };
 
-const family = ({ row, type }: Writing) =>
-  JSON.stringify([
+// Nothing ties two anonymous separate writings to one judge, so each stands alone.
+const family = ({ row, type }: Writing) => {
+  const author = row.author_str.trim();
+  return JSON.stringify([
     type,
     row.author_id || null,
-    row.author_id ? null : row.author_str.trim(),
+    row.author_id ? null : author,
+    ROW_CLASS[type].separate && !row.author_id && author === "" ? row.id : null,
   ]);
+};
 const citation = "html_with_citations";
 
 export const chooseRenderings = (input: readonly Writing[]) => {
