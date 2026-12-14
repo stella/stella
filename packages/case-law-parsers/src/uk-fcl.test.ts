@@ -282,3 +282,144 @@ describe("LegalDocML tribunal decision", () => {
     expect(result.documentAst.blocks.length).toBeGreaterThan(200);
   });
 });
+
+test("keeps authorialNote footnotes attached to their host paragraph without splitting it", () => {
+  const withNote = xml.replace(
+    "</judgmentBody>",
+    `<paragraph eId="para_fn_host"><num>99.</num><content><p>The court considered the earlier rule<authorialNote marker="1" eId="f0001"><p>First footnote paragraph.</p><p>Second footnote paragraph.</p></authorialNote> before deciding the appeal.</p></content></paragraph></judgmentBody>`,
+  );
+  const result = parse(withNote).unwrap();
+  const hostIndex = result.documentAst.blocks.findIndex(
+    ({ id }) => id === "para_fn_host",
+  );
+  expect(hostIndex).toBeGreaterThan(-1);
+  const host = result.documentAst.blocks[hostIndex];
+  expect(host?.type).toBe("paragraph");
+  expect(host?.plainText).toBe(
+    "99. The court considered the earlier rule1 before deciding the appeal.",
+  );
+  const firstNote = result.documentAst.blocks[hostIndex + 1];
+  const secondNote = result.documentAst.blocks[hostIndex + 2];
+  expect(firstNote?.type === "paragraph" ? firstNote.note : undefined).toEqual({
+    type: "footnote",
+    label: "1",
+    noteId: "f0001",
+  });
+  expect(firstNote?.id).toBe("f0001");
+  expect(firstNote?.plainText).toBe("First footnote paragraph.");
+  expect(
+    secondNote?.type === "paragraph" ? secondNote.note : undefined,
+  ).toEqual({
+    type: "footnote",
+    label: "1",
+    noteId: "f0001",
+  });
+  expect(secondNote?.plainText).toBe("Second footnote paragraph.");
+});
+
+test("handles nested blockList, mixed table cells, num-prefix notes, and empty authorialNotes", () => {
+  const withEdgeNotes = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `<paragraph eId="para_edge_notes"><num>100.<authorialNote marker="a" eId="f_num"><p>Note attached to number.</p></authorialNote></num><content><p>Host text<authorialNote marker="b" eId="f_list"><blockList><item><p>Item alpha.</p></item><item><p>Item beta.</p></item></blockList></authorialNote> and empty<authorialNote marker="c" eId="f_empty"><img src="x.png"/></authorialNote> end.</p></content></paragraph><table><tr><td>Cell intro<authorialNote marker="d" eId="f_cell"><p>Cell note.</p></authorialNote><p>Cell second line.</p></td></tr></table></judgmentBody>`,
+  );
+  const result = parse(withEdgeNotes).unwrap();
+  const blocks = result.documentAst.blocks;
+  const hostIndex = blocks.findIndex(({ id }) => id === "para_edge_notes");
+  expect(hostIndex).toBeGreaterThan(-1);
+  const host = blocks[hostIndex];
+  expect(host?.type).toBe("paragraph");
+  expect(host?.plainText).toBe("100.a Host textb and emptyc end.");
+  // Empty note marker is an unlinked superscript (not a dangling #f_empty link).
+  expect(
+    host?.type === "paragraph" &&
+      host.inlines.some(
+        (inline) => inline.type === "link" && inline.href === "#f_empty",
+      ),
+  ).toBe(false);
+  expect(blocks.some(({ id }) => id === "f_num")).toBe(true);
+  expect(blocks.some(({ plainText }) => plainText === "Item alpha.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Item beta.")).toBe(true);
+  expect(blocks.some(({ plainText }) => plainText === "Cell note.")).toBe(true);
+  expect(
+    blocks.some(({ plainText }) => plainText === "Cell second line."),
+  ).toBe(true);
+});
+
+test("defers notes in non-block containers and flushes before structural wrapper children", () => {
+  const withWrapperNotes = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `Direct host<authorialNote marker="1" eId="f_direct"><p>Direct note.</p></authorialNote> tail.<paragraph eId="para_wrap_note"><content><p>Lead<authorialNote marker="2" eId="f_wrap"><p>Wrapped note.</p></authorialNote><span>Inline <p>Nested body.</p></span></p></content></paragraph></judgmentBody>`,
+  );
+  const result = parse(withWrapperNotes).unwrap();
+  const blocks = result.documentAst.blocks;
+  expect(blocks.some(({ plainText }) => plainText === "Direct note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Wrapped note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Nested body.")).toBe(
+    true,
+  );
+});
+
+test("handles numeric markers after digits, inline wrappers containing notes, and post-block num notes", () => {
+  const withMoreNotes = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `<paragraph eId="para_num_digit"><content><p>Section 5<authorialNote marker="1" eId="f_digit"><p>Digit note.</p></authorialNote> applies.</p></content></paragraph><paragraph eId="para_inline_span"><content><p>Lead<authorialNote marker="2" eId="f_span1"><p>First note.</p></authorialNote><span>Middle<authorialNote marker="3" eId="f_span2"><p>Second note.</p></authorialNote> tail.</span> end.</p></content></paragraph><table><tr><td><p>First.</p><num>2<authorialNote marker="a" eId="f_post_num"><p>Post-block num note.</p></authorialNote></num><p>Second.</p></td></tr></table></judgmentBody>`,
+  );
+  const result = parse(withMoreNotes).unwrap();
+  const blocks = result.documentAst.blocks;
+  expect(blocks.some(({ plainText }) => plainText === "Digit note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "First note.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Second note.")).toBe(
+    true,
+  );
+  expect(
+    blocks.some(({ plainText }) => plainText === "Post-block num note."),
+  ).toBe(true);
+});
+
+test("handles adjacent numeric markers, mixed-cell structural wrappers, and nested authorialNotes", () => {
+  const withEdgeCases = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `<paragraph eId="para_adj_num"><content><p>Section 5<authorialNote marker="1" eId="f_adj1"><p>Adjacent first.</p></authorialNote><authorialNote marker="2" eId="f_adj2"><p>Adjacent second.</p></authorialNote> applies.</p></content></paragraph><table><tr><td>Intro. <content><num>2<authorialNote marker="a" eId="f_cell_wrap"><p>Cell wrapper note.</p></authorialNote></num><p>Body.</p></content></td></tr></table><paragraph eId="para_nested_note"><content><p>Host<authorialNote marker="a" eId="f_outer"><p>Foot 5<authorialNote marker="b" eId="f_inner"><p>Nested note.</p></authorialNote> end.</p></authorialNote></p></content></paragraph></judgmentBody>`,
+  );
+  const result = parse(withEdgeCases).unwrap();
+  const blocks = result.documentAst.blocks;
+  expect(
+    blocks.some(({ plainText }) => plainText === "Section 5^12 applies."),
+  ).toBe(true);
+  expect(blocks.some(({ plainText }) => plainText === "Adjacent first.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Adjacent second.")).toBe(
+    true,
+  );
+  const cellBodyIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "2a Body.",
+  );
+  const cellNoteIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "Cell wrapper note.",
+  );
+  expect(cellBodyIdx).toBeGreaterThan(-1);
+  expect(cellNoteIdx).toBe(cellBodyIdx + 1);
+  const outerIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "Foot 5b end.",
+  );
+  const innerIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "Nested note.",
+  );
+  expect(outerIdx).toBeGreaterThan(-1);
+  expect(innerIdx).toBe(outerIdx + 1);
+});

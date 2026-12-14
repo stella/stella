@@ -11,7 +11,7 @@ import {
   setPresentationPrefs,
 } from "../helpers/presentation-prefs";
 import { createProfileTestSession } from "../helpers/profile-session";
-import { seedSidebarState } from "../helpers/sidebar-state";
+import { seedSidebarState, sidebarToggle } from "../helpers/sidebar-state";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -38,9 +38,7 @@ for (const persistence of ["browser-default", "without-cookie-store"]) {
     });
     await page.goto("/law", { waitUntil: "commit" });
     const sidebar = page.locator('[data-slot="sidebar"]');
-    const toggle = sidebar
-      .locator('[data-slot="sidebar-header"]')
-      .getByRole("button");
+    const toggle = sidebarToggle(page);
     try {
       await expect(sidebar).toHaveAttribute("data-state", "expanded");
       // Server-rendered controls stay unavailable until their handlers mount.
@@ -94,16 +92,11 @@ test("an existing sidebar cookie keeps its first-paint state until a unified pre
   const sidebar = page.locator('[data-slot="sidebar"]');
   try {
     await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-    await expect(
-      sidebar.locator('[data-slot="sidebar-header"]').getByRole("button"),
-    ).toBeDisabled();
+    await expect(sidebarToggle(page)).toBeDisabled();
   } finally {
     scripts.resolve(undefined);
   }
-  await sidebar
-    .locator('[data-slot="sidebar-header"]')
-    .getByRole("button")
-    .click();
+  await sidebarToggle(page).click();
   await expect(sidebar).toHaveAttribute("data-state", "expanded");
   // The frame's own preference writes (the time billing hint) also replace
   // the legacy cookie, carrying its collapsed state, and can land before the
@@ -148,9 +141,7 @@ test("authenticated law pages retain and center recent matters in the rail", asy
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       },
     );
-    const toggle = sidebar
-      .locator('[data-slot="sidebar-header"]')
-      .getByRole("button");
+    const toggle = sidebarToggle(page);
     await toggle.click();
     await expect(sidebar).toHaveAttribute("data-state", "collapsed");
 

@@ -1324,5 +1324,11 @@
     "type": "no-stored-row-effect",
     "reason": "stored-raw-unavailable",
     "explanation": "PDF page boxes and rotation are read through the page tree. The source has never been enabled, so no stored row or raw payload exists to replay."
+  },
+  {
+    "source": "uk-fcl",
+    "parserVersion": 9,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
   }
 ]

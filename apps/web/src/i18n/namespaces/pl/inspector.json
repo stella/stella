@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} kolumn × {rows} wierszy = {answers, plural, one {# odpowiedź} few {# odpowiedzi} many {# odpowiedzi} other {# odpowiedzi}}. Odpowiedzi zużywają budżet.",
+    "countSummary": "{columns, plural, one {# kolumna} few {# kolumny} many {# kolumn} other {# kolumny}} × {rows, plural, one {# wiersz} few {# wiersze} many {# wierszy} other {# wiersza}} = {answers, plural, one {# odpowiedź} few {# odpowiedzi} many {# odpowiedzi} other {# odpowiedzi}}. Odpowiedzi zużywają budżet.",
+    "eligibleAnswers": "{answers, plural, one {# odpowiedź} few {# odpowiedzi} many {# odpowiedzi} other {# odpowiedzi}}. Odpowiedzi zużywają budżet.",
     "modelRefused": "Model odmówił odpowiedzi",
     "noRowsToRun": "W tym wyborze nie ma odpowiednich wierszy.",
     "nothingFound": "Nic nie znaleziono",
     "nothingFoundInCutDocument": "W przeczytanej części nic nie znaleziono",
     "refusedBudget": "Nie uruchomiono: budżet odpowiedzi niedostępny",
+    "replaceAnswers": "Ponowne uruchomienie zastąpi istniejące odpowiedzi.",
     "rerunAllPage": "Uruchom wszystko ponownie (ta strona)",
     "rerunColumnPage": "Uruchom kolumnę ponownie (ta strona)",
+    "rerunSelected": "Uruchom kolumny AI ponownie",
     "runColumnPage": "Uruchom kolumnę (ta strona)",
     "runPageRows": "Uruchom dla {count, plural, one {# wiersza na tej stronie} few {# wierszy na tej stronie} many {# wierszy na tej stronie} other {# wiersza na tej stronie}}",
     "runRemainingPage": "Uruchom pozostałe (ta strona)",

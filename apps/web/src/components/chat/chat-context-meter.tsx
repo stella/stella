@@ -107,7 +107,11 @@ export const ChatContextMeter = (props: ChatContextMeterProps) => {
   }
 
   const compact = (value: number) =>
-    format.number(value, { notation: "compact", maximumFractionDigits: 1 });
+    format.number(value, {
+      notation: "compact",
+      maximumFractionDigits: value >= 100_000 && value < 1_000_000 ? 0 : 1,
+      roundingMode: value >= 100_000 ? "floor" : "halfExpand",
+    });
 
   switch (usage.source) {
     case "harness":

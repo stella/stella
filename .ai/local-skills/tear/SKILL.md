@@ -15,7 +15,7 @@ Tear (`@anomaly/tear/mbt`) drives **real code** through seeded sequences of acti
 ## Stella wiring
 
 1. **Per-package dependency:** declare `"@anomaly/tear": "catalog:"` in the owning package's `devDependencies` (not root-only, so `dependencies:check` passes).
-2. **Package scripts:** add `"test:tear": "bun --bun tear test --seed 20260901 --runs 100"` (or pass explicit `*.tear.ts` paths when deeper than Tear's auto-discovery depth) and chain `&& bun run test:tear` into the package's `test` script. `scripts/check-workspace-test-gating.ts` enforces that every tracked `*.tear.ts` is reached by its package's `test` script.
+2. **Package scripts:** use the shared runner at `scripts/run-tear.ts` in the package's `test:tear` script. The runner owns the fixed seed and run budget. For explicit target lists (including the API), add the model there. Follow the owning package's test wiring and check `scripts/check-workspace-test-gating.ts`.
 3. **Knip entry:** list `"src/**/*.tear.ts"` in the package's `entry` array in `knip.json`.
 4. **Stella coding conventions apply:** use `TaggedError` (never bare `new Error()`), no `console.*`, `as const` unions, and avoid wall-clock time or `Math.random()` so `--replay <token> --twice` is deterministic; normalize any UUIDs in `observe` snapshots.
 
@@ -65,6 +65,21 @@ export default test<Act, Record<string, never>, { app: typeof myHost }>({
 3. **Real failures are real bugs:** never mask a real bug with `knownBug(...)`; fix the bug and keep the model green.
 4. **Name every assertion:** `assert(cond, "name", msg)` and `expect(val, "name")` identify failures for shrinking and grouping.
 5. **`choices` and `check` are read-only and synchronous:** read `w.snapshots` and `w.state`; mutate `w.state` only in `act` and `reply`.
+
+## Workflow models and database parity
+
+Drive the production workflow with controlled dependencies. Put the schedule and observable contract in one test helper so a gated PostgreSQL test can drive the same workflow. Compare normalized outcomes with an independent expectation and inspect persisted state after each step. Include a successful recovery and a duplicate delivery. Use explicit lease expiry and retry eligibility instead of sleeps.
+
+The cleanup model in `apps/api/src/tests/cleanup` injects takeover during a storage call. Tear explores longer histories. PostgreSQL enumerates every two-outcome prefix followed by recovery, using the real effect store. Replay controls the application schedule only. Database scheduling and storage service behavior are outside that guarantee.
+
+```sh
+bun --filter @stll/api test:tear
+bun --filter @stll/api test:postgres src/tests/cleanup/recovery.postgres.test.ts
+# From apps/api, replay a minimized failure twice
+NODE_ENV=test STELLA_LOCAL_DEV=1 bun --bun tear test src/tests/cleanup/recovery.tear.ts --replay <tpbt1_token> --twice
+```
+
+For longer private runs, `bun run test:tear:soak` uses the UTC date as the seed and 500 runs per tracked model. Save failing model paths and replay tokens. Reproduce a campaign with `bun run test:tear:soak --seed 20261212 --runs 500`.
 
 ## Useful CLI flags
 

@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} أعمدة × {rows} صفوف = {answers, plural, zero {# إجابة} one {# إجابة} two {# إجابتين} few {# إجابات} many {# إجابة} other {# إجابة}}. الإجابات تستهلك الميزانية.",
+    "countSummary": "{columns, plural, zero {لا أعمدة} one {عمود واحد} two {عمودان} few {# أعمدة} many {# عمودًا} other {# عمود}} × {rows, plural, zero {لا صفوف} one {صف واحد} two {صفان} few {# صفوف} many {# صفًا} other {# صف}} = {answers, plural, zero {# إجابة} one {# إجابة} two {# إجابتين} few {# إجابات} many {# إجابة} other {# إجابة}}. الإجابات تستهلك الميزانية.",
+    "eligibleAnswers": "{answers, plural, zero {# إجابة} one {# إجابة} two {# إجابتين} few {# إجابات} many {# إجابة} other {# إجابة}}. الإجابات تستهلك الميزانية.",
     "modelRefused": "رفض النموذج الإجابة",
     "noRowsToRun": "لا توجد صفوف مؤهلة في هذا التحديد.",
     "nothingFound": "لم يتم العثور على شيء",
     "nothingFoundInCutDocument": "لم يُعثر على شيء في الجزء الذي تمت قراءته",
     "refusedBudget": "لم يُشغّل: ميزانية الإجابات غير متاحة",
+    "replaceAnswers": "سيحل هذا التشغيل محل الإجابات الحالية.",
     "rerunAllPage": "إعادة تشغيل الكل (هذه الصفحة)",
     "rerunColumnPage": "إعادة تشغيل العمود (هذه الصفحة)",
+    "rerunSelected": "إعادة تشغيل أعمدة الذكاء الاصطناعي",
     "runColumnPage": "تشغيل العمود (هذه الصفحة)",
     "runPageRows": "تشغيل لـ {count, plural, zero {# صف في هذه الصفحة} one {# صف في هذه الصفحة} two {# صفين في هذه الصفحة} few {# صفوف في هذه الصفحة} many {# صفًا في هذه الصفحة} other {# صف في هذه الصفحة}}",
     "runRemainingPage": "تشغيل المتبقي (هذه الصفحة)",

@@ -1195,7 +1195,7 @@
       "toggleOff": "Websuche ausschalten",
       "toggleOn": "Websuche einschalten"
     },
-    "workedFor": "Bearbeitungszeit: {duration}"
+    "workedFor": "Verarbeitungszeit: {duration}"
   },
   "memory": {
     "addPlaceholder": "Fügen Sie eine Notiz hinzu, die sich der Assistent merken soll…",
