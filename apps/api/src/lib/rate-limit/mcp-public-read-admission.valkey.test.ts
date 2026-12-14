@@ -317,7 +317,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
     test("the slot scripts answer as the fake the unit suites run on", async () => {
       await withStore(async (client) => {
         await assertProperty(
-          "mcp-public-read-slot-scripts",
+          "the slot scripts answer as the fake the unit suites run on",
           fc.asyncProperty(
             fc.array(
               fc.record({
@@ -405,8 +405,11 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                           keys: [leaseKey, leaseKey],
                           args: [id, "5000"],
                         };
-                      default:
+                      case RELEASE_SCRIPT:
                         return { keys: queueKeys, args: [id] };
+                      default:
+                        script satisfies never;
+                        return panic("Unhandled slot script");
                     }
                   })();
                   const tail = [
@@ -425,7 +428,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               );
               await Promise.all(losses);
               expect(replies.map((reply) => reply.fake)).toEqual(
-                await Promise.all(replies.map((reply) => reply.real)),
+                await Promise.all(
+                  replies.map(async (reply) => await reply.real),
+                ),
               );
             },
           ),

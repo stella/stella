@@ -123,6 +123,9 @@ export const createFakePublicReadSlots = (now: () => number) => {
   const evaluate = ([script, keyCount, ...rest]: string[]): unknown => {
     const keys = rest.slice(0, Number(keyCount));
     const args = rest.slice(Number(keyCount));
+    if (script === undefined) {
+      return panic("An admission script call names its script");
+    }
     switch (script) {
       case QUEUED_ACQUIRE_SCRIPT:
         attempts += 1;

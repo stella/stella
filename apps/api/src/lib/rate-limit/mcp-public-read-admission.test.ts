@@ -670,7 +670,9 @@ describe("a read that finds no free slot", () => {
     const { read, advance, slots, started, mostRunning } = setup();
     const reads = Array.from({ length: 10 }, () => read({ readMs: 300 }));
     await advance(WAIT_MS);
-    const outcomes = await Promise.all(reads.map(({ outcome }) => outcome));
+    const outcomes = await Promise.all(
+      reads.map(async ({ outcome }) => await outcome),
+    );
 
     expect(outcomes).toEqual(
       reads.map(({ id }) => Result.ok({ status: "leased", value: id })),
@@ -736,7 +738,9 @@ describe("a read that finds no free slot", () => {
     }
     await advance(WAIT_MS);
     expect(await detachedRead.outcome).toMatchObject({ status: "ok" });
-    await Promise.all([...holders, ...line].map(({ outcome }) => outcome));
+    await Promise.all(
+      [...holders, ...line].map(async ({ outcome }) => await outcome),
+    );
   });
 
   test("a cancelled waiter frees its place and never runs", async () => {
@@ -785,7 +789,7 @@ describe("a read that finds no free slot", () => {
       finish();
     }
     await advance(WAIT_MS);
-    await Promise.all(reads.map(({ outcome }) => outcome));
+    await Promise.all(reads.map(async ({ outcome }) => await outcome));
   });
 
   test("a waiter that stops asking holds the line up only until its place lapses", async () => {
@@ -1050,7 +1054,7 @@ describe("a read that finds no free slot", () => {
         read({ limit: 1, readMs: 50 }),
       );
       await advance(WAIT_MS);
-      await Promise.all(reads.map(({ outcome }) => outcome));
+      await Promise.all(reads.map(async ({ outcome }) => await outcome));
       expect(made).toBe(5);
       expect(started).toEqual(reads.map(({ id }) => id));
     } finally {
