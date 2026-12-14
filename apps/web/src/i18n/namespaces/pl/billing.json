@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Potwierdź czas",
       "discard": "Odrzuć stoper",
+      "discardConfirmAction": "Odrzuć licznik",
+      "discardConfirmDescription": "Spowoduje to usunięcie licznika i zarejestrowanego czasu bez zapisania wpisu czasu.",
+      "discardConfirmTitle": "Odrzucić ten licznik czasu?",
+      "durationSummary": "Przepracowano {elapsed} · {billedMinutes} min do rozliczenia",
       "matterInaccessible": "Wybierz sprawę, do której masz dostęp.",
       "narrativeRequired": "Dodaj opis przed potwierdzeniem czasu.",
       "pause": "Wstrzymaj",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Kwota łączna",
       "totalEntries": "{count, plural, one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}}",
+      "unsavedLineEdits": "Przed sfinalizowaniem zapisz lub cofnij niezapisane zmiany pozycji.",
       "void": "Unieważnij"
     },
     "loading": "Ładowanie…",

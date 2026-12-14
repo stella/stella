@@ -152,6 +152,30 @@ export function InvoiceDetailPage() {
   );
 }
 
+const useDirtyLineTracker = () => {
+  const [dirtyLineIds, setDirtyLineIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const handleLineDirtyChange = (lineId: string, dirty: boolean) => {
+    setDirtyLineIds((previous) => {
+      if (previous.has(lineId) === dirty) {
+        return previous;
+      }
+      const next = new Set(previous);
+      if (dirty) {
+        next.add(lineId);
+      } else {
+        next.delete(lineId);
+      }
+      return next;
+    });
+  };
+  return {
+    handleLineDirtyChange,
+    hasUnsavedLineEdits: dirtyLineIds.size > 0,
+  };
+};
+
 const showErrorToast = (error: unknown, title: string) => {
   notifyUserError(error, title);
 };
@@ -191,6 +215,8 @@ const InvoiceDetail = ({
       "invoices.invalidate",
     );
   };
+
+  const { handleLineDirtyChange, hasUnsavedLineEdits } = useDirtyLineTracker();
 
   type TransitionAction = "finalize" | "send" | "void" | "revert_to_draft";
 
@@ -333,6 +359,7 @@ const InvoiceDetail = ({
           <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
           <DeductAdvanceAction invoice={invoice} workspaceId={workspaceId} />
           <InvoiceActions
+            hasUnsavedLineEdits={hasUnsavedLineEdits}
             invoiceStatus={invoiceStatus}
             onEdit={() => setEditOpen(true)}
             onSend={() => setSendDialog({ type: "open", recipients: null })}
@@ -415,6 +442,7 @@ const InvoiceDetail = ({
           canUpdateInvoice={canUpdateInvoice}
           invoice={invoice}
           invoiceId={invoiceId}
+          onLineDirtyChange={handleLineDirtyChange}
         />
       )}
 
@@ -466,10 +494,12 @@ const InvoiceMatterLines = ({
   canUpdateInvoice,
   invoice,
   invoiceId,
+  onLineDirtyChange,
 }: {
   canUpdateInvoice: boolean;
   invoice: InvoiceData;
   invoiceId: string;
+  onLineDirtyChange: (lineId: string, dirty: boolean) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -525,6 +555,7 @@ const InvoiceMatterLines = ({
                   workspaceId={line.workspaceId}
                   invoiceId={invoiceId}
                   currency={invoice.currency}
+                  onDirtyChange={onLineDirtyChange}
                   editable={
                     invoice.status === "draft" &&
                     invoice.finalizedAt === null &&
@@ -880,11 +911,13 @@ function InvoiceLinkControls({
 }
 
 const InvoiceActions = ({
+  hasUnsavedLineEdits,
   invoiceStatus,
   onTransition,
   onEdit,
   onSend,
 }: {
+  hasUnsavedLineEdits: boolean;
   invoiceStatus: InvoiceStatus;
   onTransition: (
     action: "finalize" | "send" | "void" | "revert_to_draft",
@@ -908,6 +941,8 @@ const InvoiceActions = ({
           )}
           {canUpdateInvoice && (
             <Button
+              disabled={hasUnsavedLineEdits}
+              disabledReason={t("unsavedLineEdits")}
               onClick={() => onTransition("finalize")}
               size="sm"
               variant="outline"

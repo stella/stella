@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Patvirtinti laiką",
       "discard": "Atmesti laikmatį",
+      "discardConfirmAction": "Atsisakyti laikmačio",
+      "discardConfirmDescription": "Tai pašalins laikmatį ir įrašytą laiką neišsaugant laiko įrašo.",
+      "discardConfirmTitle": "Atsisakyti šio laikmačio?",
+      "durationSummary": "Dirbta {elapsed} · apmokestinama {billedMinutes} min.",
       "matterInaccessible": "Pasirinkite bylą, prie kurios turite prieigą.",
       "narrativeRequired": "Prieš patvirtindami laiką pridėkite aprašymą.",
       "pause": "Pristabdyti",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Bendra suma",
       "totalEntries": "{count, plural, one {# įrašas} few {# įrašai} many {# įrašo} other {# įrašų}}",
+      "unsavedLineEdits": "Prieš patvirtinant išsaugokite arba atstatykite neišsaugotus eilučių pakeitimus.",
       "void": "Panaikinti"
     },
     "loading": "Kraunama…",

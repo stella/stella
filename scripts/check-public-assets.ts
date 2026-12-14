@@ -214,7 +214,7 @@ export const findUnreferencedPublicAssets = async ({
 
 const RELEASE_NOTE = /^docs\/changelog\/v[^/]+\.md$/u;
 const CHANGELOG_MEDIA_URL =
-  /https:\/\/stll\.app\/(?<path>media\/changelog\/[^\s"'()<>?#]+)/gu;
+  /https:\/\/stll\.app\/(?<path>media\/changelog\/[^\s"'`()<>?#]*[^\s"'`()<>?#.,;:!])/gu;
 
 export type UnpinnedChangelogMedia = { note: string; path: string };
 

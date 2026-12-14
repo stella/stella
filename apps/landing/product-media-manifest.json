@@ -382,10 +382,10 @@
       "sha256": "b5eb7b28f1aba3a59a5a1948dadf0c18c1f03f2703898c3ed8854d689213ee58"
     },
     {
-      "bytes": 979000,
+      "bytes": 879486,
       "contentType": "video/mp4",
       "path": "media/changelog/voice-dictation-transcription.mp4",
-      "sha256": "653642ca99ad322c3ca962f689fcadeb902545e5b7a59e7ee9b88803457f1f95"
+      "sha256": "62dd2208251c27e659ce58d89e3df69a96a7870657cf59aa81c0e4736413bcb3"
     }
   ],
   "recordings": [

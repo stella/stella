@@ -18,20 +18,32 @@ import {
 } from "./learned-fixes/desktop";
 import listLearnedFixes from "./learned-fixes/list";
 import memberCleanup from "./member-cleanup";
+import memberCleanupModels from "./member-cleanup-models";
 import memberRecordingCleanup from "./member-recording-cleanup";
 import models from "./models";
+import {
+  readDesktopDictationPreferences,
+  updateDesktopDictationPreferences,
+} from "./preferences/desktop";
+import readPreferences from "./preferences/read";
+import updatePreferences from "./preferences/update";
 import recordingCleanup from "./recording-cleanup";
 import transcribe from "./transcribe";
 
 export const dictationRoute = routes(
   {
     "/cleanup": { POST: memberCleanup },
+    "/cleanup-models": { GET: memberCleanupModels },
     "/learned-fixes": {
       GET: listLearnedFixes,
       POST: changeLearnedFixes,
       DELETE: clearLearnedFixes,
     },
     "/models": { GET: models },
+    "/preferences": {
+      GET: readPreferences,
+      PUT: updatePreferences,
+    },
     "/recording-cleanup": { POST: memberRecordingCleanup },
     "/transcribe": { POST: transcribe },
   },
@@ -50,6 +62,10 @@ export const desktopDictationRoute = routes(
       DELETE: clearDesktopLearnedFixes,
     },
     "/models": { GET: readDesktopDictationModels },
+    "/preferences": {
+      GET: readDesktopDictationPreferences,
+      PUT: updateDesktopDictationPreferences,
+    },
     "/recording-cleanup": { POST: recordingCleanup },
     "/transcribe": { POST: transcribeDesktopDictation },
     "/transcripts": { POST: saveDesktopDictationTranscript },

@@ -166,7 +166,7 @@ describe("manifest-pinned media guard", () => {
       "docs/changelog/v1.0.0.md":
         '<video controls src="https://stll.app/media/changelog/pinned.mp4"></video>\n![New](https://stll.app/media/changelog/forgotten.png)\n',
       "docs/changelog/v0.9.0.md":
-        "![Old](https://github.com/user-attachments/assets/example)\n",
+        "![Old](https://github.com/user-attachments/assets/example)\nSee https://stll.app/media/changelog/pinned.mp4, or `https://stll.app/media/changelog/pinned.mp4`.\n",
       "docs/changelog/README.md":
         "![Example](https://stll.app/media/changelog/example.png)\n",
     };
