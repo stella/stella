@@ -1,12 +1,14 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
   caseLawDecisions,
   caseLawSources,
   corpusIndexGenerations,
+  corpusIndexJurisdictionServing,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
@@ -22,8 +24,12 @@ import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-ca
 import { readUsProvisionFilter } from "@/api/lib/case-law/us-provision-filter";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
-import { corpusIndexManifestDigest } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
+import { isSearchIndexUnavailableBody } from "@/api/lib/legal-search/search-index-unavailable";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -53,6 +59,8 @@ import {
 const runEngineTests = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
 
 const GENERATION = US_MANIFEST.generation;
+/** Another generation the country's pointer can move to. */
+const NEXT_MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v11;
 const INDEX_ID = `${GENERATION}_provision_${createSafeId<"corpusIndexProjectionIntent">().replaceAll("-", "")}`;
 const PHYSICAL_INDEX_ID = corpusIndexId(GENERATION, US_JURISDICTION);
 const ENGINE_TIMEOUT_MS = 120_000;
@@ -109,7 +117,7 @@ type SearchOptions = {
   strict?: boolean;
 };
 
-const search = async ({
+const answer = async ({
   provision,
   query = US_COMMON_WORD,
   strict = false,
@@ -128,7 +136,7 @@ const search = async ({
   if (resolution.type !== "ready") {
     return panic("Expected the group to be ready");
   }
-  const result = await searchCorpusIndexDecisions({
+  return await searchCorpusIndexDecisions({
     body: {
       country: US_JURISDICTION,
       query,
@@ -157,6 +165,10 @@ const search = async ({
         }),
     },
   });
+};
+
+const search = async (options: SearchOptions) => {
+  const result = await answer(options);
   if (!("hits" in result)) {
     return panic(`Expected a search page: ${JSON.stringify(result)}`);
   }
@@ -338,6 +350,44 @@ describe.skipIf(!runEngineTests)(
           ).names;
         expect(await named("citesNow")).toEqual(["citesNow"]);
         expect(await named("citedBefore")).not.toContain("citedBefore");
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+
+    // timeout: as above.
+    test.each(["", ` ${US_COMMON_WORD}`])(
+      "a named decision whose country moved to another index is retried, not reported absent: No. 21-106%s",
+      async (words) => {
+        const db = drizzle({ client });
+        const ask = async () =>
+          await answer({
+            provision: "29 U.S.C. § 794",
+            query: `${docketOf("citesNow")}${words}`,
+          });
+        await db
+          .insert(corpusIndexGenerations)
+          .values({
+            family: "case_law",
+            generation: NEXT_MANIFEST.generation,
+            cluster: NEXT_MANIFEST.cluster,
+            manifestDigest: corpusIndexManifestDigest(NEXT_MANIFEST),
+            status: "building",
+          })
+          .onConflictDoNothing();
+        await db.insert(corpusIndexJurisdictionServing).values({
+          family: "case_law",
+          jurisdiction: US_JURISDICTION,
+          generation: NEXT_MANIFEST.generation,
+          fromGeneration: GENERATION,
+        });
+        const moved = await ask();
+        await db
+          .delete(corpusIndexJurisdictionServing)
+          .where(
+            eq(corpusIndexJurisdictionServing.jurisdiction, US_JURISDICTION),
+          );
+        expect(isSearchIndexUnavailableBody(moved)).toBe(true);
+        expect(isSearchIndexUnavailableBody(await ask())).toBe(false);
       },
       ENGINE_TIMEOUT_MS,
     );

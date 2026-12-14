@@ -43,6 +43,11 @@ import {
   startPathList,
   TEXT_LISTED_PATHS_MAX,
 } from "./us-code-path-list";
+import {
+  farEndOfRange,
+  isLetteredBase,
+  isPrintedDashedSection,
+} from "./us-code-section-range";
 
 /** The two codes, keyed as the corpus addresses them. */
 export const US_CODES = {
@@ -105,8 +110,11 @@ export const isUsCodeWork = (work: UsCodeWork): boolean =>
   work.title >= 1 &&
   work.title <= US_CODES[work.code].maxTitle &&
   SECTION_PATTERNS[work.code].test(work.section) &&
-  readDesignator({ code: work.code }, work.section, 0)?.end ===
-    work.section.length &&
+  readDesignator(
+    { code: work.code, title: work.title, announced: "one" },
+    work.section,
+    0,
+  )?.end === work.section.length &&
   // Elsewhere six digits can be a section with a footnote call attached.
   (work.code !== "usc" ||
     !/^\d{6}/u.test(work.section) ||
@@ -167,30 +175,6 @@ export const isConcurrentUsCodeSection = (work: UsCodeWork): boolean => {
   const eli = usCodeWorkEli(work);
   return US_CODE_CONCURRENT_SECTIONS.some((address) => address === eli);
 };
-
-/**
- * The sections the Code prints with a dash between two plain numbers that
- * could also be the two ends of an abbreviated range: `1132-3` of title 20 is
- * one section, where `1331-32` of title 28 is sections 1331 to 1332. By title,
- * as the Office of the Law Revision Counsel prints them at Public Law 119-154,
- * transferred and repealed sections included.
- */
-const DASHED_LIKE_A_RANGE: ReadonlySet<string> = new Set(
-  Object.entries({
-    2: "31-2 31-3 60-1 60-2 61-2 130-1 130-2",
-    7: "1441-2 2204-5",
-    8: "1440-1",
-    12: "640-1",
-    16: "460-1 470-1 760-1 760-2 760-3 760-4 760-5 760-6 760-7 760-8 760-9",
-    20: "1078-9 1130-1 1132-3 1132-4 1132-5 1132-6 1132-7 1221-2 1221-3",
-    22: "2151-2 2291-2 2291-3 2291-4 2291-5 2680-1 2680-2 2680-3 2680-4",
-    42: "210-1 1962-3 1962-4 5714-21 5714-22 5714-23 5714-24 5714-25 5714-41",
-    43: "50-1 270-4 942-3 942-4 942-5 942-6 942-7 942-8 942-9",
-    50: "403-4 403-4a 403-4b 403-4c 403-5 403-5a 403-5b 403-5c 403-5d 403-5e 403-6 403-7 403-8 403-9",
-  }).flatMap(([title, sections]) =>
-    sections.split(" ").map((section) => `${title} ${section}`),
-  ),
-);
 
 /**
  * What the reader locates in a text, and how it names it. Raised whenever the
@@ -376,9 +360,11 @@ const DESIGNATOR_BASES = {
   usc: sticky(String.raw`${USC_NUMBER}[a-zA-Z]{0,4}`),
   cfr: sticky(String.raw`\d{1,4}[a-zA-Z]?\.\d{1,5}[a-zA-Z0-9]*`),
 } as const satisfies Record<UsCode, RegExp>;
+/** A shortened far end may open with a zero: `02` in `2201-02`. */
+const FAR_END_BASE = sticky(String.raw`0\d{1,3}[a-zA-Z]{0,4}`);
 /** `-2` in `2000e-2`, `-1` in `78j-1`. */
 const USC_CONTINUATION = sticky(
-  String.raw`${DASH}(?<digits>\d{1,4})[a-zA-Z]{0,3}`,
+  String.raw`${DASH}(?<digits>\d{1,4})(?!\d)[a-zA-Z]{0,3}`,
 );
 /** `-5` in `52.212-5`, `(k)-1` in `1.401(k)-1`, `-4T` in a temporary rule. */
 const CFR_CONTINUATION = sticky(
@@ -388,8 +374,13 @@ const CFR_CONTINUATION = sticky(
 const DESIGNATOR_END = sticky(String.raw`(?![\p{N}]|\.\d)`);
 
 const PATH = sticky(String.raw`(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))+`);
+/**
+ * What separates the two ends of a range: any dash or `through`, `thru`, `to`,
+ * spaced or not, and a section sign of the far end's own. Every range is read
+ * from this one pattern; what may stand at its ends is `farEndOfRange`'s.
+ */
 const RANGE = sticky(
-  String.raw`${GAP}{0,2}(?:[\-\u2010\u2011\u2013\u2014]|through|thru|to)${GAP}{0,2}(?:§§?${GAP}{0,2})?`,
+  String.raw`${GAP}{0,2}(?:(?<dash>[\-\u2010\u2011\u2013\u2014])|through|thru|to)${GAP}{0,2}(?<sign>§§?${GAP}{0,2})?`,
 );
 const LIST = sticky(
   String.raw`${GAP}{0,2}[,;]?${GAP}{0,2}(?:(?:and|or|&)${GAP}{1,2})?(?:§§?${GAP}{0,2})?`,
@@ -432,6 +423,10 @@ const EDITION_AFTER = sticky(
 const COMPOUND_AFTER = sticky(String.raw`[/:]\d`);
 /** `20-cv-1234`: a docket number's year, kind of case and serial. */
 const DOCKET_KIND_AFTER = sticky(String.raw`${DASH}\p{L}{1,4}${DASH}\d`);
+/** `28 U.S.C.` after a dash: the digits are the next citation's title. */
+const TITLE_AFTER = sticky(
+  String.raw`${GAP}{1,3}(?:${USC_TOKEN}|${CFR_TOKEN})`,
+);
 /** `2020-1234`: digits joined to the number before them. */
 const GROUP_AFTER = sticky(String.raw`${DASH}(?<digits>\d+)`);
 /** `3d ed.`, `9th Circuit`: an ordinal and what it counts. */
@@ -495,55 +490,31 @@ const pathLabels = (printed: string): string[] =>
 /** Whether a section in this place may be printed as a bare number. */
 type Announced = "one" | "several";
 
-/** Where a designator stands. An identifier read on its own has no citation. */
-type DesignatorPlace = {
+/** Where a section number stands. */
+type SectionPlace = {
   code: UsCode;
-  cited?: { title: number; announced: Announced } | undefined;
-};
-
-type Designator = {
-  value: string;
-  end: number;
-  /** The far end of the abbreviated range this number opens, if it opens one. */
-  rangeEnd: { value: string; start: number; end: number } | null;
-};
-
-/**
- * The far end of a range printed by its last digits: `32` after `1331` is
- * section 1332. A dash between two plain numbers also prints an inserted
- * section (`1424-2`), so it is a range only where several sections were
- * announced (`§§`), the digits complete the near number to a higher one, and
- * the title prints no such dashed section. After a single `§` it is always one
- * section: the Code no longer prints every section it numbered that way.
- */
-const abbreviatedRangeEnd = (
-  { title, announced }: { title: number; announced: Announced },
-  near: string,
-  tail: string,
-): string | null => {
-  const digits = leadDigits(tail);
-  if (
-    announced === "one" ||
-    !/^\d+$/u.test(near) ||
-    digits >= near.length ||
-    DASHED_LIKE_A_RANGE.has(`${String(title)} ${near}-${tail}`)
-  ) {
-    return null;
-  }
-  const far = `${near.slice(0, near.length - digits)}${tail}`;
-  return leadNumber(far) > leadNumber(near) ? far : null;
+  title: number;
+  announced: Announced;
+  /** Set for the number after a range's separator. */
+  closesRange?: true;
 };
 
 /** A shorter tail usually marks an insertion (`2000e-2`). One-digit bases
  * with letters (`1a-10`) and descending pairs (`8-1`, `300ff-101`) also
- * admit insertions. A second full CFR number always starts a range; the last
- * digits of a higher section may (`abbreviatedRangeEnd`). */
+ * admit insertions. A second full CFR number always starts a range. Where
+ * several sections were announced, a tail that closes a range does so unless
+ * the title prints that dashed section; after a single `§` it never does,
+ * since the Code no longer prints every section it numbered that way. */
 const readDesignator = (
-  { code, cited }: DesignatorPlace,
+  { code, title, announced, closesRange }: SectionPlace,
   text: string,
   index: number,
-): Designator | null => {
-  const base = matchAt(DESIGNATOR_BASES[code], text, index);
+): { value: string; end: number } | null => {
+  const base =
+    matchAt(DESIGNATOR_BASES[code], text, index) ??
+    (code === "usc" && closesRange === true
+      ? matchAt(FAR_END_BASE, text, index)
+      : null);
   if (base === null) {
     return null;
   }
@@ -554,26 +525,25 @@ const readDesignator = (
     for (let parts = 0; parts < 2; parts += 1) {
       const continuation = matchAt(USC_CONTINUATION, text, end);
       const digits = continuation?.groups?.["digits"];
+      if (
+        continuation === null ||
+        digits === undefined ||
+        matchAt(TITLE_AFTER, text, endOf(continuation)) !== null
+      ) {
+        break;
+      }
+      const near = canonicalSection(code, value);
+      const tail = canonicalSection(code, continuation[0].slice(1));
       const inserted =
-        digits !== undefined &&
-        (digits.length < lead ||
+        isPrintedDashedSection(title, `${near}-${tail}`) ||
+        ((digits.length < lead ||
           (digits.length === lead &&
             (lead === 1 || /[a-zA-Z]$/u.test(value)) &&
             digits < value.slice(0, lead)) ||
-          (lead === 1 && digits.length <= 2 && /[a-zA-Z]$/u.test(value)));
-      if (continuation === null || !inserted) {
+          (lead === 1 && digits.length <= 2 && /[a-zA-Z]$/u.test(value))) &&
+          (announced === "one" || farEndOfRange(near, tail) === null));
+      if (!inserted) {
         break;
-      }
-      const tail = canonicalSection(code, continuation[0].slice(1));
-      const far =
-        cited === undefined ? null : abbreviatedRangeEnd(cited, value, tail);
-      const farEnd = endOf(continuation);
-      if (far !== null && matchAt(DESIGNATOR_END, text, farEnd) !== null) {
-        return {
-          value,
-          end,
-          rangeEnd: { value: far, start: continuation.index + 1, end: farEnd },
-        };
       }
       value += continuation[0];
       end = endOf(continuation);
@@ -585,9 +555,7 @@ const readDesignator = (
       end = endOf(continuation);
     }
   }
-  return matchAt(DESIGNATOR_END, text, end) === null
-    ? null
-    : { value, end, rangeEnd: null };
+  return matchAt(DESIGNATOR_END, text, end) === null ? null : { value, end };
 };
 
 /** A section with the path it resolved to. */
@@ -607,17 +575,11 @@ type Element = {
   openEnded: boolean;
   start: number;
   end: number;
-  /** The far end of the abbreviated range this section opens, if any. */
-  rangeEnd: Element | null;
-};
-
-type CitedPlace = Required<DesignatorPlace> & {
-  cited: { title: number; announced: Announced };
 };
 
 /** A section number with its path, read at `index`. */
 const readElement = (
-  place: CitedPlace,
+  place: SectionPlace,
   text: string,
   index: number,
 ): Element | null => {
@@ -625,55 +587,28 @@ const readElement = (
   if (designator === null) {
     return null;
   }
-  const elementOf = (
-    { value, end }: Pick<Designator, "value" | "end">,
-    start: number,
-    rangeEnd: Element | null,
-  ): Element => {
-    const path = matchAt(PATH, text, end);
-    return {
-      section: canonicalSection(place.code, value),
-      list: startPathList(place.code, path === null ? [] : pathLabels(path[0])),
-      entry: 0,
-      openEnded: false,
-      start,
-      end: path === null ? end : endOf(path),
-      rangeEnd,
-    };
+  const { code } = place;
+  const path = matchAt(PATH, text, designator.end);
+  return {
+    section: canonicalSection(code, designator.value),
+    list: startPathList(code, path === null ? [] : pathLabels(path[0])),
+    entry: 0,
+    openEnded: false,
+    start: index,
+    end: path === null ? designator.end : endOf(path),
   };
-  const { rangeEnd } = designator;
-  return elementOf(
-    designator,
-    index,
-    rangeEnd === null ? null : elementOf(rangeEnd, rangeEnd.start, null),
-  );
 };
-
-/** Where the printed item ends: a range's two ends are one item of a list. */
-const itemEndOf = (element: Element): number =>
-  element.rangeEnd?.end ?? element.end;
-
-/**
- * Whether a range's far end is a section of the same kind as its near end:
- * `1026.18-1026.20` ends on a CFR section, `2000e-2000e-17` on a number at
- * least as long as the one it started from.
- */
-const closesRange = (
-  code: UsCode,
-  previous: Element,
-  next: Element,
-): boolean =>
-  code === "cfr"
-    ? next.section.includes(".")
-    : leadDigits(next.section) >= leadDigits(previous.section);
 
 /**
  * What follows a section: a further one the print shows to be one, a number
- * or marker it does not, or nothing that continues the citation.
+ * or marker it does not, or nothing that continues the citation. `undecided`
+ * is a number that leaves open which section came before it: `2000e - 17` may
+ * print section 2000e-17, or a range from 2000e.
  */
 type Continuation =
   | { type: "element"; element: Element }
   | { type: "unproven" }
+  | { type: "undecided" }
   | { type: "none" };
 
 /** Whether a number ending at `index` ends where a section's does. */
@@ -684,17 +619,24 @@ const endsItem = (text: string, index: number): boolean =>
 const endsInPath = (text: string, element: Element): boolean =>
   element.list.printed.length > 0 && text[element.end - 1] === ")";
 
+type PrintedItem = {
+  joiner: string;
+  element: Element;
+  /** Where the item ends: past the far end, where the number opens a range. */
+  end: number;
+};
+
 /** A number with a section sign before it or a paragraph path after it. */
 const carriesSection = (
   text: string,
-  joiner: string,
-  element: Element,
+  { joiner, element, end }: PrintedItem,
 ): boolean =>
-  (SIGN.test(joiner) || endsInPath(text, element.rangeEnd ?? element)) &&
-  matchAt(OF_ANOTHER_WORK, text, itemEndOf(element)) === null;
+  (SIGN.test(joiner) || endsInPath(text, element)) &&
+  matchAt(OF_ANOTHER_WORK, text, end) === null;
 
 const NO_CONTINUATION = { type: "none" } as const;
 const UNPROVEN = { type: "unproven" } as const;
+const UNDECIDED = { type: "undecided" } as const;
 
 /** A path printed at `index` as a further entry of the section's list. */
 const readListedPath = (
@@ -713,7 +655,6 @@ const readListedPath = (
           openEnded: false,
           start: printed.index,
           end: endOf(printed),
-          rangeEnd: null,
         },
       };
 
@@ -736,16 +677,15 @@ const readCoordinated = (text: string, last: Element): Continuation => {
  */
 const readsAsYear = (
   text: string,
-  joiner: string,
   last: Element,
-  next: Element,
+  { joiner, element: next, end }: PrintedItem,
 ): boolean =>
   YEAR.test(next.section) &&
   COMMA_ONLY.test(joiner) &&
-  (matchAt(AS_AMENDED, text, itemEndOf(next)) !== null ||
+  (matchAt(AS_AMENDED, text, end) !== null ||
     ((leadDigits(last.section) < 4 ||
       leadNumber(next.section) < leadNumber(last.section)) &&
-      matchAt(APPOSITION, text, itemEndOf(next)) !== null));
+      matchAt(APPOSITION, text, end) !== null));
 
 /**
  * `; 1. Background`, `, 1. Background`: the number of the heading after a
@@ -754,22 +694,21 @@ const readsAsYear = (
  */
 const opensHeading = (
   text: string,
-  joiner: string,
   last: Element,
-  next: Element,
+  { joiner, element: next, end }: PrintedItem,
 ): boolean =>
   /^\d{1,2}$/u.test(next.section) &&
   (joiner.includes(";") ||
     (COMMA_ONLY.test(joiner) &&
       leadNumber(next.section) < leadNumber(last.section))) &&
-  matchAt(HEADING_AFTER, text, itemEndOf(next)) !== null;
+  matchAt(HEADING_AFTER, text, end) !== null;
 
 /** `2020-1234` ends on a lower number, so it is one number and no range. */
-const opensGroup = (text: string, next: Element): boolean => {
-  if (next.rangeEnd !== null) {
-    return false;
-  }
-  const digits = matchAt(GROUP_AFTER, text, next.end)?.groups?.["digits"];
+const opensGroup = (
+  text: string,
+  { element: next, end }: PrintedItem,
+): boolean => {
+  const digits = matchAt(GROUP_AFTER, text, end)?.groups?.["digits"];
   return (
     digits !== undefined &&
     (wholeNumber(digits) ?? 0) < leadNumber(next.section)
@@ -783,24 +722,54 @@ const opensGroup = (text: string, next: Element): boolean => {
  */
 const standsAsItem = (
   text: string,
-  joiner: string,
   last: Element,
-  next: Element,
-): boolean =>
-  endsItem(text, itemEndOf(next)) &&
-  matchAt(COMPOUND_AFTER, text, itemEndOf(next)) === null &&
-  matchAt(DOCKET_TAIL, text, next.start) === null &&
-  matchAt(DOCKET_KIND_AFTER, text, itemEndOf(next)) === null &&
-  !opensGroup(text, next) &&
-  matchAt(UNIT_AFTER, text, itemEndOf(next)) === null &&
-  !(
-    ORDINAL.test(next.section) &&
-    matchAt(ORDINAL_NOUN, text, itemEndOf(next)) !== null
-  ) &&
-  !opensHeading(text, joiner, last, next) &&
-  !readsAsYear(text, joiner, last, next) &&
-  (matchAt(PROSE_AFTER, text, itemEndOf(next)) === null ||
-    leadDigits(next.section) >= leadDigits(last.section));
+  item: PrintedItem,
+): boolean => {
+  const { element: next, end } = item;
+  return (
+    endsItem(text, end) &&
+    matchAt(COMPOUND_AFTER, text, end) === null &&
+    matchAt(DOCKET_TAIL, text, next.start) === null &&
+    matchAt(DOCKET_KIND_AFTER, text, end) === null &&
+    !opensGroup(text, item) &&
+    matchAt(UNIT_AFTER, text, end) === null &&
+    !(
+      ORDINAL.test(next.section) && matchAt(ORDINAL_NOUN, text, end) !== null
+    ) &&
+    !opensHeading(text, last, item) &&
+    !readsAsYear(text, last, item) &&
+    (matchAt(PROSE_AFTER, text, end) === null ||
+      leadDigits(next.section) >= leadDigits(last.section))
+  );
+};
+
+/**
+ * The section a range from `last` ends on. A regulation's ends on a full
+ * number; a second path in the same section is printed with its number
+ * (`2254(d)-2254(d)(8)`).
+ */
+const farEndOf = (
+  code: UsCode,
+  last: Element,
+  tail: Element,
+): string | null => {
+  if (code === "cfr") {
+    return tail.section.includes(".") &&
+      leadNumber(tail.section) >= leadNumber(last.section)
+      ? tail.section
+      : null;
+  }
+  return tail.section === last.section && tail.list.printed.length > 0
+    ? tail.section
+    : farEndOfRange(last.section, tail.section);
+};
+
+type FarNumber = {
+  last: Element;
+  range: RegExpExecArray;
+  tail: Element;
+  far: string | null;
+};
 
 /** Both numbers open alike: `2000e` and `2000e-5`, `1910.1200` and `1910.1201`. */
 const sharesNumber = (code: UsCode, left: string, right: string): boolean =>
@@ -808,45 +777,119 @@ const sharesNumber = (code: UsCode, left: string, right: string): boolean =>
   (code === "cfr" || /^\d+[a-zA-Z-]/u.test(right));
 
 /**
- * The far end of a range after `last`, if one follows: another section
- * (`1981-1983`), or a path inside the same one, read against the path it
- * continues (`1229a(c)(6)-(7)` ends on `(c)(7)`).
- *
- * The far end is a section where it carries a sign or a path, the citation
- * announced several, or it is joined to the near end as one printed number
- * is (`1981-1983`, `1981 through 1988`), and it lies after the near end.
+ * Whether the dash and the short number after `last` leave open what they
+ * print: `2000e - 17` may be one section, `2000(e)-17` a misprint of it,
+ * `1331-32-33` ends nowhere, and `45-6-204` is another code's number as well
+ * as a range from 45-6. A path otherwise closes a section's number, and a
+ * sign opens a new one.
  */
-const readRangeEnd = (
-  place: CitedPlace,
+const leavesOpen = (
+  title: number,
+  text: string,
+  { last, range, tail, far }: FarNumber,
+): boolean => {
+  const { dash, sign } = range.groups ?? {};
+  if (dash === undefined || sign !== undefined) {
+    return false;
+  }
+  if (leadDigits(tail.section) >= leadDigits(last.section)) {
+    return (
+      range[0] === dash &&
+      last.list.printed.length === 0 &&
+      last.section.includes("-") &&
+      leadNumber(tail.section) !== leadNumber(last.section)
+    );
+  }
+  const [label, ...deeper] = last.list.printed;
+  if (label !== undefined) {
+    return deeper.length === 0 && isLetteredBase(title, last.section, label);
+  }
+  return (
+    far === null ||
+    matchAt(GROUP_AFTER, text, tail.end) !== null ||
+    isPrintedDashedSection(title, `${last.section}-${tail.section}`)
+  );
+};
+
+/** Whether a short number reads on as prose, a quantity or a docket number. */
+const readsOn = (text: string, end: number): boolean =>
+  matchAt(PROSE_AFTER, text, end) !== null ||
+  matchAt(UNIT_AFTER, text, end) !== null ||
+  matchAt(COMPOUND_AFTER, text, end) !== null;
+
+/**
+ * The section on the far side of a range after `last`, if one follows.
+ *
+ * It is one where it carries a sign or a path, the citation announced several,
+ * or it is joined to the near end as one printed number is (`1981-1983`,
+ * `1981 through 1988`), and it lies after the near end.
+ */
+const readFarSection = (
+  { code, title, announced }: SectionPlace,
   text: string,
   last: Element,
 ): Continuation => {
-  const { code } = place;
-  if (last.rangeEnd !== null) {
-    return { type: "element", element: last.rangeEnd };
-  }
   const range = matchAt(RANGE, text, last.end);
   if (range === null) {
     return NO_CONTINUATION;
   }
-  const subdivision =
-    last.list.printed.length === 0 ? null : matchAt(PATH, text, endOf(range));
-  if (subdivision !== null) {
-    return readListedPath(subdivision, last, "range-end");
+  const tail = readElement(
+    { code, title, announced: "one", closesRange: true },
+    text,
+    endOf(range),
+  );
+  if (tail === null) {
+    // `1331-32.5`: digits joined to the section that are no section's.
+    return matchAt(GROUP_AFTER, text, last.end) === null
+      ? NO_CONTINUATION
+      : UNPROVEN;
   }
-  const end = readElement(place, text, endOf(range));
-  if (end === null) {
+  if (matchAt(TITLE_AFTER, text, tail.end) !== null) {
     return NO_CONTINUATION;
   }
+  const far = farEndOf(code, last, tail);
+  if (code === "usc" && leavesOpen(title, text, { last, range, tail, far })) {
+    return endsItem(text, tail.end) && !readsOn(text, tail.end)
+      ? UNDECIDED
+      : UNPROVEN;
+  }
+  if (far === null) {
+    return UNPROVEN;
+  }
+  const element: Element = { ...tail, section: far };
+  const joined = JOINED_RANGE.test(range[0]);
+  const { sign } = range.groups ?? {};
   const proven =
-    closesRange(code, last, end) &&
-    leadNumber(end.section) >= leadNumber(last.section) &&
-    (carriesSection(text, range[0], end) ||
-      (endsItem(text, end.end) &&
-        (place.cited.announced === "several" ||
-          JOINED_RANGE.test(range[0]) ||
-          sharesNumber(code, last.section, end.section))));
-  return proven ? { type: "element", element: end } : UNPROVEN;
+    far === tail.section
+      ? carriesSection(text, { joiner: range[0], element, end: element.end }) ||
+        (endsItem(text, element.end) &&
+          (announced === "several" ||
+            joined ||
+            sharesNumber(code, last.section, far)))
+      : // A shortened number is a section's only in a range of several.
+        announced === "several" &&
+        sign === undefined &&
+        endsItem(text, element.end) &&
+        (joined || !readsOn(text, element.end));
+  return proven ? { type: "element", element } : UNPROVEN;
+};
+
+/**
+ * The far end of a range after `last`, if one follows: another section
+ * (`1981-1983`), or a path inside the same one, read against the path it
+ * continues (`1229a(c)(6)-(7)` ends on `(c)(7)`).
+ */
+const readRangeEnd = (
+  place: SectionPlace,
+  text: string,
+  last: Element,
+): Continuation => {
+  const range =
+    last.list.printed.length === 0 ? null : matchAt(RANGE, text, last.end);
+  const subdivision = range === null ? null : matchAt(PATH, text, endOf(range));
+  return subdivision === null
+    ? readFarSection(place, text, last)
+    : readListedPath(subdivision, last, "range-end");
 };
 
 /** A marker that announces more than one section: `§§`, `Sections`, `secs.`. */
@@ -857,6 +900,10 @@ const PLURAL_MARKER = new RegExp(
 
 const announcedBy = (marker: string): Announced =>
   PLURAL_MARKER.test(marker) ? "several" : "one";
+
+/** A sign inside a list announces what comes after it; without one, nothing changes. */
+const announcedIn = (joiner: string, before: Announced): Announced =>
+  SIGN.test(joiner) ? announcedBy(joiner) : before;
 
 /**
  * A further listed section after `last`, if the list goes on.
@@ -870,32 +917,32 @@ const announcedBy = (marker: string): Announced =>
  * list does.
  */
 const readListed = (
-  place: CitedPlace,
+  place: SectionPlace,
   text: string,
   last: Element,
 ): Continuation => {
-  const { code, cited } = place;
   const list = matchAt(LIST, text, last.end);
   if (list === null || list[0].trim() === "") {
     return NO_CONTINUATION;
   }
-  const next = readElement(
-    // A sign before the number announces as much as one before the list.
-    announcedBy(list[0]) === "several"
-      ? { code, cited: { ...cited, announced: "several" } }
-      : place,
-    text,
-    endOf(list),
-  );
-  if (next === null || matchAt(NEXT_CITATION, text, itemEndOf(next)) !== null) {
+  const [joiner] = list;
+  const here = { ...place, announced: announcedIn(joiner, place.announced) };
+  const next = readElement(here, text, endOf(list));
+  if (next === null || matchAt(NEXT_CITATION, text, next.end) !== null) {
     return NO_CONTINUATION;
   }
+  const range = readFarSection(here, text, next);
+  const item: PrintedItem = {
+    joiner,
+    element: next,
+    end: range.type === "element" ? range.element.end : next.end,
+  };
   const proven =
-    carriesSection(text, list[0], next) ||
-    ((cited.announced === "several" ||
-      sharesNumber(code, last.section, next.section) ||
+    carriesSection(text, item) ||
+    ((here.announced === "several" ||
+      sharesNumber(place.code, last.section, next.section) ||
       REGULATION_NUMBER.test(next.section)) &&
-      standsAsItem(text, list[0], last, next));
+      standsAsItem(text, last, item));
   return proven ? { type: "element", element: next } : UNPROVEN;
 };
 
@@ -909,7 +956,10 @@ type UsCodeReadingCounts = {
    * nest deeper than the codes do or that is listed past what is followed.
    */
   refused: number;
-  /** Numbers and markers after a citation that nothing shows to belong to it. */
+  /**
+   * Numbers and markers after a citation that nothing shows to belong to it,
+   * or that leave open which section it names.
+   */
   unproven: number;
   /** Listed paths that could stand in two places. */
   undecided: number;
@@ -950,10 +1000,10 @@ const opensCitation = (
   { text, namesFar }: SourceText,
   first: Element,
 ): boolean => {
-  if (endsInPath(text, first.rangeEnd ?? first)) {
+  if (endsInPath(text, first)) {
     return true;
   }
-  if (!endsItem(text, itemEndOf(first))) {
+  if (!endsItem(text, first.end)) {
     return false;
   }
   if (/^\d+(?:\.\d+)?(?:[a-zA-Z]|-)/u.test(first.section)) {
@@ -985,12 +1035,12 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
   if (marker === null) {
     return noSection({});
   }
-  let announced = announcedBy(marker[0]);
-  const citedPlace = (): CitedPlace => ({
+  const standing = {
     code,
-    cited: { title: hit.title, announced },
-  });
-  const first = readElement(citedPlace(), text, endOf(marker));
+    title: hit.title,
+    announced: announcedBy(marker[0]),
+  };
+  const first = readElement(standing, text, endOf(marker));
   if (first === null) {
     // A code with neither a sign nor a number after it is a mention of it.
     return noSection({ refused: sign === null ? 0 : 1 });
@@ -1015,19 +1065,23 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
     }
     let next = readCoordinated(text, last);
     if (next.type === "none") {
-      next = readRangeEnd(citedPlace(), text, last);
+      next = readRangeEnd(standing, text, last);
       ranges += next.type === "element" ? 1 : 0;
     }
     if (next.type === "none") {
-      next = readListed(citedPlace(), text, last);
+      next = readListed(standing, text, last);
     }
     if (next.type !== "element") {
-      unproven += next.type === "unproven" ? 1 : 0;
+      unproven += next.type === "none" ? 0 : 1;
+      if (next.type === "undecided") {
+        elements.pop();
+      }
       break;
     }
-    if (announcedBy(text.slice(last.end, next.element.start)) === "several") {
-      announced = "several";
-    }
+    standing.announced = announcedIn(
+      text.slice(last.end, next.element.start),
+      standing.announced,
+    );
     last = next.element;
     if (last.entry > 0) {
       source.listedPaths += 1;
@@ -1053,7 +1107,7 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
     undecided: 0,
   };
   const places = new Map<PathList, ReturnType<typeof resolvePathList>>();
-  for (const { list, entry, rangeEnd: _rangeEnd, ...element } of sections) {
+  for (const { list, entry, ...element } of sections) {
     let resolved = places.get(list);
     if (resolved === undefined) {
       resolved = resolvePathList(list);
@@ -1336,11 +1390,15 @@ export const normalizeUsCodeReference = (
 };
 
 const REFERENCE = new RegExp(
-  String.raw`^(?:§§?${GAP}*)?(?<section>(?:0(?=\.)|[1-9])[\p{L}\p{N}.()\-\u2010\u2011\u2013]*?)(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)$`,
+  String.raw`^(?<sign>§§?)?${GAP}*(?<section>(?:0(?=\.)|[1-9])[\p{L}\p{N}.()\-\u2010\u2011\u2013]*?)(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)$`,
   "u",
 );
 
-/** `§ 1983(a)(1)`, `1026.18(c)`: a section and path without its work. */
+/**
+ * `§ 1983(a)(1)`, `1026.18(c)`: a section and path without its work. A range
+ * (`§§ 1331-32`) names no one section, and with no title nothing tells a
+ * dashed section from it.
+ */
 export const parseUsCodeReference = (
   raw: string,
 ): ProvisionReference | null => {
@@ -1352,8 +1410,18 @@ export const parseUsCodeReference = (
   if (dashed === null || code === null) {
     return null;
   }
+  const section = canonicalSection(code, dashed);
+  const cut = section.lastIndexOf("-");
+  if (
+    code === "usc" &&
+    groups?.["sign"] === "§§" &&
+    cut !== -1 &&
+    farEndOfRange(section.slice(0, cut), section.slice(cut + 1)) !== null
+  ) {
+    return null;
+  }
   return usCodeReference({
-    work: { code, title: 1, section: canonicalSection(code, dashed) },
+    work: { code, title: 1, section },
     path: pathLabels(groups?.["path"] ?? ""),
     openEnded: false,
   });

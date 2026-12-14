@@ -230,6 +230,7 @@ import {
   caseLawCorpusAppliedRevision,
   caseLawCorpusDocumentCanRecur,
   caseLawCorpusServingGeneration,
+  readRoutedCaseLawCopies,
   servedCaseLawCorpusProjection,
 } from "@/api/lib/legal-search/case-law-corpus-projection";
 import {
@@ -365,7 +366,10 @@ import type {
   RankedHit,
   ScoredCandidate,
 } from "@/api/lib/legal-search/rerank";
-import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
+import {
+  searchIndexUnavailableError,
+  searchIndexUnavailableResponse,
+} from "@/api/lib/legal-search/search-index-unavailable";
 import {
   LEGAL_SEARCH_HIT_WORDS,
   type LegalSearchDefaultProjection,
@@ -4173,6 +4177,11 @@ const corpusIndexRequestConfiguration = ({
       )),
 });
 
+/** The serving pointer moved between the route's read and a later one. */
+class CaseLawRouteChangedError extends TaggedError("CaseLawRouteChangedError")<{
+  message: string;
+}> {}
+
 /**
  * The answer to a serving-target read that reaches no index. No serving
  * generation is the search index being unavailable, so it answers the typed
@@ -4379,6 +4388,32 @@ export const reportMissingSearchSnippets = ({
     reason: "snippet_missing",
     count: ranked.filter(({ id }) => servedIds.has(id) && !snippetById.has(id))
       .length,
+  });
+};
+
+/**
+ * Reports the excerpts and highlights a page asked for and lacks. A page
+ * that asked for no excerpt has none missing.
+ */
+const reportMissingExcerpts = ({
+  excerpts,
+  ...page
+}: ReportMissingSearchSnippetsOptions & { excerpts: boolean }): void => {
+  if (!excerpts) {
+    return;
+  }
+  reportMissingSearchSnippets(page);
+  reportCaseLawIncompleteAnswer({
+    surface: "search",
+    reason: "highlight_missing",
+    count: page.ranked.filter(({ id }) => {
+      const snippet = page.snippetById.get(id);
+      return (
+        page.servedIds.has(id) &&
+        snippet !== undefined &&
+        !snippet.includes("<mark>")
+      );
+    }).length,
   });
 };
 
@@ -4902,19 +4937,23 @@ const answerCorpusIndexSearch = async (
         }
         // Only the index says what a decision cites, so one without an
         // applied copy there is not shown to cite the provision.
-        const applied = await dbTimer.time(
+        const routed = await dbTimer.time(
           CASE_LAW_SEARCH_DB_READ.identity,
           async () =>
             await caseLawDb(
               async (tx) =>
-                await servableCandidateRevisionsQuery(tx, {
-                  body: withoutProvision(body),
-                  courtWeights,
-                  generation,
-                  ids: found,
-                }),
+                await readRoutedCaseLawCopies(tx, { generation, ids: found }),
             ),
         );
+        if (routed.type === "route_changed") {
+          return Result.err(
+            searchIndexUnavailableError(
+              new CaseLawRouteChangedError({
+                message: `${generation} stopped serving the named decisions during the search`,
+              }),
+            ),
+          );
+        }
         return await readDecisionsCitingKey({
           aggregate: corpusEngineReads(
             serving.cluster,
@@ -4925,10 +4964,7 @@ const answerCorpusIndexSearch = async (
           indexId: route.indexId,
           revisionField: requireCorpusIndexManifest("case_law", generation)
             .projection.projectionRevisionField,
-          copies: applied.rows.map(({ id, appliedRevision }) => ({
-            id,
-            revision: appliedRevision,
-          })),
+          copies: routed.copies,
           filter: provisionKeyFilter,
         });
       },
@@ -5939,26 +5975,12 @@ const answerCorpusIndexSearch = async (
     reason: "rehydration_row_dropped",
     count: dispositions.excluded + dispositions.drift,
   });
-  // A page that asked for no excerpt has none missing.
-  if (projected.excerpts) {
-    reportMissingSearchSnippets({
-      ranked: searchPage.pageRanked,
-      servedIds,
-      snippetById,
-    });
-    reportCaseLawIncompleteAnswer({
-      surface: "search",
-      reason: "highlight_missing",
-      count: searchPage.pageRanked.filter(({ id }) => {
-        const snippet = snippetById.get(id);
-        return (
-          servedIds.has(id) &&
-          snippet !== undefined &&
-          !snippet.includes("<mark>")
-        );
-      }).length,
-    });
-  }
+  reportMissingExcerpts({
+    excerpts: projected.excerpts,
+    ranked: searchPage.pageRanked,
+    servedIds,
+    snippetById,
+  });
   reportCaseLawSearchStops({
     scan: searchPage.paginationOutcome,
     partialMatches,

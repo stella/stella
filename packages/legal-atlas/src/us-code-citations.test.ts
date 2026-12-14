@@ -566,6 +566,32 @@ describe("sections announced", () => {
       ["42 U.S.C. §§ 620-28, 670-79a", "620 628 670 679a", 0],
       ["42 U.S.C. §§ 1981-83(a)", "1981 1983(a)", 0],
       ["42 U.S.C. § 1983, §§ 1985-86", "1983 1985 1986", 0],
+      ["49 U.S.C. §§ 80101-80116", "80101 80116", 0],
+      ["28 U.S.C. § 2254(d)-2254(d)(8)", "2254(d) 2254(d)(8)", 0],
+      // Letters, paths and dashed numbers at either end.
+      ["28 U.S.C. §§ 1915-15a", "1915 1915a", 0],
+      ["42 U.S.C. §§ 1396a-96u", "1396a 1396u", 0],
+      ["42 U.S.C. §§ 1981(a)-83(b)", "1981(a) 1983(b)", 0],
+      ["42 U.S.C. §§ 5714-21-25", "5714-21 5714-25", 0],
+      ["42 U.S.C. §§ 300aa-10 to 34", "300aa-10 300aa-34", 0],
+      // A sign inside a list speaks for what follows it.
+      ["43 U.S.C. §§ 942-3, § 270-3", "942-3 270-3", 0],
+      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332 2201-02", 0],
+      ["15 U.S.C. §§ 1 and 2, § 3 of the Clayton Act", "1 2", 1],
+      ["28 U.S.C. § 1331, §§ 101-02 of the Clayton Act", "1331", 1],
+      // Open which section is cited, so none is.
+      ["42 U.S.C. § 2000e — 5(f)(1)", "", 1],
+      ["42 U.S.C. §§ 2000e – 2.", "", 1],
+      ["42 U.S.C. § 2000(e)-2", "", 1],
+      ["28 U.S.C. §§ 1331-32-33", "", 1],
+      ["18 U.S.C. § 45-6-204", "", 1],
+      ["42 U.S.C. §§ 2000e-5-2000e-9", "2000e-5 2000e-9", 0],
+      // The near end is certain, what follows it is not.
+      ["42 U.S.C. § 1983 – 2 years later", "1983", 1],
+      ["42 U.S.C. §§ 1981, 1983 – 12 claims", "1981 1983", 1],
+      ["42 U.S.C. §§ 401-34.1", "401", 1],
+      ["28 U.S.C. §§ 1331-42 U.S.C. § 1983", "1331", 0],
+      ["42 U.S.C. § 1983-28 U.S.C. § 1343", "1983", 0],
       // After a single sign, descending, or printed by the title: one section.
       ["42 U.S.C. § 1983-85", "1983-85", 0],
       ["43 U.S.C. § 270-3", "270-3", 0],
@@ -840,7 +866,9 @@ describe("references and anchors", () => {
     expect(normalizeUsCodeReference(reference)).toEqual(reference);
     expect(
       normalizeUsCodeReference({ ...reference, sectionSuffix: "e–2" }),
-    ).toMatchObject({ sectionSuffix: "e-2" });
+    ).toMatchObject({
+      sectionSuffix: "e-2",
+    });
     expect(normalizeUsCodeReference({ ...reference, letter: "a" })).toBeNull();
     expect(
       normalizeUsCodeReference({ ...reference, unit: "article" }),

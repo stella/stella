@@ -68,6 +68,8 @@ const revisionCases = [
   "28 U.S.C. §§ 1331–32, 1441-46 and 1391(a)",
   "28 U.S.C. § 2201-02",
   "43 U.S.C. § 270-3",
+  "28 U.S.C. §§ 1915-15a; 42 U.S.C. §§ 1981(a) to 83(b), § 2201-02",
+  "42 U.S.C. §§ 5714-21-25; 42 U.S.C. § 2000e — 5(f)(1); 49 U.S.C. §§ 80101-80116",
   "22 U.S.C. §§ 2291-4, 2291-5",
   "section 2201-02 of title 28, United States Code",
   "24 Order\n25 Discussion\n26 28 U.S.C. §§ 1331,\n27 1332 and\n28 1391(a)\n1 Conclusion",
@@ -162,7 +164,7 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  6: "7102b1e8b793aad66abb99d7788eb0e4cbf6acbe4378a680dc3d805c5882f2cc",
+  6: "fc3d6d40bf92a113e787c6ab2cb2dba485d868db8567b9f8852ec67373e4fc20",
 };
 
 test("the revision pins citation spans, targets and publisher identities", () => {
