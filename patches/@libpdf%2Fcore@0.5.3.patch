@@ -1,8 +1,7 @@
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 6e86c4afd1e326812f18ba49662e3c91faf717e1..108dcf0e111fa4530fc172d8db5b13bdce394f7a 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
-@@ -14591,10 +14591,66 @@ const GLYPH_TO_UNICODE = {
+@@ -14379,10 +14379,66 @@
  	sfthyphen: 173
  };
  /**
@@ -71,7 +70,7 @@ index 6e86c4afd1e326812f18ba49662e3c91faf717e1..108dcf0e111fa4530fc172d8db5b13bd
  }
  //#endregion
  //#region src/fonts/encodings/differences.ts
-@@ -35377,8 +35433,7 @@ function createEmbeddedFileStream(data, filename, options = {}) {
+@@ -35419,8 +35475,7 @@
  	const params = new PdfDict(paramsEntries);
  	const streamEntries = [["Type", PdfName.of("EmbeddedFile")], ["Params", params]];
  	if (mimeType) {
