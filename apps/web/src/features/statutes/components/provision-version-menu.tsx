@@ -430,9 +430,23 @@ const VersionRow = ({
   const selected = members.some((member) => member.id === selectedId);
   const expandable = members.length > 1;
   const trailing = (compare === null ? 0 : 1) + (expandable ? 1 : 0);
+  // The version that answers for today is labelled by its own status: where
+  // that is not proved current, the row does not say it is.
+  const displayStatus = resolveStatuteDisplayStatus({
+    status: target.status,
+    validFrom: target.versionValidFrom,
+  });
   const labels = [
     ...(inForce
-      ? [{ key: "in-force", text: t(STATUTE_STATUS_LABEL_KEYS.current) }]
+      ? [
+          {
+            key: "in-force",
+            text:
+              displayStatus === null
+                ? target.status
+                : t(STATUTE_STATUS_LABEL_KEYS[displayStatus]),
+          },
+        ]
       : []),
     ...(startLabel === null ? [] : [{ key: "start", text: startLabel }]),
   ];

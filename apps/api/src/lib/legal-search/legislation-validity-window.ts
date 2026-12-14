@@ -179,6 +179,20 @@ export const statedWindowCovers = (
   versionValidFrom <= day &&
   (versionValidTo === null || versionValidTo > day);
 
+/**
+ * Where a row's half-open window `[from, to)` stands on `day`. A consolidation
+ * published ahead of its start has not opened yet, it is never closed.
+ */
+export const windowStandingOn = (
+  { versionValidFrom, versionValidTo }: StoredWindow,
+  day: string,
+): "not-yet-open" | "open" | "closed" => {
+  if (versionValidFrom !== null && versionValidFrom > day) {
+    return "not-yet-open";
+  }
+  return versionValidTo === null || versionValidTo > day ? "open" : "closed";
+};
+
 /** Whether the version's window opens after `asOf`. */
 export const opensAfter = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
   sql`(${ref.validFrom} > ${asOf})`;

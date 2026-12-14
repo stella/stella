@@ -6,6 +6,7 @@ import type {
   LegalAnswerBasis,
   LegalResolveResponse,
 } from "@stll/api-contract/legal-resolve";
+import { isLegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import {
   type HungarianActDesignation,
   hungarianDesignationWorkEli,
@@ -68,6 +69,7 @@ import {
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
 import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
+import { windowStandingOn } from "@/api/lib/legal-search/legislation-validity-window";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
 import {
   legislationPublicReadDb,
@@ -391,20 +393,45 @@ const readWork = (work: WorkIdentifier, profile: LawProfile): CitedActRead => {
   };
 };
 
+type ResolvedStatute = Extract<
+  Awaited<ReturnType<typeof readPublicLegislationHandler>>,
+  { eli: string }
+>;
+
 /**
- * Where a version's half-open window `[from, to)` stands on `date`: in force,
- * not yet opened, or already closed. A consolidation published ahead of its
- * start date is not yet in force, never outdated.
+ * Where the resolved version stands on `date`. A publisher's statement
+ * (`repealed`, `draft`) answers as stated; otherwise the window decides, and
+ * an open one whose status the publisher left unknown is `unknown`.
  */
 const versionStatusOn = (
-  from: string | null,
-  to: string | null,
+  document: Pick<
+    ResolvedStatute,
+    "status" | "versionValidFrom" | "versionValidTo" | "wordingCheck"
+  >,
   date: string,
-): "current" | "not_yet_in_force" | "outdated" => {
-  if (from !== null && from > date) {
-    return "not_yet_in_force";
+) => {
+  const { status, wordingCheck } = document;
+  if (!isLegislationDocumentStatus(status)) {
+    return panic(`Unknown legislation status: ${status}`);
   }
-  return to === null || to > date ? "current" : "outdated";
+  if (status === "repealed" || status === "draft") {
+    return status;
+  }
+  if (wordingCheck === "date_unchecked") {
+    return "date_unchecked";
+  }
+  const standing = windowStandingOn(document, date);
+  switch (standing) {
+    case "not-yet-open":
+      return "not_yet_in_force";
+    case "closed":
+      return "outdated";
+    case "open":
+      return status === "unknown" ? "unknown" : "current";
+    default:
+      standing satisfies never;
+      return panic("Unhandled window standing");
+  }
 };
 
 type StructuredActRead =
@@ -699,10 +726,7 @@ const createLawResolver =
           panic("Resolved public-law provision has no reader URL"),
         inForce,
         wordingCheck: document.wordingCheck,
-        versionStatus:
-          document.wordingCheck === "date_unchecked"
-            ? "date_unchecked"
-            : versionStatusOn(inForce.from, inForce.to, legalDay),
+        versionStatus: versionStatusOn(document, legalDay),
         blocks: preview.blocks,
       },
     };

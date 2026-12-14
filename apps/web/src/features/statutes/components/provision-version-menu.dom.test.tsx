@@ -363,3 +363,20 @@ test("the Czech menu counts the versions with the right plural and names the cha
   expect(rows.at(1)).toContain("Změněno");
   expect(rows.at(-1)).toContain("Není v těchto 2 zněních zákona");
 });
+
+test.each([
+  ["repealed", en.statutes.status.repealed],
+  ["unknown", en.statutes.status.unknown],
+])(
+  "the version that answers for today is labelled %s where the act records it",
+  (status, label) => {
+    const { view } = renderMenu({
+      versions: VERSIONS.map((item) =>
+        item.id === V_2026.id ? { ...item, status } : item,
+      ),
+    });
+    const row = rowTexts(openMenu(view)).find((text) => text.includes("2024"));
+    expect(row).toContain(label);
+    expect(row).not.toContain(en.statutes.status.current);
+  },
+);

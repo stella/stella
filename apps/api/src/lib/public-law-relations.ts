@@ -985,6 +985,9 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   legislation_sources: {
     id: "required",
     descriptor: "required",
+    // When the source was last read: what an open window proves about today
+    // ends there. Declared one release before a migration grants it.
+    last_sync_at: "permitted",
   },
   legislation_work_identifiers: {
     source_id: "required",

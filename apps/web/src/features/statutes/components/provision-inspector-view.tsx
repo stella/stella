@@ -117,14 +117,15 @@ export const ProvisionInspectorView = ({
     versions === undefined ? payload.versionCount : availableVersions.length;
   const today = Temporal.Now.plainDateISO(Temporal.Now.timeZoneId()).toString();
   const currentVersion = pickVersionAt(
-    availableVersions.filter(
-      (version) =>
-        resolveStatuteDisplayStatus({
-          status: version.status,
-          validFrom: version.versionValidFrom,
-          today,
-        }) === "current",
-    ),
+    availableVersions.filter((version) => {
+      const displayStatus = resolveStatuteDisplayStatus({
+        status: version.status,
+        validFrom: version.versionValidFrom,
+        today,
+      });
+      // The newest wording stays reachable where its status is not proved.
+      return displayStatus === "current" || displayStatus === "unknown";
+    }),
     today,
   );
   const selectedVersion = availableVersions.find(
