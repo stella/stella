@@ -54,7 +54,7 @@ export const SettingsSidebar = ({
       className={cn(
         "bg-sidebar text-sidebar-foreground border-sidebar-border flex w-51 shrink-0 flex-col gap-3 overflow-hidden border-e px-4 pb-4",
         // The pages start below the title bar; the account closes the sidebar.
-        topInset === "titleBar" ? "pt-11" : "pt-4",
+        topInset === "titleBar" ? "pt-11" : "pt-6",
       )}
     >
       <ScrollArea axis="vertical" className="min-h-0 flex-1">

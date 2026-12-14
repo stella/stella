@@ -201,12 +201,13 @@ export const DesktopSidebarFooter = ({
             {name}
           </TruncatedText>
           {account.status === null ? null : (
+            // The status word is never cut: a long one wraps under its dot.
             <ListItemStatus
-              className="text-xs"
+              className="items-start text-xs text-pretty whitespace-normal [&>span:first-child]:mt-1.5"
               data-slot="sidebar-account-status"
               tone={account.status.tone}
             >
-              <TruncatedText>{account.status.label}</TruncatedText>
+              <span className="min-w-0">{account.status.label}</span>
             </ListItemStatus>
           )}
         </span>

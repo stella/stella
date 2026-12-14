@@ -239,19 +239,22 @@ export const TranscribeSidebar = ({
           </p>
         ) : null}
       </ScrollArea>
-      <DesktopSidebarFooter
-        account={account}
-        onOpenAccount={() => {
-          invoke("transcribe_open_settings").catch((error: unknown) => {
-            reportDesktopError({
-              code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-              operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
-              ...rejectionReason(error),
-              window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
+      {/* The footer keeps the sidebar's own inset from its edges. */}
+      <div className="px-2.5 pb-2">
+        <DesktopSidebarFooter
+          account={account}
+          onOpenAccount={() => {
+            invoke("transcribe_open_settings").catch((error: unknown) => {
+              reportDesktopError({
+                code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+                operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+                ...rejectionReason(error),
+                window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
+              });
             });
-          });
-        }}
-      />
+          }}
+        />
+      </div>
     </nav>
   );
 };

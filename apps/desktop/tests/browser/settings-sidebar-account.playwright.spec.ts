@@ -45,18 +45,27 @@ const withServer = (
 /** The status line's box and whether its word was cut. */
 const statusLine = async (page: Page) =>
   page.locator("[data-slot=sidebar-account-status]").evaluate((line) => {
-    const word = line.querySelector<HTMLElement>("[data-slot=truncated-text]");
+    const word = line.lastElementChild;
+    const button = line.closest("button");
     return {
-      height: line.getBoundingClientRect().height,
-      lineHeight: Number.parseFloat(getComputedStyle(line).lineHeight),
-      statusCut: word === null ? null : word.scrollWidth > word.clientWidth,
+      // Inside its button, and nothing in it hidden behind an ellipsis.
+      inside:
+        button !== null &&
+        line.getBoundingClientRect().right <=
+          button.getBoundingClientRect().right + 0.5,
+      lines: Math.round(
+        line.getBoundingClientRect().height /
+          Number.parseFloat(getComputedStyle(line).lineHeight),
+      ),
+      statusCut:
+        word instanceof HTMLElement && word.scrollWidth > word.clientWidth,
       text: line.textContent,
     };
   });
 
 for (const { name, account } of ACCOUNT_STATES) {
   for (const width of [SETTINGS_WINDOW_MIN_WIDTH, 760]) {
-    test(`the sidebar's ${name} status reads whole on one row at ${width} px`, async ({
+    test(`the sidebar's ${name} status reads whole at ${width} px`, async ({
       page,
     }) => {
       await openSettingsWindow(page, "about", {
@@ -71,8 +80,10 @@ for (const { name, account } of ACCOUNT_STATES) {
       ).toBeVisible();
 
       const line = await statusLine(page);
-      expect(line.height).toBeLessThanOrEqual(line.lineHeight + 1);
+      // A long status wraps under its dot rather than being cut.
       expect(line.statusCut).toBe(false);
+      expect(line.inside).toBe(true);
+      expect(line.lines).toBeLessThanOrEqual(2);
       // The host is on General, never in the sidebar.
       expect(line.text).not.toContain(LONG_HOST);
     });
@@ -105,5 +116,7 @@ test("a long name is cut on one row and the status stays whole", async ({
   }));
   expect(box.cut).toBe(true);
   expect(box.height).toBeLessThanOrEqual(box.lineHeight + 1);
-  expect((await statusLine(page)).statusCut).toBe(false);
+  const line = await statusLine(page);
+  expect(line.statusCut).toBe(false);
+  expect(line.lines).toBe(1);
 });
