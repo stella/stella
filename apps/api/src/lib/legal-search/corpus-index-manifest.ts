@@ -2177,6 +2177,15 @@ export const corpusIndexManifestIsPartial = (
   manifest.route.scope !== undefined;
 
 /**
+ * Whether the generation routes any jurisdiction, each to an index of its
+ * own, so the code cannot name its routes: they are the ones its projection
+ * states name (`corpus-index-named-routes.ts`).
+ */
+export const corpusIndexRouteSetIsOpen = (
+  manifest: CorpusIndexManifest,
+): boolean => manifest.route.type === "jurisdiction";
+
+/**
  * The jurisdictions the generation is limited to, in declaration order: those
  * of a partial case-law generation, or of a legislation generation that
  * records its countries. Null when it takes every jurisdiction.
@@ -2319,3 +2328,17 @@ export const requireCorpusIndexIdForManifest = (
       return panic(`Unhandled route: ${String(manifest.route)}`);
   }
 };
+
+/**
+ * The jurisdiction an index of an open route set holds: the inverse of
+ * `corpusIndexIdFromManifest` there, where each index holds one.
+ */
+export const corpusIndexOpenRouteJurisdiction = (
+  manifest: CorpusIndexManifest,
+  indexId: string,
+): string =>
+  corpusIndexRouteSetIsOpen(manifest)
+    ? requireCorpusIndexIdForManifest(manifest, indexId)
+        .slice(`${manifest.generation}_`.length)
+        .toUpperCase()
+    : panic(`${manifest.generation} declares its routes`);

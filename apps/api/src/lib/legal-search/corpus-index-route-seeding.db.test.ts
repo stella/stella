@@ -385,6 +385,39 @@ test("a route that did not exist when the walk began stays unseeded until a pass
   ).toEqual(["seeded", "seeded"]);
 });
 
+test("a route only the states still name is seeded like the ones the documents route to", async () => {
+  // The state was handed out before the document changed its country.
+  await standUpUnseeded(async (tx) => {
+    await insertDocuments(tx, [{ n: 1, country: "CZE" }]);
+  });
+  await register("legislation_v2", "building");
+  await standUpUnseeded(async (tx) => {
+    await tx.insert(corpusIndexProjectionStates).values({
+      family: "legislation",
+      generation: "legislation_v2",
+      entityId: documentId(1),
+      desiredAction: "upsert",
+      desiredEpoch: 1n,
+      desiredFingerprint: "1".repeat(64),
+      desiredIndexId: "legislation_v2_svk",
+    });
+  });
+  const routes = async () =>
+    (await readSeedings(LEGISLATION))?.routes.map(
+      ({ indexId, state }) => [indexId, state] as const,
+    );
+  expect(await routes()).toEqual([
+    ["legislation_v2_cze", "unseeded"],
+    ["legislation_v2_svk", "unseeded"],
+  ]);
+  await advance(LEGISLATION, 5);
+  expect(await advance(LEGISLATION, 5)).toMatchObject({ type: "completed" });
+  expect(await routes()).toEqual([
+    ["legislation_v2_cze", "seeded"],
+    ["legislation_v2_svk", "seeded"],
+  ]);
+});
+
 test("a generation that records its countries is seeded on each of them and takes no row of another", async () => {
   const target = {
     family: "legislation",

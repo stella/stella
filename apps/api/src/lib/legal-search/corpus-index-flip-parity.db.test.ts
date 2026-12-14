@@ -16,6 +16,10 @@ import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
+  type CorpusIndexFlipGivenUp,
+  readCorpusIndexFlipGivenUpTx,
+} from "@/api/lib/legal-search/corpus-index-flip-give-up";
+import {
   CORPUS_INDEX_FLIP_WALK_CAP,
   type CorpusIndexFlipParity,
   readCorpusIndexFlipParity,
@@ -25,13 +29,17 @@ import {
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SERVING = "case_law_v7";
 const CANDIDATE = "case_law_v10";
 
-/** A side's route, and the route an entity can have been applied to before it moved. */
-type SideRoutes = { wanted: string; moved: string };
+/**
+ * A side's route, the route an entity can have been applied to before it
+ * moved, and the index of the country a flip back gives up.
+ */
+type SideRoutes = { wanted: string; moved: string; givenUp?: string };
 
 const ROUTES = {
   serving: { wanted: "case_law_v7_cs_sk", moved: "case_law_v7_pol" },
@@ -66,6 +74,7 @@ type LegislationGeneration = "legislation_v3" | "legislation_v4";
 const legislationRoutes = (generation: LegislationGeneration) => ({
   wanted: `${generation}_cze`,
   moved: `${generation}_svk`,
+  givenUp: `${generation}_usa`,
 });
 
 const legislationPair = ({
@@ -82,10 +91,15 @@ const legislationPair = ({
     },
   }) as const satisfies FlipPair;
 
+const FLIP_BACK = legislationPair({
+  serving: "legislation_v4",
+  candidate: "legislation_v3",
+});
+
 /** The flip to a new generation and the flip back from it. */
 const LEGISLATION_PAIRS = [
   legislationPair({ serving: "legislation_v3", candidate: "legislation_v4" }),
-  legislationPair({ serving: "legislation_v4", candidate: "legislation_v3" }),
+  FLIP_BACK,
 ] as const;
 
 const ENTITY_COUNT = 12;
@@ -194,6 +208,8 @@ type ModelApplied =
 type ModelSide = {
   /** A generation that holds no index for the entity's country drops it. */
   holds: "recorded" | "outside";
+  /** Set when the generation files the entity in the country given up. */
+  country?: "given_up";
   applied: ModelApplied;
   work: WorkStatus;
   /** When the state was created, and when its current desired state was. */
@@ -272,6 +288,42 @@ const entityArbitrary: fc.Arbitrary<ModelEntity> = fc.record({
   candidate: fc.option(sideArbitrary, { freq: 4 }),
 });
 
+const filedAs = (side: ModelSide | null, givenUp: boolean): ModelSide | null =>
+  side === null || !givenUp ? side : { ...side, country: "given_up" };
+
+/**
+ * Entities of the country a flip back gives up beside the others. Both
+ * generations file one by the same canonical country, so they disagree on it
+ * only now and then. A candidate copy in the given-up index is as rare: one
+ * is enough to refuse the give-up.
+ */
+const givingUpEntityArbitrary: fc.Arbitrary<ModelEntity> = fc
+  .record({
+    entity: entityArbitrary,
+    givenUp: fc.boolean(),
+    disagree: fc.constantFrom(false, false, false, false, false, true),
+    held: fc.integer({ min: 0, max: 24 }).map((n) => n === 0),
+  })
+  .map(({ entity, givenUp, disagree, held }) => {
+    const candidate = filedAs(entity.candidate, givenUp !== disagree);
+    return {
+      ...entity,
+      serving: filedAs(entity.serving, givenUp),
+      candidate:
+        candidate?.country === "given_up" &&
+        candidate.applied.type === "upsert" &&
+        !held
+          ? { ...candidate, applied: { ...candidate.applied, moved: true } }
+          : candidate,
+    };
+  });
+
+/** The index the generation wants the entity in, when it wants it. */
+const wantedRoute = (routes: SideRoutes, { country }: ModelSide): string =>
+  country === "given_up"
+    ? (routes.givenUp ?? panic("The pair gives no country up"))
+    : routes.wanted;
+
 const appliedEpoch = (entity: ModelEntity, applied: ModelApplied): number =>
   applied.type === "none"
     ? panic("Nothing applied has no epoch")
@@ -316,6 +368,8 @@ type ExpectedRegression = {
 
 type Outcome =
   | { type: "fine" }
+  /** Lost with the country the flip gives up. */
+  | { type: "given_up" }
   | { type: "exempt"; kind: "not_shown" | "stale" }
   | { type: "missing"; entityId: string }
   | { type: "regression"; regression: ExpectedRegression };
@@ -325,6 +379,7 @@ const expectedOutcome = (
   entity: ModelEntity,
   index: number,
   pair: FlipPair,
+  givesUp: boolean,
 ): Outcome => {
   const { serving, candidate } = entity;
   if (serving === null) {
@@ -365,6 +420,10 @@ const expectedOutcome = (
   ) {
     return { type: "fine" };
   }
+  // What readers lose is a copy of the country they are shown it in.
+  if (givesUp && serving.country === "given_up") {
+    return { type: "given_up" };
+  }
   const kind = candidateShown ? "stale" : "not_shown";
   // Whatever route it sits in, a named copy proven gone or being deleted is
   // not work the candidate finishes by itself.
@@ -397,7 +456,7 @@ const expectedOutcome = (
     regression: {
       entityId: entityId(index),
       // A shown decision wants an upsert, so the candidate wants its route.
-      route: pair.routes.candidate.wanted,
+      route: wantedRoute(pair.routes.candidate, candidate),
       kind,
       servingEpoch: BigInt(servingEpoch),
       candidateEpoch: candidateEpoch === null ? null : BigInt(candidateEpoch),
@@ -406,9 +465,13 @@ const expectedOutcome = (
 };
 
 /** The brute-force oracle: every decision, both generations, no index. */
-const expectedParity = (entities: readonly ModelEntity[], pair: FlipPair) => {
+const expectedParity = (
+  entities: readonly ModelEntity[],
+  pair: FlipPair,
+  givesUp: boolean,
+) => {
   const outcomes = entities.map((entity, index) =>
-    expectedOutcome(entity, index, pair),
+    expectedOutcome(entity, index, pair, givesUp),
   );
   return {
     regressions: outcomes.flatMap((outcome) =>
@@ -504,7 +567,7 @@ const writeSide = async (
   const { applied } = side;
   const desired =
     wantedAction(entity, side) === "upsert"
-      ? `'upsert', ${entity.epoch}, ${fingerprint(entity.epoch)}, '${routes.wanted}'`
+      ? `'upsert', ${entity.epoch}, ${fingerprint(entity.epoch)}, '${wantedRoute(routes, side)}'`
       : `'erase', ${entity.epoch}, NULL, NULL`;
   let appliedValues = "NULL, NULL, NULL, false, NULL, NULL, NULL";
   if (applied.type === "erase") {
@@ -512,7 +575,7 @@ const writeSide = async (
   }
   if (applied.type === "upsert") {
     const epoch = appliedEpoch(entity, applied);
-    const indexId = applied.moved ? routes.moved : routes.wanted;
+    const indexId = applied.moved ? routes.moved : wantedRoute(routes, side);
     const revision = revisionId(GENERATION_INDEX[generation], index);
     const columns = namedRevisionColumns(applied.named);
     await run(`
@@ -568,6 +631,7 @@ type ReadOptions = {
   family?: CorpusFamily;
   candidate?: string;
   pageBudget?: number;
+  givenUp?: readonly CorpusIndexFlipGivenUp[];
   /** Runs inside the transaction with this ordinal, before its work. */
   beforeTransaction?: { ordinal: number; run: () => Promise<void> };
 };
@@ -576,6 +640,7 @@ const readParity = async ({
   family = "case_law",
   candidate = CANDIDATE,
   pageBudget = 1000,
+  givenUp = [],
   beforeTransaction,
 }: ReadOptions = {}) => {
   let ordinal = 0;
@@ -592,6 +657,7 @@ const readParity = async ({
     family,
     candidate,
     exemptMinutes: EXEMPT_MINUTES,
+    givenUp,
     coverage: { pageSize: 2, pageBudget, resumeFrom: null },
   });
 };
@@ -648,15 +714,55 @@ const candidateSide = (
   desired,
 });
 
-/** The read judges `pair` as the oracle does, entity by entity. */
+/** What giving USA up with the flip back answers on the rows written now. */
+const readGivenUp = async () =>
+  await db.transaction(
+    async (tx) =>
+      await readCorpusIndexFlipGivenUpTx(testTransaction(tx), {
+        family: FLIP_BACK.family,
+        serving: FLIP_BACK.serving,
+        candidate: FLIP_BACK.candidate,
+        countries: ["USA"],
+      }),
+  );
+
+/** The copies lost by giving USA up, or why the oracle refuses it. */
+const expectedGivenUp = (
+  entities: readonly ModelEntity[],
+): number[] | "country_held" | "country_not_named" => {
+  const names = (entity: ModelEntity, side: ModelSide | null) => ({
+    copy:
+      side?.country === "given_up" &&
+      side.applied.type === "upsert" &&
+      !side.applied.moved,
+    wanted:
+      side?.country === "given_up" && wantedAction(entity, side) === "upsert",
+  });
+  const candidates = entities.map((entity) => names(entity, entity.candidate));
+  if (candidates.some(({ copy }) => copy)) {
+    return "country_held";
+  }
+  if (!candidates.some(({ wanted }) => wanted)) {
+    return "country_not_named";
+  }
+  return [
+    entities.filter((entity) => names(entity, entity.serving).copy).length,
+  ];
+};
+
+/** The written model, judged as the oracle judges it, entity by entity. */
 const assertMatchesOracle = async (
   entities: readonly ModelEntity[],
   pair: FlipPair,
+  givenUp: readonly CorpusIndexFlipGivenUp[] = [],
 ) => {
-  await writeModel(entities, pair);
-  const expected = expectedParity(entities, pair);
+  const expected = expectedParity(entities, pair, givenUp.length > 0);
   const parity = requireParity(
-    await readParity({ family: pair.family, candidate: pair.candidate }),
+    await readParity({
+      family: pair.family,
+      candidate: pair.candidate,
+      givenUp,
+    }),
   );
   const regressions = exactRegressions(parity);
   expect(
@@ -714,6 +820,7 @@ describe("corpus index flip parity", () => {
             maxLength: ENTITY_COUNT,
           }),
           async (entities) => {
+            await writeModel(entities, CASE_LAW_PAIR);
             await assertMatchesOracle(entities, CASE_LAW_PAIR);
           },
         ),
@@ -736,6 +843,7 @@ describe("corpus index flip parity", () => {
           }),
           async (pair, entities) => {
             await registerLegislationPair(pair);
+            await writeModel(entities, pair);
             await assertMatchesOracle(entities, pair);
           },
         ),
@@ -744,6 +852,120 @@ describe("corpus index flip parity", () => {
     },
     propertyTestTimeout(300_000),
   );
+
+  test(
+    "corpus-index.flip-back-accepts-only-the-given-up-country",
+    async () => {
+      await registerLegislationPair(FLIP_BACK);
+      await assertProperty(
+        "corpus-index.flip-back-accepts-only-the-given-up-country",
+        fc.asyncProperty(
+          fc.array(givingUpEntityArbitrary, {
+            minLength: 1,
+            maxLength: ENTITY_COUNT,
+          }),
+          async (entities) => {
+            await writeModel(entities, FLIP_BACK);
+            // Not named, the country's losses count like any other.
+            await assertMatchesOracle(entities, FLIP_BACK);
+            const expected = expectedGivenUp(entities);
+            const givenUp = await readGivenUp();
+            expect(
+              Result.isOk(givenUp)
+                ? givenUp.value.map(({ lostCopies }) => lostCopies)
+                : givenUp.error.reason,
+            ).toEqual(expected);
+            if (Result.isOk(givenUp)) {
+              await assertMatchesOracle(entities, FLIP_BACK, givenUp.value);
+            }
+          },
+        ),
+        { numRuns: 96 },
+      );
+    },
+    propertyTestTimeout(300_000),
+  );
+
+  test("a given-up country's backlog past the walk cap neither stops the decision nor hides another country's loss", async () => {
+    await registerLegislationPair(FLIP_BACK);
+    const unapplied = candidateSide({ type: "none" });
+    const lost = shownBySince(unapplied);
+    await writeModel(
+      [
+        {
+          ...lost,
+          serving: filedAs(lost.serving, true),
+          candidate: filedAs(lost.candidate, true),
+        },
+      ],
+      FLIP_BACK,
+    );
+    for (const work of ["eligible", "blocked"] as const) {
+      // db-await-in-loop: one backlog per walk that would meet it
+      await run(`
+        INSERT INTO corpus_index_projection_states
+          (family, generation, entity_id, desired_action, desired_epoch,
+           desired_fingerprint, desired_index_id, work_status,
+           failure_attempts, last_failure_kind, last_failure_message)
+        SELECT 'legislation', '${FLIP_BACK.candidate}',
+          ('00000000-0000-4000-${work === "blocked" ? "b" : "a"}000-' || lpad(n::text, 12, '0'))::uuid,
+          'upsert', 1, ${fingerprint(1)}, '${FLIP_BACK.routes.candidate.givenUp}',
+          '${work}',
+          ${work === "blocked" ? "3, 'append_rejected', 'cap fixture'" : "0, NULL, NULL"}
+        FROM generate_series(1, ${CORPUS_INDEX_FLIP_WALK_CAP + 1}) AS n
+      `);
+    }
+    const back = {
+      family: FLIP_BACK.family,
+      candidate: FLIP_BACK.candidate,
+    } as const;
+    expect(requireParity(await readParity(back)).verdict).toMatchObject({
+      type: "undecided",
+      reason: "walk_capped",
+    });
+    const accepted = async () => {
+      const givenUp = await readGivenUp();
+      return requireParity(
+        await readParity({
+          ...back,
+          givenUp: Result.isOk(givenUp)
+            ? givenUp.value
+            : panic(`Not given up: ${givenUp.error.message}`),
+        }),
+      );
+    };
+    expect((await accepted()).verdict).toEqual({ type: "no_regression" });
+    // One more statute the candidate files in the given-up country while
+    // readers are shown it in another one: nobody gave that one up.
+    await writeSide(
+      lost,
+      1,
+      lost.serving ?? panic("fixture"),
+      FLIP_BACK.serving,
+      FLIP_BACK.routes.serving,
+    );
+    await writeSide(
+      lost,
+      1,
+      { ...unapplied, country: "given_up" },
+      FLIP_BACK.candidate,
+      FLIP_BACK.routes.candidate,
+    );
+    const { regressions, verdict } = await accepted();
+    expect(verdict).toEqual({
+      type: "regressions",
+      missing: 0,
+      regressions: 1,
+    });
+    expect(regressions.sample).toMatchObject([
+      {
+        entityId: entityId(1),
+        kind: "not_shown",
+        route: FLIP_BACK.routes.candidate.givenUp,
+      },
+    ]);
+    await clearProjection();
+  });
 
   test.each([...LEGISLATION_PAIRS])(
     "a version $serving answers with is never left to the lag of $candidate",
