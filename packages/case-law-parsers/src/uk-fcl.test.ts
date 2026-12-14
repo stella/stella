@@ -282,3 +282,68 @@ describe("LegalDocML tribunal decision", () => {
     expect(result.documentAst.blocks.length).toBeGreaterThan(200);
   });
 });
+
+test("keeps authorialNote footnotes attached to their host paragraph without splitting it", () => {
+  const withNote = xml.replace(
+    "</judgmentBody>",
+    `<paragraph eId="para_fn_host"><num>99.</num><content><p>The court considered the earlier rule<authorialNote marker="1" eId="f0001"><p>First footnote paragraph.</p><p>Second footnote paragraph.</p></authorialNote> before deciding the appeal.</p></content></paragraph></judgmentBody>`,
+  );
+  const result = parse(withNote).unwrap();
+  const hostIndex = result.documentAst.blocks.findIndex(
+    ({ id }) => id === "para_fn_host",
+  );
+  expect(hostIndex).toBeGreaterThan(-1);
+  const host = result.documentAst.blocks[hostIndex];
+  expect(host?.type).toBe("paragraph");
+  expect(host?.plainText).toBe(
+    "99. The court considered the earlier rule1 before deciding the appeal.",
+  );
+  const firstNote = result.documentAst.blocks[hostIndex + 1];
+  const secondNote = result.documentAst.blocks[hostIndex + 2];
+  expect(firstNote?.type === "paragraph" ? firstNote.note : undefined).toEqual({
+    type: "footnote",
+    label: "1",
+    noteId: "f0001",
+  });
+  expect(firstNote?.id).toBe("f0001");
+  expect(firstNote?.plainText).toBe("First footnote paragraph.");
+  expect(
+    secondNote?.type === "paragraph" ? secondNote.note : undefined,
+  ).toEqual({
+    type: "footnote",
+    label: "1",
+    noteId: "f0001",
+  });
+  expect(secondNote?.plainText).toBe("Second footnote paragraph.");
+});
+
+test("handles nested blockList, mixed table cells, num-prefix notes, and empty authorialNotes", () => {
+  const withEdgeNotes = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `<paragraph eId="para_edge_notes"><num>100.<authorialNote marker="a" eId="f_num"><p>Note attached to number.</p></authorialNote></num><content><p>Host text<authorialNote marker="b" eId="f_list"><blockList><item><p>Item alpha.</p></item><item><p>Item beta.</p></item></blockList></authorialNote> and empty<authorialNote marker="c" eId="f_empty"><img src="x.png"/></authorialNote> end.</p></content></paragraph><table><tr><td>Cell intro<authorialNote marker="d" eId="f_cell"><p>Cell note.</p></authorialNote><p>Cell second line.</p></td></tr></table></judgmentBody>`,
+  );
+  const result = parse(withEdgeNotes).unwrap();
+  const blocks = result.documentAst.blocks;
+  const hostIndex = blocks.findIndex(({ id }) => id === "para_edge_notes");
+  expect(hostIndex).toBeGreaterThan(-1);
+  const host = blocks[hostIndex];
+  expect(host?.type).toBe("paragraph");
+  expect(host?.plainText).toBe("100.a Host textb and emptyc end.");
+  // Empty note marker is an unlinked superscript (not a dangling #f_empty link).
+  expect(
+    host?.type === "paragraph" &&
+      host.inlines.some(
+        (inline) => inline.type === "link" && inline.href === "#f_empty",
+      ),
+  ).toBe(false);
+  expect(blocks.some(({ id }) => id === "f_num")).toBe(true);
+  expect(blocks.some(({ plainText }) => plainText === "Item alpha.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Item beta.")).toBe(true);
+  expect(blocks.some(({ plainText }) => plainText === "Cell note.")).toBe(true);
+  expect(
+    blocks.some(({ plainText }) => plainText === "Cell second line."),
+  ).toBe(true);
+});

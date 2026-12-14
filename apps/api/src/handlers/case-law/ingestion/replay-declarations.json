@@ -1245,5 +1245,11 @@
     "parserVersion": 31,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "uk-fcl",
+    "parserVersion": 9,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
   }
 ]
