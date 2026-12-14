@@ -105,15 +105,15 @@ export const useDisplayIdentity = (): DisplayIdentity | null => {
   return identity;
 };
 
+const APPEARANCE_ICONS = {
+  dark: MoonIcon,
+  light: SunIcon,
+  system: MonitorIcon,
+} as const satisfies Record<DesktopAppearance, typeof MonitorIcon>;
+
 const AppearanceIcon = ({ appearance }: { appearance: DesktopAppearance }) => {
-  switch (appearance) {
-    case "light":
-      return <SunIcon aria-hidden="true" className="size-3.5" />;
-    case "dark":
-      return <MoonIcon aria-hidden="true" className="size-3.5" />;
-    case "system":
-      return <MonitorIcon aria-hidden="true" className="size-3.5" />;
-  }
+  const Icon = APPEARANCE_ICONS[appearance];
+  return <Icon aria-hidden="true" className="size-3.5" />;
 };
 
 const failureMessage = (cause: unknown, fallback: string): string => {
@@ -178,7 +178,7 @@ export const DesktopAppearanceMenuButton = ({
             value={appearance}
           >
             {DESKTOP_APPEARANCES.map((choice) => (
-              <MenuRadioItem key={choice} value={choice}>
+              <MenuRadioItem closeOnClick key={choice} value={choice}>
                 {t(`appearance.choices.${choice}`)}
               </MenuRadioItem>
             ))}
@@ -192,20 +192,17 @@ export const DesktopAppearanceMenuButton = ({
 type FooterStatusKey =
   "accountLinked" | "connectionExpired" | "reconnectNeeded" | "notConnected";
 
-const statusMeta = (
-  identity: DisplayIdentity,
-): { key: FooterStatusKey; tone: "success" | "warning" | "neutral" } => {
-  switch (identity.status) {
-    case "connected":
-      return { key: "accountLinked", tone: "success" };
-    case "reconnectRequired":
-      return { key: "reconnectNeeded", tone: "warning" };
-    case "expired":
-      return { key: "connectionExpired", tone: "warning" };
-    case "disconnected":
-      return { key: "notConnected", tone: "neutral" };
-  }
-};
+const STATUS_META = {
+  connected: { key: "accountLinked", tone: "success" },
+  disconnected: { key: "notConnected", tone: "neutral" },
+  expired: { key: "connectionExpired", tone: "warning" },
+  reconnectRequired: { key: "reconnectNeeded", tone: "warning" },
+} as const satisfies Record<
+  DisplayIdentity["status"],
+  { key: FooterStatusKey; tone: "success" | "warning" | "neutral" }
+>;
+
+const statusMeta = (identity: DisplayIdentity) => STATUS_META[identity.status];
 
 /** Shared sidebar footer for desktop windows: signed-in identity on the left
  *  (opens Settings when clicked) and a quick appearance toggle on the right. */
