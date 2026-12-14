@@ -11,6 +11,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { plTkAdapter } from "@stll/case-law-adapters/pl-tk";
@@ -34,6 +35,7 @@ import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/so
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createSha256 } from "@stll/sha256/node";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -85,6 +87,7 @@ import {
   RECONCILIATION_SETTLED_RECHECK_MS,
   SLICE_WALK_REASON,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
+import * as walkStore from "@/api/handlers/case-law/ingestion/reconciliation-walk-store";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { metadataWithDecisionAbsorption } from "@/api/lib/case-law/decision-absorption";
@@ -93,6 +96,7 @@ import {
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { PUBLICATION_APPLY_MS } from "@/api/lib/case-law/publication-ranges";
 import { reserveWholeSourceDocumentRequests } from "@/api/lib/case-law/whole-source-request-ledger";
 import {
   advanceCorpusIngestionCheckpoint,
@@ -109,6 +113,7 @@ import {
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { rememberIsirStrikeOffs } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
+import * as reconciliationStore from "@/api/lib/legal-search/reconciliation-store";
 import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
 import {
   REMOVALS_ENABLED_CONFIG,
@@ -748,7 +753,7 @@ test("a planned continuation that expires while taking the lease is discarded", 
     sourceId,
     slice: OWED_SLICE,
     reason: "retry",
-    readerRevision: "engine-fixture",
+    readerRevision: "drain:engine-fixture",
     observedAt: NOW,
     expiresAt,
     phase: "listing",
@@ -958,12 +963,12 @@ test.each([
     const outcome = await runUnit(sourceId, reconciliation);
     expect(attempted).toEqual([first, refused]);
     expect(outcome).toMatchObject({
-      type: "worked",
+      type: "yielded",
       summary: { written: 1, deferred: 2, parked: 0 },
     });
     expect(await ledgerRow(sourceId, OWED_SLICE)).toMatchObject({
-      reported: 3,
-      collected: 1,
+      reported: 2,
+      collected: 0,
     });
     const source = (
       await db
@@ -1175,8 +1180,6 @@ test("a walk dates the whole source's total by when its listing finished", async
 });
 
 test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
-  // Two listed misses, a budget of one: the walk fetches one and records the
-  // other as deferred, so the slice stays short and is selected again.
   const sourceId = await seedSource();
   await seedSlice({
     sourceId,
@@ -1198,10 +1201,18 @@ test("a walk ingests no more than the unit's slice budget and defers the rest", 
   const outcome = await runUnitWith({ sourceId, sliceIngestBudget: 1 });
 
   expect(outcome).toMatchObject({
-    type: "worked",
+    type: "yielded",
     summary: { slice: OWED_SLICE, keyable: 2, parked: 1, deferred: 1 },
   });
   expect(builds).toHaveLength(1);
+  expect(
+    logs.records.some(
+      ({ message, attributes }) =>
+        message === "case_law.reconciliation.turn_finished" &&
+        attributes?.["slice"] === OWED_SLICE &&
+        attributes["deferred"] === 1,
+    ),
+  ).toBe(true);
 });
 
 test("a whole-source slice that owes decisions is walked next, under its own declared budget", async () => {
@@ -1588,7 +1599,7 @@ test("a whole-source slice spends at most its declared document requests in a UT
   };
 
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
-    type: "worked",
+    type: "yielded",
     summary: {
       slice: day(0),
       reason: SLICE_WALK_REASON.TIP,
@@ -1603,18 +1614,24 @@ test("a whole-source slice spends at most its declared document requests in a UT
     requests: 3,
   });
 
-  // Whatever else the source owes (the stub lists the same items on every
-  // slice the sweep reaches), the spent slice is not walked again today.
-  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
-    type: "worked",
-    summary: { slice: day(0) },
+  expect(await runUnitWith({ sourceId, reconciliation })).toEqual({
+    type: "idle",
   });
+  expect(listed).toHaveLength(2);
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => new Date(day(1)),
+    }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0, parked: 1 },
+  });
+  expect(builds).toHaveLength(2);
 });
 
-test("a backlog walk that stores nothing is not due again before the next UTC day", async () => {
-  // The day has room for a hundred requests; the walk's one item is parked
-  // and the other deferred by the count budget, so it stored nothing. Without
-  // the rule the slice, still owed one item, would be walked again at once.
+test("a durable park advances the backlog without spending the whole day", async () => {
   const sourceId = await seedSource();
   await seedSlice({
     sourceId,
@@ -1643,7 +1660,7 @@ test("a backlog walk that stores nothing is not due again before the next UTC da
   };
 
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
-    type: "worked",
+    type: "yielded",
     summary: {
       slice: OWED_SLICE,
       reason: SLICE_WALK_REASON.BACKLOG,
@@ -1654,12 +1671,13 @@ test("a backlog walk that stores nothing is not due again before the next UTC da
   });
   expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toEqual({
     day: toUtcDateString(NOW),
-    requests: 100,
+    requests: 1,
   });
-  expect(await runUnitWith({ sourceId, reconciliation })).not.toMatchObject({
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE },
+    summary: { slice: OWED_SLICE, parked: 1, deferred: 0 },
   });
+  expect(listed).toHaveLength(2);
 });
 
 const readRollover = async (sourceId: SafeId<"caseLawSource">) =>
@@ -1699,7 +1717,7 @@ test("a build whose requests run past UTC midnight counts on the new day too", a
   });
 
   expect(outcome).toMatchObject({
-    type: "worked",
+    type: "yielded",
     summary: { slice: day(0), deferred: 1 },
   });
   expect(builds).toHaveLength(1);
@@ -1782,7 +1800,7 @@ test("two attempts abandoned at midnight leave one next-day charge per source", 
   // dispatch a second request in the same crossing window, even while the
   // current day still has space for its cost.
   expect(await start(secondStop)).toMatchObject({
-    type: "worked",
+    type: "yielded",
     summary: { deferred: 2 },
   });
   expect(dispatched).toBe(1);
@@ -1916,7 +1934,7 @@ test("a walk out of clock defers the rest of its budget rather than overrunning"
   });
 
   expect(outcome).toMatchObject({
-    type: "worked",
+    type: "yielded",
     summary: { slice: OWED_SLICE, keyable: 2, deferred: 1 },
   });
   expect(builds).toHaveLength(1);
@@ -1962,7 +1980,7 @@ test("the politeness pause cannot carry a fetch past the budget", async () => {
   });
 
   expect(outcome).toMatchObject({
-    type: "worked",
+    type: "yielded",
     summary: { slice: OWED_SLICE, keyable: 2, deferred: 1 },
   });
   expect(builds).toHaveLength(1);
@@ -4506,19 +4524,15 @@ test("a revised HUDOC listing with absent text parks without credit and leaves t
     sliceIngestBudget: 1,
   }).finally(() => testFetchState.restore());
   expect(first).toMatchObject({
-    type: "worked",
-    summary: { written: 0, parked: 1 },
+    type: "yielded",
+    summary: { written: 0, parked: 1, deferred: 1 },
   });
-  await db
-    .update(caseLawCoverageSlices)
-    .set({ checkedAt: addUtcDays(NOW, -2) })
-    .where(
-      and(
-        eq(caseLawCoverageSlices.sourceId, sourceId),
-        eq(caseLawCoverageSlices.slice, OWED_SLICE),
-      ),
-    );
-  await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 });
+  expect(
+    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0 },
+  });
   expect(builds).toEqual([next]);
 });
 
@@ -5060,4 +5074,618 @@ test("every park disposition is counted once", () => {
     attempts: 3,
   });
   expect(counts).toEqual({ deferred: 2, parked: 1, terminal: 1 });
+});
+
+test(
+  "a listed identity is held or accounted for before the source goes idle",
+  async () => {
+    await assertProperty(
+      "a listed identity is held or accounted for before the source goes idle",
+      fc.asyncProperty(
+        fc.array(
+          fc.constantFrom("held", "available", "unavailable", "refused"),
+          { minLength: 2, maxLength: 8 },
+        ),
+        fc.array(fc.integer({ min: 1, max: 4 }), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        fc.boolean(),
+        fc.boolean(),
+        async (generated, limits, paginated, expire) => {
+          // A successful first write isolates proof expiry from parked retry deadlines.
+          const states = expire
+            ? ["available", ...generated.slice(1), "available"]
+            : generated;
+          const sourceId = await seedSource();
+          const items = states.map(
+            (_, index) =>
+              ({
+                identity: {
+                  type: "document",
+                  sourceDocumentId: String(1001 + index),
+                },
+                payload: String(1001 + index),
+              }) as const,
+          );
+          for (const [index, { payload: id }] of items.entries()) {
+            const state = states[index];
+            if (state === "held") {
+              // db-await-in-loop: construct the initial held set before admitting the first turn
+              await seedDecision({
+                sourceId,
+                sourceDocumentId: id,
+                caseNumber: id,
+                isListingOnly: false,
+              });
+            }
+          }
+          let reads = 0;
+          const fetched: string[] = [];
+          const reconciliation: SourceReconciliation = {
+            ...stubReconciliation,
+            firstSlice: day(0),
+            sliceOf: () => day(0),
+            tipWindowDays: 1,
+            previousSlice: () => null,
+            listSlicePage: async ({ page }) => {
+              reads += 1;
+              return {
+                totalPages: paginated ? 2 : 1,
+                items: paginated
+                  ? items.filter((_, i) => i % 2 === page)
+                  : items,
+              };
+            },
+            buildDecision: async (payload) => {
+              const index = items.findIndex((item) => item.payload === payload);
+              if (index === -1 || typeof payload !== "string") {
+                return panic("Unlisted identity");
+              }
+              fetched.push(payload);
+              if (states[index] === "refused") {
+                throw await publisherSourceRefusalError({
+                  adapterKey: ADAPTER_KEYS.COE_ECHR,
+                  message: "Publisher declined the document request",
+                });
+              }
+              return states[index] === "available"
+                ? { type: "built", decision: plainDecision(payload) }
+                : { type: "detail-unavailable" };
+            },
+          };
+          const expected = items
+            .filter((_, index) => states[index] !== "held")
+            .map(({ payload }) => payload);
+          for (let turn = 0; turn <= items.length; turn += 1) {
+            // db-await-in-loop: each turn observes only durable progress from the last lease
+            const result = await runUnitWith({
+              sourceId,
+              reconciliation,
+              now: () => (expire && turn > 0 ? addUtcDays(NOW, 1) : NOW),
+              sliceIngestBudget:
+                turn === 0 ? 1 : (limits[turn % limits.length] ?? 1),
+            });
+            if (result.type === "idle") {
+              break;
+            }
+            const owed = expected.length - fetched.length;
+            expect(result).toMatchObject({
+              type: owed > 0 ? "yielded" : "worked",
+              summary: { deferred: owed },
+            });
+            expect(turn).toBeLessThan(items.length);
+          }
+          expect(fetched.toSorted()).toEqual(expected);
+          expect(reads).toBe((paginated ? 4 : 2) * (expire ? 2 : 1));
+          const held = await db
+            .select({ id: caseLawDecisions.sourceDocumentId })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, sourceId));
+          const tracked = await db
+            .select({
+              key: caseLawReconciliationItems.identityKey,
+              reason: caseLawReconciliationItems.lastError,
+            })
+            .from(caseLawReconciliationItems)
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+          for (const [index, { payload: id }] of items.entries()) {
+            const state = states[index];
+            if (state === "unavailable" || state === "refused") {
+              expect(tracked).toContainEqual({
+                key: `document:${id}`,
+                reason:
+                  state === "unavailable"
+                    ? "detail-unavailable"
+                    : expect.any(String),
+              });
+            } else {
+              expect(held).toContainEqual({ id });
+            }
+          }
+        },
+      ),
+      { numRuns: 12 },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test("both large tips and due retries get a turn within two proof days", async () => {
+  const sourceId = await seedSource();
+  const sliceRetries: SliceRetrySchedule = new Map();
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    sliceOf: () => day(0),
+    buildDecision: async () => ({ type: "unkeyable" }),
+    listSlicePage: async (options) => {
+      listed.push(options);
+      return {
+        totalPages: 1,
+        items: Array.from({ length: 4 }, (_, index) => ({
+          identity: {
+            type: "document",
+            sourceDocumentId: options.slice + index,
+          },
+          payload: { index },
+        })),
+      };
+    },
+  };
+  let at = NOW;
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      sliceRetries,
+      now: () => at,
+      sliceIngestBudget: 1,
+    });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { slice: day(0), deferred: 3 },
+  });
+  const crawl = await acquireCaseLawSourceIngestionLease({
+    scopedDb: createIngestionRoleScopedDb(db),
+    sourceId,
+  });
+  if (crawl === null) {
+    panic("Expected the crawl to acquire the source");
+  }
+  try {
+    expect(await run()).toEqual({ type: "crawl-held" });
+  } finally {
+    await crawl.release();
+  }
+  await seedItem(sourceId, "document:812", {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: NOW,
+  });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { slice: day(0), deferred: 2 },
+  });
+  at = addUtcDays(NOW, 1);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { slice: day(-1), deferred: 3 },
+  });
+  at = addUtcDays(NOW, 2);
+  await expireReconciliationContinuations(createIngestionRoleScopedDb(db), at);
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { slice: day(0), deferred: 1 },
+  });
+  expect(listed).toHaveLength(6);
+  expect(await ledgerRow(sourceId, day(0))).toBeUndefined();
+  expect(await ledgerRow(sourceId, day(-1))).toBeUndefined();
+});
+
+test("finishing a drain makes the other tip immediately selectable", async () => {
+  const sourceId = await seedSource();
+  const sliceRetries: SliceRetrySchedule = new Map();
+  const run = async () =>
+    await runUnitWith({ sourceId, sliceRetries, sliceIngestBudget: 1 });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { slice: day(0) },
+  });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0) },
+  });
+  expect(await run()).toMatchObject({ summary: { slice: day(-1) } });
+});
+
+test("an expired proof is replaced by the changed listing without resting", async () => {
+  let changed = false;
+  const sourceId = await seedSource();
+  const reconciliation = {
+    ...stubReconciliation,
+    firstSlice: day(0),
+    listSlicePage: async (options: ReconciliationSlicePageOptions) => {
+      const page = await stubReconciliation.listSlicePage(options);
+      return changed
+        ? {
+            totalPages: 1,
+            items: [
+              {
+                identity: {
+                  type: "document" as const,
+                  sourceDocumentId: "1234",
+                },
+                payload: "1234",
+              },
+            ],
+          }
+        : page;
+    },
+    sliceOf: () => day(0),
+    previousSlice: () => null,
+    buildDecision: async () => ({ type: "unkeyable" }) as const,
+  };
+  expect(
+    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
+  ).toMatchObject({ type: "yielded" });
+  expect(listed).toHaveLength(2);
+  changed = true;
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => addUtcDays(NOW, 1),
+    }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0, keyable: 1, terminal: 1 },
+  });
+  expect(listed).toHaveLength(4);
+});
+
+test("an application replay without progress backs off and keeps the verified pages", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  expect(await runUnitWith({ sourceId, sliceIngestBudget: 1 })).toMatchObject({
+    type: "yielded",
+  });
+  const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
+  const stalled = await rejectionOf(
+    runUnitWith({
+      sourceId,
+      now: clock.now,
+      sleep: async () => clock.age(),
+    }),
+  );
+  expect(stalled).toMatchObject({
+    message: "Reconciliation application made no progress",
+  });
+  expect(await runUnitWith({ sourceId, now: clock.now })).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0 },
+  });
+  expect(listed).toHaveLength(2);
+  expect(builds).toHaveLength(2);
+});
+
+const activeWalk = async (sourceId: SafeId<"caseLawSource">) =>
+  (
+    await db
+      .select()
+      .from(caseLawReconciliationWalks)
+      .where(eq(caseLawReconciliationWalks.sourceId, sourceId))
+      .limit(1)
+  ).at(0);
+
+test("a short refusal holds the unfinished prefix until the publisher reopens", async () => {
+  const sourceId = await seedSource();
+  const hold = 60_000;
+  let at = NOW;
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    publisherRefusalHoldMs: hold,
+    buildDecision: async (payload) => {
+      builds.push(payload);
+      if (builds.length === 2) {
+        throw await publisherSourceRefusalError({
+          adapterKey: ADAPTER_KEYS.COE_ECHR,
+          message: "Request held",
+          retryAfter: "60",
+        });
+      }
+      return { type: "unkeyable" };
+    },
+  };
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => at,
+      sliceIngestBudget: 1,
+    });
+  expect(await run()).toMatchObject({ type: "yielded" });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { deferred: 1 },
+  });
+  expect(await activeWalk(sourceId)).toMatchObject({
+    phase: "applying",
+    appliedThrough: 1,
+  });
+  expect(await ledgerRow(sourceId, day(0))).toBeUndefined();
+  expect(await run()).toEqual({ type: "idle" });
+  at = new Date(NOW.getTime() + hold + 1);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0 },
+  });
+  expect(builds).toEqual([
+    LISTING_ITEMS[0],
+    LISTING_ITEMS[1],
+    LISTING_ITEMS[1],
+  ]);
+  expect(listed).toHaveLength(2);
+});
+
+test("a final park keeps the request day open after a backlog write", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: OWED_SLICE,
+      ingestBudget: 1,
+      dailyDocumentRequests: 10,
+      documentRequestsOf: () => 1,
+    },
+    buildDecision: async (payload) =>
+      payload === LISTING_ITEMS[0]
+        ? {
+            type: "built",
+            decision: plainDecision(
+              LISTING_ITEMS[0].odkaz.split("/").at(-1) ??
+                panic("Missing identity"),
+            ),
+          }
+        : { type: "detail-unavailable" },
+  };
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "yielded",
+    summary: { written: 1 },
+  });
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { parked: 1, written: 0 },
+  });
+  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toMatchObject({
+    requests: 2,
+  });
+  expect(await ledgerRow(sourceId, OWED_SLICE)).toMatchObject({ collected: 1 });
+});
+
+test("a repeated revision mismatch preserves the cursor and rejects each turn before other work", async () => {
+  const sourceId = await seedSource();
+  const sliceRetries: SliceRetrySchedule = new Map();
+  const run = async () =>
+    await runUnitWith({ sourceId, sliceRetries, sliceIngestBudget: 1 });
+  expect(await run()).toMatchObject({ type: "yielded" });
+  await seedItem(sourceId, "document:812", {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: NOW,
+  });
+  const park = spyOn(
+    reconciliationStore,
+    "parkReconciliationItem",
+  ).mockResolvedValue({ outcome: "revision-mismatch" });
+  const stalled = { message: "Reconciliation application made no progress" };
+  expect(await rejectionOf(run())).toMatchObject(stalled);
+  expect(await rejectionOf(run())).toMatchObject(stalled);
+  expect(await activeWalk(sourceId)).toMatchObject({
+    appliedThrough: 1,
+    slice: day(0),
+  });
+  expect(listed).toHaveLength(2);
+  park.mockRestore();
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0) },
+  });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+});
+
+test("a superseded observation retires its pages without stamping coverage", async () => {
+  const sourceId = await seedSource();
+  expect(await runUnitWith({ sourceId, sliceIngestBudget: 1 })).toMatchObject({
+    type: "yielded",
+  });
+  spyOn(
+    reconciliationStore,
+    "refreshTrackedReconciliationItems",
+  ).mockResolvedValueOnce({ outcome: "superseded" });
+  expect(await runUnitWith({ sourceId })).toMatchObject({
+    summary: { deferred: 2 },
+  });
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(await ledgerRow(sourceId, day(0))).toBeUndefined();
+  expect(await runUnitWith({ sourceId })).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0 },
+  });
+  expect(listed).toHaveLength(4);
+});
+
+test("publication application yields at its own deadline and resumes without another listing", async () => {
+  const sourceId = await seedSource();
+  const clock = publisherPacedClock(PUBLICATION_APPLY_MS + 1);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    buildDecision: async (payload) => {
+      builds.push(payload);
+      clock.age();
+      return { type: "unkeyable" };
+    },
+  };
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      adapterKey: ADAPTER_KEYS.CZ_US,
+      reconciliation,
+      now: clock.now,
+    });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { deferred: 1 },
+  });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0 },
+  });
+  expect(listed).toHaveLength(2);
+  expect(builds).toEqual(LISTING_ITEMS);
+});
+
+test("a reader change fences unfinished applications in both rollout directions", async () => {
+  const sourceId = await seedSource();
+  expect(await runUnitWith({ sourceId, sliceIngestBudget: 1 })).toMatchObject({
+    type: "yielded",
+  });
+  const walk = await activeWalk(sourceId);
+  if (walk === undefined) {
+    panic("Expected an unfinished walk");
+  }
+  // The earlier importer compares the revision with the bare adapter key.
+  const legacyRevision = "engine-fixture";
+  expect(walk.readerRevision).not.toBe(legacyRevision);
+  await db
+    .update(caseLawReconciliationWalks)
+    .set({ readerRevision: legacyRevision, appliedThrough: 2 })
+    .where(eq(caseLawReconciliationWalks.id, walk.id));
+  expect(await runUnitWith({ sourceId })).toMatchObject({
+    type: "worked",
+    summary: { parked: 1 },
+  });
+  expect(listed).toHaveLength(4);
+  expect(builds).toEqual(LISTING_ITEMS);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+});
+
+test("a single page that fits the turn never stages a walk", async () => {
+  const sourceId = await seedSource();
+  const begin = spyOn(walkStore, "beginReconciliationWalk");
+  expect(await runUnitWith({ sourceId })).toMatchObject({
+    type: "worked",
+    summary: { deferred: 0 },
+  });
+  expect(begin).not.toHaveBeenCalled();
+});
+
+test("an initial whole-source drain reserves requests before its first coverage counts", async () => {
+  const sourceId = await seedSource();
+  const reconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: day(0),
+      ingestBudget: 1,
+      dailyDocumentRequests: 10,
+      documentRequestsOf: () => 1,
+    },
+  };
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "yielded",
+    summary: { parked: 1 },
+  });
+  expect(await wholeSourceSpend(sourceId, day(0))).toMatchObject({
+    requests: 1,
+  });
+  expect(await ledgerRow(sourceId, day(0))).toMatchObject({
+    reported: null,
+    collected: null,
+  });
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+  });
+  expect(await ledgerRow(sourceId, day(0))).toMatchObject({
+    reported: 2,
+    collected: 0,
+    walkError: null,
+  });
+});
+
+test("a revision-aware retry can use the single walk after a tip expires", async () => {
+  const sourceId = await seedSource();
+  const rows = [hudocListing("001-181820"), hudocListing("001-181821")];
+  const retry = hudocListing("001-181822");
+  const walk = hudocReviewWalk(rows);
+  const retryWalk = hudocReviewWalk([retry]);
+  const reconciliation: SourceReconciliation = {
+    ...walk,
+    listSlicePage: async (options) => {
+      const page = await (
+        options.slice === OWED_SLICE ? retryWalk : walk
+      ).listSlicePage(options);
+      return options.slice === OWED_SLICE
+        ? {
+            ...page,
+            totalPages: 2,
+            items: options.page === 0 ? page.items : [],
+          }
+        : page;
+    },
+    buildDecision: async () => ({ type: "unkeyable" }),
+  };
+  expect(
+    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
+  ).toMatchObject({ type: "yielded" });
+  await seedItem(sourceId, `document:${retry.columns.itemid}`, {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: NOW,
+    payload: retry,
+  });
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => addUtcDays(NOW, 1),
+    }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", terminal: 1 },
+  });
+  expect(await activeWalk(sourceId)).toBeUndefined();
+});
+
+test("verification can paginate without losing the single-page application order", async () => {
+  const sourceId = await seedSource();
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (options) => {
+      const firstPass = listed.length === 0;
+      const response = await stubReconciliation.listSlicePage(options);
+      return firstPass
+        ? response
+        : {
+            totalPages: 2,
+            items: response.items
+              .toReversed()
+              .slice(options.page, options.page + 1),
+          };
+    },
+  };
+  expect(
+    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
+  ).toMatchObject({ type: "yielded" });
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+  });
+  expect(listed).toHaveLength(3);
+  expect(builds).toEqual(LISTING_ITEMS);
 });
