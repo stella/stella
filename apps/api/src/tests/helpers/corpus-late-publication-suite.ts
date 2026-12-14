@@ -58,6 +58,7 @@ import {
   corpusEngineMutationBase,
   waitForEveryShardPublished,
 } from "@/api/tests/helpers/corpus-engine-publication";
+import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -668,10 +669,12 @@ export const describeLatePublication = (family: CorpusFamily) =>
           // index's is seconds and every shard has published, so the barrier is
           // moved to the present. A cleanup claim is due by the database clock,
           // which a test clock cannot move.
-          await db
-            .update(corpusIndexProjectionIntents)
-            .set({ appendPublishBarrierAt: sql`clock_timestamp()` })
-            .where(inArray(corpusIndexProjectionIntents.entityId, entityIds));
+          await travelCorpusProjectionClock(pglite, async () => {
+            await db
+              .update(corpusIndexProjectionIntents)
+              .set({ appendPublishBarrierAt: sql`clock_timestamp()` })
+              .where(inArray(corpusIndexProjectionIntents.entityId, entityIds));
+          });
           // An excess count retires at once, on the database clock.
           expect(await generation.drainNow(entityIds)).toMatchObject({
             retired: 1,

@@ -52,6 +52,7 @@ import {
   createRawCorpusEngineIndex,
   waitForEveryShardPublished,
 } from "@/api/tests/helpers/corpus-engine-publication";
+import { seedCorpusProjectionIntentHistory } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -657,16 +658,18 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
       // The engine holds nothing of it, so its delete settles at once; this
       // generation's readers cannot tell copies apart, so its entity waits
       // for that before it is appended again.
-      await db
-        .update(corpusIndexProjectionIntents)
-        .set({
-          status: "settled",
-          cleanupStartedAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
-          deleteOpstamp: 1n,
-          deleteTaskCreatedAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
-          settledAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
-        })
-        .where(eq(corpusIndexProjectionIntents.id, lease.intentId));
+      await seedCorpusProjectionIntentHistory(pglite, async () => {
+        await db
+          .update(corpusIndexProjectionIntents)
+          .set({
+            status: "settled",
+            cleanupStartedAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+            deleteOpstamp: 1n,
+            deleteTaskCreatedAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+            settledAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+          })
+          .where(eq(corpusIndexProjectionIntents.id, lease.intentId));
+      });
       await db
         .update(corpusIndexProjectionStates)
         .set({ retryNotBefore: new Date(0) })
@@ -711,7 +714,10 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
       // A count never falls: an excess retires at the first census.
       expect(
         await drainAfterAcceptance(entityIds, PUBLISH_DELAY_MS + 1000),
-      ).toMatchObject({ retired: 1, applied: 0 });
+      ).toMatchObject({
+        retired: 1,
+        applied: 0,
+      });
       const [state] = await statesOf(entityIds);
       expect(state?.appliedRevision).toBeNull();
     },
