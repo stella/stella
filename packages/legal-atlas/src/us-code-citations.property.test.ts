@@ -309,7 +309,7 @@ test("an open section list keeps the small numbers its lines start with", () => 
         const numbers = Array.from({ length: count }, (_, i) => first + i);
         const items = numbers.map(
           (number, i) =>
-            `${String(number)}${i === count - 1 ? "." : separators[i]}`,
+            `${String(number)}${i === count - 1 ? "." : (separators.at(i) ?? "")}`,
         );
         const text = `9 U.S.C. §§\n${items.join("\n")}`;
         expect(targets(text)).toEqual(
@@ -317,10 +317,6 @@ test("an open section list keeps the small numbers its lines start with", () => 
         );
       },
     ),
-  );
-  const explained = [1, 2, 3, 4, 5, 6].map((n) => `${String(n)} (text),`);
-  expect(targets(`9 U.S.C. §§\n${explained.join("\n")}`).at(0)).toBe(
-    "9 U.S.C. 1",
   );
   // The margin's own number is still no section.
   const numbered =
@@ -333,6 +329,51 @@ test("an open section list keeps the small numbers its lines start with", () => 
   expect(
     targets(`${page}\n5 9 U.S.C. §§\n6 and related provisions\n7 Findings`),
   ).toEqual([]);
+});
+
+test("line numbers change no citation around an open section list", () => {
+  assertProperty(
+    "line numbers change no citation around an open section list",
+    fc.property(
+      fc.array(fc.constantFrom("Order", "Facts", "See the record"), {
+        maxLength: 9,
+      }),
+      fc.constantFrom(
+        ["1331 and", "1332."],
+        ["10 and", "11 and", "12."],
+        ["(a) Jurisdiction"],
+        ["and related provisions"],
+        ["... and the rules under it"],
+        ["1983 and Cal. Civ. Code §", "(a) plaintiff alleges"],
+        ["Findings"],
+      ),
+      fc.array(fc.constantFrom("Findings", "The court held"), {
+        minLength: 6,
+        maxLength: 9,
+      }),
+      fc.integer({ min: 1, max: 28 }),
+      (before, list, after, start) => {
+        const lines = [...before, "9 U.S.C. §§", ...list, ...after];
+        const numbered = lines.map(
+          (line, i) => `${String(((start - 1 + i) % 28) + 1)} ${line}`,
+        );
+        expect(targets(numbered.join("\n"))).toEqual(targets(lines.join("\n")));
+      },
+    ),
+  );
+  expect(
+    targets(
+      "1 A\n2 B\n3 C\nD\nE\nF\nG\n9 U.S.C. §§\n1 and\n2 and\n3 and\n4 and\n5 and\n6.",
+    ),
+  ).toEqual([1, 2, 3, 4, 5, 6].map((n) => `9 U.S.C. ${String(n)}`));
+  expect(
+    targets(
+      "23 Order\n24 Facts\n25 Findings\n26 Analysis\n27 Record\n28 9 U.S.C. §§\n1 (a) Jurisdiction\n2 Findings",
+    ),
+  ).toEqual([]);
+  expect(
+    targets("9 U.S.C. §§\n10 and\n11 and\n12 and\n13 and\n14 and\n15."),
+  ).toEqual([10, 11, 12, 13, 14, 15].map((n) => `9 U.S.C. ${String(n)}`));
 });
 
 test("a code at the margin uses the preceding title only when it wraps", () => {

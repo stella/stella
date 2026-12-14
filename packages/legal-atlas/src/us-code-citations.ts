@@ -200,11 +200,11 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
 const GAP = String.raw`(?:\n\u2007*(?!\u2007)|[^\S\n])`;
 
 const OPENS_SECTION_LIST = /§[^\S\n]*$/u;
-const CONTINUES_SECTION_LIST = /(?:[,;&]|\b(?:and|or|to|through))[^\S\n]*$/iu;
-// A list's own number is followed by what a list prints; on numbered paper
-// prose or the section itself follows.
+// An item printed on its own line holds its number and what separates it from
+// the next one. A margin number has the page's own text after it.
 const LISTED_SECTION =
-  /^[^\S\r\n]*[1-9]\d?[^\S\r\n]*(?:[,;&.(]|(?:and|or|to|through)\b)/iu;
+  /^[^\S\n]*[1-9]\d?(?:[^\S\n]*(?:[,;&]|(?:and|or|to|through)\b))+[^\S\n]*$/iu;
+const LAST_LISTED_SECTION = /^[^\S\n]*[1-9]\d?[^\S\n]*[.;,)]*[^\S\n]*$/u;
 
 // A page's line numbers stay within two digits; a column of years or of
 // section numbers does not.
@@ -213,16 +213,21 @@ const blankMargins = (text: string): string => {
   const run: [number, string, number][] = [];
   let previous = 0;
   let nonblank = 0;
-  let listOpen = false;
+  let list: "closed" | "opened" | "continued" = "closed";
   for (const [index, line] of lines.entries()) {
     if (!line.trim()) {
       continue;
     }
     nonblank += 1;
-    const listed: boolean = listOpen && LISTED_SECTION.test(line);
-    listOpen =
-      OPENS_SECTION_LIST.test(line) ||
-      (listed && CONTINUES_SECTION_LIST.test(line));
+    if (list !== "closed" && LISTED_SECTION.test(line)) {
+      list = "continued";
+      continue;
+    }
+    if (list === "continued" && LAST_LISTED_SECTION.test(line)) {
+      list = "closed";
+      continue;
+    }
+    list = OPENS_SECTION_LIST.test(line) ? "opened" : "closed";
     const digits = /^[^\S\r\n]*([1-9]\d?)(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
     if (digits === undefined) {
       continue;
@@ -230,12 +235,6 @@ const blankMargins = (text: string): string => {
     const number = parseIntegerToken(digits, {
       sign: "unsigned",
     }).unwrapOr(Number.NaN);
-    // A number that goes on from the margin above it is the margin's.
-    const inMargin = run.length > 0 && number === previous + 1;
-    if (listed && !inMargin) {
-      run.length = 0;
-      continue;
-    }
     if (number !== previous + 1 && !(number === 1 && previous > 1)) {
       run.length = 0;
     }
