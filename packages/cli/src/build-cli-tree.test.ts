@@ -10,6 +10,7 @@ import { projectDeploymentCommands } from "./deployment-command-projection.js";
 import { flagKey } from "./flag-name.js";
 import { insertCapabilities } from "./generate-capability-tree.js";
 import { generatedRouteMap as curatedRouteMap } from "./generated/route-map.js";
+import { HANDWRITTEN_CLI_COMMANDS } from "./handwritten-commands.js";
 import { RESERVED_FLAG_KEYS } from "./reserved-flag-keys.js";
 import type { FlagSpec, RouteNode } from "./route-types.js";
 
@@ -282,5 +283,41 @@ describe("buildApp: deployment command projection", () => {
     const all = new Map(briefs(buildApp(generatedRouteMap).root, []));
     expect([...projected.keys()]).toEqual([...all.keys()]);
     assertNoDisabledMarker(projected);
+  });
+});
+
+describe("handwritten CLI command manifest", () => {
+  test("enumerates every non-generated top-level route and validates its capability dependencies", () => {
+    const generatedTopLevel = new Set(
+      generatedRouteMap.kind === "route"
+        ? Object.keys(generatedRouteMap.children)
+        : [],
+    );
+    const root = buildApp(generatedRouteMap).root;
+    const topLevelRoutes =
+      "getAllEntries" in root
+        ? root.getAllEntries().map((entry) => entry.name.original)
+        : [];
+    const handwrittenActual = topLevelRoutes
+      .filter((name) => !generatedTopLevel.has(name))
+      .toSorted();
+
+    expect(handwrittenActual).toEqual(
+      Object.keys(HANDWRITTEN_CLI_COMMANDS).toSorted(),
+    );
+
+    const catalogEntries =
+      parseCapabilityCatalog(readCapabilityCatalog()) ??
+      panic("Expected the exported capability catalog");
+    const catalogIds = new Set(catalogEntries.map((entry) => entry.id));
+
+    for (const [command, spec] of Object.entries(HANDWRITTEN_CLI_COMMANDS)) {
+      for (const capabilityId of spec.capabilities) {
+        expect(
+          catalogIds.has(capabilityId),
+          `Handwritten command "${command}" references unknown capability "${capabilityId}"`,
+        ).toBe(true);
+      }
+    }
   });
 });
