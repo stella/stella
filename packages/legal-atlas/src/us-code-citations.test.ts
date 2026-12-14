@@ -7,12 +7,14 @@ import {
   parseUsCodeAnchor,
   parseUsCodeReference,
   parseUsCodeWorkIdentifier,
+  readUsCodeCitations,
   usCodeAnchor,
   usCodeReference,
   usCodeWorkEli,
   usCodeWorkIdentifier,
 } from "./us-code-citations";
 import type { LocatedUsCodeCitation } from "./us-code-citations";
+import { LISTED_PATHS_MAX, TEXT_LISTED_PATHS_MAX } from "./us-code-path-list";
 
 /** `42 U.S.C. 1983(a)(1) et seq.`, then the printed span it was read from. */
 const read = (text: string): readonly [string, string][] =>
@@ -196,9 +198,17 @@ const FORMS: readonly Case[] = [
     ],
   ],
   [
+    // One section without a sign announces no list: see `sections announced`.
     "12 U.S.C. 2601, 2603-2605, 2607, 3353, 5511; 15 U.S.C. 1601 et seq.",
     [
       ["12 U.S.C. 2601", "12 U.S.C. 2601"],
+      ["15 U.S.C. 1601 et seq.", "15 U.S.C. 1601 et seq."],
+    ],
+  ],
+  [
+    "12 U.S.C. §§ 2601, 2603-2605, 2607, 3353, 5511; 15 U.S.C. 1601 et seq.",
+    [
+      ["12 U.S.C. 2601", "12 U.S.C. §§ 2601"],
       ["12 U.S.C. 2603", "2603"],
       ["12 U.S.C. 2605", "2605"],
       ["12 U.S.C. 2607", "2607"],
@@ -447,6 +457,264 @@ describe("locateUsCodeCitations", () => {
     expect(found.map(({ start }) => start)).toEqual(
       found.map(({ start }) => start).toSorted((left, right) => left - right),
     );
+  });
+});
+
+describe("readUsCodeCitations", () => {
+  test("counts the ranges it reads and the citations that name no section", () => {
+    const counts = [
+      "42 U.S.C. § 1983 and 28 U.S.C. §§ 1331, 1343",
+      "42 U.S.C. §§ 1981-1983",
+      "8 U.S.C. § 1229a(c)(6)-(7)",
+      "12 C.F.R. pt. 1026",
+      "50 U.S.C. app. § 501",
+      "15 U.S.C. § 168111",
+      "the U.S.C. and its titles",
+      "section 1915A of title 28, United States Code, governs",
+    ].map((text) => {
+      const { citations, ranges, refused } = readUsCodeCitations(text);
+      return [text, citations.length, ranges, refused];
+    });
+    expect(counts).toEqual([
+      ["42 U.S.C. § 1983 and 28 U.S.C. §§ 1331, 1343", 3, 0, 0],
+      ["42 U.S.C. §§ 1981-1983", 2, 1, 0],
+      ["8 U.S.C. § 1229a(c)(6)-(7)", 2, 1, 0],
+      ["12 C.F.R. pt. 1026", 0, 0, 1],
+      ["50 U.S.C. app. § 501", 0, 0, 1],
+      ["15 U.S.C. § 168111", 0, 0, 1],
+      ["the U.S.C. and its titles", 0, 0, 0],
+      ["section 1915A of title 28, United States Code, governs", 1, 0, 0],
+    ]);
+  });
+});
+
+/** The sections with their paths, and what was left out: refused, unproven, undecided. */
+const keysOf = (text: string) => {
+  const { citations, refused, unproven, undecided } = readUsCodeCitations(text);
+  return [
+    citations
+      .map(
+        ({ work, path }) =>
+          `${work.section}${path.map((label) => `(${label})`).join("")}`,
+      )
+      .join(" "),
+    refused,
+    unproven,
+    undecided,
+  ];
+};
+
+describe("sections announced", () => {
+  test("a number after one section is a section only where the print shows it", () => {
+    for (const [text, sections, unproven] of [
+      // Another citation, a year, a docket number, a heading.
+      ["42 U.S.C. § 1983, 100 Stat. 1234", "1983", 1],
+      ["42 U.S.C. § 1983, 2020 WL 12345", "1983", 1],
+      ["42 U.S.C. § 1983, 9th Cir. 2020", "1983", 1],
+      ["42 U.S.C. § 1983, 12-3456", "1983", 1],
+      ["42 U.S.C. § 1983; 1. Background", "1983", 1],
+      ["42 U.S.C. § 1983, and 2) the claim", "1983", 1],
+      ["42 U.S.C. § 1983, 1985", "1983", 1],
+      ["42 U.S.C. § 1983 and 1985", "1983", 1],
+      ["42 U.S.C. §§ 78n(d) and 78n(e), 1970, as amended", "78n(d) 78n(e)", 1],
+      ["42 U.S.C. §§ 1981, 1983; 2. Background", "1981 1983", 1],
+      ["42 U.S.C. §§ 1, 3, 12-3456", "1 3", 1],
+      // Part of a date, a docket number, an edition, a quantity, an act.
+      ["42 U.S.C. §§ 1983, 1988, 10/12/2020", "1983 1988", 1],
+      ["42 U.S.C. §§ 1983, 1988, 1:20-cv-01234", "1983 1988", 1],
+      ["42 U.S.C. §§ 1983, 1988, 20-cv-1234", "1983 1988", 1],
+      ["42 U.S.C. §§ 1983, 1988, 2020-1234", "1983 1988", 1],
+      ["28 U.S.C. §§ 1, 2, 3d ed.", "1 2", 1],
+      ["11 U.S.C. §§ 101, 362, 500 dollars", "101 362", 1],
+      ["42 U.S.C. §§ 1983, 1988, 2020, as amended", "1983 1988", 1],
+      ["42 U.S.C. §§ 1983, 1988, 1. Background", "1983 1988", 1],
+      ["42 U.S.C. §§ 1983, 1988 and 12 claims", "1983 1988", 1],
+      ["20 C.F.R. § 404.1520, 12.34 percent", "404.1520", 1],
+      ["20 C.F.R. § 404.1520, 19.50 per hour", "404.1520", 1],
+      // A sign or a path of its own, the number before it, or a plural.
+      ["42 U.S.C. § 1983 and § 1985", "1983 1985", 0],
+      ["42 U.S.C. § 1983, 1985(3)", "1983 1985(3)", 0],
+      ["42 U.S.C. § 2000e, 2000e-5", "2000e 2000e-5", 0],
+      ["42 U.S.C. §§ 1981, 1983 and 1985", "1981 1983 1985", 0],
+      ["42 U.S.C. sections 1981 and 1983", "1981 1983", 0],
+      ["18 U.S.C. §§ 371, 1956, 1957", "371 1956 1957", 0],
+      ["18 U.S.C. §§ 924(a), 1963.", "924(a) 1963", 0],
+      ["18 U.S.C. §§ 1111 and 2. The", "1111 2", 0],
+      ["15 U.S.C. §§ 1, 2. The", "1 2", 0],
+      ["15 U.S.C. §§ 77b, 77d and others", "77b 77d", 0],
+      ["42 U.S.C. §§ 1396, 1396a-1396u (1992)", "1396 1396a 1396u", 0],
+      ["28 C.F.R. §§ 16.22(b); 16.24. They", "16.22(b) 16.24", 0],
+      ["40 C.F.R. §§ 122.21, 124.1-124.21.", "122.21 124.1 124.21", 0],
+      ["20 C.F.R. § 404.1520, 404.1521", "404.1520 404.1521", 0],
+      ["20 C.F.R. 404.1565 and 416.965).", "404.1565 416.965", 0],
+      ["20 C.F.R. § 404.1565, 3.5 percent", "404.1565", 1],
+      // A section of another act.
+      ["42 U.S.C. § 1983 and § 5 of the Clayton Act", "1983", 1],
+      // A range is printed as one number.
+      ["42 U.S.C. § 1981-1983", "1981 1983", 0],
+      ["42 U.S.C. § 1981 to 1983", "1981", 1],
+      ["42 U.S.C. § 2000e to 2000e-17", "2000e 2000e-17", 0],
+      ["42 U.S.C. § 1983-85", "1983-85", 0],
+    ] as const) {
+      expect([text, ...keysOf(text)]).toEqual([text, sections, 0, unproven, 0]);
+    }
+  });
+
+  test("the first number after a code without a sign must stand as a section", () => {
+    for (const [text, sections, unproven] of [
+      ["28 U.S.C. 1331", "1331", 0],
+      ["28 U.S.C. 1331 (2018)", "1331", 0],
+      ["42 U.S.C. 2000e", "2000e", 0],
+      ["42 U.S.C. 2018 ed.", "", 1],
+      ["42 U.S.C. 2018 ed., § 1983", "", 1],
+      ["42 U.S.C. 2018 Supp. III", "", 1],
+      // A number before the sign is the page's, a misprint or the edition.
+      ["28 U.S.C. 8 § 1331", "1331", 0],
+      ["under 28 U.S.C.\n24\n\n§ 1915A(a).", "1915a(a)", 0],
+      ["28 U.S.C. 8 Section 1331", "", 1],
+      ["28 U.S.C. 1331 F.3d", "", 1],
+    ] as const) {
+      expect([text, ...keysOf(text)]).toEqual([text, sections, 0, unproven, 0]);
+    }
+  });
+
+  test("FAR names the regulation only with its own numbers", () => {
+    for (const [text, sections, unproven] of [
+      ["FAR 52.212-5", "52.212-5", 0],
+      ["FAR § 31.204", "31.204", 0],
+      ["FAR 31.204(c)", "31.204(c)", 0],
+      ["The Federal Acquisition Regulation (FAR), FAR 31.204", "31.204", 0],
+      ["HOW FAR 12.5 MILES", "", 1],
+      ["HOW FAR 12.500 IS", "", 1],
+      ["FAR 31.204 applies", "", 1],
+      ["FAR § 91.103", "", 1],
+      ["FAR 4.5(c)", "", 1],
+    ] as const) {
+      expect([text, ...keysOf(text)]).toEqual([text, sections, 0, unproven, 0]);
+    }
+  });
+});
+
+describe("listed paths", () => {
+  const usc = "42 U.S.C. § 1983";
+  const cfr = "20 C.F.R. § 404.1520";
+
+  test("a listed path replaces the one before it from its first marker's level", () => {
+    for (const [cited, paths] of [
+      [`${usc}(a)(1), (2)`, "(a)(1) (a)(2)"],
+      [`${usc}(a)(1)(A), (B)`, "(a)(1)(A) (a)(1)(B)"],
+      [`${usc}(a)(1), (b)(2)`, "(a)(1) (b)(2)"],
+      [`${usc}(a)(1)(A), (a)(1)(B)`, "(a)(1)(A) (a)(1)(B)"],
+      [`${usc}(a)(i), (b)(ii)`, "(a)(i) (b)(ii)"],
+      [`${usc}(a)(1)(A)(i), (ii), and (h)`, "(a)(1)(A)(i) (a)(1)(A)(ii) (h)"],
+      [`${usc}(a)(1)(A)(iv) and (v)`, "(a)(1)(A)(iv) (a)(1)(A)(v)"],
+      [`${usc}(h) and (i)`, "(h) (i)"],
+      [`${usc}(a)(1)(A)(i)(I)-(III)`, "(a)(1)(A)(i)(I) (a)(1)(A)(i)(III)"],
+      // `(v)(2)` is a subsection: a clause has no paragraphs.
+      [`${usc}(a)(1)(A)(ii), (v)(2)`, "(a)(1)(A)(ii) (v)(2)"],
+      // The marker after it decides the one before.
+      [
+        `${usc}(a)(1)(A)(i), (v), (vi)`,
+        "(a)(1)(A)(i) (a)(1)(A)(v) (a)(1)(A)(vi)",
+      ],
+      // The regulations number (a)(1)(i)(A).
+      [`${cfr}(a)(4)(v), (g)`, "(a)(4)(v) (g)"],
+      [`${cfr}(a)(4)(ii) and (c)`, "(a)(4)(ii) (c)"],
+      [`${cfr}(a)(1)(i)(A) and (ii)`, "(a)(1)(i)(A) (a)(1)(ii)"],
+      // A scan prints the digit as a letter.
+      [`${usc}(a)(l)(C)(i), (iii)`, "(a)(l)(C)(i) (a)(l)(C)(iii)"],
+      [`${cfr}(a)(l)(iv), (vi)(A)`, "(a)(l)(iv) (a)(l)(vi)(A)"],
+      [`${usc}(k), (l)`, "(k) (l)"],
+    ] as const) {
+      const section = cited.startsWith(usc) ? "1983" : "404.1520";
+      expect([cited, ...keysOf(cited)]).toEqual([
+        cited,
+        paths
+          .split(" ")
+          .map((path) => `${section}${path}`)
+          .join(" "),
+        0,
+        0,
+        0,
+      ]);
+    }
+  });
+
+  test("a listed path that could stand in two places is left out and counted", () => {
+    for (const [cited, paths] of [
+      [`${usc}(a)(1)(A)(i) and (v)`, "1983(a)(1)(A)(i)"],
+      [`${usc}(a)(1)(A)(ii) and (i)`, "1983(a)(1)(A)(ii)"],
+      [`${usc}(u)(1)(A)(iv) and (v)`, "1983(u)(1)(A)(iv)"],
+      [`${cfr}(a)(1)(i)(A)(1) and (2)`, "404.1520(a)(1)(i)(A)(1)"],
+      // The next entry is read from what both places share.
+      [`${usc}(a)(1)(A)(i), (x), (b)(2)`, "1983(a)(1)(A)(i) 1983(b)(2)"],
+      // No entry is settled before the one after it is read.
+      [
+        `${usc}(a)(1)(A)(iv), (v), (w), and (x)`,
+        "1983(a)(1)(A)(iv) 1983(w) 1983(x)",
+      ],
+      [
+        `${cfr}(a)(1)(i)(A)(2), (3), and (4)(i)(B)`,
+        "404.1520(a)(1)(i)(A)(2) 404.1520(a)(4)(i)(B)",
+      ],
+      // A reading only few sections reach is not taken for want of another.
+      [`${usc}(i)(1) and (ii)`, "1983(i)(1)"],
+      [`${usc}(hh), (ii)`, "1983(hh)"],
+      [`${usc}(a)(1)(A)(i) and (i)`, "1983(a)(1)(A)(i)"],
+      [`${cfr}(b)(l)(i)(A), (l)(ii)`, "404.1520(b)(l)(i)(A)"],
+    ] as const) {
+      expect([cited, ...keysOf(cited)]).toEqual([cited, paths, 0, 0, 1]);
+    }
+  });
+
+  test("a path deeper than the codes nest is refused and its list read on", () => {
+    const deep = `${usc}(a)(1)(A)(i)(I)(aa)(AA)`;
+    const printed = "1983(a)(1)(A)(i)(I)(aa)(AA)";
+    for (const [cited, keys, refused] of [
+      [`${deep}, (BB)(1)`, `${printed} 1983(a)(1)(A)(i)(I)(aa)(BB)(1)`, 0],
+      [
+        `${cfr}(a)(1)(i)(A)(1)(i)(I)(aa), (bb)(AA), (cc)`,
+        "404.1520(a)(1)(i)(A)(1)(i)(I)(aa) 404.1520(a)(1)(i)(A)(1)(i)(I)(cc)",
+        1,
+      ],
+      [`${deep}(1)-(2)(i), § 1985`, `${printed}(1) 1985`, 1],
+    ] as const) {
+      expect([cited, ...keysOf(cited)]).toEqual([cited, keys, refused, 0, 0]);
+    }
+  });
+
+  test("a list past its bound keeps its section and counts its paths", () => {
+    const listed = (paths: number) =>
+      `${usc}(a)${", (b)(1)".repeat(paths - 1)}, § 1985`;
+    const followed = `1983(a)${" 1983(b)(1)".repeat(LISTED_PATHS_MAX - 1)} 1985`;
+    expect(keysOf(listed(LISTED_PATHS_MAX))).toEqual([followed, 0, 0, 0]);
+    for (const paths of [LISTED_PATHS_MAX + 1, 10 * LISTED_PATHS_MAX]) {
+      expect(keysOf(listed(paths))).toEqual(["1983 1985", paths - 1, 0, 0]);
+    }
+  });
+
+  test("a list with more readings than are followed keeps its section", () => {
+    const misprinted = `${cfr}(i)(II)(II), (I)(i)(i)`;
+    expect(keysOf(misprinted)).toEqual(["404.1520", 1, 0, 0]);
+  });
+
+  test("a text past its bound on listed paths keeps the sections of the rest", () => {
+    const pair = `${usc}(a), (b). `;
+    expect(keysOf(pair.repeat(TEXT_LISTED_PATHS_MAX) + pair)).toEqual([
+      `${"1983(a) 1983(b) ".repeat(TEXT_LISTED_PATHS_MAX)}1983`,
+      1,
+      0,
+      0,
+    ]);
+  });
+
+  test("a marker no level holds is not part of the list", () => {
+    for (const [text, keys, unproven] of [
+      [`${usc}(a), (2) the second claim`, "1983(a)", 1],
+      [`${usc}; (2) the second claim`, "1983", 0],
+    ] as const) {
+      expect([text, ...keysOf(text)]).toEqual([text, keys, 0, unproven, 0]);
+    }
   });
 });
 

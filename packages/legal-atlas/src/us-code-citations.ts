@@ -7,9 +7,11 @@
  * section are the identity of the section, and the section is the unit the
  * corpus holds as a work. What follows the section is the paragraph path
  * inside it (`(a)(1)(A)`), printed with the publisher's own labels and kept
- * exactly as printed: the label of a level says nothing reliable about its
- * depth (`(i)` is a clause in one code and a letter in another), so the path
- * is never re-derived from it.
+ * exactly as printed. A path listed after it (`and (B)`) is completed from
+ * the one before, where the markers say which level it replaces.
+ *
+ * A further number is a section only where the print shows it (`readListed`);
+ * one that nothing shows to be a section is counted, never read as one.
  *
  * The reader is anchored on the code token (`U.S.C.`, `C.F.R.`, their spaced,
  * undotted, annotated and spelled-out forms, `Treas. Reg.` and `FAR`), reads
@@ -24,10 +26,21 @@
  * `us-code-citations.LICENSE`) and against real opinion text.
  */
 
+import { panic } from "better-result";
+
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { US_REPORTER_SPELLING_SOURCE } from "@stll/api-contract/us-reporter-citation";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
 import { US_CODE_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
+
+import {
+  continuePathList,
+  type PathJoin,
+  type PathList,
+  resolvePathList,
+  startPathList,
+  TEXT_LISTED_PATHS_MAX,
+} from "./us-code-path-list";
 
 /** The two codes, keyed as the corpus addresses them. */
 export const US_CODES = {
@@ -131,7 +144,13 @@ export const usCodeWorkEli = (work: UsCodeWork): string =>
     ? `/us/usc/t${String(work.title)}/s${work.section}`
     : `https://www.ecfr.gov/current/title-${String(work.title)}/section-${encodeURIComponent(work.section)}`;
 
-export const US_CODE_READER_REVISION = 2;
+/**
+ * What the reader locates in a text, and how it names it. Raised whenever the
+ * same text reads differently: index contracts carry it, so keys read under
+ * two revisions never share an index (`us-code-citations.corpus.test.ts` pins
+ * the output of each).
+ */
+export const US_CODE_READER_REVISION = 4;
 
 type UsSectionIdentity =
   | { type: "section"; work: UsCodeWork; eli: string }
@@ -291,10 +310,11 @@ const SECTION_SIGN = String.raw`(?:§${GAP}?§|§|\[§§?\])`;
 
 /**
  * `§`, `§§`, `sec.`, `Section`, `secs.`, the bare `S.` older indexes print,
- * and a word with a sign after it (`Section § 3742`).
+ * and a word with a sign after it (`Section § 3742`). A number before the sign
+ * is the page's: a line's, or one alone on its line where the page turns.
  */
 const MARKER = sticky(
-  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:\d{1,6}[^\S\n]{0,16}(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
+  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:(?:\d{1,6}[^\S\n]{0,16}|(?<=\n)[1-9]\d?\n\s{0,3})(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
 );
 /** No marker at all: `28 U.S.C. 1331`, `12 CFR 1026.18`. */
 const MARKER_GAP = sticky(String.raw`${INTERPOSED},?${GAP}{1,3}`);
@@ -337,6 +357,64 @@ const ET_SEQ = sticky(String.raw`,?${GAP}{0,2}et\.?${GAP}{1,2}seq\.?`);
  */
 const NEXT_CITATION = sticky(
   String.raw`${GAP}{0,3},?${GAP}{0,3}(?:(?:[Tt]itle${GAP}{1,2})?${USC_TOKEN}|${CFR_TOKEN}|${US_REPORTER_SPELLING_SOURCE})`,
+);
+/** A section sign, printed where a list or a range goes on. */
+const SIGN = /§/u;
+/** `1981-1983`, `1981 through 1988`: a range printed as one. */
+const JOINED_RANGE = /^[-\u2010\u2011\u2013]$|through|thru/u;
+/**
+ * After a number that ends where a section's does: punctuation, a connector,
+ * a lowercase word or the end. A capital or a digit after it makes the number
+ * part of what follows (`100 Stat.`, `2020 WL 12345`, `12 June`).
+ */
+const ITEM_END = sticky(
+  String.raw`(?:\p{P}|${GAP}{0,3}$|\s*\n\s*\n|${GAP}{1,3}(?:\p{Ll}|[^\p{L}\p{N}]))`,
+);
+/** `1. Background`: a heading's number. */
+const HEADING_AFTER = sticky(String.raw`\.${GAP}{1,3}\p{Lu}`);
+/** `416.965`: a part, a point and digits, as only regulations number. */
+const REGULATION_NUMBER = /^\d{2,4}[a-zA-Z]?\.\d{2}/u;
+/** `12-3456`: a docket number's short year and long serial. */
+const DOCKET_TAIL = sticky(String.raw`\d{1,2}${DASH}\d{3,}`);
+/** What follows the year of an edition of a code. */
+const EDITION_AFTER = sticky(
+  String.raw`,?${GAP}{0,3}(?:\(?(?:[Ee]d(?:ition|\.|${GAP})|[Ss]upp)|§|[Ss]ec(?:tion|\.))`,
+);
+/** `10/12/2020`, `1:20-cv-01234`: a date, a docket number with its court. */
+const COMPOUND_AFTER = sticky(String.raw`[/:]\d`);
+/** `20-cv-1234`: a docket number's year, kind of case and serial. */
+const DOCKET_KIND_AFTER = sticky(String.raw`${DASH}\p{L}{1,4}${DASH}\d`);
+/** `2020-1234`: digits joined to the number before them. */
+const GROUP_AFTER = sticky(String.raw`${DASH}(?<digits>\d+)`);
+/** `3d ed.`, `9th Circuit`: an ordinal and what it counts. */
+const ORDINAL = /^\d?(?:1st|2n?d|3r?d|[04-9]th|1[1-3]th)$/u;
+const ORDINAL_NOUN = sticky(
+  String.raw`${GAP}{1,3}(?!(?:and|or|et|through|thru|to)(?![\p{L}]))\p{L}`,
+);
+/** `500 dollars`, `19.50 per hour`: a quantity and its unit. */
+const UNIT_AFTER = sticky(
+  String.raw`(?:%|${GAP}{1,3}(?:per(?:cent)?|dollars?|cents?|(?:second|minute|hour|day|week|month|year|mile|acre|pound|gram|kilogram)s?|feet|foot)(?![\p{L}]))`,
+);
+const YEAR = /^(?:18|19|20)\d{2}$/u;
+const COMMA_ONLY = /^\s*,\s*$/u;
+/** `, as amended`: a comma and a word that is no connector. */
+const APPOSITION = sticky(
+  String.raw`,${GAP}{1,3}(?!(?:and|or)(?![\p{L}]))\p{L}`,
+);
+const AS_AMENDED = sticky(String.raw`,${GAP}{1,3}as${GAP}{1,3}amended`);
+/** `1 § 802`: a number right before a sign is a footnote's or a misprint. */
+const SIGN_AFTER = sticky(
+  String.raw`[^\S\n]{0,3}\n?[^\S\n]{0,3}(?:§|[Ss]ec(?:tion|\.))`,
+);
+/**
+ * A section of the acquisition regulation: part 1 to 53, then three digits or
+ * more. `FAR` abbreviates other rules too, which number differently.
+ */
+const FAR_SECTION = /^(?:[1-9]|[1-4]\d|5[0-3])\.\d{3}/u;
+const FAR_NAME = /Federal\s+Acquisition\s+Regulation/iu;
+/** `§ 5 of the Clayton Act`: a section of something else. */
+const OF_ANOTHER_WORK = sticky(
+  String.raw`${GAP}{1,3}of${GAP}{1,3}(?!this${GAP}{1,3}title)`,
 );
 /** A listed number followed by a word that is not a connector is prose. */
 const PROSE_AFTER = sticky(
@@ -405,58 +483,20 @@ const readDesignator = (
   return matchAt(DESIGNATOR_END, text, end) === null ? null : { value, end };
 };
 
-type Shape = "digit" | "lower" | "upper" | "roman-lower" | "roman-upper";
-
-const ROMAN = /^x{0,3}(?:ix|iv|v?i{0,3})$/u;
-
-/** What a label could be, by its printed form alone. */
-const shapesOf = (label: string): readonly Shape[] => {
-  if (/^\d/u.test(label)) {
-    return ["digit"];
-  }
-  const lower = label.toLowerCase();
-  const isLower = label === lower;
-  const shapes: Shape[] = [];
-  // `(a)`, and the doubled `(aa)` an item is labelled with.
-  if (/^([a-z])\1*$/iu.test(label)) {
-    shapes.push(isLower ? "lower" : "upper");
-  }
-  if (lower !== "" && ROMAN.test(lower)) {
-    shapes.push(isLower ? "roman-lower" : "roman-upper");
-  }
-  return shapes;
-};
-
-/**
- * Where a coordinated label (`(d)` in `(a)(2) and (d)`) continues the path
- * before it: at the deepest level whose label could be of the same kind,
- * keeping the levels above it. Null where no level could be, so a label the
- * path cannot place is left as text rather than guessed onto it.
- */
-const coordinatedPath = (
-  previous: readonly string[],
-  next: readonly string[],
-): string[] | null => {
-  const [head] = next;
-  if (head === undefined) {
-    return null;
-  }
-  const headShapes = shapesOf(head);
-  for (let depth = previous.length - 1; depth >= 0; depth -= 1) {
-    const label = previous[depth];
-    if (
-      label !== undefined &&
-      shapesOf(label).some((shape) => headShapes.includes(shape))
-    ) {
-      return [...previous.slice(0, depth), ...next];
-    }
-  }
-  return null;
+/** A section with the path it resolved to. */
+type LocatedElement = {
+  section: string;
+  path: string[];
+  openEnded: boolean;
+  start: number;
+  end: number;
 };
 
 type Element = {
   section: string;
-  path: string[];
+  /** The paths printed after the section's number, and this one's place. */
+  list: PathList;
+  entry: number;
   openEnded: boolean;
   start: number;
   end: number;
@@ -475,7 +515,8 @@ const readElement = (
   const path = matchAt(PATH, text, designator.end);
   return {
     section: canonicalSection(code, designator.value),
-    path: path === null ? [] : pathLabels(path[0]),
+    list: startPathList(code, path === null ? [] : pathLabels(path[0])),
+    entry: 0,
     openEnded: false,
     start: index,
     end: path === null ? designator.end : endOf(path),
@@ -496,83 +537,218 @@ const closesRange = (
     ? next.section.includes(".")
     : leadDigits(next.section) >= leadDigits(previous.section);
 
-const isSection = (code: UsCode, section: string): boolean =>
-  SECTION_PATTERNS[code].test(section);
+/**
+ * What follows a section: a further one the print shows to be one, a number
+ * or marker it does not, or nothing that continues the citation.
+ */
+type Continuation =
+  | { type: "element"; element: Element }
+  | { type: "unproven" }
+  | { type: "none" };
+
+/** Whether a number ending at `index` ends where a section's does. */
+const endsItem = (text: string, index: number): boolean =>
+  matchAt(ITEM_END, text, index) !== null &&
+  matchAt(SIGN_AFTER, text, index) === null;
+
+const endsInPath = (text: string, element: Element): boolean =>
+  element.list.printed.length > 0 && text[element.end - 1] === ")";
+
+/** A number with a section sign before it or a paragraph path after it. */
+const carriesSection = (
+  text: string,
+  joiner: string,
+  element: Element,
+): boolean =>
+  (SIGN.test(joiner) || endsInPath(text, element)) &&
+  matchAt(OF_ANOTHER_WORK, text, element.end) === null;
+
+const NO_CONTINUATION = { type: "none" } as const;
+const UNPROVEN = { type: "unproven" } as const;
+
+/** A path printed at `index` as a further entry of the section's list. */
+const readListedPath = (
+  printed: RegExpExecArray,
+  last: Element,
+  join: PathJoin,
+): Continuation =>
+  continuePathList(last.list, pathLabels(printed[0]), join) === "none"
+    ? UNPROVEN
+    : {
+        type: "element",
+        element: {
+          section: last.section,
+          list: last.list,
+          entry: last.entry + 1,
+          openEnded: false,
+          start: printed.index,
+          end: endOf(printed),
+        },
+      };
 
 /** The element a coordinated path (`and (d)`) after `last` names, if any. */
-const readCoordinated = (text: string, last: Element): Element | null => {
-  const joined = matchAt(PATH_LIST, text, last.end);
-  const coordinated =
-    joined === null ? null : matchAt(PATH, text, endOf(joined));
-  if (coordinated === null) {
-    return null;
+const readCoordinated = (text: string, last: Element): Continuation => {
+  if (last.list.printed.length === 0) {
+    return NO_CONTINUATION;
   }
-  const path = coordinatedPath(last.path, pathLabels(coordinated[0]));
-  return path === null
-    ? null
-    : {
-        section: last.section,
-        path,
-        openEnded: false,
-        start: coordinated.index,
-        end: endOf(coordinated),
-      };
+  const joined = matchAt(PATH_LIST, text, last.end);
+  const printed = joined === null ? null : matchAt(PATH, text, endOf(joined));
+  return printed === null
+    ? NO_CONTINUATION
+    : readListedPath(printed, last, "listed");
 };
+
+const leadNumber = (section: string): number =>
+  wholeNumber(/^\d+/u.exec(section)?.[0]) ?? 0;
+
+/**
+ * `§§ 78n(d) and 78n(e), 1970, as amended`: a number shaped as a year, set off
+ * by commas from what is no list, and out of the list's count unless the print
+ * says that it dates the act.
+ */
+const readsAsYear = (
+  text: string,
+  joiner: string,
+  last: Element,
+  next: Element,
+): boolean =>
+  YEAR.test(next.section) &&
+  COMMA_ONLY.test(joiner) &&
+  (matchAt(AS_AMENDED, text, next.end) !== null ||
+    ((leadDigits(last.section) < 4 ||
+      leadNumber(next.section) < leadNumber(last.section)) &&
+      matchAt(APPOSITION, text, next.end) !== null));
+
+/**
+ * `; 1. Background`, `, 1. Background`: the number of the heading after a
+ * citation. A list's last number comes after `and` (`§§ 1111 and 2. The`) or
+ * in order (`§§ 1, 2. The`).
+ */
+const opensHeading = (
+  text: string,
+  joiner: string,
+  last: Element,
+  next: Element,
+): boolean =>
+  /^\d{1,2}$/u.test(next.section) &&
+  (joiner.includes(";") ||
+    (COMMA_ONLY.test(joiner) &&
+      leadNumber(next.section) < leadNumber(last.section))) &&
+  matchAt(HEADING_AFTER, text, next.end) !== null;
+
+/** `2020-1234` ends on a lower number, so it is one number and no range. */
+const opensGroup = (text: string, next: Element): boolean => {
+  const digits = matchAt(GROUP_AFTER, text, next.end)?.groups?.["digits"];
+  return (
+    digits !== undefined &&
+    (wholeNumber(digits) ?? 0) < leadNumber(next.section)
+  );
+};
+
+/**
+ * Whether a bare number stands in a list as a section does, rather than as
+ * part of a date, a docket number, an edition, a quantity, a heading or a
+ * sentence of its own.
+ */
+const standsAsItem = (
+  text: string,
+  joiner: string,
+  last: Element,
+  next: Element,
+): boolean =>
+  endsItem(text, next.end) &&
+  matchAt(COMPOUND_AFTER, text, next.end) === null &&
+  matchAt(DOCKET_TAIL, text, next.start) === null &&
+  matchAt(DOCKET_KIND_AFTER, text, next.end) === null &&
+  !opensGroup(text, next) &&
+  matchAt(UNIT_AFTER, text, next.end) === null &&
+  !(
+    ORDINAL.test(next.section) && matchAt(ORDINAL_NOUN, text, next.end) !== null
+  ) &&
+  !opensHeading(text, joiner, last, next) &&
+  !readsAsYear(text, joiner, last, next) &&
+  (matchAt(PROSE_AFTER, text, next.end) === null ||
+    leadDigits(next.section) >= leadDigits(last.section));
+
+/** Both numbers open alike: `2000e` and `2000e-5`, `1910.1200` and `1910.1201`. */
+const sharesNumber = (code: UsCode, left: string, right: string): boolean =>
+  leadNumber(left) === leadNumber(right) &&
+  (code === "cfr" || /^\d+[a-zA-Z-]/u.test(right));
+
+/** Whether a section in this place may be printed as a bare number. */
+type Announced = "one" | "several";
 
 /**
  * The far end of a range after `last`, if one follows: another section
  * (`1981-1983`), or a path inside the same one, read against the path it
  * continues (`1229a(c)(6)-(7)` ends on `(c)(7)`).
+ *
+ * The far end is a section where it carries a sign or a path, the citation
+ * announced several, or it is joined to the near end as one printed number
+ * is (`1981-1983`, `1981 through 1988`), and it lies after the near end.
  */
 const readRangeEnd = (
   code: UsCode,
   text: string,
   last: Element,
-): Element | null => {
+  announced: Announced,
+): Continuation => {
   const range = matchAt(RANGE, text, last.end);
   if (range === null) {
-    return null;
+    return NO_CONTINUATION;
   }
   const subdivision =
-    last.path.length === 0 ? null : matchAt(PATH, text, endOf(range));
+    last.list.printed.length === 0 ? null : matchAt(PATH, text, endOf(range));
   if (subdivision !== null) {
-    const path = coordinatedPath(last.path, pathLabels(subdivision[0]));
-    return path === null
-      ? null
-      : {
-          section: last.section,
-          path,
-          openEnded: false,
-          start: subdivision.index,
-          end: endOf(subdivision),
-        };
+    return readListedPath(subdivision, last, "range-end");
   }
   const end = readElement(code, text, endOf(range));
-  return end !== null && closesRange(code, last, end) ? end : null;
+  if (end === null) {
+    return NO_CONTINUATION;
+  }
+  const proven =
+    closesRange(code, last, end) &&
+    leadNumber(end.section) >= leadNumber(last.section) &&
+    (carriesSection(text, range[0], end) ||
+      (endsItem(text, end.end) &&
+        (announced === "several" ||
+          JOINED_RANGE.test(range[0]) ||
+          sharesNumber(code, last.section, end.section))));
+  return proven ? { type: "element", element: end } : UNPROVEN;
 };
 
 /**
- * A further listed section after `last`, if the list goes on. Prose right
- * after a number usually means it counts something (`§ 1983 and 12 days`),
- * but a citation that announced several sections (`§§`, `Sections`) keeps
- * a number as long as the one before it (`§§ 1331 and 1343 confer`).
+ * A further listed section after `last`, if the list goes on.
+ *
+ * Any number may follow a section after a comma: a reporter's volume, a year,
+ * a docket number, a heading's. So a number is a further section only where
+ * the print shows it: it carries a section sign or a paragraph path of its
+ * own, it opens with the number before it (`2000e, 2000e-5`), it has the form
+ * only regulations number in (`404.1565 and 416.965`), or the citation
+ * announced several sections (`§§`) and the number stands as an item of that
+ * list does.
  */
 const readListed = (
   code: UsCode,
   text: string,
   last: Element,
-  plural: boolean,
-): Element | null => {
+  announced: Announced,
+): Continuation => {
   const list = matchAt(LIST, text, last.end);
   if (list === null || list[0].trim() === "") {
-    return null;
+    return NO_CONTINUATION;
   }
   const next = readElement(code, text, endOf(list));
   if (next === null || matchAt(NEXT_CITATION, text, next.end) !== null) {
-    return null;
+    return NO_CONTINUATION;
   }
-  const listed = plural && leadDigits(next.section) >= leadDigits(last.section);
-  return matchAt(PROSE_AFTER, text, next.end) === null || listed ? next : null;
+  const proven =
+    carriesSection(text, list[0], next) ||
+    ((announced === "several" ||
+      sharesNumber(code, last.section, next.section) ||
+      REGULATION_NUMBER.test(next.section)) &&
+      standsAsItem(text, list[0], last, next));
+  return proven ? { type: "element", element: next } : UNPROVEN;
 };
 
 /** A marker that announces more than one section: `§§`, `Sections`, `secs.`. */
@@ -581,20 +757,109 @@ const PLURAL_MARKER = new RegExp(
   "u",
 );
 
+const announcedBy = (marker: string): Announced =>
+  PLURAL_MARKER.test(marker) ? "several" : "one";
+
+type UsCodeReadingCounts = {
+  /** Runs printed by their two ends, sections and paragraphs alike. */
+  ranges: number;
+  /**
+   * Titles and codes cited for something else (a part, a chapter, an
+   * appendix, a section sign without a number), each number that is no
+   * section of the title it stands under, and each listed path that would
+   * nest deeper than the codes do or that is listed past what is followed.
+   */
+  refused: number;
+  /** Numbers and markers after a citation that nothing shows to belong to it. */
+  unproven: number;
+  /** Listed paths that could stand in two places. */
+  undecided: number;
+};
+
+type SectionsRead = UsCodeReadingCounts & { elements: LocatedElement[] };
+
+const noSection = (
+  counts: Partial<Pick<UsCodeReadingCounts, "refused" | "unproven">>,
+): SectionsRead => ({
+  elements: [],
+  ranges: 0,
+  refused: 0,
+  unproven: 0,
+  undecided: 0,
+  ...counts,
+});
+
+/** A text as the reader scans it. */
+type SourceText = {
+  text: string;
+  /** Whether it spells out the regulation `FAR` abbreviates. */
+  namesFar: boolean;
+  /** The listed paths read so far. */
+  listedPaths: number;
+};
+
+/**
+ * Whether the first number after a code is its section. A section sign or
+ * word says so. Without one the number must be printed as a section is: with
+ * a path or an inserted part, or as the end of the citation. An edition's
+ * year (`42 U.S.C. 2018 ed.`, `28 U.S.C. 1940, § 41`) is not. `FAR` is a word
+ * as well as a code, so its bare number needs the regulation's own form or
+ * name.
+ */
+const opensCitation = (
+  { token }: CodeHit,
+  { text, namesFar }: SourceText,
+  first: Element,
+): boolean => {
+  if (endsInPath(text, first)) {
+    return true;
+  }
+  if (!endsItem(text, first.end)) {
+    return false;
+  }
+  if (/^\d+(?:\.\d+)?(?:[a-zA-Z]|-)/u.test(first.section)) {
+    return true;
+  }
+  switch (token) {
+    case "far":
+      return namesFar;
+    case "code":
+      return !(
+        YEAR.test(first.section) &&
+        matchAt(EDITION_AFTER, text, first.end) !== null
+      );
+    default:
+      token satisfies never;
+      return panic(`Unhandled code token: ${String(token)}`);
+  }
+};
+
 /** The sections a code token is followed by, read from `index`. */
-const readSections = (code: UsCode, text: string, index: number): Element[] => {
+const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
+  const { code, end: index } = hit;
+  const { text } = source;
   if (matchAt(NOT_A_SECTION, text, index) !== null) {
-    return [];
+    return noSection({ refused: 1 });
   }
-  const marker =
-    matchAt(MARKER, text, index) ?? matchAt(MARKER_GAP, text, index);
+  const sign = matchAt(MARKER, text, index);
+  const marker = sign ?? matchAt(MARKER_GAP, text, index);
   const first = marker === null ? null : readElement(code, text, endOf(marker));
-  if (first === null) {
-    return [];
+  if (marker === null || first === null) {
+    // A code with neither a sign nor a number after it is a mention of it.
+    return noSection({ refused: sign === null ? 0 : 1 });
   }
-  const plural = marker !== null && PLURAL_MARKER.test(marker[0]);
+  if (
+    (hit.token === "far" && !FAR_SECTION.test(first.section)) ||
+    (sign === null && !opensCitation(hit, source, first))
+  ) {
+    return noSection({ unproven: 1 });
+  }
+  let announced = announcedBy(marker[0]);
   const elements: Element[] = [first];
   let last = first;
+  let ranges = 0;
+  let unproven = 0;
+  let unfollowed = 0;
   for (;;) {
     const seq = matchAt(ET_SEQ, text, last.end);
     if (seq !== null) {
@@ -602,30 +867,98 @@ const readSections = (code: UsCode, text: string, index: number): Element[] => {
       last.end = endOf(seq);
       break;
     }
-    const next =
-      readCoordinated(text, last) ??
-      readRangeEnd(code, text, last) ??
-      readListed(code, text, last, plural);
-    if (next === null) {
+    let next = readCoordinated(text, last);
+    if (next.type === "none") {
+      next = readRangeEnd(code, text, last, announced);
+      ranges += next.type === "element" ? 1 : 0;
+    }
+    if (next.type === "none") {
+      next = readListed(code, text, last, announced);
+    }
+    if (next.type !== "element") {
+      unproven += next.type === "unproven" ? 1 : 0;
       break;
     }
-    elements.push(next);
-    last = next;
+    if (announcedBy(text.slice(last.end, next.element.start)) === "several") {
+      announced = "several";
+    }
+    last = next.element;
+    if (last.entry > 0) {
+      source.listedPaths += 1;
+      if (source.listedPaths > TEXT_LISTED_PATHS_MAX) {
+        last.list.entries = "lost";
+      }
+    }
+    // The rest of a list past its bounds is counted and not kept.
+    if (last.entry > 0 && last.list.entries === "lost") {
+      unfollowed += 1;
+    } else {
+      elements.push(last);
+    }
   }
-  return elements.filter((element) => isSection(code, element.section));
+  const sections = elements.filter((element) =>
+    SECTION_PATTERNS[code].test(element.section),
+  );
+  const read: SectionsRead = {
+    elements: [],
+    ranges,
+    refused: elements.length - sections.length + unfollowed,
+    unproven,
+    undecided: 0,
+  };
+  const places = new Map<PathList, ReturnType<typeof resolvePathList>>();
+  for (const { list, entry, ...element } of sections) {
+    let resolved = places.get(list);
+    if (resolved === undefined) {
+      resolved = resolvePathList(list);
+      places.set(list, resolved);
+    }
+    if (resolved === null) {
+      // Nothing below the section: the section itself is certain.
+      if (entry === 0) {
+        read.elements.push({ ...element, path: [] });
+      } else {
+        read.refused += 1;
+      }
+      continue;
+    }
+    const place = resolved[entry] ?? panic("A listed path has no entry");
+    switch (place.type) {
+      case "placed":
+        read.elements.push({ ...element, path: [...place.path] });
+        break;
+      case "undecided":
+        read.undecided += 1;
+        break;
+      case "refused":
+        read.refused += 1;
+        break;
+      default:
+        place satisfies never;
+        panic(`Unhandled listed path: ${String(place)}`);
+    }
+  }
+  return read;
 };
 
-type CodeHit = { code: UsCode; title: number; start: number; end: number };
+type CodeHit = {
+  code: UsCode;
+  /** What names the code: its own abbreviation, or the bare word `FAR`. */
+  token: "code" | "far";
+  title: number;
+  start: number;
+  end: number;
+};
 
 /** The code a token names and the title it states or implies. */
 const codeHitAt = (text: string, match: RegExpExecArray): CodeHit | null => {
   const groups = match.groups ?? {};
   const end = endOf(match);
   if (groups["treasury"] !== undefined) {
-    return { code: "cfr", title: 26, start: match.index, end };
+    return { code: "cfr", token: "code", title: 26, start: match.index, end };
   }
   if (groups["far"] !== undefined) {
-    return { code: "cfr", title: 48, start: match.index, end };
+    return { code: "cfr", token: "far", title: 48, start: match.index, end };
   }
   const code: UsCode = groups["usc"] === undefined ? "cfr" : "usc";
   const before = TITLE_BEFORE.exec(
@@ -642,7 +975,13 @@ const codeHitAt = (text: string, match: RegExpExecArray): CodeHit | null => {
   ) {
     return null;
   }
-  return { code, title, start: match.index - before[0].length, end };
+  return {
+    code,
+    token: "code",
+    title,
+    start: match.index - before[0].length,
+    end,
+  };
 };
 
 /** `section 1983 of title 42, United States Code`: the statutes' own form. */
@@ -654,7 +993,7 @@ const PHRASE = new RegExp(
 const located = (
   code: UsCode,
   title: number,
-  element: Element,
+  element: LocatedElement,
 ): LocatedUsCodeCitation | null => {
   const work: UsCodeWork = { code, title, section: element.section };
   return isUsCodeWork(work)
@@ -668,16 +1007,25 @@ const located = (
     : null;
 };
 
+/** The citations a text states, and what it prints that names no section. */
+type UsCodeReading = UsCodeReadingCounts & {
+  /** In reading order. Both ends of a range are citations of their own. */
+  citations: LocatedUsCodeCitation[];
+};
+
 /**
  * Every US Code and CFR section the text cites, in reading order. The first
  * section of a citation spans the whole citation from its title; each
  * further listed section spans its own number.
  */
-export const locateUsCodeCitations = (
-  input: string,
-): LocatedUsCodeCitation[] => {
+export const readUsCodeCitations = (input: string): UsCodeReading => {
   const text = blankMargins(input);
+  const source = { text, namesFar: FAR_NAME.test(text), listedPaths: 0 };
   const citations: LocatedUsCodeCitation[] = [];
+  let ranges = 0;
+  let refused = 0;
+  let unproven = 0;
+  let undecided = 0;
   for (const match of text.matchAll(CODE_TOKEN)) {
     // A wrapped title takes precedence. Otherwise the apparent margin
     // directly before the code may itself be the printed title.
@@ -687,13 +1035,20 @@ export const locateUsCodeCitations = (
     if (hit === null) {
       continue;
     }
-    const [first, ...rest] = readSections(hit.code, text, hit.end);
+    const read = readSections(hit, source);
+    ranges += read.ranges;
+    refused += read.refused;
+    unproven += read.unproven;
+    undecided += read.undecided;
+    const [first, ...rest] = read.elements;
     if (first === undefined) {
       continue;
     }
     for (const element of [{ ...first, start: hit.start }, ...rest]) {
       const citation = located(hit.code, hit.title, element);
-      if (citation !== null) {
+      if (citation === null) {
+        refused += 1;
+      } else {
         citations.push(citation);
       }
     }
@@ -711,12 +1066,23 @@ export const locateUsCodeCitations = (
       start: match.index,
       end: endOf(match),
     });
-    if (citation !== null) {
+    if (citation === null) {
+      refused += 1;
+    } else {
       citations.push(citation);
     }
   }
-  return citations.toSorted((left, right) => left.start - right.start);
+  return {
+    citations: citations.toSorted((left, right) => left.start - right.start),
+    ranges,
+    refused,
+    unproven,
+    undecided,
+  };
 };
+
+export const locateUsCodeCitations = (text: string): LocatedUsCodeCitation[] =>
+  readUsCodeCitations(text).citations;
 
 // --- Identity -------------------------------------------------------------
 
