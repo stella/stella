@@ -247,9 +247,19 @@
     "installing": "Instalace…",
     "invite": "Pozvat",
     "invoices": "Faktury",
+    "itemTypeExamples": {
+      "event": "Klient převzal výpověď 12. prosince.",
+      "fact": "Smlouva je na dobu neurčitou.",
+      "issue": "Kdo podepsal smlouvu za dodavatele?",
+      "requirement": "Výpověď musí být písemná.",
+      "task": "Odeslat výpověď."
+    },
+    "itemTypeMore": "Další záznamy",
     "itemTypeValues": {
       "event": "Událost",
-      "requirement": "Požadavek"
+      "fact": "Co víme",
+      "issue": "Co potřebujeme zjistit",
+      "requirement": "Co je nutné dodržet"
     },
     "key": "Klávesa",
     "kind": "Druh",

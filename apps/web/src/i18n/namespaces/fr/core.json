@@ -247,9 +247,19 @@
     "installing": "Installation en cours…",
     "invite": "Inviter",
     "invoices": "Factures",
+    "itemTypeExamples": {
+      "event": "Le client a reçu la notification de résiliation le 12 décembre.",
+      "fact": "Le contrat est à durée indéterminée.",
+      "issue": "Qui a signé le contrat au nom du fournisseur ?",
+      "requirement": "La résiliation doit être notifiée par écrit.",
+      "task": "Envoyer la notification de résiliation."
+    },
+    "itemTypeMore": "Autres entrées",
     "itemTypeValues": {
       "event": "Événement",
-      "requirement": "Exigence"
+      "fact": "Ce que nous savons",
+      "issue": "Ce qu’il faut déterminer",
+      "requirement": "Ce qu’il faut respecter"
     },
     "key": "Touche",
     "kind": "Type",

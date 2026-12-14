@@ -2841,7 +2841,7 @@
   "common.invite": "Invite",
   "common.invoices": "Invoices",
   "common.itemTypeValues.event": "Event",
-  "common.itemTypeValues.requirement": "Requirement",
+  "common.itemTypeValues.requirement": "What to comply with",
   "common.key": "Key",
   "common.kind": "Kind",
   "common.language": "Language",
@@ -8205,5 +8205,13 @@
   "workspaces.workflow.serviceTierPrompt.flex": "Use reduced credits",
   "workspaces.workflow.serviceTierPrompt.standard": "Start now",
   "workspaces.workflow.serviceTierPrompt.title": "Use reduced credits?",
-  "workspaces.workflow.startedSuccessfully": "Workflow started successfully"
+  "workspaces.workflow.startedSuccessfully": "Workflow started successfully",
+  "common.itemTypeValues.fact": "What we know",
+  "common.itemTypeValues.issue": "What to find out",
+  "common.itemTypeMore": "More entries",
+  "common.itemTypeExamples.event": "The client received the termination notice on December 12.",
+  "common.itemTypeExamples.fact": "The contract is for an indefinite term.",
+  "common.itemTypeExamples.issue": "Who signed the contract on behalf of the supplier?",
+  "common.itemTypeExamples.requirement": "The termination notice must be in writing.",
+  "common.itemTypeExamples.task": "Send the termination notice."
 }

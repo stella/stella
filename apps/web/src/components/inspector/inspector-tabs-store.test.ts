@@ -1229,6 +1229,19 @@ describe("closeTabsForEntities", () => {
     expect(useInspectorTabsStore.getState().activeId).toBe("thread-after");
   });
 
+  test("reopening a task follows the latest entry point without duplicating its tab", () => {
+    const task = { taskId: "entity-2", workspaceId: "workspace-1" };
+    const { openTask } = useInspectorTabsStore.getState();
+    for (const openedFrom of [undefined, "list", undefined, "list"] as const) {
+      openTask(openedFrom === undefined ? task : { ...task, openedFrom });
+      const { tabs } = useInspectorTabsStore.getState();
+      expect(tabs).toHaveLength(1);
+      const tab = tabs.at(0);
+      expect(tab?.type).toBe("task");
+      expect(tab?.type === "task" && tab.openedFrom).toBe(openedFrom ?? "task");
+    }
+  });
+
   test("closes every deleted entity tab and clears a stale revive suggestion", () => {
     openFullscreenFileTab();
     useInspectorTabsStore

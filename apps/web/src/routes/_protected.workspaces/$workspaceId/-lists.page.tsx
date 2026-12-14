@@ -34,12 +34,12 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { FieldValue } from "@/components/workspaces/field-value";
 import { GenerationCandidatesReview } from "@/components/workspaces/generation-candidates-review";
 import { ListItemSources } from "@/components/workspaces/list-item-sources";
+import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
 import {
   isListItemType,
   isTaskPriority,
   isTaskStatus,
   ITEM_TYPE_TRANSLATION_KEYS,
-  LIST_ITEM_TYPES,
 } from "@/components/workspaces/tasks/task-detail-constants";
 import type { ListItemType } from "@/components/workspaces/tasks/task-detail-constants";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -572,6 +572,7 @@ const ListItemsTable = ({
                     onClick={() =>
                       useInspectorTabsStore.getState().openTask({
                         taskId: item.id,
+                        openedFrom: "list",
                         workspaceId,
                         isNew: false,
                       })
@@ -762,33 +763,12 @@ const ListCreateItemForm = ({
         placeholder={t("templates.addItem")}
         value={name}
       />
-      <Select
-        onValueChange={(value) => {
-          if (isListItemType(value)) {
-            setItemType(value);
-          }
-        }}
+      <ItemTypeSelect
+        placement="form"
+        ariaLabel={t("common.kind")}
         value={itemType}
-      >
-        <SelectTrigger className="w-40">
-          <SelectValue>
-            {(value) =>
-              typeof value === "string" && isListItemType(value) ? (
-                <ListItemTypeLabel value={value} />
-              ) : (
-                t("common.kind")
-              )
-            }
-          </SelectValue>
-        </SelectTrigger>
-        <SelectPopup>
-          {LIST_ITEM_TYPES.map((type) => (
-            <SelectItem key={type} value={type}>
-              {t(ITEM_TYPE_TRANSLATION_KEYS[type])}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
+        onChange={setItemType}
+      />
       {sections.length > 0 && (
         <Select
           onValueChange={(value) =>

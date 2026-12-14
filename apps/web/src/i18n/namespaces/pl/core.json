@@ -247,9 +247,19 @@
     "installing": "Instalowanie…",
     "invite": "Zaproś",
     "invoices": "Faktury",
+    "itemTypeExamples": {
+      "event": "Klient otrzymał wypowiedzenie umowy 12 grudnia.",
+      "fact": "Umowa została zawarta na czas nieokreślony.",
+      "issue": "Kto podpisał umowę w imieniu dostawcy?",
+      "requirement": "Wypowiedzenie umowy musi mieć formę pisemną.",
+      "task": "Wysłać wypowiedzenie umowy."
+    },
+    "itemTypeMore": "Inne wpisy",
     "itemTypeValues": {
       "event": "Zdarzenie",
-      "requirement": "Wymóg"
+      "fact": "Co wiemy",
+      "issue": "Co trzeba ustalić",
+      "requirement": "Czego trzeba przestrzegać"
     },
     "key": "Klawisz",
     "kind": "Rodzaj",

@@ -247,9 +247,19 @@
     "installing": "Installing…",
     "invite": "Invite",
     "invoices": "Invoices",
+    "itemTypeExamples": {
+      "event": "The client received the termination notice on December 12.",
+      "fact": "The contract is for an indefinite term.",
+      "issue": "Who signed the contract on behalf of the supplier?",
+      "requirement": "The termination notice must be in writing.",
+      "task": "Send the termination notice."
+    },
+    "itemTypeMore": "More entries",
     "itemTypeValues": {
       "event": "Event",
-      "requirement": "Requirement"
+      "fact": "What we know",
+      "issue": "What to find out",
+      "requirement": "What to comply with"
     },
     "key": "Key",
     "kind": "Kind",

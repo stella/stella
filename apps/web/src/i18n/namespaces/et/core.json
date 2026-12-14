@@ -247,9 +247,19 @@
     "installing": "Paigaldamine…",
     "invite": "Kutsu",
     "invoices": "Arved",
+    "itemTypeExamples": {
+      "event": "Klient sai ülesütlemisavalduse kätte 12. detsembril.",
+      "fact": "Leping on tähtajatu.",
+      "issue": "Kes allkirjastas lepingu tarnija nimel?",
+      "requirement": "Ülesütlemisavaldus peab olema kirjalik.",
+      "task": "Saata ülesütlemisavaldus."
+    },
+    "itemTypeMore": "Muud kirjed",
     "itemTypeValues": {
       "event": "Sündmus",
-      "requirement": "Nõue"
+      "fact": "Mida me teame",
+      "issue": "Mida on vaja välja selgitada",
+      "requirement": "Mida tuleb järgida"
     },
     "key": "Klahv",
     "kind": "Liik",

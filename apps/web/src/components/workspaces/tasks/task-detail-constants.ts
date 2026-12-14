@@ -43,8 +43,8 @@ export const toISODate = (v: string | null | undefined): string =>
 
 export const ITEM_TYPE_TRANSLATION_KEYS = {
   event: "common.itemTypeValues.event",
-  fact: "common.fact",
-  issue: "knowledge.playbooks.issueLabel",
+  fact: "common.itemTypeValues.fact",
+  issue: "common.itemTypeValues.issue",
   requirement: "common.itemTypeValues.requirement",
   task: "search.kinds.task",
 } as const satisfies Record<ListItemType, TranslationKey>;
