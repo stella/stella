@@ -23,8 +23,43 @@ const MAX_MARKER_CHARS = Math.max(
   128,
   ...Array.from(BODY_MARKERS, (marker) => marker.length),
 );
-const ERROR_PAGE =
-  /^(?:(?:http(?: error)?\s*)?[45]\d\d(?:\s*[-:–.]?\s*)?)?(?:bad request|unauthorized|forbidden|access denied|(?:page )?not found|internal server error|bad gateway|service unavailable|gateway time(?:out| out))\.?$/iu;
+const ERROR_REASON =
+  "(?:bad request|unauthorized|forbidden|access denied|(?:page )?not found|internal server error|bad gateway|service unavailable|gateway time(?:out| out))";
+/**
+ * An HTML page's title naming an HTTP error. The page shell is the evidence,
+ * so the status code may be left out (`<title>Not Found</title>`).
+ */
+const ERROR_TITLE = new RegExp(
+  `^(?:(?:http(?: error)?\\s*)?[45]\\d\\d\\s*[-:–.]?\\s*)?${ERROR_REASON}\\.?$`,
+  "iu",
+);
+/**
+ * A plain status line. Without a page shell only the code is evidence: a
+ * bare `Forbidden.` or `Not found.` may be what a court printed.
+ */
+const ERROR_STATUS_LINE = new RegExp(
+  `^(?:http(?: error)?\\s*)?[45]\\d\\d\\s*[-:–.]?\\s*${ERROR_REASON}\\.?$`,
+  "iu",
+);
+/** The server signature a default error page prints under its status. */
+const SERVER_SIGNATURE =
+  /^(?:nginx|apache|openresty|cloudflare|microsoft-iis|varnish|envoy|caddy|litespeed|awselb)(?:[/ ][\w.\-/ ()]*)?$/iu;
+
+/**
+ * A server's default error page as plain text: a status line, then only
+ * repeats of it or server signatures (`404 Not Found` / `nginx/1.24.0`).
+ */
+const isPlainErrorPage = (text: string): boolean => {
+  const [first, ...rest] = text
+    .split(/\r?\n/u)
+    .map((line) => absentTextComparison(line))
+    .filter((line) => line.length > 0);
+  return (
+    first !== undefined &&
+    ERROR_STATUS_LINE.test(first) &&
+    rest.every((line) => SERVER_SIGNATURE.test(line) || ERROR_TITLE.test(line))
+  );
+};
 
 type BodyState =
   | { type: "present" }
@@ -34,7 +69,7 @@ const bodyTextState = (raw: string): BodyState => {
   let text = raw.trim();
   if (/^<(?:!doctype\s+html|html\b|body\b)/iu.test(text)) {
     const $ = load(text);
-    if (ERROR_PAGE.test(absentTextComparison($("title").text()))) {
+    if (ERROR_TITLE.test(absentTextComparison($("title").text()))) {
       return { type: "absent", reason: "error-page" };
     }
     text = visibleHtmlText($("body")).trim();
@@ -54,13 +89,12 @@ const bodyTextState = (raw: string): BodyState => {
     return { type: "present" };
   }
   const compact = absentTextComparison(text);
-  if (
-    /^(?:n\s*\/\s*a|null|none)$/iu.test(compact) ||
-    BODY_MARKERS.has(compact)
-  ) {
+  // A bare word (`None`, `Null`) may be printed text; `N/A` is no word, and a
+  // publisher's own declared markers are evidence.
+  if (/^n\s*\/\s*a$/iu.test(compact) || BODY_MARKERS.has(compact)) {
     return { type: "absent", reason: "placeholder" };
   }
-  return ERROR_PAGE.test(compact)
+  return isPlainErrorPage(text)
     ? { type: "absent", reason: "error-page" }
     : { type: "present" };
 };
