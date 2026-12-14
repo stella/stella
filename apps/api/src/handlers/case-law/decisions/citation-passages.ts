@@ -52,6 +52,7 @@ import {
   decisionTextCompletionGate,
   decisionTextCompletionOf,
 } from "@/api/handlers/case-law/decisions/text-completion";
+import { servedCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -63,7 +64,7 @@ import type {
   CitationPolaritySource,
   CitationReadDirection,
   CitationTreatment,
-  CitedPart,
+  ServedCitedPart,
 } from "@/api/lib/case-law/citation-vocabulary";
 import { GRAPH_DIRECTION } from "@/api/lib/case-law/citation-vocabulary";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
@@ -126,7 +127,7 @@ type CitationEvidenceFields =
   | {
       evidenceIncompleteReason: null;
       polarityEvidence: CitationPolarityEvidence;
-      citedPart: CitedPart;
+      citedPart: ServedCitedPart;
     }
   | {
       evidenceIncompleteReason: CitationEvidenceIncompleteReason;
@@ -1116,6 +1117,9 @@ export const completeDecisionCitations = async ({
   const textByDecision = new Map(
     resolved.map(({ citingId, disposition }) => [citingId, disposition]),
   );
+  const languageByDecision = new Map(
+    gated.sources.map(({ id, language }) => [String(id), language]),
+  );
   const items = gated.page.items.map((item): CitationWithPassage => {
     const disposition = textByDecision.get(String(item.printedBy));
     const textWithheldReason =
@@ -1167,7 +1171,10 @@ export const completeDecisionCitations = async ({
           }
         : {
             evidenceIncompleteReason: null,
-            citedPart: evidence.citedPart,
+            citedPart: servedCitedPart(
+              evidence.citedPart,
+              languageByDecision.get(String(item.printedBy)),
+            ),
             polarityEvidence: {
               source: evidence.source,
               ruleId: evidence.ruleId,
