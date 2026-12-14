@@ -15,9 +15,13 @@ import {
  */
 const LIMIT = 2;
 const LINE_LENGTH = LIMIT * 4;
-const WAIT_MS = 1500;
-/** One poll: long enough for a waiter to learn of a slot that came free. */
-const POLL_MS = 100;
+const WAIT_MS = 3000;
+/**
+ * Two of the longest polls: one for the first waiter to learn of a slot that
+ * came free, and one for the next, should the first reach its deadline before
+ * it asks.
+ */
+const OFFER_MS = 2 * 125;
 
 type ReadStatus = "waiting" | "running" | "answered" | "refused" | "failed";
 
@@ -83,6 +87,8 @@ const arrive = (app: App, wait: "bounded" | "until_aborted") => {
     caller,
     limit: LIMIT,
     signal: controller.signal,
+    // Spread over the whole range, and the same in every replay.
+    random: () => ((app.reads.indexOf(read) + 1) * 0.37) % 1,
     timing: app.clock.timing,
     redis: app.slots.redis,
     wait:
@@ -146,8 +152,8 @@ const slotsHost = host<App, Act, Reply, Snap>({
         action satisfies never;
         return panic("Unhandled model action");
     }
-    // Every step ends one poll later, so what it freed has been offered.
-    await app.clock.advance(POLL_MS);
+    // Every step ends once what it freed has been offered.
+    await app.clock.advance(OFFER_MS);
     return { op: action.op };
   },
   observe: (app) => ({
@@ -213,7 +219,7 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
     assert(
       waitingReads.length === 0 || runningReads.length === LIMIT,
       "no-idle-slot",
-      "a slot stayed free for a whole poll while a read waited",
+      "a slot stayed free while a read waited",
     );
     assert(
       Math.min(...waitingReads) > Math.max(...runningReads) ||

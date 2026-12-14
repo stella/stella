@@ -58,64 +58,86 @@ export const createManualTiming = () => {
 export const createFakePublicReadSlots = (now: () => number) => {
   const sets = new Map<string, Map<string, number>>();
   let available = true;
+  let held: Promise<undefined> | undefined;
+  let attemptsHeld: Promise<undefined> | undefined;
+  let attempts = 0;
 
-  const live = (key: string) => {
+  const scores = (key: string) => {
     const members = sets.get(key) ?? new Map<string, number>();
     sets.set(key, members);
-    for (const [id, expiresAt] of members) {
-      if (expiresAt <= now()) {
-        members.delete(id);
-      }
+    return members;
+  };
+  const expired = (members: Map<string, number>) =>
+    [...members].flatMap(([id, expiresAt]) => (expiresAt <= now() ? [id] : []));
+  const live = (key: string) => {
+    const members = scores(key);
+    for (const id of expired(members)) {
+      members.delete(id);
     }
     return members;
   };
   const argument = (args: string[], index: number) =>
     args.at(index) ?? panic("Missing script argument");
 
-  const acquire = (args: string[]) => {
-    const leases = live(argument(args, 2));
-    const line = live(argument(args, 3));
-    const leaseMs = Number(argument(args, 4));
-    const slots = Number(argument(args, 5));
-    const id = argument(args, 6);
-    const placeMs = Number(argument(args, 7));
-    const lineLength = Number(argument(args, 8));
-    const ahead = [...line.keys()].filter((other) => other < id).length;
-    if (leases.size + ahead < slots) {
+  const acquire = (keys: string[], args: string[]) => {
+    const leases = live(argument(keys, 0));
+    const line = scores(argument(keys, 1));
+    const places = scores(argument(keys, 2));
+    const leave = (id: string) => {
       line.delete(id);
+      places.delete(id);
+    };
+    for (const id of expired(places)) {
+      leave(id);
+    }
+    const leaseMs = Number(argument(args, 0));
+    const slots = Number(argument(args, 1));
+    const id = argument(args, 2);
+    const placeMs = Number(argument(args, 3));
+    const lineLength = Number(argument(args, 4));
+    const order = line.get(id);
+    const ahead =
+      order === undefined
+        ? line.size
+        : [...line.values()].filter((other) => other < order).length;
+    if (leases.size + ahead < slots) {
+      leave(id);
       leases.set(id, now() + leaseMs);
       return 1;
     }
-    const held = leases.size === 0 ? line : leases;
-    const retry = Math.max(1, Math.min(...held.values()) - now());
-    if (placeMs > 0 && (line.has(id) || line.size < lineLength)) {
-      line.set(id, now() + placeMs);
+    const oldest = leases.size === 0 ? places : leases;
+    const retry = Math.max(1, Math.min(...oldest.values()) - now());
+    if (placeMs > 0 && (order !== undefined || line.size < lineLength)) {
+      if (order === undefined) {
+        line.set(id, Math.max(0, ...line.values()) + 1);
+      }
+      places.set(id, now() + placeMs);
       return [2, retry];
     }
-    line.delete(id);
+    leave(id);
     return [0, retry];
   };
 
   /** One script call, at once. */
-  const evaluate = (args: string[]): unknown => {
-    const script = argument(args, 0);
-    const keys = [argument(args, 2), argument(args, 3)];
-    const id = argument(args, 4);
+  const evaluate = ([script, keyCount, ...rest]: string[]): unknown => {
+    const keys = rest.slice(0, Number(keyCount));
+    const args = rest.slice(Number(keyCount));
     switch (script) {
       case QUEUED_ACQUIRE_SCRIPT:
-        return acquire(args);
+        attempts += 1;
+        return acquire(keys, args);
       case RELEASE_SCRIPT:
         for (const key of keys) {
-          sets.get(key)?.delete(id);
+          scores(key).delete(argument(args, 0));
         }
         return 1;
       case RENEW_SCRIPT: {
-        const expiresAt = now() + Number(argument(args, 5));
+        const id = argument(args, 0);
         if (keys.some((key) => !live(key).has(id))) {
           return 0;
         }
         for (const key of keys) {
-          live(key).set(id, expiresAt);
+          live(key).set(id, now() + Number(argument(args, 1)));
         }
         return 1;
       }
@@ -126,14 +148,20 @@ export const createFakePublicReadSlots = (now: () => number) => {
 
   const send = async (_command: string, args: string[]): Promise<unknown> => {
     await Promise.resolve();
-    return available
-      ? evaluate(args)
-      : await Promise.reject(new TypeError("Coordination unavailable"));
+    if (!available) {
+      return await Promise.reject(new TypeError("Coordination unavailable"));
+    }
+    if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
+      await attemptsHeld;
+    }
+    const reply = evaluate(args);
+    await held;
+    return reply;
   };
 
-  const size = (kind: "leased" | "waiting") =>
+  const size = (suffix: string) =>
     [...sets]
-      .filter(([key]) => key.endsWith(":waiting") === (kind === "waiting"))
+      .filter(([key]) => key.endsWith(suffix))
       .reduce((total, [key]) => total + live(key).size, 0);
 
   return {
@@ -142,7 +170,27 @@ export const createFakePublicReadSlots = (now: () => number) => {
     setAvailable: (next: boolean) => {
       available = next;
     },
-    leased: () => size("leased"),
-    waiting: () => size("waiting"),
+    /** The store works on, but its replies do not arrive until released. */
+    holdReplies: () => {
+      const release = Promise.withResolvers<undefined>();
+      held = release.promise;
+      return () => {
+        held = undefined;
+        release.resolve(undefined);
+      };
+    },
+    /** Attempts reach the store only once released; other commands do at once. */
+    holdAttempts: () => {
+      const release = Promise.withResolvers<undefined>();
+      attemptsHeld = release.promise;
+      return () => {
+        attemptsHeld = undefined;
+        release.resolve(undefined);
+      };
+    },
+    /** Attempts to take a slot the store has seen. */
+    attempts: () => attempts,
+    leased: () => size(":mcp-public-read"),
+    waiting: () => size(":places"),
   };
 };

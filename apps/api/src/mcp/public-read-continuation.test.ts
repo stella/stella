@@ -239,7 +239,7 @@ describe("public read continuation over MCP", () => {
     expect(slots.waiting()).toBe(1);
     expect(run.runs()).toBe(0);
     finish.resolve(undefined);
-    await clock.advance(100);
+    await clock.advance(125);
     expect(await response).toMatchObject({
       status: "success",
       data: { ok: true },

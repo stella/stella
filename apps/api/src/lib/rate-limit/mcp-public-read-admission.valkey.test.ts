@@ -106,7 +106,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               const script = args.at(0);
               if (script === QUEUED_ACQUIRE_SCRIPT) {
                 const key = args.at(2);
-                const leaseId = args.at(6);
+                const leaseId = args.at(7);
                 if (key === undefined || leaseId === undefined) {
                   panic("Expected the acquired lease identity");
                 }
@@ -118,7 +118,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               if (script !== RELEASE_SCRIPT) {
                 panic("Expected acquisition cleanup without renewal");
               }
-              const leaseId = args.at(4);
+              const leaseId = args.at(5);
               if (leaseId === undefined) {
                 panic("Expected the cleanup lease identity");
               }
@@ -330,6 +330,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 slot,
                 suffix: "mcp-public-read:waiting",
               });
+              const placesKey = coordinationKey({
+                scope: "action-admission",
+                slot,
+                suffix: "mcp-public-read:places",
+              });
+              const queueKeys = [leaseKey, lineKey, placesKey];
               const ids = Array.from({ length: 6 }, () => Bun.randomUUIDv7());
               let now = 1_000_000;
               const fake = createFakePublicReadSlots(() => now);
@@ -341,7 +347,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                   switch (script) {
                     case QUEUED_ACQUIRE_SCRIPT:
                       return {
-                        keys: [leaseKey, lineKey],
+                        keys: queueKeys,
                         args: ["5000", "2", id, String(placeMs), "3"],
                       };
                     case RENEW_SCRIPT:
@@ -350,10 +356,14 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                         args: [id, "5000"],
                       };
                     default:
-                      return { keys: [leaseKey, lineKey], args: [id] };
+                      return { keys: queueKeys, args: [id] };
                   }
                 })();
-                const tail = ["2", ...command.keys, ...command.args];
+                const tail = [
+                  String(command.keys.length),
+                  ...command.keys,
+                  ...command.args,
+                ];
                 return {
                   real: client.send("EVAL", [
                     atStoreTime(script, now),
@@ -369,6 +379,36 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           ),
           { numRuns: 60 },
         );
+      });
+    });
+
+    test("the line and its places expire on the store's own clock", async () => {
+      await withStore(async (client) => {
+        const slot = Bun.randomUUIDv7();
+        const keys = [
+          "mcp-public-read",
+          "mcp-public-read:waiting",
+          "mcp-public-read:places",
+        ].map((suffix) =>
+          coordinationKey({ scope: "action-admission", slot, suffix }),
+        );
+        const attempt = async (id: string) =>
+          await client.send("EVAL", [
+            QUEUED_ACQUIRE_SCRIPT,
+            String(keys.length),
+            ...keys,
+            ...["30000", "1", id, "1000", "4"],
+          ]);
+        expect(await attempt("holder")).toBe(1);
+        expect(await attempt("waiter")).toEqual([2, expect.any(Number)]);
+        const ttls = await Promise.all(
+          keys.map(async (key) => Number(await client.send("PTTL", [key]))),
+        );
+        // A key that never expires reads -1, one that is gone -2.
+        for (const [index, ttl] of ttls.entries()) {
+          expect(ttl).toBeGreaterThan(0);
+          expect(ttl).toBeLessThanOrEqual(index === 0 ? 30_000 : 1000);
+        }
       });
     });
 
@@ -520,7 +560,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             }
             if (script.includes("ZREMRANGEBYSCORE")) {
               leaseKey = args.at(2);
-              leaseId = args.at(6);
+              leaseId = args.at(7);
             }
             const result = await client.send(command, [
               atStoreTime(script, storeStart + now),
@@ -682,7 +722,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               const [, args] = call;
               if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
                 leaseKey = args.at(2);
-                leaseId = args.at(6);
+                leaseId = args.at(7);
               }
               return args.at(0) === RELEASE_SCRIPT
                 ? await Promise.reject(offline)

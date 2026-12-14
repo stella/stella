@@ -1109,24 +1109,141 @@ describe("public corpus statement budgets", () => {
     },
   );
 
-  test("a waited read answers by the deadline a continued read does", () => {
+  test("a read that waited runs under the deadline a continued read answers by", async () => {
+    const startedAt = 10_000;
+    let requestNow = startedAt;
+    const now = spyOn(performance, "now").mockImplementation(() => requestNow);
+    const clock = createManualTiming();
+    const slots = createFakePublicReadSlots(clock.timing.now);
+    const admission = {
+      limit: 1,
+      timing: clock.timing,
+      random: () => 0.5,
+      redis: slots.redis,
+    };
+    const context = createContext();
+    const finish = Promise.withResolvers<undefined>();
+    const remainingAtWork: (number | undefined)[] = [];
+    const read = async () =>
+      await runWithinRequestLatencyBudget(
+        { label: "read_statute", budgetMs: 8000, startedAtMs: startedAt },
+        async () =>
+          await handleMcpToolCall({
+            toolName: "read_statute",
+            args: { eli: "eli/cz/sb/2006/262" },
+            context,
+            dependencies: {
+              admitPublicRead: async (options) =>
+                await withMcpPublicReadAdmission({ ...options, ...admission }),
+              dispatchGatewayToolCall: async () => {
+                remainingAtWork.push(remainingRequestBudgetMs());
+                await finish.promise;
+                return {
+                  type: "external_mcp",
+                  result: { content: [{ type: "text", text: "complete" }] },
+                };
+              },
+            },
+          }),
+      );
+    try {
+      const unwaited = read();
+      await clock.advance(0);
+      // A read that did not wait keeps its tool's budget.
+      expect(remainingAtWork).toEqual([8000]);
+      const waited = read();
+      await clock.advance(1000);
+      requestNow = startedAt + 1000;
+      finish.resolve(undefined);
+      await clock.advance(100);
+      await Promise.all([unwaited, waited]);
+      expect(remainingAtWork).toEqual([
+        8000,
+        PUBLIC_READ_RESPONSE_DEADLINE_MS - 1000,
+      ]);
+    } finally {
+      finish.resolve(undefined);
+      now.mockRestore();
+    }
+  });
+
+  test("a waited read keeps a tool budget shorter than that deadline", () => {
     const now = spyOn(performance, "now").mockReturnValue(10_000);
     try {
-      const remaining = (waitedMs: number, budgetMs: number) =>
+      expect(
         runWithinRequestLatencyBudget(
-          { label: "read", budgetMs, startedAtMs: 10_000 - 2000 },
+          { label: "read", budgetMs: 2500, startedAtMs: 10_000 - 2000 },
           () =>
-            runAfterSlotWait({ label: "read", waitedMs }, () =>
+            runAfterSlotWait({ label: "read", waitedMs: 500 }, () =>
               remainingRequestBudgetMs(),
             ),
-        );
-      expect(remaining(2000, 8000)).toBe(
-        PUBLIC_READ_RESPONSE_DEADLINE_MS - 2000,
-      );
-      expect(remaining(0, 8000)).toBe(6000);
-      expect(remaining(500, 2500)).toBe(500);
+        ),
+      ).toBe(500);
     } finally {
       now.mockRestore();
+    }
+  });
+
+  test("the matter read of a combined search waits as long as a continued read answers in", async () => {
+    const logs = installRecordingLogger();
+    const now = spyOn(performance, "now").mockReturnValue(10_000);
+    const clock = createManualTiming();
+    const slots = createFakePublicReadSlots(clock.timing.now);
+    const admission = {
+      limit: 1,
+      timing: clock.timing,
+      redis: slots.redis,
+    };
+    const context = createContext();
+    const finish = Promise.withResolvers<undefined>();
+    let searched = false;
+    const holder = withMcpPublicReadAdmission({
+      caller: context,
+      ...admission,
+      run: async () => {
+        await finish.promise;
+      },
+    });
+    try {
+      await clock.advance(0);
+      let answered = false;
+      const call = handleMcpToolCall({
+        toolName: "search",
+        args: { query: "smlouva" },
+        context: {
+          ...context,
+          testDependencies: {
+            ...context.testDependencies,
+            admitPublicRead: async (options) =>
+              await withMcpPublicReadAdmission({ ...options, ...admission }),
+            getSearchReader: () => {
+              searched = true;
+              return panic("A refused search must not read matters");
+            },
+          },
+        },
+      }).then((result) => {
+        answered = true;
+        return result;
+      });
+      await clock.advance(PUBLIC_READ_RESPONSE_DEADLINE_MS - 1);
+      expect(answered).toBe(false);
+      await clock.advance(1);
+      expect(answered).toBe(true);
+      expect(payloadOf(await call)).toMatchObject({
+        error: { code: "action_concurrency_busy", retryable: true },
+      });
+      expect(searched).toBe(false);
+      expect(
+        logs.records
+          .filter(({ message }) => message === "mcp.tool_call.completed")
+          .map(({ attributes }) => attributes?.["slot_wait_ms"]),
+      ).toEqual([PUBLIC_READ_RESPONSE_DEADLINE_MS]);
+    } finally {
+      finish.resolve(undefined);
+      await holder;
+      now.mockRestore();
+      logs.restore();
     }
   });
 

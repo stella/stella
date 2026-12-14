@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, jest, test } from "bun:test";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -15,6 +15,7 @@ import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
   QUEUED_ACQUIRE_SCRIPT,
@@ -490,13 +491,17 @@ test("degraded admission still honors caller cancellation", async () => {
   const logs = installRecordingLogger();
   const controller = new AbortController();
   const reason = new DOMException("Read cancelled", "AbortError");
-  controller.abort(reason);
   let ran = false;
   try {
     const result = await withMcpPublicReadAdmission({
       caller,
       signal: controller.signal,
-      redis: { send: async () => null },
+      redis: {
+        send: async () => {
+          controller.abort(reason);
+          return null;
+        },
+      },
       run: async () => {
         ran = true;
       },
@@ -617,6 +622,8 @@ describe("a read that finds no free slot", () => {
         limit,
         wait,
         timing,
+        // The middle of the spread: every poll comes after `POLL_MS`.
+        random: () => 0.5,
         redis: slots.redis,
         ...(signal === undefined ? {} : { signal }),
         onWaited: (waitedMs) => {
@@ -833,6 +840,198 @@ describe("a read that finds no free slot", () => {
       analytics.restore();
       logs.restore();
     }
+  });
+
+  test("a reply still out at the deadline does not hold the answer", async () => {
+    const { read, advance, slots, started } = setup();
+    const holder = read({ limit: 1 });
+    await advance(0);
+    const waiting = read({ limit: 1 });
+    await advance(WAIT_MS - POLL_MS - 1);
+    const asked = slots.attempts();
+    const release = slots.holdReplies();
+    await advance(POLL_MS);
+    expect(waiting.state).toEqual({});
+    await advance(1);
+    // Answered by now, not once the store or its timeout lets go.
+    expect(waiting.state).toEqual({
+      waitedMs: WAIT_MS,
+      answeredAfterMs: WAIT_MS,
+    });
+    expect(await waiting.outcome).toMatchObject(busy);
+    release();
+    await advance(10 * POLL_MS);
+    // The one attempt that was out, and none after the deadline.
+    expect(slots.attempts()).toBe(asked + 1);
+    expect(slots.waiting()).toBe(0);
+    expect(started).toEqual([holder.id]);
+    holder.finish();
+    await holder.outcome;
+  });
+
+  test("a slot granted past the deadline is given back, and its read stays refused", async () => {
+    const { read, advance, slots, started } = setup();
+    const holder = read({ limit: 1 });
+    await advance(0);
+    const waiting = read({ limit: 1 });
+    await advance(WAIT_MS - POLL_MS - 1);
+    holder.finish();
+    await holder.outcome;
+    const release = slots.holdReplies();
+    await advance(POLL_MS);
+    // The store has granted the slot; its reply is still out.
+    expect(slots.leased()).toBe(1);
+    await advance(1);
+    expect(waiting.state.answeredAfterMs).toBe(WAIT_MS);
+    expect(await waiting.outcome).toMatchObject(busy);
+    release();
+    await advance(0);
+    expect(slots.leased()).toBe(0);
+    expect(slots.waiting()).toBe(0);
+    expect(started).toEqual([holder.id]);
+  });
+
+  test("an attempt that reaches the store after the answer leaves nothing behind", async () => {
+    const { read, advance, slots, started } = setup();
+    const holder = read({ limit: 1 });
+    await advance(0);
+    const waiting = read({ limit: 1 });
+    await advance(WAIT_MS - POLL_MS - 1);
+    holder.finish();
+    await holder.outcome;
+    const release = slots.holdAttempts();
+    await advance(POLL_MS + 1);
+    expect(await waiting.outcome).toMatchObject(busy);
+    release();
+    await advance(0);
+    expect(slots.leased()).toBe(0);
+    expect(slots.waiting()).toBe(0);
+    expect(started).toEqual([holder.id]);
+  });
+
+  test("a late deadline timer does not make the wait longer", async () => {
+    const { read, advance, slots, started, timing } = setup();
+    const holder = read({ limit: 1 });
+    await advance(0);
+    const waiting = read({
+      limit: 1,
+      timing: {
+        now: timing.now,
+        schedule: (run, delayMs) =>
+          timing.schedule(run, delayMs === WAIT_MS ? 2 * WAIT_MS : delayMs),
+      },
+    });
+    await advance(WAIT_MS - POLL_MS - 1);
+    holder.finish();
+    await holder.outcome;
+    const release = slots.holdReplies();
+    await advance(POLL_MS + 10);
+    release();
+    await advance(0);
+    expect(await waiting.outcome).toMatchObject(busy);
+    expect(slots.leased()).toBe(0);
+    expect(started).toEqual([holder.id]);
+  });
+
+  test("a first reply past the deadline ends the wait without another attempt", async () => {
+    const { read, advance, slots } = setup();
+    const holder = read({ limit: 1 });
+    await advance(0);
+    const release = slots.holdReplies();
+    const waiting = read({ limit: 1, wait: { type: "bounded", maxMs: 50 } });
+    await advance(60);
+    const asked = slots.attempts();
+    release();
+    await advance(10 * POLL_MS);
+    expect(await waiting.outcome).toMatchObject(busy);
+    expect(slots.attempts()).toBe(asked);
+    expect(slots.waiting()).toBe(0);
+    holder.finish();
+    await holder.outcome;
+  });
+
+  test("a slot free at the first attempt is used however late its reply", async () => {
+    const { read, advance, slots } = setup();
+    const release = slots.holdReplies();
+    const first = read({ limit: 1, wait: { type: "bounded", maxMs: 50 } });
+    await advance(60);
+    release();
+    first.finish();
+    await advance(0);
+    expect(await first.outcome).toMatchObject({
+      status: "ok",
+      value: { status: "leased" },
+    });
+    expect(first.state.waitedMs).toBe(0);
+  });
+
+  test("the store, not the caller's clock or id, decides who came first", async () => {
+    let made = 0;
+    // Each new id sorts before all earlier ones, as from a host whose clock
+    // runs behind.
+    const ids = spyOn(Bun, "randomUUIDv7").mockImplementation(
+      asTestRaw<typeof Bun.randomUUIDv7>(() => `${String(999 - made++)}-lease`),
+    );
+    try {
+      const { read, advance, started } = setup();
+      const reads = Array.from({ length: 5 }, () =>
+        read({ limit: 1, readMs: 50 }),
+      );
+      await advance(WAIT_MS);
+      await Promise.all(reads.map(({ outcome }) => outcome));
+      expect(made).toBe(5);
+      expect(started).toEqual(reads.map(({ id }) => id));
+    } finally {
+      ids.mockRestore();
+    }
+  });
+
+  test("reads sent together do not ask together", async () => {
+    const clock = createManualTiming();
+    const slots = createFakePublicReadSlots(clock.timing.now);
+    const askedAt: number[] = [];
+    const finish = Promise.withResolvers<undefined>();
+    const reads = [0, 0, 0.25, 0.5, 0.999].map(
+      async (random) =>
+        await withMcpPublicReadAdmission({
+          caller,
+          limit: 1,
+          wait: { type: "bounded", maxMs: 130 },
+          timing: clock.timing,
+          random: () => random,
+          redis: {
+            send: async (command, args) => {
+              if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
+                askedAt.push(clock.timing.now());
+              }
+              return await slots.redis.send(command, args);
+            },
+          },
+          run: async () => {
+            await finish.promise;
+          },
+        }),
+    );
+    await clock.advance(129);
+    expect(askedAt).toEqual([0, 0, 0, 0, 0, 75, 87, 100, 124]);
+    finish.resolve(undefined);
+    await clock.advance(1);
+    await Promise.all(reads);
+  });
+
+  test("a read already cancelled does not reach the store", async () => {
+    const { read, slots, started } = setup();
+    const reason = new DOMException("Caller left", "AbortError");
+    for (const wait of [
+      { type: "none" },
+      { type: "bounded", maxMs: WAIT_MS },
+      { type: "until_aborted" },
+    ] as const) {
+      const cancelled = read({ wait, signal: AbortSignal.abort(reason) });
+      expect(await cancelled.outcome).toEqual(Result.err(reason));
+    }
+    expect(slots.attempts()).toBe(0);
+    expect(started).toEqual([]);
   });
 
   test("detached work waits past a request's bound and ends with its signal", async () => {

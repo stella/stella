@@ -405,7 +405,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             const script = args.at(0);
             if (script === QUEUED_ACQUIRE_SCRIPT) {
               const key = args.at(2);
-              const leaseId = args.at(6);
+              const leaseId = args.at(7);
               if (key === undefined || leaseId === undefined) {
                 panic("Expected acquired lease details");
               }
