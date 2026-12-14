@@ -1497,8 +1497,7 @@
             "reason": {
               "examples": [
                 "no_link_in_corpus",
-                "reviews_not_extracted_check_court_register",
-                "reviewers_unprocessed_check_court_register"
+                "reviews_not_extracted_check_court_register"
               ],
               "type": "string"
             },
@@ -4456,8 +4455,7 @@
                 "reason": {
                   "examples": [
                     "no_link_in_corpus",
-                    "reviews_not_extracted_check_court_register",
-                    "reviewers_unprocessed_check_court_register"
+                    "reviews_not_extracted_check_court_register"
                   ],
                   "type": "string"
                 },
@@ -4903,8 +4901,7 @@
                 "reason": {
                   "examples": [
                     "no_link_in_corpus",
-                    "reviews_not_extracted_check_court_register",
-                    "reviewers_unprocessed_check_court_register"
+                    "reviews_not_extracted_check_court_register"
                   ],
                   "type": "string"
                 },
