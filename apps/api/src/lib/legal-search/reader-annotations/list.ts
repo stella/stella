@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/legal-search/reader-annotations/schema";
 import type {
   AnnotationAuthorScope,
+  LibrarySectionRef,
   VerificationClaimRef,
 } from "@/api/lib/legal-search/reader-annotations/target";
 import { LIMITS } from "@/api/lib/limits";
@@ -93,6 +94,10 @@ const UNPROJECTED_ANNOTATION_COLUMNS = [
   // (`matter-document-list.ts`), never here.
   "entityId",
   "pageTextSha256",
+  // A library section's marks are queried through the section route, which
+  // already names the edition, revision, and section.
+  "libraryRevisionId",
+  "librarySectionId",
 ] as const satisfies readonly (keyof AnnotationRow)[];
 
 type MissingProjectedAnnotationColumn = UnprojectedColumns<
@@ -133,9 +138,15 @@ type ListReaderAnnotationsProps = Omit<
    * authorized context; absent for every other target.
    */
   verificationClaim?: VerificationClaimRef;
+  /**
+   * The library section a `library-edition` listing reads, from the library
+   * route's authorized context; absent for every other target.
+   */
+  librarySection?: LibrarySectionRef;
 };
 
 export const listReaderAnnotationsHandler = async function* ({
+  librarySection,
   organizationId,
   query,
   safeDb,
@@ -152,6 +163,15 @@ export const listReaderAnnotationsHandler = async function* ({
   ) {
     return panic("A claim listing must name the claim its matter route read");
   }
+  if (
+    (targetType === "library-edition") !== (librarySection !== undefined) ||
+    (librarySection !== undefined &&
+      librarySection.editionId !== query.targetId)
+  ) {
+    return panic(
+      "A library listing must name the edition its library route read",
+    );
+  }
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.readerAnnotationsPageSizeDefault,
   );
@@ -164,6 +184,12 @@ export const listReaderAnnotationsHandler = async function* ({
     conditions.push(
       eq(legalReaderAnnotations.workspaceId, verificationClaim.workspaceId),
       eq(legalReaderAnnotations.verificationRunId, verificationClaim.runId),
+    );
+  }
+  if (librarySection !== undefined) {
+    conditions.push(
+      eq(legalReaderAnnotations.libraryRevisionId, librarySection.revisionId),
+      eq(legalReaderAnnotations.librarySectionId, librarySection.sectionId),
     );
   }
 

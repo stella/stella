@@ -69,6 +69,7 @@ const ROUTE_ENTITIES = [
   "filled template",
   "guidance",
   "house style",
+  "internal library",
   "invoice",
   "legal corpus",
   "legislation",

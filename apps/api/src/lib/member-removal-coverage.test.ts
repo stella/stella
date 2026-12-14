@@ -287,6 +287,13 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "agent_trusted_issuer.attestation_policy",
   // Dates the deadline engine skipped and why; no member identifiers.
   "matter_deadlines.shifts",
+  "library_revisions.completeness_manifest",
+  "library_revisions.toc",
+  "library_sections.blocks",
+  "library_sections.notes",
+  "library_sections.page_provenance",
+  "library_source_files.derived_metadata",
+  "library_works.authors",
 ] as const;
 
 /** Member references both removal paths keep, and why. */
@@ -313,6 +320,22 @@ const RETAINED_MEMBER_COLUMNS = {
     "SCIM decommission cursor managed by @better-auth/scim; grants no organization or matter membership.",
   "scim_group_member.scim_user_id":
     "SCIM directory group membership referencing scim_user; grants no direct organization or matter authority.",
+  "library_works.created_by":
+    "Organization-wide internal library work attribution; grants no membership or authority and survives member removal.",
+  "library_works.updated_by":
+    "Organization-wide internal library work attribution; grants no membership or authority and survives member removal.",
+  "library_editions.created_by":
+    "Organization-wide internal library edition attribution; grants no membership or authority and survives member removal.",
+  "library_editions.updated_by":
+    "Organization-wide internal library edition attribution; grants no membership or authority and survives member removal.",
+  "library_collections.created_by":
+    "Organization-wide internal library collection attribution; grants no membership or authority and survives member removal.",
+  "library_collection_works.added_by":
+    "Organization-wide internal library collection membership attribution; grants no membership or authority and survives member removal.",
+  "library_source_files.created_by":
+    "Organization-wide internal library source file attribution; grants no membership or authority and survives member removal.",
+  "library_editorial_coverages.reviewed_by":
+    "Organization-wide internal library editorial coverage reviewer attribution; grants no membership or authority and survives member removal.",
   "scim_managed_connection.created_by":
     "Audit attribution for who created the organization SCIM connection; grants no membership or authority.",
   "scim_managed_connection.decommission_started_by":

@@ -118,6 +118,7 @@ const expectedWriteCounts = {
   "src/lib/file-derivative-queue.ts": 4,
   "src/lib/folio-collab-rooms.ts": 2,
   "src/lib/legal-search/raw-source-storage.ts": 5,
+  "src/lib/library/source-upload.ts": 1,
   "src/lib/templates/create-template.ts": 1,
   "src/lib/templates/write-template.ts": 1,
   "src/lib/uploads/promote-tmp-object.ts": 2,

@@ -32,6 +32,7 @@ const RECONNECT_ACCOUNT_ACTION: &str = "reconnect-account";
 const OPEN_CLIPBOARD_ACTION: &str = "open-clipboard";
 const OPEN_ACTIVITY_ACTION: &str = "open-activity";
 const OPEN_TRANSCRIBE_ACTION: &str = "open-transcribe";
+const OPEN_TRANSCRIBE_LIVE_ACTION: &str = "open-transcribe-live";
 /// The top-level item that brings an open Transcribe window back.
 const SHOW_TRANSCRIPTION_ACTION: &str = "show-transcription";
 const OPEN_DICTATION_SETTINGS_ACTION: &str = "open-dictation-settings";
@@ -802,6 +803,13 @@ fn build_dictation_menu(
           .build(app)?,
       )
       .item(
+        &MenuItemBuilder::with_id(
+          OPEN_TRANSCRIBE_LIVE_ACTION,
+          t("tray.dictateInWindow"),
+        )
+        .build(app)?,
+      )
+      .item(
         &MenuItemBuilder::with_id(RETYPE_DICTATION_ACTION, t("tray.dictationRetype"))
           .enabled(*can_retype)
           .build(app)?,
@@ -1012,6 +1020,9 @@ pub fn handle_menu_action(action: &str) -> MenuAction {
   if action == OPEN_TRANSCRIBE_ACTION || action == SHOW_TRANSCRIPTION_ACTION {
     return MenuAction::OpenTranscribe;
   }
+  if action == OPEN_TRANSCRIBE_LIVE_ACTION {
+    return MenuAction::OpenTranscribeLive;
+  }
   if action == OPEN_DICTATION_SETTINGS_ACTION {
     return MenuAction::OpenPreferences(PreferencesTab::Dictation);
   }
@@ -1076,6 +1087,7 @@ pub enum MenuAction {
   OpenClipboard,
   OpenActivity,
   OpenTranscribe,
+  OpenTranscribeLive,
   /// Start, stop or cancel a dictation.
   Dictate(MenuCommand),
   RetypeDictation,
@@ -1698,6 +1710,7 @@ mod tests {
   fn dictation_entries_have_translations_in_every_locale() {
     for key in [
       "tray.dictate",
+      "tray.dictateInWindow",
       "tray.transcribe",
       "tray.dictationHint",
       "tray.dictationRetype",

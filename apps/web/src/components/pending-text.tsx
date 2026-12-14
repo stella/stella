@@ -343,6 +343,8 @@ type PendingTextMessageKey =
   | "knowledge.playbooks.homeDescription"
   | "knowledge.playbooks.recommended"
   | "knowledge.playbooks.review.run"
+  | "internalLibrary.description"
+  | "internalLibrary.title"
   | "knowledge.sections.clauses.description"
   | "knowledge.sections.playbooks.description"
   | "knowledge.sections.templates.description"

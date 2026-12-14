@@ -273,6 +273,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
       to: "/settings/organization/dictation",
     },
   }),
+  staticRoute("/knowledge/library"),
 ];
 
 // The routes the phone layout walk visits. Redirect aliases are skipped: each
@@ -287,6 +288,8 @@ export const PHONE_ROUTE_DEFS: readonly SmokeRouteDef[] =
 export const INTENTIONALLY_NOT_SMOKED = new Set([
   // Requires a connected desktop registry account and a real company record.
   "/knowledge/company-formats/$registry/$companyId",
+  // Requires an ingested library work and processed edition.
+  "/knowledge/library/$workId/$editionId",
   // A file download handler, not a page.
   "/knowledge/tools/$entry/download",
   // Opens one of the organization's skills; agent-skills.spec.ts creates one
