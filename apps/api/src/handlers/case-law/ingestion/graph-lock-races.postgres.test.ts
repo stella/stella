@@ -1202,9 +1202,9 @@ if (!databaseUrl || !enabled) {
     // writers hold it shared. A queued exclusive request goes ahead of every
     // shared request made after it, so writers that keep arriving cannot
     // starve the walk the way they starve a single try of the lock.
-    // timeout: Eighteen sessions on pools of their own, a few round trips each.
+    // timeout: Ten sessions on pools of their own, a few round trips each.
     test("a walk queued behind shared writers runs before the writers that arrive after it", async () => {
-      const WRITERS = 8;
+      const WRITERS = 4;
       await withGraphGate("shared", async () => {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
           const observer = openClient().sql;

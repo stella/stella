@@ -416,6 +416,8 @@ describe.skipIf(!enabled)("account export personal data", () => {
                   verificationClaimId,
                   entityId: null,
                   pageTextSha256: null,
+                  libraryRevisionId: null,
+                  librarySectionId: null,
                   groupId: null,
                   kind: "comment",
                   visibility: comment.visibility,

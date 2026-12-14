@@ -499,6 +499,14 @@ const AUDIT_RESOURCE_RESOLVERS = {
     type: "unresolvable",
     reason: "No canonical user-facing name source",
   },
+  [AUDIT_RESOURCE_TYPE.LIBRARY_WORK]: {
+    type: "unresolvable",
+    reason: "Library work audit resolution pending reader slice",
+  },
+  [AUDIT_RESOURCE_TYPE.LIBRARY_EDITION]: {
+    type: "unresolvable",
+    reason: "Library edition audit resolution pending reader slice",
+  },
 } as const satisfies Resolutions;
 
 /**

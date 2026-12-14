@@ -208,6 +208,10 @@ type ChatSendRequestBase = {
     fileName: string;
     supportsDocxEdits?: boolean;
   };
+  activeLibraryEdition?: {
+    editionId: SafeId<"libraryEdition">;
+    sectionId?: SafeId<"librarySection">;
+  };
   activeSkill?: {
     /** Absent for a built-in skill, which has no row: `skillName` names it. */
     skillId?: SafeId<"agentSkill">;

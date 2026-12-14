@@ -95,6 +95,10 @@ const EXCEPTIONS = new Map([
     "Obsolete thumbnail cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
+    "lib/library/source-upload.ts",
+    "Internal library source objects are organization-wide reference books, not matter evidence subject to litigation holds.",
+  ],
+  [
     "lib/account-deletion-steps.ts",
     "The account deletion caller computes heldMatterIdsForAccount inside the same transaction and passes retained matter ids to selective erasure; held sources are excluded from row and storage cleanup.",
   ],

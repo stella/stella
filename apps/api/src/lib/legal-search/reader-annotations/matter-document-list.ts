@@ -84,6 +84,9 @@ const UNPROJECTED_DOCUMENT_ANNOTATION_COLUMNS = [
   // Claim comment columns, null on a document's mark.
   "verificationRunId",
   "verificationClaimId",
+  // Library edition columns, null on a document's mark.
+  "libraryRevisionId",
+  "librarySectionId",
 ] as const satisfies readonly (keyof AnnotationRow)[];
 
 type MissingProjectedDocumentAnnotationColumn = UnprojectedColumns<
