@@ -385,7 +385,7 @@ export const latestCoverageAttemptAt = (
 };
 
 /** A source's publisher-total read times, as the row columns would state them. */
-export const coveragePublisherReadOf = (
+const coveragePublisherReadOf = (
   attempts: CoverageSourceAttempts,
   sourceId: SafeId<"caseLawSource">,
 ): {
@@ -427,7 +427,7 @@ const MANIFEST_BY_ADAPTER_KEY: ReadonlyMap<
  * a key the registry does not know. The coverage page and the corpus status
  * both place sources through this, so they judge a country by the same set.
  */
-export const caseLawSourceJurisdiction = (
+const caseLawSourceJurisdiction = (
   adapterKey: string,
 ): CaseLawJurisdiction | null => {
   const country = MANIFEST_BY_ADAPTER_KEY.get(adapterKey)?.country;

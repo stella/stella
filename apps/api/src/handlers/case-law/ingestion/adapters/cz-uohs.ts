@@ -183,7 +183,7 @@ const CZ_UOHS_DAILY_DOCUMENT_REQUESTS = 12_000;
  */
 const CZ_UOHS_PAGE_TIMEOUT_MS = 300_000;
 
-export const CZ_UOHS_COLLECTIONS = [
+const CZ_UOHS_COLLECTIONS = [
   "hospodarska-soutez",
   "verejne-zakazky",
   "verejna-podpora",
@@ -559,7 +559,7 @@ const readCzUohsFolio = (document: FolioDocument): CzUohsText => {
  * export names a file only by its address, and an older file named `.pdf`
  * may be any of them.
  */
-export const CZ_UOHS_DOCUMENT_FORMAT = {
+const CZ_UOHS_DOCUMENT_FORMAT = {
   PDF: "application/pdf",
   DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   RTF: "application/rtf",
@@ -1032,7 +1032,7 @@ const czUohsPrintedFacts = (
       };
 
 /** Where a ÚOHS decision date was read from; the export states none. */
-export const CZ_UOHS_DECISION_DATE_SOURCE = "document";
+const CZ_UOHS_DECISION_DATE_SOURCE = "document";
 
 /**
  * The reader's own miss, bound to the parser that missed. Nothing in the
@@ -1140,12 +1140,12 @@ const readCzUohsDocument = async ({
  * file it lists is in a format no reader in the repository reads (the file
  * itself is stored, so a later reader selects exactly these rows).
  */
-export const CZ_UOHS_DOCUMENT_ABSENCE = {
+const CZ_UOHS_DOCUMENT_ABSENCE = {
   NO_DOCUMENT_PUBLISHED: "no-document-published",
   UNSUPPORTED_FORMAT: "unsupported-format",
 } as const;
 
-export const CZ_UOHS_DOCUMENT_ABSENCE_KEY = "documentAbsence";
+const CZ_UOHS_DOCUMENT_ABSENCE_KEY = "documentAbsence";
 
 const documentAbsenceMetadata = ({
   listed,
@@ -1631,7 +1631,7 @@ const DETAIL_NUMBER = /\/detail-(?<number>\d+)\.html$/u;
  * decision published after the walk parked comes after its frontier whatever
  * collection it is filed in.
  */
-export const czUohsDetailNumber = (iri: string): number | undefined => {
+const czUohsDetailNumber = (iri: string): number | undefined => {
   const digits = DETAIL_NUMBER.exec(iri)?.groups?.["number"];
   if (digits === undefined) {
     return undefined;
@@ -1645,7 +1645,7 @@ export const czUohsDetailNumber = (iri: string): number | undefined => {
  * detail number sorts first, so a walk from the start takes it; the whole
  * export's reconciliation slice lists it on every walk.
  */
-export const compareCzUohsWalkOrder = (left: string, right: string): number => {
+const compareCzUohsWalkOrder = (left: string, right: string): number => {
   const byNumber =
     (czUohsDetailNumber(left) ?? -1) - (czUohsDetailNumber(right) ?? -1);
   if (byNumber !== 0 || left === right) {

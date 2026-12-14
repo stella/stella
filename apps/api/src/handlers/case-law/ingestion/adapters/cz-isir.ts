@@ -158,7 +158,6 @@ import {
   CZ_ISIR_FEED_PAGE_SIZE,
   CZ_ISIR_FEED_START_ID,
   CZ_ISIR_FEED_URL,
-  CZ_ISIR_LAST_ID_REQUEST,
   type CzIsirAction,
   czIsirActionsRequest,
   czIsirActiveStrikeOffs,
@@ -166,7 +165,6 @@ import {
   czIsirDocumentUrl,
   czIsirStruckOffOnPage,
   readCzIsirActionPage,
-  readCzIsirLastId,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
 import {
   CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
@@ -390,7 +388,7 @@ const readActions = async (
 };
 
 /** Why a decision action produced no decision. */
-export const CZ_ISIR_UNBUILT = {
+const CZ_ISIR_UNBUILT = {
   /**
    * The register states the document is gone (410). A 404 is not this: the
    * register answers 404 for its own database errors too.
@@ -410,10 +408,9 @@ export const CZ_ISIR_UNBUILT = {
   UNPARSED: "unparsed",
 } as const;
 
-export type CzIsirUnbuilt =
-  (typeof CZ_ISIR_UNBUILT)[keyof typeof CZ_ISIR_UNBUILT];
+type CzIsirUnbuilt = (typeof CZ_ISIR_UNBUILT)[keyof typeof CZ_ISIR_UNBUILT];
 
-export type CzIsirDecisionRead =
+type CzIsirDecisionRead =
   | { type: "built"; decision: IngestionResult }
   | {
       type: "unbuilt";
@@ -602,7 +599,7 @@ const parsedJson = (text: string): unknown =>
  * One decision from its action and its paragraphs: what a crawl
  * builds and what a replay rebuilds from the stored payload alone.
  */
-export const buildCzIsirDecision = ({
+const buildCzIsirDecision = ({
   action,
   paragraphs,
 }: {
@@ -753,7 +750,7 @@ type ReadDecisionOptions = {
  * is `unread`, so the page keeps what it built and the pipeline asks for the
  * document again; only a refusal of the whole source stops the page.
  */
-export const readCzIsirDecision = async ({
+const readCzIsirDecision = async ({
   action,
   documentId,
   cursor,
@@ -1229,15 +1226,6 @@ const CZ_ISIR_SOURCE_SURFACES = {
 // ── Adapter ──────────────────────────────────────────────
 
 const NO_COUNT: SourceTotalCount = { type: "no-count-endpoint" };
-
-/** The last published action id; the walk's distance to the tip. */
-export const readCzIsirTipId = async (signal: AbortSignal) =>
-  (
-    await feedRead(CZ_ISIR_LAST_ID_REQUEST, null, signal, {
-      parse: readCzIsirLastId,
-      isEmpty: (id) => id === 0,
-    })
-  ).tap(observeTip);
 
 export const czIsirAdapter = defineSourceAdapter({
   key: KEY,

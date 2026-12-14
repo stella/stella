@@ -170,7 +170,7 @@ const seedDecisions = async (database: SeedHandle, parents: Parents) => {
         (id, source_id, source_document_id, case_number, citation_key,
          docket_family_key, country, court, language,
          source_raw_s3_key, metadata, created_at, updated_at)
-        SELECT md5('skew-decision-' || p || '-' || n)::uuid, ${parentUuid("5e00", "p")},
+        SELECT overlay(overlay(md5('skew-decision-' || p || '-' || n) placing '4' from 13) placing '8' from 17)::uuid, ${parentUuid("5e00", "p")},
           'skew-' || n, 'skew-' || p || '-' || n, 'skew-' || p || '-' || n, NULL, 'CZE', 'Fixture court', 'cs',
           'case-law/raw/skew/' || p || '/' || n, '{}'::jsonb,
           ${FIXTURE_TIME} + n * interval '1 second',
@@ -184,7 +184,7 @@ const seedDecisions = async (database: SeedHandle, parents: Parents) => {
 const fingerprintOf = (parent: string, epoch: string) =>
   `md5('skew-fp-' || ${parent} || '-' || ${epoch}) || md5('skew-fp2-' || ${parent} || '-' || ${epoch})`;
 const intentIdOf = (parent: string, epoch: string) =>
-  `md5('skew-intent-' || ${parent} || '-' || ${epoch})::uuid`;
+  `overlay(overlay(md5('skew-intent-' || ${parent} || '-' || ${epoch}) placing '4' from 13) placing '8' from 17)::uuid`;
 
 /**
  * An entity's revision history: every earlier revision settled (deleted from
@@ -458,7 +458,7 @@ const largeDecisionAt = async (database: GatedTestDb, n: number) => {
     v.tuple([DecisionId]),
     executedRows(
       await database.execute(
-        sql`SELECT md5(${`skew-decision-0-${String(n)}`})::uuid::text AS id`,
+        sql`SELECT overlay(overlay(md5(${`skew-decision-0-${String(n)}`}) placing '4' from 13) placing '8' from 17)::uuid::text AS id`,
       ),
     ),
   );

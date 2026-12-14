@@ -169,7 +169,7 @@ beforeAll(async () => {
   await db.execute(sql`
     INSERT INTO case_law_decisions
       (id, source_id, case_number, court, country, language, language_group_key, decision_date, updated_at)
-    SELECT md5('sitemap-bulk-' || i::text)::uuid, ${openSourceId}::uuid,
+    SELECT overlay(overlay(md5('sitemap-bulk-' || i::text) placing '4' from 13) placing '8' from 17)::uuid, ${openSourceId}::uuid,
       'sitemap-bulk-' || i::text, 'Fixture court', 'CZE', 'cs', 'sitemap-mono-' || i::text,
       ('2024-06-01'::date + (i % 28)::int),
       CASE WHEN i = 0 THEN ${NEWEST_UPDATE.toISOString()}::timestamptz ELSE '2024-07-01'::timestamptz END
@@ -1868,7 +1868,7 @@ test(
     await db.execute(sql`
       INSERT INTO case_law_decisions
         (id, source_id, case_number, court, country, language, language_group_key, decision_date, updated_at)
-      SELECT md5('sitemap-weighted-' || i::text || language)::uuid, ${openSourceId}::uuid,
+      SELECT overlay(overlay(md5('sitemap-weighted-' || i::text || language) placing '4' from 13) placing '8' from 17)::uuid, ${openSourceId}::uuid,
         'sitemap-weighted-' || i::text || '-' || language, 'Fixture court', 'CZE', language,
         'sitemap-weighted-' || i::text, '2025-01-15'::date, '2025-02-01'::timestamptz
       FROM generate_series(1, ${documents}::int) AS i CROSS JOIN (VALUES ('cs'), ('en')) AS languages(language)

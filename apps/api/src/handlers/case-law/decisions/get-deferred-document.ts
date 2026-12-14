@@ -60,7 +60,7 @@ export type ReadableDecision = Extract<
  * for an unauthenticated one, where anyone walking the public decision ids
  * could decide what the queue fetches next.
  */
-export type DecisionReadCaller = "anonymous" | "attributed";
+type DecisionReadCaller = "anonymous" | "attributed";
 
 /**
  * Whether reads run against a shared public-law database rather than this

@@ -134,7 +134,7 @@ if (!databaseUrl || !enabled) {
           await isolated.execute(sql`
             INSERT INTO case_law_decisions
               (id, source_id, case_number, court, country, language, language_group_key, decision_date, updated_at)
-            SELECT md5('sitemap-range-' || i::text)::uuid, ${sourceId}::uuid,
+            SELECT overlay(overlay(md5('sitemap-range-' || i::text) placing '4' from 13) placing '8' from 17)::uuid, ${sourceId}::uuid,
               'sitemap-range-' || i::text, 'Fixture court', 'CZE', 'cs', 'sitemap-range-' || i::text,
               CASE
                 WHEN i < ${QUIET_MONTH_DECISIONS} THEN '2024-06-01'::date + (i % 28)
@@ -182,7 +182,7 @@ if (!databaseUrl || !enabled) {
           await isolated.execute(sql`
             INSERT INTO case_law_decisions
               (id, source_id, case_number, court, country, language, language_group_key, decision_date, updated_at)
-            SELECT md5('sitemap-hashed-' || i::text)::uuid, ${sourceId}::uuid,
+            SELECT overlay(overlay(md5('sitemap-hashed-' || i::text) placing '4' from 13) placing '8' from 17)::uuid, ${sourceId}::uuid,
               'sitemap-hashed-' || i::text, 'Fixture court', 'SVK', 'sk', 'sitemap-hashed-' || i::text,
               '2025-03-01'::date + (i % 28), ${SEEDED_UPDATE.toISOString()}::timestamptz
             FROM generate_series(0, ${HASHED_ONLY_DECISIONS - 1}::integer) AS i
