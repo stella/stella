@@ -131,11 +131,14 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
     });
 
     expect(Result.isOk(result)).toBe(true);
-    if (Result.isOk(result) && !result.value.dryRun) {
-      expect(result.value.imported.workId).toBe("work-1");
-      expect(result.value.imported.parseStatus).toBe("ready");
-      expect(result.value.imported.collectionIds).toEqual(["col-1", "col-2"]);
-      expect(result.value.imported.collectionError).toBeUndefined();
+    if (Result.isOk(result)) {
+      expect(result.value.dryRun).toBe(false);
+      if (!result.value.dryRun) {
+        expect(result.value.imported.workId).toBe("work-1");
+        expect(result.value.imported.parseStatus).toBe("ready");
+        expect(result.value.imported.collectionIds).toEqual(["col-1", "col-2"]);
+        expect(result.value.imported.collectionError).toBeUndefined();
+      }
     }
     expect(putUrls).toEqual([
       "https://storage.example.test/slot-1",
@@ -165,7 +168,19 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
           };
         }
         if (capability === LIBRARY_IMPORT_CAPABILITIES.inspect) {
-          return { status: "ok", payload: SAMPLE_PREVIEW };
+          return {
+            status: "ok",
+            payload: {
+              ...SAMPLE_PREVIEW,
+              plan: {
+                ...SAMPLE_PREVIEW.plan,
+                groups: SAMPLE_PREVIEW.plan.groups.slice(0, 1).map((group) => ({
+                  ...group,
+                  parts: group.parts.slice(0, 1),
+                })),
+              },
+            },
+          };
         }
         if (capability === LIBRARY_IMPORT_CAPABILITIES.commit) {
           const body = input["body"];
@@ -201,10 +216,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
     expect(committedManifest).toMatchObject({
       mode: "append_parts",
       editionId: "edition-1",
-      parts: [
-        { logicalPartId: "part-001-abcdef1234567890abcdef1234567890" },
-        { logicalPartId: "part-002-1" },
-      ],
+      parts: [{ logicalPartId: "part-001-abcdef1234567890abcdef1234567890" }],
     });
   });
 
@@ -222,7 +234,19 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
           };
         }
         if (capability === LIBRARY_IMPORT_CAPABILITIES.inspect) {
-          return { status: "ok", payload: SAMPLE_PREVIEW };
+          return {
+            status: "ok",
+            payload: {
+              ...SAMPLE_PREVIEW,
+              plan: {
+                ...SAMPLE_PREVIEW.plan,
+                groups: SAMPLE_PREVIEW.plan.groups.slice(0, 1).map((group) => ({
+                  ...group,
+                  parts: group.parts.slice(0, 1),
+                })),
+              },
+            },
+          };
         }
         if (capability === LIBRARY_IMPORT_CAPABILITIES.commit) {
           return {

@@ -71,7 +71,7 @@ type LibraryImportCapability =
 
 const CAPABILITY_ACCESS = {
   [LIBRARY_IMPORT_CAPABILITIES.reserve]: "write",
-  [LIBRARY_IMPORT_CAPABILITIES.inspect]: "read",
+  [LIBRARY_IMPORT_CAPABILITIES.inspect]: "write",
   [LIBRARY_IMPORT_CAPABILITIES.commit]: "write",
   [LIBRARY_IMPORT_CAPABILITIES.assignCollections]: "write",
 } as const satisfies Record<LibraryImportCapability, "read" | "write">;
@@ -451,13 +451,9 @@ const stageLibraryUploads = async ({
   return Result.ok(uploads);
 };
 
-export const importLibraryFiles = async ({
-  dependencies,
-  input,
-}: {
-  readonly dependencies: ImportLibraryDependencies;
-  readonly input: ImportLibraryInput;
-}): Promise<Result<ImportLibraryResult, ImportLibraryFailure>> => {
+const validateImportLibraryInput = (
+  input: ImportLibraryInput,
+): Result<CliLibraryImportMode, ImportLibraryFailure> => {
   if (input.filePaths.length === 0) {
     return Result.err({
       type: "local",
@@ -470,20 +466,76 @@ export const importLibraryFiles = async ({
       message: `At most ${String(MAX_IMPORT_FILES)} files can be imported in a single batch.`,
     });
   }
-
   const mode = resolveImportMode(input);
-  if (mode === "new_edition" && input.workId === undefined) {
+  if (
+    mode === "new_work" &&
+    (input.workId !== undefined || input.editionId !== undefined)
+  ) {
     return Result.err({
       type: "local",
-      message: "--work-id is required when --mode is new_edition.",
+      message:
+        "--work-id and --edition-id cannot be used when --mode is new_work.",
     });
   }
-  if (mode === "append_parts" && input.editionId === undefined) {
+  if (mode === "new_edition") {
+    if (input.workId === undefined) {
+      return Result.err({
+        type: "local",
+        message: "--work-id is required when --mode is new_edition.",
+      });
+    }
+    if (input.editionId !== undefined) {
+      return Result.err({
+        type: "local",
+        message: "--edition-id cannot be combined with --mode new_edition.",
+      });
+    }
+  }
+  if (mode === "append_parts") {
+    if (input.editionId === undefined) {
+      return Result.err({
+        type: "local",
+        message: "--edition-id is required when --mode is append_parts.",
+      });
+    }
+    if (input.workId !== undefined) {
+      return Result.err({
+        type: "local",
+        message:
+          "--work-id cannot be combined with --edition-id / append_parts.",
+      });
+    }
+  }
+  if (mode !== "new_work" && (input.collectionIds?.length ?? 0) > 0) {
     return Result.err({
       type: "local",
-      message: "--edition-id is required when --mode is append_parts.",
+      message:
+        "--collection is only supported when creating a new work; manage collections on existing works with library.works.collections.update.",
     });
   }
+  for (const filePath of input.filePaths) {
+    if (mimeTypeForLibraryFile(filePath) === null) {
+      return Result.err({
+        type: "local",
+        message: `Unsupported file type for "${filePath}". Expected .docx, .pdf, or .epub.`,
+      });
+    }
+  }
+  return Result.ok(mode);
+};
+
+export const importLibraryFiles = async ({
+  dependencies,
+  input,
+}: {
+  readonly dependencies: ImportLibraryDependencies;
+  readonly input: ImportLibraryInput;
+}): Promise<Result<ImportLibraryResult, ImportLibraryFailure>> => {
+  const validatedMode = validateImportLibraryInput(input);
+  if (Result.isError(validatedMode)) {
+    return validatedMode;
+  }
+  const mode = validatedMode.value;
 
   const staged = await stageLibraryUploads({
     dependencies,
@@ -516,8 +568,14 @@ export const importLibraryFiles = async ({
     return Result.ok({ dryRun: true, preview });
   }
 
+  if (preview.plan.groups.length > 1) {
+    return Result.err({
+      type: "local",
+      message: `Inspection detected ${String(preview.plan.groups.length)} separate works; run 'stella library import' once per book or use --dry-run to review the groups.`,
+    });
+  }
   const primaryGroup = preview.plan.groups.at(0);
-  const parts = preview.plan.groups.flatMap((group) => group.parts);
+  const parts = primaryGroup?.parts ?? [];
   if (primaryGroup === undefined || parts.length === 0) {
     return Result.err({
       type: "server-response",

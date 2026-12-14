@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { apiDateSchema } from "@stll/api-contract/api-date";
+import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_EDITION_NOT_FOUND_CODE,
@@ -95,7 +95,16 @@ export const importCommitManifestSchema = v.strictObject({
     v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
   ),
   primaryActEli: v.optional(v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH))),
-  editorialCutoffDate: v.optional(v.nullable(apiDateSchema)),
+  editorialCutoffDate: v.optional(
+    v.nullable(
+      v.pipe(
+        v.string(),
+        v.trim(),
+        v.isoDate("Editorial cutoff date must be YYYY-MM-DD"),
+        API_CALENDAR_DATE_CHECK,
+      ),
+    ),
+  ),
   parts: v.pipe(
     v.array(importPartManifestSchema),
     v.minLength(1),
@@ -368,56 +377,63 @@ const resolveImportTarget = async ({
       .orderBy(desc(libraryRevisions.revisionNumber))
       .limit(1);
     const baseRevisionId = row.activeRevisionId ?? latestRev?.id ?? null;
-    const existingParts: ExistingRevisionPart[] =
+    const emptyParts: ExistingRevisionPart[] = [];
+    const existingPartsPage =
       baseRevisionId === null
-        ? []
-        : (
-            await readCapped(
-              tx
-                .select({
-                  sourceFileId: libraryRevisionParts.sourceFileId,
-                  logicalPartId: libraryRevisionParts.logicalPartId,
-                  ordinal: libraryRevisionParts.ordinal,
-                  partLabel: libraryRevisionParts.partLabel,
-                  volumeLabel: libraryRevisionParts.volumeLabel,
-                  objectKey: librarySourceFiles.objectKey,
-                  sha256Hex: librarySourceFiles.sha256Hex,
-                  mime: librarySourceFiles.mime,
-                  filename: librarySourceFiles.filename,
-                })
-                .from(libraryRevisionParts)
-                .innerJoin(
-                  librarySourceFiles,
-                  and(
-                    eq(
-                      librarySourceFiles.id,
-                      libraryRevisionParts.sourceFileId,
-                    ),
-                    eq(
-                      librarySourceFiles.organizationId,
-                      libraryRevisionParts.organizationId,
-                    ),
+        ? { rows: emptyParts, truncated: false }
+        : await readCapped(
+            tx
+              .select({
+                sourceFileId: libraryRevisionParts.sourceFileId,
+                logicalPartId: libraryRevisionParts.logicalPartId,
+                ordinal: libraryRevisionParts.ordinal,
+                partLabel: libraryRevisionParts.partLabel,
+                volumeLabel: libraryRevisionParts.volumeLabel,
+                objectKey: librarySourceFiles.objectKey,
+                sha256Hex: librarySourceFiles.sha256Hex,
+                mime: librarySourceFiles.mime,
+                filename: librarySourceFiles.filename,
+              })
+              .from(libraryRevisionParts)
+              .innerJoin(
+                librarySourceFiles,
+                and(
+                  eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
+                  eq(
+                    librarySourceFiles.organizationId,
+                    libraryRevisionParts.organizationId,
                   ),
-                )
-                .where(
-                  and(
-                    eq(libraryRevisionParts.organizationId, organizationId),
-                    eq(libraryRevisionParts.editionId, row.id),
-                    eq(libraryRevisionParts.revisionId, baseRevisionId),
-                  ),
-                )
-                .orderBy(asc(libraryRevisionParts.ordinal)),
-              200,
-            )
-          ).rows;
+                ),
+              )
+              .where(
+                and(
+                  eq(libraryRevisionParts.organizationId, organizationId),
+                  eq(libraryRevisionParts.editionId, row.id),
+                  eq(libraryRevisionParts.revisionId, baseRevisionId),
+                ),
+              )
+              .orderBy(asc(libraryRevisionParts.ordinal)),
+            200,
+          );
     return {
       edition: row,
       nextRevisionNumber: (latestRev?.revisionNumber ?? 0) + 1,
-      existingParts,
+      existingParts: existingPartsPage.rows,
+      existingPartsTruncated: existingPartsPage.truncated,
     };
   });
   if (Result.isError(existingEdition)) {
     return existingEdition;
+  }
+  if (existingEdition.value?.existingPartsTruncated === true) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: LIBRARY_SOURCE_EMPTY_CODE,
+        message:
+          "Existing edition exceeds the maximum supported part count for append_parts.",
+      }),
+    );
   }
   if (!existingEdition.value) {
     return Result.err(
