@@ -11,6 +11,7 @@ import { LEGISLATION_LIST_VALIDITIES } from "@stll/api-contract/legislation-stat
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
 import { STATUTE_TITLE_QUERY_MAX_BYTES } from "@stll/api-contract/limits";
 import { MAGYAR_KOZLONY_NUMBERED_WORK_PATTERN } from "@stll/api-contract/magyar-kozlony-designation";
+import { isPublicCountry } from "@stll/api-contract/public-country-capability";
 import { STATUTE_ELI_IDENTITY_PATTERN } from "@stll/api-contract/statute-identity";
 import {
   STATUTE_LIST_SORT_KEY_KINDS,
@@ -563,6 +564,10 @@ export const listStatutesHandler = async (
     }) === null
   ) {
     return status(400, { message: "Invalid act number" });
+  }
+  // No statute is published for it, so there is no legal day to read one on.
+  if (!isPublicCountry(countryRead.country)) {
+    return { items: [], limit, nextCursor: null };
   }
 
   const normalizedQuery = { ...query };

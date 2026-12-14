@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -1056,7 +1056,10 @@ describe("stored wording evidence across the public route and read_statute", () 
             async (read) => await legislationDb(read),
           ),
         ],
-        { prefix: STELLA_API_VERSION_PREFIX, middleware: [] },
+        {
+          prefix: STELLA_API_VERSION_PREFIX,
+          middleware: [],
+        },
       ),
     }),
   );
@@ -1174,6 +1177,22 @@ test("one instant has a legal day per jurisdiction independent of the session zo
   expect(executedRows(result)).toEqual([
     { prague: "2026-03-31", washington: "2026-03-30" },
   ]);
+});
+
+test("a country without a legal day fails the read instead of taking another zone", async () => {
+  const read = await Result.tryPromise(
+    async () =>
+      await legislationDb(
+        async (tx) =>
+          await tx.execute(
+            sql`select ${legalDayAt(sql`'XAA'`)}::text as today`,
+          ),
+      ),
+  );
+  expect(read.isErr()).toBe(true);
+  expect(Bun.inspect(read.isErr() ? read.error : null, { depth: 8 })).toContain(
+    "no legal day for XAA",
+  );
 });
 
 test("an implicit date travels with the selected wording", async () => {

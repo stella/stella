@@ -3,6 +3,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import { isPublicCountry } from "@stll/api-contract/public-country-capability";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import type { legislationShelfSuccessResponseSchema } from "@/api/handlers/legislation/catalog-response";
@@ -212,6 +213,10 @@ export const readLegislationShelfHandler = async (
     recentlyInForce: [],
     enteringIntoForce: [],
   };
+  // No statute is published for it, so there is no legal day to list on.
+  if (!isPublicCountry(jurisdiction)) {
+    return empty;
+  }
 
   const excludedSourceIds = await readNonRedistributableLegislationSourceIds();
   if (Result.isError(excludedSourceIds)) {

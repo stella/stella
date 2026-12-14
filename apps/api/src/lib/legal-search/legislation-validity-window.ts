@@ -215,9 +215,10 @@ export const legalDayAt = (
     branches: Object.entries(PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE).map(
       ([code, zone]) => sql`WHEN ${code} THEN ${zone}`,
     ),
-    // No public read serves a country outside the map. A null day would read
-    // an undated text as applicable on no date, so the day stays defined.
-    fallback: sql`'UTC'`,
+    // The map is total over the countries a read serves, and a read of any
+    // other answers before it gets here. This value names no time zone, so
+    // the statement fails instead of answering on another place's day.
+    fallback: sql`concat('no legal day for ', ${country})`,
   })}))::date`;
 
 export const inForceToday = (ref: LegislationVersionRef): SQL =>

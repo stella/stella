@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import { isPublicCountry } from "@stll/api-contract/public-country-capability";
 
 import {
   legislationDocuments,
@@ -249,6 +250,10 @@ export const readLegislationFacetsHandler = async (
   }
   if (countryRead.kind === "unreadable") {
     return status(400, { message: countryRead.message });
+  }
+  // No statute is published for it, so there is no legal day to count on.
+  if (!isPublicCountry(countryRead.country)) {
+    return NO_FACETS;
   }
 
   // The facets narrow a listing that works without them, so an unreadable
