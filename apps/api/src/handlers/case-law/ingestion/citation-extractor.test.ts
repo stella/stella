@@ -4270,11 +4270,10 @@ test("decomposing docket letters preserves printed spans and citation keys", () 
     expect(original).toHaveLength(1);
     const found = extractCitations([{ index: 0, text: decomposed }]);
     expect(found).toHaveLength(1);
-    expect(found.at(0)?.citationText).toBe(
-      normalizeUnicode(original[0].citationText, "NFD"),
-    );
-    expect(bareCitationKey(found[0].citationText)).toBe(
-      bareCitationKey(original[0].citationText),
-    );
+    const printed = original.at(0)?.citationText ?? "";
+    const decomposedPrinted = found.at(0)?.citationText ?? "";
+    expect(printed).not.toBe("");
+    expect(decomposedPrinted).toBe(normalizeUnicode(printed, "NFD"));
+    expect(bareCitationKey(decomposedPrinted)).toBe(bareCitationKey(printed));
   }
 });
