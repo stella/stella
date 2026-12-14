@@ -27,6 +27,7 @@ const citationPage = ({
 } = {}) =>
   ({
     tracking: "tracked",
+    unlinkedJurisdictions: [],
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
     decisionId,

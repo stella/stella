@@ -2270,6 +2270,7 @@ const CONTRACT_CORPUS = {
           decisionId: toSafeId<"caseLawDecision">(uid(54)),
           page: {
             tracking: "tracked",
+            unlinkedJurisdictions: [],
             doctrineAvailability: "available",
             items: [
               {

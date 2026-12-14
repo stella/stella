@@ -395,6 +395,7 @@ export const publicFixtureResponse = (
         limit: 25,
         nextCursor: null,
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "available",
       } satisfies NonNullable<
         Awaited<ReturnType<DecisionEndpoint["citations"]["get"]>>["data"]

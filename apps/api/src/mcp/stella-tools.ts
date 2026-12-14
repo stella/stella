@@ -3184,6 +3184,7 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
         read.decisionId,
       ),
       tracking: read.page.tracking,
+      unlinkedJurisdictions: [...read.page.unlinkedJurisdictions],
       doctrineAvailability: read.page.doctrineAvailability,
       ...(doctrine === undefined ? {} : { doctrine }),
       ...(polarity === undefined ? {} : { polarity }),

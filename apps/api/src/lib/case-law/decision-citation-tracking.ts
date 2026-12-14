@@ -1,4 +1,5 @@
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import {
   citationTracking,
   trackedCitationCount,
@@ -7,6 +8,7 @@ import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 
 import {
   citingJurisdictionsReaching,
+  jurisdictionsCitedUnresolved,
   jurisdictionsCitingUnresolved,
 } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
@@ -44,6 +46,23 @@ export const decisionCitationTracking = (
       (citing) => citationModeOf(citing) === CITATION_MODE.GRAPH,
     ),
   };
+};
+
+/**
+ * Jurisdictions whose citations in this direction are kept as text and never
+ * linked to a decision. A citation to one of them that names no decision does
+ * not show that the decision is missing.
+ */
+export const unlinkedCitationJurisdictions = (
+  country: string,
+  direction: "incoming" | "outgoing",
+): readonly CaseLawJurisdiction[] => {
+  if (!isCaseLawJurisdiction(country)) {
+    return [];
+  }
+  return direction === "incoming"
+    ? jurisdictionsCitingUnresolved(country)
+    : jurisdictionsCitedUnresolved(country);
 };
 
 type ServedCitationCountOptions = { country: string; count: number };

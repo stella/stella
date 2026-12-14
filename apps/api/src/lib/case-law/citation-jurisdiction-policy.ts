@@ -177,7 +177,7 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
  * Jurisdictions whose decisions cite the European Court of Human Rights while
  * the policy above resolves none of those citations: the convention states'
  * courts and the Court of Justice. What cites a decision of that court is
- * therefore known only in part.
+ * therefore known only in part, and a citation to it names no held decision.
  */
 const CITES_UNRESOLVED = {
   AUT: ["COE"],
@@ -194,6 +194,11 @@ const CITES_UNRESOLVED = {
   CaseLawJurisdiction,
   readonly CaseLawJurisdiction[]
 >;
+
+/** Jurisdictions `citing` cites while its citations do not resolve to them. */
+export const jurisdictionsCitedUnresolved = (
+  citing: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] => CITES_UNRESOLVED[citing];
 
 /** Jurisdictions that cite `cited` without their citations resolving to it. */
 export const jurisdictionsCitingUnresolved = (

@@ -24,6 +24,7 @@ const validCitation = {
 
 const validPage = {
   tracking: "tracked",
+  unlinkedJurisdictions: [],
   doctrineAvailability: "unavailable",
   appealReviews: noDecisionReviewFound(),
   decisionId: "synthetic-subject",
