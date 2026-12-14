@@ -47,7 +47,11 @@ describe("keepListWhileSearching", () => {
 
   test("has nothing to keep on the first load", () => {
     expect(
-      keepListWhileSearching(undefined, undefined, memoriesKeys.list(base)),
+      keepListWhileSearching<typeof previousList>(
+        undefined,
+        undefined,
+        memoriesKeys.list(base),
+      ),
     ).toBeUndefined();
   });
 });

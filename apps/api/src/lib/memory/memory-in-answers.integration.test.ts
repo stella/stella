@@ -33,6 +33,7 @@ import {
   createFeatureAccessSnapshot,
   decideFeatureAccess,
 } from "@/api/lib/feature-access/policy";
+import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
@@ -53,19 +54,15 @@ import {
 // timeout: Boot the shared PGlite engine and complete schema before assertions.
 setDefaultTimeout(120_000);
 
-const { testDb, ids, scopedQuery } = await getRlsFixture();
+type RlsFixture = Awaited<ReturnType<typeof getRlsFixture>>;
+
+let testDb: RlsFixture["testDb"];
+let ids: RlsFixture["ids"];
+let scopedQuery: RlsFixture["scopedQuery"];
+let originalUser: { emailVerified: boolean; memoryInAnswers: boolean };
+let featureAccessSnapshot: FeatureAccessSnapshot;
 const state = createTestState({ file: import.meta.path, config: env });
 const originalGrants = env.API_FEATURE_ACCESS_GRANTS;
-const originalUser =
-  (
-    await testDb
-      .select({
-        emailVerified: user.emailVerified,
-        memoryInAnswers: user.memoryInAnswers,
-      })
-      .from(user)
-      .where(eq(user.id, ids.userA1))
-  ).at(0) ?? panic("Memory fixture user missing");
 
 /** A fresh scoped handle for userA1, as each request opens one. */
 const userA1Db = () =>
@@ -79,27 +76,43 @@ const userA1Db = () =>
       ),
   );
 
-const featureAccessSnapshot = createFeatureAccessSnapshot({
-  organizationId: ids.orgA,
-  userId: ids.userA1,
-  decisions: new Map([
-    [
-      AI_MEMORY_FEATURE_ID,
-      decideFeatureAccess({
-        registry: FEATURE_REGISTRY,
-        featureId: AI_MEMORY_FEATURE_ID,
-        organizationId: ids.orgA,
-        userId: ids.userA1,
-        membership: true,
-        user: { email: "member@example.test", emailVerified: true },
-        grants: {
-          [AI_MEMORY_FEATURE_ID]: [
-            { type: "organization", organizationId: ids.orgA },
-          ],
-        },
-      }),
-    ],
-  ]),
+const memberFeatureAccess = () =>
+  createFeatureAccessSnapshot({
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    decisions: new Map([
+      [
+        AI_MEMORY_FEATURE_ID,
+        decideFeatureAccess({
+          registry: FEATURE_REGISTRY,
+          featureId: AI_MEMORY_FEATURE_ID,
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+          membership: true,
+          user: { email: "member@example.test", emailVerified: true },
+          grants: {
+            [AI_MEMORY_FEATURE_ID]: [
+              { type: "organization", organizationId: ids.orgA },
+            ],
+          },
+        }),
+      ],
+    ]),
+  });
+
+state.beforeAll(async () => {
+  ({ testDb, ids, scopedQuery } = await getRlsFixture());
+  originalUser =
+    (
+      await testDb
+        .select({
+          emailVerified: user.emailVerified,
+          memoryInAnswers: user.memoryInAnswers,
+        })
+        .from(user)
+        .where(eq(user.id, ids.userA1))
+    ).at(0) ?? panic("Memory fixture user missing");
+  featureAccessSnapshot = memberFeatureAccess();
 });
 
 const PREFERENCE = "Prefers OSCOLA citations in every memo.";
