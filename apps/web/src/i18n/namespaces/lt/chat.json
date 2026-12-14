@@ -1195,7 +1195,7 @@
       "toggleOff": "Išjungti paiešką internete",
       "toggleOn": "Įjungti paiešką internete"
     },
-    "workedFor": "Darbo trukmė: {duration}"
+    "workedFor": "Apdorojimo trukmė: {duration}"
   },
   "memory": {
     "addPlaceholder": "Pridėkite pastabą, kurią asistentas turėtų įsiminti…",

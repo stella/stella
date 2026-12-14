@@ -1195,7 +1195,7 @@
       "toggleOff": "Disattiva la ricerca web",
       "toggleOn": "Attiva la ricerca web"
     },
-    "workedFor": "Ha lavorato per {duration}"
+    "workedFor": "Tempo di elaborazione: {duration}"
   },
   "memory": {
     "addPlaceholder": "Aggiungi una nota che l’assistente deve ricordare…",

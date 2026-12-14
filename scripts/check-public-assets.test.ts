@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import {
   findDuplicateRasterAssets,
+  findUnpinnedChangelogMedia,
   findUnreferencedPublicAssets,
   groupDuplicateRasterAssets,
   isRasterAsset,
+  listRepositoryFiles,
 } from "./check-public-assets";
+import { isManifestMediaFile } from "./product-media";
 
 const temporaryDirectories: string[] = [];
 
@@ -116,6 +120,74 @@ describe("unreferenced public asset guard", () => {
       "apps/web/public/branding/dead.webp",
       "apps/web/public/only-in-scripts.png",
       "apps/web/public/self-named.svg",
+    ]);
+  });
+});
+
+describe("manifest-pinned media guard", () => {
+  test("lists tracked changelog media and recordings, and no ignored copy", async () => {
+    const rootDir = await mkdtemp(
+      nodePath.join(tmpdir(), "stella-tracked-media-"),
+    );
+    temporaryDirectories.push(rootDir);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: rootDir, maxBuffer: 2 ** 30 });
+    const landingMedia = "apps/landing/public/media";
+    const tracked = [
+      `${landingMedia}/changelog/forced.mp4`,
+      `${landingMedia}/changelog/forced.webm`,
+      `${landingMedia}/products/story-editor-poster.jpg`,
+    ];
+    const allowed = [`${landingMedia}/products/editor.png`];
+    git("init", "--quiet");
+    await Bun.write(
+      nodePath.join(rootDir, ".gitignore"),
+      Bun.file(nodePath.join(import.meta.dir, "../.gitignore")),
+    );
+    await Promise.all(
+      [...tracked, ...allowed, `${landingMedia}/changelog/hydrated.mp4`].map(
+        async (filePath) =>
+          await Bun.write(nodePath.join(rootDir, filePath), filePath),
+      ),
+    );
+    git("add", "--force", "--", ...tracked, ...allowed);
+
+    const files = listRepositoryFiles(rootDir);
+    expect(files).toContain(`${landingMedia}/products/editor.png`);
+    expect(files.filter(isManifestMediaFile).toSorted()).toEqual(tracked);
+  });
+
+  test("reports release notes whose changelog media is not pinned", async () => {
+    const rootDir = await mkdtemp(
+      nodePath.join(tmpdir(), "stella-unpinned-media-"),
+    );
+    temporaryDirectories.push(rootDir);
+    const notes = {
+      "docs/changelog/v1.0.0.md":
+        '<video controls src="https://stll.app/media/changelog/pinned.mp4"></video>\n![New](https://stll.app/media/changelog/forgotten.png)\n',
+      "docs/changelog/v0.9.0.md":
+        "![Old](https://github.com/user-attachments/assets/example)\nSee https://stll.app/media/changelog/pinned.mp4, or `https://stll.app/media/changelog/pinned.mp4`.\n",
+      "docs/changelog/README.md":
+        "![Example](https://stll.app/media/changelog/example.png)\n",
+    };
+    await Promise.all(
+      Object.entries(notes).map(
+        async ([filePath, text]) =>
+          await Bun.write(nodePath.join(rootDir, filePath), text),
+      ),
+    );
+
+    expect(
+      await findUnpinnedChangelogMedia({
+        files: Object.keys(notes),
+        pinnedPaths: new Set(["media/changelog/pinned.mp4"]),
+        rootDir,
+      }),
+    ).toEqual([
+      {
+        note: "docs/changelog/v1.0.0.md",
+        path: "media/changelog/forgotten.png",
+      },
     ]);
   });
 });

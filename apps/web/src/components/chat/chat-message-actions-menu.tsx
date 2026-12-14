@@ -22,7 +22,7 @@ import { Loader } from "@stll/ui/loader";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import type { CreateDocumentDraft } from "@/components/chat/create-document-draft.logic";
-import { MessageExportMenu } from "@/components/chat/message-export-menu";
+import { useMessageExport } from "@/components/chat/message-export-menu";
 import {
   SidePanelChatAnnouncer,
   SidePanelChatNote,
@@ -149,7 +149,12 @@ const ChatMessageActions = ({
   const sidePanelChat = useSidePanelChat();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const pendingForkThreadId = useRef<ChatThreadId | null>(null);
-  const [exportOpen, setExportOpen] = useState(false);
+  const messageExport = useMessageExport({
+    anchor: trigger,
+    artifact: exportArtifact ?? undefined,
+    message,
+    threadRef,
+  });
   const workspaceId =
     threadRef.scope === "workspace" ? threadRef.workspaceId : undefined;
 
@@ -244,7 +249,8 @@ const ChatMessageActions = ({
         {
           icon: <DownloadIcon aria-hidden="true" />,
           label: t("common.export.title"),
-          onClick: () => setExportOpen(true),
+          onClick: messageExport.save,
+          disabled: messageExport.isExportPending,
         },
       ]
     : [];
@@ -269,16 +275,9 @@ const ChatMessageActions = ({
             {t("chat.localFilesUndo.restored")}
           </span>
         )}
-        {canExport && (
-          <MessageExportMenu
-            anchor={trigger}
-            artifact={exportArtifact ?? undefined}
-            key={`${message.id}:${exportArtifact?.toolCallId ?? "message-only"}`}
-            message={message}
-            onOpenChange={setExportOpen}
-            open={exportOpen}
-            threadRef={threadRef}
-          />
+        {canExport && messageExport.menu}
+        {messageExport.isExportPending && messageExport.menu === false && (
+          <Loader label={t("common.preparing")} size="sm" />
         )}
       </>
     ),

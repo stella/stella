@@ -1316,20 +1316,6 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
-    "file": "apps/web/src/components/chat/message-export-menu.tsx",
-    "function": "module/MessageExportMenu/handleExport",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/chat/message-export-menu.tsx",
-    "function": "module/MessageExportMenu/handleExport",
-    "kind": "total-timeout-body",
-    "count": 2,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
     "file": "apps/web/src/components/docx/use-edit-session.ts",
     "function": "module/useEditSession/open",
     "kind": "numeric-timeout",

@@ -12,6 +12,7 @@
     "autofix.yml/regenerate-requested-files": "main",
     "autofix.yml/dependabot-docker-autofix": "pr-fast",
     "autofix.yml/dependabot-bun-autofix": "pr-fast",
+    "autofix.yml/dependabot-cargo-wasm": "pr-fast",
     "autofix.yml/regenerate-scope": "pr-fast",
     "autofix.yml/regenerate-derived-files": "pr-fast",
     "release.yml/resolve": "main",
