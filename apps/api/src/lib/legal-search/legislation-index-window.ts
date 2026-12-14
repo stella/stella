@@ -44,6 +44,49 @@ const clamped = ({ value, min, max }: ClampOptions): string => {
   return value > max ? max : value;
 };
 
+type LegislationIndexDateRange = Pick<
+  LegislationIndexWindowContract,
+  "floor" | "ceiling"
+>;
+
+/**
+ * A stated date as the index holds it and as a query bounds it: the nearest
+ * day of the contract's range. Documents and bounds move by the same rule, so
+ * a range still reaches every document whose stated date lies in it.
+ */
+const indexedDate = (
+  { floor, ceiling }: LegislationIndexDateRange,
+  value: string,
+): string =>
+  clamped({ value: isoDate(value), min: floor, max: shifted(ceiling, -1) });
+
+/** `effective_date` as the index holds it. */
+export const legislationIndexEffectiveDate = (
+  contract: LegislationIndexDateRange,
+  effectiveDate: string | null,
+): string | undefined =>
+  effectiveDate === null ? undefined : indexedDate(contract, effectiveDate);
+
+type LegislationEffectiveDateBounds = {
+  from: string | undefined;
+  to: string | undefined;
+};
+
+/** The versions whose `effective_date` lies between two stated days. */
+export const legislationEffectiveDateClause = (
+  contract: LegislationIndexDateRange | null,
+  { from, to }: LegislationEffectiveDateBounds,
+): string => {
+  const bound = (value: string | undefined): string => {
+    if (value === undefined) {
+      return "*";
+    }
+    // A generation without the range holds the dates as stated.
+    return contract === null ? value : indexedDate(contract, value);
+  };
+  return `effective_date:[${bound(from)} TO ${bound(to)}]`;
+};
+
 type LegislationWindowInput = Pick<
   LegislationV2ProjectionInput,
   "versionValidFrom" | "versionValidTo" | "expressionKind" | "windowDisposition"
@@ -86,11 +129,7 @@ export const legislationIndexWindow = (
     valid_from:
       input.versionValidFrom === null
         ? contract.floor
-        : clamped({
-            value: isoDate(input.versionValidFrom),
-            min: contract.floor,
-            max: shifted(contract.ceiling, -1),
-          }),
+        : indexedDate(contract, input.versionValidFrom),
     valid_until: until,
     window_era:
       until <= contract.horizon ? WINDOW_ERAS.past : WINDOW_ERAS.recent,
@@ -110,13 +149,10 @@ type LegislationWindowDays = {
  * every split of versions that ended earlier without opening it.
  */
 export const legislationWindowClause = (
-  { fromField, untilField, floor, ceiling }: LegislationIndexWindowContract,
+  contract: LegislationIndexWindowContract,
   { openedBy, openOn }: LegislationWindowDays,
-): string => {
-  const day = (value: string): string =>
-    clamped({ value: isoDate(value), min: floor, max: shifted(ceiling, -1) });
-  return `${fromField}:[* TO ${day(openedBy)}] AND ${untilField}:{${day(openOn)} TO *}`;
-};
+): string =>
+  `${contract.fromField}:[* TO ${indexedDate(contract, openedBy)}] AND ${contract.untilField}:{${indexedDate(contract, openOn)} TO *}`;
 
 /**
  * The days "today" can name while PostgreSQL's and this process's clocks and

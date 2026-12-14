@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import { corpusDocumentStemLanguage } from "@stll/legal-morphology/corpus-language";
 import {
   FUNCTION_WORD_LANGUAGES,
   FUNCTION_WORDS,
 } from "@stll/legal-morphology/function-words";
+import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
@@ -270,6 +273,8 @@ const LEGISLATION_MANIFESTS = Object.values(CORPUS_INDEX_MANIFESTS).filter(
 );
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
 const SCOPE = '(jurisdiction:"CZE" OR jurisdiction:"SVK")';
+/** A number, which every stemmer leaves as it is. */
+const FORTY_TWO = '(("42" OR text_stem:"42"))';
 
 type QueryRequest = Parameters<typeof legislationCorpusQuery>[0]["request"];
 
@@ -323,19 +328,109 @@ test("legislation v4 is asked for the texts of a date and for the words' stems",
   expect(
     queryOf("legislation_v4", { jurisdiction: "CZE", asOf: "2020-01-01" }),
   ).toBe(
-    `(("náhrada" OR text_stem:"náhrad") AND ("škody" OR text_stem:"škod")) AND ${SCOPE} AND valid_from:[* TO 2020-01-01] AND valid_until:{2020-01-01 TO *}`,
+    `(("náhrada" OR text_stem:"náhrad" OR text_stem:"náhrada") AND ("škody" OR text_stem:"škod" OR text_stem:"škodi")) AND ${SCOPE} AND valid_from:[* TO 2020-01-01] AND valid_until:{2020-01-01 TO *}`,
   );
   // A day on each side, because PostgreSQL's date may not be this process's.
   expect(queryOf("legislation_v4", { query: "42", status: "current" })).toBe(
-    `("42") AND ${SCOPE} AND valid_from:[* TO 2026-12-14] AND valid_until:{2026-12-12 TO *}`,
+    `${FORTY_TWO} AND ${SCOPE} AND valid_from:[* TO 2026-12-14] AND valid_until:{2026-12-12 TO *}`,
   );
   // The stored word, never the one that moves with the date.
   expect(queryOf("legislation_v4", { query: "42", status: "unknown" })).toBe(
-    `("42") AND ${SCOPE} AND status:"unknown"`,
+    `${FORTY_TWO} AND ${SCOPE} AND status:"unknown"`,
   );
   // Without a date, texts no longer in force stay findable.
   expect(queryOf("legislation_v4", { query: "42" })).toBe(
-    `("42") AND ${SCOPE}`,
+    `${FORTY_TWO} AND ${SCOPE}`,
+  );
+});
+
+/** The stems a legislation v4 search asks for `word` with, in order. */
+const stemsAskedOf = (word: string, scope: Partial<QueryRequest>) =>
+  [
+    ...(queryOf("legislation_v4", { query: word, ...scope }) ?? "").matchAll(
+      /text_stem:"(?<stem>[^"]*)"/gu,
+    ),
+  ].map(({ groups }) => groups?.["stem"]);
+
+test("a search asks for a word's stem in every language its countries' texts are stemmed in", () => {
+  // Every document a search reaches holds the stems of its own language, so
+  // the stem that wrote them has to be among those asked for.
+  const scopes = [
+    ...PUBLIC_LEGISLATION_COUNTRIES.map((country) => [country]),
+    PUBLIC_LEGISLATION_COUNTRIES,
+  ];
+  const words = fc.constantFrom(
+    "zmluvách",
+    "smlouvami",
+    "škody",
+    "zaměstnancům",
+    "conditions",
+    "contracting",
+  );
+  assertProperty(
+    "a search asks for a word's stem in every language its countries' texts are stemmed in",
+    fc.property(words, fc.constantFrom(...scopes), (word, countries) => {
+      const asked = stemsAskedOf(word, {
+        jurisdiction: countries.length === 1 ? countries.at(0) : undefined,
+      });
+      const written = countries.flatMap((jurisdiction) =>
+        ["cs", "sk", "en", "de", "hu"].flatMap((language) => {
+          const stemmer = corpusDocumentStemLanguage({
+            jurisdiction,
+            language,
+          });
+          return stemmer.isErr() || stemmer.value === null
+            ? []
+            : [stemCorpusText(word, stemmer.value)];
+        }),
+      );
+      expect(new Set(asked)).toEqual(new Set(written));
+      expect(asked).toHaveLength(new Set(asked).size);
+    }),
+  );
+});
+
+test("the request's language narrows the stems to its own", () => {
+  expect(stemsAskedOf("conditions", { jurisdiction: "CZE" })).toEqual([
+    "conditions",
+    "condit",
+  ]);
+  for (const jurisdiction of ["CZE", undefined]) {
+    expect(
+      stemsAskedOf("conditions", { jurisdiction, language: "en" }),
+    ).toEqual(["condit"]);
+    expect(
+      stemsAskedOf("conditions", { jurisdiction, language: "bg" }),
+    ).toEqual([]);
+  }
+});
+
+test("a long query keeps every word's first stem before any word's second", () => {
+  const words = ["smlouvami", "škody", "zaměstnancům", "náhradou"];
+  const query = [...words, ...words, ...words].join(" ");
+  const clause = queryOf("legislation_v4", { query, jurisdiction: "CZE" });
+  for (const word of words) {
+    expect(
+      clause?.split(`text_stem:"${stemCorpusText(word, "cs")}"`),
+    ).toHaveLength(4);
+  }
+  expect(clause).not.toContain(`text_stem:"${stemCorpusText("škody", "en")}"`);
+  expect(
+    fieldsNamed(clause).filter((name) => name === "text_stem"),
+  ).toHaveLength(CORPUS_QUERY_LEAF_BUDGET - words.length * 3);
+});
+
+test("the dates of a search are bounded as the generation holds them", () => {
+  const request = {
+    query: "42",
+    dateFrom: "0500-01-01",
+    dateTo: "9999-12-31",
+  };
+  expect(queryOf("legislation_v3", request)).toBe(
+    `("42") AND ${SCOPE} AND effective_date:[0500-01-01 TO 9999-12-31]`,
+  );
+  expect(queryOf("legislation_v4", request)).toBe(
+    `${FORTY_TWO} AND ${SCOPE} AND effective_date:[1700-01-01 TO 2199-12-31]`,
   );
 });
 

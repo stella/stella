@@ -14,6 +14,8 @@ import { Temporal } from "@stll/time";
 
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
+  legislationEffectiveDateClause,
+  legislationIndexEffectiveDate,
   legislationIndexWindow,
   legislationTodayWindow,
   legislationWindowClause,
@@ -203,6 +205,45 @@ test("a version that ended by the horizon is in the past era, whatever the day i
     ]);
     // What lets a later date skip every split of the past era.
     expect(era === "past").toBe(until <= WINDOW.horizon);
+  }
+});
+
+const EFFECTIVE_DATE_CLAUSE =
+  /^effective_date:\[(?<from>\S+) TO (?<to>\S+)\]$/u;
+
+test("the index finds every version whose effective date PostgreSQL has between two dates, and no other within the range", () => {
+  const within = (day: string) => day > WINDOW.floor && day < WINDOW.ceiling;
+  for (const effectiveDate of DAYS) {
+    const held = legislationIndexEffectiveDate(WINDOW, effectiveDate);
+    for (const from of [undefined, ...DAYS]) {
+      for (const to of [undefined, ...DAYS]) {
+        const bounds = EFFECTIVE_DATE_CLAUSE.exec(
+          legislationEffectiveDateClause(WINDOW, { from, to }),
+        )?.groups;
+        const { from: low = "", to: high = "" } = bounds ?? {};
+        const found =
+          held !== undefined &&
+          (low === "*" || held >= low) &&
+          (high === "*" || held <= high);
+        // ISO dates of four-digit years compare as PostgreSQL's dates do.
+        const wanted =
+          (from === undefined || effectiveDate >= from) &&
+          (to === undefined || effectiveDate <= to);
+        const exact = [
+          effectiveDate,
+          from ?? effectiveDate,
+          to ?? effectiveDate,
+        ].every(within);
+        if (wanted || exact) {
+          expect([effectiveDate, from, to, found]).toEqual([
+            effectiveDate,
+            from,
+            to,
+            wanted,
+          ]);
+        }
+      }
+    }
   }
 });
 

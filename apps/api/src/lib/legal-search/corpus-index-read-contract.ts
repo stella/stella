@@ -2,7 +2,7 @@ import { panic, TaggedError } from "better-result";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import {
-  caseLawDocumentStemLanguages,
+  corpusDocumentStemLanguages,
   corpusMorphologyLanguage,
   documentMorphologyLanguage,
 } from "@stll/legal-morphology/corpus-language";
@@ -395,10 +395,10 @@ const caseLawReadDocumentStemLanguages = ({
     return stem === null ? [] : [stem];
   }
   if (jurisdiction !== undefined) {
-    return caseLawDocumentStemLanguages([jurisdiction]);
+    return corpusDocumentStemLanguages([jurisdiction]);
   }
   const manifest = requireCorpusIndexManifest("case_law", generation);
-  return caseLawDocumentStemLanguages(
+  return corpusDocumentStemLanguages(
     CASE_LAW_JURISDICTIONS.filter((held) =>
       corpusIndexManifestCoversJurisdiction(manifest, held),
     ),

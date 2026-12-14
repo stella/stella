@@ -4,6 +4,7 @@ import {
   type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
 import {
+  corpusDocumentStemLanguages,
   corpusMorphologyLanguage,
   documentMorphologyLanguage,
 } from "@stll/legal-morphology/corpus-language";
@@ -11,6 +12,7 @@ import {
   functionWordKey,
   functionWordsFor,
 } from "@stll/legal-morphology/function-words";
+import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
 import { normalizeUnicode } from "@stll/text-normalize";
 import type { Temporal } from "@stll/time";
 
@@ -25,6 +27,7 @@ import {
   tokenizeCorpusFreeText,
 } from "@/api/lib/legal-search/corpus-query";
 import {
+  legislationEffectiveDateClause,
   legislationTodayWindow,
   legislationWindowClause,
 } from "@/api/lib/legal-search/legislation-index-window";
@@ -43,10 +46,9 @@ type LegislationQueryScope = {
 };
 
 /**
- * The language a statute search is taken to be written in, or null. The
+ * The language whose function words a statute search may drop, or null: the
  * documents' own where the request filters on one, and otherwise the searched
- * country's, so the words are stemmed and their function words dropped under
- * the stemmer that wrote the stems they are compared with.
+ * country's.
  */
 const legislationQueryLanguage = ({
   jurisdiction,
@@ -56,16 +58,22 @@ const legislationQueryLanguage = ({
     ? corpusMorphologyLanguage(jurisdiction)
     : documentMorphologyLanguage(language);
 
+/** The first language's stems for every word, the others' as the leaves allow. */
+const stemmingOptions = ([
+  stemming,
+  ...furtherStemmings
+]: readonly CorpusStemming[]) => ({ stemming, furtherStemmings });
+
 type RelaxedLegislationClauseOptions = LegislationQueryScope & {
   query: string;
-  stemming?: CorpusStemming | null | undefined;
+  stemmings?: readonly CorpusStemming[] | undefined;
 };
 
 export const relaxedLegislationClause = ({
   query,
   jurisdiction,
   language,
-  stemming,
+  stemmings = [],
 }: RelaxedLegislationClauseOptions): string | null => {
   const designations: string[] = [];
   const rest = normalizeUnicode(query, "NFC").replace(
@@ -95,25 +103,46 @@ export const relaxedLegislationClause = ({
   return corpusFreeTextClause(text, {
     match: "any",
     functionWords,
-    stemming,
+    ...stemmingOptions(stemmings),
   });
 };
 
-const legislationStemming = (
+/**
+ * The languages the searched versions were stemmed in: those their countries
+ * declare, or the one the request's `language` names. The countries' own
+ * languages come first, so a long query keeps those stems when the leaf budget
+ * cannot pay for every language.
+ */
+const legislationStemLanguages = ({
+  jurisdiction,
+  language,
+}: LegislationQueryScope): MorphologyLanguage[] => {
+  if (language !== undefined) {
+    const stated = documentMorphologyLanguage(language);
+    return stated === null ? [] : [stated];
+  }
+  const countries =
+    jurisdiction === undefined ? PUBLIC_LEGISLATION_COUNTRIES : [jurisdiction];
+  const own = countries.flatMap((country) => {
+    const primary = corpusMorphologyLanguage(country);
+    return primary === null ? [] : [primary];
+  });
+  return [...new Set([...own, ...corpusDocumentStemLanguages(countries)])];
+};
+
+const legislationStemmings = (
   { textStemField, positionalFields }: LegislationIndexReadContract,
   scope: LegislationQueryScope,
-): CorpusStemming | null => {
-  const language = legislationQueryLanguage(scope);
-  return textStemField === null || language === null
-    ? null
-    : {
+): CorpusStemming[] =>
+  textStemField === null
+    ? []
+    : legislationStemLanguages(scope).map((language) => ({
         language,
         fields: [textStemField],
         positionlessFields: positionalFields.has(textStemField)
           ? []
           : [textStemField],
-      };
-};
+      }));
 
 type LegislationCorpusQueryRequest = LegislationQueryScope & {
   query: string;
@@ -161,11 +190,11 @@ export const legislationCorpusQuery = ({
   now,
 }: LegislationCorpusQueryOptions): string | null => {
   const contract = corpusIndexReadContract("legislation", generation);
-  const stemming = legislationStemming(contract, request);
+  const stemmings = legislationStemmings(contract, request);
   const freeText =
     match === "strict"
-      ? corpusFreeTextClause(request.query, { stemming })
-      : relaxedLegislationClause({ ...request, stemming });
+      ? corpusFreeTextClause(request.query, stemmingOptions(stemmings))
+      : relaxedLegislationClause({ ...request, stemmings });
   if (freeText === null) {
     return null;
   }
@@ -190,7 +219,10 @@ export const legislationCorpusQuery = ({
   }
   if (request.dateFrom || request.dateTo) {
     clauses.push(
-      `effective_date:[${request.dateFrom ?? "*"} TO ${request.dateTo ?? "*"}]`,
+      legislationEffectiveDateClause(contract.window, {
+        from: request.dateFrom,
+        to: request.dateTo,
+      }),
     );
   }
   clauses.push(...legislationDateClauses(contract, request, now));

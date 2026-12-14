@@ -47,7 +47,7 @@ const EU_OFFICIAL_LANGUAGES = [
  * own failure kind, a document whose language its jurisdiction does not
  * declare here ({@link corpusDocumentStemLanguage}); a query stems the
  * reader's words under every stemmer the searched jurisdictions' documents
- * were stemmed with ({@link caseLawDocumentStemLanguages}). A document in an
+ * were stemmed with ({@link corpusDocumentStemLanguages}). A document in an
  * undeclared language would hold stems no query asks for, so it is not
  * written.
  *
@@ -174,7 +174,7 @@ const stemLanguagesOf = (
  * because that field holds each document's stems in the document's own
  * language and nothing else. An undeclared code contributes none.
  */
-export const caseLawDocumentStemLanguages = (
+export const corpusDocumentStemLanguages = (
   jurisdictions: readonly string[],
 ): readonly MorphologyLanguage[] =>
   stemLanguagesOf(
