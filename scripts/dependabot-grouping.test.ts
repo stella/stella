@@ -553,6 +553,45 @@ describe("Dependabot dependency groups", () => {
     }
   });
 
+  // A Cargo workspace outside the list never gets crate updates, and a
+  // directory without a lockfile fails every update run.
+  test("watches the directory of every tracked Cargo.lock", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(
+        new URL("../.github/dependabot.yml", import.meta.url),
+      ).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const cargoUpdates = dependabot["updates"]
+      .filter(isRecord)
+      .filter((update) => update["package-ecosystem"] === "cargo");
+    expect(cargoUpdates).toHaveLength(1);
+    expect(cargoUpdates[0]).not.toHaveProperty("directory");
+    const watched = readStringArray(
+      cargoUpdates[0]?.["directories"],
+      "cargo directories",
+    );
+
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
+      cwd: repositoryRoot,
+    });
+    expect(tracked.exitCode).toBe(0);
+    const lockDirectories = [
+      ...new Set(
+        tracked.stdout
+          .toString()
+          .split("\0")
+          .filter((file) => file.split("/").at(-1) === "Cargo.lock")
+          .map((file) => `/${file.split("/").slice(0, -1).join("/")}`),
+      ),
+    ].toSorted();
+
+    expect(lockDirectories.length).toBeGreaterThan(0);
+    expect(watched).toEqual(lockDirectories);
+  });
+
   // "/" covers only .github/workflows, so composite actions need their own
   // entry; without it their action pins never move. Dependabot opens one pull
   // request per listed directory, so only the "/" entry may move a
