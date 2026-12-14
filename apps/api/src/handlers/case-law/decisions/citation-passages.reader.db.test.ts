@@ -134,7 +134,7 @@ for (const [fence, change] of Object.entries(changes)) {
           if (warmed?.type !== "source" || warmed.text === null) {
             return panic("The warm read found no citation text");
           }
-          expect(warmed.text.ast?.allBlocks()).toEqual(ast.blocks);
+          expect(warmed.text.ast.allBlocks()).toEqual(ast.blocks);
         }
         admissionReads = 0;
         phase = "probe";
