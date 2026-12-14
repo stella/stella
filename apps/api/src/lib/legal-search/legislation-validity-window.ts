@@ -158,15 +158,17 @@ export const opensAfter = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
   sql`(${ref.validFrom} > ${asOf})`;
 
 /** Whether the version's window is still open on `asOf`. */
-const stillOpenOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
-  sql`(${ref.validTo} IS NULL OR ${ref.validTo} > ${asOf})`;
+export const stillOpenOn = (
+  ref: LegislationVersionRef,
+  asOf: SQLWrapper,
+): SQL => sql`(${ref.validTo} IS NULL OR ${ref.validTo} > ${asOf})`;
 
 /**
  * An eligible version whose window covers the given date. The window is the
  * corpus half-open interval `[version_valid_from, version_valid_to)`, so a
  * version whose successor opens on that date has already ended on it. A null
  * `version_valid_from` on an eligible version marks a work kept as a single
- * unversioned text, which covers every date.
+ * unversioned text. It can be served, but wordingCheck marks its date unchecked.
  *
  * Every read that answers "which text applied then" builds on this one
  * predicate: the listing (at `CURRENT_DATE`) and the point-in-time read (at a
@@ -321,13 +323,14 @@ const PROMULGATED_KIND_SQL = sql.raw(
 export const isPromulgatedOnlyTextAt = (
   row: LegislationVersionRow,
   asOf: SQLWrapper,
-): SQL => {
+): SQL =>
+  sql`(${promulgatedOnly(row)} AND ${openedBy(row, asOf)} AND ${stillOpenOn(row, asOf)})`;
+
+export const promulgatedOnly = (row: LegislationVersionRow): SQL => {
   const sibling = legislationVersionRefAt("work_sibling");
   return sql`(
   ${row.kind} = ${PROMULGATED_KIND_SQL}
   AND ${row.disposition} = ${APPLICABLE_DISPOSITION_SQL}
-  AND ${openedBy(row, asOf)}
-  AND ${stillOpenOn(row, asOf)}
   AND NOT EXISTS (
     SELECT 1
       FROM legislation_documents AS work_sibling

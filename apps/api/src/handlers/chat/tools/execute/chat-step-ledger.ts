@@ -11,6 +11,7 @@ import {
   type ChatStepLedger,
   type ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
+import { WORDING_MISS } from "@stll/api-contract/legal-resolve";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 
@@ -23,10 +24,7 @@ import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adap
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
-import {
-  PROVISION_STATUS,
-  PROVISION_UNCOVERED_DATE_REASON,
-} from "@/api/lib/legal-search/legislation-provision-vocabulary";
+import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -361,12 +359,16 @@ const DECISION_ENTRY_ANSWERED = {
 
 /** Whether an `uncovered_date` provision entry with each reason answered. */
 const UNCOVERED_DATE_ANSWERED = {
-  // The work has no text on that date.
-  [PROVISION_UNCOVERED_DATE_REASON.noVersionInForce]: true,
+  [WORDING_MISS.beforeFirst]: true,
+  [WORDING_MISS.afterLast]: true,
+  [WORDING_MISS.gap]: true,
+  [WORDING_MISS.unavailable]: false,
+  [WORDING_MISS.never]: true,
+  [WORDING_MISS.repealed]: true,
   // Whether a version applies could not be said.
-  [PROVISION_UNCOVERED_DATE_REASON.publisherWindowInconsistent]: false,
+  [WORDING_MISS.publisherWindowInconsistent]: false,
 } as const satisfies Record<
-  (typeof PROVISION_UNCOVERED_DATE_REASON)[keyof typeof PROVISION_UNCOVERED_DATE_REASON],
+  (typeof WORDING_MISS)[keyof typeof WORDING_MISS],
   boolean
 >;
 

@@ -3,6 +3,7 @@ import * as v from "valibot";
 import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
+import { legalAnswerBasisProjection } from "./legislation-result-projections";
 import {
   passthroughId,
   projectionBranch,
@@ -117,6 +118,7 @@ export const LEGAL_RESOLVE_PROJECTION = v.variant("status", [
   projectionBranch(
     v.strictObject({
       ...notFound.entries,
+      basis: legalAnswerBasisProjection,
       otherCourtCandidates,
       coverage,
       heldDecisions,

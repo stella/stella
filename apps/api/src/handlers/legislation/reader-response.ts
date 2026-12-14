@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
@@ -19,6 +20,7 @@ import type { StatuteChangeCounts } from "@stll/legal-ast/statute-compare";
 import { PROVISION_WORDING_CHANGES } from "@/api/handlers/legislation/provision-wording-change";
 import type { provisionPreviewOutput } from "@/api/lib/chat/decision-reader-projections";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   type LegislationAmendmentEffect,
   legislationAmendmentEffectSchema,
@@ -527,6 +529,7 @@ export const statuteVersionsSuccessResponseSchema = v.pipe(
 
 export const statuteReaderSuccessResponseSchema = v.object({
   ...versionFields,
+  wordingCheck: wordingCheckSchema,
   pendingChanges: v.union([statuteAmendmentPageSchema, v.null()]),
   createdAt: boundedString(32),
   updatedAt: boundedString(32),
@@ -680,7 +683,10 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
 });
 
 type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema>;
-type ReaderRow = Omit<Reader, "createdAt" | "updatedAt" | "pendingChanges"> & {
+type ReaderRow = Omit<
+  Reader,
+  "wordingCheck" | "createdAt" | "updatedAt" | "pendingChanges"
+> & {
   pendingChanges?: StatuteAmendmentPage | null;
   createdAt: Date;
   updatedAt: Date;
@@ -697,6 +703,7 @@ export const projectStatuteReader = (row: ReaderRow): Reader => {
   });
   return {
     ...metadata,
+    wordingCheck: wordingCheck(row),
     pendingChanges: row.pendingChanges ?? null,
     documentAst: row.documentAst,
     fulltext: row.fulltext,

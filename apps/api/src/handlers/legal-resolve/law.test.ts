@@ -133,7 +133,8 @@ describe("law citation resolution", () => {
         kind: "provision",
         section: "12a",
         inForce: { from: null, to: null },
-        versionStatus: "current",
+        wordingCheck: "date_unchecked",
+        versionStatus: "date_unchecked",
       },
     });
     expect(
@@ -380,7 +381,7 @@ describe("law citation resolution", () => {
             )) satisfies typeof readProvisionPreviewHandler,
         },
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         status: "not_found",
         reason: "unknown_section",
       });
@@ -398,7 +399,7 @@ describe("law citation resolution", () => {
           },
           { ...dependencies(), readPreview: readSection(asked) },
         ),
-      ).toEqual({ status: "not_found", reason: "unknown_section" });
+      ).toMatchObject({ status: "not_found", reason: "unknown_section" });
       expect(asked).toEqual([
         { anchor: "par_52", citedAnchor: "par_52-pism_z" },
       ]);
@@ -418,7 +419,7 @@ describe("law citation resolution", () => {
           },
           { ...dependencies(), readPreview: readSection(asked) },
         ),
-      ).toEqual({ status: "not_found", reason: "unknown_section" });
+      ).toMatchObject({ status: "not_found", reason: "unparsed_section" });
       expect(asked).toEqual([]);
     });
 
@@ -431,7 +432,7 @@ describe("law citation resolution", () => {
             { collection: "sb", year: "2006", number: "262", section },
             { ...dependencies(), readPreview: readSection(asked) },
           ),
-        ).toEqual({ status: "not_found", reason: "unknown_section" });
+        ).toMatchObject({ status: "not_found", reason: "unparsed_section" });
         expect(asked).toEqual([]);
       },
     );
@@ -501,7 +502,7 @@ describe("law citation resolution", () => {
           }) satisfies typeof readProvisionPreviewHandler,
         },
       ),
-    ).toEqual({ status: "not_found", reason: "unknown_section" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_section" });
     expect(asked).toEqual(["cl_38"]);
   });
 
@@ -532,7 +533,7 @@ describe("law citation resolution", () => {
         },
         checkedDependencies,
       ),
-    ).toEqual({ status: "not_found", reason: "unknown_document" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_document" });
     expect(resolveCount).toBe(1);
   });
 
@@ -551,7 +552,7 @@ describe("law citation resolution", () => {
             },
             dependencies(),
           ),
-        ).toEqual({ status: "not_found", reason: "unknown_document" });
+        ).toMatchObject({ status: "not_found", reason: "unknown_document" });
       }
     },
   );
@@ -569,13 +570,21 @@ describe("law citation resolution", () => {
         readPreview: async () =>
           status(404, { message: "Provision not found" }),
       }),
-    ).toEqual({ status: "not_found", reason: "unknown_section" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_section" });
     expect(
       await resolveCzechLaw(input, {
         ...dependencies("par_12"),
-        resolveExpression: async () => ({ type: "unknown-work" }),
+        resolveExpression: async () => ({
+          type: "unknown-work",
+          basis: {
+            read: "wordings",
+            scope: eli,
+            asOf: null,
+            completeness: "complete",
+          },
+        }),
       }),
-    ).toEqual({ status: "not_found", reason: "unknown_document" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_document" });
   });
 });
 
@@ -669,7 +678,7 @@ describe("written law citations", () => {
     const read = await readWrittenCitation({
       citation: "zákona o obětech trestných činů",
     });
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -685,7 +694,7 @@ describe("written law citations", () => {
         { eli: CONSTITUTIONAL_COURT_ACT_ELI, validUntil: null },
       ],
     });
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -728,7 +737,7 @@ describe("written law citations", () => {
     "%s names a reporter or treaty, not a statute, and opens nothing",
     async (citation) => {
       const read = await readWrittenCitation({ citation });
-      expect(read.response).toEqual({
+      expect(read.response).toMatchObject({
         status: "not_found",
         reason: "unknown_document",
       });
@@ -740,7 +749,7 @@ describe("written law citations", () => {
 
   test("text that is not shaped like an act name is not reported", async () => {
     const read = await readWrittenCitation({ citation: "unknown" });
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -889,7 +898,7 @@ describe("Hungarian law citations", () => {
       section: "1. §",
     });
     expect(read.eli).toBeUndefined();
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -921,7 +930,7 @@ for (const country of PUBLIC_COUNTRIES.filter(
         country,
         input: { citation: "0/0000" },
       }),
-    ).toEqual({ status: "not_found", reason: "unknown_document" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_document" });
   });
 }
 

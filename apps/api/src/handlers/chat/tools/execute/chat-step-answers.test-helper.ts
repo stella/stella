@@ -183,6 +183,7 @@ const statuteVersionLabel = {
 } as const;
 
 const foundProvision = {
+  wordingCheck: "dated_wording" as const,
   status: "found" as const,
   eli: ELI,
   anchor: "par_243f",
@@ -200,6 +201,7 @@ const foundProvision = {
 };
 
 const statute = {
+  wordingCheck: "dated_wording" as const,
   url: STATUTE_URL,
   charCount: 412_000,
   country: "CZE",
@@ -526,6 +528,7 @@ export const STEP_ANSWER_SHAPES = {
             documentId: "statutes/cz-99-1963",
             documentType: "zákon",
             effectiveDate: "1964-04-01",
+            wordingCheck: "dated_wording",
             versionValidFrom: "2026-01-01",
             versionValidTo: null,
             eli: ELI,
@@ -614,12 +617,24 @@ export const STEP_ANSWER_SHAPES = {
           foundProvision,
           {
             status: "provision_not_found",
+            basis: {
+              read: "provision",
+              scope: ELI,
+              asOf: null,
+              completeness: "complete",
+            },
             eli: ELI,
             anchor: "par_9999",
             message: "The act has no provision with this anchor.",
           },
           {
             status: "invalid",
+            basis: {
+              read: "request",
+              scope: "items",
+              asOf: null,
+              completeness: "unchecked",
+            },
             index: 2,
             issues: [{ message: "Expected an ELI", path: "eli" }],
             message: "The entry could not be read.",
@@ -637,6 +652,12 @@ export const STEP_ANSWER_SHAPES = {
         items: [
           {
             status: "provision_not_found",
+            basis: {
+              read: "provision",
+              scope: ELI,
+              asOf: null,
+              completeness: "complete",
+            },
             eli: ELI,
             anchor: "par_9999",
             message: "The act has no provision with this anchor.",
@@ -661,6 +682,12 @@ export const STEP_ANSWER_SHAPES = {
         items: [
           {
             status: "text_withheld",
+            basis: {
+              read: "licence",
+              scope: ELI,
+              asOf: null,
+              completeness: "complete",
+            },
             eli: ELI,
             anchor: "par_243f",
             citation: "§ 243f o. s. ř.",
@@ -669,14 +696,25 @@ export const STEP_ANSWER_SHAPES = {
           },
           {
             status: "uncovered_date",
+            basis: {
+              read: "wordings",
+              scope: ELI,
+              asOf: "1960-01-01",
+              completeness: "complete",
+            },
             eli: ELI,
             anchor: "par_243f",
-            message:
-              "No version of this legislation was in force on 1960-01-01.",
-            reason: "no_version_in_force",
+            message: "No stored wording covers 1960-01-01.",
+            reason: "before_first_wording",
           },
           {
             status: "not_found",
+            basis: {
+              read: "wordings",
+              scope: ELI,
+              asOf: null,
+              completeness: "complete",
+            },
             eli: UNKNOWN_ELI,
             anchor: "par_1",
             message: "No legislation with this ELI is in the corpus.",
@@ -687,25 +725,45 @@ export const STEP_ANSWER_SHAPES = {
       names: 1,
       outcome: "ok",
     },
-    {
-      shape: "a date no version covers, alone",
+    ...(
+      [
+        "before_first_wording",
+        "wording_gap",
+        "after_last_wording",
+        "no_stored_wording",
+        "repealed",
+        "never_in_force",
+      ] as const
+    ).map((reason) => ({
+      shape: `a date with no stored wording (${reason})`,
       args: { items: [{ eli: ELI, anchor: "par_243f", as_of: "1960-01-01" }] },
       data: {
         items: [
           {
-            status: "uncovered_date",
+            status: "uncovered_date" as const,
+            reason,
             eli: ELI,
             anchor: "par_243f",
-            message:
-              "No version of this legislation was in force on 1960-01-01.",
-            reason: "no_version_in_force",
+            basis: {
+              read: "wordings",
+              scope: ELI,
+              asOf: "1960-01-01",
+              completeness: "complete",
+              ...(reason === "repealed" || reason === "never_in_force"
+                ? { sourceDocument: foundProvision.documentId }
+                : {}),
+            } as const,
+            message: "No stored wording covers 1960-01-01.",
           },
         ],
       },
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
-      outcome: "nothingFound",
-    },
+      outcome:
+        reason === "no_stored_wording"
+          ? ("error" as const)
+          : ("nothingFound" as const),
+    })),
     {
       shape: "a date whose publisher dates leave the version undecided, alone",
       args: { items: [{ eli: ELI, anchor: "par_243f", as_of: "2018-06-01" }] },
@@ -713,6 +771,12 @@ export const STEP_ANSWER_SHAPES = {
         items: [
           {
             status: "uncovered_date",
+            basis: {
+              read: "wordings",
+              scope: ELI,
+              asOf: "2018-06-01",
+              completeness: "complete",
+            },
             eli: ELI,
             anchor: "par_243f",
             message:
@@ -739,6 +803,12 @@ export const STEP_ANSWER_SHAPES = {
           foundProvision,
           {
             status: "uncovered_date",
+            basis: {
+              read: "wordings",
+              scope: ELI,
+              asOf: "2018-06-01",
+              completeness: "complete",
+            },
             eli: ELI,
             anchor: "par_243f",
             message:
@@ -758,6 +828,12 @@ export const STEP_ANSWER_SHAPES = {
         items: [
           {
             status: "invalid",
+            basis: {
+              read: "request",
+              scope: "items",
+              asOf: null,
+              completeness: "unchecked",
+            },
             index: 0,
             issues: [{ message: "Expected an ELI", path: "eli" }],
             message: "The entry could not be read.",

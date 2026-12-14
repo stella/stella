@@ -396,6 +396,7 @@ const recordOutboundFetches = async <TResult>(
  * outline and the plain text are both derived from.
  */
 const statuteDocumentFixture = (documentId: string) => ({
+  wordingCheck: "dated_wording",
   pendingChanges: null,
   id: documentId,
   eli: "/eli/cz/sb/2012/89",
@@ -2342,6 +2343,12 @@ const CONTRACT_CORPUS = {
         "not-found",
         {
           status: "not_found",
+          basis: {
+            read: "decision_index",
+            scope: "CZE",
+            asOf: null,
+            completeness: "complete",
+          },
           reason: "no_exact_identity",
           coverage: {
             status: "read",
@@ -2457,6 +2464,7 @@ const CONTRACT_CORPUS = {
             documentType: "act",
             status: "in_force",
             effectiveDate: "2014-01-01",
+            wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
             // GUID-bearing publisher URL; see the statute fixture above.
@@ -2526,6 +2534,7 @@ const CONTRACT_CORPUS = {
             section: "2910",
             readerUrl: `https://example.test/legislation/${uid(98)}#par_2910`,
             inForce: { from: "2014-01-01", to: null },
+            wordingCheck: "dated_wording",
             versionStatus: "current",
             blocks: [
               {
@@ -2555,6 +2564,12 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveLawCitationMock.mockResolvedValue({
           status: "not_found",
+          basis: {
+            read: "provision",
+            scope: "CZE",
+            asOf: null,
+            completeness: "complete",
+          },
           reason: "unknown_section",
         } satisfies LegalResolveResponse);
       },

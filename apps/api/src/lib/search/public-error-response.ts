@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { legalAnswerBasisSchema } from "@stll/api-contract/legal-resolve";
 import { LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES } from "@stll/api-contract/legislation-expression";
 import {
   PUBLIC_LAW_DOMAIN,
@@ -52,6 +53,7 @@ export const publicInconsistentVersionsSchema = v.pipe(
 );
 
 export const safePublicHandlerErrorResponseSchema = v.object({
+  basis: v.optional(legalAnswerBasisSchema),
   message: boundedString(PUBLIC_ERROR_TEXT_BYTES.message),
   code: v.optional(boundedString(PUBLIC_ERROR_TEXT_BYTES.code)),
   hint: v.optional(boundedString(PUBLIC_ERROR_TEXT_BYTES.hint)),
@@ -160,6 +162,9 @@ export const projectPublicErrorBody = (
       optionalText(value["message"], PUBLIC_ERROR_TEXT_BYTES.message) ??
       "Internal server error",
     ...(value["type"] === "conflict" ? { type: value["type"] } : {}),
+    ...(v.is(legalAnswerBasisSchema, value["basis"])
+      ? { basis: value["basis"] }
+      : {}),
     ...(versions === undefined ? {} : { versions }),
     ...(code === undefined ? {} : { code }),
     ...(hint === undefined ? {} : { hint }),

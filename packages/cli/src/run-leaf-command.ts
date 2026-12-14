@@ -1201,6 +1201,17 @@ export const renderToolError = ({
 }): void => {
   const errorPayload = parsePayload(result);
   const envelope = errorEnvelope(errorPayload);
+  if (
+    (format === "json" || format === "jsonl") &&
+    envelope?.code === "not_found" &&
+    isRecord(errorPayload) &&
+    isRecord(errorPayload["error"]) &&
+    isRecord(errorPayload["error"]["legalAnswer"])
+  ) {
+    writers.stderr(`${JSON.stringify(errorPayload)}\n`);
+    setExit(context, classifyToolError(errorPayload));
+    return;
+  }
   const admission = readCliActionAdmissionRefusal(errorPayload);
   if (admission !== undefined && (format === "json" || format === "jsonl")) {
     writers.stderr(

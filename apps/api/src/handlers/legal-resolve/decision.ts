@@ -49,6 +49,7 @@ import {
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
 import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
+import { decisionBasis } from "@/api/lib/legal-search/legal-answer-basis";
 import { buildCaseLawDecisionUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { LIMITS } from "@/api/lib/limits";
 import { toPlainCorpusText } from "@/api/mcp/tool-utils";
@@ -304,7 +305,12 @@ const answerCutRead = ({
     elsewhere.length === 0 ? {} : { otherCourtCandidates: elsewhere };
   return offered.length > 0
     ? { ...ambiguousDecisionCandidates(offered, "truncated"), ...withElsewhere }
-    : { status: "not_found", reason: "no_exact_identity", ...withElsewhere };
+    : {
+        status: "not_found",
+        basis: decisionBasis(constraints.country, "partial"),
+        reason: "no_exact_identity",
+        ...withElsewhere,
+      };
 };
 
 /** A decision the number holds as another kind than the one named. */
@@ -461,6 +467,7 @@ const resolveConstrainedDecision = async ({
   if (namesUnrecognizedCourt(constraints) && family.length > 0) {
     return {
       status: "not_found",
+      basis: decisionBasis(constraints.country, "complete"),
       reason: "court_unrecognized",
       otherCourtCandidates: toOtherCourtCandidates(family),
     };
@@ -474,6 +481,7 @@ const resolveConstrainedDecision = async ({
   if (constrained && family.length > 0 && !family.some(atCourt)) {
     return {
       status: "not_found",
+      basis: decisionBasis(constraints.country, "complete"),
       reason: "not_at_this_court",
       otherCourtCandidates,
     };
@@ -511,6 +519,7 @@ const resolveConstrainedDecision = async ({
       case "none":
         return withOtherCourts({
           status: "not_found",
+          basis: decisionBasis(constraints.country, "complete"),
           reason: "no_exact_identity",
         });
       case "candidates":
@@ -520,6 +529,7 @@ const resolveConstrainedDecision = async ({
       case "other_kind":
         return withOtherCourts({
           status: "not_found",
+          basis: decisionBasis(constraints.country, "complete"),
           reason: "other_kind_held",
           heldDecisions: answered.held
             .slice(0, LIMITS.caseLawLookupCandidatesMax)

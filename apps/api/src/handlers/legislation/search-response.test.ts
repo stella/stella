@@ -211,5 +211,15 @@ test("valid stored identifiers and URLs survive projection unchanged", () => {
     effectiveDate: "2026-10-03",
     sourceUrl: "😀".repeat(2048),
   };
-  expect(projectLegislationSearchHit(hit)).toEqual(hit);
+  expect(projectLegislationSearchHit(hit)).toEqual({
+    ...hit,
+    wordingCheck: "dated_wording",
+  });
+  expect(
+    projectLegislationSearchHit({
+      ...hit,
+      versionValidFrom: null,
+      versionValidTo: null,
+    }).wordingCheck,
+  ).toBe("date_unchecked");
 });

@@ -1,8 +1,13 @@
+import { panic } from "better-result";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import {
+  type LegalAnswerBasis,
+  WORDING_MISS,
+} from "@stll/api-contract/legal-resolve";
 import {
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
@@ -16,11 +21,22 @@ import { projectInconsistentVersion } from "@/api/handlers/legislation/catalog-r
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  wordingBasis,
+  type WordingMiss,
+  wordingMiss,
+  wordingMissMessage,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
+  applicableKind,
   eligibleExpression,
   inForceOn,
   legislationVersionRef,
+  legislationVersionRow,
+  opensAfter,
+  promulgatedOnly,
+  stillOpenOn,
   versionSortKey,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
@@ -58,10 +74,11 @@ type ReadStatuteByEliQuery = v.InferOutput<typeof readStatuteByEliQuerySchema>;
 export type StatuteExpressionResolution =
   | { type: "expression"; id: SafeId<"legislationDocument"> }
   | { type: "promulgated-only"; id: SafeId<"legislationDocument"> }
-  | { type: "unknown-work" }
-  | { type: "uncovered-date" }
+  | { type: "unknown-work"; basis: LegalAnswerBasis }
+  | ({ type: "uncovered-date" } & WordingMiss)
   | {
       type: typeof LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT;
+      basis: LegalAnswerBasis;
       versions: LegislationInconsistentVersion[];
     };
 
@@ -72,7 +89,7 @@ const documentRef = legislationVersionRef(legislationDocuments);
  * an in-force reading: the shared message, a code to branch on, and the
  * versions responsible with their stated dates.
  */
-export const publisherWindowInconsistentBody = (
+const publisherWindowInconsistentBody = (
   versions: readonly LegislationInconsistentVersion[],
 ) => ({
   code: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
@@ -155,7 +172,10 @@ export const resolveStatuteWorkVersion = async (
       .limit(1);
 
     return version === undefined
-      ? ({ type: "unknown-work" } as const)
+      ? ({
+          type: "unknown-work",
+          basis: wordingBasis({ scope: query.eli }),
+        } as const)
       : ({ type: "expression", id: version.id } as const);
   });
 
@@ -163,69 +183,139 @@ export const resolveStatuteExpression = async (
   query: ReadStatuteByEliQuery,
   legislationDb: LegislationReadDb,
   surface: PublicCountrySurface,
+): Promise<StatuteExpressionResolution> =>
+  await legislationDb(
+    async (tx) =>
+      await resolveStoredWording(tx, {
+        workConditions: await workConditionsFor({ tx, query, surface }),
+        scope: query.eli,
+        date: query.asOf,
+      }),
+  );
+
+export const resolveStoredWording = async (
+  tx: LegislationReadTransaction,
+  {
+    workConditions,
+    scope,
+    date,
+  }: { workConditions: SQL[]; scope: string; date: string | undefined },
 ): Promise<StatuteExpressionResolution> => {
-  const asOf =
-    query.asOf === undefined ? sql`CURRENT_DATE` : sql`${query.asOf}::date`;
+  const asOf = date === undefined ? sql`CURRENT_DATE` : sql`${date}::date`;
+  const [expression] = await tx
+    .select({ id: legislationDocuments.id })
+    .from(legislationDocuments)
+    .innerJoin(
+      legislationSources,
+      eq(legislationSources.id, legislationDocuments.sourceId),
+    )
+    .where(and(...workConditions, inForceOn(documentRef, asOf)))
+    .orderBy(
+      desc(versionSortKey(legislationDocuments.versionValidFrom)),
+      asc(legislationDocuments.language),
+      desc(legislationDocuments.id),
+    )
+    .limit(1);
 
-  return await legislationDb(async (tx) => {
-    const workConditions = await workConditionsFor({ tx, query, surface });
-    const [expression] = await tx
-      .select({ id: legislationDocuments.id })
-      .from(legislationDocuments)
-      .innerJoin(
-        legislationSources,
-        eq(legislationSources.id, legislationDocuments.sourceId),
-      )
-      .where(and(...workConditions, inForceOn(documentRef, asOf)))
-      .orderBy(
-        desc(versionSortKey(legislationDocuments.versionValidFrom)),
-        asc(legislationDocuments.language),
-        desc(legislationDocuments.id),
-      )
-      .limit(1);
+  if (expression !== undefined) {
+    return { type: "expression", id: expression.id } as const;
+  }
 
-    if (expression !== undefined) {
-      return { type: "expression", id: expression.id } as const;
-    }
-
-    // Why nothing answers is decided before anything else: an inconsistent
-    // publisher window is a stated gap, not a date the corpus lacks.
-    const inconsistent = await selectInconsistentWindowVersions(tx, {
-      conditions: workConditions,
-      asOf,
-    });
-    if (inconsistent.length > 0) {
-      return {
-        type: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
-        versions: inconsistent,
-      } as const;
-    }
-
-    const promulgated = await selectPromulgatedOnlyVersion(tx, {
-      conditions: workConditions,
-      asOf,
-    });
-    if (promulgated !== null) {
-      return { type: "promulgated-only", id: promulgated } as const;
-    }
-
-    // Separating "no such work" from "no window covers that date" is the
-    // whole answer for a caller who asked for a date before the corpus
-    // covers the act.
-    const [work] = await tx
-      .select({ id: legislationDocuments.id })
-      .from(legislationDocuments)
-      .innerJoin(
-        legislationSources,
-        eq(legislationSources.id, legislationDocuments.sourceId),
-      )
-      .where(and(...workConditions))
-      .limit(1);
-
-    return work === undefined
-      ? ({ type: "unknown-work" } as const)
-      : ({ type: "uncovered-date" } as const);
+  // Why nothing answers is decided before anything else: an inconsistent
+  // publisher window is a stated gap, not a date the corpus lacks.
+  const inconsistent = await selectInconsistentWindowVersions(tx, {
+    conditions: workConditions,
+    asOf,
   });
+  const first = inconsistent.at(0);
+  if (first !== undefined) {
+    return {
+      type: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
+      basis: {
+        ...wordingBasis({ scope, asOf: first.asOf }),
+        completeness: "partial",
+        sourceDocument: first.id,
+      },
+      versions: inconsistent.map(({ asOf: _date, ...version }) => version),
+    } as const;
+  }
+
+  const promulgated = await selectPromulgatedOnlyVersion(tx, {
+    conditions: workConditions,
+    asOf,
+  });
+  if (promulgated !== null) {
+    return { type: "promulgated-only", id: promulgated } as const;
+  }
+
+  // Aggregate only on misses. A withdrawn row establishes identity but
+  // contributes neither a date boundary nor a publisher statement.
+  const d = legislationDocuments;
+  const eligible = eligibleExpression(documentRef);
+  const readable = sql`(${eligible} OR ${promulgatedOnly(legislationVersionRow(d))})`;
+  const kind = applicableKind(documentRef);
+  const [history] = await tx
+    .select({
+      asOf: sql<string>`${asOf}::text`,
+      exists: sql<boolean>`count(*) > 0`,
+      previousEnd: sql<
+        string | null
+      >`max(${d.versionValidTo}) filter (where ${readable} and not ${stillOpenOn(documentRef, asOf)})::text`,
+      nextStart: sql<
+        string | null
+      >`min(${d.versionValidFrom}) filter (where ${readable} and ${opensAfter(documentRef, asOf)})::text`,
+      repeal: sql<
+        string | null
+      >`(array_agg(case when ${d.status} = 'repealed' then ${d.id}::text end
+        order by ${d.versionValidTo} desc, ${d.id} desc) filter (where ${eligible}))[1]`,
+      never: sql<
+        string | null
+      >`case when bool_and(${d.windowDisposition} = 'never-in-force' and ${d.windowDispositionBasis} = 'publisher-flag')
+        filter (where ${kind}) then min(${d.id}::text) filter (where ${kind}) end`,
+    })
+    .from(d)
+    .innerJoin(legislationSources, eq(legislationSources.id, d.sourceId))
+    .where(and(...workConditions));
+  if (history === undefined) {
+    return panic("Missing wording aggregate");
+  }
+  return history.exists
+    ? { type: "uncovered-date", ...wordingMiss({ scope, ...history }) }
+    : {
+        type: "unknown-work",
+        basis: wordingBasis({ scope, asOf: history.asOf }),
+      };
+};
+
+export const statuteRefusal = (
+  resolved: Exclude<
+    StatuteExpressionResolution,
+    { type: "expression" | "promulgated-only" }
+  >,
+) => {
+  switch (resolved.type) {
+    case "unknown-work":
+      return {
+        reason: "unknown_document",
+        basis: resolved.basis,
+        message: "Legislation document not found",
+      } as const;
+    case "uncovered-date":
+      return {
+        reason: resolved.reason,
+        basis: resolved.basis,
+        message: wordingMissMessage(resolved),
+      };
+    case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT:
+      return {
+        reason: WORDING_MISS.publisherWindowInconsistent,
+        basis: resolved.basis,
+        ...publisherWindowInconsistentBody(resolved.versions),
+      };
+    default:
+      resolved satisfies never;
+      return panic("Unhandled statute refusal");
+  }
 };
 
 /** The unauthenticated point-in-time read: resolve, then project. */
@@ -239,18 +329,8 @@ export const readStatuteByEliHandler = async (
     "pages",
   );
 
-  if (resolved.type === "unknown-work") {
-    return status(404, { message: "Legislation document not found" });
-  }
-
-  if (resolved.type === "uncovered-date") {
-    return status(404, {
-      message: "No version of this legislation was in force on the given date",
-    });
-  }
-
-  if (resolved.type === LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT) {
-    return status(404, publisherWindowInconsistentBody(resolved.versions));
+  if (resolved.type !== "expression" && resolved.type !== "promulgated-only") {
+    return status(404, statuteRefusal(resolved));
   }
 
   return await readPublicLegislationHandler(

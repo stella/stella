@@ -282,3 +282,35 @@ test("admission parity leaves unrelated and malformed HTTP errors unchanged", as
     await readHttpActionAdmissionRefusal(new Response("invalid JSON")),
   ).toBeUndefined();
 });
+
+test("statute misses retain their dated basis on JSON stderr", async () => {
+  const error = {
+    code: "not_found",
+    message: "No stored wording covers 2013-01-01.",
+    legalAnswer: {
+      reason: "before_first_wording",
+      basis: {
+        read: "wordings",
+        scope: "CZ/2012/89",
+        asOf: "2013-01-01",
+        completeness: "complete",
+        nextStart: "2014-01-01",
+      },
+    },
+  };
+  const rendered = await render((context, writers) =>
+    renderToolError({
+      context,
+      writers,
+      command: "statute read",
+      format: "json",
+      result: {
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify({ error }) }],
+      },
+    }),
+  );
+  expect(JSON.parse(rendered.stderr)).toEqual({ error });
+  expect(rendered.stdout).toBe("");
+  expect(rendered.exit).toBe(resolveMcpErrorCodeExit(error.code));
+});

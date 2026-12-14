@@ -4,6 +4,7 @@ import {
   API_CALENDAR_DATE_CHECK,
   apiDateSchema,
 } from "@stll/api-contract/api-date";
+import { wordingDateSchema } from "@stll/api-contract/legal-resolve";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
 
@@ -84,6 +85,7 @@ export const searchLegislationSuccessResponseSchema = v.object({
       documentType: nullableBoundedString(textBytes.documentType),
       status: boundedString(textBytes.status),
       effectiveDate: nullableBoundedString(textBytes.effectiveDate),
+      wordingCheck: wordingDateSchema,
       versionValidFrom: nullableBoundedString(textBytes.versionValidFrom),
       versionValidTo: nullableBoundedString(textBytes.versionValidTo),
       sourceUrl: nullableBoundedString(textBytes.sourceUrl),

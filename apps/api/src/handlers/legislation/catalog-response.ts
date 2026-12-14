@@ -2,6 +2,10 @@ import * as v from "valibot";
 
 import { COUNTRY_INPUT_MAX_CHARS } from "@stll/agent-input";
 import {
+  legalAnswerBasisSchema,
+  wordingCheckSchema,
+} from "@stll/api-contract/legal-resolve";
+import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
@@ -97,6 +101,7 @@ export const legislationFacetsSuccessResponseSchema = v.object({
 });
 
 const resolvedStatuteSchema = v.object({
+  wordingCheck: wordingCheckSchema,
   ...identityFields,
   versionValidFrom: nullableBoundedString(DATE_BYTES),
   versionValidTo: nullableBoundedString(DATE_BYTES),
@@ -112,6 +117,7 @@ export const resolveStatutesSuccessResponseSchema = v.object({
         eli: boundedString(textBytes.eli),
         asOf: boundedString(DATE_BYTES),
         statute: v.union([resolvedStatuteSchema, v.null()]),
+        basis: legalAnswerBasisSchema,
         unresolvedReason: v.union([
           v.literal(LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT),
           tPublicCountryUnavailable.entries.reason,

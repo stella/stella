@@ -1,8 +1,10 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
+import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import {
   isEligibleLegislationExpression,
   LEGISLATION_EXPRESSION_KINDS,
@@ -23,10 +25,15 @@ import {
   resolveStatuteExpression,
 } from "@/api/handlers/legislation/by-eli";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
+import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { listStatutesHandler } from "@/api/handlers/legislation/list";
+import { createPublicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
 import { readLegislationShelf } from "@/api/handlers/legislation/shelf";
+import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { selectDefaultVersionId } from "@/api/handlers/legislation/work-key";
+import { createHttpApp } from "@/api/http/app";
+import { mount } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -41,6 +48,13 @@ import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
+import { isMcpEgressPlan } from "@/api/mcp/tool-types";
+import { serializeToolResult } from "@/api/mcp/tool-utils";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { serveForTest } from "@/api/tests/helpers/test-server";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -62,6 +76,7 @@ type Seed = {
   id?: SafeId<"legislationDocument">;
   eli: string;
   slug?: string;
+  status?: "repealed";
   language?: string;
   kind?: LegislationExpressionKind;
   disposition?: LegislationWindowDisposition;
@@ -371,6 +386,19 @@ const ranking = {
   }),
 };
 
+const gapEli = "CZ/2010/481";
+const repealEli = "CZ/2010/482";
+const undatedEli = "CZ/2010/483";
+version({ eli: gapEli, from: "2011-01-01", to: "2012-01-01" });
+version({ eli: gapEli, from: "2014-01-01", to: "2015-01-01" });
+const repealId = version({
+  eli: repealEli,
+  from: "2011-01-01",
+  to: "2012-01-01",
+  status: "repealed",
+});
+version({ eli: undatedEli, from: null, to: null, kind: "unversioned" });
+
 beforeAll(async () => {
   client = await createTestPglite();
   const db = drizzle({ client });
@@ -390,7 +418,7 @@ beforeAll(async () => {
       country: "CZE",
       language: seed.language ?? "cs",
       documentType: "act",
-      status: "current",
+      status: seed.status ?? "current",
       versionValidFrom: seed.from,
       versionValidTo: seed.to,
       expressionKind: seed.kind ?? "consolidation",
@@ -767,8 +795,7 @@ describe("the gap reason", () => {
     expect(await readEli(NEVER_ELI, "2010-01-01")).toMatchObject({
       code: 404,
       response: {
-        message:
-          "No version of this legislation was in force on the given date",
+        reason: "never_in_force",
       },
     });
     expect(await resolveOne(NEVER_ELI, "2010-01-01")).toEqual({
@@ -816,7 +843,7 @@ describe("a Work held only as promulgated", () => {
   });
 
   test("a date before its publication stays uncovered", async () => {
-    expect(await resolveEli(PROMULGATED_ONLY_ELI, "2014-12-31")).toEqual({
+    expect(await resolveEli(PROMULGATED_ONLY_ELI, "2014-12-31")).toMatchObject({
       type: "uncovered-date",
     });
     expect(idOf(await readEli(PROMULGATED_ONLY_ELI, "2014-12-31"))).toBeNull();
@@ -838,7 +865,7 @@ describe("a Work held only as promulgated", () => {
     // The promulgated text in each Work has the window that answers a
     // Work held only as promulgated on this date (see above).
     for (const eli of [BESIDE_ENDED_ELI, BESIDE_WITHDRAWN_ELI]) {
-      expect(await resolveEli(eli, "2020-06-01")).toEqual({
+      expect(await resolveEli(eli, "2020-06-01")).toMatchObject({
         type: "uncovered-date",
       });
       expect(idOf(await readEli(eli, "2020-06-01"))).toBeNull();
@@ -978,5 +1005,113 @@ describe("no applicability read answers with a version that cannot apply", () =>
           ),
       ),
     ).toBe(ranking.ended);
+  });
+});
+
+describe("stored wording evidence across the public route and read_statute", () => {
+  const server = serveForTest(
+    createHttpApp({
+      middleware: [],
+      routes: mount(
+        [
+          createPublicLegislationRoute(
+            async (read) => await legislationDb(read),
+          ),
+        ],
+        { prefix: STELLA_API_VERSION_PREFIX, middleware: [] },
+      ),
+    }),
+  );
+  afterAll(async () => {
+    await server.stop();
+  });
+
+  const testDependencies = {
+    resolveStatuteExpression: async (query, _db, surface) =>
+      await resolveStatuteExpression(query, legislationDb, surface),
+    readPublicLegislationHandler: async (id, _db, surface) =>
+      await readPublicLegislationHandler(id, legislationDb, surface),
+    listStatuteVersionsHandler: async (options) =>
+      await listStatuteVersionsHandler({ ...options, legislationDb }),
+  } satisfies NonNullable<AuthorizedMcpRequestContext["testDependencies"]>;
+
+  test.each([
+    { eli: gapEli, date: "2010-01-01", reason: "before_first_wording" },
+    { eli: gapEli, date: "2012-01-01", reason: "wording_gap" },
+    { eli: gapEli, date: "2015-01-01", reason: "after_last_wording" },
+    {
+      eli: repealEli,
+      date: "2013-01-01",
+      reason: "repealed",
+      sourceDocument: repealId,
+    },
+    {
+      eli: NEVER_ELI,
+      date: "2013-01-01",
+      reason: "never_in_force",
+      sourceDocument: neverInForce,
+    },
+    {
+      eli: CANARY_ELI,
+      date: "2018-06-01",
+      reason: "publisher_window_inconsistent",
+    },
+    {
+      eli: BESIDE_WITHDRAWN_ELI,
+      date: "2020-06-01",
+      reason: "no_stored_wording",
+    },
+    { eli: "CZ/2010/484", date: "2013-01-01", reason: "unknown_document" },
+    { eli: undatedEli, date: "1800-01-01", check: "date_unchecked" },
+    {
+      eli: PROMULGATED_ONLY_ELI,
+      date: "2020-06-01",
+      check: "original_wording",
+    },
+    { eli: gapEli, date: "2014-01-01", check: "dated_wording" },
+  ])("$eli on $date", async (entry) => {
+    const { eli, date } = entry;
+    const http = await server.fetch(
+      new Request(
+        `http://localhost/v1/law/statutes/by-eli?eli=${encodeURIComponent(eli)}&asOf=${date}`,
+      ),
+    );
+    const result = await mcpToolHandler(
+      LEGISLATION_TOOL_SET,
+      "read_statute",
+    )({
+      args: { eli, as_of: date },
+      context: asTestRaw<AuthorizedMcpRequestContext>({ testDependencies }),
+    });
+    if (isMcpEgressPlan(result)) {
+      return panic("Expected a finished statute read");
+    }
+    const content = serializeToolResult(result).content.at(0);
+    if (content?.type !== "text") {
+      return panic("Missing statute answer");
+    }
+    const tool: unknown = JSON.parse(content.text);
+    if (entry.reason !== undefined) {
+      const expected = {
+        reason: entry.reason,
+        basis: {
+          read: "wordings",
+          scope: eli,
+          asOf: date,
+          ...(entry.sourceDocument === undefined
+            ? {}
+            : { sourceDocument: entry.sourceDocument }),
+        },
+      };
+      expect(http.status).toBe(404);
+      expect(await http.json()).toMatchObject(expected);
+      expect(tool).toMatchObject({
+        error: { code: "not_found", legalAnswer: expected },
+      });
+    } else {
+      expect(http.status).toBe(200);
+      expect(await http.json()).toMatchObject({ wordingCheck: entry.check });
+      expect(tool).toMatchObject({ statute: { wordingCheck: entry.check } });
+    }
   });
 });

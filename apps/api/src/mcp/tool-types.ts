@@ -9,6 +9,7 @@ import type {
   SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 
+import type { statuteRefusal } from "@/api/handlers/legislation/by-eli";
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import type { DecisionReference } from "@/api/lib/chat/case-law-result-projections";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
@@ -518,6 +519,7 @@ export type InternalToolSuccess<TData = unknown> = {
 };
 
 export type InternalToolStructuredError = {
+  legalAnswer?: Pick<ReturnType<typeof statuteRefusal>, "basis" | "reason">;
   type: "structured";
   message: string;
   hint?: string;

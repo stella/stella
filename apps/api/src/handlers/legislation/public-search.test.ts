@@ -13,6 +13,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createPublicStatuteSearch } from "@/api/handlers/legislation/public-search";
 import type { readLegislationCandidateRows } from "@/api/handlers/legislation/search";
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
+import { projectLegislationSearchHit } from "@/api/handlers/legislation/search-response";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { isSafePublicHandler } from "@/api/lib/api-handlers";
@@ -214,7 +215,7 @@ const runTimedSearch = async (
     },
     projectHit: (hit) => {
       clock += 17;
-      return hit;
+      return projectLegislationSearchHit(hit);
     },
   } satisfies NonNullable<Parameters<typeof searchLegislationHandler>[3]>;
   const db: LegislationReadDb = async (read) => {

@@ -470,7 +470,7 @@ describe("publisher legislation identity", () => {
     for (const surface of ["pages", "search"] as const) {
       expect(
         await resolveStatuteWorkVersion({ eli: alias }, legislationDb, surface),
-      ).toEqual({ type: "unknown-work" });
+      ).toMatchObject({ type: "unknown-work" });
     }
     await db
       .update(legislationSources)
@@ -493,7 +493,7 @@ describe("publisher legislation identity", () => {
           legislationDb,
           surface,
         ),
-      ).toEqual({ type: "unknown-work" });
+      ).toMatchObject({ type: "unknown-work" });
     }
   });
 

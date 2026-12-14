@@ -58,9 +58,13 @@ import {
 import { todayFor } from "@stll/time";
 
 import type { LawReadAdmission } from "@/api/handlers/legal-resolve/admission";
-import { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli";
+import {
+  resolveStatuteExpression,
+  statuteRefusal,
+} from "@/api/handlers/legislation/by-eli";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
+import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
 import {
   legislationPublicReadDb,
@@ -498,12 +502,19 @@ const createLawResolver =
       today = () => todayFor(legalDayTimeZone(grammar.country)).toString(),
     }: LawDependencies = {},
   ): Promise<LegalResolveResponse> => {
+    const asOf = input.asOf ?? today();
+    const actBasis = {
+      read: "act_identifier",
+      scope: grammar.country,
+      asOf,
+      completeness: "unchecked",
+    } as const;
     const act =
       input.citation === undefined
         ? grammar.readStructuredAct(input)
         : await grammar.readCitedAct({
             citation: input.citation,
-            citedOn: input.asOf ?? today(),
+            citedOn: asOf,
             readNamedWorks,
           });
     let eli: string;
@@ -515,11 +526,16 @@ const createLawResolver =
         return { status: "incomplete_identifier", missing: act.missing };
       case "unresolved":
         reportUnresolvedAct(act.actName);
-        return { status: "not_found", reason: "unknown_document" };
+        return {
+          status: "not_found",
+          reason: "unknown_document",
+          basis: actBasis,
+        };
       case "unknown":
         return {
           status: "not_found",
           reason: "unknown_document",
+          basis: actBasis,
           ...(act.hint === undefined ? {} : { hint: act.hint }),
         };
       default:
@@ -531,15 +547,36 @@ const createLawResolver =
     }
     const provisions = grammar.citedProvisions(input.section);
     if (provisions.length === 0) {
-      return { status: "not_found", reason: "unknown_section" };
+      return {
+        status: "not_found",
+        reason: "unparsed_section",
+        basis: {
+          read: "section_parser",
+          scope: eli,
+          asOf,
+          completeness: "unchecked",
+        },
+      };
     }
     const expression = await resolveExpression(
-      { eli, ...(input.asOf === undefined ? {} : { asOf: input.asOf }) },
+      { eli, asOf },
       legislationDb,
       "search",
     );
     if (expression.type !== "expression") {
-      return { status: "not_found", reason: "unknown_document" };
+      if (expression.type === "promulgated-only") {
+        return {
+          status: "not_found",
+          reason: "promulgated_only",
+          basis: {
+            ...wordingBasis({ scope: eli, asOf }),
+            sourceDocument: expression.id,
+          },
+          hint: "Read the original wording with read_statute. No consolidation was selected.",
+        };
+      }
+      const { reason, basis, message } = statuteRefusal(expression);
+      return { status: "not_found", reason, basis, hint: message };
     }
     const anchorScheme = STATUTE_ANCHOR_SCHEMES[grammar.country];
     // The next candidate is asked only when the one before it is missing.
@@ -589,10 +626,30 @@ const createLawResolver =
       readCited(provisions),
     ]);
     if (!("eli" in document)) {
-      return { status: "not_found", reason: "unknown_document" };
+      return {
+        status: "not_found",
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: eli,
+          sourceDocument: expression.id,
+          asOf,
+          completeness: "partial",
+        },
+      };
     }
     if (found === undefined) {
-      return { status: "not_found", reason: "unknown_section" };
+      return {
+        status: "not_found",
+        reason: "unknown_section",
+        basis: {
+          read: "provision",
+          scope: eli,
+          sourceDocument: expression.id,
+          asOf,
+          completeness: "complete",
+        },
+      };
     }
     const { preview } = found;
     const inForce = {
@@ -612,7 +669,11 @@ const createLawResolver =
           preview.url ??
           panic("Resolved public-law provision has no reader URL"),
         inForce,
-        versionStatus: versionStatusOn(inForce.from, inForce.to, today()),
+        wordingCheck: document.wordingCheck,
+        versionStatus:
+          document.wordingCheck === "date_unchecked"
+            ? "date_unchecked"
+            : versionStatusOn(inForce.from, inForce.to, today()),
         blocks: preview.blocks,
       },
     };

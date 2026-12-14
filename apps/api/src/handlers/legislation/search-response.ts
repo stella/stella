@@ -9,6 +9,7 @@ import {
 
 import type { searchLegislationSuccessResponseSchema } from "@/api/handlers/legislation/search-schema";
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
+import { wordingDate } from "@/api/lib/legal-search/legal-answer-basis";
 import { LIMITS } from "@/api/lib/limits";
 import {
   nullableText,
@@ -29,13 +30,14 @@ type TextField = {
 }[keyof LegislationSearchHit];
 
 const textBytes = LIMITS.legislationSearchTextBytes satisfies Record<
-  TextField,
+  Exclude<TextField, "wordingCheck">,
   number
 >;
 
 export const projectLegislationSearchHit = (
-  hit: LegislationSearchHit,
+  hit: Omit<LegislationSearchHit, "wordingCheck">,
 ): LegislationSearchHit => ({
+  wordingCheck: wordingDate(hit),
   match: hit.match,
   documentId: truncateTextBytes(hit.documentId, textBytes.documentId),
   eli: truncateTextBytes(hit.eli, textBytes.eli),
@@ -65,6 +67,7 @@ const longestMatchType =
   ).at(0) ?? panic("Legislation search must declare a match type");
 
 const emptyHit = {
+  wordingCheck: "date_unchecked",
   match: { type: longestMatchType },
   documentId: "",
   eli: "",

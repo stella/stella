@@ -1,8 +1,7 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
-import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT } from "@stll/api-contract/legislation-expression";
 import { PUBLIC_LEGISLATION_PAGE_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
   isStatuteSlug,
@@ -12,23 +11,18 @@ import {
 import { documentWindowQuerySchema } from "@stll/legal-ast/document-window";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
-import { publisherWindowInconsistentBody } from "@/api/handlers/legislation/by-eli";
+import {
+  resolveStoredWording,
+  statuteRefusal,
+} from "@/api/handlers/legislation/by-eli";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import {
   selectDefaultVersionId,
   workKeyConditions,
 } from "@/api/handlers/legislation/work-key";
 import { status } from "@/api/http/status";
+import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
-import {
-  inForceOn,
-  legislationVersionRef,
-  versionSortKey,
-} from "@/api/lib/legal-search/legislation-validity-window";
-import {
-  selectInconsistentWindowVersions,
-  selectPromulgatedOnlyVersion,
-} from "@/api/lib/legal-search/legislation-window-gap";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
@@ -125,71 +119,27 @@ export const readStatuteBySlugHandler = async ({
       .limit(1);
 
     if (work === undefined) {
-      return { type: "unknown-work" } as const;
+      return {
+        type: "unknown-work",
+        basis: wordingBasis({ scope: slug, asOf }),
+      } as const;
     }
 
     if (asOf === undefined) {
       const defaultId = await selectDefaultVersionId(tx, work, "pages");
-      return defaultId === null
-        ? ({ type: "uncovered-date" } as const)
-        : ({ type: "expression", id: defaultId } as const);
+      if (defaultId !== null) {
+        return { type: "expression", id: defaultId } as const;
+      }
     }
 
-    const asOfDate = sql`${asOf}::date`;
-    const [expression] = await tx
-      .select({ id: legislationDocuments.id })
-      .from(legislationDocuments)
-      .where(
-        and(
-          ...workKeyConditions(work, "pages"),
-          inForceOn(legislationVersionRef(legislationDocuments), asOfDate),
-        ),
-      )
-      .orderBy(
-        desc(versionSortKey(legislationDocuments.versionValidFrom)),
-        desc(legislationDocuments.id),
-      )
-      .limit(1);
-
-    if (expression !== undefined) {
-      return { type: "expression", id: expression.id } as const;
-    }
-
-    const inconsistent = await selectInconsistentWindowVersions(tx, {
-      conditions: workKeyConditions(work, "pages"),
-      asOf: asOfDate,
+    return await resolveStoredWording(tx, {
+      workConditions: workKeyConditions(work, "pages"),
+      scope: work.eli,
+      date: asOf,
     });
-    if (inconsistent.length > 0) {
-      return {
-        type: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
-        versions: inconsistent,
-      } as const;
-    }
-    // A Work held only as promulgated reads as that text on a date, as it
-    // does without one; its kind travels with the reply.
-    const promulgated = await selectPromulgatedOnlyVersion(tx, {
-      conditions: workKeyConditions(work, "pages"),
-      asOf: asOfDate,
-    });
-    return promulgated === null
-      ? ({ type: "uncovered-date" } as const)
-      : ({ type: "expression", id: promulgated } as const);
   });
-
-  if (resolved.type === "unknown-work") {
-    return status(404, { message: "Legislation document not found" });
-  }
-
-  // Separating "no such act" from "no window covers that date" is the whole
-  // answer for a reader who asked for a date the corpus does not cover.
-  if (resolved.type === "uncovered-date") {
-    return status(404, {
-      message: "No version of this legislation was in force on the given date",
-    });
-  }
-
-  if (resolved.type === LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT) {
-    return status(404, publisherWindowInconsistentBody(resolved.versions));
+  if (resolved.type !== "expression" && resolved.type !== "promulgated-only") {
+    return status(404, statuteRefusal(resolved));
   }
 
   return await readPublicLegislationHandler(

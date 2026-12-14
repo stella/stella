@@ -27,6 +27,7 @@ const validResponse = {
       documentType: null,
       status: "status",
       effectiveDate: null,
+      wordingCheck: "date_unchecked",
       versionValidFrom: null,
       versionValidTo: null,
       sourceUrl: null,

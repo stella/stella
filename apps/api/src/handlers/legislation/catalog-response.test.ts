@@ -140,7 +140,14 @@ test("statute resolver bounds serialized Unicode matches and echoes", () => {
             country: text,
             eli: text,
             asOf: text,
+            basis: {
+              read: "wordings",
+              scope: "CZ/2006/110",
+              asOf: "2018-06-01",
+              completeness: "complete",
+            },
             statute: {
+              wordingCheck: "dated_wording",
               ...identity(text),
               versionValidFrom: text,
               versionValidTo: text,
@@ -153,6 +160,12 @@ test("statute resolver bounds serialized Unicode matches and echoes", () => {
             country: text,
             eli: text,
             asOf: text,
+            basis: {
+              read: "wordings",
+              scope: "CZ/2006/110",
+              asOf: "2018-06-01",
+              completeness: "complete",
+            },
             statute: null,
             unresolvedReason: "pending_public",
             availability: {

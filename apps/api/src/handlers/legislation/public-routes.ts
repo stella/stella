@@ -68,7 +68,10 @@ import {
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withPublicCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
-import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
+import {
+  legislationPublicReadDb,
+  type LegislationReadDb,
+} from "@/api/lib/legislation-public-read-db";
 import { liveReadAdmissionOf } from "@/api/lib/rate-limit/public-corpus-live-read";
 import { safePublicHandlerErrorOrStatusTextResponseSchema } from "@/api/lib/search/public-error-response";
 
@@ -142,36 +145,6 @@ const readLegislationFacets = createSafeBoundedPublicHandler(
       Result.tryPromise(
         async () =>
           await readLegislationFacetsHandler(query, legislationPublicReadDb),
-      ),
-    );
-
-    return Result.ok(response);
-  },
-);
-
-const readStatuteByEli = createSafeBoundedPublicHandler(
-  {
-    effect: "unverified",
-    contract: "patch",
-    response: {
-      ...safePublicHandlerResponseSchemasWithStatusText(
-        statuteReaderSuccessResponseSchema,
-      ),
-      404: v.union([
-        safePublicHandlerErrorOrStatusTextResponseSchema,
-        publisherWindowInconsistentResponseSchema,
-      ]),
-    },
-    accountAccess: ACCOUNT_ACCESS.sandbox,
-    mcp: { type: "covered", by: "read_statute" },
-    cache: { kind: "none" },
-    query: readStatuteByEliQuerySchema,
-  },
-  async function* ({ query }) {
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await readStatuteByEliHandler(query, legislationPublicReadDb),
       ),
     );
 
@@ -387,28 +360,60 @@ const listStatuteSitemapStatutes = createSafeBoundedPublicHandler(
  * Public-read routes: no auth, no session, no organization context.
  * Only sources cleared for redistribution are readable.
  */
-export const publicLegislationRoute = routes(
-  {
-    "/statutes": { GET: listStatutes },
-    "/statutes/search": { POST: searchPublicStatutes },
-    "/statutes/shelf": { GET: readLegislationShelf },
-    "/statutes/facets": { GET: readLegislationFacets },
-    "/statutes/by-eli": { GET: readStatuteByEli },
-    "/statutes/resolve": { POST: resolveStatutes },
-    "/statutes/by-slug/:slug": { GET: readStatuteBySlug },
-    "/statutes/:documentId": { GET: readStatute },
-    "/statutes/:documentId/versions": { GET: listStatuteVersions },
-    "/statutes/:documentId/provisions/:anchor/preview": {
-      GET: readProvisionPreview,
+export const createPublicLegislationRoute = (db: LegislationReadDb) => {
+  const readStatuteByEli = createSafeBoundedPublicHandler(
+    {
+      effect: "unverified",
+      contract: "patch",
+      response: {
+        ...safePublicHandlerResponseSchemasWithStatusText(
+          statuteReaderSuccessResponseSchema,
+        ),
+        404: v.union([
+          safePublicHandlerErrorOrStatusTextResponseSchema,
+          publisherWindowInconsistentResponseSchema,
+        ]),
+      },
+      accountAccess: ACCOUNT_ACCESS.sandbox,
+      mcp: { type: "covered", by: "read_statute" },
+      cache: { kind: "none" },
+      query: readStatuteByEliQuerySchema,
     },
-    "/statutes/:documentId/provisions/:anchor/history": {
-      GET: readProvisionHistory,
+    async function* ({ query }) {
+      const response = yield* Result.await(
+        Result.tryPromise(async () => await readStatuteByEliHandler(query, db)),
+      );
+
+      return Result.ok(response);
     },
-    "/sitemap/shards": { GET: listStatuteSitemapShards },
-    "/sitemap/statutes/shard": { GET: listStatuteSitemapStatutes },
-  },
-  {
-    prefix: "/law",
-    deployment: { type: "flag", flag: "FEATURE_PUBLIC_LAW" },
-  },
+  );
+
+  return routes(
+    {
+      "/statutes": { GET: listStatutes },
+      "/statutes/search": { POST: searchPublicStatutes },
+      "/statutes/shelf": { GET: readLegislationShelf },
+      "/statutes/facets": { GET: readLegislationFacets },
+      "/statutes/by-eli": { GET: readStatuteByEli },
+      "/statutes/resolve": { POST: resolveStatutes },
+      "/statutes/by-slug/:slug": { GET: readStatuteBySlug },
+      "/statutes/:documentId": { GET: readStatute },
+      "/statutes/:documentId/versions": { GET: listStatuteVersions },
+      "/statutes/:documentId/provisions/:anchor/preview": {
+        GET: readProvisionPreview,
+      },
+      "/statutes/:documentId/provisions/:anchor/history": {
+        GET: readProvisionHistory,
+      },
+      "/sitemap/shards": { GET: listStatuteSitemapShards },
+      "/sitemap/statutes/shard": { GET: listStatuteSitemapStatutes },
+    },
+    {
+      prefix: "/law",
+      deployment: { type: "flag", flag: "FEATURE_PUBLIC_LAW" },
+    },
+  );
+};
+export const publicLegislationRoute = createPublicLegislationRoute(
+  legislationPublicReadDb,
 );

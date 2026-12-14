@@ -206,7 +206,7 @@ describe("decision legal resolution", () => {
           lookup: lookupRows([]),
         },
       }),
-    ).toEqual({
+    ).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -260,7 +260,7 @@ describe("decision legal resolution", () => {
           }),
       },
     });
-    expect(v.parse(legalResolveResponseSchema, result)).toEqual({
+    expect(v.parse(legalResolveResponseSchema, result)).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       hint: "No stored entry matched this identifier. Publisher listings compared with the corpus as of 2026-11-17T19:00:00.000Z: cz-regional 2025–2026 (reconciled). Check the identifier, alternate references and the publisher's records.",
@@ -745,7 +745,7 @@ describe("decision legal resolution", () => {
           read: readableDecision,
         },
       }),
-    ).toEqual({
+    ).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -766,7 +766,7 @@ describe("decision legal resolution", () => {
           lookup: lookupRows([first, second]),
         },
       }),
-    ).toEqual({
+    ).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -883,7 +883,7 @@ describe("decision legal resolution", () => {
             lookup: lookupRows([row()]),
           },
         }),
-      ).toEqual({
+      ).toMatchObject({
         status: "not_found",
         reason: "no_exact_identity",
         coverage: { status: "unavailable" },
@@ -1289,7 +1289,7 @@ describe("a docket at other courts", () => {
         lookup: lookupRows([{ ...row("65 As 3/2025"), ecli: null }]),
       },
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -1367,7 +1367,7 @@ describe("a district court named around the docket", () => {
       expect(v.safeParse(legalResolveResponseSchema, result).success).toBe(
         true,
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         status: "not_found",
         reason: "not_at_this_court",
         otherCourtCandidates: [

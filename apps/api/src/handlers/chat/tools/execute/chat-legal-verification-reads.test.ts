@@ -166,6 +166,7 @@ const RESOLVED_PROVISION = {
     section: "2910",
     readerUrl: "https://example.test/legislation/89-2012#par_2910",
     inForce: { from: "2014-01-01", to: null },
+    wordingCheck: "dated_wording",
     versionStatus: "current",
     blocks: [
       {
@@ -247,8 +248,14 @@ const FIXTURES: readonly Fixture[] = [
       },
     ],
   }),
-  resolveFixture("an unpublished docket", "resolve_case_law_decision", {
+  resolveFixture("a docket with no exact match", "resolve_case_law_decision", {
     status: "not_found",
+    basis: {
+      read: "decision_index",
+      scope: "CZE",
+      asOf: null,
+      completeness: "complete",
+    },
     reason: "no_exact_identity",
     coverage: {
       status: "read",
@@ -268,6 +275,12 @@ const FIXTURES: readonly Fixture[] = [
     "resolve_case_law_decision",
     {
       status: "not_found",
+      basis: {
+        read: "decision_index",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
       reason: "other_kind_held",
       heldDecisions: [
         {
@@ -288,6 +301,12 @@ const FIXTURES: readonly Fixture[] = [
   ),
   resolveFixture("an unknown section", "resolve_law_citation", {
     status: "not_found",
+    basis: {
+      read: "provision",
+      scope: "CZE",
+      asOf: null,
+      completeness: "complete",
+    },
     reason: "unknown_section",
   }),
   resolveFixture("an incomplete citation", "resolve_law_citation", {

@@ -158,9 +158,7 @@ import {
 } from "@/api/lib/search/highlight";
 import { isRecord } from "@/api/lib/type-guards";
 
-type LegislationHit = v.InferOutput<
-  typeof searchLegislationSuccessResponseSchema
->["items"][number];
+type LegislationHit = Parameters<typeof projectLegislationSearchHit>[0];
 
 type RawRow = Record<string, unknown>;
 
@@ -2023,7 +2021,7 @@ const config = {
     "Full-text search the stella legislation corpus, returning ranked results " +
     "with strict or relaxed match metadata, a highlighted snippet and each document's ELI, title, country, " +
     "language, type, status, effective date, and the matched version's validity window. " +
-    "Use asOf to search the consolidation in force on an ISO date; omit it to include historical wording. Filter by jurisdiction, " +
+    "Use asOf to select stored wording by ISO date. Undated hits carry date_unchecked. Filter by jurisdiction, " +
     "document type, status, source, language, and effective-date range; " +
     `paginate with limit and cursor. ${PUBLIC_JURISDICTIONS_DESCRIPTION} Only admitted jurisdictions and sources cleared for redistribution ` +
     "are searched. Read a hit in full with legislation.read; use " +

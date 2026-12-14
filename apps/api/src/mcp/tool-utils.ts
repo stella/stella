@@ -85,6 +85,7 @@ import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import type {
   InternalToolErrorResult,
   InternalToolResult,
+  InternalToolStructuredError,
   InternalToolSuccess,
   McpEgressPlan,
   RuntimeMcpToolOutputContract,
@@ -423,6 +424,7 @@ export const oauthScopeRecoveryHint = ({
  * the receipt dimly.
  */
 export const structuredErrorResult = ({
+  legalAnswer,
   code,
   hint,
   issues,
@@ -435,6 +437,7 @@ export const structuredErrorResult = ({
   code: McpErrorCode;
   hint?: string | undefined;
   issues?: readonly McpValidationIssue[] | undefined;
+  legalAnswer?: InternalToolStructuredError["legalAnswer"];
   attachments?: readonly McpErrorAttachment[] | undefined;
   message: string;
   retryable?: boolean | undefined;
@@ -447,6 +450,7 @@ export const structuredErrorResult = ({
     message,
     ...(hint === undefined ? {} : { hint }),
     ...(issues === undefined || issues.length === 0 ? {} : { issues }),
+    ...(legalAnswer === undefined ? {} : { legalAnswer }),
     ...(attachments === undefined ? {} : { attachments }),
     ...(retryable === undefined ? {} : { retryable }),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
