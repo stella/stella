@@ -31,7 +31,9 @@ export function InvitationPage() {
     return <InvitationRefusal code={view.code} email={email} />;
   }
 
-  return <AcceptInvitation invitation={view.invitation} />;
+  return (
+    <AcceptInvitation key={view.invitation.id} invitation={view.invitation} />
+  );
 }
 
 type AcceptInvitationProps = {

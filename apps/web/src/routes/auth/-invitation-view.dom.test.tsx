@@ -397,6 +397,9 @@ test("retrying after organization activation fails skips re-accepting and hides 
   if (retryButton === null) {
     throw new Error("Expected Try again button after partial acceptance");
   }
+  await waitFor(() => {
+    expect(retryButton.getAttribute("aria-busy")).not.toBe("true");
+  });
   expect(screen.queryByText(messages.common.decline)).toBeNull();
   expect(acceptCalls).toBe(1);
 
