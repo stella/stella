@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.4.2
+
+### Patch Changes
+
+- [#11124](https://github.com/stella/stella/pull/11124) [`ce1149a`](https://github.com/stella/stella/commit/ce1149ad1124949b0141aae782ca0e084eb3c5ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `valibot` to `1.6.0`, `lucide-react` to `1.89.0` and `use-intl` to `4.16.1`.
+
 ## 9.4.1
 
 ### Patch Changes
