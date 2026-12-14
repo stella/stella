@@ -270,6 +270,29 @@ fn destroy(app: &AppHandle) {
   }
 }
 
+/// Opens or focuses the Transcribe window and immediately asks it to start a
+/// live microphone dictation session.
+pub fn show_live(app: &AppHandle) {
+  if !transcribe_recording::available(app) {
+    tracing::info!("transcribe window refused: dictation is not available");
+    return;
+  }
+  let already_open = app.get_webview_window(TRANSCRIBE_WINDOW_LABEL).is_some();
+  if !already_open {
+    app
+      .state::<transcribe_recording::TranscribeState>()
+      .request_live_start();
+  }
+  show(app);
+  if already_open {
+    drop(app.emit_to(
+      TRANSCRIBE_WINDOW_LABEL,
+      transcribe_recording::LIVE_REQUEST_EVENT,
+      (),
+    ));
+  }
+}
+
 pub fn show(app: &AppHandle) {
   if !transcribe_recording::available(app) {
     tracing::info!("transcribe window refused: dictation is not available");

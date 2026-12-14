@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Darbība: Pārtraukta · Saglabāto darbību nevar nolasīt",
     "checkForUpdates": "Pārbaudīt atjauninājumus",
     "dictate": "Diktēšana",
+    "dictateInWindow": "Diktēt logā",
     "dictationCancel": "Atcelt diktēšanu",
     "dictationFix": "Labot pēdējo diktātu…",
     "dictationHint": "Lai diktētu, turiet {key}",

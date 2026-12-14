@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "النشاط: توقف التسجيل · تتعذر قراءة النشاط المحفوظ",
     "checkForUpdates": "التحقق من التحديثات",
     "dictate": "الإملاء",
+    "dictateInWindow": "الإملاء في نافذة",
     "dictationCancel": "إلغاء الإملاء",
     "dictationFix": "تصحيح آخر إملاء…",
     "dictationHint": "اضغط مع الاستمرار على {key} للإملاء",

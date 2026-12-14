@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Activité : Arrêtée · Activité enregistrée illisible",
     "checkForUpdates": "Vérifier les mises à jour",
     "dictate": "Dicter",
+    "dictateInWindow": "Dicter dans une fenêtre",
     "dictationCancel": "Annuler la dictée",
     "dictationFix": "Corriger la dernière dictée…",
     "dictationHint": "Maintenez {key} pour dicter",

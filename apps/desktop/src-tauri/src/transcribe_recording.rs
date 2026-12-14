@@ -43,6 +43,12 @@ const FILE_EVENT: &str = "transcribe-file";
 const PIECE_EVENT: &str = "transcribe-piece";
 const FINISHED_EVENT: &str = "transcribe-finished";
 const LIVE_LEVEL_EVENT: &str = "transcribe-live-level";
+/// Sent to an already-open Transcribe window when the user asks to start live
+/// dictation from the tray menu.
+pub(crate) const LIVE_REQUEST_EVENT: &str = "transcribe-live-requested";
+/// Floor dBFS emitted while live recording is paused so the level meter settles.
+#[cfg(dictation)]
+const LIVE_PAUSED_LEVEL_DBFS: f32 = -60.0;
 /// How often the live microphone loop drains captured audio into the pause
 /// segmenter and updates the window's loudness meter.
 const LIVE_POLL_INTERVAL: Duration = Duration::from_millis(90);
@@ -129,6 +135,8 @@ pub struct TranscribeSnapshot {
   file: Option<FileChoice>,
   /// A transcription is running.
   running: Option<u64>,
+  /// The window was opened with a request to start live microphone dictation.
+  auto_start_live: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -223,27 +231,36 @@ struct Chosen {
   choice: FileChoice,
 }
 
-struct LiveStop {
-  flag: Arc<AtomicBool>,
+struct LiveControl {
+  stop: Arc<AtomicBool>,
+  paused: Arc<AtomicBool>,
   #[cfg(dictation)]
   capture: crate::dictation_engine::CaptureStop,
 }
 
-impl LiveStop {
+impl LiveControl {
   /// Stops microphone capture immediately and returns `true` on the first call.
-  fn trigger(&self) -> bool {
+  fn trigger_stop(&self) -> bool {
     #[cfg(dictation)]
     self.capture.stop();
-    !self.flag.swap(true, Ordering::SeqCst)
+    !self.stop.swap(true, Ordering::SeqCst)
+  }
+
+  fn set_paused(&self, paused: bool) -> Result<(), String> {
+    if self.stop.load(Ordering::SeqCst) {
+      return Err("recording has already finished".to_string());
+    }
+    self.paused.store(paused, Ordering::SeqCst);
+    Ok(())
   }
 }
 
 struct Job {
   id: u64,
   stop: Arc<AtomicBool>,
-  /// For live microphone recording: stops capture cleanly so the final spoken
-  /// stretch still finishes transcribing and emits `Finished::Done`.
-  recording_stop: Option<LiveStop>,
+  /// For live microphone recording: pauses or stops capture cleanly so the
+  /// final spoken stretch still finishes transcribing and emits `Finished::Done`.
+  recording_stop: Option<LiveControl>,
   workers: Arc<LocalWorkers>,
   task: tauri::async_runtime::JoinHandle<()>,
 }
@@ -253,7 +270,7 @@ impl Job {
   /// in the middle of a piece.
   fn end_now(&self) {
     if let Some(recording_stop) = &self.recording_stop {
-      recording_stop.trigger();
+      recording_stop.trigger_stop();
     }
     self.stop.store(true, Ordering::SeqCst);
     self.task.abort();
@@ -264,6 +281,9 @@ impl Job {
 #[derive(Default)]
 struct Inner {
   file: Option<Chosen>,
+  /// Temporary WAV file written during the most recent completed live session,
+  /// kept until the next choice, clear, live session, or window close.
+  live_audio: Option<PathBuf>,
   job: Option<Job>,
   /// Counts choices, clears and closes: a file inspected under an older
   /// count is stale and is dropped.
@@ -379,11 +399,18 @@ impl Inner {
     Ok(self.selection)
   }
 
+  fn drop_live_audio(&mut self) {
+    if let Some(path) = self.live_audio.take() {
+      drop(crate::local_store::remove_private(&path));
+    }
+  }
+
   /// Keeps an inspected file, unless the choice went stale meanwhile.
   fn commit_choice(&mut self, selection: u64, chosen: Option<Chosen>) -> bool {
     if self.selection != selection || self.refuse_change().is_err() {
       return false;
     }
+    self.drop_live_audio();
     self.file = chosen;
     true
   }
@@ -392,6 +419,7 @@ impl Inner {
   fn clear(&mut self) {
     self.selection += 1;
     self.file = None;
+    self.drop_live_audio();
     self.holds_result = false;
     self.result_account = None;
     self.transcribed_ms = 0;
@@ -419,22 +447,33 @@ pub struct TranscribeState {
   inner: Mutex<Inner>,
   next_job: AtomicU64,
   next_ticket: AtomicU64,
+  pending_live_start: AtomicBool,
 }
 
 impl TranscribeState {
   fn update<T>(&self, apply: impl FnOnce(&mut Inner) -> T) -> T {
     apply(&mut self.inner.lock().unwrap_or_else(PoisonError::into_inner))
   }
+
+  /// Marks that the Transcribe window should start live dictation on load.
+  pub(crate) fn request_live_start(&self) {
+    self.pending_live_start.store(true, Ordering::SeqCst);
+  }
 }
 
 /// The recording the window holds, while no transcription of it runs: the
-/// file the user chose, never a path the webview names.
+/// file the user chose (or the recorded live WAV), never a path the webview
+/// names.
 pub(crate) fn chosen_recording(app: &AppHandle) -> Option<PathBuf> {
   app.state::<TranscribeState>().update(|inner| {
     if inner.job.is_some() {
       return None;
     }
-    inner.file.as_ref().map(|chosen| chosen.path.clone())
+    inner
+      .file
+      .as_ref()
+      .map(|chosen| chosen.path.clone())
+      .or_else(|| inner.live_audio.clone())
   })
 }
 
@@ -671,6 +710,7 @@ pub fn transcribe_get_snapshot(
       inner.job.as_ref().map(|job| job.id),
     )
   });
+  let auto_start_live = state.pending_live_start.swap(false, Ordering::SeqCst);
   Ok(TranscribeSnapshot {
     available,
     local_ready: dictation::installed_model().is_some(),
@@ -678,6 +718,7 @@ pub fn transcribe_get_snapshot(
     destination,
     file,
     running,
+    auto_start_live,
   })
 }
 
@@ -878,6 +919,7 @@ pub async fn transcribe_start_live(
     let job = state.next_job.fetch_add(1, Ordering::SeqCst) + 1;
     let stop = Arc::new(AtomicBool::new(false));
     let recording_stop = Arc::new(AtomicBool::new(false));
+    let recording_paused = Arc::new(AtomicBool::new(false));
     let workers = Arc::new(LocalWorkers::default());
     let plan = Plan {
       job,
@@ -896,22 +938,25 @@ pub async fn transcribe_start_live(
       if inner.job.is_some() {
         return Err("another transcription is already running".to_string());
       }
-      // Clear any previous file choice so saving to a matter does not attach
-      // an unrelated file from an earlier run.
+      // Clear any previous file or live WAV so saving to a matter does not
+      // attach an unrelated recording from an earlier run.
       inner.file = None;
+      inner.drop_live_audio();
       let capture_stop = recorder.stop_handle();
       let task = tauri::async_runtime::spawn(run_live(
         app.clone(),
         recorder,
         plan,
         Arc::clone(&recording_stop),
+        Arc::clone(&recording_paused),
         Arc::clone(&stop),
       ));
       inner.job = Some(Job {
         id: job,
         stop,
-        recording_stop: Some(LiveStop {
-          flag: recording_stop,
+        recording_stop: Some(LiveControl {
+          stop: recording_stop,
+          paused: recording_paused,
           capture: capture_stop,
         }),
         workers,
@@ -932,6 +977,44 @@ pub async fn transcribe_start_live(
   }
 }
 
+/// Pauses microphone capture for an active live recording without ending it.
+#[tauri::command]
+pub fn transcribe_pause(
+  window: Window,
+  state: State<'_, TranscribeState>,
+  job: u64,
+) -> Result<(), String> {
+  require_window(&window)?;
+  state.update(|inner| {
+    let Some(running) = inner.job.as_ref().filter(|running| running.id == job) else {
+      return Err("no matching live recording is running".to_string());
+    };
+    let Some(live) = running.recording_stop.as_ref() else {
+      return Err("only live recordings can be paused".to_string());
+    };
+    live.set_paused(true)
+  })
+}
+
+/// Resumes a paused live recording.
+#[tauri::command]
+pub fn transcribe_resume(
+  window: Window,
+  state: State<'_, TranscribeState>,
+  job: u64,
+) -> Result<(), String> {
+  require_window(&window)?;
+  state.update(|inner| {
+    let Some(running) = inner.job.as_ref().filter(|running| running.id == job) else {
+      return Err("no matching live recording is running".to_string());
+    };
+    let Some(live) = running.recording_stop.as_ref() else {
+      return Err("only live recordings can be resumed".to_string());
+    };
+    live.set_paused(false)
+  })
+}
+
 /// Stops a transcription; the text so far stays in the window. For a live
 /// microphone recording, the first stop ends capture cleanly so the final
 /// spoken stretch still transcribes and finishes; a second stop aborts now.
@@ -949,7 +1032,7 @@ pub fn transcribe_stop(
         .job
         .as_ref()
         .and_then(|running| running.recording_stop.as_ref())
-        && recording_stop.trigger()
+        && recording_stop.trigger_stop()
       {
         return None;
       }
@@ -1093,28 +1176,153 @@ async fn transcribe(
 }
 
 #[cfg(dictation)]
+struct LiveWavWriter {
+  path: PathBuf,
+  writer: std::io::BufWriter<std::fs::File>,
+  data_bytes: u32,
+  failed: bool,
+}
+
+#[cfg(dictation)]
+impl LiveWavWriter {
+  fn create(app: &AppHandle, job: u64) -> Option<Self> {
+    use std::io::Write;
+    let dir = app.path().app_cache_dir().ok()?.join("transcribe-live");
+    crate::local_store::create_private_dir(&dir).ok()?;
+    let path = dir.join(format!("live-{job}-{}.wav", uuid::Uuid::new_v4()));
+    let file =
+      crate::local_store::open_private(crate::local_store::OpenMode::CreateNew, &path)
+        .ok()?;
+    let mut writer = std::io::BufWriter::new(file);
+    if writer.write_all(&wav_header(PIECE_SAMPLE_RATE, 0)).is_err() {
+      drop(writer);
+      drop(crate::local_store::remove_private(&path));
+      return None;
+    }
+    Some(Self {
+      path,
+      writer,
+      data_bytes: 0,
+      failed: false,
+    })
+  }
+
+  fn write_mono(&mut self, mono: &[f32], rate: u32) {
+    use std::io::Write;
+    if self.failed || mono.is_empty() {
+      return;
+    }
+    let samples = crate::dictation_audio::resample(mono, rate, PIECE_SAMPLE_RATE);
+    for sample in samples {
+      let Some(next_bytes) = self.data_bytes.checked_add(2) else {
+        self.failed = true;
+        return;
+      };
+      if next_bytes > u32::MAX - 36 {
+        self.failed = true;
+        return;
+      }
+      let scaled = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+      if self.writer.write_all(&scaled.to_le_bytes()).is_err() {
+        self.failed = true;
+        return;
+      }
+      self.data_bytes = next_bytes;
+    }
+  }
+
+  fn finalize(mut self) -> Option<PathBuf> {
+    use std::io::{Seek, SeekFrom, Write};
+    if self.failed || self.data_bytes == 0 {
+      self.discard();
+      return None;
+    }
+    let ok = self.writer.flush().is_ok()
+      && self.writer.seek(SeekFrom::Start(0)).is_ok()
+      && self
+        .writer
+        .write_all(&wav_header(PIECE_SAMPLE_RATE, self.data_bytes))
+        .is_ok()
+      && self.writer.flush().is_ok();
+    if ok {
+      Some(self.path)
+    } else {
+      self.discard();
+      None
+    }
+  }
+
+  fn discard(self) {
+    let path = self.path;
+    drop(self.writer);
+    drop(crate::local_store::remove_private(&path));
+  }
+}
+
+#[cfg(dictation)]
+fn wav_header(rate: u32, data_bytes: u32) -> [u8; 44] {
+  let mut header = [0u8; 44];
+  let byte_rate = rate.saturating_mul(2);
+  header[0..4].copy_from_slice(b"RIFF");
+  header[4..8].copy_from_slice(&36u32.saturating_add(data_bytes).to_le_bytes());
+  header[8..12].copy_from_slice(b"WAVE");
+  header[12..16].copy_from_slice(b"fmt ");
+  header[16..20].copy_from_slice(&16u32.to_le_bytes());
+  header[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
+  header[22..24].copy_from_slice(&1u16.to_le_bytes()); // mono
+  header[24..28].copy_from_slice(&rate.to_le_bytes());
+  header[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+  header[32..34].copy_from_slice(&2u16.to_le_bytes()); // block align
+  header[34..36].copy_from_slice(&16u16.to_le_bytes()); // bits per sample
+  header[36..40].copy_from_slice(b"data");
+  header[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+  header
+}
+
+#[cfg(dictation)]
 async fn run_live(
   app: AppHandle,
   recorder: crate::dictation_engine::Recorder,
   plan: Plan,
   recording_stop: Arc<AtomicBool>,
+  recording_paused: Arc<AtomicBool>,
   stop: Arc<AtomicBool>,
 ) {
   let job = plan.job;
-  let finished =
-    match transcribe_live(&app, recorder, &plan, &recording_stop, &stop).await {
-      Ok(duration_ms) => Finished::Done { job, duration_ms },
-      Err(failure) => Finished::Failed { job, failure },
-    };
+  let (finished, audio_path) = match transcribe_live(
+    &app,
+    recorder,
+    &plan,
+    &recording_stop,
+    &recording_paused,
+    &stop,
+  )
+  .await
+  {
+    Ok((duration_ms, audio_path)) => (Finished::Done { job, duration_ms }, audio_path),
+    Err((failure, audio_path)) => (Finished::Failed { job, failure }, audio_path),
+  };
   let done = matches!(finished, Finished::Done { .. });
+  let mut stale_audio = None;
   let current = app.state::<TranscribeState>().update(|inner| {
     let current = inner.job.as_ref().is_some_and(|running| running.id == job);
     if current {
       inner.job = None;
       inner.finished = done;
+      if done {
+        inner.drop_live_audio();
+        inner.live_audio = audio_path;
+      } else {
+        stale_audio = audio_path;
+      }
+    } else {
+      stale_audio = audio_path;
     }
     current
   });
+  if let Some(path) = stale_audio {
+    drop(crate::local_store::remove_private(&path));
+  }
   if current && !stop.load(Ordering::SeqCst) {
     announce(&app, &finished);
   }
@@ -1124,34 +1332,67 @@ async fn run_live(
 }
 
 #[cfg(dictation)]
+struct LiveFlags {
+  stop: Arc<AtomicBool>,
+  paused: Arc<AtomicBool>,
+  abort: Arc<AtomicBool>,
+}
+
+#[cfg(dictation)]
 async fn transcribe_live(
   app: &AppHandle,
   recorder: crate::dictation_engine::Recorder,
   plan: &Plan,
   recording_stop: &Arc<AtomicBool>,
+  recording_paused: &Arc<AtomicBool>,
   stop: &Arc<AtomicBool>,
-) -> Result<u64, Failure> {
+) -> Result<(u64, Option<PathBuf>), (Failure, Option<PathBuf>)> {
   let (sender, receiver) = tokio::sync::mpsc::channel(PIECES_AHEAD);
-  let capture_stop = Arc::clone(recording_stop);
-  let abort = Arc::clone(stop);
+  let flags = LiveFlags {
+    stop: Arc::clone(recording_stop),
+    paused: Arc::clone(recording_paused),
+    abort: Arc::clone(stop),
+  };
   let meter_app = app.clone();
+  let wav_writer = LiveWavWriter::create(app, plan.job);
+  let saved_audio: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+  let saved_audio_out = Arc::clone(&saved_audio);
   std::thread::Builder::new()
     .name("transcribe-live-mic".to_string())
     .spawn(move || {
-      capture_live_mic(&meter_app, recorder, &sender, &capture_stop, &abort);
+      capture_live_mic(
+        &meter_app,
+        recorder,
+        wav_writer,
+        &sender,
+        &flags,
+        &saved_audio_out,
+      );
     })
-    .map_err(|_error| Failure::Unreadable)?;
-  transcribe_stream(app, receiver, plan).await
+    .map_err(|_error| (Failure::Unreadable, None))?;
+  let result = transcribe_stream(app, receiver, plan).await;
+  let audio_path = saved_audio
+    .lock()
+    .unwrap_or_else(PoisonError::into_inner)
+    .take();
+  match result {
+    Ok(duration_ms) => Ok((duration_ms, audio_path)),
+    Err(failure) => Err((failure, audio_path)),
+  }
 }
 
 #[cfg(dictation)]
 fn capture_live_mic(
   app: &AppHandle,
   recorder: crate::dictation_engine::Recorder,
+  mut wav_writer: Option<LiveWavWriter>,
   sender: &tokio::sync::mpsc::Sender<Decoded>,
-  recording_stop: &AtomicBool,
-  abort: &AtomicBool,
+  flags: &LiveFlags,
+  saved_audio: &Mutex<Option<PathBuf>>,
 ) {
+  let recording_stop = &flags.stop;
+  let recording_paused = &flags.paused;
+  let abort = &flags.abort;
   let rate = recorder.rate.max(1);
   let channels = recorder.channels.max(1);
   let mut segmenter = crate::dictation_pauses::Segmenter::new(rate);
@@ -1195,6 +1436,16 @@ fn capture_live_mic(
     && !recorder.has_ended()
   {
     std::thread::sleep(LIVE_POLL_INTERVAL);
+    if recording_paused.load(Ordering::SeqCst) {
+      let _ = recorder.take_level();
+      drop(recorder.take());
+      drop(app.emit_to(
+        TRANSCRIBE_WINDOW_LABEL,
+        LIVE_LEVEL_EVENT,
+        LIVE_PAUSED_LEVEL_DBFS,
+      ));
+      continue;
+    }
     if let Some(dbfs) = recorder.take_level() {
       drop(app.emit_to(TRANSCRIBE_WINDOW_LABEL, LIVE_LEVEL_EVENT, dbfs));
     }
@@ -1203,6 +1454,9 @@ fn capture_live_mic(
       continue;
     }
     let mono = crate::dictation_audio::to_mono(&raw, channels);
+    if let Some(writer) = wav_writer.as_mut() {
+      writer.write_mono(&mono, rate);
+    }
     total_frames = total_frames.saturating_add(mono.len() as u64);
     for stretch in segmenter.push_spanned(&mono) {
       let start_ms = sample_ms(stretch.start_sample);
@@ -1215,6 +1469,9 @@ fn capture_live_mic(
         &mut last_end_ms,
         crate::dictation_audio::Speech::Sustained,
       ) {
+        if let Some(writer) = wav_writer {
+          writer.discard();
+        }
         return;
       }
     }
@@ -1222,14 +1479,23 @@ fn capture_live_mic(
 
   let (tail_raw, lost) = recorder.finish_capture();
   if abort.load(Ordering::SeqCst) {
+    if let Some(writer) = wav_writer {
+      writer.discard();
+    }
     return;
   }
   if lost {
+    if let Some(writer) = wav_writer {
+      writer.discard();
+    }
     drop(sender.blocking_send(Decoded::Failed(Failure::Unreadable)));
     return;
   }
-  if !tail_raw.is_empty() {
+  if !tail_raw.is_empty() && !recording_paused.load(Ordering::SeqCst) {
     let mono = crate::dictation_audio::to_mono(&tail_raw, channels);
+    if let Some(writer) = wav_writer.as_mut() {
+      writer.write_mono(&mono, rate);
+    }
     total_frames = total_frames.saturating_add(mono.len() as u64);
     for stretch in segmenter.push_spanned(&mono) {
       let start_ms = sample_ms(stretch.start_sample);
@@ -1242,6 +1508,9 @@ fn capture_live_mic(
         &mut last_end_ms,
         crate::dictation_audio::Speech::Sustained,
       ) {
+        if let Some(writer) = wav_writer {
+          writer.discard();
+        }
         return;
       }
     }
@@ -1260,6 +1529,8 @@ fn capture_live_mic(
       rest.speech(),
     );
   }
+  let finalized = wav_writer.and_then(LiveWavWriter::finalize);
+  *saved_audio.lock().unwrap_or_else(PoisonError::into_inner) = finalized;
   drop(sender.blocking_send(Decoded::End { duration_ms }));
 }
 
