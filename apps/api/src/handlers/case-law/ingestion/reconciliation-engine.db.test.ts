@@ -5076,13 +5076,11 @@ test("every park disposition is counted once", () => {
   expect(counts).toEqual({ deferred: 2, parked: 1, terminal: 1 });
 });
 
-const drainProperty =
-  "a listed identity is held or accounted for before the source goes idle";
 test(
-  drainProperty,
+  "a listed identity is held or accounted for before the source goes idle",
   async () => {
     await assertProperty(
-      drainProperty,
+      "a listed identity is held or accounted for before the source goes idle",
       fc.asyncProperty(
         fc.array(
           fc.constantFrom("held", "available", "unavailable", "refused"),
@@ -5252,7 +5250,7 @@ test("both large tips and due retries get a turn within two proof days", async (
     sourceId,
   });
   if (crawl === null) {
-    return panic("Expected the crawl to acquire the source");
+    panic("Expected the crawl to acquire the source");
   }
   try {
     expect(await run()).toEqual({ type: "crawl-held" });
@@ -5561,7 +5559,7 @@ test("a reader change fences unfinished applications in both rollout directions"
   });
   const walk = await activeWalk(sourceId);
   if (walk === undefined) {
-    return panic("Expected an unfinished walk");
+    panic("Expected an unfinished walk");
   }
   // The earlier importer compares the revision with the bare adapter key.
   const legacyRevision = "engine-fixture";

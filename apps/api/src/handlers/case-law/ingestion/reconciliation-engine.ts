@@ -2466,7 +2466,6 @@ const createSliceWalkCheckpoint = ({
   };
   const flushPending = async () => {
     for (const input of pending) {
-      // db-await-in-loop: listing must precede verification on the same walk
       const saved = await save(input);
       if (saved.isErr()) {
         return saved;
