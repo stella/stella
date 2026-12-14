@@ -1744,7 +1744,7 @@ export const searchPostgresDecisions = async (
     interpretation,
     hitCount: hits.length,
     partialHitCount: relaxed ? hits.length : 0,
-    countsResultSet: isFirstPage,
+    countsResultSet: isFirstPage && nextCursor === null,
   });
   return projectCaseLawSearchResponse(
     {

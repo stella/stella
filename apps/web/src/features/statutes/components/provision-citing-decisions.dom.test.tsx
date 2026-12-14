@@ -234,6 +234,15 @@ for (const tracking of CITATION_TRACKINGS.filter(
   });
 }
 
+test("an empty first page with another behind it does not say that nothing cites the provision", async () => {
+  const client = createClient();
+  seed(client, [], "page-2");
+  const ui = await mount({ client });
+
+  expect(ui.queryByText(en.statutes.citingDecisionsNone)).toBeNull();
+  expect(ui.getByRole("button", { name: en.common.loadMore })).toBeTruthy();
+});
+
 for (const [locale, messages] of [
   ["en", en],
   ["ar", ar],

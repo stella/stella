@@ -392,14 +392,20 @@ const ResultTableRow = ({
 
 const ResultsTable = ({
   rows,
+  hasNextPage,
   bridge,
   onOpen,
 }: {
   rows: readonly ResultRow[];
+  /** A later page may hold rows, so an empty one answers nothing. */
+  hasNextPage: boolean;
   bridge: CaseLawBridge;
   onOpen: OpenReader;
 }) => {
   const t = useTranslations();
+  if (rows.length === 0 && hasNextPage) {
+    return null;
+  }
   if (rows.length === 0) {
     return (
       <div
@@ -794,7 +800,12 @@ const SearchResults = ({
             </Select>
           </div>
         </div>
-        <ResultsTable rows={sorted} bridge={bridge} onOpen={onOpen} />
+        <ResultsTable
+          rows={sorted}
+          hasNextPage={page.nextCursor !== null}
+          bridge={bridge}
+          onOpen={onOpen}
+        />
         <div className="border-t px-4 py-3">
           <Pagination aria-label={t("next")} className="justify-end">
             <PaginationContent>
@@ -980,7 +991,14 @@ const ResolveResults = ({
   const t = useTranslations();
   switch (view.status) {
     case "resolved":
-      return <ResultsTable rows={view.rows} bridge={bridge} onOpen={onOpen} />;
+      return (
+        <ResultsTable
+          rows={view.rows}
+          hasNextPage={false}
+          bridge={bridge}
+          onOpen={onOpen}
+        />
+      );
     case "ambiguous":
       return (
         <div className="space-y-4">

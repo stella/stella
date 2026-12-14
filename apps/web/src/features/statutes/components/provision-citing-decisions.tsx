@@ -257,10 +257,11 @@ export const ProvisionCitingDecisions = ({
   const listPending = isPending || (pinLeading && leadingQuery.isPending);
   const firstPage = data?.pages.at(0);
   const snapshot = firstPage?.snapshot;
-  // An empty list says that nothing cites the provision only where the
-  // decisions that could are read for it; a filter that matches none may
-  // always be cleared.
-  const sayEmpty = firstPage?.tracking === "tracked" || !pinLeading;
+  // An empty list says that nothing cites the provision only once its last
+  // page is read, and only where the decisions that could are read for it; a
+  // filter that matches none may always be cleared.
+  const sayEmpty =
+    !hasNextPage && (firstPage?.tracking === "tracked" || !pinLeading);
   return (
     <div className="flex flex-col gap-2">
       <CitingDecisionsFilters

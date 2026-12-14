@@ -687,6 +687,7 @@ function PublicStatuteList() {
               expectedRowCount={pageSize}
               findHighlight={find.highlight}
               firstRowNumber={(pager.currentPage - 1) * pageSize + 1}
+              hasLaterRows={statutes.length === 0 && pager.nextPage !== null}
               isLoading={rows === "skeleton"}
               isRefreshing={rows === "stale"}
               layout={layout}

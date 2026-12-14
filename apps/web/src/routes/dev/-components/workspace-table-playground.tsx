@@ -153,6 +153,7 @@ export const WorkspaceTablePlayground = () => {
         dateOrder={null}
         decisions={decisions}
         firstRowNumber={1}
+        hasLaterRows={false}
         isLoading={false}
         layout={layout}
         onLayoutChange={setLayout}

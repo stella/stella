@@ -249,6 +249,31 @@ test.each([
     ).toEqual(["Nejvyšší soud", "Ústavní soud"]);
   },
 );
+test.each([
+  { nextCursor: "page-2", says: false },
+  { nextCursor: null, says: true },
+])(
+  "an empty search page says no results only when none follow: $nextCursor",
+  ({ nextCursor, says }) => {
+    const host = fakeBridge({
+      ...baseSnapshot,
+      context: { locale: "en" },
+      input: { country: "CZE" },
+      result: {
+        status: "ready",
+        view: {
+          type: "search",
+          results: [],
+          facets: null,
+          nextCursor,
+          searches: [],
+        },
+      },
+    });
+    const ui = render(<CaseLawApp bridge={host.bridge} />);
+    expect(ui.queryByText("No results") !== null).toBe(says);
+  },
+);
 test("metadata-only search hits visibly distinguish summaries from decision text", () => {
   const host = fakeBridge({
     ...baseSnapshot,
