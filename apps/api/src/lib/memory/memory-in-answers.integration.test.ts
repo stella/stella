@@ -148,7 +148,7 @@ const searchMemories = async (q: string) => {
     createTestHandlerContext<Parameters<typeof listMemories.handler>[0]>({
       audit: NO_AUDIT,
       featureAccessSnapshot,
-      query: { q, scope: "user" },
+      query: { query: q, scope: "user" },
       safeDb: userA1Db(),
       scopedDb: NO_DB,
       session: { activeOrganizationId: ids.orgA },

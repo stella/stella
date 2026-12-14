@@ -18,15 +18,15 @@ describe("keepListWhileSearching", () => {
     expect(
       keepListWhileSearching(
         previousList,
-        { queryKey: memoriesKeys.list({ ...base, q: "oscola" }) },
-        memoriesKeys.list({ ...base, q: "oscola citations" }),
+        { queryKey: memoriesKeys.list({ ...base, query: "oscola" }) },
+        memoriesKeys.list({ ...base, query: "oscola citations" }),
       ),
     ).toBe(previousList);
     expect(
       keepListWhileSearching(
         previousList,
         { queryKey: memoriesKeys.list(base) },
-        memoriesKeys.list({ ...base, q: "fee" }),
+        memoriesKeys.list({ ...base, query: "fee" }),
       ),
     ).toBe(previousList);
   });

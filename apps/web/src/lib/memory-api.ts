@@ -1,3 +1,5 @@
+import { clampSearchQueryParam } from "@stll/api-contract/limits";
+
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -19,7 +21,7 @@ type FetchMemoriesPageOptions = {
   cursor: string | null;
   limit: number;
   /** Words the memory contains; omitted lists every memory. */
-  q?: string | undefined;
+  query?: string | undefined;
   scope?: MemoryScope | undefined;
   signal?: AbortSignal | undefined;
   status?: MemoryStatus | undefined;
@@ -29,7 +31,7 @@ type FetchMemoriesPageOptions = {
 export const fetchMemoriesPage = async ({
   cursor,
   limit,
-  q,
+  query,
   scope,
   signal,
   status,
@@ -40,7 +42,7 @@ export const fetchMemoriesPage = async ({
     query: {
       limit,
       ...(cursor !== null ? { cursor } : {}),
-      ...(q !== undefined ? { q } : {}),
+      ...(query !== undefined ? { query: clampSearchQueryParam(query) } : {}),
       ...(scope !== undefined ? { scope } : {}),
       ...(status !== undefined ? { status } : {}),
       ...(workspaceId !== undefined

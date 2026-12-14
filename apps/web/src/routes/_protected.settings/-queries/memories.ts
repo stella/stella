@@ -12,7 +12,7 @@ const INITIAL_PAGE_CURSOR = "";
 type MemoriesPageKey = {
   activeOrganizationId: string;
   /** Words the memory contains; omitted lists every memory. */
-  q?: string | undefined;
+  query?: string | undefined;
   scope?: MemoryScope | undefined;
   status?: MemoryStatus | undefined;
   userId: string;
@@ -51,7 +51,7 @@ export const memoriesKeys = {
     key.scope ?? "any-scope",
     key.status ?? "any-status",
     key.workspaceId ?? "any-workspace",
-    key.q ?? "any-text",
+    key.query ?? "any-text",
   ],
 };
 
@@ -59,7 +59,7 @@ type MemoriesOptionsInput = MemoriesPageKey;
 
 export const memoriesOptions = ({
   activeOrganizationId,
-  q,
+  query,
   scope,
   status,
   userId,
@@ -68,7 +68,7 @@ export const memoriesOptions = ({
   infiniteQueryOptions({
     queryKey: memoriesKeys.list({
       activeOrganizationId,
-      q,
+      query,
       scope,
       status,
       userId,
@@ -78,7 +78,7 @@ export const memoriesOptions = ({
       await fetchMemoriesPage({
         cursor: pageParam === INITIAL_PAGE_CURSOR ? null : pageParam,
         limit: MEMORIES_PAGE_SIZE,
-        q,
+        query,
         scope,
         signal,
         status,

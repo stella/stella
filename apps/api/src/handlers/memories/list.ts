@@ -14,6 +14,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
   paginationCursorSchema,
   resourceIdSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -34,7 +35,7 @@ const config = {
     "memory, your own, and memory of matters you can access. Archived " +
     "memories are left out unless status asks for them. Narrow by scope " +
     "(organization, user, workspace = a matter), status, matterId, or " +
-    "words the memory contains (q).",
+    "words the memory contains (query).",
   // Memory is an AI-assistant capability; gate reads on chat access.
   // Row visibility (firm / own / accessible matters) is enforced by RLS,
   // so firm memory still reads org-wide for any chat-capable member.
@@ -55,10 +56,9 @@ const config = {
       v.picklist(["suggested", "active", "stale", "archived"]),
     ),
     workspaceId: v.optional(resourceIdSchema("workspace")),
-    q: v.optional(
+    query: v.optional(
       v.pipe(
-        v.string(),
-        // Bounded as sent, before trimming, so the query string fits the edge.
+        searchQueryParamSchema,
         v.maxLength(MEMORY_SEARCH_MAX_CHARS),
         v.trim(),
         v.description(
@@ -89,7 +89,7 @@ const listMemories = createSafeRootHandler(
     query: {
       cursor: encodedCursor,
       limit: requestedLimit,
-      q: searchText,
+      query: searchText,
       scope,
       status,
       workspaceId: requestedWorkspaceId,

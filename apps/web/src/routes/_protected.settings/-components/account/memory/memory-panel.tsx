@@ -275,7 +275,7 @@ const MemoryList = ({
     scope,
     status: view,
     userId,
-    ...(debouncedSearchText !== "" && { q: debouncedSearchText }),
+    ...(debouncedSearchText !== "" && { query: debouncedSearchText }),
     ...(workspaceId !== undefined && { workspaceId }),
   });
   const {
