@@ -1195,71 +1195,100 @@ test.concurrent(
   30_000,
 );
 
+/** A commit that gives a control a paint utility and the allowance for it. */
+const commitPaintAllowance = async (
+  root: string,
+  allowanceChange: "added" | "changed",
+) => {
+  const relative =
+    allowanceChange === "added"
+      ? "packages/ui/src/components/paint-control.ts"
+      : "packages/ui/src/components/input-control.ts";
+  const writeControl = (utility: string) => {
+    write({
+      root,
+      relative,
+      contents: `export const style = "${utility}";\n`,
+    });
+  };
+  writeControl("transition-opacity");
+  await commit(root, "base control without paint utility");
+  await git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const script = path.join(root, "scripts/ratchet.ts");
+  const original = readFileSync(script, "utf-8");
+  const utility = "transition-colors";
+  const updated =
+    allowanceChange === "added"
+      ? original.replace(
+          "> = new Map([",
+          () =>
+            `> = new Map([ [${JSON.stringify(relative)}, { utility: ${JSON.stringify(utility)}, reason: "fixture paint exception" }],`,
+        )
+      : original.replace(
+          "[transition:background-color_5000000s_ease-in-out_0s]",
+          () => utility,
+        );
+  expect(updated).not.toBe(original);
+  writeFileSync(script, updated);
+  writeControl(utility);
+  await commit(root, "allow the control paint utility");
+  return { relative, script, updated, writeControl };
+};
+
+// One check per case, so no case waits out several beside the others.
 for (const allowanceChange of ["added", "changed"] as const) {
+  // timeout: one check measures two whole trees, beside the other cases.
   test.concurrent(
     `an allowance ${allowanceChange} for paint transitions can accompany its utility without invalidating the base`,
     async () => {
       await withClone(async (root) => {
-        const relative =
-          allowanceChange === "added"
-            ? "packages/ui/src/components/paint-control.ts"
-            : "packages/ui/src/components/input-control.ts";
-        write({
-          root,
-          relative,
-          contents: 'export const style = "transition-opacity";\n',
-        });
-        await commit(root, "base control without paint utility");
-        await git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
-        const script = path.join(root, "scripts/ratchet.ts");
-        const original = readFileSync(script, "utf-8");
-        const utility = "transition-colors";
-        const updated =
-          allowanceChange === "added"
-            ? original.replace(
-                "> = new Map([",
-                () =>
-                  `> = new Map([ [${JSON.stringify(relative)}, { utility: ${JSON.stringify(utility)}, reason: "fixture paint exception" }],`,
-              )
-            : original.replace(
-                "[transition:background-color_5000000s_ease-in-out_0s]",
-                () => utility,
-              );
-        expect(updated).not.toBe(original);
-        writeFileSync(script, updated);
-        write({
-          root,
-          relative,
-          contents: `export const style = "${utility}";\n`,
-        });
-        await commit(root, "allow the control paint utility");
+        await commitPaintAllowance(root, allowanceChange);
         const accepted = await check(root);
         expect(accepted.code, accepted.output).toBe(0);
         expect(accepted.output).toContain("ratchet --check: OK");
+      });
+    },
+    30_000,
+  );
 
-        // Restoring head-only consistency checking on base must reject this PR.
+  // timeout: one check measures two whole trees, beside the other cases.
+  test.concurrent(
+    `an allowance ${allowanceChange} for paint transitions would be refused if the base were held to it`,
+    async () => {
+      await withClone(async (root) => {
+        const { relative, script, updated } = await commitPaintAllowance(
+          root,
+          allowanceChange,
+        );
         const mutant = updated.replace(
           'allowed === 0 && role === "head"',
           "allowed === 0",
         );
         expect(mutant).not.toBe(updated);
         writeFileSync(script, mutant);
-        const rejectedBase = await check(root);
-        expect(rejectedBase.code, rejectedBase.output).not.toBe(0);
-        expect(rejectedBase.output).toContain(
+        const rejected = await check(root);
+        expect(rejected.code, rejected.output).not.toBe(0);
+        expect(rejected.output).toContain(
           `allowance for ${relative} no longer matches`,
         );
-        writeFileSync(script, updated);
+      });
+    },
+    30_000,
+  );
 
-        // A stale entry on the working head still fails before comparison.
-        write({
+  // timeout: one check measures two whole trees, beside the other cases.
+  test.concurrent(
+    `an allowance ${allowanceChange} for paint transitions fails once the head drops its utility`,
+    async () => {
+      await withClone(async (root) => {
+        const { relative, writeControl } = await commitPaintAllowance(
           root,
-          relative,
-          contents: 'export const style = "transition-opacity";\n',
-        });
-        const rejectedHead = await check(root);
-        expect(rejectedHead.code, rejectedHead.output).not.toBe(0);
-        expect(rejectedHead.output).toContain(
+          allowanceChange,
+        );
+        writeControl("transition-opacity");
+        const rejected = await check(root);
+        expect(rejected.code, rejected.output).not.toBe(0);
+        expect(rejected.output).toContain(
           `allowance for ${relative} no longer matches`,
         );
       });
