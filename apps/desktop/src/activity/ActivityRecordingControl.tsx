@@ -56,7 +56,8 @@ export const useRecordingPauseNote = ({
   }
 };
 
-/** Resume and pause, as far as the recording's state allows: nothing while
+/** The one control the recording's state allows: Resume while paused, Pause
+ *  while recording (with its lengths where history is saved), nothing while
  *  Activity cannot record. */
 export const ActivityRecordingActions = ({
   onChange,
@@ -66,30 +67,28 @@ export const ActivityRecordingActions = ({
   if (recordingStatus === "off" || stoppedReason !== null) {
     return null;
   }
+  if (recordingStatus === "paused") {
+    return (
+      <Button
+        onClick={() => onChange({ status: "recording" })}
+        variant="outline"
+      >
+        <PlayIcon aria-hidden="true" />
+        {t("resume")}
+      </Button>
+    );
+  }
+  if (persistence === "encrypted") {
+    return <TimedPauseMenu onChange={onChange} />;
+  }
+  if (persistence !== "memoryOnly") {
+    return null;
+  }
   return (
-    <>
-      {recordingStatus === "paused" ? (
-        <Button
-          onClick={() => onChange({ status: "recording" })}
-          variant="outline"
-        >
-          <PlayIcon aria-hidden="true" />
-          {t("resume")}
-        </Button>
-      ) : null}
-      {persistence === "encrypted" ? (
-        <TimedPauseMenu onChange={onChange} />
-      ) : null}
-      {persistence === "memoryOnly" && recordingStatus === "recording" ? (
-        <Button
-          onClick={() => onChange({ status: "paused" })}
-          variant="outline"
-        >
-          <PauseIcon aria-hidden="true" />
-          {t("pause")}
-        </Button>
-      ) : null}
-    </>
+    <Button onClick={() => onChange({ status: "paused" })} variant="outline">
+      <PauseIcon aria-hidden="true" />
+      {t("pause")}
+    </Button>
   );
 };
 

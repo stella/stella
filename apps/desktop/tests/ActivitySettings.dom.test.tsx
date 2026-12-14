@@ -453,9 +453,9 @@ test("the first row says Activity records, with pause as its control, above the 
   const { findByText } = await renderPane({ readable: true });
   const row = await rowWith(findByText, messages.recording);
   expect(row.textContent).toContain(messages.encrypted);
-  expect(
+  expect(within(row).getAllByRole("button")).toEqual([
     within(row).getByRole("button", { name: messages.pause }),
-  ).toBeTruthy();
+  ]);
   const rows = [
     ...(row.parentElement?.querySelectorAll("[data-slot=settings-row]") ?? []),
   ];
@@ -477,11 +477,54 @@ test("a timed pause says when recording resumes, and Resume in the same row reco
   expect(within(row).getByRole("status").textContent).toMatch(
     new RegExp(messages.resumeAt.replace("{time}", "\\d{2}:\\d{2}"), "u"),
   );
+  // One control: Resume, never a pause menu beside it.
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([messages.resume]);
   fireEvent.click(within(row).getByRole("button", { name: messages.resume }));
   expect(calls).toContainEqual({
     args: { status: "recording" },
     command: "activity_set_recording_status",
   });
+});
+
+test("history kept only in memory pauses with one plain button and resumes with one", async () => {
+  const calls: { command: string; args: unknown }[] = [];
+  const recording = await renderPane({
+    calls,
+    readable: true,
+    snapshot: { persistence: "memoryOnly" },
+  });
+  const row = await rowWith(recording.findByText, messages.recording);
+  expect(row.textContent).toContain(messages.memoryOnly);
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([messages.pause]);
+  fireEvent.click(within(row).getByRole("button", { name: messages.pause }));
+  expect(calls).toContainEqual({
+    args: { status: "paused" },
+    command: "activity_set_recording_status",
+  });
+  recording.unmount();
+
+  const paused = await renderPane({
+    readable: true,
+    snapshot: {
+      pause: { resumeAt: "2026-03-10T15:30:00Z", type: "timed" },
+      persistence: "memoryOnly",
+      recordingStatus: "paused",
+    },
+  });
+  const pausedRow = await rowWith(paused.findByText, messages.paused);
+  expect(
+    within(pausedRow)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([messages.resume]);
 });
 
 test("while Activity cannot record, the first row says why and offers no pause", async () => {

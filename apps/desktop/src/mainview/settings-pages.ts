@@ -25,19 +25,20 @@ export const SETTINGS_PAGES = [
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
 /** Where a page sits in the sidebar: with a feature, in the order every
- *  surface lists the features in (after that feature's own page when it
- *  `follows` it), or among the closing pages. */
+ *  surface lists the features in; right after the last feature's page,
+ *  whichever feature that is; or among the closing pages. */
 type PagePlace =
-  { feature: DesktopFeature; follows: boolean } | { closing: number };
+  { feature: DesktopFeature } | { afterFeatures: true } | { closing: number };
 
 const PAGE_PLACES = {
   // Documents have no page of their own: General holds them.
-  general: { feature: "documents", follows: false },
-  clipboard: { feature: "clipboard", follows: false },
-  signing: { feature: "signing", follows: false },
-  dictation: { feature: "dictation", follows: false },
-  agents: { feature: "dictation", follows: true },
-  activity: { feature: "activity", follows: false },
+  general: { feature: "documents" },
+  clipboard: { feature: "clipboard" },
+  signing: { feature: "signing" },
+  dictation: { feature: "dictation" },
+  // AI and agents serves every feature, so it closes the features' pages.
+  agents: { afterFeatures: true },
+  activity: { feature: "activity" },
   notifications: { closing: 0 },
   permissions: { closing: 1 },
   about: { closing: 2 },
@@ -46,17 +47,21 @@ const PAGE_PLACES = {
 const sidebarRank = (page: SettingsPage): number => {
   const place: PagePlace = PAGE_PLACES[page];
   if ("closing" in place) {
-    return DESKTOP_FEATURES.length * 2 + place.closing;
+    return DESKTOP_FEATURES.length + 1 + place.closing;
+  }
+  if ("afterFeatures" in place) {
+    return DESKTOP_FEATURES.length;
   }
   const index = DESKTOP_FEATURES.indexOf(place.feature);
   if (index === -1) {
     return panic(`The shared feature order leaves out ${place.feature}`);
   }
-  return index * 2 + (place.follows ? 1 : 0);
+  return index;
 };
 
 /** The pages in sidebar order: the features' pages in the shared feature
- *  order (`src/shared/desktop-features.ts`), then the closing pages. */
+ *  order (`src/shared/desktop-features.ts`), AI and agents, then the closing
+ *  pages. */
 // Sorted in place, a fresh array: older WebViews lack `toSorted`.
 export const SIDEBAR_PAGES: readonly SettingsPage[] = [...SETTINGS_PAGES].sort(
   (first, second) => sidebarRank(first) - sidebarRank(second),

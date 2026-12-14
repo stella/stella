@@ -13,9 +13,9 @@ use serde::Deserialize;
 pub enum Feature {
   Documents,
   Clipboard,
-  Signing,
   Dictation,
   Activity,
+  Signing,
 }
 
 #[derive(Deserialize)]
@@ -64,9 +64,9 @@ mod tests {
   const ALL: [Feature; 5] = [
     Feature::Documents,
     Feature::Clipboard,
-    Feature::Signing,
     Feature::Dictation,
     Feature::Activity,
+    Feature::Signing,
   ];
 
   #[test]
@@ -79,6 +79,11 @@ mod tests {
         "{feature:?}"
       );
     }
+  }
+
+  #[test]
+  fn the_shared_order_matches_the_tray_and_the_settings_sidebar() {
+    assert_eq!(*ORDER, ALL);
   }
 
   #[test]
