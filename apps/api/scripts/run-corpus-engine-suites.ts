@@ -219,6 +219,8 @@ export const CORPUS_ENGINE_TEST_SUITES = [
   },
   {
     file: "src/handlers/case-law/decisions/search-provision-key.contract.test.ts",
+    seconds: 12,
+    kind: TEST_BATCH_KIND.heavyDb,
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
 ] as const satisfies readonly CorpusEngineTestSuite[];

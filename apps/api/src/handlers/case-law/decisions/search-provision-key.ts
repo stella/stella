@@ -7,13 +7,14 @@ import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { caseLawJurisdictionProvisionKeySource } from "@/api/lib/legal-search/case-law-index-groups";
 import type { CorpusIndexGroupContract } from "@/api/lib/legal-search/corpus-index-group-contract";
 import { corpusIndexProvisionKeysField } from "@/api/lib/legal-search/corpus-index-read-contract";
+import type { CorpusProjectionRevision } from "@/api/lib/legal-search/corpus-index-revision-clause";
 import {
   caseLawCorpusFilterClauses,
   type CaseLawCorpusFilters,
 } from "@/api/lib/legal-search/corpus-query";
 import { isRecord } from "@/api/lib/type-guards";
 
-import { readTermCoverage } from "./search-relaxed";
+import { readWordsAtCopies, wordsHeldAt } from "./search-relaxed";
 
 /**
  * A provision filter the index answers by key, and the refusal where it
@@ -21,7 +22,7 @@ import { readTermCoverage } from "./search-relaxed";
  * it never answers as if the filter were absent.
  */
 
-export const PROVISION_FILTER_UNAVAILABLE_CODE = "provision_filter_unavailable";
+const PROVISION_FILTER_UNAVAILABLE_CODE = "provision_filter_unavailable";
 
 /** The refusal of a provision filter the search cannot apply. */
 export const provisionFilterUnavailable = (country: string) =>
@@ -94,29 +95,36 @@ export const provisionKeyFilterOf = (
       };
 
 type DecisionsCitingKeyOptions<TId extends string> = Omit<
-  Parameters<typeof readTermCoverage>[0],
-  "ids" | "queries"
+  Parameters<typeof readWordsAtCopies>[0],
+  "copies" | "wordQueries"
 > & {
-  ids: readonly TId[];
+  /** Each decision and the copy of it the database records as applied. */
+  copies: readonly { id: TId; revision: CorpusProjectionRevision }[];
   filter: NonNullable<CaseLawCorpusFilters["provision"]>;
 };
 
 /**
  * Which of the decisions an identifier names cite the provision. They come
  * from the database, which does not record these citations, so the index is
- * asked about them by the clause it filters every other hit with.
+ * asked about them by the clause it filters every other hit with, in the copy
+ * a search hit would be read from: a replaced copy says what an earlier text
+ * cited.
  */
 export const readDecisionsCitingKey = async <TId extends string>({
-  ids,
+  copies,
   filter,
   ...engine
 }: DecisionsCitingKeyOptions<TId>): Promise<
   Result<TId[], HandlerError<400 | 502 | 503>>
 > => {
-  const held = await readTermCoverage({
+  const read = await readWordsAtCopies({
     ...engine,
-    ids,
-    queries: caseLawCorpusFilterClauses({ provision: filter }),
+    copies,
+    wordQueries: caseLawCorpusFilterClauses({ provision: filter }),
   });
-  return held.map((byId) => ids.filter((id) => (byId.get(id)?.size ?? 0) > 0));
+  return read.map((byId) =>
+    copies.flatMap(({ id, revision }) =>
+      wordsHeldAt(byId, id, revision).size > 0 ? [id] : [],
+    ),
+  );
 };

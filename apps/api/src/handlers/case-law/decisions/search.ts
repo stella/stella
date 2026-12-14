@@ -4897,19 +4897,40 @@ const answerCorpusIndexSearch = async (
             await dbTimer.time(CASE_LAW_SEARCH_DB_READ.identity, run),
           readTogether: namedReads.identityHits,
         });
-        return provisionKeyFilter === undefined
-          ? Result.ok(found)
-          : await readDecisionsCitingKey({
-              aggregate: corpusEngineReads(
-                serving.cluster,
-                CORPUS_ENGINE_REQUEST_KIND.coverage,
-              ).aggregate,
-              observer,
-              signal,
-              indexId: route.indexId,
-              ids: found,
-              filter: provisionKeyFilter,
-            });
+        if (provisionKeyFilter === undefined || found.length === 0) {
+          return Result.ok(found);
+        }
+        // Only the index says what a decision cites, so one without an
+        // applied copy there is not shown to cite the provision.
+        const applied = await dbTimer.time(
+          CASE_LAW_SEARCH_DB_READ.identity,
+          async () =>
+            await caseLawDb(
+              async (tx) =>
+                await servableCandidateRevisionsQuery(tx, {
+                  body: withoutProvision(body),
+                  courtWeights,
+                  generation,
+                  ids: found,
+                }),
+            ),
+        );
+        return await readDecisionsCitingKey({
+          aggregate: corpusEngineReads(
+            serving.cluster,
+            CORPUS_ENGINE_REQUEST_KIND.coverage,
+          ).aggregate,
+          observer,
+          signal,
+          indexId: route.indexId,
+          revisionField: requireCorpusIndexManifest("case_law", generation)
+            .projection.projectionRevisionField,
+          copies: applied.rows.map(({ id, appliedRevision }) => ({
+            id,
+            revision: appliedRevision,
+          })),
+          filter: provisionKeyFilter,
+        });
       },
     );
     if (Result.isError(named)) {

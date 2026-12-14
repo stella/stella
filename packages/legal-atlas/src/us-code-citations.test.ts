@@ -465,6 +465,7 @@ describe("readUsCodeCitations", () => {
     const counts = [
       "42 U.S.C. § 1983 and 28 U.S.C. §§ 1331, 1343",
       "42 U.S.C. §§ 1981-1983",
+      "42 U.S.C. §§ 1981-83, 1985-86",
       "8 U.S.C. § 1229a(c)(6)-(7)",
       "12 C.F.R. pt. 1026",
       "50 U.S.C. app. § 501",
@@ -478,6 +479,7 @@ describe("readUsCodeCitations", () => {
     expect(counts).toEqual([
       ["42 U.S.C. § 1983 and 28 U.S.C. §§ 1331, 1343", 3, 0, 0],
       ["42 U.S.C. §§ 1981-1983", 2, 1, 0],
+      ["42 U.S.C. §§ 1981-83, 1985-86", 4, 2, 0],
       ["8 U.S.C. § 1229a(c)(6)-(7)", 2, 1, 0],
       ["12 C.F.R. pt. 1026", 0, 0, 1],
       ["50 U.S.C. app. § 501", 0, 0, 1],
@@ -554,7 +556,21 @@ describe("sections announced", () => {
       ["42 U.S.C. § 1981-1983", "1981 1983", 0],
       ["42 U.S.C. § 1981 to 1983", "1981", 1],
       ["42 U.S.C. § 2000e to 2000e-17", "2000e 2000e-17", 0],
+      // The last digits of a higher number are a range's far end.
+      ["42 U.S.C. §§ 1981-83", "1981 1983", 0],
+      [
+        "28 U.S.C. §§ 1331–32, 1441–46 and 1391(a)",
+        "1331 1332 1441 1446 1391(a)",
+        0,
+      ],
+      ["42 U.S.C. §§ 620-28, 670-79a", "620 628 670 679a", 0],
+      ["42 U.S.C. §§ 1981-83(a)", "1981 1983(a)", 0],
+      ["42 U.S.C. § 1983, §§ 1985-86", "1983 1985 1986", 0],
+      // After a single sign, descending, or printed by the title: one section.
       ["42 U.S.C. § 1983-85", "1983-85", 0],
+      ["43 U.S.C. § 270-3", "270-3", 0],
+      ["48 U.S.C. §§ 1424-2", "1424-2", 0],
+      ["20 U.S.C. §§ 1132-3, 1132-4", "1132-3 1132-4", 0],
     ] as const) {
       expect([text, ...keysOf(text)]).toEqual([text, sections, 0, unproven, 0]);
     }

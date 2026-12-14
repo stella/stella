@@ -2,7 +2,11 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { US_CODE_CONCURRENT_SECTIONS } from "@stll/legal-atlas/us-code-citations";
+import {
+  US_CODE_CONCURRENT_SECTIONS,
+  usCodeWorkIdentifier,
+  usSectionIdentity,
+} from "@stll/legal-atlas/us-code-citations";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -41,6 +45,13 @@ const cites = (cited: Provision, asked: Provision): boolean =>
   asked.path.length <= cited.path.length &&
   asked.path.every((label, index) => cited.path[index] === label);
 
+const filterKeyOf = (text: string): string => {
+  const read = readUsProvisionFilter(text);
+  return read.type === "resolved"
+    ? read.key
+    : panic(`${text} is refused: ${read.reason}`);
+};
+
 describe("readUsProvisionFilter", () => {
   test("a filter matches the decisions citing its section and path, and no others", () => {
     assertProperty(
@@ -63,17 +74,14 @@ describe("readUsProvisionFilter", () => {
               path: source.path.slice(0, depth),
             })),
           ]) {
-            const read = readUsProvisionFilter(printed(asked));
-            if (read.type === "refused") {
-              return panic(`${printed(asked)}: ${read.reason}`);
-            }
+            const key = filterKeyOf(printed(asked));
             expect(
               decisions.map((citations) =>
                 usProvisionKeysOfTexts([
                   citations
                     .map((one) => `The claim arises under ${printed(one)}.`)
                     .join(" "),
-                ]).keys.includes(read.key),
+                ]).keys.includes(key),
               ),
             ).toEqual(
               decisions.map((citations) =>
@@ -89,6 +97,9 @@ describe("readUsProvisionFilter", () => {
   test.each([
     ["42 U.S.C. § 2000e-2(a)(1)", "42 U.S.C. 2000e-2|s2000e-2/a/1"],
     ["17 U.S.C. 107", "17 U.S.C. 107|s107"],
+    // A dashed section is one section, whatever sign it is printed under.
+    ["48 U.S.C. §§ 1424-2", "48 U.S.C. 1424-2|s1424-2"],
+    ["42 U.S.C. §§ 1395w-4", "42 U.S.C. 1395w-4|s1395w-4"],
     ["  42 U.S.C. § 2000e–2(a)(1)(A).  ", "42 U.S.C. 2000e-2|s2000e-2/a/1/A"],
     [
       "section 1915A(b)(1) of title 28, United States Code",
@@ -106,6 +117,8 @@ describe("readUsProvisionFilter", () => {
     ["civil rights", "no_section"],
     ["15 U.S.C. ch. 2", "no_section"],
     ["42 U.S.C. §§ 1981-1983", "range"],
+    ["28 U.S.C. §§ 1331–32", "range"],
+    ["42 U.S.C. §§ 1981-83", "range"],
     ["42 U.S.C. § 2000e-2(a)(1)-(2)", "range"],
     ["42 U.S.C. § 1983 et seq.", "range"],
     ["28 U.S.C. §§ 1331, 1332", "several_provisions"],
@@ -130,12 +143,16 @@ describe("readUsProvisionFilter", () => {
   test.each([...US_CODE_CONCURRENT_SECTIONS])(
     "%s, printed twice under its number, is refused at any depth",
     (address) => {
-      const [, title, section] =
-        /^\/us\/usc\/t(\d+)\/s(.+)$/u.exec(address) ?? [];
+      const identity = usSectionIdentity(address);
+      const section =
+        identity.type === "section"
+          ? usCodeWorkIdentifier(identity.work)
+          : panic(`${address} names no section`);
       for (const path of ["", "(a)"]) {
-        expect(
-          readUsProvisionFilter(`${title} U.S.C. § ${section}${path}`),
-        ).toEqual({ type: "refused", reason: "printed_twice" });
+        expect(readUsProvisionFilter(`${section}${path}`)).toEqual({
+          type: "refused",
+          reason: "printed_twice",
+        });
       }
     },
   );

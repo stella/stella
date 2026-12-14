@@ -193,6 +193,7 @@ const builderSamples = (): Record<string, readonly string[]> => {
       "12 C.F.R. § 1026.18(a)(1)(i)(A)(2), (3), and (4)(i)(B); 12 C.F.R. pt. 7.",
       "21 U.S.C. § 841(a)(l), (b)(l)(A), (k) and (l); section 636(b)(l) of title 28, United States Code.",
       "18 U.S.C. §§ 371, 1956, 20-cv-1234. FAR 52.212-5. 28 U.S.C. 2018 ed.",
+      "28 U.S.C. §§ 1331-32, 1441-46; 28 U.S.C. § 2201-02; 22 U.S.C. §§ 2291-4, 2291-5.",
     ],
   };
 };

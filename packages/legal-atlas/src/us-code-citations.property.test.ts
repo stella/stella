@@ -39,7 +39,9 @@ const path = fc.array(fc.constantFrom(...LABELS), { maxLength: 4 });
 
 /**
  * A Code section number: a base, the letters of an inserted section, and the
- * short hyphenated tail of a section inserted after it (`2000e-2`).
+ * short hyphenated tail of a section inserted after it (`2000e-2`). Digits
+ * that complete a plain base to a higher number (`1331-32`) are left to
+ * `abbreviatedRange`: the sign before them decides what they print.
  */
 const uscSection = fc
   .record({
@@ -48,10 +50,57 @@ const uscSection = fc
     tail: fc.option(fc.integer({ min: 1, max: 99 }), { nil: undefined }),
   })
   .map(({ number, letters, tail }) =>
-    tail === undefined || String(tail).length >= String(number).length
+    tail === undefined ||
+    String(tail).length >= String(number).length ||
+    (letters === "" && tail > number % 10 ** String(tail).length)
       ? `${String(number)}${letters}`
       : `${String(number)}${letters}-${String(tail)}`,
   );
+
+/**
+ * A range printed by the last digits of its far end, in titles that print no
+ * dashed section a range could be taken for.
+ */
+const abbreviatedRange = fc
+  .record({
+    title: fc.constantFrom(5, 18, 28, 29),
+    near: fc.integer({ min: 100, max: 99_998 }),
+    kept: fc.integer({ min: 1, max: 4 }),
+    step: fc.nat(),
+    dash: fc.constantFrom("-", "\u2010", "\u2011", "\u2013"),
+  })
+  .filter(
+    ({ near, kept }) =>
+      kept < String(near).length && near % 10 ** kept < 10 ** kept - 1,
+  )
+  .map(({ title, near, kept, step, dash }) => {
+    const room = 10 ** kept - 1 - (near % 10 ** kept);
+    const far = near + 1 + (step % room);
+    return {
+      title,
+      near: String(near),
+      far: String(far),
+      kept,
+      printed: `${String(near)}${dash}${String(far).slice(-kept)}`,
+    };
+  });
+
+/** Sections the Code prints with a dash, by title; none is ever a range. */
+const DASHED_SECTIONS = [
+  [42, "2000e-2"],
+  [42, "300aa-11"],
+  [42, "1395w-4"],
+  [42, "5714-21"],
+  [42, "1962-4"],
+  [15, "78u-4"],
+  [20, "1132-3"],
+  [20, "1087-51"],
+  [22, "2291-4"],
+  [48, "1424-2"],
+  [50, "403-4a"],
+  [16, "760-9"],
+  [2, "31-2"],
+] as const;
 
 /** A CFR section number: part, point, section, and a FAR or Treasury tail. */
 const cfrSection = fc
@@ -552,6 +601,63 @@ describe("US code citation properties", () => {
           },
         ),
         { numRuns: 200, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(20_000),
+  );
+
+  test(
+    "a range printed by its last digits under a plural sign names its two ends",
+    () => {
+      assertProperty(
+        "a range printed by its last digits under a plural sign names its two ends",
+        fc.property(
+          abbreviatedRange,
+          fc.constantFrom(" §§ ", " § ", " ", " secs. "),
+          fc.constantFrom("", ", 9001 and 9003"),
+          ({ title, near, far, kept, printed }, marker, more) => {
+            const several = marker === " §§ " || marker === " secs. ";
+            const { citations, ranges } = readUsCodeCitations(
+              `${String(title)} U.S.C.${marker}${printed}${several ? more : ""}.`,
+            );
+            const sections = citations.map(({ work }) => work.section);
+            const rest = several && more !== "" ? ["9001", "9003"] : [];
+            // After a single sign a dashed number is one section.
+            const ends = several
+              ? [near, far]
+              : [`${near}-${far.slice(-kept)}`];
+            expect(sections).toEqual([...ends, ...rest]);
+            expect(ranges).toBe(ends.length - 1);
+          },
+        ),
+        { numRuns: 500, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(20_000),
+  );
+
+  test(
+    "a dashed section is one section, alone and in a list",
+    () => {
+      assertProperty(
+        "a dashed section is one section, alone and in a list",
+        fc.property(
+          fc.constantFrom(...DASHED_SECTIONS),
+          fc.constantFrom(" §§ ", " § ", " "),
+          fc.constantFrom("-", "\u2010", "\u2011", "\u2013"),
+          fc.boolean(),
+          ([title, section], marker, dash, listed) => {
+            const printed = section.replace("-", () => dash);
+            const { citations, ranges } = readUsCodeCitations(
+              `${String(title)} U.S.C.${listed ? ` §§ 9001, ${printed}` : `${marker}${printed}`}.`,
+            );
+            expect(citations.map(({ work }) => work.section)).toEqual(
+              listed ? ["9001", section] : [section],
+            );
+            expect(ranges).toBe(0);
+          },
+        ),
+        { numRuns: 300, seed: propertySeed() },
       );
     },
     propertyTestTimeout(20_000),

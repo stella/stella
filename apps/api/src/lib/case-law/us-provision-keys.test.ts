@@ -15,11 +15,12 @@ const OPINION = [
   "The rule, 12 C.F.R. § 1026.18(c), and Treas. Reg. § 1.401(k)-1(a)(4)(iii) do not apply.",
   "Section 1915A of title 28, United States Code, and 28 U.S.C. § 1915A(b) do.",
   "See 42 U.S.C. §§ 1981-1983; 12 C.F.R. pt. 1026; 36 U.S.C. § 100101.",
+  "Jurisdiction rests on 28 U.S.C. §§ 1331–32.",
 ].join("\n\n");
 
 /** What each reader revision makes of the same opinion. */
 const READ_AT_REVISION = {
-  5: {
+  6: {
     keys: [
       "12 C.F.R. 1026.18|s1026.18",
       "12 C.F.R. 1026.18|s1026.18/c",
@@ -27,6 +28,8 @@ const READ_AT_REVISION = {
       "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a",
       "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4",
       "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4/iii",
+      "28 U.S.C. 1331|s1331",
+      "28 U.S.C. 1332|s1332",
       "28 U.S.C. 1915a|s1915a",
       "28 U.S.C. 1915a|s1915a/b",
       "36 U.S.C. 100101|s100101",
@@ -40,7 +43,7 @@ const READ_AT_REVISION = {
     ],
     dropped: 0,
     droppedCitations: 0,
-    ranges: 1,
+    ranges: 2,
     refused: 1,
     unproven: 0,
     undecided: 0,
@@ -91,7 +94,7 @@ test("a run counts its decisions, the keys they kept and what gave none", () => 
     cappedDecisions: 1,
     droppedKeys: 3,
     droppedCitations: 0,
-    ranges: 1,
+    ranges: 2,
     refused: 1,
     unproven: 0,
     undecided: 0,

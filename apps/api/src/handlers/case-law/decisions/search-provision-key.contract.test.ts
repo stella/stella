@@ -71,7 +71,25 @@ const COPIES = {
   longerSection: copyCiting("42 U.S.C. § 2000e-20"),
   otherTitle: copyCiting("4 U.S.C. § 2000e-2(a)(1)"),
   none: copyCiting(null),
+  // Refreshed: the text served now cites the provision, or no longer does.
+  citesNow: { ...copyCiting("29 U.S.C. § 794(a)"), epoch: 2n },
+  citedBefore: { ...copyCiting(null), epoch: 2n },
 } as const;
+
+/** The replaced copies the engine still holds beside the applied ones. */
+const REPLACED_COPIES = [
+  usCopyOf({
+    decisionDate: null,
+    word: "lease",
+    documentId: COPIES.citesNow.documentId,
+  }),
+  usCopyOf({
+    decisionDate: null,
+    word: "lease",
+    documentId: COPIES.citedBefore.documentId,
+    cites: "29 U.S.C. § 794(a)",
+  }),
+];
 
 type CopyName = keyof typeof COPIES;
 
@@ -185,6 +203,7 @@ describe.skipIf(!runEngineTests)(
       );
 
       await createEngineIndex(usIndexConfig(INDEX_ID));
+      await ingestUsCopies(INDEX_ID, REPLACED_COPIES);
       const documents = await ingestUsCopies(INDEX_ID, Object.values(COPIES));
 
       await db
@@ -302,6 +321,23 @@ describe.skipIf(!runEngineTests)(
           ).names;
         expect(await named("paragraph")).toEqual(["paragraph"]);
         expect(await named("none")).not.toContain("none");
+      },
+      ENGINE_TIMEOUT_MS,
+    );
+
+    // timeout: as above.
+    test.each(["", ` ${US_COMMON_WORD}`])(
+      "a named decision is judged by its applied copy, not a replaced one: No. 21-106%s",
+      async (words) => {
+        const named = async (name: CopyName) =>
+          (
+            await search({
+              provision: "29 U.S.C. § 794",
+              query: `${docketOf(name)}${words}`,
+            })
+          ).names;
+        expect(await named("citesNow")).toEqual(["citesNow"]);
+        expect(await named("citedBefore")).not.toContain("citedBefore");
       },
       ENGINE_TIMEOUT_MS,
     );
