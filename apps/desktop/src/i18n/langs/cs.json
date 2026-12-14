@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Aktivita: Zastaveno · Uloženou aktivitu nelze přečíst",
     "checkForUpdates": "Zkontrolovat aktualizace",
     "dictate": "Diktování",
+    "dictateInWindow": "Diktovat v okně",
     "dictationCancel": "Zrušit diktování",
     "dictationFix": "Opravit poslední diktát…",
     "dictationHint": "Pro diktování podržte {key}",

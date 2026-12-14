@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Aktywność: Zatrzymana · Nie można odczytać zapisanej aktywności",
     "checkForUpdates": "Sprawdź aktualizacje",
     "dictate": "Dyktowanie",
+    "dictateInWindow": "Dyktuj w oknie",
     "dictationCancel": "Anuluj dyktowanie",
     "dictationFix": "Popraw ostatnie dyktowanie…",
     "dictationHint": "Przytrzymaj {key}, aby dyktować",
