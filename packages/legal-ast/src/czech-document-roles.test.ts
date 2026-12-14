@@ -75,6 +75,8 @@ describe("Czech legal-document signatures", () => {
     "V Karlových Varech 12. 5. 2021",
     "V Brandýse nad Labem – Staré Boleslavi dne 8. března 2025",
     "V Brně dne 6. ledna 2016, v. r.",
+    "V Brně dne 15. 12. 1993 Prof. JUDr. Vladimír Klokočka, DrSc.",
+    "V Brně dne 15. 12. 1993 Doc. JUDr. Jan Novák",
   ])("closing formula matches %j", (line) => {
     expect(CZ_CLOSING_RE.test(line)).toBe(true);
   });

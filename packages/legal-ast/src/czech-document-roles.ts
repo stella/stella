@@ -13,7 +13,7 @@ import {
  * `Ve Frýdku-Místku dne 10. ledna 2022`.
  */
 export const CZ_CLOSING_RE =
-  /^(?:[Vv]e?\s+)?\p{Lu}\p{Ll}+(?:(?:\s*[-–\u2011]\s*)\p{Lu}\p{Ll}+)?(?:\s+(?:(?:nad|pod|u|na|v|ve|při)\s+)?\p{Lu}\p{Ll}+(?:(?:\s*[-–\u2011]\s*)\p{Lu}\p{Ll}+)?){0,3}(?:\s+\d{1,2})?\s+(?:dne\s+)?\d{1,2}\.\s*(?:\p{Ll}+\s+|\d{1,2}\.\s*)?\d{4}(?:[.,]?\s*$|,?\s+(?:v\.\s*r\.|JUDr\.|Mgr\.|doc\.|prof\.|PhDr\.|Ing\.|Bc\.|RNDr\.|MUDr\.))/u;
+  /^(?:[Vv]e?\s+)?\p{Lu}\p{Ll}+(?:(?:\s*[-–\u2011]\s*)\p{Lu}\p{Ll}+)?(?:\s+(?:(?:nad|pod|u|na|v|ve|při)\s+)?\p{Lu}\p{Ll}+(?:(?:\s*[-–\u2011]\s*)\p{Lu}\p{Ll}+)?){0,3}(?:\s+\d{1,2})?\s+(?:dne\s+)?\d{1,2}\.\s*(?:\p{Ll}+\s+|\d{1,2}\.\s*)?\d{4}(?:[.,]?\s*$|,?\s+(?:v\.\s*r\.|JUDr\.|Mgr\.|[Dd]oc\.|[Pp]rof\.|PhDr\.|Ing\.|Bc\.|RNDr\.|MUDr\.))/u;
 
 /** Signatory name prefix used in Czech public legal documents. */
 export const CZ_JUDGE_NAME_RE =
