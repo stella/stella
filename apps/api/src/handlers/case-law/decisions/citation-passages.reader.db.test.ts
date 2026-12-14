@@ -132,7 +132,7 @@ for (const [fence, change] of Object.entries(changes)) {
           });
           const warmed = warm.get(id);
           if (warmed?.type !== "source" || warmed.text === null) {
-            return panic("The warm read found no citation text");
+            panic("The warm read found no citation text");
           }
           expect(warmed.text.ast.allBlocks()).toEqual(ast.blocks);
         }
