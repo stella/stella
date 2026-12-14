@@ -712,7 +712,7 @@ const walkRefreshedPassagePages = async ({
 };
 
 // timeout: each run walks up to three pages under three projections against PGlite.
-test("every projection answers the same passage pages, copies refreshed after admission included", async () => {
+test("every projection answers the same passage pages of a generated search, copies refreshed after admission included", async () => {
   // Over the runs: pages that showed a decision from its refreshed copy.
   let refreshedShown = 0;
   await assertProperty(
