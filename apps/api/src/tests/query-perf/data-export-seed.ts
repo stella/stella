@@ -45,7 +45,7 @@ export const seedDataExportScenario = async (
     VALUES (${USER_ID}, 'Export measurement', 'export-measurement@example.test', true, now(), now())
     ON CONFLICT (id) DO NOTHING`);
   await database.execute(sql`INSERT INTO organization (id, name, slug, created_at)
-    SELECT md5('export-org-' || i)::uuid, 'Export measurement', 'export-measurement-' || i, now()
+    SELECT overlay(overlay(md5('export-org-' || i) placing '4' from 13) placing '8' from 17)::uuid, 'Export measurement', 'export-measurement-' || i, now()
     FROM generate_series(1, ${rows}::integer) AS i ON CONFLICT (id) DO NOTHING`);
   await database.execute(
     sql`TRUNCATE organization_data_exports, audit_logs, system_audit_runs`,
@@ -59,7 +59,7 @@ export const seedDataExportScenario = async (
     await database.execute(sql`INSERT INTO organization_data_exports
     (id, organization_id, requested_by, version_scope, status, attempt, failures,
       created_at, heartbeat_at, expires_at, completed_at)
-    SELECT ('01990000-00c1-7000-8000-' || lpad(to_hex(i), 12, '0'))::uuid, md5('export-org-' || i)::uuid,
+    SELECT ('01990000-00c1-7000-8000-' || lpad(to_hex(i), 12, '0'))::uuid, overlay(overlay(md5('export-org-' || i) placing '4' from 13) placing '8' from 17)::uuid,
       CASE WHEN ${cohort} = 'transitions' AND i % 3 = 2 THEN NULL ELSE ${USER_ID} END,
       'all',
       CASE WHEN ${cohort} = 'queued' THEN 'queued'

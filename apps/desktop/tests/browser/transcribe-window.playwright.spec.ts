@@ -650,11 +650,19 @@ const cleanedPane = (page: Page) =>
 const cleanedEditor = (page: Page) =>
   page.getByRole("region", { name: en.transcribe.cleaned.editorLabel });
 
-/** The arguments of the last call of `command`. */
+/** The arguments of the last call of `command`, once the window made one:
+ *  the window can show a step's outcome before the call behind it lands. */
 const lastCall = async (page: Page, command: string) => {
-  const call = (await tauriInvocations(page)).findLast(
-    (invocation) => invocation.command === command,
-  );
+  const latest = async () =>
+    (await tauriInvocations(page)).findLast(
+      (invocation) => invocation.command === command,
+    );
+  await expect
+    .poll(async () => (await latest()) !== undefined, {
+      message: `The window never called ${command}`,
+    })
+    .toBe(true);
+  const call = await latest();
   if (call === undefined) {
     panic(`The window never called ${command}`);
   }

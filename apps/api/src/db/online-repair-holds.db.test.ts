@@ -210,7 +210,7 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       "INSERT INTO case_law_sources (id, adapter_key) VALUES ('00000000-0000-0000-0000-000000000001', 'cz-regional')",
     );
     await client.unsafe(
-      "INSERT INTO case_law_decisions (id, source_id, country, decision_date) SELECT md5(i::text)::uuid, '00000000-0000-0000-0000-000000000001'::uuid, 'CZE', '9999-01-01'::date FROM generate_series(1, 100) i",
+      "INSERT INTO case_law_decisions (id, source_id, country, decision_date) SELECT overlay(overlay(md5(i::text) placing '4' from 13) placing '8' from 17)::uuid, '00000000-0000-0000-0000-000000000001'::uuid, 'CZE', '9999-01-01'::date FROM generate_series(1, 100) i",
     );
   } else {
     await createTable(getTableName(corpusIndexProjectionIntents), [
@@ -220,7 +220,7 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       corpusIndexProjectionIntents.updatedAt,
     ]);
     await client.unsafe(
-      "INSERT INTO corpus_index_projection_intents (id, delete_opstamp, updated_at) SELECT md5(i::text)::uuid, 1, '2026-01-01T00:00:00Z'::timestamptz FROM generate_series(1, 1001) i",
+      "INSERT INTO corpus_index_projection_intents (id, delete_opstamp, updated_at) SELECT overlay(overlay(md5(i::text) placing '4' from 13) placing '8' from 17)::uuid, 1, '2026-01-01T00:00:00Z'::timestamptz FROM generate_series(1, 1001) i",
     );
   }
   const table =
