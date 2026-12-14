@@ -20,6 +20,11 @@ import {
   dictationLearnedFixSchema,
 } from "@stll/api-contract/dictation-learned-fixes";
 import {
+  DEFAULT_SYNCED_DICTATION_PREFERENCES,
+  dictationPreferencesSchema,
+  type SyncedDictationPreferences,
+} from "@stll/api-contract/dictation-preferences";
+import {
   LEARNED_FIX_LIMIT,
   LEARNED_FIX_STATUSES,
   LEARNED_FIX_SWITCHES,
@@ -58,6 +63,8 @@ const storedSchema = v.strictObject({
       seq: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
   ),
+  /** Portable dictation preferences synced across the member's devices. */
+  preferences: v.optional(dictationPreferencesSchema),
 });
 
 type Stored = v.InferOutput<typeof storedSchema>;
@@ -159,24 +166,36 @@ const snapshot = (
 ): DictationLearnedFixes => ({ generation, fixes });
 
 /** Reads, changes and writes the row until no other write came between. */
-const rewrite = async (
+const rewriteRow = async (
   tx: Transaction,
   owner: LearnedFixOwner,
   change: (read: Row | null) => { generation: number; next: Stored } | null,
-): Promise<DictationLearnedFixes> => {
+): Promise<{ generation: number; stored: Stored }> => {
   for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
     // db-await-in-loop: a bounded retry that rereads only after a lost race
     const read = await readRow(tx, owner);
     const changed = change(read);
     if (changed === null) {
-      return snapshot(read?.generation ?? 0, read?.stored ?? EMPTY);
+      return {
+        generation: read?.generation ?? 0,
+        stored: read?.stored ?? EMPTY,
+      };
     }
     // db-await-in-loop: a bounded retry; one write per attempt, in order
     if (await writeRow(tx, owner, { read, ...changed })) {
-      return snapshot(changed.generation, changed.next);
+      return { generation: changed.generation, stored: changed.next };
     }
   }
   return panic("Learned dictation fixes kept changing under one write");
+};
+
+const rewrite = async (
+  tx: Transaction,
+  owner: LearnedFixOwner,
+  change: (read: Row | null) => { generation: number; next: Stored } | null,
+): Promise<DictationLearnedFixes> => {
+  const { generation, stored } = await rewriteRow(tx, owner, change);
+  return snapshot(generation, stored);
 };
 
 /** The member's fixes; none yet is generation 0 with no fixes. */
@@ -204,7 +223,16 @@ export const changeLearnedFixes = async (
       return null;
     }
     const next = withDeviceChanges(read?.stored ?? EMPTY, device, changes);
-    return next === null ? null : { generation, next };
+    if (next === null) {
+      return null;
+    }
+    return {
+      generation,
+      next:
+        read?.stored.preferences !== undefined
+          ? { ...next, preferences: read.stored.preferences }
+          : next,
+    };
   });
 
 /**
@@ -220,9 +248,47 @@ export const clearLearnedFixes = async (
 ): Promise<DictationLearnedFixes> =>
   await rewrite(tx, owner, (read) =>
     generation === (read?.generation ?? 0)
-      ? { generation: generation + 1, next: EMPTY }
+      ? {
+          generation: generation + 1,
+          next:
+            read?.stored.preferences !== undefined
+              ? { ...EMPTY, preferences: read.stored.preferences }
+              : EMPTY,
+        }
       : null,
   );
+
+/** The member's synced dictation preferences, or defaults before any write. */
+export const readSyncedDictationPreferences = async (
+  tx: Transaction,
+  owner: LearnedFixOwner,
+): Promise<SyncedDictationPreferences> => {
+  const row = await readRow(tx, owner);
+  return row?.stored.preferences ?? DEFAULT_SYNCED_DICTATION_PREFERENCES;
+};
+
+/**
+ * Stores synced dictation preferences when `incoming.updatedAt` is at least
+ * as recent as the stored copy, returning the winning preferences.
+ */
+export const writeSyncedDictationPreferences = async (
+  tx: Transaction,
+  owner: LearnedFixOwner,
+  incoming: SyncedDictationPreferences,
+): Promise<SyncedDictationPreferences> => {
+  const { stored } = await rewriteRow(tx, owner, (read) => {
+    const existing = read?.stored.preferences;
+    if (existing !== undefined && incoming.updatedAt < existing.updatedAt) {
+      return null;
+    }
+    const base = read?.stored ?? EMPTY;
+    return {
+      generation: read?.generation ?? 0,
+      next: { ...base, preferences: incoming },
+    };
+  });
+  return stored.preferences ?? DEFAULT_SYNCED_DICTATION_PREFERENCES;
+};
 
 /** A member's row as their account export holds it: the fixes, readable. */
 export const toLearnedFixesAccountExport = async (

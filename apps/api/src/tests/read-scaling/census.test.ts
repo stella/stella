@@ -61,6 +61,7 @@ import { desktopRunnerUpgradeScalingScenario } from "./desktop-runner-upgrade";
 import {
   desktopDictationCleanupModelsScalingScenario,
   desktopDictationModelsScalingScenario,
+  dictationCleanupModelsScalingScenario,
   dictationModelsScalingScenario,
   dictationScalingScenario,
 } from "./dictation";
@@ -232,6 +233,7 @@ const measuredApiScenarios = [
   dictationScalingScenario,
   desktopDictationModelsScalingScenario,
   desktopDictationCleanupModelsScalingScenario,
+  dictationCleanupModelsScalingScenario,
   dictationModelsScalingScenario,
   organizationSlugScalingScenario,
   organizationAuditExportScalingScenario,
