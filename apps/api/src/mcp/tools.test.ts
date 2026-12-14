@@ -9937,7 +9937,7 @@ describe("OpenAI-compatible MCP tools", () => {
               {
                 health: { state: "current", storedCount: "stale" },
                 healthSentence:
-                  "Updates are current. The stored count is out of date.",
+                  "Checked recently. The stored count is out of date.",
                 completeness: { state: "not-measured-yet" },
               },
             ],

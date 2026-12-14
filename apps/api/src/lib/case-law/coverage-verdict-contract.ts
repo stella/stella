@@ -24,6 +24,11 @@ export const CASE_LAW_COMPLETENESS_REASON = {
   PUBLISHED_COUNT_READ_NOT_RECORDED: "published-count-read-not-recorded",
   /** The latest attempts to read the publisher's total failed. */
   PUBLISHED_COUNT_UNREADABLE: "published-count-unreadable",
+  /**
+   * The two totals agree, but the publisher's listing has not been compared
+   * decision by decision: equal totals can hold different decisions.
+   */
+  NOT_RECONCILED: "not-reconciled",
   /** The source is not current, so its counts say nothing about today. */
   UPDATES_NOT_CURRENT: "updates-not-current",
 } as const;
