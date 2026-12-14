@@ -147,6 +147,52 @@ export const digestOfTitles = (
   titles: Readonly<Record<string, string>>,
 ): string => sha256Hex(JSON.stringify(Object.entries(titles)));
 
+const FILE = /^usc(?<title>\d\d)\.xml$/u;
+const TITLES = 54;
+/** The titles the Code leaves empty. */
+const RESERVED_TITLES: readonly number[] = [53];
+
+/** The titles' files in order, or the reason the directory lacks one. */
+export const titlesOfFiles = (
+  names: readonly string[],
+): { title: number; name: string }[] => {
+  const files = names
+    .flatMap((name) => {
+      const title = Number(FILE.exec(name)?.groups?.["title"] ?? Number.NaN);
+      return Number.isNaN(title) || RESERVED_TITLES.includes(title)
+        ? []
+        : [{ title, name }];
+    })
+    .toSorted((left, right) => left.title - right.title);
+  const held = new Set(files.map(({ title }) => title));
+  const missing = Array.from({ length: TITLES }, (_, at) => at + 1).filter(
+    (title) => !held.has(title) && !RESERVED_TITLES.includes(title),
+  );
+  return missing.length > 0
+    ? panic(`No file for title ${missing.join(", ")}`)
+    : files;
+};
+
+/** What a file holds of its title, or the reason it is not that title's. */
+export const titleOfFile = (
+  { title, name }: { title: number; name: string },
+  xml: string,
+): { releasePoint: string; held: string } => {
+  const file = readTitleSections(xml);
+  const releasePoint =
+    file.releasePoint ?? panic(`${name} states no release point`);
+  if (file.title === null) {
+    return panic(`${name} has no sections`);
+  }
+  if (file.title !== String(title)) {
+    return panic(`${name} holds title ${file.title}`);
+  }
+  const held = encodeSections(file.sections);
+  return decodeSections(held).join(" ") === file.sections.join(" ")
+    ? { releasePoint, held }
+    : panic(`${name} does not read back as it was held`);
+};
+
 type ModuleParts = {
   releasePoint: string;
   titles: Readonly<Record<string, string>>;
@@ -180,22 +226,13 @@ if (import.meta.main) {
     Bun.argv[2] ?? panic("Name the directory of the release point's XML");
   const read = new Map<string, string>();
   const releasePoints = new Set<string>();
-  for (const name of readdirSync(directory)
-    .filter((entry) => /^usc\d\d\.xml$/u.test(entry))
-    .toSorted()) {
-    const file = readTitleSections(
-      await Bun.file(path.join(directory, name)).text(),
+  for (const file of titlesOfFiles(readdirSync(directory))) {
+    const { releasePoint: point, held } = titleOfFile(
+      file,
+      await Bun.file(path.join(directory, file.name)).text(),
     );
-    releasePoints.add(
-      file.releasePoint ?? panic(`${name} states no release point`),
-    );
-    if (file.title !== null) {
-      const held = encodeSections(file.sections);
-      if (decodeSections(held).join(" ") !== file.sections.join(" ")) {
-        panic(`${name} does not read back as it was held`);
-      }
-      read.set(file.title, held);
-    }
+    releasePoints.add(point);
+    read.set(String(file.title), held);
   }
   const [releasePoint] = releasePoints;
   if (releasePoint === undefined || releasePoints.size > 1) {

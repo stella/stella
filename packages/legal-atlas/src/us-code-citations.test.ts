@@ -295,34 +295,12 @@ const FORMS: readonly Case[] = [
     "Code of Federal Regulations, 40 C.F.R. § 52.21(b)(23)",
     [["40 C.F.R. 52.21(b)(23)", "40 C.F.R. § 52.21(b)(23)"]],
   ],
-  // Treasury rules: title 26, a parenthesized part of the number, a
-  // temporary rule's T.
-  [
-    "26 C.F.R. § 1.401(k)-1(a)(1)",
-    [["26 C.F.R. 1.401(k)-1(a)(1)", "26 C.F.R. § 1.401(k)-1(a)(1)"]],
-  ],
-  [
-    "Treas. Reg. § 1.401(k)-1(a)(4)(iii)",
-    [
-      [
-        "26 C.F.R. 1.401(k)-1(a)(4)(iii)",
-        "Treas. Reg. § 1.401(k)-1(a)(4)(iii)",
-      ],
-    ],
-  ],
-  [
-    "Treas. Reg. § 1.367(d)-1T(c)(1)",
-    [["26 C.F.R. 1.367(d)-1T(c)(1)", "Treas. Reg. § 1.367(d)-1T(c)(1)"]],
-  ],
-  [
-    "Treas. Reg. § 301.6231(a)(6)-1(a)(2)",
-    [
-      [
-        "26 C.F.R. 301.6231(a)(6)-1(a)(2)",
-        "Treas. Reg. § 301.6231(a)(6)-1(a)(2)",
-      ],
-    ],
-  ],
+  // Treasury rules: title 26, a temporary rule's T. A parenthesis before the
+  // dash gives no section.
+  ["26 C.F.R. § 1.401(k)-1(a)(1)", []],
+  ["Treas. Reg. § 1.401(k)-1(a)(4)(iii)", []],
+  ["Treas. Reg. § 1.367(d)-1T(c)(1)", []],
+  ["Treas. Reg. § 301.6231(a)(6)-1(a)(2)", []],
   [
     "26 C.F.R. (Treas. Reg.) § 1.170A-14(g)(6).",
     [
@@ -597,42 +575,54 @@ describe("sections announced", () => {
       ["Treas. Reg. § 1.117-\n\n        3(c).", "1.117-3(c)", 0],
       ["42 U.S.C. § 2000e-\n   5(f)", "2000e-5(f)", 0],
       ["12 C.F.R. § 1026.18—12 claims", "1026.18", 1],
-      // A part with no dashed section: a range after a sign for several, and
-      // after any other a range or a section the part no longer has.
+      // A regulation's dash that may be a range, whatever the sign.
       ["20 C.F.R. 404.1545-46", "", 1],
-      ["20 C.F.R. §§ 404.1545-46", "404.1545", 1],
-      ["20 C.F.R. §§ 404.1545-6", "404.1545", 1],
+      ["20 C.F.R. §§ 404.1545-46", "", 1],
+      ["20 C.F.R. §§ 404.1545-6", "", 1],
       ["20 C.F.R. §§ 404.1545 through 46", "404.1545", 1],
-      ["20 C.F.R. §§ 404.1520(d)-22", "404.1520(d)", 1],
-      ["20 C.F.R. § 404.1520(d)-22", "", 1],
       ["20 C.F.R. § 416.971-76", "", 1],
-      ["20 C.F.R. § 404.1520-1", "", 1],
+      ["46 C.F.R. §§ 67.07-11", "", 1],
       ["46 C.F.R. § 67.07-11", "", 1],
-      ["20 C.F.R. § 404.1520, 404.1571-76", "404.1520", 1],
-      ["20 C.F.R. §§ 404.1520, 404.1571-76, 416.920", "404.1520", 1],
-      ["20 C.F.R. § 404.1520-404.1530", "404.1520 404.1530", 0],
-      ["20 C.F.R. § 404.1520-42 U.S.C. § 405(g)", "404.1520", 0],
-      // No section of the part is in force: nothing is known of its dashes.
       ["45 C.F.R. §§ 9999.10-12", "", 1],
-      // A part with dashed sections, few or many: one section after its sign.
-      ["48 C.F.R. § 1404.804-70", "1404.804-70", 0],
-      // After a sign for several, one that no range can be taken for: its
-      // digits do not run on, or the list has it and not the range's end.
-      ["17 C.F.R. §§ 240.10b-5", "240.10b-5", 0],
-      ["26 C.F.R. §§ 1.401(k)-1", "1.401(k)-1", 0],
-      ["48 C.F.R. §§ 31.205-41", "31.205-41", 0],
       ["49 C.F.R. §§ 178.340-343", "", 1],
-      ["29 C.F.R. § 2520.102-30X3)", "", 1],
       ["26 C.F.R. §§ 1.100-05", "", 1],
       ["48 C.F.R. §§ 15.301-308", "", 1],
-      ["48 C.F.R. § 31.205-41", "31.205-41", 0],
-      ["48 C.F.R. §§ 31.205-41, 52.216-7", "31.205-41 52.216-7", 0],
       ["48 C.F.R. §§ 15.300-08", "", 1],
+      ["17 C.F.R. §§ 230.501-508", "", 1],
+      ["20 C.F.R. § 404.1520, 404.1571-76", "404.1520", 1],
+      ["20 C.F.R. §§ 404.1520, 404.1571-76, 416.920", "404.1520", 1],
       ["48 C.F.R. §§ 31.205-41, 15.301-308", "31.205-41", 1],
+      ["29 C.F.R. § 2520.102-30X3)", "", 1],
+      // A parenthesis before the dash, the same number with another letter,
+      // or digits after letters.
+      ["20 C.F.R. §§ 404.1520(d)-22", "", 1],
+      ["20 C.F.R. § 404.1520(d)-22", "", 1],
+      ["49 C.F.R. §§ 178.340(a)-43", "", 1],
+      ["49 C.F.R. § 178.340(a)(viii)-43", "", 1],
+      ["26 C.F.R. §§ 1.401(k)-1", "", 1],
+      ["17 C.F.R. §§ 240.10a-10b", "", 1],
+      ["17 C.F.R. § 240.10a-10b", "", 1],
+      ["49 C.F.R. §§ 178.340-340a", "", 1],
+      ["49 C.F.R. § 178.340-340a", "", 1],
+      ["17 C.F.R. § 240.15c2-11", "", 1],
+      // A full number after the dash is the range's end.
+      ["20 C.F.R. § 404.1520-404.1530", "404.1520 404.1530", 0],
+      ["20 C.F.R. § 404.1520-42 U.S.C. § 405(g)", "404.1520", 0],
+      // After one sign: the list has it, or its digits are too low to end a
+      // range.
+      ["48 C.F.R. § 1404.804-70", "1404.804-70", 0],
+      ["48 C.F.R. § 31.205-41", "31.205-41", 0],
+      ["48 C.F.R. § 31.201-3", "31.201-3", 0],
       ["40 C.F.R. § 86.1811-04", "86.1811-04", 0],
-      ["Treas. Reg. § 1.1502-20", "1.1502-20", 0],
       ["17 C.F.R. § 210.4-10(c)", "210.4-10(c)", 0],
-      ["17 C.F.R. §§ 230.501-508", "230.501", 1],
+      ["12 C.F.R. § 563.18-2(e)(3)", "563.18-2(e)(3)", 0],
+      ["12 C.F.R. §§ 563.18-2", "", 1],
+      ["Treas. Reg. § 1.1502-20", "", 1],
+      // After several: the list has it and nothing where a range would end.
+      ["17 C.F.R. §§ 240.10b-5", "240.10b-5", 0],
+      ["48 C.F.R. §§ 31.205-41", "31.205-41", 0],
+      ["48 C.F.R. §§ 31.201-3", "", 1],
+      ["48 C.F.R. §§ 31.205-41, 52.216-7", "31.205-41 52.216-7", 0],
       ["12 C.F.R. § 1026.18 – 12 claims", "1026.18", 1],
       ["42 U.S.C. §§ 2000e-5-2000e-9", "2000e-5 2000e-9", 0],
       // The near end is certain, what follows it is not.
@@ -671,7 +661,6 @@ describe("sections announced", () => {
       ["42 U.S.C. §§ 1981 and 19833 for", "1981", 1],
       ["42 U.S.C. §§ 1981 and 1983 for", "1981 1983", 0],
       // What follows the first section never takes it away.
-      ["42 U.S.C. 1983 months", "1983", 0],
       ["42 U.S.C. §§ 1981 and 1983 claims", "1981 1983", 0],
       ["42 U.S.C. §§ 1981 and 1983 per the court", "1981 1983", 0],
       // A note's mark after the sentence's point is no part of the number.
@@ -717,9 +706,18 @@ describe("sections announced", () => {
       // A number before the sign is the page's, a misprint or the edition.
       ["28 U.S.C. 8 § 1331", "1331", 0],
       ["42 U.S.C. 1983 § 1988", "1988", 1],
-      // A term is none of the page's numbers.
-      ["42 U.S.C. 1983 months\n§ 1988", "1983", 0],
-      ["21 U.S.C. 841 years § 846", "841", 0],
+      // A term is no section, and a sign after it speaks of a listed one.
+      ["18 U.S.C. 120 months", "", 1],
+      ["18 U.S.C. 120\nmonths", "", 1],
+      ["18 U.S.C. 120 to 150 months", "", 1],
+      ["18 U.S.C. 10-year term", "", 1],
+      ["42 U.S.C. 1983 months", "", 1],
+      ["18 U.S.C. 30 days", "", 1],
+      ["12 C.F.R. 26.5 years", "", 1],
+      ["21 U.S.C. 10 years\n §§ 841(a)(1)", "841(a)(1)", 0],
+      ["21 U.S.C. 10 years § 99999", "", 1],
+      ["29 C.F.R. 10 years § 1614.105", "", 1],
+      ["18 U.S.C. 10 years\n\n§ 12", "", 1],
       ["under 28 U.S.C.\n24\n\n§ 1915A(a).", "1915a(a)", 0],
       ["28 U.S.C. 8 Section 1331", "", 1],
       ["28 U.S.C. 1331 F.3d", "", 1],
@@ -883,14 +881,14 @@ describe("work identity", () => {
     const [code, regulation, treasury] = [
       "42 U.S.C. § 2000e–2(a)",
       "12 C.F.R. § 1026.18",
-      "Treas. Reg. § 1.401(k)-1",
+      "Treas. Reg. § 1.61-2",
     ].map((text) => locateUsCodeCitations(text)[0]?.work);
     expect(code && usCodeWorkEli(code)).toBe("/us/usc/t42/s2000e-2");
     expect(regulation && usCodeWorkEli(regulation)).toBe(
       "https://www.ecfr.gov/current/title-12/section-1026.18",
     );
     expect(treasury && usCodeWorkEli(treasury)).toBe(
-      "https://www.ecfr.gov/current/title-26/section-1.401(k)-1",
+      "https://www.ecfr.gov/current/title-26/section-1.61-2",
     );
   });
 
@@ -948,7 +946,7 @@ describe("references and anchors", () => {
       ["42 U.S.C. § 1983(a)(1)(A)", "s1983/a/1/A"],
       ["42 U.S.C. § 2000e-2(a)", "s2000e-2/a"],
       ["12 C.F.R. § 1026.18(c)(1)(i)", "s1026.18/c/1/i"],
-      ["26 C.F.R. § 1.401(k)-1(a)(4)", "s1.401(k)-1/a/4"],
+      ["26 C.F.R. § 1.61-2(a)(4)", "s1.61-2/a/4"],
     ] as const;
     for (const [text, anchor] of cases) {
       const reference = referenceOf(text);

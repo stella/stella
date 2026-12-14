@@ -51,7 +51,8 @@ import {
   isDashedSection,
   isPrintedSection,
 } from "./us-code-section-range";
-import { dashedSectionsOfPart, isOwnDash } from "./us-regulation-dashes";
+import { dashedSectionInForce, isRegulationPart } from "./us-regulation-dashes";
+import { rangeEndAfterDash } from "./us-regulation-range-end";
 
 /** The two codes, keyed as the corpus addresses them. */
 export const US_CODES = {
@@ -355,13 +356,16 @@ const INTERPOSED = String.raw`(?:${GAP}{0,2}\*\d{1,5}|${GAP}{0,2}\(${TREASURY_TO
 /** `§`, `§§` (spaced, or bracketed by an alteration), the section sign after the word. */
 const SECTION_SIGN = String.raw`(?:§${GAP}?§|§|\[§§?\])`;
 
+/** What a term is counted in. */
+const TERM_UNIT = "(?:day|week|month|year)s?";
 /**
  * `§`, `§§`, `sec.`, `Section`, `secs.`, the bare `S.` older indexes print,
  * and a word with a sign after it (`Section § 3742`). A number before the sign
- * is the page's: a line's, or one alone on its line where the page turns.
+ * is the page's (a line's, or one alone on its line where the page turns) or a
+ * table's term (`10 years §§ 841`).
  */
 const MARKER = sticky(
-  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:(?:(?<skipped>\d{1,6})[^\S\n]{0,16}|(?<=\n)[1-9]\d?\n\s{0,3})(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
+  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:(?:(?<skipped>\d{1,6})[^\S\n]{0,16}(?<term>${TERM_UNIT}(?:[^\S\n]{1,4}|[^\S\n]{0,2}\n[^\S\n]{0,4}))?|(?<=\n)[1-9]\d?\n\s{0,3})(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
 );
 /** No marker at all: `28 U.S.C. 1331`, `12 CFR 1026.18`. */
 const MARKER_GAP = sticky(String.raw`${INTERPOSED},?${GAP}{1,3}`);
@@ -388,15 +392,15 @@ const USC_CONTINUATION = sticky(
   String.raw`(?<before>${GAP}{0,2})${DASH}(?<after>${AFTER_DASH})(?<tail>\d{1,4}(?!\d)${SECTION_LETTERS})`,
 );
 /**
- * `-5` in `52.212-5`, `(k)-1` in `1.401(k)-1`, `-4T` in a temporary rule,
+ * `-5` in `52.212-5`, `-4T` in a temporary rule, `(k)-1` in `1.401(k)-1`,
  * ` — 5` in `240.10b — 5`, where a scan or a line end parts it.
  */
 const CFR_CONTINUATION = sticky(
-  String.raw`(?<path>(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*)(?<before>${GAP}{0,2})(?<dash>${DASH})(?<after>${AFTER_DASH})(?<tail>\d{1,4}[a-zA-Z]?)(?![\p{L}\p{N}])`,
+  String.raw`(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)(?<before>${GAP}{0,2})(?<dash>${DASH})(?<after>${AFTER_DASH})(?<tail>\d{1,4}[a-zA-Z]?)(?![\p{L}\p{N}])`,
 );
 /** `-30X3`: a dash and digits that close no section's number. */
 const CFR_DASH_OPEN = sticky(
-  String.raw`(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*${DASH}\d`,
+  String.raw`(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*${DASH}\d`,
 );
 const NUMBER = sticky(String.raw`\d+`);
 /** A designator does not stop inside a longer number. */
@@ -468,7 +472,11 @@ const ORDINAL_NOUN = sticky(
 );
 /** `120 months`, `10-year`: the length of a term, which is no section. */
 const TERM_AFTER = sticky(
-  String.raw`(?:${GAP}{1,3}|${DASH})(?:month|year)s?(?![\p{L}])`,
+  String.raw`(?:${GAP}{1,3}|${DASH})${TERM_UNIT}(?![\p{L}])`,
+);
+/** ` to 150 months` after 120: the rest of a term printed as a range. */
+const TERM_RANGE_AFTER = sticky(
+  String.raw`${GAP}{0,3}(?:${DASH}|to|or)${GAP}{0,3}\d{1,4}(?:${GAP}{1,3}|${DASH})${TERM_UNIT}(?![\p{L}])`,
 );
 const YEAR = /^(?:18|19|20)\d{2}$/u;
 const COMMA_ONLY = /^\s*,\s*$/u;
@@ -560,7 +568,7 @@ const endsAtNoteMark = (
   matchAt(NOTE_MARK, text, index) !== null &&
   leadDigits(section) >= 3 &&
   US_CODE_SECTION_LIST.names(title, section) &&
-  dashedSectionsOfPart(title, section) === "unlisted";
+  !isRegulationPart(title, section);
 
 /**
  * A section of the Code. A dash and digits after it belong to it where
@@ -618,16 +626,20 @@ type DashAfterSection =
   | "after"
   | "undecided";
 
+/** A regulation's number after its point that can take a dash: `205`, `10b`. */
+const PLAIN_NUMBER = /^\d+[a-zA-Z]*$/u;
+const DIGITS = /^\d+$/u;
+
 /**
- * Whether a dash and digits belong to a regulation's number (`31.205-41`) or
- * follow it (`404.1545-46`). The sign and the part tell them apart: some parts
- * have sections with a dash and others none (`dashedSectionsOfPart`).
+ * Whether a dash and digits belong to a regulation's number (`31.205-41`),
+ * follow it (`1026.18 - 12 claims`), or leave open which section is meant.
  *
- * After a sign for one section the dash is inside its number, if the part has
- * such sections; in any other part it may be a range printed under the wrong
- * sign, or a section the part no longer has. After a sign for several it ends
- * a section where the part has none with a dash, and where it has, it is
- * inside one only if no range can be meant (`isOwnDash`).
+ * Only a number in the plain form the publisher lists takes a dash: digits,
+ * letters after them, the dash, digits. After a sign for one section it does
+ * where the list has exactly this section, or where the digits after the dash
+ * are lower than the ones a range would replace (`563.18-2`, of a part since
+ * renumbered). After a sign for several it does where the list has it and no
+ * section where a range would end.
  */
 const readCfrDash = (
   { title, announced }: SectionPlace,
@@ -638,6 +650,7 @@ const readCfrDash = (
   const { path = "", tail = "" } = dash.groups ?? {};
   const point = section.indexOf(".");
   const part = section.slice(0, point);
+  const number = section.slice(point + 1);
   const end = endOf(dash);
   if (matchAt(TITLE_AFTER, text, end) !== null) {
     return "after";
@@ -652,35 +665,29 @@ const readCfrDash = (
         leadNumber(tail) > leadNumber(part));
     return opensNumber ? "after" : "undecided";
   }
-  const dashes = dashedSectionsOfPart(title, part);
+  const listed =
+    path === "" && PLAIN_NUMBER.test(number)
+      ? dashedSectionInForce(title, `${section}-${tail}`)
+      : "none";
   // An em dash is as often one between words, and so is a dash set off.
   if (
     (isSetOff(dash) ||
-      (dash.groups?.["dash"] === "\u2014" && dashes !== "sometimes")) &&
+      (dash.groups?.["dash"] === "\u2014" && listed === "none")) &&
     matchAt(PATH, text, end) === null &&
     (!endsItem(text, end) || readsOn(text, { end }))
   ) {
-    return "after";
+    return listed === "none" ? "after" : "undecided";
   }
-  switch (dashes) {
-    case "sometimes":
-      return announced === "one" ||
-        isOwnDash({
-          title,
-          part,
-          near: `${section.slice(point + 1)}${path}`,
-          tail,
-        })
-        ? "inside"
-        : "undecided";
-    case "never":
-      return announced === "one" ? "undecided" : "after";
-    case "unlisted":
-      return "undecided";
-    default:
-      dashes satisfies never;
-      return panic(`Unhandled part: ${String(dashes)}`);
+  if (announced === "several") {
+    return listed === "alone" ? "inside" : "undecided";
   }
+  return listed !== "none" ||
+    (path === "" &&
+      DIGITS.test(number) &&
+      DIGITS.test(tail) &&
+      rangeEndAfterDash(number, tail) === null)
+    ? "inside"
+    : "undecided";
 };
 
 const readCfrDesignator = (
@@ -709,10 +716,10 @@ const readCfrDesignator = (
   const read = readCfrDash(place, section, text, dash);
   switch (read) {
     case "inside": {
-      const { path = "", tail = "" } = dash.groups ?? {};
+      const { tail = "" } = dash.groups ?? {};
       return {
         type: "section",
-        value: `${section}${path}-${tail}`,
+        value: `${section}-${tail}`,
         end: endOf(dash),
       };
     }
@@ -1241,7 +1248,8 @@ type SourceText = {
  * Whether the first number after a code is its section. A section sign or
  * word says so. Without one the number must be printed as a section is: with
  * a path or an inserted part, or as the end of the citation. An edition's
- * year (`42 U.S.C. 2018 ed.`, `28 U.S.C. 1940, § 41`) is not. `FAR` is a word
+ * year (`42 U.S.C. 2018 ed.`, `28 U.S.C. 1940, § 41`) is not, nor is the
+ * length of a term (`18 U.S.C. 120 months`). `FAR` is a word
  * as well as a code, so its bare number needs the regulation's own form or
  * name.
  */
@@ -1254,6 +1262,12 @@ const opensCitation = (
     return true;
   }
   if (!endsItem(text, first.end)) {
+    return false;
+  }
+  if (
+    matchAt(TERM_AFTER, text, first.end) !== null ||
+    matchAt(TERM_RANGE_AFTER, text, first.end) !== null
+  ) {
     return false;
   }
   if (/^\d+(?:\.\d+)?(?:[a-zA-Z]|-)/u.test(first.section)) {
@@ -1271,6 +1285,26 @@ const opensCitation = (
       token satisfies never;
       return panic(`Unhandled code token: ${String(token)}`);
   }
+};
+
+/** Whether the number read after a code and its sign, if any, is its section. */
+const isFirstSection = (
+  hit: CodeHit,
+  source: SourceText,
+  sign: RegExpExecArray | null,
+  first: Element,
+): boolean => {
+  if (hit.token === "far" && !FAR_SECTION.test(first.section)) {
+    return false;
+  }
+  if (sign === null) {
+    return opensCitation(hit, source, first);
+  }
+  // Past a term, the sign may speak of another title.
+  return (
+    (sign.groups?.["term"] ?? "") === "" ||
+    (hit.code === "usc" && US_CODE_SECTION_LIST.names(hit.title, first.section))
+  );
 };
 
 /**
@@ -1315,10 +1349,7 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
     return noSection({ refused: sign === null ? 0 : 1 });
   }
   const first = opened.element;
-  if (
-    (hit.token === "far" && !FAR_SECTION.test(first.section)) ||
-    (sign === null && !opensCitation(hit, source, first))
-  ) {
+  if (!isFirstSection(hit, source, sign, first)) {
     return noSection({ unproven: 1 });
   }
   const elements: Element[] = [first];

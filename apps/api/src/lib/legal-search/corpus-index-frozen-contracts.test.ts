@@ -266,11 +266,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "4029563c9ea82ec94afb589e7b6cb5c005ed91e413597aadbe012b995afb8c78",
+    groups: "7f47191dc2b682d198957a37eec4bbfdaae6caae5ce1f11ce5d57706a2bfed83",
     fingerprints:
-      "484bada2595dae7c807594b8caf7396e956806054d429462cb8b5ef008c8a186",
+      "25475d882cc182c146e59967d2f9bef1dbc7edcce6290bf1d998e9206c1df041",
     documents:
-      "42da33891ad3c5663d3d81824b3095929be27e9515158fc1bd70231a579a95c2",
+      "045cafa765ed9064ad25e32ce12e37c2ae4ba241568b18b09c7ede62f0729631",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",

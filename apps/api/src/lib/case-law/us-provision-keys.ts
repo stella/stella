@@ -5,7 +5,7 @@
  * so the text alone decides the keys: no loaded statute, no stored link and no
  * clock enters them. The same text under the same reader revision
  * (`US_CODE_READER_REVISION`), the same lists of the Code's sections
- * (`US_CODE_SECTION_LIST_DIGEST`) and of the regulations' dashed parts
+ * (`US_CODE_SECTION_LIST_DIGEST`) and of the regulations' dashed sections
  * (`US_REGULATION_PARTS`), and the same key builder
  * (`usKeyBuilderDigest`) gives the same keys.
  */
@@ -258,7 +258,7 @@ const builderSamples = (): Record<string, readonly string[]> => {
   const half = US_CITATIONS_MAX_DISTINCT / 2;
   return {
     paths: [
-      "42 U.S.C. § 2000e-2(a)(1)(A)(iv)(II). 26 C.F.R. § 1.401(k)-1(a)(4)(iii).",
+      "42 U.S.C. § 2000e-2(a)(1)(A)(iv)(II). 26 C.F.R. § 1.61-2(a)(4)(iii).",
     ],
     // One ends on keys of an even, one on keys of an odd number of bytes.
     longKeys: [

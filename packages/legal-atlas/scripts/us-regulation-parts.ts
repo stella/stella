@@ -1,15 +1,17 @@
 /**
- * Derives `src/us-regulation-parts.ts`: which parts of the Code of Federal
- * Regulations number sections with a dash (`31.205-41`), and which of those
- * sections no range could be taken for.
+ * Derives `src/us-regulation-parts.ts`: the parts of the Code of Federal
+ * Regulations with a section in force, the sections printed with a dash
+ * (`31.205-41`), and which of those print like a range.
  *
  * Download the structure of each title at one date from the publisher
  * (https://www.ecfr.gov/api/versioner/v1/structure/<date>/title-<n>.json) as
  * `title-<n>.json`, and run
  *
- *   bun scripts/us-regulation-parts.ts <date> <directory>
+ *   bun scripts/us-regulation-parts.ts <date> <directory> [--fewer-sections]
  *
- * from this package. Nothing here runs in CI.
+ * from this package. It fails where a title lost more than 2 % of the sections
+ * the committed list holds; the flag accepts the loss after a look at it.
+ * Nothing here runs in CI.
  */
 
 import { panic } from "better-result";
@@ -19,16 +21,20 @@ import path from "node:path";
 import { sha256Hex } from "@stll/sha256/node";
 
 import { encodeSections } from "../src/us-code-section-codec";
+import { US_REGULATION_PARTS } from "../src/us-regulation-parts";
 import { rangeEndAfterDash } from "../src/us-regulation-range-end";
 
 const FILE = /^title-(?<title>[1-9]\d?)\.json$/u;
 const DATE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u;
+const FEWER_SECTIONS = "--fewer-sections";
 const TITLES = 50;
 /** The titles the Code of Federal Regulations leaves empty. */
 const RESERVED_TITLES: readonly number[] = [35];
 
 const SECTION = /^(?<part>\d+[a-zA-Z]?)\.(?<number>\d.*)$/u;
-const DASHED = /^(?<near>.+)-(?<tail>\d+[a-zA-Z]?)$/u;
+/** The form the reader takes: digits, letters, a dash, digits, a letter. */
+const PLAIN_DASHED =
+  /^(?<digits>\d+)(?<letters>[a-zA-Z]*)-(?<last>\d+)(?<letter>[a-zA-Z]?)$/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,56 +76,71 @@ const encodeTails = (tails: readonly string[]): string => {
 const encodeParts = (parts: ReadonlySet<string>): string =>
   encodeSections([...parts].toSorted(inNumberOrder));
 
+/** Sections with a dash as `31.205-1~14,41 31.206-2`. */
+const encodeDashed = (sections: ReadonlySet<string>): string => {
+  const tails = new Map<string, string[]>();
+  for (const section of sections) {
+    const dash = section.lastIndexOf("-");
+    const base = section.slice(0, dash);
+    tails.set(base, [...(tails.get(base) ?? []), section.slice(dash + 1)]);
+  }
+  return [...tails]
+    .toSorted(([left], [right]) => inNumberOrder(left, right))
+    .map(([base, held]) => `${base}-${encodeTails(held)}`)
+    .join(" ");
+};
+
 export type TitleParts = {
-  /** The parts with sections in force and no dash in any. */
-  never: string;
-  /** The parts with a dash in one section in force or more. */
-  sometimes: string;
+  /** How many sections the structure has in force, of every form. */
+  sections: number;
+  /** The parts with a section in force. */
+  parts: string;
+  /** The sections in force with a dash, in the plain form. */
+  dashed: string;
   /**
-   * The sections in force whose digits after the dash run past the ones they
-   * would replace in a range, where no section is in force at the range's end.
+   * The ones among them that print like a range to another section in force:
+   * 31.201-3, where 31.203 is in force too.
    */
-  certain: string;
+  ranges: string;
 };
 
 /** What the module holds of one title's sections in force. */
 export const partsOfSections = (sections: readonly string[]): TitleParts => {
   const inForce = new Set(sections);
-  const never = new Set<string>();
-  const sometimes = new Set<string>();
-  const certain = new Map<string, string[]>();
-  for (const section of sections) {
+  const parts = new Set<string>();
+  const dashed = new Set<string>();
+  const ranges = new Set<string>();
+  for (const section of inForce) {
     const { part, number } = SECTION.exec(section)?.groups ?? {};
     if (part === undefined || number === undefined) {
       continue;
     }
-    // `721.10-721.12`: one heading over several reserved or repealed sections.
-    if (!number.includes("-") || number.includes(`-${part}.`)) {
-      never.add(part);
+    parts.add(part);
+    const {
+      digits,
+      letters,
+      last,
+      letter = "",
+    } = PLAIN_DASHED.exec(number)?.groups ?? {};
+    if (digits === undefined || last === undefined) {
       continue;
     }
-    sometimes.add(part);
-    const { near, tail } = DASHED.exec(number)?.groups ?? {};
-    if (near === undefined || tail === undefined) {
-      continue;
-    }
-    const end = rangeEndAfterDash(near, tail);
+    dashed.add(section);
+    // Digits after letters replace the whole number (`10a-10b`), if any.
+    const lettered = Number(last) < Number(digits) ? null : last;
+    const end = letters === "" ? rangeEndAfterDash(digits, last) : lettered;
     if (
       end !== null &&
-      !inForce.has(`${part}.${end}`) &&
-      !inForce.has(`${part}.${end}${tail.replace(/^\d+/u, "")}`)
+      (inForce.has(`${part}.${end}`) || inForce.has(`${part}.${end}${letter}`))
     ) {
-      const base = `${part}.${near}`;
-      certain.set(base, [...(certain.get(base) ?? []), tail]);
+      ranges.add(section);
     }
   }
   return {
-    never: encodeParts(never.difference(sometimes)),
-    sometimes: encodeParts(sometimes),
-    certain: [...certain]
-      .toSorted(([left], [right]) => inNumberOrder(left, right))
-      .map(([base, tails]) => `${base}-${encodeTails(tails)}`)
-      .join(" "),
+    sections: inForce.size,
+    parts: encodeParts(parts),
+    dashed: encodeDashed(dashed),
+    ranges: encodeDashed(ranges),
   };
 };
 
@@ -188,7 +209,48 @@ export const titlesOfFiles = (
     : files;
 };
 
+/** The share of a title's sections that may go without a look at it. */
+const LOSS_MAX = 0.02;
+
+type CheckedTitle = {
+  title: number;
+  name: string;
+  structure: unknown;
+  /** The sections the committed list holds of the title, if it has it. */
+  before: number | undefined;
+  fewerSections: "accepted" | "refused";
+};
+
+/** A title's parts, or the reason its file is not the whole title. */
+export const partsOfFile = ({
+  title,
+  name,
+  structure,
+  before = 0,
+  fewerSections,
+}: CheckedTitle): TitleParts => {
+  if (!isRecord(structure) || structure["identifier"] !== String(title)) {
+    return panic(`${name} is not the structure of title ${String(title)}`);
+  }
+  const parts = partsOfSections(sectionsOfStructure(structure));
+  if (parts.sections === 0) {
+    panic(`${name} has no section in force`);
+  }
+  if (fewerSections === "refused" && parts.sections < before * (1 - LOSS_MAX)) {
+    panic(
+      `${name} has ${String(parts.sections)} sections, the committed list ${String(before)}: check the file, then pass ${FEWER_SECTIONS}`,
+    );
+  }
+  return parts;
+};
+
 type ModuleParts = { date: string; titles: TitlesParts };
+
+/** A number as source code prints it: `23_423`. */
+const numeral = (value: number): string =>
+  value < 10_000
+    ? String(value)
+    : value.toLocaleString("en-US").replaceAll(",", "_");
 
 const moduleOf = ({
   date,
@@ -196,11 +258,11 @@ const moduleOf = ({
 }: ModuleParts): string => `// Generated by scripts/us-regulation-parts.ts; do not edit by hand.
 
 /**
- * The parts of the Code of Federal Regulations, by title, from the publisher's
- * structure of the date named here: the ones that never number a section in
- * force with a dash, the ones that sometimes do, and the sections among these
- * that are certain to be no range. Parts are held as \`us-code-section-codec.ts\`
- * says; \`31.205-1~14,41\` is 31.205-1 to 31.205-14 and 31.205-41.
+ * The Code of Federal Regulations, by title, from the publisher's structure of
+ * the date named here: how many sections are in force, the parts with one, the
+ * sections printed with a dash, and the ones among these that print like a
+ * range to another section. Parts are held as \`us-code-section-codec.ts\` says;
+ * \`31.205-1~14,41\` is 31.205-1 to 31.205-14 and 31.205-41.
  * \`us-regulation-dashes.ts\` reads it.
  */
 export const US_REGULATION_PARTS = {
@@ -209,8 +271,8 @@ export const US_REGULATION_PARTS = {
   titles: {
 ${Object.entries(titles)
   .map(
-    ([title, { never, sometimes, certain }]) =>
-      `    ${title}: {\n      never: "${never}",\n      sometimes: "${sometimes}",\n      certain: "${certain}",\n    },`,
+    ([title, { sections, parts, dashed, ranges }]) =>
+      `    ${title}: {\n      sections: ${numeral(sections)},\n      parts: "${parts}",\n      dashed: "${dashed}",\n      ranges: "${ranges}",\n    },`,
   )
   .join("\n")}
   },
@@ -218,20 +280,31 @@ ${Object.entries(titles)
 `;
 
 if (import.meta.main) {
-  const [date, directory] = Bun.argv.slice(2);
-  if (date === undefined || directory === undefined || !DATE.test(date)) {
+  const [date, directory, flag] = Bun.argv.slice(2);
+  if (
+    date === undefined ||
+    directory === undefined ||
+    !DATE.test(date) ||
+    (flag !== undefined && flag !== FEWER_SECTIONS)
+  ) {
     panic("Name the date (2026-12-01) and the directory of the structures");
   }
+  const committed = new Map(Object.entries(US_REGULATION_PARTS.titles));
   const titles: [title: string, parts: TitleParts][] = [];
   for (const { title, name } of titlesOfFiles(readdirSync(directory))) {
     const structure: unknown = await Bun.file(
       path.join(directory, name),
     ).json();
-    const sections = sectionsOfStructure(structure);
-    if (sections.length === 0) {
-      panic(`${name} has no section in force`);
-    }
-    titles.push([String(title), partsOfSections(sections)]);
+    titles.push([
+      String(title),
+      partsOfFile({
+        title,
+        name,
+        structure,
+        before: committed.get(String(title))?.sections,
+        fewerSections: flag === undefined ? "refused" : "accepted",
+      }),
+    ]);
   }
   await Bun.write(
     path.join(import.meta.dir, "../src/us-regulation-parts.ts"),

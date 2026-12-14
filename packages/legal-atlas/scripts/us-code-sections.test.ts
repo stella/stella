@@ -6,6 +6,8 @@ import {
   digestOfTitles,
   readTitleSections,
   sectionsOfRun,
+  titleOfFile,
+  titlesOfFiles,
 } from "./us-code-sections";
 
 const title = (...addresses: readonly string[]): string =>
@@ -58,6 +60,40 @@ describe("readTitleSections", () => {
         sections,
       ]);
     }
+  });
+});
+
+describe("the files of a release point", () => {
+  const names = Object.keys(US_CODE_SECTIONS.titles).map(
+    (number) => `usc${number.padStart(2, "0")}.xml`,
+  );
+
+  test("are one for every title but the reserved one, in order", () => {
+    expect(
+      titlesOfFiles([...names.toReversed(), "usc53.xml", "usc05A.xml"]).map(
+        ({ name }) => name,
+      ),
+    ).toEqual(names);
+    expect(() =>
+      titlesOfFiles(names.filter((name) => name !== "usc42.xml")),
+    ).toThrow("No file for title 42");
+  });
+
+  test("hold sections of the title they are named for", () => {
+    const xml = title("/us/usc/t42/s1983");
+    expect(titleOfFile({ title: 42, name: "usc42.xml" }, xml)).toEqual({
+      releasePoint: "119-154",
+      held: "1983",
+    });
+    expect(() => titleOfFile({ title: 41, name: "usc41.xml" }, xml)).toThrow(
+      "usc41.xml holds title 42",
+    );
+    expect(() =>
+      titleOfFile({ title: 42, name: "usc42.xml" }, title()),
+    ).toThrow("usc42.xml has no sections");
+    expect(() =>
+      titleOfFile({ title: 42, name: "usc42.xml" }, "<uscDoc/>"),
+    ).toThrow("usc42.xml states no release point");
   });
 });
 

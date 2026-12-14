@@ -53,9 +53,9 @@ const FIXTURES = {
     text: "§97 SSP; §13 ods.3 SSP v spojení s §17 písm.a) SSP; §439 ods.2 písm.d) SSP; zákon č. 162/2015 Z. z.",
   },
   USA: {
-    anchors: ["s1983", "s1026.18/c/1/i", "s1.401(k)-1/a/4"],
+    anchors: ["s1983", "s1026.18/c/1/i", "s1.61-2/a/4"],
     gazette: [],
-    text: "The claim arises under 42 U.S.C. § 1983; the disclosure rule is 12 C.F.R. § 1026.18(c)(1)(i), and the plan relied on Treas. Reg. § 1.401(k)-1(a)(4).",
+    text: "The claim arises under 42 U.S.C. § 1983; the disclosure rule is 12 C.F.R. § 1026.18(c)(1)(i), and the plan relied on Treas. Reg. § 1.61-2(a)(4).",
   },
 } as const satisfies Record<CaseLawJurisdiction, GrammarFixture | null>;
 

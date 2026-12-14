@@ -139,7 +139,7 @@ describe("readUsProvisionFilter", () => {
     ["28 U.S.C. § 1331 (2018)", "unread_text"],
     ["fair use under 17 U.S.C. § 107", "unread_text"],
     ["42 U.S.C. § 1983 note", "unread_text"],
-    ["26 C.F.R. § 1.401(k)-1(a)", "regulation"],
+    ["26 C.F.R. § 1.61-2(a)", "regulation"],
   ])("%s is refused as %s", (text, reason) => {
     expect(readUsProvisionFilter(text)).toEqual({ type: "refused", reason });
   });

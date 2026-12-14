@@ -933,12 +933,7 @@
  },
  {
   "opinionId": 4445116,
-  "citations": [
-   [
-    "26 C.F.R. 301.6223(e)-2T",
-    "Treas. Reg. § 301.6223(e)-2T"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 4452836,
@@ -1263,7 +1258,7 @@
  },
  {
   "opinionId": 6092370,
-  "citations": [["42 C.F.R. 416.25", "42 CFR §§416.25"]]
+  "citations": []
  },
  {
   "opinionId": 6112139,
@@ -1635,16 +1630,16 @@
  },
  {
   "opinionId": 7799920,
-  "citations": []
+  "citations": [
+   [
+    "26 C.F.R. 16.3-1(a)",
+    "Treas. Reg. § 16.3-1(a)"
+   ]
+  ]
  },
  {
   "opinionId": 7802162,
-  "citations": [
-   [
-    "26 C.F.R. 301.6231(a)(6)-1(a)(2)",
-    "Treas. Reg. § 301.6231(a)(6)-1(a)(2)"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 8137754,
@@ -2107,7 +2102,12 @@
  },
  {
   "opinionId": 9366236,
-  "citations": []
+  "citations": [
+   [
+    "26 C.F.R. 16.3-1(a)",
+    "Treas. Reg. § 16.3-1(a)"
+   ]
+  ]
  },
  {
   "opinionId": 9370017,
@@ -2336,12 +2336,7 @@
  },
  {
   "opinionId": 9838918,
-  "citations": [
-   [
-    "26 C.F.R. 1.367(d)-1T(c)(1)",
-    "Treas. Reg. § 1.367(d)-1T(c)(1)"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 9870463,
@@ -2556,12 +2551,7 @@
  },
  {
   "opinionId": 9977269,
-  "citations": [
-   [
-    "26 C.F.R. 1.6011-4T",
-    "Treas. Reg. § 1.6011-4T"
-   ]
-  ]
+  "citations": []
  },
  {
   "opinionId": 9978378,

@@ -1,24 +1,41 @@
 import { describe, expect, test } from "bun:test";
 
-import { dashedSectionsOfPart, isOwnDash } from "./us-regulation-dashes";
+import { dashedSectionInForce, isRegulationPart } from "./us-regulation-dashes";
 import { rangeEndAfterDash } from "./us-regulation-range-end";
 
-describe("dashedSectionsOfPart", () => {
-  test("tells the parts of a title apart", () => {
-    for (const [title, part, dashes] of [
-      [20, "404", "never"],
-      [48, "31", "sometimes"],
-      [48, "1404", "sometimes"],
-      [26, "16A", "sometimes"],
-      [38, "0", "sometimes"],
-      [1, "0", "unlisted"],
-      [20, "9404", "unlisted"],
-      [35, "1", "unlisted"],
+describe("the sections in force", () => {
+  test("name the parts of a title", () => {
+    for (const [title, part, inForce] of [
+      [20, "404", true],
+      [26, "16A", true],
+      [1, "0", false],
+      [20, "9404", false],
+      [35, "1", false],
     ] as const) {
-      expect([title, part, dashedSectionsOfPart(title, part)]).toEqual([
+      expect([title, part, isRegulationPart(title, part)]).toEqual([
         title,
         part,
-        dashes,
+        inForce,
+      ]);
+    }
+  });
+
+  test("tell a dashed section from one that prints like a range", () => {
+    for (const [title, section, reading] of [
+      [17, "240.10b-5", "alone"],
+      [48, "31.205-41", "alone"],
+      [48, "1404.804-70", "alone"],
+      // 31.203 is a section as 31.201-3 is.
+      [48, "31.201-3", "range"],
+      [49, "178.340-343", "none"],
+      [17, "240.10a-10b", "none"],
+      [12, "563.18-2", "none"],
+      [26, "1.401(k)-1", "none"],
+      [35, "1.1-1", "none"],
+    ] as const) {
+      expect([section, dashedSectionInForce(title, section)]).toEqual([
+        section,
+        reading,
       ]);
     }
   });
@@ -26,40 +43,20 @@ describe("dashedSectionsOfPart", () => {
 
 describe("rangeEndAfterDash", () => {
   test("puts the digits after a dash in the place of the last ones", () => {
-    for (const [near, tail, end] of [
+    for (const [near, digits, end] of [
       ["1545", "46", "1546"],
-      ["1545", "46a", "1546"],
+      ["1545", "45", "1545"],
       ["100", "05", "105"],
       ["9", "12", "12"],
-      ["15c2", "11", "15c11"],
-      ["13d", "102", "102"],
-      ["1545", "45", null],
+      ["340", "343", "343"],
       ["1545", "41", null],
-      ["10b", "5", null],
-      ["401(k)", "1", null],
+      ["18", "2", null],
     ] as const) {
-      expect([near, tail, rangeEndAfterDash(near, tail)]).toEqual([
+      expect([near, digits, rangeEndAfterDash(near, digits)]).toEqual([
         near,
-        tail,
+        digits,
         end,
       ]);
-    }
-  });
-});
-
-describe("isOwnDash", () => {
-  test("holds where no range can end, or the list has the section and not the end", () => {
-    for (const [title, part, near, tail, own] of [
-      [17, "240", "10b", "5", true],
-      [48, "31", "205", "41", true],
-      // 31.203 is a section as 31.201-3 is.
-      [48, "31", "201", "3", false],
-      [49, "178", "340", "343", false],
-    ] as const) {
-      expect([
-        `${part}.${near}-${tail}`,
-        isOwnDash({ title, part, near, tail }),
-      ]).toEqual([`${part}.${near}-${tail}`, own]);
     }
   });
 });
