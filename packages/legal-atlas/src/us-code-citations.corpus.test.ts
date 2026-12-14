@@ -99,6 +99,7 @@ const revisionCases = [
   "20 C.F.R. § 404.1520(a)(1)(i)(A)(2), (3), and (4)(i)(B)",
   "42 U.S.C. § 1983(i)(1) and (ii)",
   "42 U.S.C. § 1983(a)(l)(C)(i), (iii)",
+  "section 636(b)(l) of title 28, 42 U.S.C. § 1396a(k), (l) and (m)",
   `42 U.S.C. § 1983(a)${", (b)(1)".repeat(64)}, § 1985`,
   // A further number, with and without what shows it to be a section.
   "42 U.S.C. § 1983, 100 Stat. 1234",
@@ -156,7 +157,7 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  4: "ecdb445e1cb3d3dbf3c32f434d6a2cbc40d9c3ef0bb7e4bedb35953d46e79a01",
+  5: "ac1729cec97494dee89d208fea0c7523b02ce693f6fa6fe0906b95b4eeb2202d",
 };
 
 test("the revision pins citation spans, targets and publisher identities", () => {

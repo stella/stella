@@ -101,6 +101,9 @@ const numeralValue = (numeral: string): number => {
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz";
 
+/** The letter a scan prints for `1`. */
+const SCANNED_ONE = "l";
+
 const readingsOf = (marker: string): MarkerReading[] => {
   const digits = /^\d+/u.exec(marker)?.[0];
   if (digits !== undefined) {
@@ -138,7 +141,7 @@ const readingsOf = (marker: string): MarkerReading[] => {
       form: lower === "l" ? "rare" : "usual",
     });
   }
-  if (marker === "l") {
+  if (marker === SCANNED_ONE) {
     readings.push({ series: "digit", ordinal: 1, form: "scanned" });
   }
   return readings;
@@ -448,6 +451,39 @@ const samePath = (left: readonly Marker[], right: readonly Marker[]) =>
   left.length === right.length &&
   left.every(({ label }, index) => label === right[index]?.label);
 
+/**
+ * Whether `(l)` is a scan's `(1)`: it stands right below the level before it,
+ * where the code numbers with digits, and what follows nests below it.
+ */
+const standsForOne = ({ path, levels }: Reading, index: number): boolean => {
+  const level = levels[index] ?? null;
+  const above = levels[index - 1] ?? null;
+  const below = levels[index + 1] ?? null;
+  return (
+    level !== null &&
+    above === level - 1 &&
+    (below === null || below > level) &&
+    // A letter in doubt itself leaves the one after it in doubt.
+    path[index - 1]?.label !== SCANNED_ONE &&
+    path[index]?.options.some(
+      (option) => option.level === level && option.reading.form === "scanned",
+    ) === true
+  );
+};
+
+/** A path's labels, a scanned `(l)` as `1` where every reading has it so. */
+const labelsOf = (
+  path: readonly string[],
+  readings: readonly Reading[],
+): readonly string[] =>
+  path.map((label, index) =>
+    label === SCANNED_ONE &&
+    readings.length > 0 &&
+    readings.every((reading) => standsForOne(reading, index))
+      ? "1"
+      : label,
+  );
+
 const placeOf = (readings: readonly Reading[]): ListedPlace => {
   const [first] = readings;
   if (
@@ -461,7 +497,13 @@ const placeOf = (readings: readonly Reading[]): ListedPlace => {
       ({ depth, form, path }) =>
         depth === "within" && form !== "rare" && samePath(path, first.path),
     )
-    ? { type: "placed", path: first.path.map(({ label }) => label) }
+    ? {
+        type: "placed",
+        path: labelsOf(
+          first.path.map(({ label }) => label),
+          readings,
+        ),
+      }
     : { type: "undecided" };
 };
 
@@ -532,12 +574,26 @@ const continuing = (
     : open;
 };
 
+/** A path printed on its own, a scanned `(l)` as `1` where it can be no letter. */
+export const readPrintedPath = (
+  code: UsCode,
+  path: readonly string[],
+): readonly string[] => {
+  // The first level is a letter's own.
+  if (!path.includes(SCANNED_ONE, 1)) {
+    return path;
+  }
+  const [best] = bestReadings([printedReadings(startPathList(code, path))]);
+  return labelsOf(path, [...(best ?? [])]);
+};
+
 /**
  * The place of each entry, in order, over the best readings of the whole
- * list. The path printed after the section's number is as printed, however it
- * reads. Null for a list past its bounds: nothing below its section is known.
+ * list. The path printed after the section's number is always placed. Null for
+ * a list past its bounds: nothing below its section is known.
  */
 export const resolvePathList = ({
+  code,
   printed,
   entries,
   letGo,
@@ -549,12 +605,14 @@ export const resolvePathList = ({
   ) {
     return null;
   }
-  const places: ListedPlace[] = [{ type: "placed", path: printed }];
   if (entries.length <= 1) {
-    return places;
+    return [{ type: "placed", path: readPrintedPath(code, printed) }];
   }
   const best = bestReadings(entries);
   let before: readonly Reading[] = [...(best[0] ?? [])];
+  const places: ListedPlace[] = [
+    { type: "placed", path: labelsOf(printed, before) },
+  ];
   for (let index = 1; index < best.length; index += 1) {
     before = continuing(
       readingsAfter(before, best[index]),

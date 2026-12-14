@@ -7,8 +7,9 @@
  * section are the identity of the section, and the section is the unit the
  * corpus holds as a work. What follows the section is the paragraph path
  * inside it (`(a)(1)(A)`), printed with the publisher's own labels and kept
- * exactly as printed. A path listed after it (`and (B)`) is completed from
- * the one before, where the markers say which level it replaces.
+ * as printed, but for a `1` scanned as `l`. A path listed after it (`and (B)`)
+ * is completed from the one before, where the markers say which level it
+ * replaces.
  *
  * A further number is a section only where the print shows it (`readListed`);
  * one that nothing shows to be a section is counted, never read as one.
@@ -37,6 +38,7 @@ import {
   continuePathList,
   type PathJoin,
   type PathList,
+  readPrintedPath,
   resolvePathList,
   startPathList,
   TEXT_LISTED_PATHS_MAX,
@@ -61,7 +63,10 @@ export type UsCodeWork = {
 /** One cited section, with the paragraph path the citation names in it. */
 export type LocatedUsCodeCitation = {
   work: UsCodeWork;
-  /** Paragraph labels outermost first, as printed: `["a", "1", "A"]`. */
+  /**
+   * Paragraph labels outermost first, as printed: `["a", "1", "A"]`. An `l`
+   * that can only be a scanned `1`, as in `(a)(l)`, is a `1`.
+   */
   path: readonly string[];
   /** The citation runs on from here (`et seq.`). */
   openEnded: boolean;
@@ -150,7 +155,7 @@ export const usCodeWorkEli = (work: UsCodeWork): string =>
  * two revisions never share an index (`us-code-citations.corpus.test.ts` pins
  * the output of each).
  */
-export const US_CODE_READER_REVISION = 4;
+export const US_CODE_READER_REVISION = 5;
 
 type UsSectionIdentity =
   | { type: "section"; work: UsCodeWork; eli: string }
@@ -1061,7 +1066,9 @@ export const readUsCodeCitations = (input: string): UsCodeReading => {
     }
     const citation = located("usc", title, {
       section: canonicalSection("usc", section),
-      path: pathLabels(match.groups?.["path"] ?? ""),
+      path: [
+        ...readPrintedPath("usc", pathLabels(match.groups?.["path"] ?? "")),
+      ],
       openEnded: false,
       start: match.index,
       end: endOf(match),

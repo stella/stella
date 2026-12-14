@@ -784,6 +784,63 @@ test("a printed list of paths reads back as those paths or is counted undecided"
   expect(placed).toBeGreaterThan(undecided * 4);
 });
 
+test("a scanned 1 reads as 1 at a numeral level and as a letter at a letter level", () => {
+  let scannedOnes = 0;
+  assertProperty(
+    "a scanned 1 reads as 1 at a numeral level and as a letter at a letter level",
+    fc.property(
+      fc.constantFrom("42 U.S.C. § 1983", "20 C.F.R. § 404.1520"),
+      fc.array(
+        fc.array(fc.oneof(fc.constant(0), fc.nat({ max: 25 })), {
+          minLength: 2,
+          maxLength: 6,
+        }),
+        { minLength: 1, maxLength: 5 },
+      ),
+      fc.constantFrom(", ", ", and ", " and ", " or "),
+      (cited, entries, joiner) => {
+        const levels = CODE_LEVELS[cited];
+        const paths = entries.map((places) =>
+          markersOf(levels, places.slice(0, levels.length)),
+        );
+        const scanned = paths.map((markers) =>
+          // `(l)(l)` leaves open which of the two is the digit.
+          markers[0] === "l"
+            ? markers
+            : markers.map((marker) => (marker === "1" ? "l" : marker)),
+        );
+        const read = (list: readonly (readonly string[])[]) => {
+          const { citations, undecided, refused } = readUsCodeCitations(
+            `${cited}${list.map(printedPath).join(joiner)}`,
+          );
+          return {
+            paths: citations.map(({ path: labels }) => labels),
+            undecided,
+            refused,
+          };
+        };
+        expect({ scanned, read: read(scanned) }).toEqual({
+          scanned,
+          read: read(paths),
+        });
+        scannedOnes += scanned.flatMap((markers) =>
+          markers.slice(1).filter((marker) => marker === "l"),
+        ).length;
+
+        const letter = ["l", ...(paths[0] ?? []).slice(1)];
+        expect(read([letter]).paths).toEqual([letter]);
+        expect(read([["k"], ["l"], ["m"]]).paths).toEqual([
+          ["k"],
+          ["l"],
+          ["m"],
+        ]);
+      },
+    ),
+    { numRuns: 400, seed: propertySeed() },
+  );
+  expect(scannedOnes).toBeGreaterThan(100);
+});
+
 test("a citation followed by another form yields only its own section", () => {
   const year = fc.integer({ min: 1900, max: 2030 }).map(String);
   const volume = fc.integer({ min: 1, max: 999 }).map(String);

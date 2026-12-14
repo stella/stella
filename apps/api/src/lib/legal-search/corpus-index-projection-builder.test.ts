@@ -1971,6 +1971,47 @@ test("case_law_v13 writes the keys of the sections the text cites on every passa
   for (const document of build(TWO_PASSAGES.text).documents) {
     expect(document).not.toHaveProperty("provision_keys");
   }
+  // A section only another edition cites is one the decision cites.
+  const [, paragraph] = SUMMARY_AST.blocks;
+  const citing = (id: string, plainText: string) =>
+    ({
+      ...paragraph,
+      id,
+      anchorId: id,
+      plainText,
+      inlines: [{ type: "text", text: plainText }],
+    }) satisfies DocumentAst["blocks"][number];
+  const primary = citing("b1", "The claim arises under 42 U.S.C. § 1983.");
+  const inEditions = buildCaseLawProjection({
+    manifest: CORPUS_INDEX_MANIFESTS.case_law_v13,
+    input: US_DECISION,
+    payload: {
+      text: primary.plainText,
+      ast: {
+        ...SUMMARY_AST,
+        blocks: [primary],
+        furtherEditions: [
+          {
+            sourceRowId: "22",
+            blocks: [citing("b2", "See 28 U.S.C. § 1331.")],
+          },
+          {
+            sourceRowId: "23",
+            blocks: [citing("b3", "See 42 U.S.C. § 1983.")],
+          },
+        ],
+      } satisfies DocumentAst,
+    },
+    revision: REVISION,
+    projectionEpoch: 1n,
+  });
+  expect(inEditions.documents.length).toBeGreaterThan(1);
+  for (const document of inEditions.documents) {
+    expect(document.provision_keys).toEqual([
+      "28 U.S.C. 1331|s1331",
+      "42 U.S.C. 1983|s1983",
+    ]);
+  }
   // A group whose keys come from recorded links reads none from the text.
   expect(
     buildCaseLawProjection({
