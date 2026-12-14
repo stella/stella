@@ -720,6 +720,9 @@
     "transcribing": "Teen tekstiks…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Puudutage Ava klaviatuuri seaded ja lülitage stella sisse.",
+    "androidSetupMic": "Lubage juurdepääs mikrofonile, et klaviatuur saaks otse salvestada.",
+    "androidSetupSwitch": "Puudutage Vaheta klaviatuuri või klaviatuuriikooni mis tahes rakenduses ja valige stella.",
     "fullAccessBody": "Klaviatuur ei tohi mikrofoni kasutada, seega salvestab ja teeb teksti selle eest rakendus stella, nagu vestluseski. Täielik juurdepääs lubab selle iPhone’i klaviatuuril ja rakendusel anda teineteisele edasi dikteerimise alguse ja lõpu ning selle teksti. Klaviatuur ei talleta midagi sellest, mida kirjutate, ega loo ise võrguühendust.",
     "fullAccessNotSeen": "Klaviatuur pole veel täieliku juurdepääsuga töötanud.",
     "fullAccessOn": "Klaviatuur töötab täieliku juurdepääsuga.",
@@ -731,6 +734,7 @@
     "micDenied": "stella ei tohi mikrofoni kasutada. Lubage see seadetes.",
     "micFailed": "Mikrofoni ei õnnestunud sisse lülitada. Proovige uuesti.",
     "micOff": "Mikrofon on välja lülitatud. Dikteerimiseks puudutage klaviatuuri mikrofoni.",
+    "openKeyboardSettings": "Ava klaviatuuri seaded",
     "openSettings": "Ava seaded",
     "recordingHere": "Salvestan stella klaviatuuri jaoks. Minge tagasi rakendusse, kus kirjutasite, vasakus ülanurgas oleva tagasilingi või alaserva pühkimisega, ja peatage dikteerimine klaviatuurilt.",
     "settingsHint": "Dikteerige klaviatuuri mikrofoniga ükskõik millisesse rakendusse.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Lülitage samal kuval sisse „Luba täielik juurdepääs“.",
     "setupSwitch": "Hoidke mis tahes rakenduses all gloobuseklahvi ja valige stella.",
     "setupTitle": "Sisselülitamine",
+    "switchKeyboard": "Vaheta klaviatuuri",
     "title": "stella klaviatuur",
     "warmActive": "Mikrofon jääb valmis kuni {time}.",
     "warmHint": "Valitud aja jooksul hoiab stella pärast dikteerimist mikrofoni taustal avatuna, nii et järgmine algab otse klaviatuurilt. iOS näitab sel ajal mikrofoni indikaatorit. Midagi ei salvestata ega saadeta enne, kui puudutate klaviatuuri mikrofoni. Väljalülitatuna avab klaviatuur iga dikteerimise jaoks stella.",

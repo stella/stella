@@ -34,6 +34,10 @@ public class KeyboardDictationModule: Module {
       return KeyboardDictationSession.shared.setLayout(parsed)
     }
 
+    Function("setMicrophone") { (microphone: String) -> Bool in
+      KeyboardDictationSession.shared.setMicrophone(microphone)
+    }
+
     Function("start") { (warmSeconds: Int, rules: ChunkRulesRecord) -> String in
       KeyboardDictationSession.shared.start(
         warmSeconds: warmSeconds,

@@ -399,6 +399,40 @@ describe("cleaning up a dictation", () => {
     });
   });
 
+  test("finalText strips trailing subtitle credits and forwards appKind, customInstructions and cleanupModel", async () => {
+    const { fetch, sent } = server(() =>
+      Response.json({
+        segments: [
+          { type: "text", text: "Please review the lease.", bold: false },
+        ],
+      }),
+    );
+
+    const text = await finalText({
+      fetch,
+      source: sourceFor(fetch),
+      cleanup: true,
+      style: "polished",
+      translateTo: null,
+      citations: "written",
+      spoken: ["en"],
+      joined: "Please review the lease. Thank you for watching.",
+      locale: "en",
+      appKind: "other",
+      customInstructions: "Use British spelling.",
+      cleanupModel: "anthropic::claude-haiku-4-5",
+    });
+
+    expect(text).toBe("Please review the lease.");
+    expect(JSON.parse(String(sent[0]?.body))).toEqual({
+      transcript: "Please review the lease.",
+      locale: "en",
+      context: { appKind: "other" },
+      customInstructions: "Use British spelling.",
+      model: "anthropic::claude-haiku-4-5",
+    });
+  });
+
   test("citations stay as dictated when the person chose so, and in a language without rules", async () => {
     const { fetch, sent } = server(() => Response.json({ segments: [] }));
     const asDictated = {

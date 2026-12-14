@@ -720,6 +720,9 @@
     "transcribing": "Přepisuji…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Klepněte na Otevřít nastavení klávesnice a zapněte stella.",
+    "androidSetupMic": "Povolte přístup k mikrofonu, aby klávesnice mohla přímo nahrávat.",
+    "androidSetupSwitch": "Klepněte na Přepnout klávesnici nebo na ikonu klávesnice v libovolné aplikaci a vyberte stella.",
     "fullAccessBody": "Klávesnice nesmí používat mikrofon, proto za ni nahrává a přepisuje aplikace stella, stejně jako v konverzaci. Plný přístup umožní klávesnici a aplikaci v tomto iPhonu předávat si začátek a konec diktátu i jeho text. Klávesnice si nic z toho, co píšete, neukládá a sama se k síti nepřipojuje.",
     "fullAccessNotSeen": "Klávesnice zatím neběžela s plným přístupem.",
     "fullAccessOn": "Klávesnice běží s plným přístupem.",
@@ -731,6 +734,7 @@
     "micDenied": "Aplikace stella nesmí používat mikrofon. Povolte ho v Nastavení.",
     "micFailed": "Mikrofon se nepodařilo zapnout. Zkuste to znovu.",
     "micOff": "Mikrofon je vypnutý. Pro diktování klepněte na mikrofon na klávesnici.",
+    "openKeyboardSettings": "Otevřít nastavení klávesnice",
     "openSettings": "Otevřít Nastavení",
     "recordingHere": "Nahrávám pro klávesnici stella. Vraťte se do aplikace, ve které jste psali, odkazem zpět vlevo nahoře nebo přejetím po spodním okraji, a diktát zastavte na klávesnici.",
     "settingsHint": "Diktujte do libovolné aplikace mikrofonem na klávesnici.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Na stejné obrazovce zapněte Povolit plný přístup.",
     "setupSwitch": "V libovolné aplikaci podržte klávesu se zeměkoulí a vyberte stella.",
     "setupTitle": "Zapnutí",
+    "switchKeyboard": "Přepnout klávesnici",
     "title": "Klávesnice stella",
     "warmActive": "Mikrofon zůstane zapnutý do {time}.",
     "warmHint": "Po zvolenou dobu nechá stella po diktátu mikrofon zapnutý na pozadí, takže další diktát začne rovnou z klávesnice. iOS mezitím ukazuje indikátor mikrofonu. Nic se nenahrává ani neodesílá, dokud neklepnete na mikrofon na klávesnici. Při volbě Vypnuto otevře klávesnice pro každý diktát aplikaci stella.",

@@ -4,7 +4,7 @@ import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
 import { Stack } from "expo-router";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -15,8 +15,10 @@ import { useKeyboardStatus } from "@/components/use-keyboard-status";
 import { CheckIcon } from "@/icons.gen";
 import {
   endKeyboardSession,
+  openKeyboardInputMethodSettings,
   setKeepWarm,
   setKeyboardLayout,
+  showKeyboardInputMethodPicker,
   startKeyboardSession,
 } from "@/native/keyboard-dictation";
 import {
@@ -35,6 +37,10 @@ import { useUiColors } from "@/theme";
 const KeyboardSetupScreen = () => {
   const t = useTranslations("keyboardDictation");
   const { refresh, status } = useKeyboardStatus();
+  const isAndroid = Platform.OS === "android";
+  const setupSteps = isAndroid
+    ? [t("androidSetupEnable"), t("androidSetupMic"), t("androidSetupSwitch")]
+    : [t("setupAdd"), t("setupFullAccess"), t("setupSwitch")];
 
   return (
     <ScrollView
@@ -51,45 +57,71 @@ const KeyboardSetupScreen = () => {
           </Text>
         </View>
         <View className="border-border bg-card gap-3 rounded-xl border p-4">
-          {[t("setupAdd"), t("setupFullAccess"), t("setupSwitch")].map(
-            (step, index) => (
-              <View className="flex-row gap-3" key={step}>
-                <Text variant="rowTitle">{index + 1}.</Text>
-                <Text className="flex-1">{step}</Text>
-              </View>
-            ),
+          {setupSteps.map((step, index) => (
+            <View className="flex-row gap-3" key={step}>
+              <Text variant="rowTitle">{index + 1}.</Text>
+              <Text className="flex-1">{step}</Text>
+            </View>
+          ))}
+          {isAndroid ? (
+            <View className="gap-2">
+              <Button
+                onPress={() => {
+                  if (!openKeyboardInputMethodSettings()) {
+                    void Linking.openSettings();
+                  }
+                }}
+                variant="outline"
+              >
+                {t("openKeyboardSettings")}
+              </Button>
+              <Button
+                onPress={() => {
+                  void requestRecordingPermissionsAsync();
+                  showKeyboardInputMethodPicker();
+                }}
+                variant="outline"
+              >
+                {t("switchKeyboard")}
+              </Button>
+            </View>
+          ) : (
+            <Button
+              onPress={() => {
+                void Linking.openSettings();
+              }}
+              variant="outline"
+            >
+              {t("openSettings")}
+            </Button>
           )}
-          <Button
-            onPress={() => {
-              void Linking.openSettings();
-            }}
-            variant="outline"
-          >
-            {t("openSettings")}
-          </Button>
         </View>
-        <View className="px-1">
-          <Text variant="caption">
-            {status === null || status.keyboardSeenAt === null
-              ? t("fullAccessNotSeen")
-              : t("fullAccessOn")}
-          </Text>
-        </View>
+        {isAndroid ? null : (
+          <View className="px-1">
+            <Text variant="caption">
+              {status === null || status.keyboardSeenAt === null
+                ? t("fullAccessNotSeen")
+                : t("fullAccessOn")}
+            </Text>
+          </View>
+        )}
       </View>
-      <View className="gap-2">
-        <View className="px-1">
-          <Text accessibilityRole="header" variant="section">
-            {t("fullAccessTitle")}
-          </Text>
+      {isAndroid ? null : (
+        <View className="gap-2">
+          <View className="px-1">
+            <Text accessibilityRole="header" variant="section">
+              {t("fullAccessTitle")}
+            </Text>
+          </View>
+          <View className="border-border bg-card rounded-xl border p-4">
+            <Text>{t("fullAccessBody")}</Text>
+          </View>
         </View>
-        <View className="border-border bg-card rounded-xl border p-4">
-          <Text>{t("fullAccessBody")}</Text>
-        </View>
-      </View>
+      )}
       {status === null ? null : (
         <LayoutSetting layout={status.layout} onChange={refresh} />
       )}
-      {status === null ? null : (
+      {isAndroid || status === null ? null : (
         <KeepWarmSetting
           keepWarm={status.keepWarm}
           onChange={refresh}

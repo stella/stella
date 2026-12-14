@@ -720,6 +720,9 @@
     "transcribing": "Verčiama tekstu…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Bakstelėkite Atidaryti klaviatūros nustatymus ir įjunkite stella.",
+    "androidSetupMic": "Leiskite prieigą prie mikrofono, kad klaviatūra galėtų įrašyti tiesiogiai.",
+    "androidSetupSwitch": "Bakstelėkite Perjungti klaviatūrą arba klaviatūros piktogramą bet kurioje programoje ir pasirinkite stella.",
     "fullAccessBody": "Klaviatūra negali naudoti mikrofono, todėl už ją įrašo ir tekstu paverčia programa stella, kaip ir pokalbyje. Visiška prieiga leidžia šio iPhone klaviatūrai ir programai perduoti viena kitai diktavimo pradžią, pabaigą ir jo tekstą. Klaviatūra nesaugo nieko, ką rašote, ir pati neprisijungia prie tinklo.",
     "fullAccessNotSeen": "Klaviatūra dar neveikė su visiška prieiga.",
     "fullAccessOn": "Klaviatūra veikia su visiška prieiga.",
@@ -731,6 +734,7 @@
     "micDenied": "Programai stella neleidžiama naudoti mikrofono. Leiskite tai nustatymuose.",
     "micFailed": "Mikrofono įjungti nepavyko. Bandykite dar kartą.",
     "micOff": "Mikrofonas išjungtas. Kad diktuotumėte, bakstelėkite klaviatūros mikrofoną.",
+    "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
     "openSettings": "Atidaryti nustatymus",
     "recordingHere": "Įrašoma stella klaviatūrai. Grįžkite į programą, kurioje rašėte, grįžimo nuoroda viršuje kairėje arba perbraukdami apatiniu kraštu, ir sustabdykite diktavimą klaviatūroje.",
     "settingsHint": "Diktuokite į bet kurią programą klaviatūros mikrofonu.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Tame pačiame ekrane įjunkite „Leisti visišką prieigą“.",
     "setupSwitch": "Bet kurioje programoje palaikykite gaublio klavišą ir pasirinkite stella.",
     "setupTitle": "Įjungimas",
+    "switchKeyboard": "Perjungti klaviatūrą",
     "title": "stella klaviatūra",
     "warmActive": "Mikrofonas liks parengtas iki {time}.",
     "warmHint": "Pasirinktą laiką po diktavimo stella laiko mikrofoną atidarytą fone, todėl kitas diktavimas prasideda iškart iš klaviatūros. Tuo metu iOS rodo mikrofono indikatorių. Niekas neįrašoma ir nesiunčiama, kol nebakstelėsite klaviatūros mikrofono. Kai parinktis išjungta, klaviatūra kiekvienam diktavimui atidaro stella.",

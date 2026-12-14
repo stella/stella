@@ -720,6 +720,9 @@
     "transcribing": "Trascrizione…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Tocca Apri impostazioni tastiera e attiva stella.",
+    "androidSetupMic": "Consenti l’accesso al microfono affinché la tastiera possa registrare direttamente.",
+    "androidSetupSwitch": "Tocca Cambia tastiera o l’icona della tastiera in qualsiasi app e scegli stella.",
     "fullAccessBody": "Una tastiera non può usare il microfono, quindi l’app stella registra e trascrive al suo posto, come in una chat. Accesso completo permette alla tastiera e all’app su questo iPhone di scambiarsi l’inizio e la fine di una dettatura e il suo testo. La tastiera non conserva nulla di ciò che scrivi e non effettua alcuna connessione di rete propria.",
     "fullAccessNotSeen": "La tastiera non è ancora stata eseguita con Accesso completo.",
     "fullAccessOn": "La tastiera è in esecuzione con Accesso completo.",
@@ -731,6 +734,7 @@
     "micDenied": "stella non può usare il microfono. Consentilo in Impostazioni.",
     "micFailed": "Non è stato possibile aprire il microfono. Riprova.",
     "micOff": "Il microfono è disattivato. Tocca il microfono della tastiera per dettare.",
+    "openKeyboardSettings": "Apri impostazioni tastiera",
     "openSettings": "Apri Impostazioni",
     "recordingHere": "Registrazione per la tastiera stella. Torna all’app in cui stavi scrivendo, con il link in alto a sinistra o con uno scorrimento lungo il bordo inferiore, e ferma la dettatura dalla tastiera.",
     "settingsHint": "Detta in qualsiasi app con il microfono della tastiera.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Nella stessa schermata, attiva Consenti accesso completo.",
     "setupSwitch": "In qualsiasi app, tieni premuto il tasto globo e scegli stella.",
     "setupTitle": "Attivala",
+    "switchKeyboard": "Cambia tastiera",
     "title": "Tastiera stella",
     "warmActive": "Il microfono resta pronto fino alle {time}.",
     "warmHint": "Quando è pronto, stella tiene il microfono aperto in background dopo una dettatura, così la successiva parte direttamente dalla tastiera. Nel frattempo iOS mostra l’indicatore del microfono. Nulla viene registrato o inviato finché non tocchi il microfono della tastiera. Se è disattivato, la tastiera apre stella a ogni dettatura.",
