@@ -506,8 +506,8 @@ export const selectReconciliationWorkUnit = ({
       (left, right) =>
         // An expired proof never stamps coverage. Give the other due tips
         // their ordinary priority before restarting that unfinished listing.
-        Number(left.slice === drainingTip) -
-          Number(right.slice === drainingTip) ||
+        (left.slice === drainingTip ? 1 : 0) -
+          (right.slice === drainingTip ? 1 : 0) ||
         left.checkedAtMs - right.checkedAtMs ||
         compareSlicesDescending(left.slice, right.slice),
     )
