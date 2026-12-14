@@ -1261,6 +1261,37 @@ describe("my week", () => {
     });
   });
 
+  test("week navigation shares the compact action styling and keeps link destinations", async () => {
+    serveWeek({ entries: [draftEntry()], suggestions: [], pendingCount: 2 });
+    mount();
+
+    const action = await screen.findByRole("button", {
+      name: messages.common.logTime,
+    });
+    const dateRange = screen.getByRole("button", { name: /\d.* – .*\d/u });
+    const compactMetrics = expect.arrayContaining([
+      "text-sm",
+      "sm:text-xs",
+      "h-8",
+      "sm:h-7",
+    ]);
+    for (const control of [action, dateRange]) {
+      expect([...control.classList]).toEqual(compactMetrics);
+    }
+    const links = [
+      {
+        name: messages.billing.timeReport.title,
+        href: "/time/report",
+      },
+      { name: "2 entries to approve", href: "/time/approvals" },
+    ];
+    for (const { name, href } of links) {
+      const link = await screen.findByRole("link", { name });
+      expect(link.getAttribute("href")).toBe(href);
+      expect([...link.classList]).toEqual(compactMetrics);
+    }
+  });
+
   test("a member approving entries assigned to them sees what waits", async () => {
     serveWeek({ entries: [draftEntry()], suggestions: [], pendingCount: 2 });
     mount(MONDAY, "member");

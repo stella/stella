@@ -1509,9 +1509,11 @@ const TemplateStudioChatInner = ({
         {threadVisible && (
           <ChatThreadCard
             onCollapse={() => setPanelOpen(false)}
+            persistedThread={data.threadExists ? threadRef : null}
             scrollRef={threadScrollRef}
           >
             <ChatThreadMessages
+              textDensity="compact"
               activitySession={activitySession}
               onAnswerEdited={refreshAnswers}
               answerRewriteAvailability={

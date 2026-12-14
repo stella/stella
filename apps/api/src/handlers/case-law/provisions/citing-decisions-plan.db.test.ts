@@ -83,7 +83,7 @@ const seedCitingDecisions = async (
       (id, source_id, case_number, court, country, language, source_url,
        decision_date, citation_authority)
     SELECT
-      md5('citing-plan-decision-' || n::text)::uuid,
+      overlay(overlay(md5('citing-plan-decision-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       ${sourceId}::uuid,
       'citing-plan-' || n::text,
       'Court',
@@ -100,8 +100,8 @@ const seedCitingDecisions = async (
        work_year, work_collection, unit, section, anchor, decision_date,
        sentence_text, span_start, span_end, confidence)
     SELECT
-      md5('citing-plan-link-' || n::text || '-' || mention.anchor)::uuid,
-      md5('citing-plan-decision-' || n::text)::uuid,
+      overlay(overlay(md5('citing-plan-link-' || n::text || '-' || mention.anchor) placing '4' from 13) placing '8' from 17)::uuid,
+      overlay(overlay(md5('citing-plan-decision-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       'CZE', ${WORK}::text, ${WORK_ELI}::text, 89, 2012, 'Sb.', 'section',
       mention.section, mention.anchor, DATE '2000-01-01' + n,
       'sentence ' || mention.anchor || ' ' || n::text,
@@ -120,8 +120,8 @@ const seedCitingDecisions = async (
        work_year, work_collection, unit, section, anchor, decision_date,
        sentence_text, span_start, span_end, confidence)
     SELECT
-      md5('citing-plan-unrelated-' || ${to}::text || '-' || k::text)::uuid,
-      md5('citing-plan-decision-' || ${to}::text)::uuid,
+      overlay(overlay(md5('citing-plan-unrelated-' || ${to}::text || '-' || k::text) placing '4' from 13) placing '8' from 17)::uuid,
+      overlay(overlay(md5('citing-plan-decision-' || ${to}::text) placing '4' from 13) placing '8' from 17)::uuid,
       'CZE', ${WORK}::text, ${WORK_ELI}::text, 89, 2012, 'Sb.', 'section',
       k, 'par_' || k::text, DATE '2000-01-01' + ${to}::integer,
       'sentence par_' || k::text,

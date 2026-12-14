@@ -31,6 +31,7 @@ import {
   MODEL_TEMPERATURE_POLICIES,
   normalizeModelCatalogId,
   REASONING_EFFORTS,
+  RECOMMENDED_CHAT_MODELS,
   resolveCurrentBYOKModelId,
   resolveDefaultModel,
   resolveReasoningEffort,
@@ -63,6 +64,63 @@ const OPENROUTER_GPT_56_MODEL_IDS = [
   "openai/gpt-5.6-terra",
   "openai/gpt-5.6-luna",
 ] as const;
+
+describe("GPT-6.3 Astra", () => {
+  test("recommends the current Astra and Sol products", () => {
+    const recommended = RECOMMENDED_CHAT_MODELS.map(
+      (modelId) => getModelDisplayMetadata(modelId)?.displayName,
+    );
+    expect(recommended).toContain("GPT-6.3 Astra");
+    expect(recommended).toContain("GPT-6.2 Sol");
+  });
+
+  test.each([
+    ["openai", "gpt-6.3-astra", "gpt-6.2-astra"],
+    ["openrouter", "openai/gpt-6.3-astra", "openai/gpt-6.2-astra"],
+  ] as const)(
+    "%s offers GPT-6.3 Astra alongside its selectable predecessor",
+    (provider, modelId, predecessor) => {
+      expect(BYOK_MODEL_OPTIONS[provider]).toContain(modelId);
+      expect(BYOK_MODEL_OPTIONS[provider]).toContain(predecessor);
+      expect(getModelDisplayMetadata(predecessor)?.supersededBy).toBe(modelId);
+      expect(getModelDisplayMetadata(modelId)).toEqual({
+        displayName: "GPT-6.3 Astra",
+        iconProvider: "openai",
+      });
+      expect(BYOK_DOCUMENT_INPUT_MODEL_OPTIONS[provider]).toContain(modelId);
+      expect(getModelImageInputCapability({ provider, modelId })).toBe(
+        "supported",
+      );
+      expect(supportsStreamingToolUse(modelId)).toBe(true);
+      expect(shouldEmitTemperature(modelId)).toBe(false);
+      expect(getContextWindowTokens(modelId)).toBe(922_000);
+      expect(getOutputTokenLimit(modelId)).toBe(128_000);
+      expect(getModelReasoningEfforts(modelId)).toEqual([
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+      ]);
+      expect(getModelRate(modelId)).toEqual({
+        kind: "input-token-tiered",
+        inputTokenThreshold: 272_000,
+        standard: {
+          inputPerMTok: 800_000,
+          outputPerMTok: 4_000_000,
+          cachedInputPerMTok: 40_000,
+          cachedWriteInputPerMTok: 1_000_000,
+        },
+        aboveThreshold: {
+          inputPerMTok: 1_600_000,
+          outputPerMTok: 6_000_000,
+          cachedInputPerMTok: 80_000,
+          cachedWriteInputPerMTok: 2_000_000,
+        },
+      });
+    },
+  );
+});
 
 describe("Claude Haiku 5.5 routes", () => {
   const routes = [

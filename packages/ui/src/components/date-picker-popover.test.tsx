@@ -51,6 +51,18 @@ describe("DatePickerPopover trigger", () => {
     }
   });
 
+  test("the toolbar variant uses compact button metrics at both breakpoints", () => {
+    const toolbar = triggerTag(
+      renderToStaticMarkup(
+        <DatePickerPopover onChange={noop} value={null} variant="toolbar" />,
+      ),
+    );
+
+    for (const metric of ["h-8", "sm:h-7", "text-sm", "sm:text-xs"]) {
+      expect(toolbar).toContain(metric);
+    }
+  });
+
   test("date-time mode shows the time in the locale's own format", () => {
     const czech = renderToStaticMarkup(
       <DatePickerPopover

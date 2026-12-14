@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} stulpeliai × {rows} eilutės = {answers, plural, one {# atsakymas} few {# atsakymai} many {# atsakymo} other {# atsakymų}}. Atsakymai naudoja biudžetą.",
+    "countSummary": "{columns, plural, one {# stulpelis} few {# stulpeliai} many {# stulpelio} other {# stulpelių}} × {rows, plural, one {# eilutė} few {# eilutės} many {# eilutės} other {# eilučių}} = {answers, plural, one {# atsakymas} few {# atsakymai} many {# atsakymo} other {# atsakymų}}. Atsakymai naudoja biudžetą.",
+    "eligibleAnswers": "{answers, plural, one {# atsakymas} few {# atsakymai} many {# atsakymo} other {# atsakymų}}. Atsakymai naudoja biudžetą.",
     "modelRefused": "Modelis atsisakė atsakyti",
     "noRowsToRun": "Šioje atrankoje nėra tinkamų eilučių.",
     "nothingFound": "Nieko nerasta",
     "nothingFoundInCutDocument": "Perskaitytoje dalyje nieko nerasta",
     "refusedBudget": "Nevykdyta: atsakymų biudžetas nepasiekiamas",
+    "replaceAnswers": "Šis vykdymas pakeis esamus atsakymus.",
     "rerunAllPage": "Vykdyti viską iš naujo (šiame puslapyje)",
     "rerunColumnPage": "Vykdyti stulpelį iš naujo (šiame puslapyje)",
+    "rerunSelected": "Vykdyti DI stulpelius iš naujo",
     "runColumnPage": "Vykdyti stulpelį (šiame puslapyje)",
     "runPageRows": "Vykdyti {count, plural, one {# šio puslapio eilutei} few {# šio puslapio eilutėms} many {# šio puslapio eilutės} other {# šio puslapio eilučių}}",
     "runRemainingPage": "Vykdyti likusius (šiame puslapyje)",

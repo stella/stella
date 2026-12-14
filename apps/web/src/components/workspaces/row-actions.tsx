@@ -177,6 +177,7 @@ export type VirtualAnchor = {
 };
 
 type RowActionsProps = {
+  selectionActions?: boolean;
   duplicatePresentation?: "menu-only" | "primary" | undefined;
   entity: WorkspaceEntity;
   ocrSource?: OcrSource | undefined;
@@ -375,6 +376,7 @@ const offerWhen = (
 ): boolean => sections.has(section) && condition;
 
 export const RowActions = ({
+  selectionActions,
   duplicatePresentation = "menu-only",
   entity,
   workspaceId,
@@ -1109,18 +1111,32 @@ export const RowActions = ({
   // handler is undefined, so the item hides.
   const openAction = offer(sections, "open", openVersionHistory);
   const editPagesAction = offer(sections, "edit-pages", openPDFPageEditor);
-  const chatAction = offer(sections, "chat", handleChatAbout);
+  const { menuChatAction, selectionChatButton } = placeChatAction(
+    offer(sections, "chat", handleChatAbout),
+    selectionActions,
+  );
   const offeredTranslationTarget =
     offer(sections, "translate", translationTarget) ?? null;
   const hasFeatureActions = [
     openAction,
     editPagesAction,
-    chatAction,
+    menuChatAction,
     offeredTranslationTarget,
   ].some((action) => action !== undefined && action !== null);
 
   return (
     <Menu onOpenChange={onOpenChange} open={open}>
+      {selectionChatButton}
+      {selectionActions &&
+        offer(
+          sections,
+          "file-operations",
+          <SelectionButtons
+            isDuplicating={isDuplicating}
+            onDuplicate={handleDuplicate}
+            onDelete={requestDelete}
+          />,
+        )}
       <RowDuplicatePrimaryAction
         label={t("common.duplicate")}
         onDuplicate={handleDuplicate}
@@ -1267,7 +1283,7 @@ export const RowActions = ({
           file={file}
           isBulk={isBulk}
           isFolder={isFolder}
-          onChatAbout={chatAction}
+          onChatAbout={menuChatAction}
           onOpenVersionHistory={openAction}
           onEditPages={editPagesAction}
           onTranslate={openTranslationDialog}
@@ -1337,6 +1353,83 @@ export const RowActions = ({
   );
 };
 
+const placeChatAction = (
+  action: (() => void) | undefined,
+  selectionActions: boolean | undefined,
+) => {
+  if (selectionActions && action !== undefined) {
+    return {
+      menuChatAction: undefined,
+      selectionChatButton: <SelectionChatButton onChatAbout={action} />,
+    };
+  }
+  return { menuChatAction: action, selectionChatButton: null };
+};
+
+export const SelectionChatButton = ({
+  onChatAbout,
+}: {
+  onChatAbout: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <CapabilityAction action={{ capability: "ai" }} surface="control">
+      {(capabilityProps) => (
+        <Button
+          size="sm"
+          variant="ghost"
+          tooltip={t("common.askInChat")}
+          onClick={onChatAbout}
+          {...capabilityProps}
+        >
+          <MessageSquareIcon />
+          <span className="@max-xl/selection:sr-only">{t("common.ask")}</span>
+        </Button>
+      )}
+    </CapabilityAction>
+  );
+};
+
+const SelectionButtons = ({
+  isDuplicating,
+  onDuplicate,
+  onDelete,
+}: {
+  isDuplicating: boolean;
+  onDuplicate: () => Promise<void>;
+  onDelete: () => void;
+}) => {
+  const t = useTranslations();
+  const duplicateLabel = isDuplicating
+    ? t("common.duplicating")
+    : t("common.duplicate");
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        tooltip={duplicateLabel}
+        disabled={isDuplicating}
+        disabledReason={t("workspaces.duplicatingRow")}
+        onClick={() =>
+          detached(onDuplicate(), "row-actions.duplicate-selection")
+        }
+      >
+        <DuplicateIcon />
+        <span className="@max-xl/selection:sr-only">{duplicateLabel}</span>
+      </Button>
+      <Button
+        size="sm"
+        tooltip={t("common.delete")}
+        variant="destructive-ghost"
+        onClick={onDelete}
+      >
+        <Trash2Icon />
+        <span className="@max-xl/selection:sr-only">{t("common.delete")}</span>
+      </Button>
+    </>
+  );
+};
 type RowDuplicatePrimaryActionProps = {
   label: string;
   onDuplicate: () => Promise<void>;

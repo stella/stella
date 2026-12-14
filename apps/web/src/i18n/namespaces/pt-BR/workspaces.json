@@ -1138,9 +1138,11 @@
           "timeline": "Visualização da linha do tempo"
         }
       },
+      "askAboutMatter": "Perguntar sobre o caso",
       "matterDetails": "Detalhes do caso",
       "membersCount": "{count, plural, one {# membro} many {# membros} other {# membros}}",
       "nextDeadline": "Próximo prazo",
+      "noUpcomingTasks": "Nenhuma tarefa prevista",
       "openTasks": "Agenda aberta",
       "recentActivity": "Atividade recente",
       "timeAndTeam": "Tempo e equipe",

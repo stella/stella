@@ -38,6 +38,8 @@ const { locateSelection } =
   await import("@/components/pdf/annotations/document-mark-anchor.logic");
 const { DETACHED_REASON, placeMark } =
   await import("@stll/api-contract/pdf-mark-placement");
+const { DocumentCommentPreview } =
+  await import("@/components/pdf/annotations/document-mark-bar");
 const { DOCUMENT_MARK_BOX_ATTRIBUTE, DocumentMarkBoxes } =
   await import("@/components/pdf/annotations/document-mark-boxes");
 const { DocumentMarksPanel } =
@@ -302,6 +304,35 @@ const markOn = (overrides: Partial<DocumentMark>): DocumentMark => {
     ...overrides,
   };
 };
+
+test("the comment preview shows its author and avatar outside the page layer", async () => {
+  const mark = markOn({});
+  const rootRef = createRef<HTMLDivElement>();
+  const view = render(
+    <Providers>
+      <div ref={rootRef}>
+        <DocumentMarkBoxes
+          active={null}
+          hovered={mark}
+          marks={[mark]}
+          viewport={{
+            convertToViewportPoint: (x: number, y: number) => [x, 1000 - y],
+          }}
+        />
+      </div>
+      <DocumentCommentPreview mark={mark} rootRef={rootRef} />
+    </Providers>,
+  );
+  await act(async () => {
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+  });
+  expect(view.container.textContent).not.toContain("Check the delivery term.");
+  expect(view.getByText("Check the delivery term.")).toBeDefined();
+  expect(view.getByText("Alex Novák")).toBeDefined();
+  expect(view.baseElement.querySelector('[data-slot="avatar"]')).not.toBeNull();
+});
 
 test("a placed mark is drawn on its page, a detached one is listed with its quote, and the author removes a comment", async () => {
   const placed = markOn({});

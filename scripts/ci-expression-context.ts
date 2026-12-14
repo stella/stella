@@ -248,7 +248,7 @@ const DEFAULT_STEP_OUTPUTS: Record<string, Record<string, string>> = {
     playwright: "",
     postgres: "",
     quickwit: "",
-    "quickwit-v093": "",
+    "quickwit-v09": "",
     redis: "",
     rustfs: "",
     valkey: "",

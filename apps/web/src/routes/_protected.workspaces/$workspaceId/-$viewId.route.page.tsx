@@ -11,12 +11,16 @@ import type { WorkspaceView } from "@/lib/types";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { selectAvailableWorkspaceView } from "@/lib/workspaces/queries/views.logic";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
-import { hasViewToolbar } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-chrome.logic";
+import { OverviewChatAction } from "@/routes/_protected.workspaces/$workspaceId/-components/view/overview-chat-action";
 import { ViewSwitcher } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-switcher";
-import { ViewToolbar } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar";
+import {
+  SelectionActions,
+  ViewToolbar,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar";
 
 import {
   ViewBodySlot,
+  ViewChromeActions,
   ViewChromeRowFace,
   ViewShellFace,
 } from "./-$viewId.route.pending";
@@ -111,6 +115,11 @@ function ViewShell({ activeView, workspaceId }: ViewContentProps) {
 
   return (
     <ViewShellFace
+      selection={
+        activeView.layout.type === "table" && (
+          <SelectionActions view={activeView} workspaceId={workspaceId} />
+        )
+      }
       bodyAnchor={
         guideAnchor(
           GUIDE_ANCHORS.tabularReviewTable,
@@ -121,13 +130,16 @@ function ViewShell({ activeView, workspaceId }: ViewContentProps) {
         <ViewChromeRow
           activeViewId={activeView.id}
           toolbar={
-            hasViewToolbar(activeView) ? (
+            <ViewChromeActions
+              view={activeView}
+              overview={<OverviewChatAction workspaceId={workspaceId} />}
+            >
               <ViewToolbar
                 paneRef={paneRef}
                 view={activeView}
                 workspaceId={workspaceId}
               />
-            ) : null
+            </ViewChromeActions>
           }
           workspaceId={workspaceId}
         />

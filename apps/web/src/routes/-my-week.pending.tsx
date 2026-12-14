@@ -56,9 +56,9 @@ export const MyWeekPending = framePendingView(() => {
             <ButtonFace size="sm" variant="default">
               <PendingText id="common.logTime" />
             </ButtonFace>
-            <span className="text-foreground opacity-64">
+            <ButtonFace size="sm" variant="link">
               <PendingText id="billing.timeReport.title" />
-            </span>
+            </ButtonFace>
           </>
         }
       />

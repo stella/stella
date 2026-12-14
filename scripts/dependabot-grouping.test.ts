@@ -43,7 +43,6 @@ const parseBunIgnores = (source: string) => {
 type IgnorePolicy =
   | {
       readonly blocker: string;
-      readonly repositoryBlocker: string | undefined;
       readonly type: "upstream_blocker";
     }
   | {
@@ -62,7 +61,6 @@ const ignorePolicies = {
   },
   "@formatjs/icu-messageformat-parser": {
     blocker: "intl-messageformat",
-    repositoryBlocker: undefined,
     type: "upstream_blocker",
   },
   expo: {
@@ -74,11 +72,6 @@ const ignorePolicies = {
     reason:
       "Expo packages ship as one SDK-coordinated major and are upgraded together.",
     type: "documented_policy",
-  },
-  katex: {
-    blocker: "@streamdown/math",
-    repositoryBlocker: "packages/markdown-editor/package.json",
-    type: "upstream_blocker",
   },
   "react-native": {
     type: "expo_sdk",
@@ -350,21 +343,14 @@ describe("Dependabot dependency groups", () => {
             Bun.semver.satisfies(candidate, ignore.versions.at(0) ?? ""),
           ).toBe(true);
 
-          const blockerPaths = [
-            `${repositoryRoot}/node_modules/${policy.blocker}/package.json`,
-            ...(policy.repositoryBlocker === undefined
-              ? []
-              : [`${repositoryRoot}/${policy.repositoryBlocker}`]),
-          ];
-          const blockerRanges = await Promise.all(
-            blockerPaths.map(async (blockerPath) =>
-              readDeclaredRange(
-                await readManifest(blockerPath),
-                dependency,
-                blockerPath,
-              ),
+          const blockerPath = `${repositoryRoot}/node_modules/${policy.blocker}/package.json`;
+          const blockerRanges = [
+            readDeclaredRange(
+              await readManifest(blockerPath),
+              dependency,
+              blockerPath,
             ),
-          );
+          ];
           const unblocked = firstUnblockedIgnoredVersion({
             blockerRanges,
             ignoredCeiling: undefined,
@@ -551,6 +537,45 @@ describe("Dependabot dependency groups", () => {
         `/${file.split("/").slice(0, -1).join("/")}`,
       );
     }
+  });
+
+  // A Cargo workspace outside the list never gets crate updates, and a
+  // directory without a lockfile fails every update run.
+  test("watches the directory of every tracked Cargo.lock", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(
+        new URL("../.github/dependabot.yml", import.meta.url),
+      ).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const cargoUpdates = dependabot["updates"]
+      .filter(isRecord)
+      .filter((update) => update["package-ecosystem"] === "cargo");
+    expect(cargoUpdates).toHaveLength(1);
+    expect(cargoUpdates[0]).not.toHaveProperty("directory");
+    const watched = readStringArray(
+      cargoUpdates[0]?.["directories"],
+      "cargo directories",
+    );
+
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
+      cwd: repositoryRoot,
+    });
+    expect(tracked.exitCode).toBe(0);
+    const lockDirectories = [
+      ...new Set(
+        tracked.stdout
+          .toString()
+          .split("\0")
+          .filter((file) => file.split("/").at(-1) === "Cargo.lock")
+          .map((file) => `/${file.split("/").slice(0, -1).join("/")}`),
+      ),
+    ].toSorted();
+
+    expect(lockDirectories.length).toBeGreaterThan(0);
+    expect(watched).toEqual(lockDirectories);
   });
 
   // "/" covers only .github/workflows, so composite actions need their own

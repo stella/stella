@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 
 import { InspectorEntityTab } from "../inspector/entity-tab";
-import { DocumentIdentityBadge } from "./document-identity-badge";
+import {
+  DocumentIdentityBadge,
+  DocumentRailReference,
+} from "./document-identity-badge";
 import {
   caseNumberIdentityLabels,
   statuteIdentityLabels,
@@ -126,3 +129,25 @@ describe("document identity badge", () => {
     },
   );
 });
+
+test.each([
+  ["ÚOHS-R0159/2026/VZ", "ÚOHS", "R0159/26"],
+  ["ÚOHS-S0324/2026/VZ", "ÚOHS", "S0324/26"],
+  ["25 Cdo 1234/2019", "25 Cdo", "1234/19"],
+  ["I. ÚS 1684/24", "I. ÚS", "1684/24"],
+  ["2 BvR 1/04", "2 BvR", "1/04"],
+  ["C-359/25", "", "C-359/25"],
+  ["2026 UKSC 12", "", "2026 UKSC 12"],
+])(
+  "a rail tab separates the identifying part of %s",
+  (caseNumber, caption, number) => {
+    const result = renderToStaticMarkup(
+      <DocumentRailReference identity={{ kind: "caseNumber", caseNumber }} />,
+    );
+    expect(result).toContain(`aria-label="${caseNumber}"`);
+    if (caption) {
+      expect(result).toContain(`>${caption}</bdi>`);
+    }
+    expect(result).toContain(`>${number}</bdi>`);
+  },
+);
