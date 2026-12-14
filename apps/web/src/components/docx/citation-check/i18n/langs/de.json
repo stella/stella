@@ -13,6 +13,7 @@
     "heldAsOtherKind": "Die Rechtsprechungsdatenbank enthält {citation} nur als:",
     "noPassage": "Keine einzelne Textstelle der Entscheidung trägt diesen Befund.",
     "notFound": "Keine Entscheidung zu {citation} in der Rechtsprechungsdatenbank",
+    "notFullyChecked": "{citation} wurde nicht vollständig mit der Rechtsprechungsdatenbank abgeglichen.",
     "probability": "{probability, number, percent} wahrscheinlich",
     "showPassage": "Textstelle anzeigen",
     "supports": "Stützt",

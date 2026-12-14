@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { isDecisionTypeKind } from "./case-law-decision-types";
 import { decisionReviewsSchema } from "./case-law-reviews";
+import { DECISION_IDENTITY_MATCHES } from "./decision-query-intent";
 import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
 
 export const WORDING_MISS = {
@@ -42,6 +43,18 @@ export const legalAnswerBasisSchema = v.strictObject({
   sourceDocument: v.optional(v.pipe(v.string(), v.maxLength(64))),
 });
 export type LegalAnswerBasis = v.InferOutput<typeof legalAnswerBasisSchema>;
+
+/**
+ * How far a served "not found" was read. The API and its clients roll out
+ * separately, so an answer may come from another release: one that does not
+ * state its basis was not shown to be complete.
+ */
+export const servedCompleteness = (
+  served: unknown,
+): LegalAnswerBasis["completeness"] => {
+  const read = v.safeParse(legalAnswerBasisSchema, served);
+  return read.success ? read.output.completeness : "unchecked";
+};
 
 const legalResolveCandidateSchema = v.strictObject({
   decisionId: v.string(),
@@ -115,6 +128,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
     decisionDate: v.nullable(v.string()),
     language: v.string(),
     languageAlternates: v.array(legalResolveDecisionAlternateSchema),
+    identityMatch: v.picklist(DECISION_IDENTITY_MATCHES),
     readerUrl: v.string(),
     text: legalResolveDecisionTextSchema,
     appealReviews: decisionReviewsSchema,
@@ -226,7 +240,7 @@ export const legalResolveResponseSchema = v.variant("status", [
     otherCourtCandidates: otherCourtCandidatesSchema,
     /** Set on `other_kind_held`: what the number holds instead. */
     heldDecisions: v.optional(v.array(heldDecisionSchema)),
-    /** Set on a decision's `no_exact_identity`. */
+    /** Set on every decision that was not found. */
     coverage: v.optional(decisionAbsenceCoverageSchema),
   }),
   v.strictObject({

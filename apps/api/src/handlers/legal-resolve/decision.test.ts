@@ -303,6 +303,7 @@ describe("decision legal resolution", () => {
       document: {
         kind: "decision",
         decisionId: expect.any(String),
+        identityMatch: "exact",
         appealReviews: noDecisionReviewFound(),
         text: { status: "readable", charCount: expect.any(Number) },
       },
@@ -417,7 +418,12 @@ describe("decision legal resolution", () => {
     });
     expect(result).toMatchObject({
       status: "resolved",
-      document: { kind: "decision", caseNumber: "3 Afs 41/2008 - 98" },
+      document: {
+        kind: "decision",
+        caseNumber: "3 Afs 41/2008 - 98",
+        // The number names the file; the file may hold more than is stored.
+        identityMatch: "only_held",
+      },
     });
   });
 
@@ -435,7 +441,11 @@ describe("decision legal resolution", () => {
     });
     expect(result).toMatchObject({
       status: "resolved",
-      document: { kind: "decision", decisionId: unsheeted.id },
+      document: {
+        kind: "decision",
+        decisionId: unsheeted.id,
+        identityMatch: "sheet_unchecked",
+      },
     });
   });
 
@@ -988,12 +998,15 @@ describe("a docket at other courts", () => {
       dependencies: {
         lookup: lookupRows(regionalHolders()),
         read: async () => panic("Wrong-court result must not fetch text"),
+        readCoverage: noCoverage,
       },
     });
     expect(v.safeParse(legalResolveResponseSchema, result).success).toBe(true);
     expect(result).toMatchObject({
       status: "not_found",
       reason: "not_at_this_court",
+      basis: { completeness: "complete" },
+      coverage: { status: "unavailable" },
       otherCourtCandidates: [
         {
           court: "Krajský soud v Českých Budějovicích",
@@ -1335,11 +1348,14 @@ describe("a docket at other courts", () => {
           },
         ]),
         read: async () => panic("Wrong-court result must not fetch text"),
+        readCoverage: noCoverage,
       },
     });
     expect(result).toMatchObject({
       status: "not_found",
       reason: "not_at_this_court",
+      basis: { completeness: "complete" },
+      coverage: { status: "unavailable" },
       otherCourtCandidates: [
         { court: "Krajský soud v Hradci Králové", subjectSummary: null },
       ],
@@ -1585,6 +1601,7 @@ describe("the kind a citation names", () => {
     ).toMatchObject({
       status: "not_found",
       reason: "other_kind_held",
+      coverage: { status: "unavailable" },
       heldDecisions: [
         {
           decisionId: opinion.id,
@@ -1637,7 +1654,36 @@ describe("the kind a citation names", () => {
     expect(answer).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
+      basis: { completeness: "partial" },
+      coverage: { status: "unavailable" },
       otherCourtCandidates: [{ decisionId: elsewhere.id }],
+    });
+  });
+
+  test("a miss at the court named is partial where the other holders were cut", async () => {
+    const elsewhere = regionalRow("Krajský soud v Českých Budějovicích", "226");
+    const answer = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "Krajský soud v Ostravě 65 A 3/2025-226",
+      dependencies: {
+        lookup: async ({ locator }) =>
+          locator.kind === "docket" && locator.selector.kind === "none"
+            ? [{ ...elsewhere, exactIdentityRead: "truncated" as const }]
+            : [elsewhere],
+        read: async () => panic("Wrong-court result must not fetch text"),
+        readCoverage: async () => ({
+          generatedAt: "2026-11-17T19:00:00.000Z",
+          countries: [{ country: "CZE", sources: [] }],
+        }),
+      },
+    });
+    expect(answer).toMatchObject({
+      status: "not_found",
+      reason: "not_at_this_court",
+      basis: { completeness: "partial" },
+      coverage: { status: "read", sources: [] },
     });
   });
 

@@ -300,6 +300,7 @@ describe("what a citation answers to", () => {
     expect(answer("C-131/12", [opinion])).toEqual({
       type: "other_kind",
       held: [opinion],
+      truncated: false,
     });
   });
 
@@ -371,6 +372,33 @@ describe("what a citation answers to", () => {
     });
   });
 
+  test("a read cut before it matched anything is not a complete absence", () => {
+    const cut = stored("6", "C-132/12", {
+      ...courtOfJustice,
+      exactIdentityRead: DECISION_IDENTITY_READ.TRUNCATED,
+    });
+    expect(answer("C-131/12", [cut])).toEqual({
+      type: "none",
+      truncated: true,
+    });
+  });
+
+  test("one decision beside a cut read of another corpus is not the only one", () => {
+    const reads = readCitedDecision("30 Cdo 3130/2021");
+    const [first, second] = reads;
+    if (first === undefined || second === undefined) {
+      return panic("The docket must read in two corpora");
+    }
+    const held = stored("7", "30 Cdo 3130/2021", { country: first.country });
+    const unrelated = stored("8", "30 Cdo 3131/2021", {
+      country: second.country,
+      exactIdentityRead: DECISION_IDENTITY_READ.TRUNCATED,
+    });
+    expect(
+      answerCitedReads([first, second], [held, unrelated], unstated),
+    ).toEqual({ type: "candidates", candidates: [held], truncated: true });
+  });
+
   test("a decision the reader chose among those listed is the one checked", () => {
     const chosen = (rows: readonly DecisionIdentityRow[], id: string) =>
       answer("C-131/12", rows, { statedKind: noKind, chosenId: id });
@@ -392,14 +420,14 @@ describe("what a citation answers to", () => {
         statedKind: noKind,
         chosenId: String(generalCourtCase.id),
       }),
-    ).toEqual({ type: "none" });
+    ).toEqual({ type: "none", truncated: false });
     // The opinion is not offered beside the judgment and the order.
     expect(
       answer("C-131/12", [opinion, judgment, order], {
         statedKind: noKind,
         chosenId: String(opinion.id),
       }),
-    ).toEqual({ type: "none" });
+    ).toEqual({ type: "none", truncated: false });
     // A decision of another kind in one corpus is not listed while another
     // corpus holds the kind named, so it cannot be chosen either.
     const reads = readCitedDecision("30 Cdo 3130/2021");
@@ -426,7 +454,7 @@ describe("what a citation answers to", () => {
         statedKind: judgmentStated,
         chosenId: String(otherKind.id),
       }),
-    ).toEqual({ type: "none" });
+    ).toEqual({ type: "none", truncated: false });
     // A decision whose type names no one kind may be the judgment named.
     for (const decisionTypeKind of [null, "other"] as const) {
       const unnamed = stored("21", "30 Cdo 3130/2021", {
@@ -464,7 +492,7 @@ describe("what a citation answers to", () => {
         [onSheet, sibling],
         { statedKind: noKind, chosenId: String(sibling.id) },
       ),
-    ).toEqual({ type: "none" });
+    ).toEqual({ type: "none", truncated: false });
   });
 
   test("a citation mentioned twice states a kind only where every mention does", () => {
@@ -621,7 +649,10 @@ describe("what a citation answers to", () => {
   });
 
   test("nothing held is nothing", () => {
-    expect(answer("T-812/95", [])).toEqual({ type: "none" });
+    expect(answer("T-812/95", [])).toEqual({
+      type: "none",
+      truncated: false,
+    });
   });
 });
 
