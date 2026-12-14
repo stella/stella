@@ -199,6 +199,39 @@ const cardShortcut = (event: KeyboardEvent): CardShortcut | null => {
   return event.key === "Backspace" ? "reject" : null;
 };
 
+const shouldHandleSuggestionShortcut = ({
+  event,
+  shortcut,
+  cardElement,
+}: {
+  event: KeyboardEvent;
+  shortcut: CardShortcut | null;
+  cardElement: HTMLElement | null;
+}) => {
+  if (event.isComposing || shortcut === null) {
+    return false;
+  }
+  const target = event.target;
+  const inCard =
+    target === document.body ||
+    (target instanceof Node && cardElement?.contains(target) === true);
+  if (!inCard) {
+    return false;
+  }
+  // In text, ⌘/Ctrl+Backspace deletes words, never the suggestion.
+  const editingText =
+    target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement;
+  if (editingText && shortcut === "reject") {
+    return false;
+  }
+  // Inside the AI refinement form, ⌘/Ctrl+Enter never accepts the card
+  // with unapplied refinement instructions.
+  const inRefineForm =
+    target instanceof Element &&
+    target.closest("[data-activity-refine-form]") !== null;
+  return !(inRefineForm && shortcut === "accept");
+};
+
 export const ActivitySuggestionCard = ({
   suggestion,
   times,
@@ -297,18 +330,13 @@ export const ActivitySuggestionCard = ({
   useMountEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const shortcut = cardShortcut(event);
-      const target = event.target;
-      const inCard =
-        target === document.body ||
-        (target instanceof Node && card.current?.contains(target) === true);
-      // In text, ⌘/Ctrl+Backspace deletes words, never the suggestion.
-      const editingText =
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLInputElement;
       if (
-        shortcut === null ||
-        !inCard ||
-        (editingText && shortcut === "reject")
+        !shouldHandleSuggestionShortcut({
+          event,
+          shortcut,
+          cardElement: card.current,
+        }) ||
+        shortcut === null
       ) {
         return;
       }
@@ -955,6 +983,7 @@ const RefineInput = ({
   const steer = text.trim();
   return (
     <Form
+      data-activity-refine-form="true"
       density="compact"
       onSubmit={(event) => {
         event.preventDefault();
