@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -45,6 +45,7 @@ import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-p
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
 import { DEFAULT_AUTHORITY_WEIGHT } from "@/api/lib/legal-search/rerank";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { seedCorpusProjectionIntentHistory } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -601,13 +602,14 @@ test("a decision whose newer upsert is queued, or whose applied copy awaits clea
   const queuedRevision = projections.get(queued)?.revision ?? panic("No copy");
   const cleanupRevision =
     projections.get(cleanup)?.revision ?? panic("No copy");
-  // Postgres wants newer content for one decision than the index holds
-  // applied; the other's applied revision is already scheduled for cleanup.
-  // Both stay served from the applied copy until the new one lands.
+  // Postgres wants newer content for both decisions than the index holds
+  // applied; the second's applied revision is already scheduled for cleanup,
+  // as a replacement's preparation queues it. Both stay served from the
+  // applied copy until the new one lands.
   await db
     .update(corpusIndexProjectionStates)
     .set({ desiredEpoch: 2n, desiredFingerprint: "b".repeat(64) })
-    .where(eq(corpusIndexProjectionStates.entityId, queued));
+    .where(inArray(corpusIndexProjectionStates.entityId, [queued, cleanup]));
   await db
     .update(corpusIndexProjectionIntents)
     .set({
@@ -644,23 +646,28 @@ test("a decision whose newer upsert is queued, or whose applied copy awaits clea
     expect(String(indexed.revisionById.get(queued))).toBe(queuedRevision);
     expect(String(indexed.revisionById.get(cleanup))).toBe(cleanupRevision);
   } finally {
+    // The fixture as the other tests read it, not a writer's move.
     await db
       .update(corpusIndexProjectionStates)
       .set({ desiredEpoch: 1n, desiredFingerprint: FINGERPRINT })
-      .where(eq(corpusIndexProjectionStates.entityId, queued));
-    await db
-      .update(corpusIndexProjectionIntents)
-      .set({
-        status: "applied",
-        appendPublishBarrierAt: null,
-        cleanupNotBefore: null,
-      })
-      .where(
-        eq(
-          corpusIndexProjectionIntents.id,
-          toSafeId<"corpusIndexProjectionIntent">(cleanupRevision),
-        ),
-      );
+      .where(inArray(corpusIndexProjectionStates.entityId, [queued, cleanup]));
+    await seedCorpusProjectionIntentHistory(
+      client,
+      async () =>
+        await db
+          .update(corpusIndexProjectionIntents)
+          .set({
+            status: "applied",
+            appendPublishBarrierAt: null,
+            cleanupNotBefore: null,
+          })
+          .where(
+            eq(
+              corpusIndexProjectionIntents.id,
+              toSafeId<"corpusIndexProjectionIntent">(cleanupRevision),
+            ),
+          ),
+    );
   }
 });
 

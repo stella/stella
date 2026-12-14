@@ -39,7 +39,6 @@ const TRIGGERS_NOT_INSTALLED_IN_TESTS = [
   "corpus_index_projection_intents.corpus_index_projection_intents_delete_guard",
   "corpus_index_projection_intents.corpus_index_projection_intents_expected_document_count_guard",
   "corpus_index_projection_intents.corpus_index_projection_intents_insert_guard",
-  "corpus_index_projection_intents.corpus_index_projection_intents_update_guard",
   "corpus_index_projection_states.corpus_index_projection_states_delete_guard",
   "corpus_index_projection_states.corpus_index_projection_states_guard",
   "entities.entities_refresh_display_name_after_write",

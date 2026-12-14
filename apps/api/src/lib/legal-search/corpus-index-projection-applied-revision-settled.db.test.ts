@@ -51,14 +51,27 @@ const insertApplied = async (id: string, epoch: number): Promise<void> => {
   );
 };
 
-const SETTLE = (id: string) => `
-  UPDATE corpus_index_projection_intents
-  SET status = 'settled', append_publish_barrier_at = '2026-07-01',
-      cleanup_not_before = '2026-07-01', cleanup_started_at = '2026-07-01',
-      delete_opstamp = 1, delete_task_created_at = '2026-07-01',
-      settled_at = '2026-07-02'
-  WHERE id = '${id}'
-`;
+/** An applied revision's cleanup, step by step as the lifecycle guard admits it. */
+const settle = async (id: string): Promise<void> => {
+  for (const set of [
+    `status = 'cleanup_pending', append_publish_barrier_at = '2026-07-01',
+     cleanup_not_before = '2026-07-01'`,
+    `status = 'cleanup_started', lease_token = gen_random_uuid(),
+     lease_expires_at = clock_timestamp() + interval '1 hour',
+     cleanup_started_at = '2026-07-01', cleanup_attempts = cleanup_attempts + 1`,
+    `status = 'cleanup_committed', delete_opstamp = 1,
+     delete_task_created_at = '2026-07-01'`,
+    `status = 'settled', lease_token = NULL, lease_expires_at = NULL,
+     settled_at = '2026-07-02'`,
+  ]) {
+    // db-await-in-loop: each step is the next transition of one revision
+    await db.execute(
+      sql.raw(
+        `UPDATE corpus_index_projection_intents SET ${set} WHERE id = '${id}'`,
+      ),
+    );
+  }
+};
 
 const REOPEN = (id: string) => `
   UPDATE corpus_index_projection_intents
@@ -98,7 +111,7 @@ test("the flag follows the applied revision into and out of settled", async () =
   await insertState(FIRST, 1);
   expect(await settledFlag()).toBe(false);
 
-  await db.execute(sql.raw(SETTLE(FIRST)));
+  await settle(FIRST);
   expect(await settledFlag()).toBe(true);
 
   await db.execute(sql.raw(REOPEN(FIRST)));
@@ -107,7 +120,7 @@ test("the flag follows the applied revision into and out of settled", async () =
 
 test("a state written over an already settled revision reads settled", async () => {
   await insertApplied(FIRST, 1);
-  await db.execute(sql.raw(SETTLE(FIRST)));
+  await settle(FIRST);
   await insertState(FIRST, 1);
   expect(await settledFlag()).toBe(true);
 });
@@ -115,7 +128,7 @@ test("a state written over an already settled revision reads settled", async () 
 test("naming a new revision does not inherit the old revision's answer", async () => {
   await insertApplied(FIRST, 1);
   await insertState(FIRST, 1);
-  await db.execute(sql.raw(SETTLE(FIRST)));
+  await settle(FIRST);
   expect(await settledFlag()).toBe(true);
 
   await insertApplied(SECOND, 2);
@@ -134,7 +147,7 @@ test("settling a revision the row no longer names leaves the row alone", async (
   await insertApplied(FIRST, 1);
   await insertApplied(SECOND, 2);
   await insertState(SECOND, 2);
-  await db.execute(sql.raw(SETTLE(FIRST)));
+  await settle(FIRST);
   expect(await settledFlag()).toBe(false);
 });
 
