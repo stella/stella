@@ -140,8 +140,16 @@ updates:
           - "minor"
           - "patch"
 
+  # Every directory holding a tracked Cargo.lock, sorted; the dependabot
+  # config test fails when a Cargo.lock is added or removed without this list.
+  # The groups below name desktop crates; elsewhere they match nothing.
   - package-ecosystem: "cargo"
-    directory: "/apps/desktop/src-tauri"
+    directories:
+      - "/apps/desktop/src-tauri"
+      - "/packages/heic-decoder"
+      - "/packages/pst-reader"
+      - "/packages/recording-wasm"
+      - "/packages/scan-engine"
     schedule:
       interval: "weekly"
       day: "monday"
