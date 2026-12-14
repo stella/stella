@@ -137,8 +137,8 @@ export const readCorpusIndexFlipGivenUpTx = async (
       : await countCorpusIndexNamedCopiesTx(tx, {
           family,
           generation: serving,
-          indexIds: routes.flatMap(
-            ({ servingIndexId }) => servingIndexId ?? [],
+          indexIds: routes.flatMap(({ servingIndexId }) =>
+            servingIndexId === null ? [] : [servingIndexId],
           ),
         });
   return Result.ok(
