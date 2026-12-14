@@ -23,6 +23,9 @@ export const WORKSPACE_TABLE_FRAME_CLASS = "relative h-full flex-1";
 export const WORKSPACE_TABLE_SCROLL_CLASS =
   "scrollbar-subtle h-full overflow-auto";
 
+// Let the last row scroll past the floating controls without moving the header.
+export const SELECTION_SCROLL_CLEARANCE = "pb-20 scroll-pb-20";
+
 /** The grid itself: header rows over body rows, at the table's type size. */
 export const WORKSPACE_TABLE_GRID_CLASS = "relative flex flex-col text-sm";
 

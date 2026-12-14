@@ -40,6 +40,51 @@ type PropertyRunRow = {
   >;
 };
 
+// Passing explicit property IDs forces recomputation, including cells with answers.
+// A locked cell is skipped by the worker even when its row and column both run.
+export const selectedColumnRun = (
+  entities: readonly PropertyRunRow["original"][],
+  columns: readonly WorkspaceProperty["id"][],
+) => {
+  const entityIds = new Set<string>();
+  const propertyIds = new Set<WorkspaceProperty["id"]>();
+  let answers = 0;
+  let replacesAnswers = false;
+  let running = false;
+  for (const entity of entities) {
+    if (entity.kind === "folder" || entity.readOnly) {
+      continue;
+    }
+    for (const id of columns) {
+      if (entity.cellMetadata[id]?.locked) {
+        continue;
+      }
+      const state = propertyAiCellState(entity.fields[id]).type;
+      if (state === "queued" || state === "running") {
+        running = true;
+        continue;
+      }
+      if (
+        state !== "not_run" &&
+        state !== "failed" &&
+        state !== "refused_budget"
+      ) {
+        replacesAnswers = true;
+      }
+      entityIds.add(entity.entityId);
+      propertyIds.add(id);
+      answers++;
+    }
+  }
+  return {
+    entityIds: [...entityIds],
+    propertyIds: [...propertyIds],
+    answers,
+    replacesAnswers,
+    running,
+  };
+};
+
 type PropertyRunTargetsOptions = {
   action: "available" | "remaining" | "rerun";
   propertyId: WorkspaceProperty["id"];

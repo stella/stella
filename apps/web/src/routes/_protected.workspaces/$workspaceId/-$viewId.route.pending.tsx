@@ -47,6 +47,7 @@ export const ViewChromeRowFace = ({
 type ViewShellFaceProps = {
   /** The tabs row over the body. */
   chrome: ReactNode;
+  selection?: ReactNode;
   /** The view's body: the layout, or what stands in for it. */
   children: ReactNode;
   paneRef?: Ref<HTMLDivElement> | undefined;
@@ -65,18 +66,20 @@ export const ViewShellFace = ({
   bodyAnchor,
   children,
   chrome,
+  selection,
   paneRef,
   scrollAnchor,
 }: ViewShellFaceProps) => (
   <div className="flex min-h-0 flex-1 flex-col" ref={paneRef}>
     {chrome}
     <div
-      className="flex min-h-0 flex-1 flex-col"
+      className="relative flex min-h-0 flex-1 flex-col"
       data-guide-anchor={bodyAnchor}
     >
       <div className="flex-1 overflow-auto" data-guide-anchor={scrollAnchor}>
         {children}
       </div>
+      {selection}
     </div>
   </div>
 );

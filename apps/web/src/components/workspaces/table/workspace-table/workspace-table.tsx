@@ -35,6 +35,7 @@ import type {
   WorkspaceTable as WorkspaceTableType,
 } from "@/components/workspaces/table/types";
 import {
+  SELECTION_SCROLL_CLEARANCE,
   WORKSPACE_TABLE_FRAME_CLASS,
   WORKSPACE_TABLE_GRID_CLASS,
   WORKSPACE_TABLE_SCROLL_CLASS,
@@ -601,6 +602,9 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       <div
         className={cn(
           showsEmptyState && "shrink-0 overflow-hidden",
+          !inlineFlow &&
+            selectAllState.key !== "none" &&
+            SELECTION_SCROLL_CLEARANCE,
           !showsEmptyState &&
             (inlineFlow ? "w-full" : WORKSPACE_TABLE_SCROLL_CLASS),
         )}

@@ -4,9 +4,7 @@
  * Everything the table shell used to know about entities lives here: what a
  * row draws, what an inline rename commits to, which row the inspector is
  * showing, how many rows a collapsed folder stands for, which selections
- * survive a select-all across groups, and the two controls only a matter has
- * (the add-column rail and the add-row under the last row). The shell keeps
- * the grid.
+ * survive a select-all across groups, and the matter's add-column rail.
  */
 
 import { useState } from "react";
@@ -14,18 +12,13 @@ import { useState } from "react";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { countDescendants } from "@/components/workspaces/entity-utils";
 import type { TableRowHost } from "@/components/workspaces/table/row-host";
-import type {
-  TableTreeNode,
-  WorkspaceTable,
-} from "@/components/workspaces/table/types";
+import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { useRenameEntity } from "@/lib/workspaces/mutations/entities";
 import { useTableStore } from "@/lib/workspaces/table-store";
-import { BottomRow } from "@/routes/_protected.workspaces/$workspaceId/-components/bottom-row";
 import { DraggableRow } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-cells";
 
 type EntityRowHostInput = {
   workspaceId: string;
-  table: WorkspaceTable;
   /**
    * A grouped section's view id, so "select all" can read the cross-group
    * row-id union at click time and keep selections in the other sections
@@ -33,11 +26,6 @@ type EntityRowHostInput = {
    * flat table, whose selectable rows already cover every row.
    */
   viewId?: string | undefined;
-  /**
-   * Whether this table offers the "+ new document" row. Grouped sections opt
-   * out so it isn't repeated under every group.
-   */
-  addRow: boolean;
 };
 
 /**
@@ -49,10 +37,8 @@ const folderDescendantCount = (row: TableTreeNode): number =>
 
 export const useEntityRowHost = ({
   workspaceId,
-  table,
   viewId,
-  addRow,
-}: EntityRowHostInput): TableRowHost => {
+}: EntityRowHostInput) => {
   const [editingEntityId, setEditingEntityId] = useState<string | null>(null);
   const renameMutate = useRenameEntity().mutate;
   const handleRename = (entityId: string, name: string) => {
@@ -62,7 +48,7 @@ export const useEntityRowHost = ({
     setEditingEntityId(null);
   };
 
-  return {
+  const rowHost = {
     renderRow: (input) => (
       <DraggableRow
         {...input}
@@ -88,16 +74,7 @@ export const useEntityRowHost = ({
           preservableRowIds: () =>
             useTableStore.getState().preservableRowIds[workspaceId]?.[viewId],
         }),
-    ...(addRow
-      ? {
-          bottomRow: (
-            <BottomRow
-              onFolderCreated={setEditingEntityId}
-              table={table}
-              workspaceId={workspaceId}
-            />
-          ),
-        }
-      : {}),
-  };
+  } satisfies TableRowHost;
+
+  return { rowHost, startEditing: setEditingEntityId };
 };

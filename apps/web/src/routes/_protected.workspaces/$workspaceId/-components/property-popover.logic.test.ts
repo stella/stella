@@ -15,6 +15,7 @@ import {
   canEditPropertyViaComposer,
   getEntityIdsOrderFromRows,
   getPropertyRunTargetIds,
+  selectedColumnRun,
 } from "./property-popover.logic";
 
 const propertyId = toSafeId<"property">("ai-property");
@@ -61,6 +62,35 @@ const propertyRunRow = (
     },
   } satisfies Parameters<typeof getPropertyRunTargetIds>[0]["rows"][number];
 };
+
+test("selected columns flag replacements and omit locked, read-only and in-flight cells", () => {
+  const answer = { type: "text", value: "answer" } as const;
+  const filled = propertyRunRow("filled", answer).original;
+  const empty = propertyRunRow("empty", null).original;
+  const excluded = [
+    propertyRunRow("locked", answer, { locked: true }).original,
+    propertyRunRow("read", answer, { readOnly: true }).original,
+    propertyRunRow("folder", null, { kind: "folder" }).original,
+  ];
+  expect(selectedColumnRun([empty, ...excluded], [propertyId])).toEqual({
+    entityIds: [empty.entityId],
+    propertyIds: [propertyId],
+    answers: 1,
+    replacesAnswers: false,
+    running: false,
+  });
+  for (const rows of [[filled], [filled, empty]]) {
+    const run = selectedColumnRun(rows, [propertyId]);
+    expect(run.replacesAnswers).toBe(true);
+    expect(run.answers).toBe(rows.length);
+  }
+  const pending = selectedColumnRun(
+    [propertyRunRow("running", { type: "pending" }).original],
+    [propertyId],
+  );
+  expect(pending.running).toBe(true);
+  expect(pending.answers).toBe(0);
+});
 
 test("property composer classification follows the shared file policy", () => {
   assertProperty(

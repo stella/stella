@@ -9,6 +9,7 @@ import {
 import { roles } from "@stll/permissions";
 
 import { aiColumnRunScope } from "@/components/workspaces/ai-column-run.logic";
+import cs from "@/i18n/langs/cs.json";
 import en from "@/i18n/langs/en.json";
 
 import {
@@ -113,6 +114,24 @@ test("header labels name the page or selected rows with the actual scoped count"
       answers: columns.length * scope.count,
     }),
   ).toBe("2 columns × 2 rows = 4 answers. Answers spend budget.");
+});
+
+test("the selection count inflects each dimension independently", () => {
+  const english = createTranslator({ locale: "en", messages: en });
+  const czech = createTranslator({ locale: "cs", messages: cs });
+
+  expect(
+    english("aiColumns.countSummary", { columns: 1, rows: 1, answers: 1 }),
+  ).toBe("1 column × 1 row = 1 answer. Answers spend budget.");
+  expect(
+    english("aiColumns.countSummary", { columns: 2, rows: 1, answers: 2 }),
+  ).toBe("2 columns × 1 row = 2 answers. Answers spend budget.");
+  expect(
+    czech("aiColumns.countSummary", { columns: 1, rows: 3, answers: 3 }),
+  ).toBe("1 sloupec × 3 řádky = 3 odpovědi. Odpovědi čerpají rozpočet.");
+  expect(
+    czech("aiColumns.countSummary", { columns: 5, rows: 1, answers: 5 }),
+  ).toBe("5 sloupců × 1 řádek = 5 odpovědí. Odpovědi čerpají rozpočet.");
 });
 
 test("queued cells match the run's billable holes for remaining and forced reruns", () => {
