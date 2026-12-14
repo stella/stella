@@ -1878,6 +1878,16 @@ const doctrineCountsProjection = v.strictObject({
 } satisfies Record<DoctrineTreatment | "unread", v.GenericSchema>);
 const doctrineSummaryProjection = v.variant("status", [
   projectionBranch(v.strictObject({ status: v.literal("unavailable") })),
+  // No citation was read for how it treats the decision, so a zero per
+  // treatment would claim a reading that did not run.
+  projectionBranch(
+    v.strictObject({
+      status: v.literal("not_read"),
+      unread: v.number(),
+      capped: v.boolean(),
+      candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
+    }),
+  ),
   projectionBranch(
     v.strictObject({
       status: v.literal("available"),
