@@ -12,7 +12,9 @@ import {
   changeLearnedFixes,
   clearLearnedFixes,
   readLearnedFixes,
+  readSyncedDictationPreferences,
   toLearnedFixesAccountExport,
+  writeSyncedDictationPreferences,
 } from "@/api/lib/dictation/learned-fixes";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -233,5 +235,45 @@ describe("learned dictation fixes", () => {
       fixes: [{ from: "Novacek", to: "Nováček", seen: 1, status: "on" }],
       updatedAt: row.updatedAt.toISOString(),
     });
+  });
+
+  test("synced dictation preferences round-trip with monotonic LWW and survive clearing learned fixes", async () => {
+    const member = as(colleagueId);
+    const newer = {
+      modelId: "elevenlabs/scribe-v3",
+      cleanup: true,
+      style: "notes" as const,
+      translateTo: "en" as const,
+      citations: "as-dictated" as const,
+      cleanupInstructions: "Use British spelling.",
+      cleanupModel: "anthropic::claude-haiku-4-5",
+      updatedAt: 2000,
+    };
+    expect(
+      await member.run(
+        async (tx) =>
+          await writeSyncedDictationPreferences(tx, member.owner, newer),
+      ),
+    ).toEqual(newer);
+
+    // Older write does not overwrite newer preferences.
+    const older = { ...newer, style: "casual" as const, updatedAt: 1000 };
+    expect(
+      await member.run(
+        async (tx) =>
+          await writeSyncedDictationPreferences(tx, member.owner, older),
+      ),
+    ).toEqual(newer);
+
+    // Clearing learned fixes preserves synced dictation preferences.
+    await member.run(
+      async (tx) =>
+        await clearLearnedFixes(tx, member.owner, { generation: 0 }),
+    );
+    expect(
+      await member.run(
+        async (tx) => await readSyncedDictationPreferences(tx, member.owner),
+      ),
+    ).toEqual(newer);
   });
 });

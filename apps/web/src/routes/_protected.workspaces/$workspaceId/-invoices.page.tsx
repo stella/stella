@@ -114,7 +114,7 @@ export function InvoicesPage() {
                 />
               }
               size="sm"
-              variant="outline"
+              variant="default"
             >
               <PlusIcon className="size-4" />
               {t("billing.invoices.createInvoice")}

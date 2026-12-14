@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Zeit bestätigen",
       "discard": "Timer verwerfen",
+      "discardConfirmAction": "Timer verwerfen",
+      "discardConfirmDescription": "Dadurch werden der Timer und die erfasste Zeit entfernt, ohne einen Zeiteintrag zu speichern.",
+      "discardConfirmTitle": "Diesen Timer verwerfen?",
+      "durationSummary": "Erfasst {elapsed} · {billedMinutes} Min. abrechenbar",
       "matterInaccessible": "Wählen Sie eine Akte, auf die Sie zugreifen können.",
       "narrativeRequired": "Fügen Sie eine Beschreibung hinzu, bevor Sie die Zeit bestätigen.",
       "pause": "Pausieren",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Gesamtbetrag",
       "totalEntries": "{count, plural, one {# Eintrag} other {# Einträge}}",
+      "unsavedLineEdits": "Speichern oder verwerfen Sie ungespeicherte Positionsänderungen vor dem Finalisieren.",
       "void": "Stornieren"
     },
     "loading": "Laden…",

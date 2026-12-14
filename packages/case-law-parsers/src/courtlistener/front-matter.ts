@@ -97,7 +97,16 @@ export const composeFrontMatter = ({
         reason,
       };
     }
-    const added = parsed.text.units.flatMap((unit) => [...unit.blocks]);
+    // Unrecognized formatting inside a named publisher field does not start the opinion.
+    const added = parsed.text.units.flatMap((unit) =>
+      unit.blocks.map((block): Block =>
+        field !== "headmatter" &&
+        block.type === "paragraph" &&
+        block.role === "unknown"
+          ? { ...block, role: field }
+          : block,
+      ),
+    );
     // Measured, not logged: the verdict decides whether this field is held,
     // and the pipeline reports retention for the document it stores.
     const validation = validateAst(

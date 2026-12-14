@@ -1895,16 +1895,6 @@
       "pl-kis-document-05-objas.pdf": [
         {
           "rule": "sentence-cut",
-          "anchorId": "p-1",
-          "excerpt": "ochodowym od osób fizycznych-Rozdział 2-art. 10-ust. 1-pkt 7 ⏎ 1 [PIT] Ustawa o podatku dochodowym od osób fizycznych-Ro"
-        },
-        {
-          "rule": "sentence-cut",
-          "anchorId": "p-3",
-          "excerpt": " ochronna 1. Przyczyna wydania objaśnień i czego one dotyczą ⏎ 2 Objaśnienia podatkowe omawiają zasady opodatkowania prz"
-        },
-        {
-          "rule": "sentence-cut",
           "anchorId": "p-6",
           "excerpt": "akiego należy zakwalifikować przychody z waloryzacji środków ⏎ pieniężnych na takich rachunkach, - momentu powstania prz"
         },
@@ -1912,21 +1902,6 @@
           "rule": "sentence-cut",
           "anchorId": "p-7",
           "excerpt": "u przez płatnika podatku od przychodów z waloryzacji środków ⏎ pieniężnych znajdujących się na takich rachunkach. Celem "
-        },
-        {
-          "rule": "sentence-cut",
-          "anchorId": "p-12",
-          "excerpt": "a lub inwestowania, prowadzonych przez podmiot uprawniony na ⏎ 3"
-        },
-        {
-          "rule": "page-number-block",
-          "anchorId": "p-13",
-          "excerpt": "3"
-        },
-        {
-          "rule": "page-number-block",
-          "anchorId": "p-20",
-          "excerpt": "5"
         }
       ],
       "pl-kis-listing-09-wis-uch.json:0": [
