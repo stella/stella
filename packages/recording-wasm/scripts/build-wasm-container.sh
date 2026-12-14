@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # Official images pinned by digest. The Rust tag must match
-# rust-toolchain.toml and the Bun tag bun-toolchain.json; both are checked
+# rust-toolchain.toml and the Bun tag the root packageManager; both are checked
 # below. bun formats the generated glue as the last build step.
 readonly RUST_IMAGE="docker.io/library/rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94"
 readonly BUN_IMAGE="docker.io/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643"
@@ -28,7 +28,7 @@ readonly REPO_DIR
 
 PINNED_RUST_VERSION="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' "${CRATE_DIR}/rust-toolchain.toml")"
 readonly PINNED_RUST_VERSION
-PINNED_BUN_VERSION="$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' "${REPO_DIR}/bun-toolchain.json")"
+PINNED_BUN_VERSION="$(sed -n 's/^  "packageManager": "bun@\([^"]*\)",$/\1/p' "${REPO_DIR}/package.json")"
 readonly PINNED_BUN_VERSION
 if [[ "${RUST_IMAGE}" != *":${PINNED_RUST_VERSION}-bookworm@sha256:"* ]]; then
   printf '%s pins Rust %s, but rust-toolchain.toml pins %s. Update RUST_IMAGE (tag and digest) with the toolchain.\n' \
@@ -36,7 +36,7 @@ if [[ "${RUST_IMAGE}" != *":${PINNED_RUST_VERSION}-bookworm@sha256:"* ]]; then
   exit 2
 fi
 if [[ "${BUN_IMAGE}" != *":${PINNED_BUN_VERSION}-slim@sha256:"* ]]; then
-  printf '%s pins %s, but bun-toolchain.json pins Bun %s. Update BUN_IMAGE (tag and digest) with it.\n' \
+  printf '%s pins %s, but package.json pins Bun %s. Update BUN_IMAGE (tag and digest) with it.\n' \
     "$0" "${BUN_IMAGE}" "${PINNED_BUN_VERSION}" >&2
   exit 2
 fi
