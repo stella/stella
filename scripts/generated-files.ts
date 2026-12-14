@@ -3452,6 +3452,16 @@ export const GUARD_A_EXCLUSIONS = [
       "Refreshed by hand from the EU trusted lists over the network (apps/api/src/scripts/update-qualified-tsa-trust.ts); CI cannot regenerate it offline",
   },
   {
+    glob: "packages/legal-atlas/src/us-code-{dashed-sections,sections}.ts",
+    reason:
+      "Derived by hand from the publisher's release (packages/legal-atlas/scripts/us-code-sections.ts); CI cannot regenerate it offline",
+  },
+  {
+    glob: "packages/legal-atlas/src/us-regulation-parts.ts",
+    reason:
+      "Derived by hand from the publisher's structure (packages/legal-atlas/scripts/us-regulation-parts.ts); CI cannot regenerate it offline",
+  },
+  {
     glob: "packages/sanctions/src/fixtures/un.xml",
     reason: "Upstream fixture",
   },
