@@ -9,11 +9,6 @@
       "package": "@emnapi/runtime@2.0.0-beta.3",
       "parents": ["@oxc-resolver/binding-wasm32-wasi"],
       "reason": "The emnapi patches stop a content security policy violation in the browser bundle. This copy belongs to the oxc-resolver WASI binding (cpu \"none\", installed only when the WASI fallback is forced), which pins 2.0.0-beta.3 exactly and runs in Node build tooling, never in a browser."
-    },
-    {
-      "package": "valibot@1.5.0",
-      "parents": ["@stll/folio-core"],
-      "reason": "The valibot patch exports two shape interfaces that 1.6.0's object types refer to, so packages exporting generic schema factories can emit declarations. folio-core pins 1.5.0 exactly, which predates both interfaces, so this copy has nothing to patch."
     }
   ]
 }
