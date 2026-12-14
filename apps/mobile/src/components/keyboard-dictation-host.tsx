@@ -82,14 +82,12 @@ export const KeyboardDictationHost = () => {
       void jobs.take(takeKeyboardPieces());
     };
     const session = source.session();
-    void readDictationChoice(deviceAccountStore, session)
-      .then((choice) => {
-        if (choice.isOk()) {
-          setKeyboardMicrophone(choice.value.microphone);
-        }
-        return choice;
-      })
-      .catch(() => null);
+    void (async () => {
+      const choice = await readDictationChoice(deviceAccountStore, session);
+      if (choice.isOk()) {
+        setKeyboardMicrophone(choice.value.microphone);
+      }
+    })();
     const stop = onKeyboardDictation("onCapture", drain);
     drain();
     return stop;
