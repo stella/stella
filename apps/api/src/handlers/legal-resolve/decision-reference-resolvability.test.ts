@@ -467,3 +467,31 @@ describe("Czech collection keys across writer generations", () => {
     });
   });
 });
+
+test("every pair of printed and stored NSS markers resolves to the same decision", () => {
+  const type = DECISION_IDENTIFIER_TYPES.REPORTER_CITATION;
+  const spellings = ["č. 3528/2017 Sb. NSS", "c. 3528/2017 Sb. NSS"];
+  for (const entry of spellings) {
+    const { intent, keys } = resolverReadOf("CZE", entry);
+    for (const value of spellings) {
+      const writerKey = normalizeDecisionIdentifierValueIn("CZE", type, value);
+      expect(keys.identifierRows).toContainEqual({
+        type,
+        keys: expect.arrayContaining([writerKey]),
+      });
+      expect(
+        resolveDecisionIdentity(
+          intent,
+          [
+            {
+              caseNumber: "3 Ads 110/2009",
+              ecli: null,
+              identifiers: [{ type, value }],
+            },
+          ],
+          { reporters: decisionReporterGrammarForJurisdiction("CZE") },
+        ).status,
+      ).toBe("unique");
+    }
+  }
+});

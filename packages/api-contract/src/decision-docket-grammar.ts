@@ -366,7 +366,7 @@ const PL_ADMINISTRATIVE_NUMBER = String.raw`${PL_ADMINISTRATIVE_ORDINAL}\/\d{2}(
  * The seated form, with or without a division, which may be glued to the
  * register: "III SA/Gl 1234/19", "SA/Wr 1234/98", "IISA/WR 12/01".
  */
-export const PL_ADMINISTRATIVE_SEATED_DOCKET_SOURCE = String.raw`(?:${alternation(PL_WSA_DIVISIONS)}\s{0,3})?${alternation(PL_WSA_REGISTERS)}\s{0,3}\/\s{0,3}${alternation(PL_ADMINISTRATIVE_SEAT_SPELLINGS)}\s{1,3}${PL_ADMINISTRATIVE_NUMBER}`;
+export const PL_ADMINISTRATIVE_SEATED_DOCKET_SOURCE = String.raw`(?:${alternation(PL_WSA_DIVISIONS)}(?:\s{0,3}|\/))?${alternation(PL_WSA_REGISTERS)}\s{0,3}\/\s{0,3}${alternation(PL_ADMINISTRATIVE_SEAT_SPELLINGS)}\s{1,3}${PL_ADMINISTRATIVE_NUMBER}`;
 
 /**
  * The seatless Warsaw form before and through the transition: "III SA
@@ -413,6 +413,11 @@ const PL_ADMINISTRATIVE_DOCKET_RES = [
 ] as const;
 
 /** A number and a slash some registers print ahead of the docket. */
+const PL_SLASHED_DIVISION = new RegExp(
+  String.raw`^(${alternation(PL_WSA_DIVISIONS)})\/(?=${alternation(PL_WSA_REGISTERS)}\/)`,
+  "iu",
+);
+
 const PL_ADMINISTRATIVE_LEAD_RE = /^\d{1,4} ?\/ ?(?=[IVX])/u;
 
 /**
@@ -431,7 +436,7 @@ export const polishAdministrativeDocketOf = (
     folded.replace(PL_ADMINISTRATIVE_LEAD_RE, ""),
   ]) {
     if (PL_ADMINISTRATIVE_DOCKET_RES.some((re) => re.test(candidate))) {
-      return candidate;
+      return candidate.replace(PL_SLASHED_DIVISION, "$1 ");
     }
   }
   return null;
@@ -850,7 +855,9 @@ const POL_CHAMBER_NUMERAL_RE = /^[ivx]{1,5}(?=\s|s(?:a|pp|o))/iu;
  * case, since a common court's registers are title case (`XXIII Gz`).
  */
 const formatPolishDocket = (folded: string): string =>
-  folded.replace(POL_CHAMBER_NUMERAL_RE, (chamber) => chamber.toUpperCase());
+  folded
+    .replace(PL_SLASHED_DIVISION, "$1 ")
+    .replace(POL_CHAMBER_NUMERAL_RE, (chamber) => chamber.toUpperCase());
 
 /** A case number as the Court of Justice prints it: no lead word, capitals. */
 const formatEuDocket = (folded: string): string =>
