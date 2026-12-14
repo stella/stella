@@ -1850,6 +1850,8 @@ const noticeMetadata = (facts: EcjNoticeFacts) => ({
   caseEventWorks: facts.caseEventWorks,
   abstractCelex: facts.abstractCelex,
   title: facts.title,
+  noticeTitle: facts.noticeTitle,
+  parties: facts.parties,
   caseIdentifier: facts.caseIdentifier,
   manifestations: facts.manifestations.map((manifestation) => ({
     ...manifestation,
@@ -4174,12 +4176,15 @@ const EU_ECJ_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "caseIdentifier" },
   },
-  "notice.EXPRESSION/EXPRESSION_CASE-LAW_PARTIES": RETAINED_NOTICE_FIELD,
+  "notice.EXPRESSION/EXPRESSION_CASE-LAW_PARTIES": {
+    disposition: "stored",
+    target: { type: "metadata", key: "parties" },
+  },
   "notice.EXPRESSION/EXPRESSION_MANIFESTED_BY_MANIFESTATION":
     RETAINED_NOTICE_FIELD,
   "notice.EXPRESSION/EXPRESSION_TITLE": {
     disposition: "stored",
-    target: { type: "metadata", key: "title" },
+    target: { type: "metadata", key: "noticeTitle" },
   },
   "notice.EXPRESSION/EXPRESSION_USES_LANGUAGE": {
     disposition: "stored",

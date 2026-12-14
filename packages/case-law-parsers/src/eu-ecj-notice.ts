@@ -114,8 +114,19 @@ export type EcjNoticeFacts = {
   caseEventWorks: readonly string[];
   /** CELEX of the `_RES` abstract work, where the Office published one. */
   abstractCelex: readonly string[];
-  /** The `#`-separated title, in the negotiated language. */
+  /**
+   * The decision's label line (court, formation and date) from each title the
+   * notice states: the first part of the Office's `#`-joined record.
+   */
   title: readonly string[];
+  /**
+   * The Office's title record as stated, label, parties, referring court,
+   * subject chain and case designation joined by `#`, in the negotiated
+   * language.
+   */
+  noticeTitle: readonly string[];
+  /** The parties as the notice states them on their own (`A v B`). */
+  parties: readonly string[];
   /** The publisher's own docket wording, in the negotiated language. */
   caseIdentifier: readonly string[];
   /** Every format of this expression, so a later fetch needs no query. */
@@ -414,6 +425,17 @@ const workExpressions = (
     }));
 };
 
+/**
+ * The label line of one Office title record: its first non-empty `#` part
+ * (`Order of the Court of 6 October 2026.`), as printed. A record with no
+ * `#` is all label.
+ */
+export const noticeTitleLabel = (record: string): string =>
+  record
+    .split("#")
+    .map((part) => part.trim())
+    .find((part) => part.length > 0) ?? record.trim();
+
 /** Parse one branch notice into the facts a row keeps from it. */
 export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
   const $ = load(xml, { xml: true });
@@ -421,6 +443,7 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
   const expression = $("NOTICE > EXPRESSION");
   const dossier = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > DOSSIER");
   const event = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > EVENT");
+  const noticeTitle = dataValues($, expression, "EXPRESSION_TITLE");
   return {
     celex: dataValues($, work, "RESOURCE_LEGAL_ID_CELEX"),
     ecli: dataValues($, work, "ECLI"),
@@ -491,7 +514,9 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
       "WORK_SUMMARIZED_BY_SUMMARY",
       "celex",
     ),
-    title: dataValues($, expression, "EXPRESSION_TITLE"),
+    title: noticeTitle.map(noticeTitleLabel),
+    noticeTitle,
+    parties: dataValues($, expression, "EXPRESSION_CASE-LAW_PARTIES"),
     caseIdentifier: dataValues(
       $,
       expression,
