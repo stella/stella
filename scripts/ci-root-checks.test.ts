@@ -506,6 +506,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/ci-package-scope.ts",
     "scripts/ci-plan-scope.ts",
     "scripts/ci-static-checks.ts",
+    "scripts/dependabot-cargo-wasm.ts",
     "scripts/dependabot-changeset.test.ts",
     "scripts/dependabot-changeset.ts",
     "scripts/detect-e2e-changes.test.ts",
