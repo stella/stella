@@ -515,7 +515,12 @@ describe.skipIf(!runEngineTests)(
           const { result } = await ask(at);
           expect([at, shows(result)]).toEqual([at, false]);
           if (at === pageReadAt) {
-            expect(isSearchIndexUnavailableBody(result)).toBe(true);
+            // The page read admits a hit of the words alone only from the
+            // index that serves its country, so after a move it finds no row
+            // for it; any other row it finds is of another copy.
+            expect(isSearchIndexUnavailableBody(result)).toBe(
+              query !== US_COMMON_WORD || change === "it is refreshed",
+            );
           }
         }
       },
