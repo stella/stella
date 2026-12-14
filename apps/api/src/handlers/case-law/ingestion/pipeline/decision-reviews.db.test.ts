@@ -7,10 +7,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { caseLawDecisions } from "@/api/db/schema";
-import {
-  planDecisionReviews,
-  writeDecisionReviews,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
+import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";

@@ -3540,13 +3540,8 @@ const ECJ_SLICE_PAGES = 12;
  * decision between twelve and twenty-four months of tip coverage, depending on
  * where in its year it was decided.
  *
- * And that is the whole of it: a year walked complete and left behind is not
- * listed again. The ledger's backlog only revisits slices already recorded
- * short, and the sweep only fills history never surveyed at all, so a
- * translation arriving after its year leaves the window stays unseen until
- * something re-surveys that year. Closing that means re-walking stale complete
- * slices, which is the loop's selection policy and belongs with it rather than
- * with one adapter's window.
+ * Older settled years are eligible for the shared planner's periodic
+ * recheck once higher-priority work clears.
  */
 const ECJ_TIP_WINDOW_SLICES = 2;
 

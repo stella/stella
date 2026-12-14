@@ -693,14 +693,14 @@ export const STELLA_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Read `decision_ids[]` in order; `page`: `max_chars` window. " +
-      "Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as " +
-      "text_version; versionChanged flags text changes. " +
-      `\`full: true\` returns whole text up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
-      "`query`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: " +
+      "Read `decision_ids[]` in order. `page`: `max_chars` window. " +
+      "page/pageCount, textSource 'ast'/'fulltext'. textVersion as " +
+      "text_version; versionChanged flags changes. " +
+      `\`full: true\` up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
+      "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
       "reader/publisher URLs, metadata, textFields, citation summaries (top " +
-      `citers may be bounded by ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
-      "All citations: read_case_law_citations. One id adds outline. " +
+      `citers limited to ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
+      "appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. " +
       "`include` selects fields; []: text/identity only.",
     inputSchema: readCaseLawDecisionArgsSchema,
     inputNormalization: {
@@ -735,19 +735,19 @@ export const STELLA_TOOL_DEFINITIONS = [
     // polarity vocabulary and the two readings a model would otherwise guess
     // at, the passage's bounds, and the next call spelled out.
     description:
-      "Read citations/citing passages. `cited_by`: citers; `cites`: citations. " +
+      "Read `cited_by`: citers, `cites`: citations. appealReviews: not_read means check court records. " +
       "`doctrine` AND `polarity` filters. `polarity`: " +
       "'unclassified': unread; 'mixed': mentions disagreed. " +
       "`doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. " +
       "'not_stated' does not mean followed; 'unread': none " +
       "was read; null when `doctrineAvailability` is 'unavailable'. " +
       "`passage.evidenceQuote`: verbatim evidence when text is " +
-      `available. \`passage.text\` is at most ${LIMITS.caseLawCitationPassageChars} ` +
+      `available. \`passage.text\` max ${LIMITS.caseLawCitationPassageChars} ` +
       "chars, cut when `passage.truncated`; `passage.mention`: " +
       "'sole', 'classified_section' (polarity source mention) or " +
       "'latest_of_several' (may not be). `detail`, `passage_query` narrow " +
-      "replies. Pass nextCursor as cursor. Use " +
-      "`url` for the reader and `source_url` for the publisher.",
+      "replies. nextCursor as cursor. " +
+      "Reader `url`, publisher `source_url`.",
     inputSchema: readCaseLawCitationsArgsSchema,
     access: "read",
     permissions: openMcpRead("public case-law corpus"),

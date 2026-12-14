@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-text-field";
 
+import { withCurrentAppealReviews } from "./body-resolution-appeal-reviews";
 import type { readFullOutputReference } from "./body-resolution-full-reference";
 import {
   canonicalOracleJson,
@@ -181,16 +182,17 @@ export const compareFullOutputRow = (
       continue;
     }
     const actual = current.fullOutput;
+    const recorded = withCurrentAppealReviews(expected.value);
     if (expected.scope === "preserve" || withheld) {
       if (
         canonicalOracleJson(oracleComparableSurface(actual)) !==
-        canonicalOracleJson(oracleComparableSurface(expected.value))
+        canonicalOracleJson(oracleComparableSurface(recorded))
       ) {
         issues.push(`${phase}:full-recorded-output`);
       }
       continue;
     }
-    issues.push(...compareIntendedOutputs(actual, expected.value, phase));
+    issues.push(...compareIntendedOutputs(actual, recorded, phase));
   }
   return issues;
 };

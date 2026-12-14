@@ -10,6 +10,7 @@ Empty event metadata preserves the current assistant object without a spurious e
 Remove each hunk when upstream preserves the same behavior.
 
 diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/messages.js
+index d00915d..4232535 100644
 --- a/dist/esm/activities/chat/messages.js
 +++ b/dist/esm/activities/chat/messages.js
 @@ -155,6 +155,7 @@ function convertOwnMessages(messages) {
@@ -45,6 +46,7 @@ diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/mes
  				}] : []
  			});
 diff --git a/dist/esm/activities/chat/stream/message-updaters.js b/dist/esm/activities/chat/stream/message-updaters.js
+index ffc7bef..d305cad 100644
 --- a/dist/esm/activities/chat/stream/message-updaters.js
 +++ b/dist/esm/activities/chat/stream/message-updaters.js
 @@ -121,8 +121,9 @@ function updateToolResultPart(messages, messageId, toolCallId, content, state, e
@@ -59,9 +61,10 @@ diff --git a/dist/esm/activities/chat/stream/message-updaters.js b/dist/esm/acti
  			const index = parts.indexOf(toolCallPart);
  			parts[index] = {
 diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/chat/stream/processor.js
+index fd5fdd7..9ebf742 100644
 --- a/dist/esm/activities/chat/stream/processor.js
 +++ b/dist/esm/activities/chat/stream/processor.js
-@@ -794,6 +794,7 @@ var StreamProcessor = class StreamProcessor {
+@@ -787,6 +787,7 @@ var StreamProcessor = class StreamProcessor {
  			...incomingRecord,
  			tanstack: Object.fromEntries(Object.entries(incomingTanstack).filter(([key]) => key !== "content" && key !== "args"))
  		} : incomingRecord;
@@ -69,7 +72,7 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  		const metadata = mergeMetadata(message.metadata, toMerge);
  		const createdAt = coerceCreatedAt(tanstackMetadata(incomingRecord)?.createdAt);
  		const createdAtValid = createdAt !== void 0;
-@@ -1333,7 +1334,7 @@ var StreamProcessor = class StreamProcessor {
+@@ -1344,7 +1345,7 @@ var StreamProcessor = class StreamProcessor {
  						resultMetadata
  					};
  				}
@@ -78,7 +81,7 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  					const output = Array.isArray(result.content) ? result.content : parseToolOutput(result.content, result.metadata);
  					const errorText = result.state === "error" ? toolResultErrorText(output) : void 0;
  					next = {
-@@ -1518,10 +1519,25 @@ var StreamProcessor = class StreamProcessor {
+@@ -1527,10 +1528,25 @@ var StreamProcessor = class StreamProcessor {
  		const msgState = this.getMessageState(messageId);
  		if (!msgState) return;
  		const existingToolCall = msgState.toolCalls.get(chunk.toolCallId);
@@ -108,7 +111,7 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  		}
  	}
  	/**
-@@ -1651,7 +1667,7 @@ var StreamProcessor = class StreamProcessor {
+@@ -1660,7 +1676,7 @@ var StreamProcessor = class StreamProcessor {
  					});
  					continue;
  				}
@@ -117,7 +120,7 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  				if (resolvedMessageId) {
  					this.messages = updateToolCallApproval(this.messages, resolvedMessageId, toolCallId, interrupt.id);
  					this.emitMessagesChange();
-@@ -1692,7 +1708,8 @@ var StreamProcessor = class StreamProcessor {
+@@ -1701,7 +1717,8 @@ var StreamProcessor = class StreamProcessor {
  		const currentIds = runId !== void 0 ? this.callMessageIds.get(runId) ?? this.unassignedCallMessageIds : this.unassignedCallMessageIds;
  		if (runId) this.activeRuns.delete(runId);
  		else this.activeRuns.clear();
@@ -128,6 +131,7 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  		if (messageId !== void 0) ids.add(messageId);
  		for (const id of ids) this.mergeMessageMetadata(id, withTanstackMetadata(chunk, { stopReason: tanstackMetadata(chunk)?.stopReason ?? "error" }).metadata);
 diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/chat/tools/tool-calls.js
+index 6e03690..9cf8b71 100644
 --- a/dist/esm/activities/chat/tools/tool-calls.js
 +++ b/dist/esm/activities/chat/tools/tool-calls.js
 @@ -621,11 +621,12 @@ async function* executeToolCalls(toolCalls, tools, threadId, approvals = /* @__P
@@ -146,6 +150,7 @@ diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/
  				continue;
  			}
 diff --git a/dist/esm/activities/error-payload.js b/dist/esm/activities/error-payload.js
+index fdc53d9..2810ebc 100644
 --- a/dist/esm/activities/error-payload.js
 +++ b/dist/esm/activities/error-payload.js
 @@ -98,12 +98,52 @@ function toRunErrorPayload(error, fallbackMessage = "Unknown error occurred") {
@@ -205,9 +210,10 @@ diff --git a/dist/esm/activities/error-payload.js b/dist/esm/activities/error-pa
  /** Read one response header from the `headers` that an SDK error carries. */
  function responseHeader(error, name) {
 diff --git a/dist/esm/stream-to-response.js b/dist/esm/stream-to-response.js
+index bd2be5c..0d45e7b 100644
 --- a/dist/esm/stream-to-response.js
 +++ b/dist/esm/stream-to-response.js
-@@ -153,7 +153,7 @@ function toEncodedStream(stream, abortController, encodeChunk, encodeError, deta
+@@ -158,7 +158,7 @@ function toEncodedStream(stream, abortController, encodeChunk, encodeError, deta
  				let iteratorDone = false;
  				try {
  					while (!isAborted(cancellation.signal)) {
@@ -216,7 +222,7 @@ diff --git a/dist/esm/stream-to-response.js b/dist/esm/stream-to-response.js
  							resumePump = resolve;
  						});
  						if (isAborted(cancellation.signal)) break;
-@@ -388,7 +388,7 @@ function resolveBatchSize(batch) {
+@@ -393,7 +393,7 @@ function resolveBatchSize(batch) {
  * that same batch.
  */
  function isDurabilityFlushBoundary(chunk) {
@@ -226,6 +232,7 @@ diff --git a/dist/esm/stream-to-response.js b/dist/esm/stream-to-response.js
  /**
  * Name of the synthetic `CUSTOM` chunk a fresh durable producer appends to its
 diff --git a/dist/esm/utilities/ag-ui-wire.js b/dist/esm/utilities/ag-ui-wire.js
+index d0533e7..ba49ee4 100644
 --- a/dist/esm/utilities/ag-ui-wire.js
 +++ b/dist/esm/utilities/ag-ui-wire.js
 @@ -166,6 +166,7 @@ function uiMessagesToWire(messages, options) {
