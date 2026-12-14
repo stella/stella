@@ -45,8 +45,8 @@ jobs:
     # main alone, so a dispatch of an edited workflow on another branch
     # cannot read them. It needs no reviewer: a release runs on dispatch.
     environment: mobile-release
-    # Expo SDK 58 builds with Swift 6.2, which only Xcode 26 and later ship.
-    runs-on: macos-26
+    # App Store Connect requires the iOS 27 SDK (Xcode 27+) starting April 2027.
+    runs-on: xcode-27
     timeout-minutes: 60
     permissions:
       contents: read
@@ -58,17 +58,25 @@ jobs:
         with:
           persist-credentials: false
 
-      # The image carries several Xcodes; the default may lag the newest.
+      # The image carries one or more Xcodes; prefer the newest non-beta install
+      # and fail fast if it does not meet App Store Connect's minimum SDK major.
       - name: Select the newest Xcode
         run: |
           set -euo pipefail
-          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' ! -iname '*beta*' | sort -V | tail -n 1)"
+          MIN_XCODE_MAJOR=27
+          xcode="$(find /Applications -maxdepth 1 \( -name 'Xcode_*.app' -o -name 'Xcode.app' \) ! -iname '*beta*' | sort -V | tail -n 1)"
           if [ -z "$xcode" ]; then
             echo "no Xcode on this image" >&2
             exit 1
           fi
           sudo xcode-select --switch "$xcode"
-          xcodebuild -version
+          version="$(xcodebuild -version)"
+          echo "$version"
+          major="$(printf '%s\n' "$version" | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p')"
+          if [ -z "$major" ] || [ "$major" -lt "$MIN_XCODE_MAJOR" ]; then
+            echo "Xcode ${major:-unknown} is below required minimum Xcode $MIN_XCODE_MAJOR" >&2
+            exit 1
+          fi
 
       - name: Number the build above the hand-uploaded ones
         run: echo "MOBILE_BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"

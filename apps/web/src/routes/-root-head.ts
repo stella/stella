@@ -14,6 +14,13 @@ const THEME_COLOR_META = [
   },
 ] as const;
 
+/**
+ * `viewport-fit=cover` lets the shell paint under the notch and home
+ * indicator; edge-attached surfaces pad with the safe-area insets.
+ */
+export const VIEWPORT_CONTENT =
+  "width=device-width, initial-scale=1.0, viewport-fit=cover";
+
 export const PUBLIC_KNOWLEDGE_META = {
   name: "public-knowledge",
   content: "enabled",
@@ -23,12 +30,7 @@ export const createRootHead = (publicKnowledgeEnabled: boolean) => ({
   // The charset is __root.tsx's first head child, ahead of the inline
   // scripts; head meta renders after them.
   meta: [
-    {
-      name: "viewport",
-      // `viewport-fit=cover` lets the shell paint under the notch and home
-      // indicator; edge-attached surfaces pad with the safe-area insets.
-      content: "width=device-width, initial-scale=1.0, viewport-fit=cover",
-    },
+    { name: "viewport", content: VIEWPORT_CONTENT },
     ...THEME_COLOR_META,
     { title: "stella" },
     { name: "robots", content: "noindex,nofollow" },

@@ -1,5 +1,11 @@
 # @stll/ai-catalog
 
+## 0.23.0
+
+### Minor Changes
+
+- [#11097](https://github.com/stella/stella/pull/11097) [`a5a080a`](https://github.com/stella/stella/commit/a5a080a0fe1555e12477b0327f56b3e4954c52ff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Offer and recommend GPT-6.3 Astra through OpenAI and OpenRouter. GPT-6.2 Sol remains recommended and earlier Astra models remain selectable.
+
 ## 0.22.0
 
 ### Minor Changes
