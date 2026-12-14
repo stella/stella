@@ -131,7 +131,11 @@ export type KeyActionMeasure =
   // A changed search query until its first result page is on screen.
   | { action: "search-results"; surface: SearchTimingSurface }
   // A sent chat message until the reply starts streaming, and until it ends.
-  | { action: "chat-first-token" | "chat-total"; surface: ChatTimingSurface };
+  | { action: "chat-first-token" | "chat-total"; surface: ChatTimingSurface }
+  // A client-side route navigation until the target route resolves and paints.
+  // `surface` is always a compile-time route template from WEB_ROUTE_TEMPLATES,
+  // never a resolved pathname or resource id.
+  | { action: "route-navigation"; surface: string };
 
 export type KeyActionTiming = KeyActionMeasure & {
   durationBucketMs: KeyActionDurationBucketMs;
