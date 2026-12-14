@@ -20,7 +20,7 @@ const MAX_IMPORT_BATCH_FILES = 100;
 
 export const libraryImportUploadRefSchema = v.strictObject({
   uploadId: resourceIdSchema("libraryImportUpload"),
-  fileName: displayNameSchema(255),
+  fileName: displayNameSchema({ maxLength: 255 }),
   mimeType: v.picklist(LIBRARY_SOURCE_UPLOAD_MIME_TYPES),
 });
 
