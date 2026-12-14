@@ -349,6 +349,14 @@
     "plausible": true
   },
   {
+    "name": "a word that negates in one language is plain text in another",
+    "transcript": "a szerződést a mai napon írták alá",
+    "segments": [
+      { "type": "text", "text": "A szerződést ma írták alá.", "bold": false }
+    ],
+    "plausible": true
+  },
+  {
     "name": "a negation word no punctuation sets off is dictated, not a correction",
     "transcript": "payment is due no later than Friday",
     "segments": [

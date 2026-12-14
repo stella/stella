@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -8,6 +9,7 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexIdFromManifest,
+  type CorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { corpusIndexIdSqlFromManifest } from "@/api/lib/legal-search/corpus-index-route-sql";
 import { isRecord } from "@/api/lib/type-guards";
@@ -28,18 +30,31 @@ let db: ReturnType<typeof drizzle>;
 
 const DB_TEST_TIMEOUT_MS = 120_000;
 
+const declaredJurisdictions = (
+  manifest: CorpusIndexManifest,
+): readonly string[] => {
+  switch (manifest.route.type) {
+    case "case_law_group":
+      // The whole declared union, not the groups the generation was created
+      // with: a jurisdiction declared today routes into every generation.
+      return CASE_LAW_JURISDICTIONS;
+    case "recorded_jurisdiction":
+      return Object.keys(manifest.route.byJurisdiction);
+    case "jurisdiction":
+      // Open by design: a jurisdiction needs no manifest entry, so the ones
+      // a corpus exists for stand for all.
+      return ["CZE", "SVK", "POL", "EU"];
+    default:
+      manifest.route satisfies never;
+      return panic(`Unhandled route: ${String(manifest.route)}`);
+  }
+};
+
 /** Jurisdictions the manifest routes an index for. */
 const routedJurisdictions = (
-  manifest: (typeof CORPUS_INDEX_MANIFESTS)[keyof typeof CORPUS_INDEX_MANIFESTS],
+  manifest: CorpusIndexManifest,
 ): readonly string[] => {
-  const declared =
-    manifest.route.type === "case_law_group"
-      ? // The whole declared union, not the groups the generation was created
-        // with: a jurisdiction declared today routes into every generation.
-        CASE_LAW_JURISDICTIONS
-      : // The legislation route is open by design: a jurisdiction needs no
-        // manifest entry, so the ones a corpus exists for stand for all.
-        ["CZE", "SVK", "POL", "EU"];
+  const declared = declaredJurisdictions(manifest);
   return [...declared, ...declared.map((value) => value.toLowerCase())];
 };
 
@@ -77,3 +92,17 @@ test(
   },
   { timeout: DB_TEST_TIMEOUT_MS },
 );
+
+test("a generation that records its countries has no index id for another one in SQL", async () => {
+  for (const jurisdiction of ["POL", "ROU"]) {
+    expect(
+      // db-await-in-loop: one expression per statement
+      await readIndexId(
+        corpusIndexIdSqlFromManifest(
+          CORPUS_INDEX_MANIFESTS.legislation_v4,
+          sql`${jurisdiction}`,
+        ),
+      ),
+    ).toBeNull();
+  }
+});

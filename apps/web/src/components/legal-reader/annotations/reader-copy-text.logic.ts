@@ -55,20 +55,19 @@ export const readerTargetCitation = ({
 }) => {
   switch (target.type) {
     case "decision": {
-      return punctuateCitation(
-        formatDecisionCitation({
-          caseNumber: target.caseNumber,
-          caseNumberType: target.caseNumberType,
-          country: target.country,
-          court: target.court,
-          decisionDate: target.decisionDate,
-          decisionType: target.decisionType,
-          ecli: target.ecli,
-          name: target.name,
-          paragraph: readerSpansParagraphs({ spans, target }),
-          pincite: locator,
-        }),
-      );
+      const citation = formatDecisionCitation({
+        caseNumber: target.caseNumber,
+        caseNumberType: target.caseNumberType,
+        country: target.country,
+        court: target.court,
+        decisionDate: target.decisionDate,
+        decisionType: target.decisionType,
+        ecli: target.ecli,
+        name: target.name,
+        paragraph: readerSpansParagraphs({ spans, target }),
+        pincite: locator,
+      });
+      return citation === null ? null : punctuateCitation(citation);
     }
     case "statute": {
       return punctuateCitation(

@@ -18,6 +18,7 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import {
   type CorpusIndexClient,
   type CorpusIndexDeleteSettlement,
@@ -28,6 +29,7 @@ import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-ind
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
+  corpusIndexRevisionRetrieval,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   claimCorpusProjectionCleanupSettlementTx,
@@ -39,7 +41,10 @@ import {
   releaseCorpusProjectionCleanupSettlementTx,
   settleCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
-import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import {
+  CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES,
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
+} from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -70,6 +75,10 @@ import {
   reserveCorpusProjectionIntentsTx,
   startCorpusProjectionAppendTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import {
+  legislationCorpusAppliedRevision,
+  servedLegislationCorpusProjection,
+} from "@/api/lib/legal-search/legislation-corpus-projection";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
@@ -81,36 +90,66 @@ import {
 } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-const TARGET = {
-  family: "legislation",
+type ModelledGeneration = "legislation_v2" | "legislation_v4";
+
+type ProjectionModelOptions = {
+  generation: ModelledGeneration;
+  /** The model's projection loop turns this often, on its virtual clock. */
+  loopTurnMs: number;
+};
+
+/** One generation under the model, with the waits its manifest gives it. */
+const projectionModel = ({
+  generation,
+  loopTurnMs,
+}: ProjectionModelOptions) => {
+  const manifest = CORPUS_INDEX_MANIFESTS[generation];
+  // The longest an entity that had a readable copy may stay unreadable while
+  // the loop turns, where its copy has to go before its replacement.
+  const gapBoundMs = corpusProjectionReplacementGapBoundMs(
+    manifest,
+    loopTurnMs,
+  );
+  return {
+    target: { family: "legislation", generation },
+    manifest,
+    retrieval: corpusIndexRevisionRetrieval(manifest),
+    // One commit window plus margin: the barrier after acceptance.
+    publishDelayMs: corpusIndexAppendPublishDelayMs(manifest),
+    // How long a split waits before the engine applies deletes to it.
+    maturationMs: corpusIndexMaturationPeriodMs(
+      manifest.engine.indexConfig.indexing_settings.merge_policy
+        .maturation_period,
+    ),
+    loopTurnMs,
+    gapBoundMs,
+    // Enough turns for every gap to close, with two to spare.
+    drainTurns: Math.ceil(gapBoundMs / loopTurnMs) + 2,
+  } as const;
+};
+
+type ProjectionModel = ReturnType<typeof projectionModel>;
+
+/** Hits do not carry their revision: one copy at a time. */
+const QUERY_ONLY_MODEL = projectionModel({
   generation: "legislation_v2",
-} as const;
-const MANIFEST = CORPUS_INDEX_MANIFESTS.legislation_v2;
-/** One commit window plus margin: the barrier after acceptance. */
-const PUBLISH_DELAY_MS = corpusIndexAppendPublishDelayMs(MANIFEST);
+  loopTurnMs: 30 * 60_000,
+});
+/** Hits carry their revision: a replacement stands beside the named copy. */
+const STORED_MODEL = projectionModel({
+  generation: "legislation_v4",
+  loopTurnMs: 24 * 60 * 60_000,
+});
+
+const { target: TARGET, publishDelayMs: PUBLISH_DELAY_MS } = QUERY_ONLY_MODEL;
 const SOURCE_ID = toSafeId<"legislationSource">(
   "0198e331-e578-7000-8000-0000000007f1",
 );
 const EPOCH = 3n;
 const ENTITIES_PER_RUN = 3;
-/** How long a split waits before the engine applies deletes to it. */
-const MATURATION_MS = corpusIndexMaturationPeriodMs(
-  MANIFEST.engine.indexConfig.indexing_settings.merge_policy.maturation_period,
-);
-/** The model's projection loop turns this often, on its virtual clock. */
-const LOOP_TURN_MS = 30 * 60_000;
-/**
- * The longest an entity that had a readable copy may stay unreadable while
- * the loop turns (`corpusProjectionReplacementGapBoundMs`).
- */
-const GAP_BOUND_MS = corpusProjectionReplacementGapBoundMs(
-  MANIFEST,
-  LOOP_TURN_MS,
-);
-/** Enough turns for every gap to close, with two to spare. */
-const DRAIN_TURNS = Math.ceil(GAP_BOUND_MS / LOOP_TURN_MS) + 2;
 const PAYLOAD = {
   text: "A published act.",
   ast: null,
@@ -126,24 +165,39 @@ class SimulatedCrash extends TaggedError("SimulatedCrash")<{
   message: string;
 }> {}
 
-const seedEntities = async (count: number) => {
-  const rows = Array.from({ length: count }, () => {
+type SeedOptions = {
+  model: ProjectionModel;
+  /** Whether each version is a Work of its own or one of a single Work's. */
+  works: "separate" | "one";
+};
+
+const seedEntities = async (
+  count: number,
+  {
+    model: { manifest, target } = QUERY_ONLY_MODEL,
+    works = "separate",
+  }: Partial<SeedOptions> = {},
+) => {
+  const work = nextDocument;
+  const rows = Array.from({ length: count }, (_, position) => {
     const index = nextDocument;
     nextDocument += 1;
+    const opened = works === "one" ? 2016 + position : 2016;
+    const isLast = works === "separate" || position === count - 1;
     return {
       id: toSafeId<"legislationDocument">(
         `0198e331-e578-7000-8000-${String(index).padStart(12, "0")}`,
       ),
       sourceId: SOURCE_ID,
-      eli: `eli/cz/sb/2016/${index}`,
+      eli: `eli/cz/sb/2016/${works === "one" ? work : index}`,
       title: `Act ${index}`,
       country: "CZE",
       language: "cs",
       documentType: "act",
       status: "current",
-      effectiveDate: "2016-01-01",
-      versionValidFrom: "2016-01-01",
-      versionValidTo: null,
+      effectiveDate: `${opened}-01-01`,
+      versionValidFrom: `${opened}-01-01`,
+      versionValidTo: isLast ? null : `${opened + 1}-01-01`,
       contentHash: "b".repeat(64),
       textS3Key: `test-corpus/${index}`,
       projectionEpoch: EPOCH,
@@ -153,7 +207,7 @@ const seedEntities = async (count: number) => {
   await db.insert(corpusIndexProjectionStates).values(
     rows.map((row) => {
       const descriptor = deriveCorpusIndexProjectionDescriptor(
-        MANIFEST,
+        manifest,
         legislationProjectionInputFromCanonical({
           documentId: row.id,
           sourceId: row.sourceId,
@@ -175,7 +229,7 @@ const seedEntities = async (count: number) => {
         return panic("Seeded legislation row is not projectable");
       }
       return {
-        ...TARGET,
+        ...target,
         entityId: String(row.id),
         desiredAction: "upsert" as const,
         desiredEpoch: EPOCH,
@@ -202,6 +256,8 @@ type FakeShard = { id: number; written: number; published: number };
  * positions and the counts never disagree.
  */
 type FakeEngine = {
+  /** How old a split must be for a delete to apply to it. */
+  maturationMs: number;
   unpublished: Map<string, number>;
   published: Map<string, number>;
   shard: FakeShard;
@@ -225,7 +281,8 @@ type FakeEngine = {
  */
 type FakeDeleteTask = { opstamp: number; revisions: readonly string[] };
 
-const createEngine = (): FakeEngine => ({
+const createEngine = ({ maturationMs }: ProjectionModel): FakeEngine => ({
+  maturationMs,
   censusOutages: new Map(),
   unpublished: new Map(),
   published: new Map(),
@@ -243,7 +300,7 @@ const applyMatureDeletes = (engine: FakeEngine) => {
       const publishedAt = engine.publishedAt.get(revision);
       if (
         publishedAt !== undefined &&
-        publishedAt + MATURATION_MS <= engine.nowMs
+        publishedAt + engine.maturationMs <= engine.nowMs
       ) {
         engine.published.delete(revision);
       }
@@ -401,7 +458,7 @@ const engineClient = (
                   maturity: {
                     type: "immature" as const,
                     maturesAt: Temporal.Instant.fromEpochMilliseconds(
-                      publishedAt + MATURATION_MS,
+                      publishedAt + engine.maturationMs,
                     ),
                   },
                 },
@@ -498,7 +555,10 @@ const survive = async (run: () => Promise<unknown>) => {
   }
 };
 
-const readIntents = async (entityIds: readonly string[]) =>
+const readIntents = async (
+  entityIds: readonly string[],
+  { target }: ProjectionModel = QUERY_ONLY_MODEL,
+) =>
   await db
     .select({
       id: corpusIndexProjectionIntents.id,
@@ -513,9 +573,21 @@ const readIntents = async (entityIds: readonly string[]) =>
         corpusIndexProjectionIntents.appendPublishBarrierAt,
     })
     .from(corpusIndexProjectionIntents)
-    .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]));
+    .where(
+      and(
+        eq(corpusIndexProjectionIntents.generation, target.generation),
+        inArray(corpusIndexProjectionIntents.entityId, [...entityIds]),
+      ),
+    );
 
-const readStates = async (entityIds: readonly string[]) =>
+/**
+ * A write reaches every active generation, so an entity can hold a state of
+ * another model's generation too.
+ */
+const readStates = async (
+  entityIds: readonly string[],
+  { target }: ProjectionModel = QUERY_ONLY_MODEL,
+) =>
   await db
     .select({
       entityId: corpusIndexProjectionStates.entityId,
@@ -531,7 +603,12 @@ const readStates = async (entityIds: readonly string[]) =>
       workStatus: corpusIndexProjectionStates.workStatus,
     })
     .from(corpusIndexProjectionStates)
-    .where(inArray(corpusIndexProjectionStates.entityId, [...entityIds]));
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.generation, target.generation),
+        inArray(corpusIndexProjectionStates.entityId, [...entityIds]),
+      ),
+    );
 
 type Command =
   | ({ type: "append"; crash: CrashPoint } & IngestBehavior)
@@ -560,57 +637,63 @@ const crashPoint: fc.Arbitrary<CrashPoint> = fc.oneof(
 
 const entity = fc.integer({ min: 0, max: ENTITIES_PER_RUN - 1 });
 
-const command: fc.Arbitrary<Command> = fc.oneof(
-  {
-    weight: 4,
-    arbitrary: fc.record({
-      type: fc.constant("append" as const),
-      publishOnAccept: fc.boolean(),
-      duplicate: fc.boolean(),
-      crash: crashPoint,
-    }),
-  },
-  { weight: 2, arbitrary: fc.constant({ type: "publish" } as const) },
-  { weight: 1, arbitrary: fc.constant({ type: "read" } as const) },
-  { weight: 1, arbitrary: fc.constant({ type: "lose_unpublished" } as const) },
-  {
-    weight: 1,
-    arbitrary: fc.record({
-      type: fc.constant("miscount" as const),
-      entity,
-      by: fc.constantFrom(-1 as const, 1 as const),
-    }),
-  },
-  {
-    weight: 2,
-    arbitrary: fc.record({
-      type: fc.constant("advance" as const),
-      // Past one barrier, or a day: no clock retires a revision.
-      ms: fc.constantFrom(PUBLISH_DELAY_MS + 1000, 24 * 60 * 60_000),
-    }),
-  },
-  {
-    weight: 3,
-    arbitrary: fc.record({
-      type: fc.constant("prove" as const),
-      crash: crashPoint,
-    }),
-  },
-  { weight: 1, arbitrary: fc.constant({ type: "double_prove" } as const) },
-  {
-    weight: 1,
-    arbitrary: fc.record({
-      type: fc.constant("change_desired" as const),
-      entity,
-    }),
-  },
-  {
-    weight: 1,
-    arbitrary: fc.record({ type: fc.constant("erase" as const), entity }),
-  },
-  { weight: 1, arbitrary: fc.constant({ type: "sweep" } as const) },
-  { weight: 2, arbitrary: fc.constant({ type: "turn" } as const) },
-);
+const commandsOf = ({
+  publishDelayMs,
+}: ProjectionModel): fc.Arbitrary<Command> =>
+  fc.oneof(
+    {
+      weight: 4,
+      arbitrary: fc.record({
+        type: fc.constant("append" as const),
+        publishOnAccept: fc.boolean(),
+        duplicate: fc.boolean(),
+        crash: crashPoint,
+      }),
+    },
+    { weight: 2, arbitrary: fc.constant({ type: "publish" } as const) },
+    { weight: 1, arbitrary: fc.constant({ type: "read" } as const) },
+    {
+      weight: 1,
+      arbitrary: fc.constant({ type: "lose_unpublished" } as const),
+    },
+    {
+      weight: 1,
+      arbitrary: fc.record({
+        type: fc.constant("miscount" as const),
+        entity,
+        by: fc.constantFrom(-1 as const, 1 as const),
+      }),
+    },
+    {
+      weight: 2,
+      arbitrary: fc.record({
+        type: fc.constant("advance" as const),
+        // Past one barrier, or a day: no clock retires a revision.
+        ms: fc.constantFrom(publishDelayMs + 1000, 24 * 60 * 60_000),
+      }),
+    },
+    {
+      weight: 3,
+      arbitrary: fc.record({
+        type: fc.constant("prove" as const),
+        crash: crashPoint,
+      }),
+    },
+    { weight: 1, arbitrary: fc.constant({ type: "double_prove" } as const) },
+    {
+      weight: 1,
+      arbitrary: fc.record({
+        type: fc.constant("change_desired" as const),
+        entity,
+      }),
+    },
+    {
+      weight: 1,
+      arbitrary: fc.record({ type: fc.constant("erase" as const), entity }),
+    },
+    { weight: 1, arbitrary: fc.constant({ type: "sweep" } as const) },
+    { weight: 2, arbitrary: fc.constant({ type: "turn" } as const) },
+  );
 
 /** What a second prover holding the same census finds after the first. */
 const REPEATED_PROOF = {
@@ -628,6 +711,7 @@ const REPEATED_PROOF = {
 >;
 
 type ModelRun = {
+  model: ProjectionModel;
   harness: Harness;
   entityIds: string[];
   /** Every seeded entity projects into this one index. */
@@ -640,6 +724,8 @@ type ModelRun = {
   everReadable: Set<string>;
   /** Per entity a reader found before and finds no longer: since when, in loop time. */
   unreadableSince: Map<string, number>;
+  /** Per entity a reader finds: the epoch of the copy it was last shown. */
+  shownEpochs: Map<string, bigint>;
   /**
    * Per scheduled wait (a cleanup fence or a retry, keyed by row and the
    * transition that set it): the virtual offset it was scheduled at.
@@ -658,7 +744,7 @@ const now = async (run: ModelRun) => {
 };
 
 const acceptedIntentOf = async (run: ModelRun, index: number) =>
-  (await readIntents(run.entityIds)).find(
+  (await readIntents(run.entityIds, run.model)).find(
     (intent) =>
       intent.entityId === run.entityIds.at(index) &&
       intent.status === "append_committed",
@@ -676,7 +762,7 @@ const proveDrain = async (run: ModelRun) =>
     runInTransaction: transactionRunner(run.harness),
     client: engineClient(run.harness, PROVER_ENGINE),
     log: createCorpusProjectionPublicationLog(),
-    ...TARGET,
+    ...run.model.target,
     scope: { type: "subjects", entityIds: run.entityIds.map(toLegislationId) },
     testNow: await now(run),
   });
@@ -687,25 +773,34 @@ const proveDrain = async (run: ModelRun) =>
  * the named revision, so this is the whole of what a search can return.
  */
 const readerView = async (run: ModelRun) =>
-  (await readStates(run.entityIds)).flatMap(({ entityId, appliedRevision }) =>
-    appliedRevision === null
-      ? []
-      : [
-          {
-            entityId,
-            revision: appliedRevision,
-            served: run.harness.engine.published.get(appliedRevision) ?? 0,
-          },
-        ],
+  (await readStates(run.entityIds, run.model)).flatMap(
+    ({ entityId, appliedRevision }) =>
+      appliedRevision === null
+        ? []
+        : [
+            {
+              entityId,
+              revision: appliedRevision,
+              served: run.harness.engine.published.get(appliedRevision) ?? 0,
+            },
+          ],
   );
 
 /** The index a seeded entity desires, read once before any command moves it. */
-const desiredIndexOf = async (entityId: string) =>
+const desiredIndexOf = async (
+  entityId: string,
+  { target }: ProjectionModel = QUERY_ONLY_MODEL,
+) =>
   (
     await db
       .select({ indexId: corpusIndexProjectionStates.desiredIndexId })
       .from(corpusIndexProjectionStates)
-      .where(eq(corpusIndexProjectionStates.entityId, entityId))
+      .where(
+        and(
+          eq(corpusIndexProjectionStates.generation, target.generation),
+          eq(corpusIndexProjectionStates.entityId, entityId),
+        ),
+      )
   ).at(0)?.indexId ?? panic("Seeded entity has no index");
 
 /**
@@ -733,7 +828,7 @@ const erasureTurn = async (run: ModelRun) => {
   return await transactionRunner(run.harness)(
     async (tx) =>
       await advanceCorpusProjectionErasuresTx(tx, {
-        ...TARGET,
+        ...run.model.target,
         scope: subjectsOf(run),
         limit: ENTITIES_PER_RUN,
         testNow,
@@ -774,6 +869,7 @@ const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
     .from(intents)
     .where(
       and(
+        eq(intents.generation, run.model.target.generation),
         inArray(intents.entityId, run.entityIds),
         eq(intents.status, "cleanup_pending"),
         sql`${intents.cleanupNotBefore} > now()`,
@@ -808,6 +904,7 @@ const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
     .from(states)
     .where(
       and(
+        eq(states.generation, run.model.target.generation),
         inArray(states.entityId, run.entityIds),
         sql`${states.retryNotBefore} > now()`,
       ),
@@ -821,7 +918,12 @@ const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
     await db
       .update(states)
       .set({ retryNotBefore: sql`now()` })
-      .where(inArray(states.entityId, dueRetries));
+      .where(
+        and(
+          eq(states.generation, run.model.target.generation),
+          inArray(states.entityId, dueRetries),
+        ),
+      );
   }
 };
 
@@ -833,7 +935,7 @@ const cleanupTurn = async (run: ModelRun) => {
   const claim = await runTx(
     async (tx) =>
       await claimCorpusProjectionCleanupTx(tx, {
-        ...TARGET,
+        ...run.model.target,
         scope: subjectsOf(run),
         indexId: run.indexId,
         limit: 16,
@@ -867,7 +969,7 @@ const settlementTurn = async (run: ModelRun) => {
   const leases = await runTx(
     async (tx) =>
       await claimCorpusProjectionCleanupSettlementTx(tx, {
-        ...TARGET,
+        ...run.model.target,
         scope: subjectsOf(run),
         indexId: run.indexId,
         limit: 16,
@@ -912,6 +1014,7 @@ const settlementTurn = async (run: ModelRun) => {
 
 const applyCommand = async (run: ModelRun, next: Command) => {
   const { harness } = run;
+  const { generation } = run.model.target;
   harness.engine.nowMs = (await now(run)).getTime();
   switch (next.type) {
     case "append":
@@ -923,7 +1026,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
             runInTransaction: transactionRunner(harness),
             client: engineClient(harness, next),
             pacer: unpacedCorpusProjectionAppendPacer(),
-            ...TARGET,
+            ...run.model.target,
             scope: {
               type: "subjects",
               entityIds: run.entityIds.map(toLegislationId),
@@ -942,7 +1045,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       publishAccepted(harness);
       return;
     case "read": {
-      const intents = await readIntents(run.entityIds);
+      const intents = await readIntents(run.entityIds, run.model);
       for (const { revision, served } of await readerView(run)) {
         const named = intents.find(({ id }) => id === revision);
         // Every document of the named revision, each once: never a partial
@@ -961,7 +1064,9 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       const accepted = await acceptedIntentOf(run, next.entity);
       if (
         accepted !== undefined &&
-        (harness.engine.published.get(accepted.id) ?? 0) + next.by >= 0
+        // Records publish in log order, so a revision none of whose documents
+        // are published cannot show an extra copy of one.
+        harness.engine.published.has(accepted.id)
       ) {
         addCount(harness.engine.published, accepted.id, next.by);
       }
@@ -977,7 +1082,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       harness.crash = { type: "none" };
       return;
     case "double_prove": {
-      const accepted = (await readIntents(run.entityIds)).filter(
+      const accepted = (await readIntents(run.entityIds, run.model)).filter(
         ({ status }) => status === "append_committed",
       );
       if (accepted.length === 0) {
@@ -990,7 +1095,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
         client: engineClient(harness, PROVER_ENGINE),
         log: createCorpusProjectionPublicationLog(),
         indexId: run.indexId,
-        publishDelayMs: PUBLISH_DELAY_MS,
+        publishDelayMs: run.model.publishDelayMs,
         testNow: at,
       });
       const census = await proveCorpusProjectionRevisionsPresent({
@@ -1032,9 +1137,12 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           ...FRESH_WORK,
         })
         .where(
-          eq(
-            corpusIndexProjectionStates.entityId,
-            run.entityIds.at(next.entity) ?? panic("No such entity"),
+          and(
+            eq(corpusIndexProjectionStates.generation, generation),
+            eq(
+              corpusIndexProjectionStates.entityId,
+              run.entityIds.at(next.entity) ?? panic("No such entity"),
+            ),
           ),
         );
       return;
@@ -1049,12 +1157,17 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           desiredIndexId: null,
           ...FRESH_WORK,
         })
-        .where(eq(corpusIndexProjectionStates.entityId, entityId));
+        .where(
+          and(
+            eq(corpusIndexProjectionStates.generation, generation),
+            eq(corpusIndexProjectionStates.entityId, entityId),
+          ),
+        );
       const erasedAt = await now(run);
       await db.transaction(
         async (tx) =>
           await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
-            ...TARGET,
+            ...run.model.target,
             scope: { type: "subjects", entityIds: [toLegislationId(entityId)] },
             limit: 1,
             testNow: erasedAt,
@@ -1085,7 +1198,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           await recoverExpiredCorpusProjectionIntentsTx(
             asTestRaw<Transaction>(tx),
             {
-              ...TARGET,
+              ...run.model.target,
               scope: {
                 type: "subjects",
                 entityIds: run.entityIds.map(toLegislationId),
@@ -1116,9 +1229,9 @@ const applyCommand = async (run: ModelRun, next: Command) => {
         duplicate: false,
       });
       await applyCommand(run, { type: "publish" });
-      run.offsetMs += LOOP_TURN_MS;
-      run.loopMs += LOOP_TURN_MS;
-      await elapseDatabaseClock(run, LOOP_TURN_MS);
+      run.offsetMs += run.model.loopTurnMs;
+      run.loopMs += run.model.loopTurnMs;
+      await elapseDatabaseClock(run, run.model.loopTurnMs);
       await applyCommand(run, { type: "prove", crash: { type: "none" } });
       return;
     default:
@@ -1145,8 +1258,8 @@ const assertStepInvariants = async (
   before: readonly ObservedIntent[],
   step: Command,
 ) => {
-  const intents = await readIntents(run.entityIds);
-  const states = await readStates(run.entityIds);
+  const intents = await readIntents(run.entityIds, run.model);
+  const states = await readStates(run.entityIds, run.model);
   const statusBefore = new Map(before.map(({ id, status }) => [id, status]));
   for (const intent of intents) {
     if (intent.status === "append_committed") {
@@ -1208,7 +1321,95 @@ const assertStepInvariants = async (
         status !== "settled" &&
         status !== "cancelled",
     );
-    expect(inFlight.length).toBeLessThanOrEqual(1);
+    expect(inFlight.length).toBeLessThanOrEqual(
+      run.model.retrieval.type === "stored"
+        ? CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES
+        : 1,
+    );
+  }
+};
+
+/**
+ * What a legislation search may show, by the predicate and the revision it
+ * reads with every candidate: the entities whose named copy the engine holds
+ * whole, and the epoch of that copy.
+ */
+const readableCopies = async (
+  run: ModelRun,
+  intents: readonly ObservedIntent[],
+): Promise<ReadonlyMap<string, bigint>> => {
+  const { generation } = run.model.target;
+  const ids = run.entityIds.map(toLegislationId);
+  const rows = await db
+    .select({
+      id: legislationDocuments.id,
+      revision: legislationCorpusAppliedRevision(generation),
+    })
+    .from(legislationDocuments)
+    .where(
+      and(
+        inArray(legislationDocuments.id, ids),
+        servedLegislationCorpusProjection(generation, ids),
+      ),
+    );
+  return new Map(
+    rows.flatMap(({ id, revision }) => {
+      const named = intents.find((intent) => intent.id === revision);
+      return named !== undefined &&
+        run.harness.engine.published.get(named.id) ===
+          named.expectedDocumentCount
+        ? [[String(id), named.epoch] as const]
+        : [];
+    }),
+  );
+};
+
+/**
+ * What must also hold after every step, in a generation whose hits carry
+ * their revision: a version a reader found before and that is still wanted is
+ * found after the step as well, at no older a copy. There is no gap to bound,
+ * since the replacement is appended and proven beside the copy it replaces.
+ */
+const assertNeverMissing = async (run: ModelRun, step: Command) => {
+  const intents = await readIntents(run.entityIds, run.model);
+  const readable = await readableCopies(run, intents);
+  for (const state of await readStates(run.entityIds, run.model)) {
+    const { entityId } = state;
+    const shown = readable.get(entityId);
+    if (state.desiredAction !== "upsert") {
+      // An erased version answers nothing, however much of it is left.
+      expect({ step: step.type, entityId, shown }).toEqual({
+        step: step.type,
+        entityId,
+        shown: undefined,
+      });
+      run.shownEpochs.delete(entityId);
+      continue;
+    }
+    const before = run.shownEpochs.get(entityId);
+    if (before !== undefined) {
+      // Fails with the state and its revisions, so a lost version says why.
+      const kept = shown !== undefined && shown >= before;
+      expect({
+        step: step.type,
+        entityId,
+        lost: kept
+          ? null
+          : {
+              before,
+              shown,
+              state,
+              revisions: intents
+                .filter((intent) => intent.entityId === entityId)
+                .map(({ id, status, epoch }) => ({ id, status, epoch })),
+            },
+      }).toEqual({ step: step.type, entityId, lost: null });
+    }
+    if (shown !== undefined) {
+      // Once the replacement is applied, only its own hits are shown.
+      expect(shown).toBe(state.appliedEpoch ?? panic("Shown without a copy"));
+      run.shownEpochs.set(entityId, shown);
+    }
   }
 };
 
@@ -1220,19 +1421,19 @@ const assertStepInvariants = async (
  *   another of the entity still has documents there, the named copy
  *   included, so a reader never meets two.
  * - The gap is bounded: an entity a reader found before, and still wants,
- *   is found again within `GAP_BOUND_MS` of loop time. A reader finds an
- *   entity as the legislation reader does
- *   (`currentLegislationCorpusProjection`): applied equals desired, and the
- *   named revision is applied with all its documents published.
+ *   is found again within the model's gap bound of loop time. A reader finds
+ *   it through the copy its state names (`readableCopies`), which answers
+ *   until the erasure turn retires it.
  */
 const assertOneCopyAndBoundedGap = async (
   run: ModelRun,
   loopBefore: number,
   step: Command,
 ) => {
-  const intents = await readIntents(run.entityIds);
-  const states = await readStates(run.entityIds);
+  const intents = await readIntents(run.entityIds, run.model);
+  const states = await readStates(run.entityIds, run.model);
   const { engine } = run.harness;
+  const readable = await readableCopies(run, intents);
   for (const entityId of run.entityIds) {
     const copies = intents.filter(
       ({ id, entityId: owner }) =>
@@ -1248,16 +1449,7 @@ const assertOneCopyAndBoundedGap = async (
     }).toEqual({ step: step.type, entityId, copies: [] });
   }
   for (const state of states) {
-    const named = intents.find(({ id }) => id === state.appliedRevision);
-    const readable =
-      state.desiredAction === "upsert" &&
-      state.appliedAction === "upsert" &&
-      state.appliedEpoch === state.desiredEpoch &&
-      state.appliedFingerprint === state.desiredFingerprint &&
-      state.appliedIndexId === state.desiredIndexId &&
-      named?.status === "applied" &&
-      engine.published.get(named.id) === named.expectedDocumentCount;
-    if (readable) {
+    if (readable.has(state.entityId)) {
       run.everReadable.add(state.entityId);
       run.unreadableSince.delete(state.entityId);
       continue;
@@ -1272,7 +1464,7 @@ const assertOneCopyAndBoundedGap = async (
     }
     const since = run.unreadableSince.get(state.entityId) ?? loopBefore;
     run.unreadableSince.set(state.entityId, since);
-    const withinBound = run.loopMs - since <= GAP_BOUND_MS;
+    const withinBound = run.loopMs - since <= run.model.gapBoundMs;
     // Fails with the state and its revisions, so a stuck entity says why.
     expect({
       step: step.type,
@@ -1305,18 +1497,29 @@ const assertOneCopyAndBoundedGap = async (
  * left behind.
  */
 const step = async (run: ModelRun, next: Command) => {
-  const before = await readIntents(run.entityIds);
+  const before = await readIntents(run.entityIds, run.model);
   const loopBefore = run.loopMs;
   run.harness.engine.censused.clear();
   await applyCommand(run, next);
   await assertStepInvariants(run, before, next);
-  await assertOneCopyAndBoundedGap(run, loopBefore, next);
+  const { retrieval } = run.model;
+  switch (retrieval.type) {
+    case "query_only":
+      await assertOneCopyAndBoundedGap(run, loopBefore, next);
+      return;
+    case "stored":
+      await assertNeverMissing(run, next);
+      return;
+    default:
+      retrieval satisfies never;
+      panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
 };
 
 /** Every entity that wants a copy is served what it wants, and nothing is in flight. */
 const quiescent = async (run: ModelRun) => {
-  const intents = await readIntents(run.entityIds);
-  const states = await readStates(run.entityIds);
+  const intents = await readIntents(run.entityIds, run.model);
+  const states = await readStates(run.entityIds, run.model);
   return (
     intents.every(({ status }) =>
       ["applied", "settled", "cancelled", "withdrawn"].includes(status),
@@ -1348,7 +1551,7 @@ const drainAndAssertConverged = async (run: ModelRun) => {
   await step(run, { type: "advance", ms: 30 * 60_000 });
   await step(run, { type: "sweep" });
   await step(run, { type: "prove", crash: { type: "none" } });
-  const decided = await readIntents(run.entityIds);
+  const decided = await readIntents(run.entityIds, run.model);
   for (const intent of decided) {
     expect([
       "applied",
@@ -1358,7 +1561,7 @@ const drainAndAssertConverged = async (run: ModelRun) => {
       "cancelled",
     ]).toContain(intent.status);
   }
-  for (let turn = 0; turn < DRAIN_TURNS; turn += 1) {
+  for (let turn = 0; turn < run.model.drainTurns; turn += 1) {
     // db-await-in-loop: each turn reads what the one before it left
     if (await quiescent(run)) {
       break;
@@ -1369,8 +1572,8 @@ const drainAndAssertConverged = async (run: ModelRun) => {
   // The read is a step too: one copy and a bounded gap, asserted once more
   // over the state the drain ends in.
   await step(run, { type: "read" });
-  const intents = await readIntents(run.entityIds);
-  const states = await readStates(run.entityIds);
+  const intents = await readIntents(run.entityIds, run.model);
+  const states = await readStates(run.entityIds, run.model);
   for (const state of states) {
     const own = intents.filter(({ entityId }) => entityId === state.entityId);
     const applied = own.filter(({ status }) => status === "applied");
@@ -1410,12 +1613,14 @@ beforeAll(async () => {
       "Exercises the projection store, executor and serving pipeline on canonical rows and desired states this suite stands up as fixtures; no desired writer runs here, and the writer suites keep the guard.",
   });
   db = drizzle({ client });
-  await db.insert(corpusIndexGenerations).values({
-    ...TARGET,
-    cluster: "q09",
-    manifestDigest: corpusIndexManifestDigest(MANIFEST),
-    status: "building",
-  });
+  await db.insert(corpusIndexGenerations).values(
+    [QUERY_ONLY_MODEL, STORED_MODEL].map(({ target, manifest }) => ({
+      ...target,
+      cluster: manifest.cluster,
+      manifestDigest: corpusIndexManifestDigest(manifest),
+      status: "building" as const,
+    })),
+  );
   await db.insert(legislationSources).values({
     id: SOURCE_ID,
     adapterKey: "projection-accept-prove-test",
@@ -1428,24 +1633,38 @@ afterAll(async () => {
   await client.close();
 });
 
-/**
- * One model run: fresh entities, `commands` with the step invariants after
- * each, then the drain to quiescence.
- */
-const runModel = async (commands: readonly Command[]) => {
-  const entityIds = await seedEntities(ENTITIES_PER_RUN);
-  const run: ModelRun = {
-    harness: freshHarness(),
+/** Fresh versions of one Work, wanted by the model's generation, none appended. */
+const startModelRun = async (model: ProjectionModel): Promise<ModelRun> => {
+  const entityIds = await seedEntities(ENTITIES_PER_RUN, {
+    model,
+    works: "one",
+  });
+  return {
+    model,
+    harness: freshHarness(NO_CRASH, model),
     entityIds,
     indexId: await desiredIndexOf(
       entityIds.at(0) ?? panic("Model run has no entity"),
+      model,
     ),
     offsetMs: 0,
     loopMs: 0,
     everReadable: new Set(),
     unreadableSince: new Map(),
+    shownEpochs: new Map(),
     scheduledAt: new Map(),
   };
+};
+
+/**
+ * One model run: fresh entities, `commands` with the step invariants after
+ * each, then the drain to quiescence.
+ */
+const runModel = async (
+  commands: readonly Command[],
+  model: ProjectionModel = QUERY_ONLY_MODEL,
+) => {
+  const run = await startModelRun(model);
   for (const next of commands) {
     // db-await-in-loop: the model's commands run in order
     await step(run, next);
@@ -1453,7 +1672,6 @@ const runModel = async (commands: readonly Command[]) => {
   await drainAndAssertConverged(run);
   return run;
 };
-
 describe("accept, then prove", () => {
   test(
     "every accepted revision converges, applied only through an exact proof, under a crash at any step",
@@ -1461,7 +1679,10 @@ describe("accept, then prove", () => {
       await assertProperty(
         "every accepted revision converges, applied only through an exact proof, under a crash at any step",
         fc.asyncProperty(
-          fc.array(command, { minLength: 1, maxLength: 10 }),
+          fc.array(commandsOf(QUERY_ONLY_MODEL), {
+            minLength: 1,
+            maxLength: 10,
+          }),
           async (commands) => {
             await runModel(commands);
           },
@@ -1471,6 +1692,98 @@ describe("accept, then prove", () => {
     },
     propertyTestTimeout(300_000),
   );
+
+  test(
+    "a searchable version that is still wanted is never missing while its replacements are written, proven, deleted and recovered",
+    async () => {
+      await assertProperty(
+        "a searchable version that is still wanted is never missing while its replacements are written, proven, deleted and recovered",
+        fc.asyncProperty(
+          fc.array(commandsOf(STORED_MODEL), { minLength: 1, maxLength: 14 }),
+          async (commands) => {
+            await runModel(commands, STORED_MODEL);
+          },
+        ),
+        { numRuns: 64 },
+      );
+    },
+    propertyTestTimeout(300_000),
+  );
+
+  test("a version written five times before a delete settles keeps answering, and its fifth copy waits", async () => {
+    // Hourly turns, so every write lands days before a split matures and no
+    // delete settles while the copies reach the cap.
+    const model = projectionModel({
+      generation: "legislation_v4",
+      loopTurnMs: 60 * 60_000,
+    });
+    const run = await startModelRun(model);
+    const { target, retrieval, maturationMs } = model;
+    const entityId = run.entityIds.at(0) ?? panic("Model run has no entity");
+    const write = async () => {
+      await step(run, { type: "change_desired", entity: 0 });
+      // Enough to find what the row now holds, issue the older copy's delete,
+      // append and prove.
+      for (let turn = 0; turn < 4; turn += 1) {
+        // db-await-in-loop: the loop's turns run in order
+        await step(run, { type: "turn" });
+      }
+    };
+    const shown = async () =>
+      (
+        await readableCopies(run, await readIntents(run.entityIds, run.model))
+      ).get(entityId);
+    const hold = async () =>
+      (
+        await db
+          .select({ hold: corpusProjectionAppendHold(retrieval) })
+          .from(corpusIndexProjectionStates)
+          .where(
+            and(
+              eq(corpusIndexProjectionStates.generation, target.generation),
+              eq(corpusIndexProjectionStates.entityId, entityId),
+            ),
+          )
+      ).at(0)?.hold;
+
+    await step(run, { type: "turn" });
+    expect(await shown()).toBe(EPOCH);
+    for (
+      let copy = 2;
+      copy <= CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES;
+      copy += 1
+    ) {
+      // db-await-in-loop: the writes land in order
+      await write();
+      // db-await-in-loop: read after the write before the next one
+      expect(await shown()).toBe(EPOCH + BigInt(copy - 1));
+    }
+    const served = await shown();
+    await write();
+    expect(await hold()).toBe("held_by_unsettled_deletes");
+    expect(await shown()).toBe(served);
+
+    // The wait is the gate's, not a retry the append loop keeps taking.
+    const reserved = await transactionScopedDb(db)(
+      async (tx) =>
+        await reserveCorpusProjectionIntentsTx(tx, {
+          ...target,
+          scope: subjectsOf(run),
+          limit: ENTITIES_PER_RUN,
+          leaseMs: 60_000,
+        }),
+    );
+    expect(reserved).toEqual([]);
+
+    // The deletes settle once their splits mature; the fifth copy is appended
+    // then, and the version answered through every step in between.
+    await step(run, { type: "advance", ms: maturationMs });
+    await step(run, { type: "turn" });
+    await step(run, { type: "turn" });
+    expect(await shown()).toBe(
+      EPOCH + BigInt(CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES),
+    );
+  });
 
   // Seed 20260901, path 15:2:0:2:4:5, shrunk, before the model's loop turn.
   test("a desired state moved past a proven copy converges: the copy is erased, then the replacement appended", async () => {
@@ -2028,8 +2341,11 @@ const acceptedAgo = async (entityIds: readonly string[], agoMs: number) =>
 
 const NO_CRASH = { type: "none" } as const satisfies CrashPoint;
 
-const freshHarness = (crash: CrashPoint = NO_CRASH): Harness => ({
-  engine: createEngine(),
+const freshHarness = (
+  crash: CrashPoint = NO_CRASH,
+  model: ProjectionModel = QUERY_ONLY_MODEL,
+): Harness => ({
+  engine: createEngine(model),
   crash,
   transactions: 0,
   log: createCorpusProjectionPublicationLog(),

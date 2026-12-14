@@ -1564,6 +1564,7 @@
       "description": "Diktafonfájlok, hangjegyzetek, hangüzenetek, értekezletek felvételei vagy egy videó hangja.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR, valamint MP4 vagy MOV videó. Legfeljebb 4 óra.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR, valamint MP4 vagy MOV videó. Legfeljebb 4 óra.",
+      "record": "Felvétel",
       "release": "Engedje el az átíráshoz",
       "title": "Húzza ide a felvételt"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} készen áll. Ellenőrizze fent, hogyan lesz átírva, majd kezdje el.",
       "start": "Átírás indítása"
+    },
+    "live": {
+      "failed": "A mikrofon nem nyitható meg. Ellenőrizze a mikrofonengedélyt, és próbálja újra.",
+      "finish": "Befejezés",
+      "format": "Élő",
+      "starting": "Mikrofon indítása…",
+      "title": "Hangos diktálás"
     },
     "matter": {
       "clearSearch": "Keresés törlése",

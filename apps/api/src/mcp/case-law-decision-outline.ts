@@ -3,10 +3,17 @@ import { panic, Result } from "better-result";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { headingPathsByAnchor } from "@stll/legal-ast";
 import { courtParagraphNumber } from "@stll/legal-ast/court-paragraph-number";
-import type { Block } from "@stll/legal-ast/document-ast";
+import {
+  type Block,
+  type DocumentAst,
+  documentParts,
+} from "@stll/legal-ast/document-ast";
 
 import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
-import { resolveTextWindowBounds } from "@/api/mcp/tool-utils";
+import {
+  resolveTextWindowBounds,
+  toPlainCorpusText,
+} from "@/api/mcp/tool-utils";
 
 const OUTLINE_LIMIT = 100;
 // A navigation label, not a preview: a numbered paragraph is named by its
@@ -69,6 +76,7 @@ const opensNumberedSection = (
 
 /** A block found in the served plain text, with where it sits there. */
 export type LocatedDecisionBlock = {
+  otherEdition?: string;
   anchorId: string | null;
   number?: number | undefined;
   end: number;
@@ -164,6 +172,33 @@ export const locateDecisionBlocks = (
     });
   }
   return located;
+};
+
+/** Mark exports without putting editorial labels in the searchable or quotable text. */
+export const decisionEditions = (ast: DocumentAst) => {
+  const { primary, editions } = documentParts(ast);
+  if (editions.length === 0) {
+    return null;
+  }
+  const project = (blocks: Block[]) =>
+    toPlainCorpusText({ blocks, fulltext: null }) ?? panic("Missing AST text");
+  const primaryText = project(primary);
+  let text = primaryText;
+  const parts = [
+    { blocks: primary, text: primaryText, start: 0, sourceRowId: null },
+    ...editions.map(({ blocks, sourceRowId }) => {
+      text += "\n\n[Other edition]\n\n";
+      const part = {
+        blocks,
+        sourceRowId,
+        text: project(blocks),
+        start: text.length,
+      };
+      text += part.text;
+      return part;
+    }),
+  ];
+  return { primary, primaryText, text, parts };
 };
 
 type DecisionOutlineOptions = {

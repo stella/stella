@@ -95,7 +95,6 @@
     "corpus_index_projection_intents_settlement_batch_idx",
     "corpus_index_projection_intents_settlement_next_idx",
     "corpus_index_projection_intents_work_idx",
-    "corpus_index_projection_states_pending_route_idx",
     "legislation_index_jobs_created_idx",
     "legislation_index_jobs_document_idx"
   ],

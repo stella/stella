@@ -25,7 +25,13 @@ import {
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  type CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexConfig } from "@/api/lib/legal-search/corpus-index-config";
+import {
   CORPUS_INDEX_MANIFESTS,
+  corpusIndexConfigFromManifest,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { recoverExpiredCorpusProjectionIntentsTx } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
@@ -794,6 +800,8 @@ type RunCommand = {
   rederive?: CorpusProjectionMismatchRederivation;
   /** The retry delay of a held state, longer than a run where it matters. */
   retryDelayMs?: number;
+  /** What the engine answers about the index's configuration; a match by default. */
+  attest?: CorpusIndexClient["attestIndexConfig"];
 };
 
 /** A retry delay no run of these tests waits out by its own sleeps. */
@@ -951,6 +959,10 @@ const runBuild = async (
         runInTransaction: transactionRunner(model),
         client: {
           ...engineClientOf(model),
+          attestIndexConfig:
+            command.attest ??
+            (async () =>
+              Result.ok({ status: "matching", indexUri: "ram:///model" })),
           readPublishedSplitCounts: async ({ includes }) =>
             Result.ok(
               includes(indexId)
@@ -2392,6 +2404,68 @@ describe("offline route build", () => {
     // A run that never held the route has nothing to count.
     expect(outcome?.publishedSplits).toEqual({ read: "not_read" });
     expect(await readIntents(model.entityIds)).toEqual([]);
+  });
+
+  test("a route whose live index is not its contract's is refused, naming the difference, before anything is reserved", async () => {
+    const refusals = [
+      { status: "different", path: "$.indexing_settings.merge_policy" },
+      { status: "missing" },
+    ] as const;
+    for (const refusal of refusals) {
+      const model = await newModel();
+      const asked: CorpusIndexConfig[] = [];
+      const outcome = await runBuild(model, {
+        ...QUIET_RUN,
+        attest: async (config) => {
+          asked.push(config);
+          return Result.ok(refusal);
+        },
+      });
+      expect(outcome).toMatchObject({
+        status: "index_config_refused",
+        configRefusal: expect.stringContaining(
+          refusal.status === "different" ? refusal.path : refusal.status,
+        ),
+        publishedSplits: { read: "not_read" },
+      });
+      expect(asked).toEqual([
+        corpusIndexConfigFromManifest(MANIFEST, await routeOf(model)),
+      ]);
+      expect(model.transactions).toBe(0);
+      expect(model.deliveries).toEqual([]);
+      expect(await readIntents(model.entityIds)).toEqual([]);
+
+      // Nothing was held back: the corrected index builds in full.
+      expect((await runBuild(model, QUIET_RUN))?.progress.proved).toBe(
+        ENTITIES,
+      );
+    }
+  });
+
+  test("a route whose index configuration cannot be read ends as an infrastructure failure, and the next run builds it", async () => {
+    const failures = [
+      new CorpusIndexError({ message: "503 from the engine", status: 503 }),
+      new CorpusIndexError({ message: "timed out", reach: "unreachable" }),
+    ];
+    for (const failure of failures) {
+      const model = await newModel();
+      const outcome = await runBuild(model, {
+        ...QUIET_RUN,
+        attest: async () => Result.err(failure),
+      });
+      expect(outcome).toMatchObject({
+        status: "infrastructure_failed",
+        publishedSplits: { read: "not_read" },
+      });
+      expect(outcome).not.toHaveProperty("configRefusal");
+      expect(model.transactions).toBe(0);
+      expect(model.deliveries).toEqual([]);
+      expect(await readIntents(model.entityIds)).toEqual([]);
+
+      expect((await runBuild(model, QUIET_RUN))?.progress.proved).toBe(
+        ENTITIES,
+      );
+    }
   });
 
   test("a pass that reaches the end of the queue does not end the walk: work behind a resumed cursor is delivered by the same run", async () => {

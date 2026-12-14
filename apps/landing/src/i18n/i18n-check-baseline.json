@@ -31,6 +31,7 @@
       "cs",
       "de",
       "es",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -39,6 +40,9 @@
     ],
     "footer.press": [
       "et"
+    ],
+    "footer.privacy": [
+      "it"
     ],
     "footer.status": [
       "de",
@@ -51,9 +55,13 @@
       "es",
       "fr",
       "hu",
+      "it",
       "pl",
       "pt-BR",
       "sk"
+    ],
+    "nav.changelog": [
+      "it"
     ],
     "nav.pillars.data": [
       "cs"
@@ -66,8 +74,12 @@
       "cs",
       "de",
       "es",
+      "it",
       "pt-BR",
       "sk"
+    ],
+    "products.ui.faq": [
+      "it"
     ],
     "story.agentEyebrow": [
       "cs",
@@ -76,6 +88,7 @@
     "story.proofOpenSourceTitle": [
       "cs",
       "fr",
+      "it",
       "pl",
       "sk"
     ]

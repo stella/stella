@@ -8,7 +8,7 @@ import { recordSystemAudit } from "@/api/lib/system-audit/record";
 export const REFRESH_STATUTE_SITEMAP_SHARDS_TASK =
   "legislation.refreshSitemapShards" as const;
 
-const REFRESH_STATEMENT_TIMEOUT_MS = 5 * 60_000;
+export const STATUTE_SITEMAP_REFRESH_STATEMENT_TIMEOUT_MS = 5 * 60_000;
 const REFRESH_LOCK_TIMEOUT_MS = 10_000;
 
 export const refreshStatuteSitemapShardsTask: SchedulerTask = async ({
@@ -23,7 +23,7 @@ export const refreshStatuteSitemapShardsTask: SchedulerTask = async ({
   const { largestShard, shards } = await withLongRunningConnection(
     {
       lockTimeout: REFRESH_LOCK_TIMEOUT_MS,
-      statementTimeout: REFRESH_STATEMENT_TIMEOUT_MS,
+      statementTimeout: STATUTE_SITEMAP_REFRESH_STATEMENT_TIMEOUT_MS,
       signal,
     },
     async ({ db: refreshDb }) =>

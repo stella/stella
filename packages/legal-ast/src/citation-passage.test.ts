@@ -6,6 +6,7 @@ import {
   findCitationPassage,
   locateCitationSpans,
 } from "./citation-passage.js";
+import { CitationDocument } from "./document-ast.js";
 import type { Block } from "./document-ast.js";
 
 const paragraph = (id: string, plainText: string): Block => ({
@@ -221,7 +222,7 @@ describe("the paragraph a citation is read from", () => {
     ];
 
     const passage = findCitationPassage({
-      blocks,
+      document: new CitationDocument({ blocks }),
       citationText: "21 Cdo 500/2019",
     });
 
@@ -241,13 +242,13 @@ describe("the paragraph a citation is read from", () => {
     // would quote the contrary of the treatment beside it.
     expect(
       findCitationPassage({
-        blocks,
+        document: new CitationDocument({ blocks }),
         citationText: "21 Cdo 500/2019",
       })?.anchorId,
     ).toBe("p9");
 
     const passage = findCitationPassage({
-      blocks,
+      document: new CitationDocument({ blocks }),
       citationText: "21 Cdo 500/2019",
       classifiedBlockIds: ["p7"],
     });
@@ -263,7 +264,7 @@ describe("the paragraph a citation is read from", () => {
     ];
 
     const passage = findCitationPassage({
-      blocks,
+      document: new CitationDocument({ blocks }),
       citationText: "21 Cdo 500/2019",
       classifiedBlockIds: [],
     });
@@ -275,7 +276,9 @@ describe("the paragraph a citation is read from", () => {
   test("is absent when no block carries the citation", () => {
     expect(
       findCitationPassage({
-        blocks: [paragraph("p1", "Nic k věci.")],
+        document: new CitationDocument({
+          blocks: [paragraph("p1", "Nic k věci.")],
+        }),
         citationText: "21 Cdo 500/2019",
       }),
     ).toBeNull();
@@ -290,7 +293,9 @@ describe("the paragraph a citation is read from", () => {
 
     expect(
       findCitationPassage({
-        blocks: [paragraph("p3", blockText)],
+        document: new CitationDocument({
+          blocks: [paragraph("p3", blockText)],
+        }),
         citationText,
       })?.anchorId,
     ).toBe("p3");
@@ -309,7 +314,7 @@ describe("the paragraph a citation is read from", () => {
 
     expect(
       findCitationPassage({
-        blocks,
+        document: new CitationDocument({ blocks }),
         citationText: "21 Cdo 500/2019",
       })?.mention,
     ).toBe("sole");

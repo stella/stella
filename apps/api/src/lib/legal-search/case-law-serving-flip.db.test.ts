@@ -940,6 +940,7 @@ test.each([
         rankingMode,
         snippetFields: [],
         projectionRevisionField: "projection_revision",
+        hitSplitFields: null,
         extractId: (hit) =>
           typeof hit["document_id"] === "string" ? hit["document_id"] : null,
         extractSnippet: () => null,

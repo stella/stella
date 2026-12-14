@@ -19,6 +19,7 @@ import {
 import { isOpinionType } from "@stll/case-law-parsers/courtlistener/vocabulary";
 import {
   type Block,
+  CitationDocument,
   type DocumentAst,
   isDocumentAst,
 } from "@stll/legal-ast/document-ast";
@@ -483,7 +484,12 @@ describe("recorded opinions", () => {
       const { blocks, citationScopes } = parsed(
         composeCourtListenerText(fixture(clusterId)),
       );
-      expect(indexCitationScopes(blocks, citationScopes).isOk()).toBe(true);
+      expect(
+        indexCitationScopes(
+          new CitationDocument({ blocks: [...blocks] }),
+          citationScopes,
+        ).isOk(),
+      ).toBe(true);
       const scoped = citationScopes.flatMap(({ blockIds }) => blockIds);
       expect(scoped.toSorted()).toEqual(blocks.map(({ id }) => id).toSorted());
       expect(new Set(blocks.map(({ id }) => id)).size).toBe(blocks.length);

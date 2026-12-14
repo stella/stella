@@ -122,6 +122,7 @@ const projectHit = (
     .slice(0, LIMITS.caseLawLanguageAlternatesPerGroupMax)
     .map((alternate) => ({
       caseNumber: truncateTextBytes(alternate.caseNumber, bytes.caseNumber),
+      caseNumberType: alternate.caseNumberType,
       country: truncateTextBytes(alternate.country, bytes.country),
       court: truncateTextBytes(alternate.court, bytes.court),
       decisionDate: nullableText(alternate.decisionDate, bytes.date),

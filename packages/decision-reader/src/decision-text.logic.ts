@@ -12,7 +12,7 @@ import type {
 } from "@stll/legal-ast/decision-caption";
 import { isPrintedPrimaryReference } from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
-import { isHeadMatterBlock } from "@stll/legal-ast/document-ast";
+import { documentParts, isHeadMatterBlock } from "@stll/legal-ast/document-ast";
 import type {
   Block,
   DocumentAst,
@@ -105,9 +105,13 @@ export const decisionCaseName = ({
   ast: DocumentAst | null;
   caseNumber: string;
 }): string | null => {
-  const title = ast?.blocks.find(
-    (block) => block.type === "heading" && block.role === "decision-title",
-  )?.plainText;
+  const title =
+    ast === null
+      ? undefined
+      : documentParts(ast).primary.find(
+          (block) =>
+            block.type === "heading" && block.role === "decision-title",
+        )?.plainText;
   const citeSuffix = `, ${caseNumber}`;
   return title?.endsWith(citeSuffix) === true
     ? title.slice(0, -citeSuffix.length)
@@ -134,9 +138,12 @@ export const decisionDisplayReference = ({
   if (!isPrintedPrimaryReference(caseNumberType)) {
     return caseNumber;
   }
-  const caseNumberBlock = ast?.blocks.find(
-    (block) => block.type === "paragraph" && block.role === "case-number",
-  );
+  const caseNumberBlock =
+    ast === null
+      ? undefined
+      : documentParts(ast).primary.find(
+          (block) => block.type === "paragraph" && block.role === "case-number",
+        );
   return caseNumberBlock?.plainText ?? caseNumber;
 };
 

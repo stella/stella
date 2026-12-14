@@ -5,6 +5,7 @@ import {
   classifiedCitationBlockIds,
   findCitationPassage,
 } from "@stll/legal-ast/citation-passage";
+import { CitationDocument } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
@@ -67,17 +68,17 @@ test("section block references preserve every classified citation choice", async
         expect(index?.length).toBe(sections.length);
         for (const section of sections) {
           const expected = findCitationPassage({
-            blocks: ast.blocks,
+            document: new CitationDocument(ast),
             citationText: "12 Cdo 123/2026",
             classifiedBlockIds: ast.blocks
               .filter((block) => section.text.includes(block.plainText))
               .map((block) => block.id),
           });
           const actual = findCitationPassage({
-            blocks: ast.blocks,
+            document: new CitationDocument(ast),
             citationText: "12 Cdo 123/2026",
             classifiedBlockIds: classifiedCitationBlockIds(
-              ast,
+              new CitationDocument(ast),
               index?.find((item) => item.index === section.index)?.blockIndices,
             ),
           });
@@ -126,12 +127,12 @@ test("section continuation pages transfer no document-sized DB text at either sc
 
 test("section references reject an index outside the supplying AST", () => {
   const ast = astFor(["12 Cdo 123/2026"]);
-  expect(() => classifiedCitationBlockIds(ast, [-1])).toThrow(
-    "invalid document block index",
-  );
-  expect(() => classifiedCitationBlockIds(ast, [1])).toThrow(
-    "missing document block",
-  );
+  expect(() =>
+    classifiedCitationBlockIds(new CitationDocument(ast), [-1]),
+  ).toThrow("invalid document block index");
+  expect(() =>
+    classifiedCitationBlockIds(new CitationDocument(ast), [1]),
+  ).toThrow("missing document block");
 });
 
 test("changed section versions are retried without caching an empty index", async () => {

@@ -31,7 +31,9 @@ export function InvitationPage() {
     return <InvitationRefusal code={view.code} email={email} />;
   }
 
-  return <AcceptInvitation invitation={view.invitation} />;
+  return (
+    <AcceptInvitation key={view.invitation.id} invitation={view.invitation} />
+  );
 }
 
 type AcceptInvitationProps = {
@@ -47,19 +49,28 @@ function AcceptInvitation({ invitation }: AcceptInvitationProps) {
   const navigate = routeApi.useNavigate();
   const queryClient = useQueryClient();
   const invalidateSession = useInvalidateSession();
-  const [isDeclined, setIsDeclined] = useState(false);
+  const [decision, setDecision] = useState<"pending" | "accepted" | "declined">(
+    "pending",
+  );
   const t = useTranslations();
 
   const acceptInvitation = useMutation({
     mutationFn: async () => {
-      const { error } = await authClient.organization.acceptInvitation({
-        invitationId,
-      });
+      if (decision !== "accepted") {
+        const { error } = await authClient.organization.acceptInvitation({
+          invitationId,
+        });
 
-      if (error) {
-        const failure = toAuthClientError(error);
-        notifyUserError(failure, t("errors.actionFailed"));
-        readQueryResult(Result.err(failure));
+        if (error) {
+          const failure = toAuthClientError(error);
+          notifyUserError(failure, t("errors.actionFailed"));
+          readQueryResult(Result.err(failure));
+        }
+
+        // Acceptance already consumed the invitation on the server; record it
+        // immediately so a retry after a failed organization activation skips
+        // re-submitting acceptInvitation and hides Decline.
+        setDecision("accepted");
       }
 
       const { error: setActiveError } = await authClient.organization.setActive(
@@ -116,7 +127,7 @@ function AcceptInvitation({ invitation }: AcceptInvitationProps) {
         readQueryResult(Result.err(failure));
       }
 
-      setIsDeclined(true);
+      setDecision("declined");
     },
 
     onError: (error) => {
@@ -127,7 +138,7 @@ function AcceptInvitation({ invitation }: AcceptInvitationProps) {
     },
   });
 
-  if (isDeclined) {
+  if (decision === "declined") {
     return (
       <InvitationDeclined organizationName={invitation.organizationName} />
     );
@@ -150,21 +161,23 @@ function AcceptInvitation({ invitation }: AcceptInvitationProps) {
           onClick={() => acceptInvitation.mutate()}
           type="button"
         >
-          {t("common.accept")}
+          {decision === "accepted" ? t("common.tryAgain") : t("common.accept")}
         </Button>
       }
       secondaryAction={
-        <Button
-          className="w-full"
-          disabled={acceptInvitation.isPending}
-          disabledReason={t("common.accepting")}
-          loading={rejectInvitation.isPending}
-          onClick={() => rejectInvitation.mutate()}
-          type="button"
-          variant="outline"
-        >
-          {t("common.decline")}
-        </Button>
+        decision === "accepted" ? null : (
+          <Button
+            className="w-full"
+            disabled={acceptInvitation.isPending}
+            disabledReason={t("common.accepting")}
+            loading={rejectInvitation.isPending}
+            onClick={() => rejectInvitation.mutate()}
+            type="button"
+            variant="outline"
+          >
+            {t("common.decline")}
+          </Button>
+        )
       }
     />
   );

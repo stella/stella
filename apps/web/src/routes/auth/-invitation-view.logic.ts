@@ -1,6 +1,12 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { isOrganizationRoleName } from "@stll/permissions/role-grants";
+
+import { toAuthClientError } from "@/lib/errors/auth";
+import { readQueryResult } from "@/lib/errors/query-result";
+
+const HTTP_NOT_FOUND = 404;
+const INVITATION_NOT_FOUND_CODE = "INVITATION_NOT_FOUND";
 
 /** The two answers where the next step is signing in differently. */
 export const INVITATION_REFUSALS = {
@@ -30,6 +36,14 @@ export const loadInvitationView = async (invitationId: string) => {
 
   if (isInvitationRefusalCode(error?.code)) {
     return { type: "refused", code: error.code } as const;
+  }
+
+  if (
+    error &&
+    error.status !== HTTP_NOT_FOUND &&
+    error.code !== INVITATION_NOT_FOUND_CODE
+  ) {
+    readQueryResult(Result.err(toAuthClientError(error)));
   }
 
   if (data?.status !== "pending") {

@@ -349,6 +349,28 @@ const stemLeaves = (
     .map((field) => `${field}:${quoteCorpusValue(stem)}`);
 };
 
+type FurtherStemLeavesOptions = {
+  value: string;
+  stemming: CorpusStemming | null;
+  furtherStemmings: readonly CorpusStemming[];
+};
+
+/** The stems each further language adds, without those an earlier one gave. */
+const furtherStemLeaves = ({
+  value,
+  stemming,
+  furtherStemmings,
+}: FurtherStemLeavesOptions): string[][] => {
+  const given = new Set(stemLeaves(value, stemming));
+  return furtherStemmings.map((further) => {
+    const added = stemLeaves(value, further).filter((leaf) => !given.has(leaf));
+    for (const leaf of added) {
+      given.add(leaf);
+    }
+    return added;
+  });
+};
+
 export type CorpusLegacyStemming = {
   fields: readonly string[];
   stemTerm: (term: string) => string;
@@ -528,6 +550,8 @@ const LEAF_EMIT_ORDER = [...LEAF_BUDGET_PASSES].toSorted(
 
 type TokenLeaves = {
   alternatives: Record<LeafGroup, readonly string[]>;
+  /** Its stems in each further language, in the order they are paid for. */
+  furtherStems: readonly (readonly string[])[];
   typed: string;
 };
 
@@ -550,6 +574,10 @@ type BudgetedToken = {
  * query long enough that the stem pass alone would cross the ceiling
  * allocates stems left to right and leaves the remaining tokens bare, which
  * is what every token got before this pass existed.
+ *
+ * The stems of further languages follow the stem pass one language at a time,
+ * so no token is paid a second language before every token was offered its
+ * first.
  */
 const spendLeafBudget = (
   tokens: readonly TokenLeaves[],
@@ -561,17 +589,39 @@ const spendLeafBudget = (
   }));
   let leaves = tokens.length + reserved;
 
+  const grant = (
+    { granted }: BudgetedToken,
+    group: LeafGroup,
+    extras: readonly string[],
+  ) => {
+    if (
+      extras.length === 0 ||
+      leaves + extras.length > CORPUS_QUERY_LEAF_BUDGET
+    ) {
+      return;
+    }
+    leaves += extras.length;
+    granted[group] = [...granted[group], ...extras];
+  };
+  const furtherLanguages = Math.max(
+    0,
+    ...tokens.map(({ furtherStems }) => furtherStems.length),
+  );
+
   for (const pass of LEAF_BUDGET_PASSES) {
     for (const entry of budgeted) {
-      const extras = entry.token.alternatives[pass];
-      if (
-        extras.length === 0 ||
-        leaves + extras.length > CORPUS_QUERY_LEAF_BUDGET
-      ) {
-        continue;
+      grant(entry, pass, entry.token.alternatives[pass]);
+    }
+    if (pass !== "stem") {
+      continue;
+    }
+    for (let language = 0; language < furtherLanguages; language += 1) {
+      for (const entry of budgeted) {
+        const stems = entry.token.furtherStems.at(language);
+        if (stems !== undefined) {
+          grant(entry, "stem", stems);
+        }
       }
-      leaves += extras.length;
-      entry.granted[pass] = extras;
     }
   }
 
@@ -828,6 +878,11 @@ export type CorpusFreeTextOptions = {
   expand?: CorpusTermExpander | undefined;
   stemming?: CorpusStemming | null | undefined;
   /**
+   * The other languages the searched documents were stemmed in, most wanted
+   * first. They never cost a token the stem `stemming` gives it.
+   */
+  furtherStemmings?: readonly CorpusStemming[] | undefined;
+  /**
    * Fields matched with the reader's words as typed, beside the default search
    * fields. Empty for a caller whose every hit has to be a passage that
    * carries the terms.
@@ -888,6 +943,7 @@ export const corpusFreeTextClause = (
     jurisdiction,
     expand = noTermExpansion,
     stemming = null,
+    furtherStemmings = [],
     surfaceFields = [],
     keywordFields = [],
     functionWords = null,
@@ -922,6 +978,11 @@ export const corpusFreeTextClause = (
       keywords: surfaceFieldLeaves(token.value, keywordFields),
       legal: legalAlternativeLeaves(token, legalAlternatives, stemming),
     },
+    furtherStems: furtherStemLeaves({
+      value: token.value,
+      stemming,
+      furtherStemmings,
+    }),
     typed: quoteCorpusValue(token.value),
   });
   const provisionGroups =

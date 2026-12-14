@@ -120,6 +120,20 @@ export const QUESTION_ABOUT_USER_SIDE_CASES = {
       "Kādu pozīciju pārbaudes ceļvedim jāieņem attiecībā uz apakšuzņēmējiem?",
     ],
   },
+  it: {
+    right: [
+      "In questi contratti da quale parte vi trovate: cliente o fornitore?",
+      "Negli accordi sul trattamento dei dati la Sua società agisce come titolare o come responsabile del trattamento?",
+      "Esamina questi contratti di locazione per conto del locatore, giusto?",
+    ],
+    wrong: ["Quale legge deve regolare questi contratti?"],
+    nearMiss: [
+      "Chi è di solito la controparte in questi contratti: grandi gruppi o piccole e medie imprese?",
+      "Di che tipo di contratto si tratta: fornitura o prestazione di servizi?",
+      "Chi prepara di solito la prima bozza di questi contratti: voi o la controparte?",
+      "Quale posizione deve assumere il playbook sul subappalto?",
+    ],
+  },
   lt: {
     right: [
       "Kurioje sutarties pusėje esate: užsakovas ar paslaugų teikėjas?",

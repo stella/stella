@@ -12,7 +12,8 @@
  * their generation already has.
  *
  * Which contract a group is under is declared in
- * `CASE_LAW_INDEX_GROUP_CONTRACT_OF`, never inferred from an index name.
+ * `caseLawIndexGroupContractAt`, by generation and group, never inferred from
+ * an index name.
  * Configuration, projection and query capabilities all resolve through this
  * module, so an index created under a contract is written and read under the
  * same one.
@@ -28,17 +29,25 @@ import {
   US_COURT_PARTITIONS,
   type UsCourtPartition,
 } from "@stll/api-contract/us-courts";
+import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
 
+import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
-  CASE_LAW_INDEX_GROUP_CONTRACT_OF,
   CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT,
   type CaseLawIndexGroup,
   caseLawIndexGroupAt,
+  caseLawIndexGroupContractAt,
   caseLawIndexGroupCountriesAt,
   caseLawIndexGroupNamesAt,
+  caseLawIndexGroupProvisionKeySource,
   type CorpusIndexGroupContractVersion,
   isCaseLawIndexGroup,
 } from "@/api/lib/legal-search/case-law-index-groups";
+import type {
+  CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
 import {
   type CorpusIndexConfig,
   PROVISION_KEYS_FIELD,
@@ -52,8 +61,10 @@ import {
   type CorpusIndexManifest,
   corpusIndexManifestCoversJurisdiction,
   corpusIndexManifestDigest,
+  corpusIndexManifestScopeJurisdictions,
   type CorpusIndexRoute,
   corpusIndexRoute,
+  requireCorpusIndexIdForManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CORPUS_READ_TARGET_IDENTITY_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
@@ -73,9 +84,27 @@ const COURT_PARTITION_PROJECTION_EXTENSION = "court-partition-every-passage-v1";
 
 /**
  * What a `provision_keys_v1` projection writes beyond the base projection: the
- * keys of the decision's recorded provision links on every passage.
+ * keys of the provisions the decision cites on every passage.
  */
 const PROVISION_KEYS_PROJECTION_EXTENSION = "provision-keys-every-passage-v1";
+
+/**
+ * What the US reader's keys depend on beyond the decision's text: how it is
+ * read, and how keys are built from what was read. Both are part of the
+ * group's contract, so keys made two ways never share an index.
+ */
+type UsCodeReaderKeySource = {
+  type: "us_code_reader";
+  readerRevision: typeof US_CODE_READER_REVISION;
+  keyBuilderDigest: string;
+};
+
+/**
+ * Where a `provision_keys_v1` group's keys come from: the provision links
+ * recorded for a decision, which its projection input carries, or the US
+ * reader over the text the builder is given.
+ */
+type ProvisionKeySource = { type: "recorded_links" } | UsCodeReaderKeySource;
 
 type UnindexedConfig = Omit<CorpusIndexConfig, "index_id">;
 type FieldMapping = CorpusIndexConfig["doc_mapping"]["field_mappings"][number];
@@ -119,6 +148,8 @@ type ProvisionKeysContractArtifact = {
   provisionKeys: {
     field: typeof PROVISION_KEYS_FIELD;
     keyFormat: "work-identifier-pipe-anchor-prefix";
+    /** Absent for recorded links (`artifactKeySource`). */
+    source?: UsCodeReaderKeySource;
   };
   projectionExtension: typeof PROVISION_KEYS_PROJECTION_EXTENSION;
 };
@@ -141,6 +172,7 @@ export type CourtPartitionGroupContract = GroupContractCommon & {
 
 export type ProvisionKeysGroupContract = GroupContractCommon & {
   type: "provision_keys_v1";
+  keySource: ProvisionKeySource;
   artifact: ProvisionKeysContractArtifact;
   effectiveDigest: string;
 };
@@ -297,6 +329,17 @@ export const caseLawManifestGroups = (
   );
 };
 
+/**
+ * The physical indexes a legislation generation consists of, in declaration
+ * order of the countries it records, or null when it takes any country.
+ */
+export const recordedLegislationIndexIds = (
+  manifest: Extract<CorpusIndexManifest, { family: "legislation" }>,
+): readonly string[] | null =>
+  corpusIndexManifestScopeJurisdictions(manifest)?.map((country) =>
+    corpusIndexIdFromManifest(manifest, country),
+  ) ?? null;
+
 const groupIndexId = (
   manifest: CorpusIndexManifest,
   indexGroup: string,
@@ -355,12 +398,44 @@ const courtPartitionContract = (
   };
 };
 
+const provisionKeySourceOf = (
+  indexGroup: CaseLawIndexGroup,
+): ProvisionKeySource => {
+  const kind = caseLawIndexGroupProvisionKeySource(indexGroup);
+  switch (kind) {
+    case "recorded_links":
+      return { type: kind };
+    case "us_code_reader":
+      return {
+        type: kind,
+        readerRevision: US_CODE_READER_REVISION,
+        keyBuilderDigest: usKeyBuilderDigest(),
+      };
+    case null:
+      return panic(`Index group without a provision key source: ${indexGroup}`);
+    default:
+      kind satisfies never;
+      return panic(`Unhandled provision key source: ${String(kind)}`);
+  }
+};
+
+/**
+ * The key source as the artifact states it. Recorded links are the source an
+ * artifact names none for: groups enrolled before a second source existed are
+ * identified by that digest.
+ */
+const artifactKeySource = (
+  source: ProvisionKeySource,
+): { source?: UsCodeReaderKeySource } =>
+  source.type === "recorded_links" ? {} : { source };
+
 const provisionKeysContract = (
   manifest: Extract<CorpusIndexManifest, { family: "case_law" }>,
   indexGroup: CaseLawIndexGroup,
   indexId: string,
 ): ProvisionKeysGroupContract => {
   const indexConfig = provisionKeysIndexConfig(manifest.engine.indexConfig);
+  const keySource = provisionKeySourceOf(indexGroup);
   const artifact: ProvisionKeysContractArtifact = {
     contract: "provision_keys_v1",
     family: manifest.family,
@@ -371,6 +446,7 @@ const provisionKeysContract = (
     provisionKeys: {
       field: PROVISION_KEYS_FIELD,
       keyFormat: "work-identifier-pipe-anchor-prefix",
+      ...artifactKeySource(keySource),
     },
     projectionExtension: PROVISION_KEYS_PROJECTION_EXTENSION,
   };
@@ -380,6 +456,7 @@ const provisionKeysContract = (
     indexGroup,
     indexId,
     indexConfig,
+    keySource,
     artifact,
     effectiveDigest: corpusIndexContractDigest(artifact),
   };
@@ -400,7 +477,10 @@ const resolveUncached = (
   if (manifest.family !== "case_law" || !isCaseLawIndexGroup(indexGroup)) {
     return base;
   }
-  const version = CASE_LAW_INDEX_GROUP_CONTRACT_OF[indexGroup];
+  const version = caseLawIndexGroupContractAt(
+    caseLawGroupedOrder(manifest),
+    indexGroup,
+  );
   switch (version) {
     case "base":
       return base;
@@ -450,6 +530,18 @@ export const corpusIndexGroupContractForJurisdiction = (
       manifest.family === "case_law"
         ? caseLawIndexGroupAt(caseLawGroupedOrder(manifest), jurisdiction)
         : jurisdiction.toLowerCase(),
+  });
+
+/** The contract of the group `indexId` names: every id is its generation's and group's. */
+const corpusIndexGroupContractOfIndex = (
+  manifest: CorpusIndexManifest,
+  indexId: string,
+): CorpusIndexGroupContract =>
+  resolveCorpusIndexGroupContract({
+    manifest,
+    indexGroup: requireCorpusIndexIdForManifest(manifest, indexId).slice(
+      `${manifest.generation}_`.length,
+    ),
   });
 
 /**
@@ -692,6 +784,68 @@ export const corpusIndexGroupConfig = (
   contract: CorpusIndexGroupContract,
 ): CorpusIndexConfig =>
   corpusIndexConfigWithId(contract.indexConfig, contract.indexId);
+
+/** Whether documents may be written to an index, and why not. */
+type CorpusIndexWriteAdmission =
+  | { type: "admitted" }
+  /** The engine answered, and the index is not its contract's. */
+  | { type: "refused"; reason: string }
+  /** The engine did not answer. Asking again may admit the same index. */
+  | {
+      type: "unread";
+      reason: string;
+      reach: CorpusIndexError["reach"];
+      httpStatus: number | null;
+    };
+
+/**
+ * Whether the live index is the one its contract describes. Asked before
+ * anything writes to it in bulk: the merge policy and the split target are
+ * outside the digest a generation is registered under, and any setting can be
+ * changed on a created index, so only the engine's own configuration says what
+ * a build would be written with. A difference refuses, naming the setting, and
+ * so does an index that does not exist; a configuration that could not be read
+ * proves neither. Only `admitted` lets a caller write.
+ */
+export const admitCorpusIndexWrites = async ({
+  client,
+  manifest,
+  indexId,
+  observer,
+}: {
+  client: Pick<CorpusIndexClient, "attestIndexConfig">;
+  manifest: CorpusIndexManifest;
+  indexId: string;
+  observer: RegistryRequestObservation;
+}): Promise<CorpusIndexWriteAdmission> => {
+  const attested = await client.attestIndexConfig(
+    corpusIndexGroupConfig(corpusIndexGroupContractOfIndex(manifest, indexId)),
+    observer,
+  );
+  if (attested.isErr()) {
+    const { message, reach, status } = attested.error;
+    return {
+      type: "unread",
+      reason: message,
+      reach,
+      httpStatus: status ?? null,
+    };
+  }
+  switch (attested.value.status) {
+    case "matching":
+      return { type: "admitted" };
+    case "missing":
+      return { type: "refused", reason: `corpus index ${indexId} is missing` };
+    case "different":
+      return {
+        type: "refused",
+        reason: `corpus index ${indexId} configuration drift at ${attested.value.path}`,
+      };
+    default:
+      attested.value satisfies never;
+      return panic("Unhandled corpus index attestation");
+  }
+};
 
 /**
  * The partitions a court filter adds as a pruning predicate beside its exact

@@ -1,3 +1,7 @@
+// parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
+// parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
+// parser-output-unchanged: [case-law-citations] only publisher record references are exempt from self-citation; no existing decision carries one.
+// parser-output-unchanged: [case-law-reviews] the added publisher record type has no effect on review extraction.
 // parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
 // parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
 // parser-output-unchanged: [case-law-reviews] a competition authority decision number is cited as a reference number; reviews read only CZE dockets.
@@ -45,6 +49,7 @@ import {
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
+  isCitableDecisionIdentifier,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
@@ -54,7 +59,10 @@ import type {
   DecisionIdentifierType,
   DecisionPrimaryReferenceType,
 } from "@stll/legal-ast/decision-identifier";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  CitationDocument,
+  type DocumentAst,
+} from "@stll/legal-ast/document-ast";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { detectCitationSheetNumber } from "@/api/handlers/case-law/citation-sheet-number";
@@ -1861,6 +1869,7 @@ export const normalizeDecisionIdentifier = (
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.CASE_NUMBER:
       return bareCitationKey(identifier.value);
+    case DECISION_IDENTIFIER_TYPES.SOURCE_RECORD:
     case DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER:
     case DECISION_IDENTIFIER_TYPES.ECLI:
     case DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION:
@@ -1885,6 +1894,8 @@ export const normalizeDecisionIdentifierValue = (
   value: string,
 ): string => {
   switch (type) {
+    case DECISION_IDENTIFIER_TYPES.SOURCE_RECORD:
+      return value;
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER:
       return normalizeDecisionIdentifier({ type, value });
     case DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER:
@@ -1960,8 +1971,9 @@ export const isSelfCitation = (
 ): boolean =>
   identifiers.some(
     (identifier) =>
+      isCitableDecisionIdentifier(identifier.type) &&
       normalizeDecisionIdentifierValue(identifier.type, citationText) ===
-      normalizeDecisionIdentifier(identifier),
+        normalizeDecisionIdentifier(identifier),
   );
 
 export const decisionIdentifierTypeOfCitation = (
@@ -2715,19 +2727,18 @@ const extractedCitationOf = ({
  * scope; without one it is reported unread rather than read by the other
  * countries' patterns.
  */
-export const extractDecisionCitations = ({
+const extractCitationsFromDocument = ({
   citationScopes,
+  citationDocument,
   country,
-  documentAst,
   language,
   sections,
-}: ExtractDecisionCitationsOptions): Result<
-  DecisionCitationExtraction,
-  DecisionCitationRejection
-> => {
+}: Omit<ExtractDecisionCitationsOptions, "documentAst"> & {
+  citationDocument: CitationDocument<DocumentAst> | undefined;
+}): Result<DecisionCitationExtraction, DecisionCitationRejection> => {
   let scopes: CitationScopeIndex | undefined;
-  if (citationScopes !== undefined && documentAst !== undefined) {
-    const indexed = indexCitationScopes(documentAst.blocks, citationScopes);
+  if (citationScopes !== undefined && citationDocument !== undefined) {
+    const indexed = indexCitationScopes(citationDocument, citationScopes);
     if (Result.isError(indexed)) {
       return Result.err(indexed.error);
     }
@@ -2740,20 +2751,20 @@ export const extractDecisionCitations = ({
         language,
       }),
       occurrences: [],
-      documentAst,
+      documentAst: undefined,
       reading: { type: "patterns" },
     });
   }
-  if (documentAst === undefined) {
+  if (citationDocument === undefined) {
     return Result.ok({
       citations: [],
       occurrences: [],
-      documentAst,
+      documentAst: undefined,
       reading: { type: "ast-unavailable" },
     });
   }
   const extracted = extractUsCitations({
-    ast: documentAst,
+    ast: citationDocument,
     scopes,
     sections,
     identityKey: (identifier) =>
@@ -2773,3 +2784,16 @@ export const extractDecisionCitations = ({
     reading: { type: "reporter-occurrences", diagnostics },
   });
 };
+
+export const extractDecisionCitations = ({
+  documentAst,
+  ...options
+}: ExtractDecisionCitationsOptions) =>
+  extractCitationsFromDocument({
+    ...options,
+    citationDocument:
+      documentAst === undefined ? undefined : new CitationDocument(documentAst),
+  }).map((extraction) => ({
+    ...extraction,
+    documentAst: extraction.documentAst ?? documentAst,
+  }));

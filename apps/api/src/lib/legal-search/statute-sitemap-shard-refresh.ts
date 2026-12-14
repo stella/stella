@@ -3,7 +3,10 @@ import { sql } from "drizzle-orm";
 import type { rootDb } from "@/api/db/root";
 import { statuteSitemapShards } from "@/api/db/schema";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
-import { statuteWorksQuery } from "@/api/lib/legal-search/statute-sitemap-shard-sql";
+import {
+  STATUTE_SITEMAP_BODY_FORMAT,
+  statuteSitemapSnapshotSql,
+} from "@/api/lib/legal-search/statute-sitemap-shard-sql";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -13,13 +16,11 @@ type RefreshOptions = {
   signal?: AbortSignal;
 };
 
-// Leave room for Works added between hourly refreshes. A live shard read
-// still refuses to serve more than the URL limit.
-export const STATUTE_SITEMAP_SHARD_SPLIT_THRESHOLD = Math.floor(
-  LIMITS.statuteSitemapShardUrlLimit / 2,
-);
-
-/** Replace the public index atomically from the same Work grouping as shard reads. */
+/**
+ * Replace the public index and every shard's stored body atomically, from the
+ * same Work grouping as the live shard read. A body is dated from the start of
+ * this transaction, before the snapshot it is read from.
+ */
 export const refreshStatuteSitemapShards = async (
   db: RefreshDb,
   { signal }: RefreshOptions = {},
@@ -28,27 +29,11 @@ export const refreshStatuteSitemapShards = async (
     signal?.throwIfAborted();
     await tx.delete(statuteSitemapShards).where(sql`true`);
     await tx.execute(sql`
-      WITH works AS ${statuteWorksQuery(tx, [])},
-      countries AS (
-        SELECT country, count(DISTINCT slug)::int AS total, max(lastmod) AS lastmod
-        FROM works
-        GROUP BY country
-      ),
-      buckets AS (
-        SELECT country, bucket, count(DISTINCT slug)::int AS total,
-          max(lastmod) AS lastmod
-        FROM works
-        GROUP BY country, bucket
-      )
-      INSERT INTO ${statuteSitemapShards} (country, bucket, total, lastmod)
-      SELECT country, 'all', total, lastmod
-      FROM countries
-      WHERE total <= ${STATUTE_SITEMAP_SHARD_SPLIT_THRESHOLD}
-      UNION ALL
-      SELECT buckets.country, buckets.bucket, buckets.total, buckets.lastmod
-      FROM buckets
-      INNER JOIN countries ON countries.country = buckets.country
-      WHERE countries.total > ${STATUTE_SITEMAP_SHARD_SPLIT_THRESHOLD}
+      INSERT INTO ${statuteSitemapShards}
+        (country, bucket, total, lastmod, body, body_format, rendered_at)
+      SELECT country, bucket, total, lastmod, body,
+        ${STATUTE_SITEMAP_BODY_FORMAT}, now()
+      FROM (${statuteSitemapSnapshotSql}) AS snapshot
     `);
     signal?.throwIfAborted();
 

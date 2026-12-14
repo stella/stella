@@ -13,6 +13,7 @@ import {
   CommandSeparator,
 } from "@stll/ui/command";
 import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
+import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import {
   Tooltip as TooltipRoot,
@@ -26,7 +27,6 @@ import {
   filterMattersByQuery,
   selectSiblingMatters,
 } from "@/components/breadcrumbs/matter-switcher.logic";
-import { MatterOptionLabel } from "@/components/matter-option-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -185,11 +185,6 @@ export const MatterSwitcher = ({
                     value={sibling.id}
                   >
                     <MatterOptionLabel matter={sibling} />
-                    {sibling.reference === null ? null : (
-                      <bdi className="text-muted-foreground shrink-0 text-xs">
-                        {sibling.reference}
-                      </bdi>
-                    )}
                     {isCurrent ? <CheckIcon className="ms-auto" /> : null}
                   </CommandItem>
                 );

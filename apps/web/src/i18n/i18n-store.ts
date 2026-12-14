@@ -8,7 +8,7 @@ import { create, useStore } from "zustand";
 
 import type folioEn from "@stll/folio-react/messages/en";
 import type { FolioLocale } from "@stll/folio-react/messages/locales";
-import { getUiLocaleDirection } from "@stll/locales";
+import { getUiLocaleDirection, UI_LOCALES } from "@stll/locales";
 import type { UiLocale } from "@stll/locales";
 
 import { intlErrorHandlers } from "@/i18n/intl-errors";
@@ -37,31 +37,13 @@ import { persistPresentationPrefs } from "@/lib/account/presentation-prefs/provi
 import { getAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
-// UI presentation order for language pickers. The membership is enforced
-// against the shared `UiLocale` set (a stale entry fails typecheck); only the
-// ordering is local. Message lookup itself is keyed, so order is cosmetic.
+// UI presentation order for language pickers: English first, then the other
+// shared `UiLocale` tags by code. Message lookup itself is keyed, so order is
+// cosmetic.
 export const supportedLanguages = [
   "en",
-  "ar",
-  "cs",
-  "de",
-  "es",
-  "et",
-  "fr",
-  "hu",
-  "lt",
-  "lv",
-  "pl",
-  "pt-BR",
-  "sk",
-] as const satisfies readonly UiLocale[];
-
-type MissingSupportedLanguage = Exclude<
-  UiLocale,
-  (typeof supportedLanguages)[number]
->;
-
-true satisfies MissingSupportedLanguage extends never ? true : never;
+  ...UI_LOCALES.filter((locale) => locale !== "en").toSorted(),
+] as const;
 
 export type SupportedLanguage = UiLocale;
 export type { CoreMessages, LocaleMessages };
@@ -114,6 +96,7 @@ export const folioMessageLoaders = {
   et: async () => (await import("@stll/folio-react/messages/et")).default,
   fr: async () => (await import("@stll/folio-react/messages/fr")).default,
   hu: async () => (await import("@stll/folio-react/messages/hu")).default,
+  it: async () => (await import("@stll/folio-react/messages/it")).default,
   lt: async () => (await import("@stll/folio-react/messages/lt")).default,
   lv: async () => (await import("@stll/folio-react/messages/lv")).default,
   pl: async () => (await import("@stll/folio-react/messages/pl")).default,
@@ -131,6 +114,7 @@ export const LANG_ENDONYMS = {
   et: "Eesti",
   fr: "Français",
   hu: "Magyar",
+  it: "Italiano",
   lt: "Lietuvių",
   lv: "Latviešu",
   pl: "Polski",

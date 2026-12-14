@@ -130,7 +130,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.PL_KIO]: 36,
 
-  [ADAPTER_KEYS.PL_KIS]: 41,
+  [ADAPTER_KEYS.PL_KIS]: 42,
 
   [ADAPTER_KEYS.PL_NCOURT]: 42,
 
@@ -278,7 +278,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.PL_KIO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIO], scope: {"type":"all","reason":"Recount a court's printed paragraph numbers with the shared reading: a run that counts up through the whole reasoning is numbered even where many unnumbered paragraphs sit between its numbers; only paragraph numbering in block text changes and it has no feature storage of its own. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
-  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"Render the reconstructed printed-line prose through the shared whitespace reader. Only the tax document source needs replay."} },
+  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"Pass stripRepeatedFurniture to extractPdfLines for PDF renditions so repeated headers, footers, and page numbers are dropped before paragraph assembly without altering footnote or paragraph reading; AST blocks have no separate feature storage."} },
 
   [ADAPTER_KEYS.PL_NCOURT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_NCOURT], scope: {"type":"all","reason":"Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 

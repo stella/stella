@@ -146,15 +146,14 @@ describe("vite config", () => {
         changeOrigin: true,
         target: "http://localhost:3001",
       },
-      "/oauth-ui": {
-        changeOrigin: true,
-        target: "http://localhost:3001",
-      },
       "/v1": {
         changeOrigin: true,
         target: "http://localhost:3001",
       },
     });
+    // Keep dev proxy paths aligned with production edge routing, which does not
+    // forward /oauth-ui/* to the API.
+    expect(resolvedConfig.server?.proxy).not.toHaveProperty("/oauth-ui");
   });
 
   test("does not install a dev API proxy without an explicit target", () => {

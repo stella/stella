@@ -203,10 +203,10 @@
       "version": 0
     },
     "us-courtlistener::decision": {
-      "fingerprint": "2eea0c91b1728acc4973b1615531d84dafdb7f94a913fa03804cded05066d7c2",
-      "storedInputIdentity": "5d0d64021d0a3b793559d1230d805cd6c52292dc4329db871cd9fcb61ee994f6",
+      "fingerprint": "6834d901d93db99b40342b5b274f0f271a1d59cc18c9acebc6aae76111a19edd",
+      "storedInputIdentity": "d5d5179e2bd7892b8815d8f1949416aa57bbc8ddebf97772fef2093379b9621a",
       "version": 0,
-      "parserVersion": 30
+      "parserVersion": 31
     }
   },
   "files": {

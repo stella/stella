@@ -16,6 +16,7 @@ import {
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   type DecisionIdentifier,
   type DecisionPrimaryReferenceType,
+  isCitableDecisionIdentifier,
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
@@ -294,7 +295,7 @@ export const caseLawProjectionInputFromCanonical = ({
   jurisdiction,
   language,
   documentType,
-  caseNumber,
+  caseNumber: isCitableDecisionIdentifier(caseNumberType) ? caseNumber : null,
   ...caseLawProjectionIdentifiers({
     jurisdiction,
     caseNumber,
@@ -1647,12 +1648,9 @@ type RetireReplacedQueryOnlyCopiesOptions = {
  * settled. The settlement wakes it as soon as the delete lands, and the
  * replacement is appended then. The entity is found by no reader in
  * between, for at most `corpusProjectionReplacementGapBoundMs`. Until the
- * retirement, a reader that follows the named copy
- * (`servedCaseLawCorpusProjection`) still serves it while the newer upsert
- * waits; one that requires applied to equal desired
- * (`currentLegislationCorpusProjection`) already refuses it. The read grace
- * keeps the delete from landing under a request that resolved the copy just
- * before it was retired.
+ * retirement a search still serves the named copy while the newer upsert
+ * waits (`corpusCopyStateAnswers`). The read grace keeps the delete from
+ * landing under a request that resolved the copy just before it was retired.
  *
  * A blocked state keeps its copy, a quarantined one among them: nothing would
  * deliver its replacement until it is unparked. A generation whose hits carry

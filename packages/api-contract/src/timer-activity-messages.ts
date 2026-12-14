@@ -11,6 +11,7 @@ import es from "./timer-activity-messages/es.json";
 import et from "./timer-activity-messages/et.json";
 import fr from "./timer-activity-messages/fr.json";
 import hu from "./timer-activity-messages/hu.json";
+import it from "./timer-activity-messages/it.json";
 import lt from "./timer-activity-messages/lt.json";
 import lv from "./timer-activity-messages/lv.json";
 import pl from "./timer-activity-messages/pl.json";
@@ -33,6 +34,7 @@ export const TIMER_ACTIVITY_MESSAGES = {
   et,
   fr,
   hu,
+  it,
   lt,
   lv,
   pl,

@@ -2,6 +2,7 @@
   "plain-button": {
     "apps/desktop/src/clipboard/ClipboardApp.tsx": 5,
     "apps/desktop/src/registry/RegistrySearch.tsx": 1,
+    "apps/desktop/src/transcribe/TranscribeApp.tsx": 1,
     "apps/desktop/src/transcribe/TranscribeSidebar.tsx": 2,
     "apps/web/src/components/ai-suggestions/host.tsx": 1,
     "apps/web/src/components/ai-suggestions/review-bar.tsx": 1,
@@ -95,7 +96,7 @@
     "apps/web/src/features/knowledge/views/templates/template-row-view.tsx": 2,
     "apps/web/src/features/knowledge/views/tools/tools-catalogue-view.tsx": 1,
     "apps/web/src/features/my-week/week-strip.tsx": 1,
-    "apps/web/src/features/sharepoint/sharepoint-import-dialog.tsx": 1,
+    "apps/web/src/features/sharepoint/sharepoint-browser.tsx": 1,
     "apps/web/src/features/statutes/components/provision-version-menu.tsx": 2,
     "apps/web/src/features/statutes/components/statute-text.tsx": 1,
     "apps/web/src/features/statutes/components/statute-version-menu.tsx": 1,

@@ -1564,6 +1564,7 @@
       "description": "Archivos de dictáfono, notas de voz, mensajes de voz, grabaciones de reuniones o el sonido de un vídeo.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR y vídeo MP4 o MOV. Hasta 4 horas.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR y vídeo MP4 o MOV. Hasta 4 horas.",
+      "record": "Grabar",
       "release": "Suéltala para transcribirla",
       "title": "Suelta aquí una grabación"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} está listo. Compruebe arriba cómo se transcribirá y luego empiece.",
       "start": "Empezar a transcribir"
+    },
+    "live": {
+      "failed": "No se pudo abrir el micrófono. Compruebe el permiso del micrófono e inténtelo de nuevo.",
+      "finish": "Finalizar",
+      "format": "En vivo",
+      "starting": "Iniciando micrófono…",
+      "title": "Dictado por voz"
     },
     "matter": {
       "clearSearch": "Borrar búsqueda",

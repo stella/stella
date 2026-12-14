@@ -28,6 +28,7 @@ export function SignInPage() {
     select: (s) => s.redirectTo ?? "/",
   });
   const entryMethod = route.useSearch({ select: (s) => s.method });
+  const initialProvider = route.useSearch({ select: (s) => s.provider });
   const screen = route.useSearch({
     select: (s) => signInScreen({ sso: s.sso, error: s.error }),
   });
@@ -65,6 +66,7 @@ export function SignInPage() {
         <SignInShell>
           <SignInPanel
             entryMethod={entryMethod}
+            initialProvider={initialProvider}
             professionalUse="frame"
             redirectTo={redirectTo}
             reserveInvitationHint={isAcceptInvitationRedirect(

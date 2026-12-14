@@ -249,6 +249,7 @@ const readPage = async (
     parsedCursor,
     snippetFields: ["text"],
     projectionRevisionField: "projection_revision",
+    hitSplitFields: null,
     extractId: (hit: CorpusIndexHit) =>
       typeof hit["document_id"] === "string" ? hit["document_id"] : null,
     extractSnippet: (snippet) => {
@@ -280,6 +281,21 @@ const readPage = async (
       };
     },
   });
+
+test("edition hits rank once and carry the first matching passage snippet and anchor", async () => {
+  engineHits = [
+    { document_id: "doc-a", chunk_id: "doc-a:2", anchor_id: "other" },
+    { document_id: "doc-b", chunk_id: "doc-b:1", anchor_id: "unique" },
+    { document_id: "doc-a", chunk_id: "doc-a:1", anchor_id: "primary" },
+  ];
+  const page = await readPage();
+  expect(page.pageRanked.map((hit) => hit.id)).toEqual(["doc-a", "doc-b"]);
+  expect(page.pageRanked.at(0)?.lexicalScore).toBe(corpusIndexLexicalScore(0));
+  expect(page.snippetById.get("doc-a")).toBe("snip doc-a");
+  expect(page.anchorIdById.get("doc-a")).toBe("other");
+  expect(page.snippetById.get("doc-b")).toBe("snip doc-b");
+  expect(page.anchorIdById.get("doc-b")).toBe("unique");
+});
 
 describe("passage hits group into document hits", () => {
   beforeEach(() => {
@@ -434,6 +450,7 @@ describe("a page settles within one scan round", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -569,6 +586,7 @@ describe("the scan is bounded by engine round trips", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -740,6 +758,7 @@ describe("a passage flood does not strand the reader", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -850,6 +869,7 @@ describe("residual filters preserve progress past empty scan windows", () => {
       parsedCursor,
       snippetFields: [],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -1035,6 +1055,7 @@ describe("split legislation stays one hit across cursor pages", () => {
         parsedCursor,
         snippetFields: [],
         projectionRevisionField: "projection_revision",
+        hitSplitFields: null,
         extractId: (hit: CorpusIndexHit) =>
           typeof hit["document_id"] === "string" ? hit["document_id"] : null,
         extractSnippet: () => null,
@@ -1106,6 +1127,7 @@ describe("ranker-folded candidates stay folded across pages", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -2021,6 +2043,7 @@ describe("folded acts stay folded across capped windows", () => {
       parsedCursor,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -2234,6 +2257,7 @@ describe("a page addressed by offset", () => {
       skip,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
@@ -2694,6 +2718,7 @@ describe("copies Postgres does not record as applied never surface", () => {
           parsedCursor,
           snippetFields: ["text"],
           projectionRevisionField: "projection_revision",
+          hitSplitFields: null,
           extractId: (hit: CorpusIndexHit) =>
             typeof hit["document_id"] === "string" ? hit["document_id"] : null,
           extractSnippet: () => null,
@@ -2835,6 +2860,7 @@ describe("copies Postgres does not record as applied never surface", () => {
       parsedCursor: null,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
+      hitSplitFields: null,
       extractId: (hit: CorpusIndexHit) =>
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,

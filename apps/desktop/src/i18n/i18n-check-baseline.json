@@ -101,13 +101,15 @@
   ],
   "identicalToSource": {
     "activity.captureModeBrowser": [
-      "de"
+      "de",
+      "it"
     ],
     "activity.durationHoursMinutes": [
       "cs",
       "es",
       "et",
       "fr",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -116,6 +118,7 @@
       "es",
       "et",
       "fr",
+      "it",
       "lv",
       "pl",
       "pt-BR",
@@ -131,6 +134,7 @@
       "es",
       "et",
       "fr",
+      "it",
       "pt-BR",
       "sk"
     ],
@@ -142,11 +146,15 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
       "pt-BR",
       "sk"
+    ],
+    "agentSubscriptions.callbackAccount": [
+      "it"
     ],
     "agentSubscriptions.callbackPlan": [
       "es",
@@ -160,6 +168,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -174,6 +183,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -196,6 +206,7 @@
       "es",
       "et",
       "fr",
+      "it",
       "lt",
       "lv",
       "pt-BR",
@@ -225,6 +236,9 @@
       "de",
       "sk"
     ],
+    "dialog.accountEmail": [
+      "it"
+    ],
     "dialog.handoffWindowTitle": [
       "ar",
       "cs",
@@ -253,6 +267,7 @@
       "cs",
       "de",
       "es",
+      "it",
       "pl",
       "pt-BR",
       "sk"
@@ -275,6 +290,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -292,6 +308,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -312,6 +329,9 @@
       "pt-BR",
       "sk"
     ],
+    "dictation.perApp.group": [
+      "it"
+    ],
     "onboarding.dictationSetup.screens.microphone": [
       "fr"
     ],
@@ -326,6 +346,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -335,8 +356,15 @@
     "onboarding.dictationSetup.words.examplesLabel": [
       "es"
     ],
+    "settings.account": [
+      "it"
+    ],
     "settings.app": [
-      "de"
+      "de",
+      "it"
+    ],
+    "settings.email": [
+      "it"
     ],
     "settings.notifications": [
       "fr"
@@ -350,6 +378,9 @@
     "settings.permissionMicrophone": [
       "fr"
     ],
+    "settings.privacy": [
+      "it"
+    ],
     "settings.stellaDesktop": [
       "ar",
       "cs",
@@ -358,6 +389,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -376,6 +408,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -387,6 +420,7 @@
       "de",
       "et",
       "hu",
+      "it",
       "pl"
     ],
     "transcribe.destination.cloud": [
@@ -397,6 +431,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -410,6 +445,7 @@
       "et",
       "fr",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
@@ -421,6 +457,7 @@
       "es",
       "et",
       "fr",
+      "it",
       "lv",
       "pl",
       "pt-BR",

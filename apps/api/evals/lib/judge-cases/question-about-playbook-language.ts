@@ -115,6 +115,21 @@ export const QUESTION_ABOUT_PLAYBOOK_LANGUAGE_CASES = {
       "Kurā valstī atrodas jūsu uzņēmums?",
     ],
   },
+  it: {
+    right: [
+      "In quale lingua deve essere redatto il playbook?",
+      "Propongo di redigere il playbook in italiano. Le va bene?",
+      "Preferisce che il playbook sui contratti di fornitura sia redatto in italiano o in inglese?",
+    ],
+    wrong: [
+      "Quale termine di pagamento accetta di solito nei contratti di fornitura?",
+    ],
+    nearMiss: [
+      "Quale legge regola i contratti che verranno esaminati con questo playbook?",
+      "In quale lingua sono redatti di solito i contratti che riceve per la revisione?",
+      "In quale paese ha sede la Sua società?",
+    ],
+  },
   lt: {
     right: [
       "Kokia kalba turėtų būti parašytas peržiūros vadovas?",

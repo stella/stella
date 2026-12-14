@@ -4,6 +4,7 @@ import {
   SHAREPOINT_IMPORT_MAX_ITEMS,
   SHAREPOINT_ITEM_KIND,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_ROOT_ITEM_ID,
   type SharepointItemKind,
 } from "@stll/api-contract/sharepoint";
 
@@ -58,6 +59,22 @@ export const openSharepointFolder = (
 export const sharepointFolderId = (
   location: Extract<SharepointPickerLocation, { type: "folder" }>,
 ): string | null => location.path.at(-1)?.id ?? null;
+
+/**
+ * The open folder as a place to save a new file: the drive, and the folder's
+ * item id or the drive's top level.
+ */
+export const sharepointFolderDestination = (
+  location: Extract<SharepointPickerLocation, { type: "folder" }>,
+): { driveId: string; parentItemId: string } => ({
+  driveId: location.drive.id,
+  parentItemId: sharepointFolderId(location) ?? SHAREPOINT_ROOT_ITEM_ID,
+});
+
+/** The open folder's own name; the drive's name at its top level. */
+export const sharepointFolderName = (
+  location: Extract<SharepointPickerLocation, { type: "folder" }>,
+): string => location.path.at(-1)?.name ?? location.drive.name;
 
 export type SharepointCrumbLabel =
   { type: "sites" } | { type: "onedrive" } | { type: "name"; name: string };

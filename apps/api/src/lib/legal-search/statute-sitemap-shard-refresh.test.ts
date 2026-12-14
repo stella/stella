@@ -13,16 +13,18 @@ import {
   listStatuteSitemapStatutesHandler,
 } from "@/api/handlers/legislation/sitemap";
 import { createSafeId } from "@/api/lib/branded-types";
+import { refreshStatuteSitemapShards } from "@/api/lib/legal-search/statute-sitemap-shard-refresh";
 import {
-  refreshStatuteSitemapShards,
   STATUTE_SITEMAP_SHARD_SPLIT_THRESHOLD,
-} from "@/api/lib/legal-search/statute-sitemap-shard-refresh";
-import { statuteWorksQuery } from "@/api/lib/legal-search/statute-sitemap-shard-sql";
+  statuteWorksQuery,
+} from "@/api/lib/legal-search/statute-sitemap-shard-sql";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import type { AdmitLiveRead } from "@/api/lib/rate-limit/public-corpus-live-read";
 import { isRecord } from "@/api/lib/type-guards";
+import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -146,9 +148,7 @@ const planLines = (explained: { rows: unknown[] }) =>
  * a plain index scan, and one with no usable index as a sequential scan.
  */
 const explainWorkGrouping = async () => {
-  const query = await refreshDb.transaction(async (tx) =>
-    statuteWorksQuery(tx, []).toSQL(),
-  );
+  const query = statuteWorksQuery([]).toSQL();
   return await client.transaction(async (tx) => {
     await tx.query("SET LOCAL enable_seqscan = off");
     await tx.query("SET LOCAL enable_bitmapscan = off");
@@ -217,7 +217,11 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
-const servedSlugs = async () => {
+const refuseLiveRead: AdmitLiveRead = () =>
+  panic("A refreshed shard was read live");
+
+/** Every listed shard read as a crawler would, from its body or live. */
+const servedSlugs = async (admitLiveRead: AdmitLiveRead) => {
   const listed = await listStatuteSitemapShardsHandler(legislationDb);
   if (!("items" in listed)) {
     return panic("Expected statute sitemap bucket shards.");
@@ -225,7 +229,9 @@ const servedSlugs = async () => {
   const served: string[] = [];
   for (const shard of listed.items) {
     // db-await-in-loop: each published bucket is independently read as a crawler would read it
-    const page = await listStatuteSitemapStatutesHandler(shard, legislationDb);
+    const page = await listStatuteSitemapStatutesHandler(shard, legislationDb, {
+      admitLiveRead,
+    });
     if (!("items" in page)) {
       return panic("Expected a listed statute bucket to be readable.");
     }
@@ -241,7 +247,7 @@ test(
   "only versions the publisher still lists put a Work in the sitemap",
   async () => {
     await refreshStatuteSitemapShards(refreshDb);
-    const { served, total } = await servedSlugs();
+    const { served, total } = await servedSlugs(refuseLiveRead);
 
     // The fixture reaches the fault: the withdrawn slugs are stored rows.
     const stored = await db
@@ -268,11 +274,18 @@ test(
     expect(await refreshStatuteSitemapShards(refreshDb)).toMatchObject({
       shards: 64,
     });
-    const { shards, served } = await servedSlugs();
+    const { shards, served } = await servedSlugs(refuseLiveRead);
     expect(shards).toHaveLength(64);
     expect(shards.every((shard) => shard.bucket !== "all")).toBe(true);
     expect(new Set(served).size).toBe(served.length);
     expect(served).toHaveLength(WORK_COUNT + 1);
+
+    // Without their bodies the same buckets list the same Works, in order.
+    await db
+      .update(statuteSitemapShards)
+      .set({ body: null })
+      .where(sql`true`);
+    expect((await servedSlugs(admitEveryLiveRead)).served).toEqual(served);
 
     await db
       .delete(legislationDocuments)

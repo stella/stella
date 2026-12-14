@@ -2009,7 +2009,12 @@ describe("policy coverage", () => {
         .filter((p) => p.table_name === "legislation_sources")
         .map((p) => p.column_name)
         .toSorted(),
-    ).toEqual(["last_sync_at", "sync_cursor", "updated_at"]);
+    ).toEqual([
+      "last_sync_at",
+      "observation_order",
+      "sync_cursor",
+      "updated_at",
+    ]);
     expect(
       privilegesForTable(tablePrivileges, "legislation_index_jobs"),
     ).toEqual(["INSERT", "SELECT"]);

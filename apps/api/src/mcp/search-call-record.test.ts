@@ -84,6 +84,7 @@ const WORK_FIELDS = [
 
 const hitFor = (query: string) => ({
   caseNumber: "29 Cdo 123/2024",
+  caseNumberType: "case-number" as const,
   citationAuthority: 0,
   citationCount: 0,
   country: "CZE",

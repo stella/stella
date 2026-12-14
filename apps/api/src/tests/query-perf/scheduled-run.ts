@@ -47,6 +47,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
   explainOwnerStatement,
+  indexSearchesOf,
   metricsFromPlan,
   type QueryPerfMetrics,
   sumMetrics,
@@ -78,6 +79,7 @@ export type CapturedStatement = {
 };
 type MeasuredStatement = {
   actualRows: number;
+  indexSearches: number;
   kind: "read" | "write";
   metrics: QueryPerfMetrics;
   planViolations: PlanViolation[];
@@ -430,6 +432,7 @@ export const sampledStatementFindings = ({
   ownerDeadlineMs: number | undefined;
   statement: string;
 }) => ({
+  indexSearches: indexSearchesOf(plan.Plan),
   metrics: {
     sharedBlocks: metricsFromPlan(plan).sharedBlocks,
     executionTimeMs: median(executionTimesMs),
@@ -569,8 +572,13 @@ const summarizeScheduledRun = (
       .filter(({ kind }) => kind === "write")
       .map(({ metrics }) => metrics),
   );
+  let readIndexSearches = 0;
+  for (const { indexSearches, kind } of statements) {
+    readIndexSearches += kind === "read" ? indexSearches : 0;
+  }
   return {
     metrics: sumMetrics(statements.map(({ metrics }) => metrics)),
+    readIndexSearches,
     readMetrics,
     writeMetrics,
     writtenRows: statements.reduce(

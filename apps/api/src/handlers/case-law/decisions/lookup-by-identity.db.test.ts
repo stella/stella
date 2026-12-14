@@ -6,7 +6,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
 import { resolveDecisionIdentity } from "@stll/api-contract/decision-query-intent";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  courtListenerClusterReference,
+  DECISION_IDENTIFIER_TYPES,
+  isCitableDecisionIdentifier,
+} from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import {
@@ -978,6 +982,10 @@ const storedKindExamples = {
     country: "EU",
     value: "EU-neutral-2024-7",
   },
+  [DECISION_IDENTIFIER_TYPES.SOURCE_RECORD]: {
+    country: "USA",
+    value: courtListenerClusterReference("383875"),
+  },
   [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: {
     country: "CZE",
     value: "Rc 60/2015",
@@ -1014,7 +1022,7 @@ const resolveStoredReference = async (country: string, identifier: string) => {
 
 // timeout: embedded Postgres fixture writes and role-gated reads share the bounded database-test budget.
 test.each(Object.values(DECISION_IDENTIFIER_TYPES))(
-  "stored %s reaches its owner through the database resolver",
+  "stored %s follows its citation policy in the database resolver",
   async (type) => {
     const { country, value } = storedKindExamples[type];
     const id = createSafeId<"caseLawDecision">();
@@ -1023,9 +1031,18 @@ test.each(Object.values(DECISION_IDENTIFIER_TYPES))(
       id,
       sourceId: openSourceId,
       country,
-      court: country === "CZE" ? "Nejvyšší soud" : "Fixture court",
       language: "en",
-      caseNumber: `Stored owner ${id}`,
+      ...(type === DECISION_IDENTIFIER_TYPES.SOURCE_RECORD
+        ? {
+            court: "Supreme Court of the United States",
+            courtId: "scotus",
+            caseNumber: value,
+            caseNumberType: type,
+          }
+        : {
+            court: country === "CZE" ? "Nejvyšší soud" : "Court of Justice",
+            caseNumber: `Stored owner ${id}`,
+          }),
       fulltext: "Published decision text.",
     });
     await db
@@ -1033,6 +1050,16 @@ test.each(Object.values(DECISION_IDENTIFIER_TYPES))(
       .values(
         identifierRow({ decisionId: id, jurisdiction: country, type, value }),
       );
+    if (!isCitableDecisionIdentifier(type)) {
+      const rows = await lookupDecisionsByIdentity({
+        readingLanguages: ["en"],
+        caseLawDb,
+        country,
+        locator: { kind: "reference", value },
+      });
+      expect(rows).toEqual([]);
+      return undefined;
+    }
     const result = await resolveStoredReference(country, value);
     switch (result.status) {
       case "resolved":

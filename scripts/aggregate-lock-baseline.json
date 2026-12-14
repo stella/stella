@@ -1165,13 +1165,6 @@
   },
   {
     "file": "apps/api/src/handlers/legislation/ingestion.ts",
-    "fingerprint": "662bced7c91f85551d06054c6d2d0bd8f5c30bbfa8fce66583f33fbb6cd0a5a5",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/legislation/ingestion.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/handlers/legislation/ingestion.ts",
     "fingerprint": "e947825d4cb23a5dbe8fd8d6b9b6e40513465fb16b46de71479e55d105692c41",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/legislation/ingestion.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -1185,9 +1178,9 @@
   },
   {
     "file": "apps/api/src/handlers/legislation/withdrawal.ts",
-    "fingerprint": "47249739147ed3b4a64497b2dfd731468879ef36d1d093abab74c2f93445ca57",
+    "fingerprint": "2ef009e3e0ae8befafac14adec66071f642b0f65fa3bf95af711021b111933fd",
     "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/legislation/withdrawal.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The same document row lock also reads source_observation_order to compare the census order with the latest listing. Lock scope and acquisition order are unchanged.",
     "holder": "stella_ingestion"
   },
   {
@@ -2425,23 +2418,16 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "17f8ca10ef01bced40bfa61106877d08cb0332b1d4c85e84e9abef35385f4754",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "407e4d501ce68a61e6bf3f0ac68790ebd670d562be8c84c7a05e00f799315756",
-    "count": 1,
-    "reason": "The legislation bootstrap page reads the same rows in the same order; its source row lock is key share instead of share, so it no longer waits on plain updates of a source row.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
     "fingerprint": "b1bce5992838aaa315df7ec604da1e7db3cd7ab21c2114b816b87a2726e8452a",
     "count": 1,
     "reason": "The bootstrap canonical row read re-applies the walk's country condition on the locked rows, with the same lock, the other predicates, ordering and row bound unchanged.",
+    "holder": "stella_ingestion"
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "fingerprint": "e7402b15ad69e354ec1fa956ae1512cdb2c1e6d2e710b0006350b7e148b7f4ca",
+    "count": 1,
+    "reason": "The legislation bootstrap canonical row read re-applies the walk's country condition on the locked rows, with the same lock, the other predicates, ordering and row bound unchanged.",
     "holder": "stella_ingestion"
   },
   {

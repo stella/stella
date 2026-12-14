@@ -238,3 +238,28 @@ describe("a Czech decision passage cites the paragraph the court numbered", () =
     expect(citationOver(["heading-1", "list-1"])).toBe(`${CITATION}.`);
   });
 });
+
+test.each(READER_COPY_MODES)(
+  "a source-only decision copies only the selected words in %s",
+  (mode) => {
+    const copied = copyTextFor({
+      mode,
+      selected: { cleanText: "Petition denied.", locator: null, spans: [] },
+      target: {
+        type: "decision",
+        id: "00000000-0000-4000-8000-000000000891",
+        country: "USA",
+        court: "Supreme Court of the United States",
+        caseNumber: "CourtListener #9114912",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.SOURCE_RECORD,
+        decisionDate: null,
+        decisionType: null,
+        ecli: null,
+        name: null,
+        paragraphNumberByAnchorId: new Map(),
+      },
+    });
+    expect(copied.plain).toBe("Petition denied.");
+    expect(copied.html).not.toContain("9114912");
+  },
+);

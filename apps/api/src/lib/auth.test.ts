@@ -38,6 +38,7 @@ import {
   OAUTH_PROVIDER_SESSION_PATHS,
   resolveAuthoritativeSessionForSensitiveAuthPath,
   resolveMemberAuthorization,
+  resolveSocialTwoFactorRedirectUrl,
   resolveUserRealtimeAuthorization,
   resolveWorkspaceMemberAccess,
   resolveWorkspaceRealtimeAudience,
@@ -649,6 +650,69 @@ describe("withStellaTwoFactorSignInGate", () => {
     expect(wrappedHook?.matcher(fakeCtx("/two-factor/enable"))).toBe(false);
     // The MCP OAuth provider plugin lives under /oauth2, not /callback.
     expect(wrappedHook?.matcher(fakeCtx("/oauth2/callback"))).toBe(false);
+  });
+});
+
+describe("resolveSocialTwoFactorRedirectUrl", () => {
+  const frontendUrl = "https://my.stll.app";
+
+  test("preserves signed OAuth continuation in the fragment without leaking into query params", () => {
+    const rawQuery =
+      "client_id=mobile-ios&redirect_uri=http%3A%2F%2F127.0.0.1%3A54321%2Fcb&sig=signed";
+    const callbackUrl = new URL("/auth/organization", frontendUrl);
+    callbackUrl.searchParams.set(
+      "redirectTo",
+      `/auth/organization#oauth_query=${encodeURIComponent(rawQuery)}`,
+    );
+
+    const resolved = new URL(
+      resolveSocialTwoFactorRedirectUrl({
+        frontendUrl,
+        callbackUrl: callbackUrl.toString(),
+      }),
+    );
+    expect(`${resolved.origin}${resolved.pathname}`).toBe(
+      "https://my.stll.app/auth/two-factor",
+    );
+    expect(resolved.search).toBe("");
+    expect(new URLSearchParams(resolved.hash.slice(1)).get("oauth_query")).toBe(
+      rawQuery,
+    );
+  });
+
+  test("preserves same-origin invitation and deep-link redirectTo targets", () => {
+    const callbackUrl = new URL("/auth/organization", frontendUrl);
+    callbackUrl.searchParams.set(
+      "redirectTo",
+      "/auth/accept-invitation/inv_0196abc?next=matters",
+    );
+
+    const resolved = new URL(
+      resolveSocialTwoFactorRedirectUrl({
+        frontendUrl,
+        callbackUrl: callbackUrl.toString(),
+      }),
+    );
+    expect(`${resolved.origin}${resolved.pathname}`).toBe(
+      "https://my.stll.app/auth/two-factor",
+    );
+    expect(resolved.searchParams.get("redirectTo")).toBe(
+      "/auth/accept-invitation/inv_0196abc?next=matters",
+    );
+    expect(resolved.hash).toBe("");
+  });
+
+  test("falls back to bare two-factor challenge for missing, off-origin, or invalid targets", () => {
+    for (const callbackUrl of [
+      undefined,
+      "https://other.invalid/auth/organization?redirectTo=%2Fworkspaces",
+      `${frontendUrl}/auth/organization?redirectTo=%2F%2Fother.invalid%2Fphish`,
+      `${frontendUrl}/auth/organization?redirectTo=%2F`,
+    ]) {
+      expect(
+        resolveSocialTwoFactorRedirectUrl({ frontendUrl, callbackUrl }),
+      ).toBe("https://my.stll.app/auth/two-factor");
+    }
   });
 });
 
@@ -1319,6 +1383,33 @@ describe("session token responses", () => {
     expect(
       pluginIds.slice(pluginIds.indexOf("stella-session-token-redaction") + 1),
     ).toEqual(["stella-auth-refusal-log"]);
+  });
+
+  test("the OAuth UI fragment bridge runs after oauth-provider on every session-setting auth path", () => {
+    const plugins = getAuth().options.plugins;
+    const pluginIds = plugins.map((plugin) => plugin.id);
+    const oauthProviderIndex = pluginIds.indexOf("oauth-provider");
+    const bridgeIndex = pluginIds.indexOf("stella-oauth-ui-fragment-bridge");
+    expect(oauthProviderIndex).toBeGreaterThanOrEqual(0);
+    expect(bridgeIndex).toBeGreaterThan(oauthProviderIndex);
+
+    const bridge: BetterAuthPlugin | undefined = plugins[bridgeIndex];
+    const after = bridge?.hooks?.after ?? [];
+    expect(after).toHaveLength(1);
+    expect(
+      after.every(({ matcher }) =>
+        [
+          "/oauth2/authorize",
+          "/oauth2/continue",
+          "/callback/google",
+          "/callback/apple",
+          "/sign-in/email-otp",
+          "/sign-in/email",
+          "/sso/callback/okta",
+          "/organization/set-active",
+        ].every((path) => matcher(fakeCtx(path))),
+      ),
+    ).toBe(true);
   });
 });
 

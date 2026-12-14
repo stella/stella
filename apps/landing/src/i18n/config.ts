@@ -43,6 +43,7 @@ const OG_LOCALE: Record<Locale, string> = {
   et: "et_EE",
   fr: "fr_FR",
   hu: "hu_HU",
+  it: "it_IT",
   lt: "lt_LT",
   lv: "lv_LV",
   pl: "pl_PL",

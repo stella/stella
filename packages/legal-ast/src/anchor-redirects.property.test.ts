@@ -8,7 +8,11 @@ import {
   planAnchorRedirects,
   replacedBlockAnchorsOf,
 } from "./anchor-redirects.js";
-import type { Block, DocumentAst } from "./document-ast.js";
+import {
+  type Block,
+  CitationDocument,
+  type DocumentAst,
+} from "./document-ast.js";
 import {
   blockAnchorText,
   positionalBlockAnchor,
@@ -122,8 +126,8 @@ describe("anchor redirects", () => {
         const before = textByAnchor(replacedAst);
         const after = textByAnchor(current);
         const redirects = planAnchorRedirects(
-          replacedBlockAnchorsOf(replacedAst),
-          current,
+          replacedBlockAnchorsOf(new CitationDocument(replacedAst)),
+          new CitationDocument(current),
         );
         for (const [from, to] of redirects) {
           expect(after.has(from)).toBe(false);
@@ -152,8 +156,8 @@ describe("anchor redirects", () => {
     ]);
     const current = withStableBlockAnchors(legacy);
     const redirects = planAnchorRedirects(
-      replacedBlockAnchorsOf(legacy),
-      current,
+      replacedBlockAnchorsOf(new CitationDocument(legacy)),
+      new CitationDocument(current),
     );
     expect([...redirects]).toEqual(
       legacy.blocks.map((block, index) => [
@@ -189,7 +193,10 @@ describe("anchor redirects", () => {
       ],
     };
     expect([
-      ...planAnchorRedirects(replacedBlockAnchorsOf(replaced), current),
+      ...planAnchorRedirects(
+        replacedBlockAnchorsOf(new CitationDocument(replaced)),
+        new CitationDocument(current),
+      ),
     ]).toEqual([["op1-p-1", null]]);
   });
 
@@ -206,12 +213,18 @@ describe("anchor redirects", () => {
           new Set(ast.blocks.map(({ anchorId }) => anchorId));
         const afterFirst = nextAnchorRedirects({
           stored: new Map(),
-          step: planAnchorRedirects(replacedBlockAnchorsOf(v1), v2),
+          step: planAnchorRedirects(
+            replacedBlockAnchorsOf(new CitationDocument(v1)),
+            new CitationDocument(v2),
+          ),
           currentAnchors: anchors(v2),
         });
         const afterSecond = nextAnchorRedirects({
           stored: afterFirst,
-          step: planAnchorRedirects(replacedBlockAnchorsOf(v2), v3),
+          step: planAnchorRedirects(
+            replacedBlockAnchorsOf(new CitationDocument(v2)),
+            new CitationDocument(v3),
+          ),
           currentAnchors: anchors(v3),
         });
         const current = anchors(v3);

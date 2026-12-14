@@ -38,6 +38,7 @@ import {
   PROFESSIONAL_USE_REQUIRED_CODE,
   PROFESSIONAL_USE_STATUS,
 } from "@stll/api-contract/professional-use";
+import { canonicalRedirectPath } from "@stll/api-contract/redirect-path";
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
 import {
   TWO_FACTOR_ACCESS_STATUS,
@@ -457,6 +458,8 @@ import {
 } from "@/api/lib/oauth-resource-policy";
 import {
   bridgeOauthUiInteraction,
+  OAUTH_UI_PROVIDER_PARAM,
+  parseOauthLoginProvider,
   shouldBridgeOauthUiPath,
 } from "@/api/lib/oauth-ui-fragment";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -1537,6 +1540,61 @@ export const withStellaTwoFactorSignInGate = <
  * so it rides along on the redirect. When no challenge is pending the original
  * OAuth redirect is left untouched.
  */
+type ResolveSocialTwoFactorRedirectUrlOptions = {
+  frontendUrl: string;
+  callbackUrl: string | undefined;
+};
+
+/**
+ * Builds the frontend two-factor challenge URL for a social sign-in callback,
+ * carrying forward a validated same-origin continuation target. Signed OAuth
+ * queries ride in the URL fragment so they stay out of HTTP query strings;
+ * ordinary relative paths (such as invitation acceptance) ride in `redirectTo`.
+ */
+export const resolveSocialTwoFactorRedirectUrl = ({
+  frontendUrl,
+  callbackUrl,
+}: ResolveSocialTwoFactorRedirectUrlOptions): string => {
+  const target = new URL(
+    TWO_FACTOR_CHALLENGE_PATH,
+    `${frontendUrl.replace(/\/$/u, "")}/`,
+  );
+  if (
+    typeof callbackUrl !== "string" ||
+    !URL.canParse(callbackUrl, target.origin)
+  ) {
+    return target.toString();
+  }
+
+  const parsedCallback = new URL(callbackUrl, target.origin);
+  if (parsedCallback.origin !== target.origin) {
+    return target.toString();
+  }
+
+  const rawRedirectTo = parsedCallback.searchParams.get("redirectTo");
+  const canonical =
+    rawRedirectTo === null ? undefined : canonicalRedirectPath(rawRedirectTo);
+  if (!canonical) {
+    return target.toString();
+  }
+
+  const canonicalUrl = new URL(canonical, target.origin);
+  const oauthQuery = new URLSearchParams(canonicalUrl.hash.slice(1)).get(
+    "oauth_query",
+  );
+  if (oauthQuery) {
+    const fragment = new URLSearchParams();
+    fragment.set("oauth_query", oauthQuery);
+    target.hash = fragment.toString();
+    return target.toString();
+  }
+
+  if (canonical !== "/") {
+    target.searchParams.set("redirectTo", canonical);
+  }
+  return target.toString();
+};
+
 const socialSignInTwoFactorRedirectPlugin = {
   id: "stella-social-two-factor-redirect",
   hooks: {
@@ -1549,7 +1607,17 @@ const socialSignInTwoFactorRedirectPlugin = {
           if (!isTwoFactorRedirectResponse(returned)) {
             return;
           }
-          throw ctx.redirect(`${env.FRONTEND_URL}${TWO_FACTOR_CHALLENGE_PATH}`);
+          const oauthState = await getOAuthState();
+          const callbackUrl =
+            isRecord(oauthState) && typeof oauthState.callbackURL === "string"
+              ? oauthState.callbackURL
+              : undefined;
+          throw ctx.redirect(
+            resolveSocialTwoFactorRedirectUrl({
+              frontendUrl: env.FRONTEND_URL,
+              callbackUrl,
+            }),
+          );
         }),
       },
     ],
@@ -1597,9 +1665,17 @@ const oauthUiFragmentBridgePlugin = {
         matcher: (ctx: HookEndpointContext) =>
           shouldBridgeOauthUiPath(ctx.path),
         handler: createAuthMiddleware(async (ctx) => {
+          const requestUrl = ctx.request?.url;
+          const loginProvider =
+            requestUrl !== undefined && URL.canParse(requestUrl)
+              ? parseOauthLoginProvider(
+                  new URL(requestUrl).searchParams.get(OAUTH_UI_PROVIDER_PARAM),
+                )
+              : undefined;
           bridgeOauthUiInteraction(ctx.context, {
             authOrigin: env.BETTER_AUTH_URL,
             frontendUrl: env.FRONTEND_URL,
+            loginProvider,
           });
           await Promise.resolve();
         }),

@@ -9,9 +9,16 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { sha256Hex } from "@stll/sha256/node";
+
 import {
   locateUsCodeCitations,
+  US_CODE_READER_REVISION,
+  usCodeAnchor,
+  usCodeReference,
+  usCodeWorkEli,
   usCodeWorkIdentifier,
+  usSectionIdentity,
 } from "./us-code-citations";
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
@@ -50,6 +57,127 @@ const golden = v.parse(
     ).text(),
   ),
 );
+
+const revisionCases = [
+  "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 See\n28 U.S.C. § 2255",
+  "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 under 42\n28 U.S.C. § 1983",
+  "1 Order\n2 Facts\n3 Background\n4 Analysis\n5 See\n6 CFR § 1.1",
+  "16 U.S.C. § 1a-10",
+  "section 1915A of title 28, United States Code",
+  "42 U.S.C. §§ 1981-1983",
+  "24 Order\n25 Discussion\n26 28 U.S.C. §§ 1331,\n27 1332 and\n28 1391(a)\n1 Conclusion",
+  "3 | Order\n4 | Facts\nA heading\n\n5 | Background\n6 | Analysis\nAnother heading\n7 | See 28 U.S.C. §\n8 | 1391(a)",
+  "42 U.S.C. §§\n1981 (equal rights)\n1982 (property)\n1983 (civil action)\n1984 (omitted)\n1985 (conspiracy)\n1986 (neglect)",
+  "28 U.S.C.\n19 § 1391(a)(1)",
+  "28 U.S.C. §\n19 1391(a)(1)",
+  "28 U.S.C.\n19(a)",
+  "28 U.S.C.\n8 || § 1915A(b)",
+  "28 U.S.C. §\n27\n\n1 The motion was granted.",
+  "9 U.S.C. §\n\n4.",
+  "15 U.S.C. § 168111",
+  "15 U.S.C. § 80a-35(b)",
+  "36 U.S.C. § 100101 and section 100301 of title 54, United States Code",
+  "42 U.S.C. §§ 300ff–101, 300ff–111",
+  "16 U.S.C. § 8–1",
+  "26 C.F.R. § 1.401(k)-1(a)(1) and (2)",
+  "42 U.S.C. § 2000e–2 et seq.",
+  "42 U.S.C. § 1983(a)(1)(A)(i)(I)(aa)(AA), (BB)(1) and (CC)(b)(c)",
+  "9 U.S.C. §§\n10 and\n11 and\n12 and\n13 and\n14 and\n15.",
+  // A listed path, by the level of its first marker.
+  "42 U.S.C. § 1983(a)(1), (2)",
+  "42 U.S.C. § 1983(a)(1)(A), (B)",
+  "42 U.S.C. § 1983(a)(1), (b)(2)",
+  "42 U.S.C. § 1983(a)(i), (b)(ii)",
+  "42 U.S.C. § 1983(a)(1)(A)(iv) and (v)",
+  "42 U.S.C. § 1983(a)(1)(A)(ii), (v)(2)",
+  "42 U.S.C. § 1983(a)(1)(A)(i), (v), (vi)",
+  "42 U.S.C. § 1983(a)(1)(A)(i) and (v)",
+  "20 C.F.R. § 404.1520(a)(4)(v), (g)",
+  "20 C.F.R. § 404.1520(a)(1)(i)(A)(1) and (2)",
+  "20 C.F.R. § 404.1520(a)(1)(i)(A)(1)(i)(I)(aa), (bb)(AA), (cc)",
+  "42 U.S.C. § 1983(a)(1)(A)(iv), (v), (w), and (x)",
+  "20 C.F.R. § 404.1520(a)(1)(i)(A)(2), (3), and (4)(i)(B)",
+  "42 U.S.C. § 1983(i)(1) and (ii)",
+  "42 U.S.C. § 1983(a)(l)(C)(i), (iii)",
+  "section 636(b)(l) of title 28, 42 U.S.C. § 1396a(k), (l) and (m)",
+  `42 U.S.C. § 1983(a)${", (b)(1)".repeat(64)}, § 1985`,
+  // A further number, with and without what shows it to be a section.
+  "42 U.S.C. § 1983, 100 Stat. 1234",
+  "42 U.S.C. § 1983, 2020 WL 12345",
+  "42 U.S.C. § 1983, 12-3456",
+  "42 U.S.C. § 1983; 1. Background",
+  "42 U.S.C. § 1983 and 1985",
+  "42 U.S.C. § 1983 and § 1985",
+  "42 U.S.C. § 1983 and 1985(3)",
+  "42 U.S.C. § 1983 and § 5 of the Clayton Act",
+  "42 U.S.C. §§ 1983, 1985",
+  "42 U.S.C. §§ 1, 3, 12-3456",
+  "42 U.S.C. §§ 1983, 1988, 10/12/2020",
+  "42 U.S.C. §§ 1983, 1988, 20-cv-1234",
+  "42 U.S.C. §§ 1983, 1988, 2020-1234",
+  "42 U.S.C. §§ 1983, 1988, 2020, as amended",
+  "42 U.S.C. §§ 1983, 1988, 1. Background",
+  "28 U.S.C. §§ 1, 2, 3d ed.",
+  "11 U.S.C. §§ 101, 362, 500 dollars",
+  "20 C.F.R. § 404.1520, 12.34 percent",
+  "42 U.S.C. § 2000e, 2000e-5",
+  "15 U.S.C. §§ 78n(d) and 78n(e), 1970, as amended",
+  "18 U.S.C. §§ 924(a), 1963.",
+  "28 U.S.C.\n24\n\n§ 1915A(a)",
+  "42 U.S.C. § 1985(3),7 § 1986,8 § 1988",
+  "20 C.F.R. 404.1565 and 416.965, 3.5 percent",
+  "42 U.S.C. § 2000e to 2000e-17",
+  "42 U.S.C. § 1981 through 1983",
+  "42 U.S.C. § 1981 to 1983",
+  "42 U.S.C. 2018 ed.",
+  "28 U.S.C. 1331 (2018)",
+  "FAR 52.212-5 and FAR § 31.204",
+  "HOW FAR 12.500 MILES, FAR § 91.103, FAR 4.5(c)",
+];
+
+const revisionFixture = {
+  texts: [...revisionCases, ...snippets.map(({ text }) => text)],
+  addresses: [
+    "/us/usc/t16/s1a–10",
+    "/us/usc/t28/s1915A",
+    "/us/usc/t36/s100101",
+    "/us/usc/t54/s100301",
+    "/us/usc/t5/s3598",
+    "/us/usc/t5/s3598/other",
+    "/us/usc/t5/s4306...4308",
+    "/us/usc/t18a/pl/96/456/s9A",
+    "/us/usc/t42/s1981-1983",
+    "/us/usc/t55/s1",
+    "/us/usc/t5/ch1",
+    "unknown",
+    "https://www.ecfr.gov/current/title-26/section-1.409A-1",
+    "https://www.ecfr.gov/current/title-12/part-14/appendix-Appendix%20A",
+    "https://www.ecfr.gov/current/title-8/section-103.20-103.36",
+  ],
+};
+
+const readerDigests = {
+  5: "ac1729cec97494dee89d208fea0c7523b02ce693f6fa6fe0906b95b4eeb2202d",
+};
+
+test("the revision pins citation spans, targets and publisher identities", () => {
+  const citations = revisionFixture.texts.map((text) =>
+    locateUsCodeCitations(text).map((citation) => {
+      const reference = usCodeReference(citation);
+      return {
+        citation,
+        identifier: usCodeWorkIdentifier(citation.work),
+        eli: usCodeWorkEli(citation.work),
+        reference,
+        anchor: reference === null ? null : usCodeAnchor(reference),
+      };
+    }),
+  );
+  const identities = revisionFixture.addresses.map(usSectionIdentity);
+  expect(sha256Hex(JSON.stringify({ citations, identities }))).toBe(
+    readerDigests[US_CODE_READER_REVISION],
+  );
+});
 
 const readSnippet = (text: string) =>
   locateUsCodeCitations(text).map((citation) => [

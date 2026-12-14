@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 /**
  * The occurrence pass against a published decision whose publisher marked
  * its own citations.
@@ -8,8 +9,6 @@
  * as the oracle. Only the anchors this pass supports are compared, and the
  * ones it abstains on are listed rather than claimed.
  */
-
-import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { canonicalUsReporterCitation } from "@stll/api-contract/us-reporter-citation";
@@ -17,7 +16,11 @@ import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingesti
 import { load } from "@stll/html";
 import { isTag, isText } from "@stll/html/nodes";
 import type { AnyNode } from "@stll/html/nodes";
-import { plainTextOf, projectPlainText } from "@stll/legal-ast/document-ast";
+import {
+  CitationDocument,
+  plainTextOf,
+  projectPlainText,
+} from "@stll/legal-ast/document-ast";
 import type { Block, DocumentAst, Inline } from "@stll/legal-ast/document-ast";
 import type {
   CitationUnresolvedReason,
@@ -593,7 +596,7 @@ describe("a published decision's own citation anchors", () => {
 
   test("annotation keeps the text and is a fixed point", () => {
     const once = annotateUsCitations(
-      input.ast,
+      new CitationDocument(input.ast),
       occurrences,
       unbounded(),
     ).unwrap();
@@ -607,7 +610,11 @@ describe("a published decision's own citation anchors", () => {
       ),
     );
     expect(
-      annotateUsCitations(once, occurrences, unbounded()).unwrap(),
+      annotateUsCitations(
+        new CitationDocument(once),
+        occurrences,
+        unbounded(),
+      ).unwrap(),
     ).toEqual(once);
   });
 });

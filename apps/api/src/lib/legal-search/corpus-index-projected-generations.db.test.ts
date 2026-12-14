@@ -24,6 +24,10 @@ import * as aggregateLock from "@/api/lib/db/aggregate-lock";
 import { rewalkBuildingTargetBatchTx } from "@/api/lib/legal-search/case-law-building-target-rewalk";
 import type { CorpusIndexRouteMode } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
+  attestCorpusIndexGroupEnrollmentTx,
+  bindCorpusIndexGroupEnrollmentTx,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -40,6 +44,7 @@ import {
   setCorpusIndexRouteModeTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
+import { buildCorpusProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import {
   advanceCorpusProjectionDesiredStateTx,
   ensureCorpusProjectionDesiredStateTx,
@@ -48,6 +53,11 @@ import {
   reconcileCorpusProjectionDesiredStateTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
+import {
+  CORPUS_PROJECTION_LEASE_MAX_MS,
+  reserveCorpusProjectionIntentsTx,
+} from "@/api/lib/legal-search/corpus-index-projection-store";
 import {
   advanceCorpusIndexGenerationSeedingTx,
   readCorpusIndexRouteSeedingsTx,
@@ -971,4 +981,71 @@ test("a retiring generation with route modes is erase-only for every jurisdictio
     .delete(corpusIndexGenerations)
     .where(eq(corpusIndexGenerations.generation, WHOLE));
   expect(await db.select().from(corpusIndexGenerationRouteModes)).toEqual([]);
+});
+
+test("a copy is written at the decision's own epoch, which its desired state can trail", async () => {
+  await register(PARTIAL, "building");
+  // The group is under a contract of its own, so nothing is reserved for it
+  // until its index is attested.
+  await inTx(async (tx) => {
+    const group = {
+      manifest: CORPUS_INDEX_MANIFESTS[PARTIAL],
+      indexGroup: "usa",
+    };
+    const { effectiveDigest } = await bindCorpusIndexGroupEnrollmentTx(
+      tx,
+      group,
+    );
+    await attestCorpusIndexGroupEnrollmentTx(tx, { ...group, effectiveDigest });
+  });
+  await inTx(async (tx) => {
+    await insertDecision(tx, 1, "USA");
+    await tx
+      .update(caseLawDecisions)
+      .set({ textS3Key: "legal-corpus/documents/jurisdiction=USA/1/text.zst" })
+      .where(eq(caseLawDecisions.id, decisionId(1)));
+    await project(tx, 1);
+  });
+  const desired =
+    (await stateOf(PARTIAL, 1)) ?? panic("expected a desired state");
+  // What another generation alone owes moves the decision's epoch only.
+  const canonicalEpoch = desired.epoch + 3n;
+  await db
+    .update(caseLawDecisions)
+    .set({ projectionEpoch: canonicalEpoch })
+    .where(eq(caseLawDecisions.id, decisionId(1)));
+  const { ready, rejected } = await inTx(
+    async (tx) =>
+      await readReservedCorpusProjectionMaterialsTx(tx, {
+        leases: await reserveCorpusProjectionIntentsTx(tx, {
+          family: "case_law",
+          generation: PARTIAL,
+          scope: { type: "route", indexId: "case_law_v13_usa" },
+          limit: 1,
+          leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
+        }),
+      }),
+  );
+  expect(rejected).toEqual([]);
+  expect(ready).toHaveLength(1);
+  const material = ready.at(0);
+  if (material?.family !== "case_law") {
+    panic("expected a case-law material");
+  }
+  expect(material.lease.epoch).toBe(desired.epoch);
+  expect(material.projectionEpoch).toBe(canonicalEpoch);
+  const documents = buildCorpusProjectionDocuments({
+    family: material.family,
+    manifest: material.manifest,
+    input: material.input,
+    payload: { text: "Opinion of the Court. See 42 U.S.C. § 1983.", ast: null },
+    revision: material.lease.intentId,
+    projectionEpoch: material.projectionEpoch,
+  }).unwrap();
+  expect(documents).toEqual([
+    expect.objectContaining({
+      epoch: Number(canonicalEpoch),
+      provision_keys: ["42 U.S.C. 1983|s1983"],
+    }),
+  ]);
 });

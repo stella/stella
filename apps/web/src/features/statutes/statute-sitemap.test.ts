@@ -1,4 +1,7 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+
+import { STATUTE_SITEMAP_BODY_MAX_AGE_MS } from "@stll/api-contract/public-sitemap-budget";
 
 Object.assign(import.meta.env, {
   VITE_API_URL: "http://localhost:3001",
@@ -10,10 +13,11 @@ const {
   createStatuteSitemapShardPath,
   fetchPublicStatuteSitemapShards,
   fetchPublicStatuteSitemapWorks,
+  STATUTE_SITEMAP_XML_RESPONSE_HEADERS,
 } = await import("@/features/statutes/statute-sitemap");
 const { createPublicLawSitemapIndexXml } =
   await import("@/lib/public-law-sitemap");
-const { createSitemapReadFailureResponse } =
+const { createSitemapReadFailureResponse, SITEMAP_XML_RESPONSE_HEADERS } =
   await import("@/lib/public-sitemap");
 
 const requestUrlForTest = (input: Request | URL | string): string => {
@@ -248,6 +252,38 @@ describe("public statute sitemap", () => {
     ]);
 
     expect(xml).not.toContain("<loc>");
+  });
+
+  test("a shard's file is never older than a file read live may be", () => {
+    const sharedAgeSeconds = (headers: { "Cache-Control": string }) => {
+      const directives = new Map(
+        headers["Cache-Control"].split(", ").map((directive) => {
+          const [name = "", value = ""] = directive.split("=");
+          return [name, Number(value)] as const;
+        }),
+      );
+      const seconds = (name: string) =>
+        directives.get(name) ?? panic(`Missing ${name}`);
+      return {
+        browserFresh: seconds("max-age"),
+        fresh: seconds("s-maxage"),
+        stale: Math.max(
+          seconds("stale-while-revalidate"),
+          seconds("stale-if-error"),
+        ),
+      };
+    };
+    const statute = sharedAgeSeconds(STATUTE_SITEMAP_XML_RESPONSE_HEADERS);
+    const live = sharedAgeSeconds(SITEMAP_XML_RESPONSE_HEADERS);
+
+    expect(statute).toEqual({
+      browserFresh: 3600,
+      fresh: 21_600,
+      stale: 77_400,
+    });
+    expect(
+      STATUTE_SITEMAP_BODY_MAX_AGE_MS / 1000 + statute.fresh + statute.stale,
+    ).toBe(live.fresh + live.stale);
   });
 
   test("statute shard paths split the all-bucket and bucketed families", () => {

@@ -35,7 +35,6 @@ import {
   pinBulkShard,
   readAdmittedBulkShard,
   readBulkLoadPart,
-  validBulkVersion,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
 import type {
   BulkLoadRefusal,
@@ -1110,9 +1109,7 @@ const tagLoadedShard = async (
       key.shardId,
       name,
     );
-    const status = !validBulkVersion(versionId)
-      ? "missing-version"
-      : await context.tagLoaded(objectKey, versionId);
+    const status = await context.tagLoaded(objectKey, versionId);
     if (status === "expired") {
       expired += 1;
       continue;

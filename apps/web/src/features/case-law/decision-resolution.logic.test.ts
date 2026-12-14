@@ -50,6 +50,22 @@ describe("anchorAfterResolution", () => {
     ).toBe(`${PREFIX}p-4`);
   });
 
+  test("an anchor into a further edition of the absorbed reasons keeps its target", () => {
+    const anchorId = "o19-p-4";
+    expect(
+      anchorAfterResolution({
+        resolution: ABSORBED,
+        documentAst: {
+          ...JUDGMENT_AST,
+          furtherEditions: [
+            { sourceRowId: "19", blocks: [paragraph(`${PREFIX}${anchorId}`)] },
+          ],
+        },
+        anchorId,
+      }),
+    ).toBe(`${PREFIX}${anchorId}`);
+  });
+
   test("no anchor, or one the reasons do not hold, lands on their first block", () => {
     for (const anchorId of [undefined, "p-99"]) {
       expect(

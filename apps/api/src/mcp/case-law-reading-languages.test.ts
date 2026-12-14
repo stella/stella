@@ -49,6 +49,7 @@ test("a hit stands as the first version its caller reads, the matched one among 
   const version = (id: string, language: string) => ({
     id,
     caseNumber: "C-901/17",
+    caseNumberType: "neutral-citation" as const,
     court: "Court of Justice",
     decisionDate: "2018-09-20",
     language,
@@ -57,6 +58,7 @@ test("a hit stands as the first version its caller reads, the matched one among 
   const hit = {
     decisionId: "pl-version",
     caseNumber: "C-901/17",
+    caseNumberType: "case-number" as const,
     court: "Court of Justice",
     decisionDate: "2018-09-20",
     language: "pl",
@@ -71,6 +73,7 @@ test("a hit stands as the first version its caller reads, the matched one among 
   };
   expect(hitInReadingLanguage(hit, ["cs", "en"])).toMatchObject({
     decisionId: "cs-version",
+    caseNumberType: "neutral-citation",
     language: "cs",
     slug: "c-901-17-cs",
     // The alternates carry no publisher link; the snippet stays the match.

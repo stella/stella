@@ -380,6 +380,7 @@
     "diagramUnavailable": "Šios diagramos nepavyko atvaizduoti. Jos šaltinio kodas pateiktas žemiau.",
     "dictate": "Diktuoti",
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį šiai svetainei savo naršyklėje.",
+    "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationFailed": "Įrašo nepavyko transkribuoti. Bandykite dar kartą.",
     "dictationFinish": "Baigti diktuoti",
     "dictationSilent": "Kalbos negirdėti.",

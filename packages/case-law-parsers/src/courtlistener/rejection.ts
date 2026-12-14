@@ -8,6 +8,9 @@ import { declareFingerprintFields } from "@stll/errors";
  * the whole cluster: no opinion, citation or judge of it is admitted alone.
  */
 export const COURTLISTENER_REJECTION_REASON = {
+  UNRESOLVED_OVERLAP: "unresolved-overlap",
+  UNKNOWN_ROLE: "unknown-role",
+  DECODED_MARKUP: "decoded-markup",
   SCHEMA_DRIFT: "schema-drift",
   INVALID_RECORD: "invalid-record",
   PLAIN_TEXT_REJECTED: "plain-text-rejected",

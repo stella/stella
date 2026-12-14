@@ -1,0 +1,7 @@
+{
+  "add-column": "The new columns are nullable or carry a constant default, so adding them rewrites no row; each takes its brief lock under a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "The checks are added NOT VALID, so none scans an attempt; each takes its brief lock under a one-second lock timeout and a five-second statement timeout.",
+  "add-foreign-key": "The document foreign key is added NOT VALID, so it validates no existing row here; it takes a SHARE ROW EXCLUSIVE lock on entities, held until the short catalog-only migration commits, under the one-second lock timeout.",
+  "alter-column": "Dropping NOT NULL from link_id and base_etag is a catalog-only change that scans no row, under the one-second lock timeout.",
+  "drop-constraint": "The error-code check is dropped and re-added NOT VALID in the same short catalog-only transaction, under a one-second lock timeout and a five-second statement timeout."
+}

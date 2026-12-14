@@ -1,0 +1,113 @@
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { organizationTwoFactorPolicy } from "@/api/db/auth-schema";
+import { toSafeId } from "@/api/lib/branded-types";
+import { authenticateMcpRequest } from "@/api/mcp/auth";
+import { MCP_MODES } from "@/api/mcp/constants";
+import { resolveMcpSessionContext } from "@/api/mcp/context";
+import { createHumanSession } from "@/api/tests/helpers/human-session";
+import {
+  initAgentAuthTestDb,
+  releaseAgentAuthTestDb,
+} from "@/api/tests/helpers/mock-agent-auth-db";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// timeout: real Better Auth sessions and PGlite queries run in-process.
+setDefaultTimeout(120_000);
+
+let db: TestDatabase;
+beforeAll(async () => {
+  db = await initAgentAuthTestDb();
+});
+afterAll(async () => await releaseAgentAuthTestDb());
+
+const unique = () => Bun.randomUUIDv7().replaceAll("-", "");
+
+const authenticateSession = async ({
+  organizationId,
+  userId,
+}: {
+  organizationId: string;
+  userId: string;
+}) => {
+  const result = await authenticateMcpRequest("oauth.fixture.token", {
+    mode: MCP_MODES[0],
+    resolveApiKeySession: async () =>
+      await Promise.resolve(panic("OAuth fixture does not resolve API keys")),
+    verifyToken: async () =>
+      await Promise.resolve({
+        sub: userId,
+        org_id: organizationId,
+        scope: "stella:read",
+        client_id: `client-${unique()}`,
+        iat: 1_700_000_000,
+      }),
+  });
+  expect(Result.isOk(result)).toBe(true);
+  return result.unwrap();
+};
+
+describe("resolveMcpSessionContext database admission", () => {
+  test("admits an active organization member and refuses non-members and 2FA-policy violations", async () => {
+    const ownerA = await createHumanSession({
+      email: `marek-owner-${unique()}@stella.dev`,
+      orgName: `Marek & Co. ${unique()}`,
+      orgSlugPrefix: "marek-co",
+    });
+    const ownerB = await createHumanSession({
+      email: `svoboda-owner-${unique()}@stella.dev`,
+      orgName: `Svoboda Law ${unique()}`,
+      orgSlugPrefix: "svoboda-law",
+    });
+    const request = new Request("http://localhost/mcp", { method: "POST" });
+
+    // 1. Active member of Org A is admitted through the production resolver.
+    const ownerASession = await authenticateSession({
+      organizationId: ownerA.organizationId,
+      userId: ownerA.userId,
+    });
+    const admitted = await resolveMcpSessionContext(ownerASession, { request });
+    expect(admitted.organizationId).toBe(
+      toSafeId<"organization">(ownerA.organizationId),
+    );
+    expect(admitted.userId).toBe(toSafeId<"user">(ownerA.userId));
+    expect(admitted.memberRole).toBe("owner");
+
+    // 2. Non-member (Org B user presenting Org A's organizationId) is refused.
+    const nonMemberSession = await authenticateSession({
+      organizationId: ownerA.organizationId,
+      userId: ownerB.userId,
+    });
+    const nonMemberRejection = await rejectionOf(
+      resolveMcpSessionContext(nonMemberSession, { request }),
+    );
+    expect(nonMemberRejection).toBeInstanceOf(Error);
+
+    // 3. When Org A requires two-factor authentication, a member without 2FA is refused.
+    await db
+      .insert(organizationTwoFactorPolicy)
+      .values({
+        organizationId: toSafeId<"organization">(ownerA.organizationId),
+        requirement: "required",
+      })
+      .onConflictDoUpdate({
+        target: organizationTwoFactorPolicy.organizationId,
+        set: { requirement: "required" },
+      });
+
+    const twoFactorRejection = await rejectionOf(
+      resolveMcpSessionContext(ownerASession, { request }),
+    );
+    expect(twoFactorRejection).toBeInstanceOf(Error);
+  });
+});

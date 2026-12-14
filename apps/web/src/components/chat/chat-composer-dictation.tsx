@@ -149,6 +149,10 @@ export const ChatComposerDictation = ({
         setPhase("idle");
         notifyUserProblem(t("chat.dictationDenied"));
         return;
+      case "no-microphone":
+        setPhase("idle");
+        notifyUserProblem(t("chat.dictationNoMicrophone"));
+        return;
       case "cancelled":
         return;
       case "error":

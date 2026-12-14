@@ -1,26 +1,40 @@
 import { panic, TaggedError } from "better-result";
 
+import {
+  SITEMAP_SHARED_FRESH_MS,
+  SITEMAP_SHARED_STALE_MS,
+} from "@stll/api-contract/public-sitemap-budget";
+
 import { ClientOperationError } from "@/lib/errors/client";
 import { ssrCacheClassHeaders } from "@/route-response-policy";
 
-/**
- * A cached sitemap may also be served for a day after its origin starts
- * failing, the same staleness `stale-while-revalidate` already accepts: a
- * crawler that meets an unreadable file is shown the last good copy rather
- * than an error. A failure itself is answered fresh and never cached, so the
- * copy is replaced as soon as the file reads again.
- */
-const SITEMAP_CACHE_CONTROL =
-  "public, max-age=3600, s-maxage=21600, stale-while-revalidate=86400, stale-if-error=86400";
+const SITEMAP_BROWSER_FRESH_S = 3600;
+
+const cacheSeconds = (milliseconds: number) => String(milliseconds / 1000);
+
 const SITEMAP_XML_MAX_BYTES = 50 * 1024 * 1024;
 
 export const TOOLS_SITEMAP_PATH = "/sitemaps/tools.xml";
 
-export const SITEMAP_XML_RESPONSE_HEADERS = {
-  ...ssrCacheClassHeaders("public-anonymous"),
-  "Cache-Control": SITEMAP_CACHE_CONTROL,
-  "Content-Type": "application/xml; charset=utf-8",
-} as const;
+/**
+ * A cached sitemap may also be served for `sharedStaleMs` after its origin
+ * starts failing, the same staleness `stale-while-revalidate` already accepts:
+ * a crawler that meets an unreadable file is shown the last good copy rather
+ * than an error. A failure itself is answered fresh and never cached, so the
+ * copy is replaced as soon as the file reads again.
+ */
+export const sitemapXmlResponseHeaders = (sharedStaleMs: number) => {
+  const stale = cacheSeconds(sharedStaleMs);
+  return {
+    ...ssrCacheClassHeaders("public-anonymous"),
+    "Cache-Control": `public, max-age=${String(SITEMAP_BROWSER_FRESH_S)}, s-maxage=${cacheSeconds(SITEMAP_SHARED_FRESH_MS)}, stale-while-revalidate=${stale}, stale-if-error=${stale}`,
+    "Content-Type": "application/xml; charset=utf-8",
+  };
+};
+
+export const SITEMAP_XML_RESPONSE_HEADERS = sitemapXmlResponseHeaders(
+  SITEMAP_SHARED_STALE_MS,
+);
 
 const SITEMAP_DEFAULT_RETRY_AFTER_SECONDS = "60";
 

@@ -28,7 +28,7 @@ const {
 } = await import("./reader-answer-card");
 // Load the real lazy renderer before assertions use its parsed Markdown.
 await import("@/components/ai-elements/message-response");
-const { resolveReaderAnswerCitation } =
+const { readerCitationView, resolveReaderAnswerCitation } =
   await import("./reader-answer-citation.logic");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const arabicMessages = (await import("@/i18n/langs/ar.json")).default;
@@ -168,12 +168,15 @@ const citationTarget = (citation: ReaderAnswerCitation) =>
   resolveReaderAnswerCitation({
     citation,
     decisionId: answer.decisionId,
-    blocks: openBlocks,
+    view: readerCitationView({ primary: openBlocks, editions: [] }),
     formatNumber: String,
     readCitedDecision: () => ({
       type: "loaded",
       decision: citedDecision,
-      blocks: citedBlocks,
+      view: readerCitationView({
+        primary: openBlocks,
+        editions: [{ sourceRowId: "second", blocks: citedBlocks }],
+      }),
     }),
   });
 const mount = (

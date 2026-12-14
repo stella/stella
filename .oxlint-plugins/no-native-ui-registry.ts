@@ -316,6 +316,13 @@ export const NO_NATIVE_UI_REGISTRY = {
     "no-direct-matter-glyph/no-direct-matter-glyph",
     "the raw matter glyph is reported there",
   ),
+  "matter-option-label": owned(
+    "require-matter-option-label/require-matter-option-label",
+    "options listing a matter by name are reported there",
+  ),
+  "matter-picker-popover": noNative(
+    "a searchable matter popover built from Popover, SearchField and MatterOptionLabel",
+  ),
   menu: native("Menu from @stll/ui/menu", {
     elements: ["menu"],
     roles: ["menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio"],
@@ -738,6 +745,12 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   loader: renderer("Loader from @stll/ui/loader", ["ActivityIndicator"]),
   "matter-icon": renderer("MatterIcon from @stll/ui/matter-icon", []),
+  "matter-option-label": webOnly(
+    "web and desktop matter option row; mobile renders its own list rows",
+  ),
+  "matter-picker-popover": webOnly(
+    "desktop and web popover picker; mobile selects matters in sheets",
+  ),
   menu: webOnly(
     "a phone opens menus through the platform (expo-router Link.Menu, native header menus)",
   ),

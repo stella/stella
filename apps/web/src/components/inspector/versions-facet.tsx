@@ -285,7 +285,14 @@ export const VersionsFacet = ({
       {shouldLoadDeepLinkedVersion && olderCursor !== null && (
         <LoadOlderVersionLifecycle key={olderCursor} loadOlder={loadOlder} />
       )}
-      <SharepointLinkStatus entityId={entityId} workspaceId={workspaceId} />
+      <SharepointLinkStatus
+        currentFileName={
+          accumulated.find((version) => version.id === data.currentVersionId)
+            ?.file?.fileName ?? null
+        }
+        entityId={entityId}
+        workspaceId={workspaceId}
+      />
       <VersionsSidebar
         currentFieldId={currentFieldId}
         currentVersionId={data.currentVersionId}

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,12 +11,14 @@ import {
   bulkPartClaimKey,
   bulkShardFileKey,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
-import type {
-  BulkPartClaim,
-  BulkQuarantineRecord,
+import {
+  BULK_TRANSFORM_CONTRACT_VERSION,
+  type BulkPartClaim,
+  bulkShardId,
+  evidenceRoot,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
-import { BULK_TRANSFORM_CONTRACT_VERSION } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
+import { sealBulkPart } from "@/api/handlers/case-law/ingestion/bulk-transform/left-out";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
 import {
   encodeBulkPartClaim,
@@ -71,10 +73,17 @@ export const quarantinedCluster = (clusterId: string): PlannedBulkDecision => ({
     sourceKey: "us-courtlistener",
     sourceDocumentId: clusterId,
     stage: "map",
-    reason: "CourtListenerRecordRejectedError",
+    reason: "no-usable-text",
+    court: { type: "known", id: "scotus" },
     message: "The cluster holds no opinion with usable text",
-    raw: null,
-  } satisfies BulkQuarantineRecord,
+    raw: {
+      contentType: "application/json",
+      member: {
+        kind: "raw",
+        bytes: new TextEncoder().encode(JSON.stringify({ clusterId })),
+      },
+    },
+  },
 });
 
 /**
@@ -86,6 +95,7 @@ export const writeTestPart = async ({
   claim = {},
   runId = claim?.runId ?? TEST_RUN,
   extractClusters = shards.reduce((sum, planned) => sum + planned.length, 0),
+  extractIds = shards.flat().map(({ record }) => record.sourceDocumentId),
 }: {
   /** The planned decisions of each shard, in ordinal order. */
   shards: readonly (readonly PlannedBulkDecision[])[];
@@ -94,6 +104,8 @@ export const writeTestPart = async ({
   runId?: string;
   /** The clusters the extract part holds: by default, every planned record. */
   extractClusters?: number;
+  /** The id each cluster row of the extract states: by default, the planned ones. */
+  extractIds?: readonly (string | null)[];
 }): Promise<{
   objects: Map<string, Uint8Array>;
   store: BulkPartObjects;
@@ -109,11 +121,12 @@ export const writeTestPart = async ({
     ...TEST_PART_INPUT,
     manifestSha256: sha256Hex(extractManifest),
   };
+  const sources = [];
   const objects = new Map<string, Uint8Array>();
   const root = await mkdtemp(path.join(tmpdir(), "bulk-load-part-"));
   try {
     for (const [ordinal, planned] of shards.entries()) {
-      const shardId = `${TEST_PART}-${String(ordinal).padStart(5, "0")}`;
+      const shardId = bulkShardId(TEST_PART, ordinal);
       const shard = openBulkShard({
         runId,
         shardId,
@@ -127,6 +140,9 @@ export const writeTestPart = async ({
         await shard.add(decision);
       }
       await shard.write(root);
+      sources.push(
+        async (name: string) => await readFile(path.join(root, shardId, name)),
+      );
       for (const name of await readdir(path.join(root, shardId))) {
         objects.set(
           bulkShardFileKey(TEST_OUTPUT_PREFIX, runId, shardId, name),
@@ -134,14 +150,41 @@ export const writeTestPart = async ({
         );
       }
     }
+    if (claim !== null) {
+      const held = testClaim({ input, ...claim });
+      if (held.state === "done") {
+        const done = await sealBulkPart({
+          claim: testClaim({
+            input,
+            runId,
+            state: "running",
+            nonce: "running",
+          }),
+          nonce: held.nonce,
+          shards: sources,
+          extractIds,
+          store: async (key, bytes) => {
+            objects.set(key, bytes);
+            return await Promise.resolve("original");
+          },
+          read: async (key, version) =>
+            (await mapObjects(objects).read(key, version))?.bytes ?? null,
+        });
+        if (!done.ledger) {
+          return panic("Expected sealed test part");
+        }
+        held.ledger = {
+          ...done.ledger,
+          key: `${evidenceRoot(held)}ledger.json`,
+        };
+      }
+      objects.set(
+        bulkPartClaimKey(TEST_OUTPUT_PREFIX, TEST_EXTRACT, TEST_PART),
+        encodeBulkPartClaim(held),
+      );
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
-  }
-  if (claim !== null) {
-    objects.set(
-      bulkPartClaimKey(TEST_OUTPUT_PREFIX, TEST_EXTRACT, TEST_PART),
-      encodeBulkPartClaim(testClaim({ input, ...claim })),
-    );
   }
   return {
     objects,

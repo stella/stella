@@ -934,6 +934,17 @@ test("an act above the absolute ceiling parks with a counted outcome and an even
   }
 }, 120_000);
 
+test("a cycle reports the acts it wrote in several documents", async () => {
+  const entityIds = await seedLegislation([66]);
+  const result = await runLegislationCycle({
+    entityIds,
+    text: "An act with searchable passages.\n\n".repeat(400_000),
+    ingest: async () => await Promise.resolve(Result.ok(undefined)),
+  });
+  expect(result.accepted).toBe(1);
+  expect(result.legislationCuts).toEqual({ text: 1, stems: 0 });
+});
+
 /** Every applied column of the entities' states, none of which a test may see set. */
 const expectNothingApplied = async (
   entityIds: readonly SafeId<"legislationDocument">[],

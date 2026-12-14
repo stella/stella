@@ -6,6 +6,7 @@ import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
+import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
 import {
   GLOBAL_MORPHOLOGY_KEY,
   MORPHOLOGY_LANGUAGES,
@@ -14,14 +15,17 @@ import {
 } from "@stll/legal-morphology/stem";
 
 import { createSafeId } from "@/api/lib/branded-types";
+import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
   CORPUS_INDEX_MANIFESTS,
+  corpusIndexContractDigest,
   type CorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CaseLawProjectionInput,
   caseLawProjectionTitle,
   corpusIndexProjectionErases,
+  corpusIndexProjectionTarget,
   deriveCorpusIndexProjectionDescriptor,
   type LegislationV2ProjectionInput,
   undeclaredLanguageFingerprintFields,
@@ -815,6 +819,47 @@ test("a Czech decision's v9 fingerprint covers its sorted provision keys", () =>
       provisionKeys: PROVISION_KEYS.toReversed(),
     }),
   ).toBe(some);
+});
+
+test("a United States decision's v13 fingerprint moves with its text, its reader and its key builder, and with no recorded key", () => {
+  const v13 = CORPUS_INDEX_MANIFESTS.case_law_v13;
+  const fingerprint = fingerprintOf(v13, USA_INPUT);
+  expect(
+    fingerprintOf(v13, { ...USA_INPUT, contentHash: "c".repeat(64) }),
+  ).not.toBe(fingerprint);
+  expect(
+    fingerprintOf(v13, { ...USA_INPUT, provisionKeys: PROVISION_KEYS }),
+  ).toBe(fingerprint);
+
+  const target = corpusIndexProjectionTarget(v13, "USA");
+  const contract = target.groupContract;
+  if (contract?.type !== "provision_keys_v1") {
+    throw new TypeError("v13 holds United States decisions with their keys");
+  }
+  const readAt = (readerRevision: number, keyBuilderDigest: string) => {
+    const descriptor = deriveCorpusIndexProjectionDescriptor(v13, USA_INPUT, {
+      ...target,
+      groupContract: {
+        ...contract,
+        effectiveDigest: corpusIndexContractDigest({
+          ...contract.artifact,
+          provisionKeys: {
+            ...contract.artifact.provisionKeys,
+            source: {
+              type: "us_code_reader",
+              readerRevision,
+              keyBuilderDigest,
+            },
+          },
+        }),
+      },
+    });
+    return descriptor.action === "upsert" ? descriptor.fingerprint : null;
+  };
+  const builder = usKeyBuilderDigest();
+  expect(readAt(US_CODE_READER_REVISION, builder)).toBe(fingerprint);
+  expect(readAt(US_CODE_READER_REVISION + 1, builder)).not.toBe(fingerprint);
+  expect(readAt(US_CODE_READER_REVISION, "0".repeat(64))).not.toBe(fingerprint);
 });
 
 test("a group without the provision keys field never reads keys into its fingerprint", () => {

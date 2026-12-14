@@ -13,7 +13,7 @@ import { paragraphRangeIndices } from "./paragraph-reference.logic";
 const reportedRanges = new WeakMap<Analytics, Set<string>>();
 
 type UnresolvedCitationTelemetryOptions = {
-  blocks: readonly Block[];
+  blocksForAnchor: (anchorId: string) => readonly Block[];
   ranges: readonly AnalysisAnchorRange[];
   /** What cites the ranges: an analysis's input, or a decision's answers. */
   source: string;
@@ -25,7 +25,7 @@ type UnresolvedCitationTelemetryOptions = {
  * the reader draws no reference for it.
  */
 export const useUnresolvedCitationTelemetry = ({
-  blocks,
+  blocksForAnchor,
   ranges,
   source,
 }: UnresolvedCitationTelemetryOptions) => {
@@ -38,7 +38,10 @@ export const useUnresolvedCitationTelemetry = ({
     }
     let fresh = 0;
     for (const range of ranges) {
-      if (paragraphRangeIndices(blocks, range) !== null) {
+      if (
+        paragraphRangeIndices(blocksForAnchor(range.startAnchorId), range) !==
+        null
+      ) {
         continue;
       }
       const key = JSON.stringify([
@@ -66,5 +69,5 @@ export const useUnresolvedCitationTelemetry = ({
         scope: { type: "handler", handlerId: "case-law.paragraph-citation" },
       },
     );
-  }, [analytics, blocks, ranges, source]);
+  }, [analytics, blocksForAnchor, ranges, source]);
 };

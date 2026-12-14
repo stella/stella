@@ -24,7 +24,7 @@ import { formattedLikeRepository } from "./generated-artifact-format";
 const TERMINOLOGY_FILE = "TERMINOLOGY.md";
 export const CI_MARKDOWN_READER_INPUTS = [path.join("**", TERMINOLOGY_FILE)];
 
-// All 12 non-English locales.
+// All 13 non-English locales.
 export type Locale = Exclude<UiLocale, "en">;
 
 const LOCALE_VALUES = [
@@ -39,6 +39,7 @@ const LOCALE_VALUES = [
   "lv",
   "es",
   "fr",
+  "it",
   "pt-BR",
 ] as const satisfies readonly Locale[];
 
@@ -65,6 +66,7 @@ const LOCALE_GROUP = {
   lv: "slavic-baltic",
   es: "romance",
   fr: "romance",
+  it: "romance",
   "pt-BR": "romance",
 } as const satisfies Record<Locale, LocaleGroup>;
 
@@ -91,6 +93,7 @@ const LOCALE_LABEL: Record<Locale, string> = {
   lv: "Latvian",
   es: "Spanish",
   fr: "French",
+  it: "Italian",
   "pt-BR": "Brazilian Portuguese",
 };
 

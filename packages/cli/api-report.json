@@ -390,6 +390,7 @@
         "./capabilities/sharepoint.drives.items.list.json",
         "./capabilities/sharepoint.drives.list.json",
         "./capabilities/sharepoint.imports.create.json",
+        "./capabilities/sharepoint.links.create.json",
         "./capabilities/sharepoint.links.delete.json",
         "./capabilities/sharepoint.links.get.json",
         "./capabilities/sharepoint.links.push.json",

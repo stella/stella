@@ -32,6 +32,7 @@ const multilingual: Decision = {
   languageAlternates: [
     {
       caseNumber: "C-123/20",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       country: "EUR",
       court: "Court of Justice",
       decisionDate: "2021-04-15",
@@ -41,6 +42,7 @@ const multilingual: Decision = {
     },
     {
       caseNumber: "C-123/20",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       country: "EUR",
       court: "Court of Justice",
       decisionDate: "2021-04-15",

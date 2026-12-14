@@ -46,6 +46,7 @@ const ENTITY_ID = "019a0000-0000-7000-8000-000000000003";
 const VIEWER = "user";
 const MEMBER = "member";
 const WEB_URL = "https://contoso.sharepoint.com/Engagement%20letter.docx";
+const FILE_NAME = "Engagement letter.docx";
 
 const linkOf = (syncUserId: string) => ({
   entityId: ENTITY_ID,
@@ -80,7 +81,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const mount = (
   stored: Stored,
-  accessPolicy: SharepointAccessPolicy = SHAREPOINT_ACCESS_POLICY.off,
+  {
+    currentFileName = FILE_NAME,
+    accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
+  }: {
+    currentFileName?: string | null;
+    accessPolicy?: SharepointAccessPolicy;
+  } = {},
 ) => {
   const writes: { method: string; path: string; body: unknown }[] = [];
   let current = stored;
@@ -94,12 +101,14 @@ const mount = (
           connection: {
             id: "connection",
             status: "connected",
-            scope: "Files.Read.All",
+            scope: "Files.ReadWrite.All",
+            capabilities: ["files.read", "files.readwrite"],
             accountLabel: "lawyer@example.test",
             expiresAt: null,
             lastUsedAt: null,
             createdAt: "2026-10-01T09:00:00Z",
           },
+          enabledCapabilities: ["files.read", "files.readwrite"],
           sync: SHAREPOINT_SYNC_AVAILABILITY.available,
           accessPolicy,
         });
@@ -196,6 +205,7 @@ const mount = (
             }}
           >
             <SharepointLinkStatus
+              currentFileName={currentFileName}
               entityId={ENTITY_ID}
               workspaceId={WORKSPACE_ID}
             />
@@ -250,15 +260,29 @@ test("another member's link names them and can be taken over, beside what that l
   expect(await screen.findByText(link.keeping.viewer)).toBeDefined();
 });
 
-test("a document without a link shows nothing", async () => {
-  const server = mount("not-linked");
+test("a published document without a link offers to save it to SharePoint", async () => {
+  mount("not-linked");
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.sharepoint.save.title }),
+  );
+
+  expect(
+    await screen.findByRole("dialog", { name: messages.sharepoint.save.title }),
+  ).toBeDefined();
+});
+
+test("a document without a link or a published version shows nothing", async () => {
+  const server = mount("not-linked", { currentFileName: null });
 
   await waitFor(() => expect(server.linkReads()).toBe(1));
   expect(server.view.container.textContent).toBe("");
 });
 
 test("keeping a document up to date asks who will read it when the organization does", async () => {
-  const server = mount(snapshotLink(), SHAREPOINT_ACCESS_POLICY.warn);
+  const server = mount(snapshotLink(), {
+    accessPolicy: SHAREPOINT_ACCESS_POLICY.warn,
+  });
 
   fireEvent.click(
     await screen.findByRole("button", {

@@ -4,6 +4,8 @@ import fc from "fast-check";
 
 import type { CitationWorkBudget } from "@stll/case-law-parsers/us-citation-scanner";
 import {
+  allDocumentBlocks,
+  CitationDocument,
   hasInlineChildren,
   isDocumentAst,
   plainTextOf,
@@ -51,7 +53,7 @@ const extract = (ast: DocumentAst) => {
     citationScopes: [
       {
         opinionId: "o",
-        blockIds: ast.blocks.map(({ id }) => id),
+        blockIds: allDocumentBlocks(ast).map(({ id }) => id),
         boundaries: "proven",
       },
     ],
@@ -68,7 +70,7 @@ const annotate = (
   budget?: CitationWorkBudget,
 ): DocumentAst => {
   const annotated = annotateUsCitations(
-    ast,
+    new CitationDocument(ast),
     occurrences,
     budget ?? { limit: Number.POSITIVE_INFINITY, spent: 0 },
   );
@@ -99,6 +101,31 @@ const SAMPLES = [
   "See 87 A. 2d 862. The Chancellor (see note 10, infra) agreed. Id., at 865; 28 U.S.C. § 1253.",
   "Compare 347 U.S. 483, with 163 U.S. 537. 347 U.S., at 495–97 & n. 12.",
 ];
+
+test("edition citations share targets but never short-form antecedents", () => {
+  const body = (id: string, text: string) =>
+    paragraph(id, [{ type: "text", text }]);
+  const ast = documentOf([body("a", "347 U.S. 483.")]);
+  ast.furtherEditions = [
+    {
+      sourceRowId: "22",
+      blocks: [
+        body("b", "Id. at 495."),
+        body("c", "347 U.S. 483. 163 U.S. 537."),
+      ],
+    },
+  ];
+  const { citations, documentAst, occurrences } = extract(ast);
+  expect(citations).toHaveLength(2);
+  expect(
+    occurrences.find(({ blockId }) => blockId === "b")?.target.status,
+  ).toBe("unresolved");
+  const block = documentAst?.furtherEditions?.at(0)?.blocks.at(1);
+  expect(block?.type === "paragraph" && citationsIn(block.inlines).length).toBe(
+    2,
+  );
+  expect(extract(documentAst ?? ast).documentAst).toEqual(documentAst);
+});
 
 const EMPHASIS = ["italic", "bold", "underline"] as const;
 
@@ -290,7 +317,11 @@ describe("annotation work", () => {
       const ast = documentOf([paragraph("p", inlines)]);
       for (const limit of [0, 1, 8]) {
         const budget = { limit, spent: 0 };
-        const result = annotateUsCitations(ast, [], budget);
+        const result = annotateUsCitations(
+          new CitationDocument(ast),
+          [],
+          budget,
+        );
         expect(Result.isError(result)).toBe(true);
         expect(budget.spent).toBe(limit + 1);
       }

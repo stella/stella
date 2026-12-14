@@ -77,6 +77,7 @@ export const sharepointAccessOptions = ({
         return {
           type: SHAREPOINT_ACCESS.enabled,
           connection: response.data.connection,
+          enabledCapabilities: response.data.enabledCapabilities,
           sync: response.data.sync,
           accessPolicy: response.data.accessPolicy,
         };
@@ -212,6 +213,11 @@ const fetchChildrenPage = async ({
       .items({ itemId: folderId ?? SHAREPOINT_ROOT_ITEM_ID })
       .children.get({ query: cursorQuery(cursor), fetch: { signal } }),
   );
+
+/** One file, folder or other item listed inside a folder. */
+export type SharepointChildItem = Awaited<
+  ReturnType<typeof fetchChildrenPage>
+>["items"][number];
 
 /** The files and folders directly inside one folder of a drive. */
 export const sharepointChildrenOptions = (

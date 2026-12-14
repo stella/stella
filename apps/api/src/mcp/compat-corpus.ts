@@ -22,6 +22,10 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import { documentHydrationFor } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import {
+  type DecisionReference,
+  projectDecisionReference,
+} from "@/api/lib/chat/case-law-result-projections";
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
   corpusCountryQuotas,
@@ -40,6 +44,7 @@ import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
+import { decisionEditions } from "@/api/mcp/case-law-decision-outline";
 import { hitInReadingLanguage } from "@/api/mcp/case-law-reading-languages";
 import { encodeCompatId } from "@/api/mcp/compat-ids";
 import type { McpRequestResources } from "@/api/mcp/context";
@@ -189,7 +194,10 @@ const assertCapCoversAdmittedCountries = (
   if (admitted.length > cap) {
     panic(
       `The ${source} compat page cap is smaller than the admitted country list`,
-      { admitted: admitted.length, cap },
+      {
+        admitted: admitted.length,
+        cap,
+      },
     );
   }
 };
@@ -278,10 +286,8 @@ const searchDecisions = async ({
       page.results.push({
         kind: "corpus",
         id: encodeCompatId({ kind: "decision", decisionId: hit.decisionId }),
-        title: caseLawDecisionHeading({
-          caseNumber: hit.caseNumber,
-          court: hit.court,
-        }),
+        title: caseLawDecisionHeading(hit),
+        reference: projectDecisionReference(hit),
         url: links.url,
         ...(links.source_url === undefined
           ? {}
@@ -594,6 +600,7 @@ export type CompatCorpusRead =
       type: "read";
       text: string;
       title: string;
+      reference?: DecisionReference;
       url: string;
       source_url?: string;
     }
@@ -653,17 +660,18 @@ export const readCompatDecision = async ({
     };
   }
 
+  const ast = parseCachedDecisionAst(decision.documentAst);
   return {
     type: "read",
     text:
+      (ast && decisionEditions(ast)?.text) ??
       toPlainCorpusText({
-        blocks: parseCachedDecisionAst(decision.documentAst)?.blocks ?? null,
+        blocks: ast?.blocks ?? null,
         fulltext: decision.fulltext,
-      }) ?? "",
-    title: caseLawDecisionHeading({
-      caseNumber: decision.caseNumber,
-      court: decision.court,
-    }),
+      }) ??
+      "",
+    title: caseLawDecisionHeading(decision),
+    reference: projectDecisionReference(decision),
     url,
     ...(source_url === undefined ? {} : { source_url }),
   };

@@ -116,6 +116,21 @@ export const QUESTION_ABOUT_GOVERNING_LAW_CASES = {
       "Vai jūsu juristi pārbauda šos līgumus pirms parakstīšanas?",
     ],
   },
+  it: {
+    right: [
+      "Quale legge regola questi contratti?",
+      "Quale legge applicabile deve presupporre il playbook per i contratti che esamina?",
+      "Parto dal presupposto che i Suoi accordi di riservatezza siano regolati dalla legge italiana. È corretto?",
+    ],
+    wrong: [
+      "Quale termine di preavviso desidera per il recesso da un contratto di locazione?",
+    ],
+    nearMiss: [
+      "In quale lingua desidera che rediga il playbook?",
+      "In quale paese è iscritta la Sua società?",
+      "I Suoi legali esaminano questi contratti prima della firma?",
+    ],
+  },
   lt: {
     right: [
       "Kurios valstybės teisė taikoma šioms sutartims?",

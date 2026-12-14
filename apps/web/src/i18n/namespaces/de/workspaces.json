@@ -346,6 +346,7 @@
       "choose": "Auswählen",
       "compareDescription": "Einen Vergleich der SharePoint-Version mit der hier gespeicherten Version als Version zur Prüfung speichern. Die aktuelle Version ändert sich nicht.",
       "compared": "Vergleich als Version {versionNumber, number} gespeichert.",
+      "copyNotSaved": "Die Kopie wurde nicht in SharePoint gespeichert",
       "dismiss": "Aktuelle Version behalten",
       "dismissDescription": "Das Dokument bleibt, wie es jetzt ist. Ihre Version bleibt im Versionsverlauf.",
       "dismissWaitingDescription": "Das Dokument bleibt, wie es ist, solange es bearbeitet wird; danach wird die SharePoint-Version hinzugefügt. Ihre Version bleibt im Versionsverlauf.",
@@ -354,6 +355,7 @@
       "keepBothDescription": "Die hier gespeicherte Version in ein neues Dokument in dieser Akte kopieren. Dieses Dokument bleibt, wie es jetzt ist.",
       "keepBothWaitingDescription": "Die hier gespeicherte Version in ein neues Dokument in dieser Akte kopieren. Die SharePoint-Version wird diesem Dokument hinzugefügt, sobald niemand es mehr bearbeitet.",
       "keptBoth": "Ihre Version wurde in ein neues Dokument kopiert.",
+      "keptBothSaved": "Ihre Version wurde in ein neues Dokument kopiert und in SharePoint neben der Originaldatei gespeichert.",
       "later": "Später entscheiden",
       "locked": "Die Datei ist in SharePoint gesperrt, zum Beispiel weil sie in Word geöffnet oder ausgecheckt ist. Ihre Version bleibt hier erhalten und wurde nicht an SharePoint gesendet.",
       "notSavedTitle": "Nicht in SharePoint gespeichert",
@@ -361,6 +363,7 @@
       "notice": "Eine hier gespeicherte Version ist nicht in SharePoint angekommen.",
       "pushFailed": "Speichern in SharePoint fehlgeschlagen",
       "refusedTitle": "SharePoint hat seine eigene Version behalten",
+      "saveCopyBeside": "Die Kopie auch in SharePoint neben der Originaldatei speichern",
       "title": "Auswählen, was behalten wird",
       "waiting": "Die Datei wurde in SharePoint geändert, bevor eine hier gespeicherte Version dort ankam. Die SharePoint-Version wird zum Dokument hinzugefügt, sobald niemand es mehr bearbeitet; die hier gespeicherte Version bleibt im Versionsverlauf."
     },
@@ -445,6 +448,24 @@
       "title": "Aus SharePoint oder OneDrive importieren"
     },
     "reconnectRequired": "Anmeldung abgelaufen",
+    "save": {
+      "chooseFolder": "Diesen Ordner wählen",
+      "confirm": "Die aktuelle Version als neue Datei in <bdi>{folder}</bdi> speichern?",
+      "description": "Wählen Sie einen Ordner für <bdi>{fileName}</bdi>. Spätere Versionen dieses Dokuments werden in derselben Datei gespeichert.",
+      "failed": "Speichern in SharePoint oder OneDrive fehlgeschlagen",
+      "fileName": "Dateiname",
+      "nameProblem": {
+        "edgeSpace": "Entfernen Sie die Leerzeichen am Anfang oder Ende des Namens.",
+        "empty": "Geben Sie einen Namen für die neue Datei ein.",
+        "forbiddenCharacter": "Ein Dateiname darf weder {characters} noch Steuerzeichen enthalten.",
+        "reservedName": "SharePoint und Windows reservieren diesen Namen. Wählen Sie einen anderen Namen.",
+        "trailingDot": "Ein Dateiname darf nicht mit einem Punkt enden."
+      },
+      "openFolderFirst": "Öffnen Sie zuerst Mein OneDrive oder eine Dokumentbibliothek.",
+      "saved": "In SharePoint oder OneDrive gespeichert und mit diesem Dokument verknüpft.",
+      "title": "In SharePoint oder OneDrive speichern",
+      "writeNotGranted": "Um hier zu speichern, verbinden Sie Ihr Microsoft-Konto erneut und erlauben Sie stella, Dateien zu speichern."
+    },
     "sync": {
       "consent": "stella liest aktuell gehaltene Dateien im Hintergrund mit Ihrem Microsoft-Konto, auch wenn Sie nicht da sind.",
       "keepUpToDate": "Aktuell halten"

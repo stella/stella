@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { DECISION_REFERENCE } from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 
 /**
@@ -46,6 +47,7 @@ const compatFetchOutput = <const TMetadata extends v.GenericSchema>(
     text: v.string(),
     url: v.string(),
     source_url: v.optional(v.string()),
+    reference: v.optional(DECISION_REFERENCE),
     nextCursor: v.nullable(v.string()),
     metadata,
   });
@@ -57,6 +59,7 @@ export const COMPAT_SEARCH_OUTPUT_SCHEMA = v.strictObject({
       title: v.string(),
       url: v.string(),
       source_url: v.optional(v.string()),
+      reference: v.optional(DECISION_REFERENCE),
     }),
   ),
   nextCursor: v.optional(v.nullable(v.string())),
