@@ -10,6 +10,7 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
+import { SEARCH_PAGE_END, searchPageEnd } from "@stll/api-contract/search";
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
 
 import type { FacetSourceBucket } from "@/components/public-law-table/public-law-facets.logic";
@@ -192,6 +193,15 @@ function PublicStatuteFullText({ query }: { query: string }) {
   };
   const hits =
     data === undefined ? [] : data.pages.flatMap((page) => page.items);
+  // Read past the view, which keeps no pages for an empty answer.
+  const lastPage = dataQuery.data?.pages.at(-1);
+  const stopped =
+    lastPage !== undefined &&
+    searchPageEnd({
+      nextCursor: lastPage.nextCursor,
+      paginationOutcome: lastPage.paginationOutcome,
+      reach: lastPage.pageReach,
+    }) === SEARCH_PAGE_END.STOPPED;
   return (
     <StatuteFullTextLayout
       title={t("statutes.title")}
@@ -255,6 +265,7 @@ function PublicStatuteFullText({ query }: { query: string }) {
               isLoading={isPending}
               isFetchingNextPage={isFetchingNextPage}
               hasNextPage={hasNextPage}
+              stopped={stopped}
               onLoadMore={() =>
                 detached(fetchNextPage(), "statutes.full-text-next-page")
               }

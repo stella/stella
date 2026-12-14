@@ -8,6 +8,8 @@ import {
   mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  type SearchPageEnd,
+  searchPageEnd,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -250,6 +252,8 @@ export type CaseLawMultiCountryOutcome<
       countries: readonly {
         country: PublicCaseLawCountry;
         hits: readonly CaseLawProjectedHit<Projection>[];
+        /** What follows this country's page, from all its search answered. */
+        end: SearchPageEnd;
       }[];
       cursors: Record<string, string | null>;
       paginationOutcome: CaseLawSearchPaginationOutcome;
@@ -351,6 +355,7 @@ export const searchCaseLawCountries = async <
   const answered: {
     country: PublicCaseLawCountry;
     hits: CaseLawProjectedHit<Projection>[];
+    end: SearchPageEnd;
   }[] = [];
   const nextCursors: [PublicCaseLawCountry, string | null][] = [];
   const ends: CaseLawSearchPaginationOutcome[] = [];
@@ -368,12 +373,20 @@ export const searchCaseLawCountries = async <
       result.paginationOutcome.type === "truncated" &&
       result.paginationOutcome.reason ===
         SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
-    nextCursors.push([
-      country,
-      firstPagePending ? COUNTRY_FIRST_PAGE_PENDING : result.nextCursor,
-    ]);
+    const nextCursor = firstPagePending
+      ? COUNTRY_FIRST_PAGE_PENDING
+      : result.nextCursor;
+    nextCursors.push([country, nextCursor]);
     ends.push(result.paginationOutcome);
-    answered.push({ country, hits: result.hits });
+    answered.push({
+      country,
+      hits: result.hits,
+      end: searchPageEnd({
+        nextCursor,
+        paginationOutcome: result.paginationOutcome,
+        reach: result.pageReach,
+      }),
+    });
   }
   return {
     type: "page",

@@ -333,6 +333,7 @@
     "searchLabel": "Meklēt judikatūrā",
     "searchPlaceholder": "Lietas numurs, ECLI vai vārdi, piem. 22 Cdo 2653/2012",
     "searchStillSearching": "Meklēšanas pakalpojums ir noslogots. Joprojām meklējam…",
+    "searchStopped": "Meklēšana apstājās, pirms tā bija pabeigta, tāpēc var būt rezultāti, līdz kuriem tā nenonāca. Mēģiniet šaurāku meklēšanu.",
     "searchUnavailable": {
       "description": "Neizdevās sazināties ar tiesu prakses meklēšanu. Jūsu vaicājums saglabājas adreses joslā, mēģiniet vēlreiz pēc brīža.",
       "title": "Meklēšana īslaicīgi nav pieejama"

@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 
 import { PUBLIC_COUNTRY_UNAVAILABLE_STATUS } from "@stll/api-contract/public-country-capability";
 import {
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
@@ -43,6 +44,7 @@ const result = {
   items: [],
   nextCursor: null,
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
   total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
 };
 
@@ -345,6 +347,7 @@ test("a full-match scan that spent its budget is not followed by partial matches
     items: [],
     nextCursor: null,
     paginationOutcome: end.paginationOutcome,
+    pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
   });
 });
 

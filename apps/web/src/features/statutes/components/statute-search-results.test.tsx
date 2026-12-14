@@ -35,10 +35,12 @@ const render = ({
   hits = [],
   isLoading = false,
   hasNextPage = false,
+  stopped = false,
 }: {
   hits?: readonly StatuteSearchHit[];
   isLoading?: boolean;
   hasNextPage?: boolean;
+  stopped?: boolean;
 }) =>
   renderToStaticMarkup(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -46,6 +48,7 @@ const render = ({
         hits={hits}
         isLoading={isLoading}
         hasNextPage={hasNextPage}
+        stopped={stopped}
         isFetchingNextPage={false}
         onLoadMore={() => undefined}
         titleLink={(item) => <a href="/act">{item.title}</a>}
@@ -86,6 +89,21 @@ describe("public statute section results", () => {
     expect(render({ isLoading: true })).toContain("Loading");
     expect(render({ isLoading: true })).not.toContain("No results");
     expect(render({})).toContain("No results");
+  });
+  test("a stopped search with no hits says only that it stopped", () => {
+    const markup = render({ stopped: true });
+    expect(markup).toContain(messages.caseLaw.searchStopped);
+    expect(markup).not.toContain("No results");
+  });
+  test("a stopped search with hits ends its list with the same words", () => {
+    const markup = render({ hits: [hit], stopped: true });
+    expect(markup.indexOf("Občanský zákoník")).toBeGreaterThan(-1);
+    expect(markup.indexOf(messages.caseLaw.searchStopped)).toBeGreaterThan(
+      markup.indexOf("Občanský zákoník"),
+    );
+    expect(render({ hits: [hit] })).not.toContain(
+      messages.caseLaw.searchStopped,
+    );
   });
   test("an empty page with another behind it offers it and claims nothing", () => {
     const markup = render({ hasNextPage: true });

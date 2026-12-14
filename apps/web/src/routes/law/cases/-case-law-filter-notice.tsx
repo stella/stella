@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
+import { SearchStoppedNotice } from "@/components/search-stopped-notice";
 import { toCaseLawCountryParam } from "@/features/case-law/case-law-jurisdiction";
 import { CaseLawNoResults } from "@/features/case-law/components/case-law-no-results";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -77,34 +78,45 @@ export const CaseLawFilterNotice = ({
 type CaseLawResultsFeedbackOptions = {
   notice: CaseLawFilterNoticeProps;
   phase: RouteRowsPhase;
-  /** The search settled and its whole answer holds no rows. */
+  /** The search settled and its answer holds no rows. */
   answeredEmpty: boolean;
+  /** The search stopped on a budget (`caseLawSearchStopped`). */
+  searchStopped: boolean;
   unavailable: boolean;
   isTextSearch: boolean;
   noResults: ComponentProps<typeof CaseLawNoResults>;
 };
 
-/** A removed-filter explanation occupies the empty table or the results header, once. */
+/**
+ * What stands above, in and below the results. A removed-filter explanation
+ * occupies the empty table or the results header, once; a search that stopped
+ * says so where its results end, and never that there are none.
+ */
 export const caseLawResultsFeedback = ({
   notice,
   phase,
   answeredEmpty,
+  searchStopped,
   unavailable,
   isTextSearch,
   noResults,
 }: CaseLawResultsFeedbackOptions) => {
-  const emptyState = isTextSearch ? (
+  const stoppedEmpty = searchStopped && answeredEmpty;
+  const noResultsState = isTextSearch ? (
     <CaseLawNoResults {...noResults} />
   ) : undefined;
+  const emptyState = stoppedEmpty ? <SearchStoppedNotice /> : noResultsState;
+  const belowResults =
+    searchStopped && !answeredEmpty ? <SearchStoppedNotice /> : null;
   if (
     notice.search.filterNotice === undefined ||
     notice.search.filterNotice.length === 0
   ) {
-    return { aboveResults: null, emptyState };
+    return { aboveResults: null, emptyState, belowResults };
   }
   const filterNotice = <CaseLawFilterNotice {...notice} />;
-  if (phase === "rows" && answeredEmpty && !unavailable) {
-    return { aboveResults: null, emptyState: filterNotice };
+  if (phase === "rows" && answeredEmpty && !stoppedEmpty && !unavailable) {
+    return { aboveResults: null, emptyState: filterNotice, belowResults };
   }
-  return { aboveResults: filterNotice, emptyState };
+  return { aboveResults: filterNotice, emptyState, belowResults };
 };

@@ -333,6 +333,7 @@
     "searchLabel": "Otsi kohtupraktikast",
     "searchPlaceholder": "Kohtuasja number, ECLI või sõnad, nt 22 Cdo 2653/2012",
     "searchStillSearching": "Otsinguteenus on hõivatud. Otsing jätkub…",
+    "searchStopped": "Otsing peatus enne lõpuni jõudmist, seega võib olla tulemusi, milleni see ei jõudnud. Proovige kitsamat otsingut.",
     "searchUnavailable": {
       "description": "Kohtupraktika otsinguga ei õnnestunud ühendust saada. Teie päring säilib aadressiribal, proovige hetke pärast uuesti.",
       "title": "Otsing pole ajutiselt saadaval"

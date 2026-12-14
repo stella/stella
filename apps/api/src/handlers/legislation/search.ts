@@ -6,9 +6,13 @@ import type * as v from "valibot";
 import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
 import {
   isRepeatableSearchOutcome,
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
+  searchPageEnd,
   searchPageOutcome,
+  type SearchPageReach,
   type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
@@ -1076,6 +1080,7 @@ const pgSearch = async (
   hits: LegislationHit[];
   nextCursor: string | null;
   paginationOutcome: SearchPaginationOutcome;
+  reach: SearchPageReach;
 }> => {
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
@@ -1209,7 +1214,12 @@ const pgSearch = async (
       score: row.score,
     };
   });
-  return { hits, nextCursor, paginationOutcome: SEARCH_PAGINATION_COMPLETE };
+  return {
+    hits,
+    nextCursor,
+    paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    reach: SEARCH_PAGE_REACH.REACHED,
+  };
 };
 
 export const legislationQueryFingerprint = (
@@ -1290,7 +1300,16 @@ type CorpusLegislationSearchResult = {
   hits: LegislationHit[];
   nextCursor: string | null;
   paginationOutcome: SearchPaginationOutcome;
+  reach: SearchPageReach;
 };
+
+/** A query with no word to search for, which nothing can match. */
+const emptyCorpusSearchResult = (): CorpusLegislationSearchResult => ({
+  hits: [],
+  nextCursor: null,
+  paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  reach: SEARCH_PAGE_REACH.REACHED,
+});
 
 type IndexScanTiming = {
   durationMs: number;
@@ -1538,24 +1557,23 @@ const corpusIndexSearch = async ({
     cursor: parsedCursor,
   });
   if (page === null) {
-    return {
-      hits: [],
-      nextCursor: null,
-      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-    };
+    return emptyCorpusSearchResult();
   }
   const hits = hitsOf(page, phase);
+  // Only a strict scan that read every match lets partial ones follow: after
+  // a stop, an act holding every word could be appended as a partial match,
+  // and the stop itself would be lost behind the second pass's own end.
   if (
     phase.type === "relaxed" ||
     parsedCursor !== null ||
     hits.length >= limit ||
-    page.nextCursor !== null ||
-    page.paginationOutcome.type === "truncated"
+    searchPageEnd(page) !== SEARCH_PAGE_END.COMPLETE
   ) {
     return {
       hits,
       nextCursor: cursorOf(page, phase),
       paginationOutcome: page.paginationOutcome,
+      reach: page.reach,
     };
   }
   const strictWorkTokens = [
@@ -1584,6 +1602,7 @@ const corpusIndexSearch = async ({
       hits,
       nextCursor: null,
       paginationOutcome: page.paginationOutcome,
+      reach: page.reach,
     };
   }
   const pageHits = [...hits, ...hitsOf(extra, relaxed)];
@@ -1596,6 +1615,7 @@ const corpusIndexSearch = async ({
       nextCursor,
       outcome: extra.paginationOutcome,
     }),
+    reach: extra.reach,
   };
 };
 
@@ -2082,6 +2102,7 @@ const runSearchLegislation = async (
       hits: items,
       nextCursor,
       paginationOutcome,
+      reach,
     } = serving !== null
       ? await runCorpusIndexSearch(
           {
@@ -2108,6 +2129,7 @@ const runSearchLegislation = async (
       items: projectSearchHits(items, dependencies, body.asOf),
       nextCursor,
       paginationOutcome,
+      pageReach: reach,
       total: SEARCH_TOTAL_NOT_COUNTED,
     };
     finishStage(serializationTiming, { resultCount: response.items.length });

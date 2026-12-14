@@ -6,7 +6,10 @@ import {
 } from "@stll/api-contract/api-date";
 import { wordingDateSchema } from "@stll/api-contract/legal-resolve";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
-import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
+import {
+  LEGISLATION_SEARCH_MATCH_TYPES,
+  SEARCH_PAGE_REACH,
+} from "@stll/api-contract/search";
 
 import { safePublicHandlerResponseSchemasWithStatusText } from "@/api/lib/api-handlers";
 import {
@@ -95,6 +98,14 @@ export const searchLegislationSuccessResponseSchema = v.object({
   ),
   nextCursor: nullableBoundedString(CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH),
   paginationOutcome: searchPaginationOutcomeSchema,
+  /**
+   * `scan_budget` when the scan stopped before it read every match: a page
+   * without a cursor is then not the end of the results.
+   */
+  pageReach: v.union([
+    v.literal(SEARCH_PAGE_REACH.REACHED),
+    v.literal(SEARCH_PAGE_REACH.SCAN_BUDGET),
+  ]),
   total: searchTotalSchema,
 });
 

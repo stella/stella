@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { SEARCH_PAGE_END } from "@stll/api-contract/search";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { status } from "@/api/http/status";
@@ -157,6 +158,11 @@ export const searchCaseLawSectionHandler = async ({
     nextCursor: hasMoreCountryPages(outcome.cursors)
       ? encodeCaseLawCountriesCursor(outcome.cursors)
       : null,
+    // A country that stopped is not asked on a later page, so only this page
+    // can say that its results may go on.
+    stoppedCountries: outcome.countries.flatMap(({ country, end }) =>
+      end === SEARCH_PAGE_END.STOPPED ? [country] : [],
+    ),
   };
 };
 
