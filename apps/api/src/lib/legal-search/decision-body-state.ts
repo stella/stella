@@ -116,13 +116,13 @@ export const decisionBodyState = ({
 }: CorpusPayload): BodyState => {
   let state: BodyState = { type: "absent", reason: "empty" };
   const blocks = hasUsableAst(ast) ? ast.blocks : [];
-  const channels: readonly (readonly BodyPiece[])[] = [
+  const channels: readonly (readonly BodyPiece[] | null)[] = [
     text === null ? [] : [text],
-    sections === null ? [] : sections,
+    sections,
     blocks,
   ];
   for (const pieces of channels) {
-    if (pieces.length === 0) {
+    if (pieces === null || pieces.length === 0) {
       continue;
     }
     let channel: BodyState = { type: "absent", reason: "empty" };
