@@ -485,9 +485,11 @@ const timeAccount = ({
 }): CaseLawSearchTimeAccount => {
   const rounded = emptyStageTiming();
   let attributed = 0;
+  // From the rounded numbers, so the stages and the remainder a record
+  // carries add up to the total it carries, to the millisecond.
   for (const stage of Object.values(CASE_LAW_SEARCH_STAGE)) {
     rounded[stage] = Math.round(stages[stage]);
-    attributed += stages[stage];
+    attributed += rounded[stage];
   }
   return {
     stages: rounded,
@@ -498,7 +500,7 @@ const timeAccount = ({
       topUpMs: Math.round(arms.topUpMs),
     },
     admissionWaitMs: Math.round(admissionWaitMs),
-    unattributedMs: Math.round(totalMs - attributed),
+    unattributedMs: Math.round(totalMs) - attributed,
   };
 };
 
@@ -617,24 +619,38 @@ export const SEARCH_CALL_KIND = {
 type SearchCallKind = (typeof SEARCH_CALL_KIND)[keyof typeof SEARCH_CALL_KIND];
 
 /**
- * The phrasing record with the longest time in a call, kept whole, so the
- * call's record says where its slowest search spent its time without a join.
+ * A phrasing record as its call keeps it, whole, so the call's record says
+ * where its slowest search spent its time without a join. An incomplete
+ * record names the phase it stopped in; that open stage's time is in its
+ * remainder.
  */
-type SlowestPhrasing = {
-  index: number | undefined;
+type PhrasingRecordSummary = {
   country: string | undefined;
   totalMs: number;
   engineRequests: number;
   partialPass: boolean;
+  ending:
+    | { type: "completed" }
+    | { type: "failed" | "timed_out"; phase: CaseLawSearchPhase };
   time: CaseLawSearchTimeAccount;
 };
 
 /** What a phrasing record adds to its call beside the summed work. */
-type PhrasingRecordFacts = {
-  totalMs: number;
-  country: string | undefined;
-  partialPass: boolean;
-};
+type PhrasingRecordFacts = Omit<
+  PhrasingRecordSummary,
+  "engineRequests" | "time"
+>;
+
+/**
+ * Where the slowest phrasing's answer came from: its own search wrote a
+ * record, another search's flight served it (no record of its own), or it
+ * wrote none (it failed before its search began).
+ */
+const SLOWEST_PHRASING_SOURCE = {
+  recorded: "recorded",
+  coalesced: "coalesced",
+  untraced: "untraced",
+} as const;
 
 /**
  * One search call as its caller made it: an MCP tool call runs a search per
@@ -655,12 +671,24 @@ type CaseLawSearchCall = {
   readonly callerSlotWaitMs: number | undefined;
   /** Phrasing records in which the partial-match top-up ran. */
   partialPassPhrasings: number;
-  slowest: SlowestPhrasing | null;
+  /**
+   * The longest record each phrasing wrote, by the phrasing's index;
+   * `undefined` keys a record written outside a timed phrasing.
+   */
+  readonly recordByPhrasing: Map<number | undefined, PhrasingRecordSummary>;
+  /** Phrasings another search's flight served. */
+  readonly coalescedIndexes: Set<number>;
+  /** The country each phrasing of a `countries` call searched. */
+  readonly countryByPhrasing: Map<number, string>;
+  /** The phrasing behind `slowestPhrasingMs`. */
+  slowestPhrasingIndex: number | null;
   /** The statute arm of a `countries` call: its jurisdictions and the slowest. */
   statutes: {
     jurisdictions: number;
     slowestMs: number;
     slowestCountry: string;
+    firstStartedAt: number;
+    lastSettledAt: number;
   } | null;
   /** Phrasing records written inside the call, completed or not. */
   phrasingRecords: number;
@@ -718,21 +746,29 @@ export const runWithSearchCallerSlotWait = async <TValue>(
  */
 export const recordSearchCallStatute = ({
   country,
-  ms,
+  startedAt,
+  settledAt,
 }: {
   country: string;
-  ms: number;
+  /** `performance.now()` when its search started and when it settled. */
+  startedAt: number;
+  settledAt: number;
 }): void => {
   const call = searchCallStore.getStore();
   if (call === undefined) {
     return;
   }
+  const ms = settledAt - startedAt;
   const statutes = call.statutes ?? {
     jurisdictions: 0,
     slowestMs: -1,
     slowestCountry: country,
+    firstStartedAt: startedAt,
+    lastSettledAt: settledAt,
   };
   statutes.jurisdictions += 1;
+  statutes.firstStartedAt = Math.min(statutes.firstStartedAt, startedAt);
+  statutes.lastSettledAt = Math.max(statutes.lastSettledAt, settledAt);
   if (ms > statutes.slowestMs) {
     statutes.slowestMs = ms;
     statutes.slowestCountry = country;
@@ -754,13 +790,13 @@ const phrasingIdentity = (): LoggerAttributes => {
 
 /**
  * Adds a phrasing's work to the call it ran in. A search outside any call
- * (the OpenAI-compatible search) adds nothing. A phrasing that outlives its
- * call, one the call's deadline stopped waiting for, writes its own record
- * after the call's, so the call does not count it.
+ * (the search palette's) adds nothing. A phrasing that outlives its call,
+ * one the call's deadline stopped waiting for, writes its own record after
+ * the call's, so the call does not count it.
  */
 const addPhrasingWorkToCall = (
   work: CaseLawSearchPhrasingWork,
-  { totalMs, country, partialPass }: PhrasingRecordFacts,
+  facts: PhrasingRecordFacts,
 ): void => {
   const call = searchCallStore.getStore();
   if (call === undefined) {
@@ -768,18 +804,17 @@ const addPhrasingWorkToCall = (
   }
   const sum = call.work;
   call.phrasingRecords += 1;
-  if (partialPass) {
+  if (facts.partialPass) {
     call.partialPassPhrasings += 1;
   }
-  if (call.slowest === null || totalMs > call.slowest.totalMs) {
-    call.slowest = {
-      index: searchPhrasingStore.getStore(),
-      country,
-      totalMs,
+  const index = searchPhrasingStore.getStore();
+  const kept = call.recordByPhrasing.get(index);
+  if (kept === undefined || facts.totalMs > kept.totalMs) {
+    call.recordByPhrasing.set(index, {
+      ...facts,
       engineRequests: work.engineRequests,
-      partialPass,
       time: work.time,
-    };
+    });
   }
   sum.engineRequests += work.engineRequests;
   sum.rounds += work.rounds;
@@ -807,8 +842,13 @@ const addPhrasingWorkToCall = (
 
 const noteCoalescedCaseLawSearchPhrasing = (): void => {
   const call = searchCallStore.getStore();
-  if (call !== undefined) {
-    call.coalescedPhrasings += 1;
+  if (call === undefined) {
+    return;
+  }
+  call.coalescedPhrasings += 1;
+  const index = searchPhrasingStore.getStore();
+  if (index !== undefined) {
+    call.coalescedIndexes.add(index);
   }
 };
 
@@ -973,6 +1013,7 @@ const reportCaseLawSearchIncomplete = (
       totalMs: Math.round(totalMs),
       country: trace.country,
       partialPass: trace.partialPass,
+      ending: { type: outcome, phase: trace.phase },
     },
   );
   logger.warn("case_law.search.incomplete", {
@@ -1233,7 +1274,12 @@ export const reportCaseLawSearchCompleted = ({
       db: roundedDbTiming(db),
       time,
     },
-    { totalMs: Math.round(totalMs), country, partialPass },
+    {
+      totalMs: Math.round(totalMs),
+      country,
+      partialPass,
+      ending: { type: "completed" },
+    },
   );
   logger.info("case_law.search.completed", {
     ...phrasingIdentity(),
@@ -1307,20 +1353,26 @@ export type SearchCallSettlement<TAnswer> =
  * and the phrasing's index: its query's position in the call, which is also
  * its admission lane, so a phrasing an exhausted one precedes keeps its own.
  * `answered` says whether its answer is a page; the first one is the call's
- * first result.
+ * first result. `country` is the one a phrasing of a `countries` call
+ * searches, so the call names it even when the phrasing writes no record.
  */
 export const timeCaseLawSearchPhrasing = async <TAnswer>({
   index,
+  country,
   run,
   answered,
 }: {
   index: number;
+  country?: string | undefined;
   run: () => Promise<TAnswer>;
   answered: (answer: TAnswer) => boolean;
 }): Promise<TAnswer> => {
   const call =
     searchCallStore.getStore() ??
     panic("A search phrasing was timed outside its call");
+  if (country !== undefined) {
+    call.countryByPhrasing.set(index, country);
+  }
   const startedAt = performance.now();
   call.firstPhrasingStartedAt ??= startedAt;
   const running = searchPhrasingStore.run(index, run);
@@ -1330,10 +1382,11 @@ export const timeCaseLawSearchPhrasing = async <TAnswer>({
     call.lastPhrasingSettledAt ?? settledAt,
     settledAt,
   );
-  call.slowestPhrasingMs = Math.max(
-    call.slowestPhrasingMs ?? 0,
-    settledAt - startedAt,
-  );
+  const phrasingMs = settledAt - startedAt;
+  if (call.slowestPhrasingMs === null || phrasingMs > call.slowestPhrasingMs) {
+    call.slowestPhrasingMs = phrasingMs;
+    call.slowestPhrasingIndex = index;
+  }
   if (
     call.firstResultMs === null &&
     settled.type === "answered" &&
@@ -1355,52 +1408,103 @@ type ReportCaseLawSearchCallOptions = {
 };
 
 /**
- * Where a call's own time went, around its phrasings: before the first one
- * started (reading the call's filters and cursor), from the first start to
- * the last settle, and after (merging and projecting). The three add up to
- * `totalMs`.
+ * Where a call's own time went, around its searches: before the first one
+ * started (reading the call's filters and cursor), from there to the last
+ * case-law phrasing's settle, the statute arm's tail past that (a
+ * `countries` call), and after (merging and projecting). They add up to
+ * `totalMs`, each a difference of the same rounded offsets. A call in which
+ * nothing was searched (every source had ended) has only its total.
  */
 const callSpanAttributes = (
   call: CaseLawSearchCall,
   endedAt: number,
 ): LoggerAttributes => {
-  const first = call.firstPhrasingStartedAt ?? endedAt;
-  const last = call.lastPhrasingSettledAt ?? first;
+  const at = (time: number) => Math.round(time - call.startedAt);
+  const totalMs = at(endedAt);
+  const { statutes } = call;
+  const firstStart = Math.min(
+    call.firstPhrasingStartedAt ?? Infinity,
+    statutes?.firstStartedAt ?? Infinity,
+  );
+  if (firstStart === Infinity) {
+    return { totalMs };
+  }
+  const first = at(firstStart);
+  const caseLawEnd =
+    call.lastPhrasingSettledAt === null
+      ? first
+      : at(call.lastPhrasingSettledAt);
+  const last =
+    statutes === null
+      ? caseLawEnd
+      : Math.max(caseLawEnd, at(statutes.lastSettledAt));
   return {
-    beforePhrasingsMs: Math.round(first - call.startedAt),
-    phrasingSpanMs: Math.round(last - first),
-    afterPhrasingsMs: Math.round(endedAt - last),
-    totalMs: Math.round(endedAt - call.startedAt),
+    beforePhrasingsMs: first,
+    phrasingSpanMs: caseLawEnd - first,
+    ...(statutes === null ? {} : { statuteTailMs: last - caseLawEnd }),
+    afterPhrasingsMs: totalMs - last,
+    totalMs,
   };
 };
 
+/** A kept phrasing record, as the call's `slowest*` attributes. */
+const recordAttributes = (record: PhrasingRecordSummary): LoggerAttributes => ({
+  ...(record.country === undefined ? {} : { slowestCountry: record.country }),
+  slowestOutcome: record.ending.type,
+  ...(record.ending.type === "completed"
+    ? {}
+    : { slowestPhase: record.ending.phase }),
+  slowestTotalMs: record.totalMs,
+  ...Object.fromEntries(
+    Object.entries(timeAttributes(record.time)).map(([name, ms]) => [
+      `slowest${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+      ms,
+    ]),
+  ),
+  slowestPartialPass: record.partialPass,
+  slowestEngineRequests: record.engineRequests,
+});
+
 /**
- * The slowest phrasing record of a call, whole: its named stages, its engine
- * wait and the remainder add up to its total, and its country names the one
- * that held a `countries` call. Absent when no phrasing wrote a record.
+ * The slowest phrasing of a call, the one behind `slowestPhrasingMs`, and
+ * where its answer came from. Its own record, whole, when it wrote one: the
+ * named stages and the remainder add up to its total, and an incomplete one
+ * names the phase it stopped in. A phrasing another search served, or one
+ * that failed before its search began, has no record, and the line says so
+ * rather than describing another phrasing's.
  */
-const slowestAttributes = (
-  slowest: SlowestPhrasing | null,
-): LoggerAttributes => {
-  if (slowest === null) {
-    return {};
+const slowestAttributes = (call: CaseLawSearchCall): LoggerAttributes => {
+  const index = call.slowestPhrasingIndex;
+  if (index === null) {
+    // No phrasing was timed: the longest record written in the call.
+    let longest: PhrasingRecordSummary | undefined;
+    for (const record of call.recordByPhrasing.values()) {
+      if (longest === undefined || record.totalMs > longest.totalMs) {
+        longest = record;
+      }
+    }
+    return longest === undefined
+      ? {}
+      : {
+          slowestPhrasingSource: SLOWEST_PHRASING_SOURCE.recorded,
+          ...recordAttributes(longest),
+        };
   }
+  const record = call.recordByPhrasing.get(index);
+  if (record !== undefined) {
+    return {
+      slowestPhrasingIndex: index,
+      slowestPhrasingSource: SLOWEST_PHRASING_SOURCE.recorded,
+      ...recordAttributes(record),
+    };
+  }
+  const country = call.countryByPhrasing.get(index);
   return {
-    ...(slowest.index === undefined
-      ? {}
-      : { slowestPhrasingIndex: slowest.index }),
-    ...(slowest.country === undefined
-      ? {}
-      : { slowestCountry: slowest.country }),
-    slowestTotalMs: slowest.totalMs,
-    ...Object.fromEntries(
-      Object.entries(timeAttributes(slowest.time)).map(([name, ms]) => [
-        `slowest${name.charAt(0).toUpperCase()}${name.slice(1)}`,
-        ms,
-      ]),
-    ),
-    slowestPartialPass: slowest.partialPass,
-    slowestEngineRequests: slowest.engineRequests,
+    slowestPhrasingIndex: index,
+    slowestPhrasingSource: call.coalescedIndexes.has(index)
+      ? SLOWEST_PHRASING_SOURCE.coalesced
+      : SLOWEST_PHRASING_SOURCE.untraced,
+    ...(country === undefined ? {} : { slowestCountry: country }),
   };
 };
 
@@ -1452,7 +1556,7 @@ const reportCaseLawSearchCall = ({
       ? {}
       : { callerSlotWaitMs: Math.round(call.callerSlotWaitMs) }),
     partialPassPhrasings: call.partialPassPhrasings,
-    ...slowestAttributes(call.slowest),
+    ...slowestAttributes(call),
     ...statuteAttributes(call.statutes),
     engineRequests: work.engineRequests,
     rounds: work.rounds,
@@ -1500,7 +1604,10 @@ export const recordCaseLawSearchCall = async <TAnswer>({
     startedAt: performance.now(),
     callerSlotWaitMs: callerSlotWaitStore.getStore(),
     partialPassPhrasings: 0,
-    slowest: null,
+    recordByPhrasing: new Map(),
+    coalescedIndexes: new Set(),
+    countryByPhrasing: new Map(),
+    slowestPhrasingIndex: null,
     statutes: null,
     phrasingRecords: 0,
     coalescedPhrasings: 0,

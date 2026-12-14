@@ -261,6 +261,7 @@ const searchDecisions = async ({
   const search: typeof handler = async (options) =>
     await timeCaseLawSearchPhrasing({
       index: positions.indexOf(options.body.country),
+      country: options.body.country,
       run: async () => await handler(options),
       answered: isSearchCaseLawSuccess,
     });
@@ -389,7 +390,8 @@ const searchStatutes = async ({
         // A jurisdiction that failed took its time too.
         recordSearchCallStatute({
           country: jurisdiction,
-          ms: performance.now() - startedAt,
+          startedAt,
+          settledAt: performance.now(),
         });
       }
     },
