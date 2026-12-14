@@ -18,11 +18,11 @@ import {
   planDecisionProjection,
   storedDocumentQuality,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
-import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pipeline/raw-part-presence";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { composeDecisionWithSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import {

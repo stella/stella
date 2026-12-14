@@ -137,6 +137,25 @@ test("public appeal evidence is bounded, publication gated and independent of un
       ),
     );
   expect(await read()).toEqual(before);
+  const page = await withPublicLawReaderRole(db, async (tx) =>
+    readDecisionReviewsWithin({
+      tx,
+      decisionIds: [crossCountryId, emptyId],
+      countries: ["CZE", "SVK"],
+    }),
+  );
+  expect(
+    v.parse(
+      decisionReviewsSchema,
+      requireDecisionReviews(page, crossCountryId),
+    ),
+  ).toMatchObject({
+    status: "not_read",
+    reason: "reviews_not_extracted_check_court_register",
+  });
+  expect(
+    v.parse(decisionReviewsSchema, requireDecisionReviews(page, emptyId)),
+  ).toMatchObject({ status: "none_found", reason: "no_link_in_corpus" });
   expect(decisionReviewStatus(evidence.reviewedBy)).toBe("upheld");
   const first =
     evidence.reviewedBy.at(0) ?? panic("Review fixture has no evidence");
