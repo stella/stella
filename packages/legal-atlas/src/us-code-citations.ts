@@ -52,6 +52,7 @@ import {
   isPrintedSection,
   type UsCodeSectionList,
 } from "./us-code-section-range";
+import { dashedSectionsOfPart } from "./us-regulation-dashes";
 
 /** The two codes, keyed as the corpus addresses them. */
 export const US_CODES = {
@@ -361,7 +362,7 @@ const SECTION_SIGN = String.raw`(?:§${GAP}?§|§|\[§§?\])`;
  * is the page's: a line's, or one alone on its line where the page turns.
  */
 const MARKER = sticky(
-  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:(?:\d{1,6}[^\S\n]{0,16}|(?<=\n)[1-9]\d?\n\s{0,3})(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
+  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:(?:\d{1,6}[^\S\n]{0,16}(?:(?:month|year)s?\s{1,4})?|(?<=\n)[1-9]\d?\n\s{0,3})(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
 );
 /** No marker at all: `28 U.S.C. 1331`, `12 CFR 1026.18`. */
 const MARKER_GAP = sticky(String.raw`${INTERPOSED},?${GAP}{1,3}`);
@@ -379,6 +380,11 @@ const DESIGNATOR_BASES = {
 } as const satisfies Record<UsCode, RegExp>;
 /** A shortened far end may open with a zero: `02` in `2201-02`. */
 const FAR_END_BASE = sticky(String.raw`0\d{1,3}${SECTION_LETTERS}`);
+/**
+ * More of a number, after a point: none where a note's mark stands between a
+ * sentence's point and the next sentence (`§ 1983.2 The`).
+ */
+const DECIMALS = String.raw`\.\d(?!\d?\s{1,8}[\p{Lu}\u201c"])`;
 /** What follows a dash inside a number: nothing, a space, or a turned line. */
 const AFTER_DASH = String.raw`(?:${GAP}{0,2}|[^\S\n]{0,3}\n\s{0,60})`;
 /** `-2` in `2000e-2`, `-1` in `78j-1`, `- 5` where a line or a scan parts it. */
@@ -390,17 +396,18 @@ const USC_CONTINUATION = sticky(
  * em dash is as often one between words, so it joins nothing here.
  */
 const CFR_CONTINUATION = sticky(
-  String.raw`(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*(?!\u2014)${DASH}\d{1,4}[a-zA-Z]?(?![\p{N}]|\.\d)`,
+  String.raw`(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*(?!\u2014)${DASH}\d{1,4}[a-zA-Z]?(?![\p{N}]|${DECIMALS})`,
 );
 /**
  * ` — 5` in `240.10b — 5`: a tail that a scan or a line end parted. A range of
  * regulations ends on a full number, so a bare one belongs to the section.
  */
 const CFR_PARTED_TAIL = sticky(
-  String.raw`(?<before>${GAP}{0,2})${DASH}(?<after>${AFTER_DASH})(?<tail>\d{1,4}[a-zA-Z]?)(?![\p{L}\p{N}]|\.\d)`,
+  String.raw`(?<before>${GAP}{0,2})${DASH}(?<after>${AFTER_DASH})(?<tail>\d{1,4}[a-zA-Z]?)(?![\p{L}\p{N}]|${DECIMALS})`,
 );
+const NUMBER = sticky(String.raw`\d+`);
 /** A designator does not stop inside a longer number. */
-const DESIGNATOR_END = sticky(String.raw`(?![\p{N}]|\.\d)`);
+const DESIGNATOR_END = sticky(String.raw`(?![\p{N}]|${DECIMALS})`);
 
 const PATH = sticky(String.raw`(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))+`);
 /**
@@ -436,7 +443,7 @@ const SIGN = /§/u;
  * part of what follows (`100 Stat.`, `2020 WL 12345`, `12 June`).
  */
 const ITEM_END = sticky(
-  String.raw`(?:\p{P}|${GAP}{0,3}$|\s*\n\s*\n|${GAP}{1,3}(?:\p{Ll}|[^\p{L}\p{N}]))`,
+  String.raw`(?:\p{P}|${DASH}|${GAP}{0,3}$|\s*\n\s*\n|${GAP}{1,3}(?:\p{Ll}|[^\p{L}\p{N}]))`,
 );
 /** `1. Background`: a heading's number. */
 const HEADING_AFTER = sticky(String.raw`\.${GAP}{1,3}\p{Lu}`);
@@ -557,6 +564,7 @@ const readUscDesignator = (
     const printed = canonicalSection("usc", tail);
     const setOff = isSetOff(dash);
     if (
+      matchAt(DESIGNATOR_END, text, endOf(dash)) === null ||
       matchAt(TITLE_AFTER, text, endOf(dash)) !== null ||
       (setOff && readsOn(text, { end: endOf(dash) })) ||
       !isDashedSection({
@@ -576,38 +584,54 @@ const readUscDesignator = (
   return matchAt(DESIGNATOR_END, text, end) === null ? null : { value, end };
 };
 
-/**
- * Titles that number sections with a dash and more digits than one, at any
- * height: the securities, Treasury, labor, environment, shipping and
- * acquisition rules (`210.4-10`, `1.1502-20`, `2560.503-10`, `86.007-15`,
- * `31.205-41`).
- */
-const CFR_DASHED_TITLES: ReadonlySet<number> = new Set([
-  17, 26, 29, 40, 46, 48,
-]);
-/** `404.1545-46`: a bare number, a dash and at least two digits. */
-const CFR_SHORTENED = sticky(
-  String.raw`\d+\.(?<near>\d+)${GAP}{0,2}${DASH}${AFTER_DASH}(?<far>\d{2,4})(?!\d)`,
+/** `404.1545-46`: a section printed in digits, a dash and digits. */
+const CFR_DASHED = sticky(
+  String.raw`(?<part>\d+)\.(?<near>\d+)${GAP}{0,2}${DASH}${AFTER_DASH}(?<far>\d{1,4})(?!\d)`,
+);
+
+/** The title of the Treasury's rules. */
+const TREASURY_TITLE = 26;
+/** `1.401(k)-1`: a path before the dash. */
+const CFR_PATH_DASHED = sticky(
+  String.raw`(?<part>\d+)\.\d+[a-zA-Z]*(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))+${DASH}\d`,
 );
 
 /**
- * Whether a dash can stand between the ends of a range: what follows it runs
- * past the digits it would replace (`404.1545-46`). No list of the
- * regulations' sections is at hand to tell such a range from a section
- * (`31.205-41`), so it is a section only in a title that prints many, after
- * a sign for one.
+ * Whether a dash stands between the ends of a range of regulations
+ * (`404.1545-46`) and not inside one section's number (`31.205-41`). The part
+ * tells them apart: some print sections with a dash and the others none. In a
+ * part that prints none today a dash is still inside a number where what
+ * follows it does not run past the digits it would replace, or is one digit
+ * after a sign for one section: parts since renumbered had such sections.
  */
 const opensCfrRange = (
   { title, announced }: SectionPlace,
   text: string,
   index: number,
 ): boolean => {
-  const { near, far } = matchAt(CFR_SHORTENED, text, index)?.groups ?? {};
+  const { part, near, far } = matchAt(CFR_DASHED, text, index)?.groups ?? {};
+  if (part === undefined || near === undefined || far === undefined) {
+    // `404.1520(d)-22`: only parts with dashed sections, and the Treasury's
+    // since renumbered, print a path inside a section's number.
+    const lettered = matchAt(CFR_PATH_DASHED, text, index)?.groups?.["part"];
+    return (
+      lettered !== undefined &&
+      title !== TREASURY_TITLE &&
+      dashedSectionsOfPart(title, lettered) === "none"
+    );
+  }
+  const dashes = dashedSectionsOfPart(title, part);
+  if (dashes !== "none") {
+    // `15.300-08`: no section of the part has a zero after the dash.
+    return (
+      dashes === "without_zero" &&
+      far.startsWith("0") &&
+      far.length < near.length
+    );
+  }
   return (
-    near !== undefined &&
-    far !== undefined &&
     (wholeNumber(far) ?? 0) > (wholeNumber(near.slice(-far.length)) ?? 0) &&
-    (announced === "several" || !CFR_DASHED_TITLES.has(title))
+    (far.length > 1 || announced === "several")
   );
 };
 
@@ -638,8 +662,14 @@ const readCfrDesignator = (
     return { value, end };
   }
   const number = { end: endOf(parted) };
+  const [part = ""] = value.split(".");
+  const { before, after } = parted.groups ?? {};
+  const inSection =
+    before === "" &&
+    after === "" &&
+    dashedSectionsOfPart(place.title, part) !== "none";
   return matchAt(PATH, text, number.end) !== null ||
-    (endsItem(text, number.end) && !readsOn(text, number))
+    (endsItem(text, number.end) && (inSection || !readsOn(text, number)))
     ? { value: canonicalSection("cfr", `${value}-${tail}`), end: number.end }
     : { value, end };
 };
@@ -881,21 +911,28 @@ type DashAfter = {
   range: RegExpExecArray;
   tail: Element;
   far: string | null;
+  /** Whether another dash and digits follow the number after the dash. */
+  runsOn: boolean;
 };
 
 /**
- * Whether the dash after `last` leaves open which section stands before it:
- * `2000-5` is no section the title lists and no range for certain,
- * `2000(e)-17` can be a misprint of 2000e-17, and `1331-32-33` ends nowhere.
- * Two digits or more after a plain number end a range (`2201-02`), so the
- * section before them stands, whatever the far end is. A path otherwise closes a section's number and a sign opens a new
- * one. A number as long as the one before the dash is no part of it
- * (`3829-3732`), nor is one that reads on after a dash set off from it.
+ * Whether the number before the dash after `last` may be no section the text
+ * names, so that none is read: one printed number stands there that the title
+ * does not list. `2000(e)-17` and `2000-5` can be misprints of 2000e-17 and
+ * 2000e-5, `22-1` is a section the title no longer lists, and `39-3-10` after
+ * a sign for one section is a state's.
+ *
+ * Any other section before a dash stands, whatever the far end is: one the
+ * title lists (`2201-2`), one read with a dash of its own (`242a-32-33`), and
+ * a plain number before two digits or more, which end a range (`2201-02`). A
+ * path closes a section's number and a sign opens a new one. A number as long
+ * as the one before the dash is no part of it (`3829-3732`), nor is one that
+ * reads on after a dash set off from it.
  */
 const leavesOpen = (
-  { sections, title }: SectionPlace,
+  { sections, title, announced }: SectionPlace,
   text: string,
-  { last, range, tail, far }: DashAfter,
+  { last, range, tail, far, runsOn }: DashAfter,
 ): boolean => {
   const { dash, sign } = range.groups ?? {};
   if (dash === undefined || sign !== undefined) {
@@ -913,38 +950,35 @@ const leavesOpen = (
   if (sections.names(title, `${last.section}-${tail.section}`)) {
     return true;
   }
-  const runsOn = matchAt(GROUP_AFTER, text, tail.end) !== null;
-  if (far !== null) {
-    return shortened && runsOn;
+  const unclear =
+    far === null
+      ? leadDigits(tail.section) < leadDigits(last.section) &&
+        !(isSetOff(range) && readsOn(text, tail))
+      : shortened && runsOn;
+  if (!unclear) {
+    return false;
   }
-  const endsRange =
-    /^\d+$/u.test(last.section) && leadDigits(tail.section) > 1 && !runsOn;
+  if (
+    sections.insertsLettered(title, last.section, tail.section) ||
+    (runsOn && announced === "one")
+  ) {
+    return true;
+  }
   return (
-    leadDigits(tail.section) < leadDigits(last.section) &&
-    !endsRange &&
-    !(isSetOff(range) && readsOn(text, tail))
+    !sections.names(title, last.section) &&
+    !/-\d+[a-z]?$/u.test(last.section) &&
+    !(/^\d+$/u.test(last.section) && leadDigits(tail.section) > 1)
   );
 };
 
-/** What stands after `last` where a range opens and no section closes it. */
-const withoutFarSection = (
-  code: UsCode,
-  text: string,
-  { last, range }: Pick<DashAfter, "last" | "range">,
-): Continuation => {
-  const parted =
-    code === "cfr" && last.list.printed.length === 0
-      ? matchAt(CFR_PARTED_TAIL, text, last.end)
-      : null;
-  if (parted !== null) {
-    // `1026.18 – 12 claims` ends before the dash; `1026.18—12 claims` may not.
-    return isSetOff(parted) && readsOn(text, { end: endOf(parted) })
-      ? UNPROVEN
-      : UNDECIDED;
-  }
-  // `1331-32.5`: digits joined to the section that are no section's.
-  return matchAt(GROUP_AFTER, text, last.end) === null &&
-    matchAt(NUMBER_IN_WORD, text, endOf(range)) === null
+/**
+ * What stands after a range opens and no section closes it: a number is an
+ * end that names none (`404.1545-46`, `404.1545 to 46`, `1331-32.5`), unless
+ * it opens the next citation.
+ */
+const withoutFarSection = (text: string, index: number): Continuation => {
+  const number = matchAt(NUMBER, text, index);
+  return number === null || matchAt(NEXT_CITATION, text, endOf(number)) !== null
     ? NO_CONTINUATION
     : UNPROVEN;
 };
@@ -974,7 +1008,7 @@ const readFarSection = (
     endOf(range),
   );
   if (tail === null) {
-    return withoutFarSection(code, text, { last, range });
+    return withoutFarSection(text, endOf(range));
   }
   if (matchAt(NEXT_CITATION, text, tail.end) !== null) {
     return NO_CONTINUATION;
@@ -990,10 +1024,15 @@ const readFarSection = (
     return UNPROVEN;
   }
   const far = farEndOf(place, last, tail);
-  if (code === "usc" && leavesOpen(place, text, { last, range, tail, far })) {
+  const runsOn = matchAt(GROUP_AFTER, text, tail.end) !== null;
+  if (
+    code === "usc" &&
+    leavesOpen(place, text, { last, range, tail, far, runsOn })
+  ) {
     return UNDECIDED;
   }
-  if (far === null) {
+  // `1331-32-33` ends nowhere.
+  if (far === null || (code === "usc" && far !== tail.section && runsOn)) {
     return UNPROVEN;
   }
   const element: Element = {
@@ -1303,7 +1342,13 @@ const codeHitAt = (text: string, match: RegExpExecArray): CodeHit | null => {
   const groups = match.groups ?? {};
   const end = endOf(match);
   if (groups["treasury"] !== undefined) {
-    return { code: "cfr", token: "code", title: 26, start: match.index, end };
+    return {
+      code: "cfr",
+      token: "code",
+      title: TREASURY_TITLE,
+      start: match.index,
+      end,
+    };
   }
   if (groups["far"] !== undefined) {
     return { code: "cfr", token: "far", title: 48, start: match.index, end };

@@ -19,6 +19,11 @@ export type UsCodeSectionList = {
   names: (title: number, section: string) => boolean;
   /** Whether the title lists dashed sections after `base` (`2000e-2`). */
   insertsAfter: (title: number, base: string) => boolean;
+  /**
+   * Whether the title lists `near`, letters, a dash and `tail` as one section:
+   * 2000e-5 for `2000` and `5`, which a print that lost the letter leaves.
+   */
+  insertsLettered: (title: number, near: string, tail: string) => boolean;
 };
 
 /** Whether the citation announces one section or several (`§§`). */
@@ -228,4 +233,5 @@ export const DASHED_SECTION_LIST: UsCodeSectionList = {
         isInsertedAfterLetters(near, tail),
       )),
   insertsAfter: () => true,
+  insertsLettered: (_title, _near, tail) => leadingDigits(tail).length === 1,
 };

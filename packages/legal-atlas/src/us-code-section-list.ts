@@ -28,9 +28,13 @@ type TitleSections = {
   places: ReadonlyMap<string, number>;
   /** The numbers dashed sections are inserted after. */
   insertedAfter: ReadonlySet<string>;
+  /** The sections with letters before a dash, without them: `2000-5`. */
+  unlettered: ReadonlySet<string>;
   /** How many uncounted runs open before each place. */
   uncounted: readonly number[];
 };
+
+const LETTERED_DASHED = /^(?<near>\d+)[a-z]+(?<tail>-.+)$/u;
 
 const decode = (printed: string): TitleSections => {
   const order: string[] = [];
@@ -64,6 +68,14 @@ const decode = (printed: string): TitleSections => {
         return dash === -1 ? [] : [section.slice(0, dash)];
       }),
     ),
+    unlettered: new Set(
+      order.flatMap((section) => {
+        const { near, tail } = LETTERED_DASHED.exec(section)?.groups ?? {};
+        return near === undefined || tail === undefined
+          ? []
+          : [`${near}${tail}`];
+      }),
+    ),
   };
 };
 
@@ -91,6 +103,8 @@ export const US_CODE_SECTION_LIST: UsCodeSectionList = {
   names: (title, section) => titleSections(title)?.places.has(section) ?? false,
   insertsAfter: (title, base) =>
     titleSections(title)?.insertedAfter.has(base) ?? false,
+  insertsLettered: (title, near, tail) =>
+    titleSections(title)?.unlettered.has(`${near}-${tail}`) ?? false,
 };
 
 /** The release the list was derived from and the digest of what it lists. */

@@ -13,6 +13,7 @@ import {
   US_CODE_SECTION_LIST_DIGEST,
   US_CODE_SECTION_LIST_RELEASE,
 } from "@stll/legal-atlas/us-code-section-list";
+import { US_REGULATION_DASHED_PARTS } from "@stll/legal-atlas/us-regulation-parts";
 
 import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
@@ -765,6 +766,10 @@ test("a provision keys group states where its keys come from, and how they are r
       releasePoint: US_CODE_SECTION_LIST_RELEASE,
       digest: US_CODE_SECTION_LIST_DIGEST,
     },
+    regulationParts: {
+      date: US_REGULATION_DASHED_PARTS.date,
+      digest: US_REGULATION_DASHED_PARTS.digest,
+    },
     keyBuilderDigest: usKeyBuilderDigest(),
   } as const;
   expect(us.keySource).toEqual(source);
@@ -776,6 +781,10 @@ test("a provision keys group states where its keys come from, and how they are r
     {
       ...source,
       sectionList: { ...source.sectionList, digest: "0".repeat(64) },
+    },
+    {
+      ...source,
+      regulationParts: { ...source.regulationParts, digest: "0".repeat(64) },
     },
   ]) {
     expect(

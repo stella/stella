@@ -35,6 +35,7 @@ import {
   US_CODE_SECTION_LIST_DIGEST,
   US_CODE_SECTION_LIST_RELEASE,
 } from "@stll/legal-atlas/us-code-section-list";
+import { US_REGULATION_DASHED_PARTS } from "@stll/legal-atlas/us-regulation-parts";
 
 import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
@@ -94,10 +95,11 @@ const PROVISION_KEYS_PROJECTION_EXTENSION = "provision-keys-every-passage-v1";
 
 /**
  * What the US reader's keys depend on beyond the decision's text: how it is
- * read, the list of the Code's sections it is read against, and how keys are
- * built from what was read. All are part of the group's contract, so keys
- * made two ways never share an index. A list from a newer release of the Code
- * is thus another contract, and needs an index built anew.
+ * read, the lists it is read against (the Code's sections, the parts of the
+ * regulations with dashed ones), and how keys are built from what was read.
+ * All are part of the group's contract, so keys made two ways never share an
+ * index. A list from a newer release of either code is thus another contract,
+ * and needs an index built anew.
  */
 type UsCodeReaderKeySource = {
   type: "us_code_reader";
@@ -105,6 +107,10 @@ type UsCodeReaderKeySource = {
   sectionList: {
     releasePoint: typeof US_CODE_SECTION_LIST_RELEASE;
     digest: typeof US_CODE_SECTION_LIST_DIGEST;
+  };
+  regulationParts: {
+    date: typeof US_REGULATION_DASHED_PARTS.date;
+    digest: typeof US_REGULATION_DASHED_PARTS.digest;
   };
   keyBuilderDigest: string;
 };
@@ -422,6 +428,10 @@ const provisionKeySourceOf = (
         sectionList: {
           releasePoint: US_CODE_SECTION_LIST_RELEASE,
           digest: US_CODE_SECTION_LIST_DIGEST,
+        },
+        regulationParts: {
+          date: US_REGULATION_DASHED_PARTS.date,
+          digest: US_REGULATION_DASHED_PARTS.digest,
         },
         keyBuilderDigest: usKeyBuilderDigest(),
       };

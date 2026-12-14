@@ -124,7 +124,8 @@ describe("readUsProvisionFilter", () => {
     ["28 U.S.C. §§ 1915-15a", "range"],
     ["42 U.S.C. §§ 1981(a)-83(b)", "range"],
     // Neither a section the Code prints nor one range for certain.
-    ["28 U.S.C. § 1331-2", "no_section"],
+    ["42 U.S.C. § 2000-5", "no_section"],
+    ["28 U.S.C. § 1331-2", "several_provisions"],
     ["28 U.S.C. § 2201-02", "several_provisions"],
     ["42 U.S.C. § 2000e-2(a)(1)-(2)", "range"],
     ["42 U.S.C. § 1983 et seq.", "range"],

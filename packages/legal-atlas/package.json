@@ -135,6 +135,10 @@
       "types": "./src/us-code-section-list.ts",
       "import": "./src/us-code-section-list.ts"
     },
+    "./us-regulation-parts": {
+      "types": "./src/us-regulation-parts.ts",
+      "import": "./src/us-regulation-parts.ts"
+    },
     "./link-recall-reference": {
       "types": "./src/link-recall-reference.ts",
       "import": "./src/link-recall-reference.ts"

@@ -4,8 +4,9 @@
  * A US citation prints its section's whole identity (`42 U.S.C. § 2000e-2(a)`),
  * so the text alone decides the keys: no loaded statute, no stored link and no
  * clock enters them. The same text under the same reader revision
- * (`US_CODE_READER_REVISION`), the same list of the Code's sections
- * (`US_CODE_SECTION_LIST_DIGEST`) and the same key builder
+ * (`US_CODE_READER_REVISION`), the same lists of the Code's sections
+ * (`US_CODE_SECTION_LIST_DIGEST`) and of the regulations' dashed parts
+ * (`US_REGULATION_DASHED_PARTS`), and the same key builder
  * (`usKeyBuilderDigest`) gives the same keys.
  */
 

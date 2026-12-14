@@ -23,6 +23,7 @@ import {
 } from "./us-code-citations";
 import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 import { US_CODE_SECTIONS } from "./us-code-sections";
+import { US_REGULATION_DASHED_PARTS } from "./us-regulation-parts";
 
 const USC_SPELLINGS = [
   "U.S.C.",
@@ -94,6 +95,82 @@ const isListed = (title: number, section: string): boolean =>
   LISTED.some(
     (listed) => listed.title === title && listed.sections.includes(section),
   );
+
+/** The parts of the regulations with dashed sections, and as many without. */
+const REGULATION_PARTS = Object.entries(
+  US_REGULATION_DASHED_PARTS.titles,
+).flatMap(([title, printed]) => {
+  const parts = new Set(
+    printed.split(" ").map((part) => part.replace("-0", "")),
+  );
+  return [...parts].flatMap((part) => {
+    const other = `9${part}`;
+    return [
+      { title: Number(title), part, dashed: true },
+      ...(parts.has(other) || other.length > 4
+        ? []
+        : [{ title: Number(title), part: other, dashed: false }]),
+    ];
+  });
+});
+
+/** A section of either code that a citation can open on. */
+const firstSection = fc.oneof(
+  fc
+    .tuple(
+      fc.constantFrom(...LISTED.filter(({ sections }) => sections.length > 0)),
+      fc.nat(),
+    )
+    .map(([{ title, sections }, at]) => ({
+      code: "U.S.C.",
+      title,
+      section: sections[at % sections.length] ?? "1",
+    })),
+  fc
+    .tuple(
+      fc.constantFrom(...REGULATION_PARTS),
+      fc.integer({ min: 1, max: 9999 }),
+      fc.integer({ min: 1, max: 99 }),
+    )
+    .map(([{ title, part, dashed }, number, tail]) => ({
+      code: "C.F.R.",
+      title,
+      section: `${part}.${String(number)}${dashed ? `-${String(tail)}` : ""}`,
+    })),
+);
+
+/** What can stand after the number a dash leads to. */
+const FOLLOWING = [
+  ".",
+  " (2018).",
+  "; see also id.",
+  ", and the court",
+  ", as amended",
+  " claims",
+  " years later",
+  " for damages",
+  ")",
+  ".2 The court",
+] as const;
+
+/**
+ * Whether the title lists a section with letters that `printed` and `tail`
+ * spell without them, or with them as a path: `2000-5`, `2000(e)-5`.
+ */
+const misprints = (title: number, printed: string, tail: string): boolean => {
+  const [, number = "", label] =
+    /^([^(]+)(?:\(([a-z])\))?$/u.exec(printed) ?? [];
+  return LISTED.some(
+    (listed) =>
+      listed.title === title &&
+      listed.sections.some((section) =>
+        label === undefined
+          ? section.replace(/^(\d+)[a-z]+-/u, "$1-") ===
+              `${number}-${tail.replace(/\(.*$/u, "")}` && section !== number
+          : section.startsWith(`${number}${label}-`),
+      ),
+  );
+};
 
 const NUMBERED = /^(?<head>.*-)?(?<digits>\d+)(?<letters>[a-z]*)$/u;
 
@@ -767,14 +844,15 @@ describe("US code citation properties", () => {
             );
             const read = citations.map(({ work }) => work.section);
             const one = `${near}-${printed}`;
-            // Digits as long as the number before them are no part of it, and
-            // two after a plain number end a range.
+            // Digits as long as the number before them are no part of it, two
+            // after a plain number end a range, and a listed section stands.
             const nearAlone = read.length === 1 && read[0] === near;
             if (nearAlone) {
               expect([
                 text,
                 printed.length >= String(leadOf(near)).length ||
-                  (/^\d+$/u.test(near) && printed.length > 1),
+                  (/^\d+$/u.test(near) && printed.length > 1) ||
+                  isListed(title, near),
               ]).toEqual([text, true]);
             } else if (read.length === 1) {
               // Number, dash and number is a section only by the list.
@@ -810,36 +888,103 @@ describe("US code citation properties", () => {
   );
 
   test(
-    "digits past those they would replace are a regulation's section only after a sign for one",
+    "the first section before a dash stands, and the end is a section or counted",
     () => {
       assertProperty(
-        "digits past those they would replace are a regulation's section only after a sign for one",
+        "the first section before a dash stands, and the end is a section or counted",
         fc.property(
-          fc.constantFrom(17, 20, 26, 28, 29, 40, 42, 46, 48, 49),
-          fc.integer({ min: 1, max: 9999 }),
-          fc.integer({ min: 1, max: 99 }),
-          fc.integer({ min: 0, max: 98 }),
-          fc.integer({ min: 1, max: 99 }),
-          fc.constantFrom(" § ", " §§ ", " "),
-          fc.constantFrom("-", "\u2013", "\u2014"),
-          (title, part, hundreds, near, step, marker, dash) => {
-            const far = Math.min(near + step, 99);
-            const section = `${String(part)}.${String(hundreds * 100 + near)}`;
-            const tail = String(far).padStart(2, "0");
-            fc.pre(!tail.startsWith("0"));
-            const { citations, unproven } = readUsCodeCitations(
-              `${String(title)} C.F.R.${marker}${section}${dash}${tail}.`,
-              US_CODE_SECTION_LIST,
-            );
-            const single =
-              marker !== " §§ " && [17, 26, 29, 40, 46, 48].includes(title);
+          firstSection,
+          fc.constantFrom(" § ", " §§ ", " sec. ", " "),
+          pathOf,
+          fc.constantFrom(...SEPARATORS),
+          fc.oneof(
+            fc.integer({ min: 1, max: 9999 }).map(String),
+            fc.integer({ min: 0, max: 9 }).map((digit) => `0${String(digit)}`),
+            fc.constantFrom("5a", "32-33", "12.5", "5(e)", "U"),
+          ),
+          fc.constantFrom(...FOLLOWING),
+          (first, marker, labels, separator, tail, following) => {
+            const { code, title, section } = first;
+            const text = `${String(title)} ${code}${marker}${section}${labels}${separator}${tail}${following}`;
+            const { citations, unproven, undecided, ranges } =
+              readUsCodeCitations(text, US_CODE_SECTION_LIST);
+            const read = citations.map(({ work }) => work.section);
+            const [opening] = read;
+            if (opening === undefined) {
+              // One printed number that is no section, and may be a misprint.
+              const [digits = ""] = /^\d+/u.exec(tail) ?? [];
+              expect([
+                text,
+                code,
+                unproven,
+                separator.trim().length,
+                (marker !== " §§ " &&
+                  /^-\d/u.test(`${tail}${following}`.slice(digits.length))) ||
+                  misprints(title, `${section}${labels}`, tail),
+              ]).toEqual([text, "U.S.C.", 1, 1, true]);
+              return;
+            }
             expect([
-              citations.map(({ work }) => work.section),
-              unproven,
-            ]).toEqual(single ? [[`${section}-${tail}`], 0] : [[], 1]);
+              text,
+              opening === section ||
+                opening.startsWith(`${section}-`) ||
+                // `1.401(k)-1`.
+                (code === "C.F.R." &&
+                  title === 26 &&
+                  opening.startsWith(`${section}(`)),
+            ]).toEqual([text, true]);
+            // An end that is no section of its own is counted.
+            expect([
+              text,
+              read.length > 1 ||
+                opening !== section ||
+                unproven + undecided + ranges > 0 ||
+                !/^\d/u.test(tail),
+            ]).toEqual([text, true]);
           },
         ),
-        { numRuns: 1000, seed: propertySeed() },
+        { numRuns: 5000, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "a dash is inside a regulation's section where its part prints such sections, whatever the sign",
+    () => {
+      assertProperty(
+        "a dash is inside a regulation's section where its part prints such sections, whatever the sign",
+        fc.property(
+          fc.constantFrom(...REGULATION_PARTS),
+          fc.integer({ min: 1, max: 9999 }),
+          fc.integer({ min: 1, max: 999 }),
+          fc.constantFrom(" § ", " §§ ", " "),
+          fc.constantFrom("-", "\u2013", "\u2014"),
+          fc.constantFrom(...FOLLOWING),
+          ({ title, part, dashed }, number, tail, marker, dash, following) => {
+            const near = `${part}.${String(number)}`;
+            const replaced = Number(near.slice(-String(tail).length));
+            fc.pre(String(tail).length <= String(number).length);
+            const text = `${String(title)} C.F.R.${marker}${near}${dash}${String(tail)}${following}`;
+            const { citations, unproven } = readUsCodeCitations(
+              text,
+              US_CODE_SECTION_LIST,
+            );
+            // A long dash before a number that reads on can part two words.
+            const ranges =
+              !dashed &&
+              ((tail > replaced && (tail > 9 || marker === " §§ ")) ||
+                (dash === "\u2014" && /^ [a-z]/u.test(following)));
+            expect([
+              text,
+              citations.at(0)?.work.section,
+              ranges ? unproven : 0,
+            ]).toEqual(
+              ranges ? [text, near, 1] : [text, `${near}-${String(tail)}`, 0],
+            );
+          },
+        ),
+        { numRuns: 3000, seed: propertySeed() },
       );
     },
     propertyTestTimeout(30_000),
