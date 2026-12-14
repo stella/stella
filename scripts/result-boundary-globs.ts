@@ -401,7 +401,7 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/document-translation/run-queue.ts",
   "apps/api/src/lib/recording-transcription/run-queue.ts",
   "apps/api/src/lib/entity-deletion-cleanup-queue.ts",
-  "apps/api/src/lib/entity-deletion-cleanup-request.ts",
+  "apps/api/src/lib/entities/deletion-cleanup-request.ts",
   "apps/api/src/lib/file-derivative-queue.ts",
   // BullMQ's worker fetch loop consumes the errors its fetch overrides rethrow.
   "apps/api/src/lib/bullmq-queue.ts",

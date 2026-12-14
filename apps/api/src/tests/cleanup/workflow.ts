@@ -6,7 +6,7 @@ import { createEffectLease } from "@/api/lib/effect-lease";
 import {
   type EntityDeletionCleanupRequestDeps,
   processEntityDeletionCleanupRequest,
-} from "@/api/lib/entity-deletion-cleanup-request";
+} from "@/api/lib/entities/deletion-cleanup-request";
 import {
   ENTITY_DELETION_EFFECT_KIND,
   type EntityDeletionEffectClaim,

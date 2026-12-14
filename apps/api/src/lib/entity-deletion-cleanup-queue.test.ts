@@ -2,7 +2,7 @@ import { type Result as BetterResult, Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { processEntityDeletionCleanupRequest } from "@/api/lib/entity-deletion-cleanup-request";
+import { processEntityDeletionCleanupRequest } from "@/api/lib/entities/deletion-cleanup-request";
 import { ENTITY_DELETION_EFFECT_KIND } from "@/api/lib/entity-deletion-effect-store";
 import type { EntityDeletionEffectClaim } from "@/api/lib/entity-deletion-effect-store";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";

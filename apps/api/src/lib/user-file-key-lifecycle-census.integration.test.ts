@@ -36,7 +36,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { processEntityDeletionCleanupRequest } from "@/api/lib/entity-deletion-cleanup-request";
+import { processEntityDeletionCleanupRequest } from "@/api/lib/entities/deletion-cleanup-request";
 import {
   claimNextEntityDeletionEffectChunk,
   completeEntityDeletionEffectChunk,

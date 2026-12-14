@@ -11,7 +11,7 @@ import type { RequeueableQueue } from "@/api/lib/bullmq-requeue";
 import {
   type EntityDeletionCleanupRequestDeps,
   processEntityDeletionCleanupRequest,
-} from "@/api/lib/entity-deletion-cleanup-request";
+} from "@/api/lib/entities/deletion-cleanup-request";
 import {
   claimNextEntityDeletionEffectChunk,
   completeEntityDeletionEffectChunk,
