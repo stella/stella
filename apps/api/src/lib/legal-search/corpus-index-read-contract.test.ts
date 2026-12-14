@@ -108,6 +108,16 @@ test("legislation reads derive the opening marker from the manifest", () => {
   expect(corpusIndexReadContract("legislation", "legislation_v2")).toEqual({
     family: "legislation",
     openingPassageQuery: "is_opening:true",
+    textStemField: null,
+    positionalFields: new Set(["title", "text"]),
+    window: null,
+  });
+  expect(corpusIndexReadContract("legislation", "legislation_v4")).toEqual({
+    family: "legislation",
+    openingPassageQuery: "is_opening:true",
+    textStemField: "text_stem",
+    positionalFields: new Set(["title", "text"]),
+    window: CORPUS_INDEX_MANIFESTS.legislation_v4.projection.window,
   });
 });
 
@@ -457,11 +467,15 @@ test("the target serving a jurisdiction answers whether it has provision keys", 
   for (const jurisdiction of ["SVK", "POL", "AUT", "HUN", "EU", "USA"]) {
     expect(
       caseLawJurisdictionReadContract("case_law_v8", jurisdiction),
-    ).toEqual({ provisionKeysField: null });
+    ).toEqual({
+      provisionKeysField: null,
+    });
     // v9 holds none of them.
     expect(
       caseLawJurisdictionReadContract("case_law_v9", jurisdiction),
-    ).toEqual({ provisionKeysField: null });
+    ).toEqual({
+      provisionKeysField: null,
+    });
   }
   // A read spanning groups reaches indexes that do not map the field.
   expect(caseLawJurisdictionReadContract("case_law_v9", undefined)).toEqual({

@@ -83,6 +83,7 @@ import {
 import {
   type CorpusIndexGenerationRouteModeRow,
   corpusIndexUpsertedCaseLawJurisdictions,
+  corpusIndexUpsertedLegislationCountries,
   readCorpusIndexGenerationRouteModesTx,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
@@ -162,9 +163,11 @@ const routeSeedings = corpusIndexRouteSeedings;
  * jurisdictions the generation upserts (its manifest covers them and no route
  * mode makes them erase-only, `corpusIndexUpsertedCaseLawJurisdictions`), so
  * its routes are code and the modes. An erase-only jurisdiction takes no new
- * rows, so its route is neither expected seeded nor walked. Legislation
- * routes every jurisdiction its documents carry, so its routes are data: a
- * loose scan of the country index reads one entry per jurisdiction.
+ * rows, so its route is neither expected seeded nor walked. A legislation
+ * generation that records its countries routes those, one without documents
+ * included, so its seeded routes are the routes a flip needs proven. An open
+ * one routes every jurisdiction its documents carry, so its routes are data:
+ * a loose scan of the country index reads one entry per jurisdiction.
  */
 const routedJurisdictionsTx = async (
   tx: Transaction,
@@ -178,6 +181,10 @@ const routedJurisdictionsTx = async (
           CASE_LAW_JURISDICTIONS),
       ];
     case "legislation": {
+      const recorded = corpusIndexUpsertedLegislationCountries(manifest);
+      if (recorded !== null) {
+        return [...recorded];
+      }
       const country = legislationDocuments.country;
       const rows = executedRows(
         await tx.execute(sql`

@@ -137,6 +137,7 @@ const sampleOf = (manifest: CorpusIndexManifest) => {
               input: ACT,
               payload: PAYLOAD,
               revision: REVISION,
+              projectionEpoch: 1n,
             }),
           },
         ];
@@ -266,6 +267,13 @@ const FROZEN_CONTRACTS = {
       "8b2534c556fdbf11be6b234607489b721eef91248f1e50c0770ab0fdde8fd73a",
     documents:
       "fd3bfe049b058182d0a60137941dd9df41af39bc1a17b517206f60795508f605",
+  },
+  legislation_v4: {
+    groups: "d2d22db43e2bd2caeff66a5a443b7de2c765c6bb2583c0a0eecbd78854d10efb",
+    fingerprints:
+      "46982381f1192b0d2b7c5ef487c4de2d8139073527b4df622169654dfc910df2",
+    documents:
+      "a7bc5598c4156dee8d51d7f8ef2db33d023f35134b7ad80eb1d0b6dffbe7248f",
   },
 } as const satisfies Record<
   CorpusIndexManifestGeneration,

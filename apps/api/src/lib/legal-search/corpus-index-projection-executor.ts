@@ -34,6 +34,9 @@ import {
   type CorpusProjectionRevisionBlock,
   type CorpusProjectionRevisionBuildFailure,
   corpusProjectionRevisionBuildFailure,
+  countLegislationCut,
+  emptyLegislationCutCounts,
+  type LegislationCutCounts,
   loadCorpusProjectionPayload,
   loadCorpusProjectionRevisionBlock,
   mapSequentially,
@@ -177,6 +180,8 @@ export type CorpusProjectionAppendCycleResult = {
   decisionTermsPartial: number;
   /** Revisions read whose stored AST was not read as written, by outcome. */
   storedAst: StoredAstReadCounts;
+  /** Statute versions written in several documents, by what cut them. */
+  legislationCuts: LegislationCutCounts;
   requestCount: number;
   timing: CorpusProjectionAppendCycleTiming;
 };
@@ -199,6 +204,7 @@ const emptyResult = (
   quarantined: 0,
   decisionTermsPartial: 0,
   storedAst: emptyStoredAstReadCounts(),
+  legislationCuts: emptyLegislationCutCounts(),
   requestCount: 0,
 });
 
@@ -207,6 +213,7 @@ type PreparedProjectionEntry = {
   documentCount: number;
   decisionTerms: CorpusProjectionRevisionBlock["decisionTerms"];
   storedAst: CorpusProjectionRevisionBlock["storedAst"];
+  legislationCut: CorpusProjectionRevisionBlock["legislationCut"];
   indexId: string;
   ndjson: string;
   ndjsonBytes: number;
@@ -410,11 +417,13 @@ const planProjectionRevisionRequest = ({
   parts,
   decisionTerms,
   storedAst,
+  legislationCut,
 }: CorpusProjectionRevisionBlock): PreparedProjectionEntry => ({
   material,
   documentCount,
   decisionTerms,
   storedAst,
+  legislationCut,
   indexId: material.lease.indexId,
   ndjson: parts[0],
   ndjsonBytes: Buffer.byteLength(parts[0], "utf-8") + 1,
@@ -1319,6 +1328,10 @@ const processPreparedStream = async ({
     if (prepared.isOk()) {
       entries.push(prepared.value);
       countStoredAstOutcome(result.storedAst, prepared.value.storedAst);
+      countLegislationCut(result.legislationCuts, {
+        lease: material.lease,
+        cut: prepared.value.legislationCut,
+      });
       if (prepared.value.decisionTerms === "prefix") {
         result.decisionTermsPartial += 1;
         logger.error("corpus_projection.decision_terms_partial", {

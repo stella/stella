@@ -5859,6 +5859,46 @@ export const lockCaseLawBootstrapCandidateSources = async (
   return candidates;
 };
 
+/**
+ * The legislation half of `lockCaseLawBootstrapCandidateSources`. `countries`
+ * null reads every country.
+ */
+export const lockLegislationBootstrapCandidateSources = async (
+  tx: Transaction,
+  {
+    sources,
+    afterId,
+    countries,
+    limit,
+  }: {
+    sources: typeof legislationSources;
+    afterId: SafeId<"legislationDocument"> | undefined;
+    countries: readonly string[] | null;
+    limit: number;
+  },
+) =>
+  await tx
+    .select({
+      documentId: legislationDocuments.id,
+      sourceId: legislationDocuments.sourceId,
+      sourceDescriptor: sources.descriptor,
+    })
+    .from(legislationDocuments)
+    .innerJoin(sources, eq(sources.id, legislationDocuments.sourceId))
+    .where(
+      and(
+        afterId === undefined
+          ? undefined
+          : gt(legislationDocuments.id, afterId),
+        countries === null
+          ? undefined
+          : inArray(legislationDocuments.country, [...countries]),
+      ),
+    )
+    .orderBy(asc(legislationDocuments.id))
+    .limit(limit)
+    .for("key share", { of: sources });
+
 /** The legislation half of `lockCaseLawProjectionRepairSources`. */
 export const lockLegislationProjectionRepairSources = async (
   tx: Transaction,

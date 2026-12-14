@@ -59,22 +59,22 @@ export const CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING =
 
 const quoted = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
-/** The generations that hold some jurisdictions only, with those jurisdictions. */
-const partialScopes = (): string => {
+/** The generations limited to some jurisdictions, with those jurisdictions. */
+const limitedScopes = (): string => {
   const pairs = Object.values(CORPUS_INDEX_MANIFESTS).flatMap((manifest) =>
     (corpusIndexManifestScopeJurisdictions(manifest) ?? []).map(
       (jurisdiction) =>
         `(${quoted(manifest.generation)}, ${quoted(jurisdiction)})`,
     ),
   );
-  const partial = Object.values(CORPUS_INDEX_MANIFESTS)
+  const limited = Object.values(CORPUS_INDEX_MANIFESTS)
     .filter(
       (manifest) => corpusIndexManifestScopeJurisdictions(manifest) !== null,
     )
     .map((manifest) => quoted(manifest.generation));
-  return partial.length === 0
+  return limited.length === 0
     ? "true"
-    : `(g.generation NOT IN (${partial.join(", ")}) OR (g.generation, v_country) IN (VALUES ${pairs.join(", ")}))`;
+    : `(g.generation NOT IN (${limited.join(", ")}) OR (g.generation, v_country) IN (VALUES ${pairs.join(", ")}))`;
 };
 
 /**
@@ -166,7 +166,7 @@ const corpusProjectionSeedingGuardSql = (
        WHERE g.family = v_family
          AND g.status IN (${active})
          AND ${checkedScope(checked)}
-         AND ${partialScopes()}
+         AND ${limitedScopes()}
          AND ${upsertedRoute}
          AND NOT EXISTS (
            SELECT 1 FROM corpus_index_projection_states s
@@ -188,7 +188,7 @@ const corpusProjectionSeedingGuardSql = (
        WHERE g.family = v_family
          AND g.status IN (${active})
          AND ${checkedScope(checked)}
-         AND ${partialScopes()}
+         AND ${limitedScopes()}
          AND ${upsertedRoute};
       -- None of them: allowed only while the row is not projectable; its
       -- settle transaction seeds every active generation at once.

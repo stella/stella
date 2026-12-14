@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, gt, inArray, isNull, not } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, not } from "drizzle-orm";
 
 import {
   caseLawDecisions,
@@ -13,6 +13,7 @@ import {
   caseLawWalkCountryCondition,
   lockCaseLawBootstrapCandidateSources,
   lockCaseLawProjectionRepairIdentifiers,
+  lockLegislationBootstrapCandidateSources,
 } from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
@@ -22,6 +23,7 @@ import {
 import {
   type CorpusIndexCaseLawWalkScope,
   corpusIndexCaseLawWalkScope,
+  corpusIndexUpsertedLegislationCountries,
   readCorpusIndexGenerationRouteModesTx,
   registeredCorpusIndexGenerationsQuery,
 } from "@/api/lib/legal-search/corpus-index-projected-generations";
@@ -778,6 +780,12 @@ const bootstrapLegislation = async ({
 }: FamilyBootstrapOptions<SafeId<"legislationDocument">>): Promise<
   CorpusBootstrapPage<SafeId<"legislationDocument">>
 > => {
+  // A generation that records its countries takes no row of another one: the
+  // walk neither visits nor seeds it. The record is the manifest's, so it
+  // cannot change under the page.
+  const countries = corpusIndexUpsertedLegislationCountries(
+    requireCorpusIndexManifest("legislation", generation),
+  );
   const projectionConditions = [
     eq(corpusIndexProjectionStates.family, "legislation"),
     eq(corpusIndexProjectionStates.generation, generation),
@@ -790,25 +798,12 @@ const bootstrapLegislation = async ({
     seedLimit,
     afterEntityId,
     selectCandidates: async () =>
-      await tx
-        .select({
-          documentId: legislationDocuments.id,
-          sourceId: legislationDocuments.sourceId,
-          sourceDescriptor: legislationSources.descriptor,
-        })
-        .from(legislationDocuments)
-        .innerJoin(
-          legislationSources,
-          eq(legislationSources.id, legislationDocuments.sourceId),
-        )
-        .where(
-          afterEntityId === undefined
-            ? undefined
-            : gt(legislationDocuments.id, afterEntityId),
-        )
-        .orderBy(asc(legislationDocuments.id))
-        .limit(limit)
-        .for("key share", { of: legislationSources }),
+      await lockLegislationBootstrapCandidateSources(tx, {
+        sources: legislationSources,
+        afterId: afterEntityId,
+        countries,
+        limit,
+      }),
     lockUnseededRows: async (unseededIds) =>
       await tx
         .select({
@@ -821,6 +816,10 @@ const bootstrapLegislation = async ({
           and(
             isNull(corpusIndexProjectionStates.entityId),
             inArray(legislationDocuments.id, unseededIds),
+            // Re-checked on the locked row, as for case law.
+            countries === null
+              ? undefined
+              : inArray(legislationDocuments.country, [...countries]),
           ),
         )
         .orderBy(asc(legislationDocuments.id))

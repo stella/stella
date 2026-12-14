@@ -31,6 +31,8 @@
 import { panic } from "better-result";
 import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
+import { PASSAGE_COUNT_FIELD } from "@/api/lib/legal-search/corpus-index-config";
+
 /**
  * How many buckets the saturated authority, a value in [0, 1), is cut into.
  * The blend adds `DEFAULT_AUTHORITY_WEIGHT * saturate(authority)`; a bucket's
@@ -133,7 +135,7 @@ export const CASE_LAW_RANKING_SIGNAL_FIELDS = {
   courtId: "court_id",
   languageGroupKey: "language_group_key",
   languageGroupShared: "language_group_shared",
-  passageCount: "passage_count",
+  passageCount: PASSAGE_COUNT_FIELD,
 } as const;
 
 /**

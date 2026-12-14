@@ -176,11 +176,10 @@ const usDocumentsOf = (copy: UsCopy) =>
   });
 
 /** One commit, published when the request returns. */
-export const ingestUsCopies = async (
+export const ingestEngineDocuments = async (
   indexId: string,
-  copies: readonly UsCopy[],
+  documents: readonly Record<string, unknown>[],
 ) => {
-  const documents = copies.flatMap(usDocumentsOf);
   const response = await fetch(
     `${corpusEngineMutationBase()}/api/v1/${indexId}/ingest?commit=force`,
     {
@@ -193,6 +192,14 @@ export const ingestUsCopies = async (
   if (!response.ok) {
     panic(`ingest ${String(response.status)}: ${await response.text()}`);
   }
+};
+
+export const ingestUsCopies = async (
+  indexId: string,
+  copies: readonly UsCopy[],
+) => {
+  const documents = copies.flatMap(usDocumentsOf);
+  await ingestEngineDocuments(indexId, documents);
   return documents;
 };
 

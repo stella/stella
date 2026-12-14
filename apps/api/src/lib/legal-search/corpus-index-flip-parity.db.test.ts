@@ -14,6 +14,7 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
+import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   CORPUS_INDEX_FLIP_WALK_CAP,
   type CorpusIndexFlipParity,
@@ -29,11 +30,63 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 const SERVING = "case_law_v7";
 const CANDIDATE = "case_law_v10";
 
-/** Each side's route, and the route a decision can have been applied to before it moved. */
+/** A side's route, and the route an entity can have been applied to before it moved. */
+type SideRoutes = { wanted: string; moved: string };
+
 const ROUTES = {
   serving: { wanted: "case_law_v7_cs_sk", moved: "case_law_v7_pol" },
   candidate: { wanted: "case_law_v10_cze", moved: "case_law_v10_pol" },
+} as const satisfies Record<"serving" | "candidate", SideRoutes>;
+
+/** Every generation the model writes, by the digit its revision ids carry. */
+const GENERATION_INDEX = {
+  case_law_v7: 1,
+  case_law_v10: 2,
+  case_law_v8: 3,
+  legislation_v3: 4,
+  legislation_v4: 5,
 } as const;
+
+type FlipPair = {
+  family: CorpusFamily;
+  serving: keyof typeof GENERATION_INDEX;
+  candidate: keyof typeof GENERATION_INDEX;
+  routes: { serving: SideRoutes; candidate: SideRoutes };
+};
+
+const CASE_LAW_PAIR = {
+  family: "case_law",
+  serving: SERVING,
+  candidate: CANDIDATE,
+  routes: ROUTES,
+} as const satisfies FlipPair;
+
+type LegislationGeneration = "legislation_v3" | "legislation_v4";
+
+const legislationRoutes = (generation: LegislationGeneration) => ({
+  wanted: `${generation}_cze`,
+  moved: `${generation}_svk`,
+});
+
+const legislationPair = ({
+  serving,
+  candidate,
+}: Record<"serving" | "candidate", LegislationGeneration>) =>
+  ({
+    family: "legislation",
+    serving,
+    candidate,
+    routes: {
+      serving: legislationRoutes(serving),
+      candidate: legislationRoutes(candidate),
+    },
+  }) as const satisfies FlipPair;
+
+/** The flip to a new generation and the flip back from it. */
+const LEGISLATION_PAIRS = [
+  legislationPair({ serving: "legislation_v3", candidate: "legislation_v4" }),
+  legislationPair({ serving: "legislation_v4", candidate: "legislation_v3" }),
+] as const;
 
 const ENTITY_COUNT = 12;
 const entityId = (index: number) =>
@@ -59,15 +112,32 @@ const run = async (statement: string): Promise<void> => {
 };
 
 const registerGeneration = (
-  generation: "case_law_v7" | "case_law_v8" | "case_law_v9" | "case_law_v10",
+  generation: keyof typeof GENERATION_INDEX | "case_law_v9",
   status: "serving" | "building" | "retiring",
-) => ({
-  family: "case_law" as const,
-  generation,
-  cluster: "q09" as const,
-  manifestDigest: corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS[generation]),
-  status,
-});
+) => {
+  const manifest = CORPUS_INDEX_MANIFESTS[generation];
+  return {
+    family: manifest.family,
+    generation,
+    cluster: manifest.cluster,
+    manifestDigest: corpusIndexManifestDigest(manifest),
+    status,
+  };
+};
+
+/** The legislation generations registered as `pair` has them, and no state. */
+const registerLegislationPair = async ({
+  serving,
+  candidate,
+}: (typeof LEGISLATION_PAIRS)[number]) => {
+  await run(`TRUNCATE TABLE corpus_index_generations CASCADE`);
+  await db
+    .insert(corpusIndexGenerations)
+    .values([
+      registerGeneration(serving, "serving"),
+      registerGeneration(candidate, "building"),
+    ]);
+};
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -122,6 +192,8 @@ type ModelApplied =
     };
 
 type ModelSide = {
+  /** A generation that holds no index for the entity's country drops it. */
+  holds: "recorded" | "outside";
   applied: ModelApplied;
   work: WorkStatus;
   /** When the state was created, and when its current desired state was. */
@@ -132,7 +204,7 @@ type ModelSide = {
 type ModelEntity = {
   /** Every active generation takes a change from one canonical counter. */
   epoch: number;
-  /** Whether a decision is erased does not depend on the generation. */
+  /** What every generation that holds the entity's country wants. */
   action: "upsert" | "erase";
   serving: ModelSide | null;
   candidate: ModelSide | null;
@@ -162,12 +234,32 @@ const appliedArbitrary: fc.Arbitrary<ModelApplied> = fc.oneof(
 
 const ageArbitrary = fc.constantFrom<Age>("old", "recent");
 
-const sideArbitrary: fc.Arbitrary<ModelSide> = fc.record({
+const recordedSideArbitrary: fc.Arbitrary<ModelSide> = fc.record({
+  holds: fc.constant("recorded" as const),
   applied: appliedArbitrary,
   work: fc.constantFrom(...WORK_STATUSES),
   created: ageArbitrary,
   desired: ageArbitrary,
 });
+
+/** Erased and settled: no walk of unfinished candidate work reads it. */
+const droppedSideArbitrary: fc.Arbitrary<ModelSide> = fc.record({
+  holds: fc.constant("outside" as const),
+  applied: fc.constant({ type: "erase", epochsBehind: 0 } as const),
+  work: fc.constant("eligible" as const),
+  created: ageArbitrary,
+  desired: ageArbitrary,
+});
+
+const sideArbitrary: fc.Arbitrary<ModelSide> = fc.oneof(
+  { arbitrary: recordedSideArbitrary, weight: 6 },
+  { arbitrary: droppedSideArbitrary, weight: 1 },
+);
+
+const wantedAction = (
+  { action }: ModelEntity,
+  { holds }: ModelSide,
+): ModelEntity["action"] => (holds === "recorded" ? action : "erase");
 
 const entityArbitrary: fc.Arbitrary<ModelEntity> = fc.record({
   epoch: fc.integer({ min: 1, max: 3 }),
@@ -202,7 +294,7 @@ const copyOf = (
   side: ModelSide,
 ): "intact" | "delete_in_flight" | "deleted" | "none" => {
   const { applied } = side;
-  if (entity.action !== "upsert") {
+  if (wantedAction(entity, side) !== "upsert") {
     return "none";
   }
   if (applied.type === "erase") {
@@ -229,15 +321,22 @@ type Outcome =
   | { type: "regression"; regression: ExpectedRegression };
 
 /** One decision as the brute-force oracle judges it. */
-const expectedOutcome = (entity: ModelEntity, index: number): Outcome => {
+const expectedOutcome = (
+  entity: ModelEntity,
+  index: number,
+  pair: FlipPair,
+): Outcome => {
   const { serving, candidate } = entity;
   if (serving === null) {
     return { type: "fine" };
   }
-  // Any serving state that wants an upsert needs a candidate state, shown yet
-  // or not: the serving generation may apply it at any moment.
-  if (candidate === null) {
-    return entity.action === "upsert"
+  // Any serving state that wants an upsert needs a candidate that wants it
+  // too, shown yet or not: the serving generation may apply it at any moment.
+  if (
+    candidate === null ||
+    (candidate.holds === "outside" && entity.action === "upsert")
+  ) {
+    return wantedAction(entity, serving) === "upsert"
       ? { type: "missing", entityId: entityId(index) }
       : { type: "fine" };
   }
@@ -252,10 +351,17 @@ const expectedOutcome = (entity: ModelEntity, index: number): Outcome => {
     candidate.applied.type === "none"
       ? null
       : appliedEpoch(entity, candidate.applied);
+  // A legislation copy is also the wanted one, or the two sides may filter one
+  // epoch differently.
+  const keepsUp =
+    pair.family !== "legislation" ||
+    (candidateEpoch === entity.epoch &&
+      (candidate.work === "eligible" || candidate.work === "retry_scheduled"));
   if (
     candidateShown &&
     candidateEpoch !== null &&
-    candidateEpoch >= servingEpoch
+    candidateEpoch >= servingEpoch &&
+    keepsUp
   ) {
     return { type: "fine" };
   }
@@ -276,6 +382,7 @@ const expectedOutcome = (entity: ModelEntity, index: number): Outcome => {
     }
   })(candidate.applied);
   const exempt =
+    pair.family !== "legislation" &&
     candidate.work === "eligible" &&
     namedCopy !== "deleted" &&
     namedCopy !== "delete_in_flight" &&
@@ -290,7 +397,7 @@ const expectedOutcome = (entity: ModelEntity, index: number): Outcome => {
     regression: {
       entityId: entityId(index),
       // A shown decision wants an upsert, so the candidate wants its route.
-      route: ROUTES.candidate.wanted,
+      route: pair.routes.candidate.wanted,
       kind,
       servingEpoch: BigInt(servingEpoch),
       candidateEpoch: candidateEpoch === null ? null : BigInt(candidateEpoch),
@@ -299,8 +406,10 @@ const expectedOutcome = (entity: ModelEntity, index: number): Outcome => {
 };
 
 /** The brute-force oracle: every decision, both generations, no index. */
-const expectedParity = (entities: readonly ModelEntity[]) => {
-  const outcomes = entities.map(expectedOutcome);
+const expectedParity = (entities: readonly ModelEntity[], pair: FlipPair) => {
+  const outcomes = entities.map((entity, index) =>
+    expectedOutcome(entity, index, pair),
+  );
   return {
     regressions: outcomes.flatMap((outcome) =>
       outcome.type === "regression" ? [outcome.regression] : [],
@@ -383,23 +492,18 @@ const workColumns = (work: WorkStatus) => {
   }
 };
 
-const GENERATION_INDEX = {
-  case_law_v7: 1,
-  case_law_v10: 2,
-  case_law_v8: 3,
-} as const;
-
 const writeSide = async (
   entity: ModelEntity,
   index: number,
   side: ModelSide,
   generation: keyof typeof GENERATION_INDEX,
-  routes: { wanted: string; moved: string },
+  routes: SideRoutes,
 ): Promise<void> => {
+  const { family } = CORPUS_INDEX_MANIFESTS[generation];
   const id = entityId(index);
   const { applied } = side;
   const desired =
-    entity.action === "upsert"
+    wantedAction(entity, side) === "upsert"
       ? `'upsert', ${entity.epoch}, ${fingerprint(entity.epoch)}, '${routes.wanted}'`
       : `'erase', ${entity.epoch}, NULL, NULL`;
   let appliedValues = "NULL, NULL, NULL, false, NULL, NULL, NULL";
@@ -415,7 +519,7 @@ const writeSide = async (
       INSERT INTO corpus_index_projection_intents
         (id, family, generation, entity_id, epoch, fingerprint, index_id,
          ${Object.keys(columns).join(", ")})
-      VALUES ('${revision}', 'case_law', '${generation}', '${id}', ${epoch},
+      VALUES ('${revision}', '${family}', '${generation}', '${id}', ${epoch},
         ${fingerprint(epoch)}, '${indexId}', ${Object.values(columns).join(", ")})
     `);
     appliedValues = `'upsert', ${epoch}, '${revision}', ${applied.named === "settled+claimed"}, ${fingerprint(epoch)}, '${indexId}', ${ago("old")}`;
@@ -427,7 +531,7 @@ const writeSide = async (
        work_status, retry_not_before, failure_attempts, last_failure_kind, last_failure_message,
        applied_action, applied_epoch, applied_revision, applied_revision_settled,
        applied_fingerprint, applied_index_id, applied_at)
-    VALUES ('case_law', '${generation}', '${id}', ${ago(side.created)}, ${ago(side.desired)},
+    VALUES ('${family}', '${generation}', '${id}', ${ago(side.created)}, ${ago(side.desired)},
       ${desired}, ${workColumns(side.work)}, ${appliedValues})
   `);
 };
@@ -437,12 +541,15 @@ const clearProjection = async (): Promise<void> => {
   await run(`DELETE FROM corpus_index_projection_intents`);
 };
 
-const writeModel = async (entities: readonly ModelEntity[]): Promise<void> => {
+const writeModel = async (
+  entities: readonly ModelEntity[],
+  { serving, candidate, routes }: FlipPair = CASE_LAW_PAIR,
+): Promise<void> => {
   await clearProjection();
   for (const [index, entity] of entities.entries()) {
     // db-await-in-loop: the fixture writes one decision's rows in model order
     if (entity.serving !== null) {
-      await writeSide(entity, index, entity.serving, SERVING, ROUTES.serving);
+      await writeSide(entity, index, entity.serving, serving, routes.serving);
     }
     // db-await-in-loop: as above, the candidate side of the same decision
     if (entity.candidate !== null) {
@@ -450,14 +557,15 @@ const writeModel = async (entities: readonly ModelEntity[]): Promise<void> => {
         entity,
         index,
         entity.candidate,
-        CANDIDATE,
-        ROUTES.candidate,
+        candidate,
+        routes.candidate,
       );
     }
   }
 };
 
 type ReadOptions = {
+  family?: CorpusFamily;
   candidate?: string;
   pageBudget?: number;
   /** Runs inside the transaction with this ordinal, before its work. */
@@ -465,6 +573,7 @@ type ReadOptions = {
 };
 
 const readParity = async ({
+  family = "case_law",
   candidate = CANDIDATE,
   pageBudget = 1000,
   beforeTransaction,
@@ -480,7 +589,7 @@ const readParity = async ({
         async (tx) => await work(asTestRaw<Transaction>(tx)),
       );
     },
-    family: "case_law",
+    family,
     candidate,
     exemptMinutes: EXEMPT_MINUTES,
     coverage: { pageSize: 2, pageBudget, resumeFrom: null },
@@ -513,6 +622,7 @@ const shownBySince = (
   epoch: 2,
   action: "upsert",
   serving: {
+    holds: "recorded",
     work: "eligible",
     created: servingCreated,
     desired: "recent",
@@ -530,7 +640,67 @@ const candidateSide = (
   applied: ModelApplied,
   work: WorkStatus = "eligible",
   desired: Age = "old",
-): ModelSide => ({ applied, work, created: "old", desired });
+): ModelSide => ({
+  holds: "recorded",
+  applied,
+  work,
+  created: "old",
+  desired,
+});
+
+/** The read judges `pair` as the oracle does, entity by entity. */
+const assertMatchesOracle = async (
+  entities: readonly ModelEntity[],
+  pair: FlipPair,
+) => {
+  await writeModel(entities, pair);
+  const expected = expectedParity(entities, pair);
+  const parity = requireParity(
+    await readParity({ family: pair.family, candidate: pair.candidate }),
+  );
+  const regressions = exactRegressions(parity);
+  expect(
+    regressions.sample.map(
+      ({ entityId: id, route, kind, servingEpoch, candidateEpoch }) => ({
+        entityId: id,
+        route,
+        kind,
+        servingEpoch,
+        candidateEpoch,
+      }),
+    ),
+  ).toEqual(
+    expected.regressions.toSorted((left, right) =>
+      left.entityId < right.entityId ? -1 : 1,
+    ),
+  );
+  const counted = new Map<string, number>();
+  for (const { route, kind } of expected.regressions) {
+    const key = `${route ?? ""}/${kind}`;
+    counted.set(key, (counted.get(key) ?? 0) + 1);
+  }
+  expect(
+    regressions.byRoute.map(({ route, kind, count }): [string, number] => [
+      `${route ?? ""}/${kind}`,
+      count,
+    ]),
+  ).toEqual(
+    [...counted].toSorted(([left], [right]) => (left < right ? -1 : 1)),
+  );
+  expect(regressions.exempt).toBe(expected.exempt);
+  expect(parity.coverage).toMatchObject({
+    type: "complete",
+    missing: expected.missing.length,
+  });
+  expect([...parity.coverage.sample].toSorted()).toEqual(
+    expected.missing.toSorted(),
+  );
+  expect(parity.verdict.type).toBe(
+    expected.missing.length + expected.regressions.length === 0
+      ? "no_regression"
+      : "regressions",
+  );
+};
 
 describe("corpus index flip parity", () => {
   test(
@@ -544,67 +714,61 @@ describe("corpus index flip parity", () => {
             maxLength: ENTITY_COUNT,
           }),
           async (entities) => {
-            await writeModel(entities);
-            const expected = expectedParity(entities);
-            const parity = requireParity(await readParity());
-            const regressions = exactRegressions(parity);
-            expect(
-              regressions.sample.map(
-                ({
-                  entityId: id,
-                  route,
-                  kind,
-                  servingEpoch,
-                  candidateEpoch,
-                }) => ({
-                  entityId: id,
-                  route,
-                  kind,
-                  servingEpoch,
-                  candidateEpoch,
-                }),
-              ),
-            ).toEqual(
-              expected.regressions.toSorted((left, right) =>
-                left.entityId < right.entityId ? -1 : 1,
-              ),
-            );
-            const counted = new Map<string, number>();
-            for (const { route, kind } of expected.regressions) {
-              const key = `${route ?? ""}/${kind}`;
-              counted.set(key, (counted.get(key) ?? 0) + 1);
-            }
-            expect(
-              regressions.byRoute.map(
-                ({ route, kind, count }): [string, number] => [
-                  `${route ?? ""}/${kind}`,
-                  count,
-                ],
-              ),
-            ).toEqual(
-              [...counted].toSorted(([left], [right]) =>
-                left < right ? -1 : 1,
-              ),
-            );
-            expect(regressions.exempt).toBe(expected.exempt);
-            expect(parity.coverage).toMatchObject({
-              type: "complete",
-              missing: expected.missing.length,
-            });
-            expect([...parity.coverage.sample].toSorted()).toEqual(
-              expected.missing.toSorted(),
-            );
-            expect(parity.verdict.type).toBe(
-              expected.missing.length + expected.regressions.length === 0
-                ? "no_regression"
-                : "regressions",
-            );
+            await assertMatchesOracle(entities, CASE_LAW_PAIR);
           },
         ),
         { numRuns: 64 },
       );
     },
     propertyTestTimeout(300_000),
+  );
+
+  test(
+    "corpus-index.legislation-flip-parity-exempts-nothing",
+    async () => {
+      await assertProperty(
+        "corpus-index.legislation-flip-parity-exempts-nothing",
+        fc.asyncProperty(
+          fc.constantFrom(...LEGISLATION_PAIRS),
+          fc.array(entityArbitrary, {
+            minLength: 1,
+            maxLength: ENTITY_COUNT,
+          }),
+          async (pair, entities) => {
+            await registerLegislationPair(pair);
+            await assertMatchesOracle(entities, pair);
+          },
+        ),
+        { numRuns: 64 },
+      );
+    },
+    propertyTestTimeout(300_000),
+  );
+
+  test.each([...LEGISLATION_PAIRS])(
+    "a version $serving answers with is never left to the lag of $candidate",
+    async (pair) => {
+      await registerLegislationPair(pair);
+      // Written a moment ago: a case-law flip would call it expected lag.
+      await writeModel(
+        [
+          shownBySince(
+            candidateSide({ type: "none" }, "eligible", "recent"),
+            "recent",
+          ),
+        ],
+        pair,
+      );
+      const { regressions, verdict } = requireParity(
+        await readParity({ family: pair.family, candidate: pair.candidate }),
+      );
+      expect(regressions.exempt).toBe(0);
+      expect(verdict).toEqual({
+        type: "regressions",
+        missing: 0,
+        regressions: 1,
+      });
+    },
   );
 
   describe("the watermark exempts only what the candidate converges on by itself", () => {
@@ -796,6 +960,7 @@ describe("corpus index flip parity", () => {
         epoch: 1,
         action: "upsert",
         serving: {
+          holds: "recorded",
           work: "eligible",
           created: "old",
           desired: "old",

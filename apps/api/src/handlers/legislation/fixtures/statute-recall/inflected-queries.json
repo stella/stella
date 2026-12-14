@@ -1,0 +1,57 @@
+[
+  {
+    "id": "trial-period",
+    "query": "zkušebních dobách",
+    "expectedActs": ["262/2006"]
+  },
+  {
+    "id": "limitation-periods",
+    "query": "promlčecích lhůt",
+    "expectedActs": ["89/2012"]
+  },
+  {
+    "id": "contractual-penalties",
+    "query": "smluvních pokut",
+    "expectedActs": ["89/2012"]
+  },
+  {
+    "id": "service-contracts",
+    "query": "smlouvám o výkonu funkcí",
+    "expectedActs": ["90/2012"]
+  },
+  {
+    "id": "appeal-periods",
+    "query": "patnáctidenním lhůtám k odvoláním",
+    "expectedActs": ["99/1963"]
+  },
+  {
+    "id": "considerable-damage",
+    "query": "značných škod",
+    "expectedActs": ["40/2009"]
+  },
+  {
+    "id": "debtor-insolvency",
+    "query": "úpadkem dlužníků",
+    "expectedActs": ["182/2006"]
+  },
+  {
+    "id": "service-of-documents",
+    "query": "doručováním písemnostem",
+    "expectedActs": ["500/2004"]
+  },
+  {
+    "id": "administrative-actions",
+    "query": "žalobami proti rozhodnutím správních orgánů",
+    "expectedActs": ["150/2002"]
+  },
+  {
+    "id": "employment-income",
+    "query": "příjmech ze závislých činností",
+    "expectedActs": ["586/1992"]
+  },
+  {
+    "id": "taxable-persons",
+    "query": "osobám povinným k daním",
+    "expectedActs": ["235/2004"]
+  }
+]

@@ -33,6 +33,7 @@ import {
   type CorpusIndexManifest,
   corpusIndexManifestCoversJurisdiction,
   corpusIndexManifestIsPartial,
+  corpusIndexManifestScopeJurisdictions,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CorpusIndexProjectionFenceBusyError,
@@ -423,6 +424,16 @@ export const corpusIndexUpsertedCaseLawJurisdictions = (
       !eraseOnly.has(jurisdiction),
   );
 };
+
+/**
+ * The countries whose statutes an active legislation generation upserts:
+ * those its manifest records, or null when it takes every country, so a walk
+ * needs no country filter. Legislation takes no route modes, so the record
+ * alone decides.
+ */
+export const corpusIndexUpsertedLegislationCountries = (
+  manifest: CorpusIndexManifest,
+): readonly string[] | null => corpusIndexManifestScopeJurisdictions(manifest);
 
 /**
  * The case-law rows a walk of an active generation visits: those of the

@@ -127,12 +127,18 @@ export const CORPUS_ENGINE_TEST_SUITES = [
     metastore: CORPUS_ENGINE_METASTORE.postgres,
   },
   {
+    file: "src/lib/legal-search/legislation-index.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.file,
+    builds: ["v09", "v093"],
+  },
+  {
     file: "src/handlers/legislation/search-relaxed.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
     file: "src/handlers/legislation/statute-recall.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
+    builds: ["v09", "v093"],
   },
   {
     file: "src/handlers/case-law/decisions/search-applied-copy.contract.test.ts",
