@@ -95,7 +95,6 @@ describe("filesRoute mounted download boundary", () => {
         reference: `CL-${unique().slice(0, 8)}`,
       });
       await db.insert(workspaceMembers).values({
-        id: createSafeId<"workspaceMember">(),
         workspaceId,
         userId: userAId,
         role: "owner",
@@ -196,7 +195,9 @@ describe("filesRoute mounted download boundary", () => {
       const deliveredBytes = new Uint8Array(
         await contentResponse.arrayBuffer(),
       );
-      expect(deliveredBytes).toEqual(pdfBytes);
+      expect(Buffer.from(deliveredBytes).equals(Buffer.from(pdfBytes))).toBe(
+        true,
+      );
 
       // Confirm an audit log row was persisted for the authorized organization.
       const recordedAudits = await db
