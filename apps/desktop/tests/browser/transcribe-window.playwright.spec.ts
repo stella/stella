@@ -1504,8 +1504,7 @@ test("sidebar footer shows the signed-in user and opens settings", async ({
 test("editing a misspelled word in the cleaned-up editor suggests saving a learned fix", async ({
   page,
 }) => {
-  const { pageErrors } = await open(page, "light");
-  await transcribeAll(page);
+  const { pageErrors } = await open(page, "light", { history: KEPT });
   const editor = cleanedEditor(page);
   const heading = editor.getByRole("heading", { name: "Settlement" });
   await expect(heading).toBeVisible();

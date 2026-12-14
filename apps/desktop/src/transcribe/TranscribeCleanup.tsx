@@ -545,9 +545,58 @@ const FailedPart = ({
 
 type FixCandidate = { from: string; to: string };
 
+type FixSaveState =
+  | { status: "idle" }
+  | { status: "saving"; key: string }
+  | { status: "failed"; key: string };
+
+type ComputedCandidates = {
+  base: string;
+  edited: string;
+  items: readonly FixCandidate[];
+};
+
 const FIX_SUGGESTION_DEBOUNCE_MS = 500;
+const PARAGRAPH_BREAK = /\n{2,}/u;
 
 const fixKey = ({ from, to }: FixCandidate) => `${from}\u0000${to}`;
+
+const detectCorrections = (
+  base: string,
+  edited: string,
+): readonly FixCandidate[] => {
+  if (base === edited || base.length === 0 || edited.length === 0) {
+    return [];
+  }
+  const baseParagraphs = base.split(PARAGRAPH_BREAK);
+  const editedParagraphs = edited.split(PARAGRAPH_BREAK);
+  if (
+    baseParagraphs.length > 1 &&
+    baseParagraphs.length === editedParagraphs.length
+  ) {
+    const seen = new Set<string>();
+    const results: FixCandidate[] = [];
+    for (const [index, before] of baseParagraphs.entries()) {
+      const after = editedParagraphs.at(index);
+      if (after === undefined || before === after) {
+        continue;
+      }
+      for (const candidate of editsOf(
+        { text: before, start: 0, end: before.length },
+        after,
+      ).corrections) {
+        const key = fixKey(candidate);
+        if (!seen.has(key)) {
+          seen.add(key);
+          results.push(candidate);
+        }
+      }
+    }
+    return results;
+  }
+  return editsOf({ text: base, start: 0, end: base.length }, edited)
+    .corrections;
+};
 
 const FixSuggestionBar = ({
   base,
@@ -559,33 +608,40 @@ const FixSuggestionBar = ({
   const t = useTranslations("transcribe.cleaned");
   const tFix = useTranslations("dictation.fixPanel");
   const tNotice = useTranslations("dictation.notice");
-  const [candidates, setCandidates] = useState<readonly FixCandidate[]>([]);
+  const [computed, setComputed] = useState<ComputedCandidates>({
+    base: "",
+    edited: "",
+    items: [],
+  });
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
-  const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [saveState, setSaveState] = useState<FixSaveState>({ status: "idle" });
 
   useExternalSyncEffect(() => {
     const timer = globalThis.setTimeout(() => {
-      if (base === edited || base.length === 0 || edited.length === 0) {
-        setCandidates([]);
-        return;
-      }
-      const { corrections } = editsOf(
-        { text: base, start: 0, end: base.length },
+      setComputed({
+        base,
         edited,
-      );
-      setCandidates(corrections);
+        items: detectCorrections(base, edited),
+      });
     }, FIX_SUGGESTION_DEBOUNCE_MS);
     return () => {
       globalThis.clearTimeout(timer);
     };
   }, [base, edited]);
 
-  const current =
-    candidates.find((candidate) => !handled.has(fixKey(candidate))) ?? null;
+  const fresh = computed.base === base && computed.edited === edited;
+  const current = fresh
+    ? (computed.items.find((candidate) => !handled.has(fixKey(candidate))) ??
+      null)
+    : null;
   if (current === null) {
     return null;
   }
+  const currentKey = fixKey(current);
+  const isSaving =
+    saveState.status === "saving" && saveState.key === currentKey;
+  const hasFailed =
+    saveState.status === "failed" && saveState.key === currentKey;
 
   const markHandled = (candidate: FixCandidate) => {
     setHandled((previous) => {
@@ -595,21 +651,29 @@ const FixSuggestionBar = ({
     });
   };
 
-  const saveFix = async () => {
-    setSaving(true);
-    setFailed(false);
+  const saveFix = async (candidate: FixCandidate) => {
+    const key = fixKey(candidate);
+    setSaveState({ status: "saving", key });
     const result = await Result.tryPromise(async () =>
       invoke("transcribe_teach_fix", {
-        from: current.from,
-        to: current.to,
+        from: candidate.from,
+        to: candidate.to,
       }),
     );
-    setSaving(false);
     if (Result.isError(result)) {
-      setFailed(true);
+      setSaveState((previous) =>
+        previous.status === "saving" && previous.key === key
+          ? { status: "failed", key }
+          : previous,
+      );
       return;
     }
-    markHandled(current);
+    setSaveState((previous) =>
+      previous.status === "saving" && previous.key === key
+        ? { status: "idle" }
+        : previous,
+    );
+    markHandled(candidate);
   };
 
   return (
@@ -621,16 +685,16 @@ const FixSuggestionBar = ({
         <span className="text-foreground-strong-muted">
           {t("rememberFix", { from: current.from, to: current.to })}
         </span>
-        {failed ? (
+        {hasFailed ? (
           <span className="text-destructive">{t("rememberFailed")}</span>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         <Button
-          disabled={saving}
+          disabled={isSaving}
           disabledReason={tFix("saving")}
           onClick={() => {
-            void saveFix();
+            void saveFix(current);
           }}
           size="xs"
           variant="default"
@@ -638,10 +702,10 @@ const FixSuggestionBar = ({
           {tFix("save")}
         </Button>
         <Button
-          disabled={saving}
+          disabled={isSaving}
           disabledReason={tFix("saving")}
           onClick={() => {
-            setFailed(false);
+            setSaveState({ status: "idle" });
             markHandled(current);
           }}
           size="xs"
