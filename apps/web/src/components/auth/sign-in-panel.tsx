@@ -143,7 +143,7 @@ const renderTermsLink = (chunks: ReactNode) => (
 );
 
 const resolveAutoStartSocialProvider = (
-  initialProvider: InitialSignInProvider | undefined,
+  initialProvider: SignInPanelProps["initialProvider"],
   options: Pick<
     ReturnType<typeof resolveSignInOptions>,
     "showGoogle" | "showMicrosoft" | "showApple"
