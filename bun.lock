@@ -1542,7 +1542,7 @@
       "dependencies": {
         "@neftaly/editcontext-polyfill": "^0.1.1",
         "@stll/ui": "workspace:*",
-        "@vscode/markdown-editor": "0.0.2-189",
+        "@vscode/markdown-editor": "0.0.2-196",
         "@vscode/observables": "0.1.1-0",
         "better-result": "catalog:",
         "katex": "^0.19.1",
@@ -2212,6 +2212,7 @@
     "@tanstack/ai@1.13.1": "patches/@tanstack%2Fai@1.13.1.patch",
     "@tanstack/ai-openai@1.3.0": "patches/@tanstack%2Fai-openai@1.3.0.patch",
     "@astrojs/mdx@8.1.3": "patches/@astrojs%2Fmdx@8.1.3.patch",
+    "@vscode/markdown-editor@0.0.2-196": "patches/@vscode%2Fmarkdown-editor@0.0.2-196.patch",
     "happy-dom@21.0.4": "patches/happy-dom@21.0.4.patch",
     "@tanstack/ai-anthropic@1.3.1": "patches/@tanstack%2Fai-anthropic@1.3.1.patch",
     "@emnapi/runtime@2.0.0-beta.2": "patches/@emnapi%2Fruntime@2.0.0-beta.2.patch",
@@ -2220,7 +2221,6 @@
     "better-auth@1.7.30": "patches/better-auth@1.7.30.patch",
     "drizzle-orm@1.0.0-rc.6": "patches/drizzle-orm@1.0.0-rc.6.patch",
     "@libpdf/core@0.5.4": "patches/@libpdf%2Fcore@0.5.4.patch",
-    "@vscode/markdown-editor@0.0.2-189": "patches/@vscode%2Fmarkdown-editor@0.0.2-189.patch",
     "@tanstack/ai-bedrock@1.5.0": "patches/@tanstack%2Fai-bedrock@1.5.0.patch",
     "@neftaly/editcontext-polyfill@0.1.1": "patches/@neftaly%2Feditcontext-polyfill@0.1.1.patch",
     "@better-auth/cimd@1.7.30": "patches/@better-auth%2Fcimd@1.7.30.patch",
@@ -4469,7 +4469,7 @@
 
     "@vscode/l10n": ["@vscode/l10n@0.0.18", "", {}, "sha512-KYSIHVmslkaCDyw013pphY+d7x1qV8IZupYfeIfzNA+nsaWHbn5uPuQRvdRFsa9zFzGeudPuoGoZ1Op4jrJXIQ=="],
 
-    "@vscode/markdown-editor": ["@vscode/markdown-editor@0.0.2-189", "", { "dependencies": { "@vscode/codicons": "0.0.46-36", "@vscode/diff": "0.0.2-0", "@vscode/observables": "^0.1.1-0", "entities": "6.0.1", "katex": "^0.16.33", "micromark": "^4.0.1", "micromark-extension-frontmatter": "^2.0.0", "micromark-extension-gfm": "^3.0.0", "micromark-extension-gfm-autolink-literal": "^2.1.0", "micromark-extension-gfm-strikethrough": "^2.1.0", "micromark-extension-gfm-table": "^2.1.1", "micromark-extension-gfm-task-list-item": "^2.1.0", "micromark-extension-math": "^3.1.0", "micromark-util-decode-string": "^2.0.1" } }, "sha512-AuPGzYJD/KXtev7I7vUKFXldPJSESBpuczH5pCNqGqBjk1lGIf4GWFtvrhwkDGSl+pXv6n6Pt9GS5aVIGh/dvw=="],
+    "@vscode/markdown-editor": ["@vscode/markdown-editor@0.0.2-196", "", { "dependencies": { "@vscode/codicons": "0.0.46-36", "@vscode/diff": "0.0.2-0", "@vscode/observables": "^0.1.1-0", "entities": "6.0.1", "katex": "^0.16.33", "micromark": "^4.0.1", "micromark-extension-frontmatter": "^2.0.0", "micromark-extension-gfm": "^3.0.0", "micromark-extension-gfm-autolink-literal": "^2.1.0", "micromark-extension-gfm-strikethrough": "^2.1.0", "micromark-extension-gfm-table": "^2.1.1", "micromark-extension-gfm-task-list-item": "^2.1.0", "micromark-extension-math": "^3.1.0", "micromark-util-decode-string": "^2.0.1" } }, "sha512-AiqE8duHoCRGv8yRAYIEXTtB3bm/Uizeby132VQeyUdycBBtuBpyhzeKVWU+d7tzgYQLJviNokUicvCd2ttrIg=="],
 
     "@vscode/observables": ["@vscode/observables@0.1.1-0", "", {}, "sha512-Ppl/2o6DPQdLOfJCqMyHhGutoVVOl4Xgwxqtfd6Mxl0wMnaNjwSovWNGR88UWdXJIU8RVRzS+tpPFwwiBGwD4g=="],
 
