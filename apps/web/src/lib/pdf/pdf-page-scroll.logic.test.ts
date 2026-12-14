@@ -1,9 +1,53 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  getDocumentMarkScrollTop,
   getPDFPageScrollTop,
   isPDFSearchMatchScrollRequest,
 } from "@/lib/pdf/pdf-page-scroll.logic";
+
+describe("PDF document mark navigation", () => {
+  const pageTop = 3200;
+  const containerHeight = 600;
+  const boxes = [
+    { x: 10, y: 20, width: 40, height: 10 },
+    { x: 10, y: 90, width: 60, height: 10 },
+  ];
+
+  it("centres the complete passage above the composer at the active zoom", () => {
+    for (const scale of [0.75, 1, 2]) {
+      for (const obscuredBlockEnd of [0, 160]) {
+        const scrollTop = getDocumentMarkScrollTop({
+          pageTop,
+          boxes,
+          containerHeight,
+          obscuredBlockEnd,
+          viewport: {
+            convertToViewportPoint: (x, y) => [x * scale, (1000 - y) * scale],
+          },
+        });
+        const visibleHeight = containerHeight - obscuredBlockEnd;
+        const top = pageTop + 900 * scale - scrollTop;
+        const bottom = pageTop + 980 * scale - scrollTop;
+        expect(top).toBeGreaterThan(0);
+        expect(bottom).toBeLessThan(visibleHeight);
+        expect(top).toBe(visibleHeight - bottom);
+      }
+    }
+  });
+
+  it("keeps the first line readable when the passage exceeds the uncovered height", () => {
+    expect(
+      getDocumentMarkScrollTop({
+        pageTop,
+        boxes,
+        containerHeight: 200,
+        obscuredBlockEnd: 160,
+        viewport: { convertToViewportPoint: (x, y) => [x, 1000 - y] },
+      }),
+    ).toBe(pageTop + 900);
+  });
+});
 
 describe("getPDFPageScrollTop", () => {
   it("aligns a page within its existing PDF viewport", () => {

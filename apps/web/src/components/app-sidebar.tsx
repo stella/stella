@@ -1,12 +1,5 @@
 import type * as React from "react";
-import {
-  Fragment,
-  lazy,
-  Suspense,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -54,6 +47,7 @@ import {
   EllipsisVerticalIcon,
   FileTextIcon,
   MessageSquareIcon,
+  NewChatIcon,
   PinIcon,
   PinOffIcon,
   PlusIcon,
@@ -126,6 +120,7 @@ import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
 import {
   getWorkspacePrimaryNavItems,
+  layoutMemberSidebar,
   type WorkspacePrimaryNavId,
 } from "@/components/workspace-primary-nav";
 import { CopyToMatterDialog } from "@/components/workspaces/copy-to-matter-dialog";
@@ -264,9 +259,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
   const { state, isMobile, setOpenMobile } = useSidebar();
   const isCollapsed = state === "collapsed" && !isMobile;
-  const sidebarToggleLabel = isCollapsed
-    ? t("inspector.showPane")
-    : t("inspector.hidePane");
   const router = useRouter();
   // On compact layouts the sidebar is a sheet over the page, so a navigation
   // started from it would land behind it. Close it once the new location
@@ -589,7 +581,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
         primaryAction: {
           id: "chat-primary",
           label: t("chat.newChat"),
-          icon: <PlusIcon />,
+          icon: <NewChatIcon />,
           onClick: openChat,
         },
       },
@@ -663,6 +655,16 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     },
   } satisfies Record<WorkspacePrimaryNavId, FixedNavTarget>;
 
+  const { headerSearch, rows } = layoutMemberSidebar(
+    primaryNavItems,
+    isCollapsed,
+  );
+  const searchTooltip = (
+    <>
+      {t("navigation.search")} <kbd>{formatHotkey(searchHotkey)}</kbd>
+    </>
+  );
+
   const fixedNavTargets = primaryNavItems.map(
     (item) => fixedNavTargetsById[item.id],
   );
@@ -717,95 +719,107 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
 
   return (
     <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
-      {/* Stella logo header */}
-      <SidebarHeader className="h-12 shrink-0 border-b p-0">
-        <div
-          className={cn(
-            "flex h-full items-center",
-            isCollapsed ? "justify-center" : "ps-3 pe-2",
-          )}
-        >
-          {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
-          <SidebarHeaderToggle label={sidebarToggleLabel} />
-          {!isMobile && !isCollapsed && inboxPreviewEnabled && (
-            <div className="flex h-11 items-center">
-              <NotificationBell />
-            </div>
-          )}
-        </div>
-      </SidebarHeader>
-      {isCollapsed && inboxPreviewEnabled && (
-        <div className="flex h-11 shrink-0 items-center justify-center">
-          <NotificationBell />
-        </div>
-      )}
+      <MemberSidebarHeader
+        isCollapsed={isCollapsed}
+        inboxPreviewEnabled={inboxPreviewEnabled}
+      >
+        {headerSearch && (
+          <SidebarMenu className="w-auto">
+            <NavContextMenu
+              config={fixedNavTargetsById[headerSearch.id].contextMenu}
+            >
+              <Button
+                aria-label={t(headerSearch.labelKey)}
+                onClick={fixedNavTargetsById[headerSearch.id].action}
+                size="icon"
+                tooltip={searchTooltip}
+                variant="ghost"
+              >
+                <headerSearch.icon className="size-4" />
+              </Button>
+              {showNavBadges && (
+                <NavBadge className="top-1.5" digit={headerSearch.digit} />
+              )}
+            </NavContextMenu>
+          </SidebarMenu>
+        )}
+      </MemberSidebarHeader>
 
       <SidebarContent>
         {/* Top navigation */}
         <SidebarGroup>
           <SidebarMenu>
-            {primaryNavItems.map((item, index) => {
+            {rows.map((item) => {
               const Icon = item.icon;
               const label = t(item.labelKey);
               const navTarget = fixedNavTargetsById[item.id];
-              const digit = index + 1;
-
+              const control = () => {
+                if (item.kind === "action") {
+                  return (
+                    <SidebarMenuButton
+                      aria-label={label}
+                      onClick={navTarget.action}
+                      tooltip={{ children: searchTooltip }}
+                    >
+                      <Icon />
+                      <span>{label}</span>
+                    </SidebarMenuButton>
+                  );
+                }
+                if (item.id === "chat") {
+                  return (
+                    <Button
+                      aria-label={label}
+                      render={
+                        <Link activeOptions={{ exact: true }} to={item.to} />
+                      }
+                      size={item.button.size}
+                      tooltip={isCollapsed ? label : undefined}
+                      variant={item.button.variant}
+                    >
+                      <Icon className="size-4" />
+                      {!isCollapsed && <span>{label}</span>}
+                    </Button>
+                  );
+                }
+                return (
+                  <SidebarMenuButton asChild tooltip={label}>
+                    <Link activeProps={{ "data-active": true }} to={item.to}>
+                      <Icon />
+                      <span>{label}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                );
+              };
               return (
-                <Fragment key={item.id}>
-                  <NavContextMenu config={navTarget.contextMenu}>
-                    {item.kind === "action" ? (
-                      <SidebarMenuButton
-                        onClick={navTarget.action}
-                        tooltip={label}
-                      >
-                        <Icon />
-                        <span>{label}</span>
-                      </SidebarMenuButton>
-                    ) : (
-                      <SidebarMenuButton asChild tooltip={label}>
-                        <Link
-                          activeProps={{ "data-active": true }}
-                          to={item.to}
-                        >
-                          <Icon />
-                          <span>{label}</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    )}
-                    {(() => {
-                      if (showNavBadges) {
-                        return <NavBadge digit={digit} />;
-                      }
-                      if (item.id === "search") {
-                        return (
-                          <SidebarMenuBadge>
-                            <kbd className="text-muted-foreground text-3xs">
-                              {formatHotkey(searchHotkey)}
-                            </kbd>
-                          </SidebarMenuBadge>
-                        );
-                      }
-                      if (item.id === "timesheets") {
-                        return (
-                          <PendingApprovalsNavBadge
-                            organizationId={user.activeOrganizationId}
-                            userId={user.id}
-                          />
-                        );
-                      }
-                      if (item.id === "inbox" && openInboxCount > 0) {
-                        return (
-                          <SidebarMenuBadge>
-                            <span className="text-muted-foreground text-3xs tabular-nums">
-                              {format.number(openInboxCount)}
-                            </span>
-                          </SidebarMenuBadge>
-                        );
-                      }
-                      return null;
-                    })()}
-                  </NavContextMenu>
-                </Fragment>
+                <NavContextMenu key={item.id} config={navTarget.contextMenu}>
+                  {control()}
+                  {(() => {
+                    if (showNavBadges) {
+                      return (
+                        <NavBadge className="top-1.5" digit={item.digit} />
+                      );
+                    }
+                    if (item.id === "timesheets") {
+                      return (
+                        <PendingApprovalsNavBadge
+                          organizationId={user.activeOrganizationId}
+                          userId={user.id}
+                        />
+                      );
+                    }
+                    if (item.id === "inbox" && openInboxCount > 0) {
+                      return (
+                        <SidebarMenuBadge>
+                          <span className="text-muted-foreground text-3xs tabular-nums">
+                            {format.number(openInboxCount)}
+                          </span>
+                        </SidebarMenuBadge>
+                      );
+                    }
+                    return null;
+                  })()}
+                </NavContextMenu>
               );
             })}
           </SidebarMenu>
@@ -965,6 +979,49 @@ type ContextAction = {
 type NavContextMenuConfig = {
   primaryAction?: ContextAction;
   recents?: ContextAction[];
+};
+
+const MemberSidebarHeader = ({
+  isCollapsed,
+  inboxPreviewEnabled,
+  children,
+}: {
+  isCollapsed: boolean;
+  inboxPreviewEnabled: boolean;
+  children: React.ReactNode;
+}) => {
+  const t = useTranslations();
+  const { isMobile } = useSidebar();
+  const sidebarToggleLabel = isCollapsed
+    ? t("inspector.showPane")
+    : t("inspector.hidePane");
+  return (
+    <>
+      {" "}
+      <SidebarHeader className="h-12 shrink-0 border-b p-0">
+        <div
+          className={cn(
+            "flex h-full items-center",
+            isCollapsed ? "justify-center" : "ps-3 pe-2",
+          )}
+        >
+          {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
+          {children}
+          {!isMobile && !isCollapsed && inboxPreviewEnabled && (
+            <div className="flex h-11 items-center">
+              <NotificationBell />
+            </div>
+          )}
+          <SidebarHeaderToggle label={sidebarToggleLabel} />
+        </div>
+      </SidebarHeader>
+      {isCollapsed && inboxPreviewEnabled && (
+        <div className="flex h-11 shrink-0 items-center justify-center">
+          <NotificationBell />
+        </div>
+      )}
+    </>
+  );
 };
 
 const NavContextMenu = ({

@@ -296,6 +296,7 @@ const CLAIM = {
 type Claim =
   | {
       type: typeof CLAIM.claimed;
+      start: TimestampCasToken;
       attemptId: SafeId<"sharepointPushAttempt">;
       generation: number;
     }
@@ -399,17 +400,26 @@ const claimPush = async ({
     if (previous === undefined) {
       const attemptId = createSafeId<"sharepointPushAttempt">();
       // audit: skip - the attempt is the write's own record; its outcome is audited on the document when it settles
-      await tx.insert(sharepointPushAttempts).values({
-        id: attemptId,
-        organizationId: writer.organizationId,
-        workspaceId: writer.workspaceId,
-        linkId: link.id,
-        entityVersionId: versionId,
-        baseEtag: link.remoteEtag,
-        actorUserId: writer.userId,
-      });
+      const [inserted] = await tx
+        .insert(sharepointPushAttempts)
+        .values({
+          id: attemptId,
+          organizationId: writer.organizationId,
+          workspaceId: writer.workspaceId,
+          linkId: link.id,
+          entityVersionId: versionId,
+          baseEtag: link.remoteEtag,
+          actorUserId: writer.userId,
+        })
+        .returning({
+          start: timestampCasToken(sharepointPushAttempts.updatedAt),
+        });
+      if (!inserted) {
+        return panic("The SharePoint upload claim returned no attempt");
+      }
       return {
         type: CLAIM.claimed,
+        start: inserted.start,
         attemptId,
         generation: link.generation + 1,
       };
@@ -437,41 +447,38 @@ const claimPush = async ({
         await Promise.resolve();
       },
     });
-    return restarted.type === "transitioned"
-      ? {
-          type: CLAIM.claimed,
-          attemptId: previous.id,
-          generation: link.generation + 1,
-        }
-      : { type: CLAIM.superseded };
+    if (restarted.type !== "transitioned") {
+      return { type: CLAIM.superseded };
+    }
+    // The transition holds the row until this transaction commits.
+    const [claimed] = await tx
+      .select({ start: timestampCasToken(sharepointPushAttempts.updatedAt) })
+      .from(sharepointPushAttempts)
+      .where(
+        and(
+          eq(sharepointPushAttempts.id, previous.id),
+          eq(sharepointPushAttempts.workspaceId, writer.workspaceId),
+        ),
+      );
+    if (!claimed) {
+      return panic("The restarted SharePoint upload attempt is missing");
+    }
+    return {
+      type: CLAIM.claimed,
+      attemptId: previous.id,
+      generation: link.generation + 1,
+      start: claimed.start,
+    };
   });
 
 type AttemptSettlement = {
   writer: PushWriter;
   link: PushingLink;
   attemptId: SafeId<"sharepointPushAttempt">;
-  /**
-   * When an attempt another request left last started, as this push read
-   * it; null for the attempt this push claimed.
-   */
-  start: TimestampCasToken | null;
+  // A retry reuses the row. Even the original uploader can return after
+  // its lease expires and must only settle its own start.
+  start: TimestampCasToken;
 };
-
-/**
- * The write-time condition for settling an attempt another request left: it
- * has not started again since this push read it. Two pushes can read the same
- * expired attempt, and the one that settles it may start it again; the other
- * must not settle that new start.
- */
-const stillAtStart = (start: TimestampCasToken | null) =>
-  start === null
-    ? {}
-    : {
-        guard: timestampMatchesCasToken(
-          sharepointPushAttempts.updatedAt,
-          start,
-        ),
-      };
 
 type SettleOptions = AttemptSettlement & {
   versionId: SafeId<"entityVersion">;
@@ -507,7 +514,10 @@ const settlePushed = async ({
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
-        ...stillAtStart(start),
+        guard: timestampMatchesCasToken(
+          sharepointPushAttempts.updatedAt,
+          start,
+        ),
         set: { pushedEtag: written.eTag, pushedCtag: written.cTag },
       },
       recordTransitionAuditEvent: async (auditTx) => {
@@ -715,7 +725,10 @@ const settleRefused = async ({
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
-        ...stillAtStart(start),
+        guard: timestampMatchesCasToken(
+          sharepointPushAttempts.updatedAt,
+          start,
+        ),
         set: { errorCode: refusal.kind },
       },
       recordTransitionAuditEvent: async () => {
@@ -1111,7 +1124,7 @@ const pushOnce = async ({
       claim.value satisfies never;
       return panic("Unhandled SharePoint push claim");
   }
-  const { attemptId, generation } = claim.value;
+  const { attemptId, generation, start } = claim.value;
   const written = await uploadDriveItemContent({
     accessToken,
     driveId: link.driveId,
@@ -1125,7 +1138,7 @@ const pushOnce = async ({
     attemptId,
     versionId: version.id,
     generation,
-    start: null,
+    start,
   };
   if (Result.isOk(written)) {
     const settled = await settlePushed({
@@ -1161,7 +1174,7 @@ const pushOnce = async ({
             baseEtag: link.remoteEtag,
           },
           generation,
-          start: null,
+          start,
           refusal,
           recognise,
         })

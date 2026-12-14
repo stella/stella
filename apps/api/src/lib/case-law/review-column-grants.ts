@@ -15,3 +15,10 @@ export const REVIEW_COLUMN_GRANTS_BY_RELATION = {
     parser_version: "permitted",
   },
 } as const;
+
+// Declared ahead of its grant, which a later release adds with the read.
+export const REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION = {
+  case_law_published_decisions: {
+    review_extraction_version: "permitted",
+  },
+} as const;

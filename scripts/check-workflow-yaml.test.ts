@@ -620,3 +620,30 @@ describe("workspace actions run after the checkout that brings them", () => {
     ).toThrow("before checking out the repository there");
   });
 });
+
+describe("iOS release SDK floor guard", () => {
+  // App Store Connect ITMS-90725 requires Xcode 27 / iOS 27 SDK starting April 2027.
+  const MIN_IOS_RELEASE_XCODE_MAJOR = 27;
+
+  test("release-mobile-ios.yml pins a runner and runtime floor >= required Xcode major", () => {
+    const workflow = readFileSync(
+      path.join(ROOT, ".github/workflows/release-mobile-ios.yml"),
+      "utf-8",
+    );
+    const runnerMatch = /^\s+runs-on:\s+(xcode|macos)-(\d+)\s*$/mu.exec(
+      workflow,
+    );
+    expect(runnerMatch).not.toBeNull();
+    expect(Number(runnerMatch?.[2])).toBeGreaterThanOrEqual(
+      MIN_IOS_RELEASE_XCODE_MAJOR,
+    );
+
+    const floorMatch = /MIN_XCODE_MAJOR=(\d+)/u.exec(workflow);
+    expect(floorMatch).not.toBeNull();
+    expect(Number(floorMatch?.[1])).toBeGreaterThanOrEqual(
+      MIN_IOS_RELEASE_XCODE_MAJOR,
+    );
+    expect(workflow).toContain("xcodebuild -version");
+    expect(workflow).toContain('"$major" -lt "$MIN_XCODE_MAJOR"');
+  });
+});

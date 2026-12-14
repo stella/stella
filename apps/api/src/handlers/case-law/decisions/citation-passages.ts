@@ -111,7 +111,7 @@ export type CitationPassage = {
   evidenceAnchorId?: string | null;
 };
 
-export type CitationPolarityEvidence = {
+type CitationPolarityEvidence = {
   source: CitationPolaritySource | null;
   ruleId: SafeId<"caseLawPolarityRule"> | null;
   classifierVersion: string | null;
@@ -147,7 +147,7 @@ export type CitationWithPassage = Omit<
     passage: CitationPassage | null;
   };
 
-export type DecisionCitationsPage = {
+type DecisionCitationsPage = {
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -177,10 +177,7 @@ const PASSAGE_MAX_CHARS = LIMITS.caseLawCitationPassageChars;
  * Keeps a citation by the text of its citing paragraph, in that decision's
  * language: the whole paragraph, not the excerpt a reply carries of it.
  */
-export type CitationPassageFilter = (
-  paragraph: string,
-  language: string,
-) => boolean;
+type CitationPassageFilter = (paragraph: string, language: string) => boolean;
 
 /** Documents whose AST is fetched at once while resolving one page. */
 const PASSAGE_AST_GROUP_SIZE = LIMITS.caseLawCitationPassageConcurrency;
@@ -1220,7 +1217,7 @@ export const polarityExcerptIn = ({
     .join(omission);
 };
 
-export type CitationDecisionText =
+type CitationDecisionText =
   | {
       type: "eligible";
       ast: CitationDocument;

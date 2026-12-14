@@ -12,6 +12,7 @@ import type {
   AdmissionRedisClient,
   AdmissionRedisReady,
 } from "@/api/lib/admission-redis";
+import { detached } from "@/api/lib/analytics/capture";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -20,9 +21,16 @@ import {
   ACTION_PERIOD_ACQUIRE_SCRIPT,
   ACTION_SERVICE_DEADLINE_SCRIPT,
 } from "./action-period-budget";
-import { withCommandTimeout } from "./redis-command-timeout";
+import {
+  type ScheduleTimeout,
+  withCommandTimeout,
+} from "./redis-command-timeout";
 
-const REDIS_COMMAND_TIMEOUT_MS = 500;
+/**
+ * How long a caller waits for the store, for every admission command alike: a
+ * release gets as long as the acquire it undoes.
+ */
+export const ADMISSION_COMMAND_TIMEOUT_MS = 500;
 const RENEW_FAILURE = failureSink({
   event: "action_admission.renew_failed",
   expected: [],
@@ -51,7 +59,9 @@ type AdmissionCommandOptions = {
   args: string[];
   redis?: AdmissionRedisClient | undefined;
   redisReady?: AdmissionRedisReady | undefined;
-  commandTimeoutMs?: number;
+  scheduleTimeout?: ScheduleTimeout | undefined;
+  /** Handed a command given up on; it may still take effect in the store. */
+  onAbandoned?: (command: Promise<unknown>) => void;
 };
 export const executeAdmissionCommand = async ({
   script,
@@ -59,15 +69,20 @@ export const executeAdmissionCommand = async ({
   args,
   redis,
   redisReady = admissionRedis.ready,
-  commandTimeoutMs = REDIS_COMMAND_TIMEOUT_MS,
+  scheduleTimeout,
+  onAbandoned,
 }: AdmissionCommandOptions): Promise<Result<unknown, ActionAdmissionError>> => {
+  const bounds = {
+    commandTimeoutMs: ADMISSION_COMMAND_TIMEOUT_MS,
+    ...(scheduleTimeout === undefined ? {} : { scheduleTimeout }),
+  };
   const outcome = await Result.tryPromise({
     try: async () => {
       const connected =
         redis === undefined
           ? await withCommandTimeout({
+              ...bounds,
               command: resolveAdmissionRedisClient(redisReady),
-              commandTimeoutMs,
               label: "action-admission-redis-connect",
             })
           : Result.ok(redis);
@@ -75,14 +90,15 @@ export const executeAdmissionCommand = async ({
         return connected;
       }
       return await withCommandTimeout({
+        ...bounds,
         command: sendAdmissionRedisCommand(connected.value, [
           script,
           String(keys.length),
           ...keys,
           ...args,
         ]),
-        commandTimeoutMs,
         label: "action-admission-redis-command",
+        onAbandoned,
       });
     },
     catch: (error: unknown) => error,
@@ -107,14 +123,14 @@ const busyReplySchema = v.tuple([
   v.literal(0),
   v.pipe(v.number(), v.integer(), v.minValue(1)),
 ]);
+export const concurrencyBusyError = (retryAfterMs: number) =>
+  new ActionAdmissionError({
+    message: "Concurrent action limit reached",
+    reason: "busy",
+    retryAfterMs,
+  });
 export const concurrencyBusyRefusal = (reply: unknown) =>
-  v.is(busyReplySchema, reply)
-    ? new ActionAdmissionError({
-        message: "Concurrent action limit reached",
-        reason: "busy",
-        retryAfterMs: reply[1],
-      })
-    : null;
+  v.is(busyReplySchema, reply) ? concurrencyBusyError(reply[1]) : null;
 
 // Both keys share the organization hash slot. The operation admits to both
 // pools atomically, then expires even if the process dies before release.
@@ -145,6 +161,81 @@ redis.call("PEXPIRE", KEYS[2], ARGV[1])
 return 1
 `;
 
+/** Reply marker of `QUEUED_ACQUIRE_SCRIPT`: no slot, but a place in the line. */
+const WAITING_REPLY = 2;
+
+/**
+ * One pool whose callers may wait for a slot. KEYS, in one hash slot: the
+ * leases, the line, and until when each place in it lives. ARGV: lease ms,
+ * slots, lease id, place ms, line length.
+ *
+ * The store hands out the order: a first attempt stands behind everyone in the
+ * line, so arrival does not depend on any caller's clock or id. An attempt
+ * takes a slot only when more are free than waiters stand ahead of it, which
+ * holds for a new arrival as well.
+ *
+ * A place is kept alive by its own attempts: one that stops asking loses it
+ * after `place ms`, so a dead process cannot hold up the line; a waiter that
+ * comes back later than that joins at the end. `place ms` of zero does not
+ * wait: the attempt takes a slot or leaves the line.
+ *
+ * A failed script keeps what it already wrote. So a place is written before
+ * its rank, and a rank without a place is dropped: no rank outlives the entry
+ * that expires it.
+ */
+export const QUEUED_ACQUIRE_SCRIPT = `
+local clock = redis.call("TIME")
+local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
+redis.call("ZREMRANGEBYSCORE", KEYS[1], "-inf", now)
+redis.call("ZREMRANGEBYSCORE", KEYS[3], "-inf", now)
+for _, id in ipairs(redis.call("ZRANGE", KEYS[2], 0, -1)) do
+  if not redis.call("ZSCORE", KEYS[3], id) then
+    redis.call("ZREM", KEYS[2], id)
+  end
+end
+local active = redis.call("ZCARD", KEYS[1])
+local length = redis.call("ZCARD", KEYS[2])
+local rank = redis.call("ZRANK", KEYS[2], ARGV[3])
+local ahead = rank or length
+if active + ahead < tonumber(ARGV[2]) then
+  redis.call("ZREM", KEYS[2], ARGV[3])
+  redis.call("ZREM", KEYS[3], ARGV[3])
+  redis.call("ZADD", KEYS[1], now + tonumber(ARGV[1]), ARGV[3])
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+  return 1
+end
+local held = KEYS[1]
+if active == 0 then
+  held = KEYS[3]
+end
+local oldest = redis.call("ZRANGE", held, 0, 0, "WITHSCORES")
+local retry = math.max(1, (tonumber(oldest[2]) or now) - now)
+if tonumber(ARGV[4]) > 0 and (rank or length < tonumber(ARGV[5])) then
+  redis.call("ZADD", KEYS[3], now + tonumber(ARGV[4]), ARGV[3])
+  redis.call("PEXPIRE", KEYS[3], ARGV[4])
+  if not rank then
+    local last = redis.call("ZRANGE", KEYS[2], -1, -1, "WITHSCORES")
+    redis.call("ZADD", KEYS[2], (tonumber(last[2]) or 0) + 1, ARGV[3])
+  end
+  redis.call("PEXPIRE", KEYS[2], ARGV[4])
+  return {${WAITING_REPLY}, retry}
+end
+redis.call("ZREM", KEYS[2], ARGV[3])
+redis.call("ZREM", KEYS[3], ARGV[3])
+return {0, retry}
+`;
+
+const waitingReplySchema = v.tuple([
+  v.literal(WAITING_REPLY),
+  v.pipe(v.number(), v.integer(), v.minValue(1)),
+]);
+
+/** The refusal a waiter answers with if its wait ends without a slot. */
+export const concurrencyWaitingRefusal = (reply: unknown) =>
+  v.is(waitingReplySchema, reply)
+    ? concurrencyBusyRefusal([0, reply[1]])
+    : null;
+
 export const RENEW_SCRIPT = `
 local clock = redis.call("TIME")
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
@@ -174,8 +265,9 @@ return 1
 `;
 
 export const RELEASE_SCRIPT = `
-redis.call("ZREM", KEYS[1], ARGV[1])
-redis.call("ZREM", KEYS[2], ARGV[1])
+for _, key in ipairs(KEYS) do
+  redis.call("ZREM", key, ARGV[1])
+end
 return 1
 `;
 
@@ -367,15 +459,7 @@ export const withAcquiredConcurrencyLease = async <T>({
     scheduleRenewal(Math.max(1, Math.floor(leaseMs / 2)));
   }
 
-  let outcome: Result<T, unknown>;
-  try {
-    outcome = await Result.tryPromise({
-      try: async () => await run(controller.signal),
-      catch: (error: unknown) => error,
-    });
-  } finally {
-    stopped = true;
-    cancelScheduled();
+  const giveBack = async () => {
     await Promise.resolve(renewal);
     const released = await execute(RELEASE_SCRIPT, [leaseId]);
     if (Result.isError(released)) {
@@ -388,6 +472,23 @@ export const withAcquiredConcurrencyLease = async <T>({
       }
     } else if (released.value !== 1 && availability.type === "best_effort") {
       availability.onDegraded({ phase: "release", reason: "invalid_reply" });
+    }
+  };
+
+  let outcome: Result<T, unknown>;
+  try {
+    outcome = await Result.tryPromise({
+      try: async () => await run(controller.signal),
+      catch: (error: unknown) => error,
+    });
+  } finally {
+    stopped = true;
+    cancelScheduled();
+    if (availability.type === "best_effort") {
+      // A slow store must not hold the answer; the lease expires without it.
+      detached(giveBack, "concurrency-lease.release");
+    } else {
+      await giveBack();
     }
   }
   return settledAdmissionOutcome(outcome, controller.signal);

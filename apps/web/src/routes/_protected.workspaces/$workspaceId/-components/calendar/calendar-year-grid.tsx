@@ -114,7 +114,7 @@ const MiniMonth = ({
       <span className="hover:bg-accent/40 flex w-full flex-col rounded-lg px-2 pt-1.5 pb-2">
         <span
           className={cn(
-            "mb-1.5 text-[13px] font-semibold",
+            "mb-1.5 text-sm font-semibold",
             isCurrent && "text-primary",
           )}
         >
