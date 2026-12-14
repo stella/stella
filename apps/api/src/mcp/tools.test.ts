@@ -6058,6 +6058,7 @@ describe("OpenAI-compatible MCP tools", () => {
         nextCursor: null,
         limit: 5,
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "available",
       },
     });
@@ -6107,6 +6108,7 @@ describe("OpenAI-compatible MCP tools", () => {
       decisionId: DECISION_ID,
       page: {
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "available",
         items: [
           {
@@ -6193,6 +6195,7 @@ describe("OpenAI-compatible MCP tools", () => {
       appealReviews: noDecisionReviewFound(),
       direction: "cited_by",
       tracking: "tracked",
+      unlinkedJurisdictions: [],
       doctrineAvailability: "available",
       doctrine: "limits",
       polarity: "negative",
@@ -6252,6 +6255,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [],
         nextCursor: null,
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "available",
       },
     });
@@ -6283,6 +6287,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [],
         nextCursor: null,
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "available",
       },
     });
@@ -6359,6 +6364,7 @@ describe("OpenAI-compatible MCP tools", () => {
       decisionId: DECISION_ID,
       page: {
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "unavailable",
         items: [],
         nextCursor: null,
@@ -6397,6 +6403,7 @@ describe("OpenAI-compatible MCP tools", () => {
       decisionId: DECISION_ID,
       page: {
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "unavailable",
         items: [],
         nextCursor: "Y2l0YXRpb25fY3Vyc29yXzI",

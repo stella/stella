@@ -520,6 +520,7 @@ describe("runRegistryReadTool", () => {
       const kept: TurnAppRead[] = [];
       const answer = {
         tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "unavailable",
         appealReviews: noDecisionReviewFound(),
         decisionId: DOCUMENT_UUID,

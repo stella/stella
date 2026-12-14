@@ -44,7 +44,10 @@ import type {
   CitationTreatment,
 } from "@/api/lib/case-law/citation-vocabulary";
 import { decisionCourtAbbreviation } from "@/api/lib/case-law/court-presentation";
-import { decisionCitationTracking } from "@/api/lib/case-law/decision-citation-tracking";
+import {
+  decisionCitationTracking,
+  unlinkedCitationJurisdictions,
+} from "@/api/lib/case-law/decision-citation-tracking";
 import {
   canonicalRuleApplies,
   citationHostQueuedSql,
@@ -592,6 +595,10 @@ export const listDecisionCitationsHandler = async ({
       query: cursorQuery,
     }),
     tracking: decisionCitationTracking(subject.country)[query.direction],
+    unlinkedJurisdictions: unlinkedCitationJurisdictions(
+      subject.country,
+      query.direction,
+    ),
     doctrineAvailability: doctrineAvailable
       ? ("available" as const)
       : ("unavailable" as const),

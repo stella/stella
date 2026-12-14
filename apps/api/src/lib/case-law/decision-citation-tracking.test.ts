@@ -9,6 +9,7 @@ import {
 import {
   decisionCitationTracking,
   servedCitationCount,
+  unlinkedCitationJurisdictions,
 } from "@/api/lib/case-law/decision-citation-tracking";
 
 describe("decisionCitationTracking", () => {
@@ -47,6 +48,14 @@ describe("decisionCitationTracking", () => {
       outgoing: "not_tracked",
     });
   });
+});
+
+test("a jurisdiction whose citations stay text is named from both ends", () => {
+  expect(unlinkedCitationJurisdictions("CZE", "outgoing")).toEqual(["COE"]);
+  expect(unlinkedCitationJurisdictions("CZE", "incoming")).toEqual([]);
+  expect(unlinkedCitationJurisdictions("COE", "incoming")).toContain("CZE");
+  expect(unlinkedCitationJurisdictions("COE", "outgoing")).toEqual([]);
+  expect(unlinkedCitationJurisdictions("XXX", "outgoing")).toEqual([]);
 });
 
 test("a decision is cited zero times only where its citing decisions are read", () => {

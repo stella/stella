@@ -146,6 +146,7 @@ const noCitations = {
   limit: 50,
   items: [],
   tracking: "tracked" as const,
+  unlinkedJurisdictions: [],
   doctrineAvailability: "unavailable" as const,
 };
 const noLeadingCitations = {

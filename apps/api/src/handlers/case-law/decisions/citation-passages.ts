@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type {
   CitationEvidenceIncompleteReason,
   CitationTextIncompleteReason,
@@ -155,6 +156,8 @@ export type CitationWithPassage = Omit<
 type DecisionCitationsPage = {
   /** How far the citations in this direction are read; see its owner. */
   tracking: CitationTracking;
+  /** Jurisdictions whose citations here stay text; see its owner. */
+  unlinkedJurisdictions: readonly CaseLawJurisdiction[];
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -1211,6 +1214,7 @@ export const completeDecisionCitations = async ({
           : items.filter(({ passage }) => passage !== null),
       nextCursor: gated.page.nextCursor,
       tracking: gated.page.tracking,
+      unlinkedJurisdictions: gated.page.unlinkedJurisdictions,
       doctrineAvailability: gated.page.doctrineAvailability,
       ...(passageFilter === undefined
         ? {}
