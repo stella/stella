@@ -102,6 +102,9 @@ export const observeLink = (
 const awaitsWrite = ({ status }: ObservedLink): boolean =>
   status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked;
 
+export const sameContentTag = (stored: string | null, current: string | null) =>
+  current !== null && current === stored;
+
 /**
  * The item carries an ETag the link has not seen. With the content tag the
  * document already holds, only the item's metadata changed (a rename, a
@@ -119,6 +122,6 @@ const observeCurrent = (
     { type: typeof REMOTE_OBSERVATION.current }
   >,
 ): LinkChange =>
-  cTag !== null && link.remoteCtag !== null && cTag === link.remoteCtag
+  sameContentTag(link.remoteCtag, cTag)
     ? { type: LINK_CHANGE.inSync, remoteEtag: eTag, remoteCtag: cTag }
     : { type: LINK_CHANGE.remoteAhead, seenEtag: eTag };
