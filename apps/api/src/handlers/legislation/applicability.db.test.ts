@@ -1123,11 +1123,11 @@ describe("stored wording evidence across the public route and read_statute", () 
       context: asTestRaw<AuthorizedMcpRequestContext>({ testDependencies }),
     });
     if (isMcpEgressPlan(result)) {
-      return panic("Expected a finished statute read");
+      panic("Expected a finished statute read");
     }
     const content = serializeToolResult(result).content.at(0);
     if (content?.type !== "text") {
-      return panic("Missing statute answer");
+      panic("Missing statute answer");
     }
     const tool: unknown = JSON.parse(content.text);
     if (entry.reason !== undefined) {

@@ -77,6 +77,7 @@ export const wordingMiss = ({
 }: WindowRead) => {
   const basis = {
     ...wordingBasis({ scope, asOf }),
+    asOf,
     sourceDocument,
     ...(previousEndExclusive === null ? {} : { previousEndExclusive }),
     ...(nextStart === null ? {} : { nextStart }),
