@@ -719,6 +719,7 @@ const pairEvidence = (
   const lexemes = new Set<string>();
   let garbled = false;
   let unresolvedOccurrences = 0;
+  let unresolvedForeign = 0;
   let doubleLayered = 0;
   const samples: RepairedSpan[] = [];
   const repairs = new Map<string, string>();
@@ -731,6 +732,9 @@ const pairEvidence = (
     });
     if (repair.status === "unrepaired") {
       unresolvedOccurrences += stat.count;
+      if (wordClass === "foreign") {
+        unresolvedForeign += stat.count;
+      }
       continue;
     }
     fixedOccurrences += stat.count;
@@ -750,6 +754,10 @@ const pairEvidence = (
     }
   }
   if (
+    // A letter-only hypothesis must also explain the other foreign words.
+    // In a translated name one letter may map to a native letter by chance
+    // while the same decoding leaves the surrounding words unexplained.
+    (!garbled && lexicalOccurrences < FIXED_PER_DAMAGED * unresolvedForeign) ||
     lexicalOccurrences < MIN_FIXED_OCCURRENCES ||
     lexemes.size < (garbled ? MIN_FIXED_WORDS : MIN_FOREIGN_WORDS)
   ) {
