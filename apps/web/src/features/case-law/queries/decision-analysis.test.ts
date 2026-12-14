@@ -123,36 +123,37 @@ const refetchDecision = async (queryClient: QueryClient) => {
 
 describe("the AI permission of a served decision", () => {
   const PERMITS_NOTHING = { text: false, publisherFields: false };
-
-  test.each([
-    ["stated", { aiUse: { text: true, publisherFields: true } }],
-    ["stated apart", { aiUse: { text: false, publisherFields: true } }],
-  ])("%s is read as served", async (_case, decisionFields) => {
+  const readWith = async (decisionFields: Record<string, unknown>) => {
     mockReads({
       analysisAnswers: [],
       decisionFields,
       decisionVersions: [VERSION_1],
     });
-    const decision = await newQueryClient().query(decisionOptions(DECISION_ID));
-    expect(decision.aiUse).toEqual(decisionFields.aiUse);
-  });
+    return await newQueryClient().query(decisionOptions(DECISION_ID));
+  };
+
+  for (const aiUse of [
+    { text: true, publisherFields: true },
+    { text: false, publisherFields: true },
+  ]) {
+    test(`text ${String(aiUse.text)} is read as served`, async () => {
+      expect((await readWith({ aiUse })).aiUse).toEqual(aiUse);
+    });
+  }
 
   // The API and the web roll out together, not in order.
-  test.each([
-    ["absent", {}],
-    ["stated on the source", { source: { allowsDerivedAi: true } }],
-    ["incomplete", { aiUse: { text: true } }],
-    ["not a permission", { aiUse: true }],
-  ])("%s permits nothing and keeps the decision", async (_case, fields) => {
-    mockReads({
-      analysisAnswers: [],
-      decisionFields: fields,
-      decisionVersions: [VERSION_1],
+  for (const [name, fields] of [
+    ["an absent permission", {}],
+    ["one stated on the source", { source: { allowsDerivedAi: true } }],
+    ["an incomplete one", { aiUse: { text: true } }],
+    ["a value that is none", { aiUse: true }],
+  ] as const) {
+    test(`${name} permits nothing and keeps the decision`, async () => {
+      const decision = await readWith(fields);
+      expect(decision.aiUse).toEqual(PERMITS_NOTHING);
+      expect(decision.caseNumber).toBe("1 A 1/2026");
     });
-    const decision = await newQueryClient().query(decisionOptions(DECISION_ID));
-    expect(decision.aiUse).toEqual(PERMITS_NOTHING);
-    expect(decision.caseNumber).toBe("1 A 1/2026");
-  });
+  }
 });
 
 describe("decision analysis query", () => {
