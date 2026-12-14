@@ -901,7 +901,7 @@ mechanics, and similar), not gaps in coverage.
 | --- | --- |
 | account_lifecycle | 7 |
 | agent_autonomy_ceiling | 4 |
-| assistant_chat | 28 |
+| assistant_chat | 30 |
 | auth_plumbing | 66 |
 | billing_ui | 1 |
 | chat_thread_ui | 43 |

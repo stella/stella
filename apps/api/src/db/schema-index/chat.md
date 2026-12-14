@@ -4,349 +4,360 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## chat_threads · `chatThreads` · chat.ts:240 · rls
+## chat_threads · `chatThreads` · chat.ts:242 · rls
 
 ```text
-chat_threads.id                       pUuid               pk,not null             chat.ts:243
-chat_threads.workspace_id             safeWorkspaceId     fk,null                 chat.ts:244
-chat_threads.user_id                  text                fk,not null             chat.ts:250
-chat_threads.organization_id          safeOrganizationId  fk,not null             chat.ts:254
-chat_threads.active_skill             jsonb               null                    chat.ts:258  Skill selected when the thread starts; null means an ordinary chat.
-chat_threads.title                    varchar             not null                chat.ts:262
-chat_threads.generation_provenance    jsonb               null                    chat.ts:264  Per-value generated or authored origin; null and missing slots are legacy.
-chat_threads.title_source             varchar             default,not null        chat.ts:271  Provenance of `title`; gates whether background AI titling may replace it.
-chat_threads.rollback_token           text                null                    chat.ts:281  A successful mutation adopts a newly created thread, preventing the creating request's disconnect compensation from deleting changed state.
-chat_threads.context_matter_ids       safeWorkspaceId     array,default,not null  chat.ts:291  Matters the chat draws context from.
-chat_threads.data_workspace_ids       safeWorkspaceId     array,default,not null  chat.ts:303  Workspaces whose content (citations, document excerpts) is embedded in this thread.
-chat_threads.web_search_enabled       boolean             default,not null        chat.ts:315  Per-thread opt-in for the chat web-search tools.
-chat_threads.chat_model               text                null                    chat.ts:326  Per-thread chat-role model override, encoded as `"<provider>::<modelId>"` (same encoding as the org AI config's dev model selector).
-chat_threads.chat_reasoning_effort    text                null                    chat.ts:332  Explicit effort for a manual `chatModel` selection.
-chat_threads.chat_run_target          varchar             null                    chat.ts:339  Superseded by `chat_local_run_target` and no longer read or written; dropped in a later release, once no running API task selects it.
-chat_threads.chat_local_run_target    jsonb               null                    chat.ts:345  Where the thread's turns run: the coding-agent harness on the member's computer, its model and permission mode, shaped and read back by the contract's `chatLoc…
-chat_threads.chat_cloud_approvals     text                null                    chat.ts:353  The permission level of the thread's turns on stella's own models (`ChatCloudRunTarget.approvals`): what chat may do in the member's browser without asking.
-chat_threads.recap_text               text                null                    chat.ts:367  Cached "where you left off" recap, shown as subtle grey text below the last message when the user reopens this thread after a gap (see RECAP_STALENESS_THRESHOL…
-chat_threads.recap_message_id         safeUuid            null                    chat.ts:368
-chat_threads.recap_prompt_version     smallint            null                    chat.ts:369
-chat_threads.recap_generated_at       timestamptz         null                    chat.ts:370
-chat_threads.used_anonymization       boolean             default,not null        chat.ts:371
-chat_threads.parent_thread_id         safeUuid            fk,null                 chat.ts:382  Provenance of a thread created by forking another one at a chosen message.
-chat_threads.forked_from_message_id   safeUuid            null                    chat.ts:386
-chat_threads.subject_decision_id      safeUuid            null                    chat.ts:396  The case-law decision this chat is about: the reader's decision chat sends it with its first message, and the thread keeps it so history can show the decision…
-chat_threads.compaction_scheduled_at  timestamptz         null                    chat.ts:405  Durable queue address for incremental thread compaction.
-chat_threads.compaction_attempted_at  timestamptz         null                    chat.ts:411  When the compactor last attempted this thread.
-chat_threads.compaction_attempts      integer             default,not null        chat.ts:418  Consecutive failed compaction attempts, reset by any run that makes progress.
-chat_threads.compaction_epoch         integer             default,not null        chat.ts:430  Bumped whenever an edit, replay, or delete invalidates the checkpoint chain.
-chat_threads.last_read_at             timestamptz         default,null            chat.ts:439  When the thread's reader last had it open.
-chat_threads.pinned_at                timestamptz         null                    chat.ts:441  When the reader pinned the chat to the top of their list; null when it is not pinned.
-chat_threads.last_turn_ordinal        integer             null                    chat.ts:448  The largest `chat_turns.ordinal` the thread has given out; null until it gives out its first.
-chat_threads.created_at               timestamptz         default,not null        chat.ts:449
-chat_threads.updated_at               timestamptz         default,not null        chat.ts:450
+chat_threads.id                       pUuid               pk,not null             chat.ts:245
+chat_threads.workspace_id             safeWorkspaceId     fk,null                 chat.ts:246
+chat_threads.user_id                  text                fk,not null             chat.ts:252
+chat_threads.organization_id          safeOrganizationId  fk,not null             chat.ts:256
+chat_threads.active_skill             jsonb               null                    chat.ts:260  Skill selected when the thread starts; null means an ordinary chat.
+chat_threads.title                    varchar             not null                chat.ts:264
+chat_threads.generation_provenance    jsonb               null                    chat.ts:266  Per-value generated or authored origin; null and missing slots are legacy.
+chat_threads.title_source             varchar             default,not null        chat.ts:273  Provenance of `title`; gates whether background AI titling may replace it.
+chat_threads.rollback_token           text                null                    chat.ts:283  A successful mutation adopts a newly created thread, preventing the creating request's disconnect compensation from deleting changed state.
+chat_threads.context_matter_ids       safeWorkspaceId     array,default,not null  chat.ts:293  Matters the chat draws context from.
+chat_threads.data_workspace_ids       safeWorkspaceId     array,default,not null  chat.ts:305  Workspaces whose content (citations, document excerpts) is embedded in this thread.
+chat_threads.web_search_enabled       boolean             default,not null        chat.ts:317  Per-thread opt-in for the chat web-search tools.
+chat_threads.chat_model               text                null                    chat.ts:328  Per-thread chat-role model override, encoded as `"<provider>::<modelId>"` (same encoding as the org AI config's dev model selector).
+chat_threads.chat_reasoning_effort    text                null                    chat.ts:334  Explicit effort for a manual `chatModel` selection.
+chat_threads.chat_run_target          varchar             null                    chat.ts:341  Superseded by `chat_local_run_target` and no longer read or written; dropped in a later release, once no running API task selects it.
+chat_threads.chat_local_run_target    jsonb               null                    chat.ts:347  Where the thread's turns run: the coding-agent harness on the member's computer, its model and permission mode, shaped and read back by the contract's `chatLoc…
+chat_threads.chat_cloud_approvals     text                null                    chat.ts:355  The permission level of the thread's turns on stella's own models (`ChatCloudRunTarget.approvals`): what chat may do in the member's browser without asking.
+chat_threads.recap_text               text                null                    chat.ts:369  Cached "where you left off" recap, shown as subtle grey text below the last message when the user reopens this thread after a gap (see RECAP_STALENESS_THRESHOL…
+chat_threads.recap_message_id         safeUuid            null                    chat.ts:370
+chat_threads.recap_prompt_version     smallint            null                    chat.ts:371
+chat_threads.recap_generated_at       timestamptz         null                    chat.ts:372
+chat_threads.used_anonymization       boolean             default,not null        chat.ts:373
+chat_threads.parent_thread_id         safeUuid            fk,null                 chat.ts:384  Provenance of a thread created by forking another one at a chosen message.
+chat_threads.forked_from_message_id   safeUuid            null                    chat.ts:388
+chat_threads.subject_decision_id      safeUuid            null                    chat.ts:398  The case-law decision this chat is about: the reader's decision chat sends it with its first message, and the thread keeps it so history can show the decision…
+chat_threads.compaction_scheduled_at  timestamptz         null                    chat.ts:407  Durable queue address for incremental thread compaction.
+chat_threads.compaction_attempted_at  timestamptz         null                    chat.ts:413  When the compactor last attempted this thread.
+chat_threads.compaction_attempts      integer             default,not null        chat.ts:420  Consecutive failed compaction attempts, reset by any run that makes progress.
+chat_threads.compaction_epoch         integer             default,not null        chat.ts:432  Bumped whenever an edit, replay, or delete invalidates the checkpoint chain.
+chat_threads.last_read_at             timestamptz         default,null            chat.ts:441  When the thread's reader last had it open.
+chat_threads.pinned_at                timestamptz         null                    chat.ts:443  When the reader pinned the chat to the top of their list; null when it is not pinned.
+chat_threads.last_turn_ordinal        integer             null                    chat.ts:450  The largest `chat_turns.ordinal` the thread has given out; null until it gives out its first.
+chat_threads.created_at               timestamptz         default,not null        chat.ts:451
+chat_threads.updated_at               timestamptz         default,not null        chat.ts:452
 ```
 
-## chat_messages · `chatMessages` · chat.ts:536 · rls
+## chat_messages · `chatMessages` · chat.ts:538 · rls
 
 ```text
-chat_messages.id                          pUuid             pk,not null       chat.ts:539
-chat_messages.thread_id                   safeUuid          fk,not null       chat.ts:540
-chat_messages.workspace_id                safeWorkspaceId   fk,null           chat.ts:545
-chat_messages.user_id                     text              fk,not null       chat.ts:551
-chat_messages.role                        varchar           not null          chat.ts:555
-chat_messages.content                     chatContentJsonb  not null          chat.ts:556
-chat_messages.revision                    integer           default,not null  chat.ts:558  Number of accepted edits; zero denotes the original answer.
-chat_messages.memory_extraction_eligible  boolean           default,not null  chat.ts:562  Captured when content is written.
-chat_messages.created_at                  timestamptz       default,not null  chat.ts:569
+chat_messages.id                          pUuid             pk,not null       chat.ts:541
+chat_messages.thread_id                   safeUuid          fk,not null       chat.ts:542
+chat_messages.workspace_id                safeWorkspaceId   fk,null           chat.ts:547
+chat_messages.user_id                     text              fk,not null       chat.ts:553
+chat_messages.role                        varchar           not null          chat.ts:557
+chat_messages.content                     chatContentJsonb  not null          chat.ts:558
+chat_messages.revision                    integer           default,not null  chat.ts:560  Number of accepted edits; zero denotes the original answer.
+chat_messages.memory_extraction_eligible  boolean           default,not null  chat.ts:564  Captured when content is written.
+chat_messages.created_at                  timestamptz       default,not null  chat.ts:571
 ```
 
-## chat_content_v3_backfill_receipts · `chatContentV3BackfillReceipts` · chat.ts:608 · rls
+## chat_content_v3_backfill_receipts · `chatContentV3BackfillReceipts` · chat.ts:610 · rls
 
 Owner-only repair receipts retain identifiers and fixed reasons after deletion, never chat content.
 
 ```text
-chat_content_v3_backfill_receipts.source           text                not null          chat.ts:611
-chat_content_v3_backfill_receipts.row_id           uuid                not null          chat.ts:612
-chat_content_v3_backfill_receipts.message_id       safeUuid            not null          chat.ts:613
-chat_content_v3_backfill_receipts.organization_id  safeOrganizationId  fk,not null       chat.ts:614
-chat_content_v3_backfill_receipts.from_version     integer             null              chat.ts:616  Null means the stored value has no recognizable integer version.
-chat_content_v3_backfill_receipts.outcome          text                not null          chat.ts:617
-chat_content_v3_backfill_receipts.reason           text                not null          chat.ts:618
-chat_content_v3_backfill_receipts.recorded_at      timestamptz         default,not null  chat.ts:619
+chat_content_v3_backfill_receipts.source           text                not null          chat.ts:613
+chat_content_v3_backfill_receipts.row_id           uuid                not null          chat.ts:614
+chat_content_v3_backfill_receipts.message_id       safeUuid            not null          chat.ts:615
+chat_content_v3_backfill_receipts.organization_id  safeOrganizationId  fk,not null       chat.ts:616
+chat_content_v3_backfill_receipts.from_version     integer             null              chat.ts:618  Null means the stored value has no recognizable integer version.
+chat_content_v3_backfill_receipts.outcome          text                not null          chat.ts:619
+chat_content_v3_backfill_receipts.reason           text                not null          chat.ts:620
+chat_content_v3_backfill_receipts.recorded_at      timestamptz         default,not null  chat.ts:621
 ```
 
-## chat_message_rewrites · `chatMessageRewrites` · chat.ts:677 · rls
+## chat_message_rewrites · `chatMessageRewrites` · chat.ts:679 · rls
 
 The messages a rewrite (an edit or a regeneration) in a shared thread replaced or removed, kept as they stood, one row each and grouped by `rewriteId`, so noth…
 
 ```text
-chat_message_rewrites.id                   pUuid             pk,not null       chat.ts:680
-chat_message_rewrites.rewrite_id           safeUuid          not null          chat.ts:681
-chat_message_rewrites.thread_id            safeUuid          fk,not null       chat.ts:682
-chat_message_rewrites.message_id           safeUuid          not null          chat.ts:686  The message's own id; it may no longer be in the thread.
-chat_message_rewrites.fate                 varchar           not null          chat.ts:687
-chat_message_rewrites.kind                 varchar           not null          chat.ts:688
-chat_message_rewrites.role                 varchar           not null          chat.ts:689
-chat_message_rewrites.author_user_id       text              fk,null           chat.ts:691  Who wrote the message (for an answer, who asked for it).
-chat_message_rewrites.editor_user_id       text              fk,null           chat.ts:695  Who sent the rewrite.
-chat_message_rewrites.content              chatContentJsonb  not null          chat.ts:698
-chat_message_rewrites.message_created_at   timestamptz       not null          chat.ts:699
-chat_message_rewrites.created_at           timestamptz       default,not null  chat.ts:704  When the rewrite was kept: the start of the statement that kept it, taken under the thread lock, so rewrites order as they were made.
-chat_message_rewrites.kept_in_transaction  xid8              default,not null  chat.ts:711  The transaction that kept the row: a writer deletes a message their rewrite kept only in that same transaction (`chat_message_delete`).
+chat_message_rewrites.id                   pUuid             pk,not null       chat.ts:682
+chat_message_rewrites.rewrite_id           safeUuid          not null          chat.ts:683
+chat_message_rewrites.thread_id            safeUuid          fk,not null       chat.ts:684
+chat_message_rewrites.message_id           safeUuid          not null          chat.ts:688  The message's own id; it may no longer be in the thread.
+chat_message_rewrites.fate                 varchar           not null          chat.ts:689
+chat_message_rewrites.kind                 varchar           not null          chat.ts:690
+chat_message_rewrites.role                 varchar           not null          chat.ts:691
+chat_message_rewrites.author_user_id       text              fk,null           chat.ts:693  Who wrote the message (for an answer, who asked for it).
+chat_message_rewrites.editor_user_id       text              fk,null           chat.ts:697  Who sent the rewrite.
+chat_message_rewrites.content              chatContentJsonb  not null          chat.ts:700
+chat_message_rewrites.message_created_at   timestamptz       not null          chat.ts:701
+chat_message_rewrites.created_at           timestamptz       default,not null  chat.ts:706  When the rewrite was kept: the start of the statement that kept it, taken under the thread lock, so rewrites order as they were made.
+chat_message_rewrites.kept_in_transaction  xid8              default,not null  chat.ts:713  The transaction that kept the row: a writer deletes a message their rewrite kept only in that same transaction (`chat_message_delete`).
 ```
 
-## chat_message_revisions · `chatMessageRevisions` · chat.ts:741 · rls
+## chat_message_revisions · `chatMessageRevisions` · chat.ts:743 · rls
 
 Immutable snapshots of the content replaced by each accepted edit.
 
 ```text
-chat_message_revisions.id            pUuid             pk,not null       chat.ts:744
-chat_message_revisions.message_id    safeUuid          fk,not null       chat.ts:745
-chat_message_revisions.thread_id     safeUuid          fk,not null       chat.ts:746
-chat_message_revisions.workspace_id  safeWorkspaceId   fk,null           chat.ts:749
-chat_message_revisions.revision      integer           not null          chat.ts:756  Revision of the replaced content; revision zero is the original.
-chat_message_revisions.content       chatContentJsonb  not null          chat.ts:757
-chat_message_revisions.edit          jsonb             not null          chat.ts:758
-chat_message_revisions.created_by    text              fk,null           chat.ts:759
-chat_message_revisions.created_at    timestamptz       default,not null  chat.ts:762
+chat_message_revisions.id            pUuid             pk,not null       chat.ts:746
+chat_message_revisions.message_id    safeUuid          fk,not null       chat.ts:747
+chat_message_revisions.thread_id     safeUuid          fk,not null       chat.ts:748
+chat_message_revisions.workspace_id  safeWorkspaceId   fk,null           chat.ts:751
+chat_message_revisions.revision      integer           not null          chat.ts:758  Revision of the replaced content; revision zero is the original.
+chat_message_revisions.content       chatContentJsonb  not null          chat.ts:759
+chat_message_revisions.edit          jsonb             not null          chat.ts:760
+chat_message_revisions.created_by    text              fk,null           chat.ts:761
+chat_message_revisions.created_at    timestamptz       default,not null  chat.ts:764
 ```
 
-## chat_turns · `chatTurns` · chat.ts:801 · rls
+## chat_turns · `chatTurns` · chat.ts:803 · rls
 
 Durable ownership and settlement for one assistant turn.
 
 ```text
-chat_turns.id                        pUuid               pk,not null       chat.ts:804
-chat_turns.organization_id           safeOrganizationId  fk,not null       chat.ts:805
-chat_turns.workspace_id              safeWorkspaceId     fk,null           chat.ts:808
-chat_turns.user_id                   text                fk,not null       chat.ts:814
-chat_turns.thread_id                 safeUuid            fk,not null       chat.ts:818
-chat_turns.user_message_id           safeUuid            fk,not null       chat.ts:821
-chat_turns.assistant_message_id      safeUuid            fk,null           chat.ts:822
-chat_turns.timing_message_id         safeUuid            fk,null           chat.ts:823
-chat_turns.active_duration_ms        bigint              null              chat.ts:824
-chat_turns.active_started_at         timestamptz         null              chat.ts:825
-chat_turns.status                    text                default,not null  chat.ts:826
-chat_turns.execution_id              uuid                null              chat.ts:827
-chat_turns.lease_expires_at          timestamptz         null              chat.ts:828
-chat_turns.interaction_type          text                null              chat.ts:829
-chat_turns.interaction_tool_call_id  text                null              chat.ts:832
-chat_turns.failure_code              text                null              chat.ts:833
-chat_turns.failure_retryable         boolean             null              chat.ts:834
-chat_turns.cancellation_reason       text                null              chat.ts:835
-chat_turns.interruption_reason       text                null              chat.ts:838
-chat_turns.settled_at                timestamptz         null              chat.ts:841
-chat_turns.cancel_requested_at       timestamptz         null              chat.ts:843  The first stop request; the execution owner settles on it.
-chat_turns.run_id                    text                null              chat.ts:848  The client-minted id of the turn's latest run, bound when the run starts and kept once the turn settles.
-chat_turns.ordinal                   integer             null              chat.ts:859  The turn's position in its thread by acceptance: unique in the thread, larger for a later turn, never given out twice.
-chat_turns.created_at                timestamptz         default,not null  chat.ts:860
-chat_turns.updated_at                timestamptz         default,not null  chat.ts:861
+chat_turns.id                        pUuid               pk,not null       chat.ts:806
+chat_turns.organization_id           safeOrganizationId  fk,not null       chat.ts:807
+chat_turns.workspace_id              safeWorkspaceId     fk,null           chat.ts:810
+chat_turns.user_id                   text                fk,not null       chat.ts:816
+chat_turns.thread_id                 safeUuid            fk,not null       chat.ts:820
+chat_turns.user_message_id           safeUuid            fk,not null       chat.ts:823
+chat_turns.assistant_message_id      safeUuid            fk,null           chat.ts:824
+chat_turns.timing_message_id         safeUuid            fk,null           chat.ts:825
+chat_turns.active_duration_ms        bigint              null              chat.ts:826
+chat_turns.active_started_at         timestamptz         null              chat.ts:827
+chat_turns.status                    text                default,not null  chat.ts:828
+chat_turns.execution_id              uuid                null              chat.ts:829
+chat_turns.lease_expires_at          timestamptz         null              chat.ts:830
+chat_turns.interaction_type          text                null              chat.ts:831
+chat_turns.interaction_tool_call_id  text                null              chat.ts:834
+chat_turns.failure_code              text                null              chat.ts:835
+chat_turns.failure_retryable         boolean             null              chat.ts:836
+chat_turns.cancellation_reason       text                null              chat.ts:837
+chat_turns.interruption_reason       text                null              chat.ts:840
+chat_turns.settled_at                timestamptz         null              chat.ts:843
+chat_turns.cancel_requested_at       timestamptz         null              chat.ts:845  The first stop request; the execution owner settles on it.
+chat_turns.run_id                    text                null              chat.ts:850  The client-minted id of the turn's latest run, bound when the run starts and kept once the turn settles.
+chat_turns.ordinal                   integer             null              chat.ts:861  The turn's position in its thread by acceptance: unique in the thread, larger for a later turn, never given out twice.
+chat_turns.created_at                timestamptz         default,not null  chat.ts:862
+chat_turns.updated_at                timestamptz         default,not null  chat.ts:863
 ```
 
-## chat_queued_messages · `chatQueuedMessages` · chat.ts:1005 · rls
+## chat_queued_messages · `chatQueuedMessages` · chat.ts:1007 · rls
 
 A message a member queued in a thread, waiting to be sent.
 
 ```text
-chat_queued_messages.id                 pUuid               pk,not null             chat.ts:1009  The id the message is stored under once sent; minted by the client.
-chat_queued_messages.organization_id    safeOrganizationId  fk,not null             chat.ts:1010
-chat_queued_messages.workspace_id       safeWorkspaceId     fk,null                 chat.ts:1013
-chat_queued_messages.user_id            text                fk,not null             chat.ts:1017
-chat_queued_messages.thread_id          safeUuid            fk,not null             chat.ts:1021
-chat_queued_messages.position           integer             not null                chat.ts:1025  Order in the thread's queue, 1..n, rewritten under the thread lock.
-chat_queued_messages.request            jsonb               not null                chat.ts:1027  The send the member queued, without its thread and run (validated on read).
-chat_queued_messages.revision           integer             default,not null        chat.ts:1029  Raised by every edit; a send and an edit name the revision they read.
-chat_queued_messages.uploaded_file_ids  safeUuid            array,default,not null  chat.ts:1035  The chat files the enqueue stored for this message's inline files.
-chat_queued_messages.steered_revision   integer             null                    chat.ts:1044  The revision handed to a running turn as a steer, until the run says whether it took it: taken, the message leaves the queue at that revision; refused, the mar…
-chat_queued_messages.swept_at           timestamptz         null                    chat.ts:1046  When a queue sweep last tried this thread's queue; the next sweep tries the oldest first.
-chat_queued_messages.created_at         timestamptz         default,not null        chat.ts:1047
-chat_queued_messages.updated_at         timestamptz         default,not null        chat.ts:1048
+chat_queued_messages.id                 pUuid               pk,not null             chat.ts:1011  The id the message is stored under once sent; minted by the client.
+chat_queued_messages.organization_id    safeOrganizationId  fk,not null             chat.ts:1012
+chat_queued_messages.workspace_id       safeWorkspaceId     fk,null                 chat.ts:1015
+chat_queued_messages.user_id            text                fk,not null             chat.ts:1019
+chat_queued_messages.thread_id          safeUuid            fk,not null             chat.ts:1023
+chat_queued_messages.position           integer             not null                chat.ts:1027  Order in the thread's queue, 1..n, rewritten under the thread lock.
+chat_queued_messages.request            jsonb               not null                chat.ts:1029  The send the member queued, without its thread and run (validated on read).
+chat_queued_messages.revision           integer             default,not null        chat.ts:1031  Raised by every edit; a send and an edit name the revision they read.
+chat_queued_messages.uploaded_file_ids  safeUuid            array,default,not null  chat.ts:1037  The chat files the enqueue stored for this message's inline files.
+chat_queued_messages.steered_revision   integer             null                    chat.ts:1046  The revision handed to a running turn as a steer, until the run says whether it took it: taken, the message leaves the queue at that revision; refused, the mar…
+chat_queued_messages.swept_at           timestamptz         null                    chat.ts:1048  When a queue sweep last tried this thread's queue; the next sweep tries the oldest first.
+chat_queued_messages.created_at         timestamptz         default,not null        chat.ts:1049
+chat_queued_messages.updated_at         timestamptz         default,not null        chat.ts:1050
 ```
 
-## chat_queue_holds · `chatQueueHolds` · chat.ts:1083 · rls
+## chat_queue_holds · `chatQueueHolds` · chat.ts:1085 · rls
 
 Why a thread's queue waits although its turn ended.
 
 ```text
-chat_queue_holds.thread_id          safeUuid            pk,fk,not null    chat.ts:1086
-chat_queue_holds.organization_id    safeOrganizationId  fk,not null       chat.ts:1089
-chat_queue_holds.workspace_id       safeWorkspaceId     fk,null           chat.ts:1092
-chat_queue_holds.user_id            text                fk,not null       chat.ts:1096
-chat_queue_holds.reason             text                not null          chat.ts:1100
-chat_queue_holds.turn_id            safeUuid            fk,null           chat.ts:1102  The turn whose end held the queue (`turn-failed`, `turn-interrupted`).
-chat_queue_holds.queued_message_id  safeUuid            null              chat.ts:1106  The queued message whose send was refused (`send-refused`).
-chat_queue_holds.refusal_code       text                null              chat.ts:1108  Why that send was refused, as the send's error code.
-chat_queue_holds.created_at         timestamptz         default,not null  chat.ts:1109
+chat_queue_holds.thread_id          safeUuid            pk,fk,not null    chat.ts:1088
+chat_queue_holds.organization_id    safeOrganizationId  fk,not null       chat.ts:1091
+chat_queue_holds.workspace_id       safeWorkspaceId     fk,null           chat.ts:1094
+chat_queue_holds.user_id            text                fk,not null       chat.ts:1098
+chat_queue_holds.reason             text                not null          chat.ts:1102
+chat_queue_holds.turn_id            safeUuid            fk,null           chat.ts:1104  The turn whose end held the queue (`turn-failed`, `turn-interrupted`).
+chat_queue_holds.queued_message_id  safeUuid            null              chat.ts:1108  The queued message whose send was refused (`send-refused`).
+chat_queue_holds.refusal_code       text                null              chat.ts:1110  Why that send was refused, as the send's error code.
+chat_queue_holds.created_at         timestamptz         default,not null  chat.ts:1111
 ```
 
-## chat_command_receipts · `chatCommandReceipts` · chat.ts:1154 · rls
+## chat_command_receipts · `chatCommandReceipts` · chat.ts:1156 · rls
 
 That a member's chat command (a send, an answer) was accepted, under the id the client chose for it, so a retry after a lost response is answered with the turn…
 
 ```text
-chat_command_receipts.command_id       uuid                pk,not null       chat.ts:1158  The id the client minted for the command; its retries send it again.
-chat_command_receipts.organization_id  safeOrganizationId  fk,not null       chat.ts:1159
-chat_command_receipts.user_id          text                fk,not null       chat.ts:1162
-chat_command_receipts.thread_id        safeUuid            fk,not null       chat.ts:1166
-chat_command_receipts.turn_id          safeUuid            fk,null           chat.ts:1174  The turn the command started (a send) or continued (an answer); null once that turn was removed from the thread (an edit from an earlier message), when the rec…
-chat_command_receipts.command_type     text                not null          chat.ts:1178  `send` or `answer` (`CHAT_COMMAND_TYPES`).
-chat_command_receipts.accepted_at      timestamptz         default,not null  chat.ts:1179
+chat_command_receipts.command_id       uuid                pk,not null       chat.ts:1160  The id the client minted for the command; its retries send it again.
+chat_command_receipts.organization_id  safeOrganizationId  fk,not null       chat.ts:1161
+chat_command_receipts.user_id          text                fk,not null       chat.ts:1164
+chat_command_receipts.thread_id        safeUuid            fk,not null       chat.ts:1168
+chat_command_receipts.turn_id          safeUuid            fk,null           chat.ts:1176  The turn the command started (a send) or continued (an answer); null once that turn was removed from the thread (an edit from an earlier message), when the rec…
+chat_command_receipts.command_type     text                not null          chat.ts:1180  `send` or `answer` (`CHAT_COMMAND_TYPES`).
+chat_command_receipts.accepted_at      timestamptz         default,not null  chat.ts:1181
 ```
 
-## chat_run_logs · `chatRunLogs` · chat.ts:1210 · rls
+## chat_run_logs · `chatRunLogs` · chat.ts:1212 · rls
 
 Transient delivery log for one execution run; the turn remains authoritative.
 
 ```text
-chat_run_logs.organization_id    safeOrganizationId  not null          chat.ts:1213
-chat_run_logs.run_id             text                not null          chat.ts:1214
-chat_run_logs.turn_id            safeUuid            fk,not null       chat.ts:1215
-chat_run_logs.next_seq           bigint              default,not null  chat.ts:1218
-chat_run_logs.bytes_used         bigint              default,not null  chat.ts:1219
-chat_run_logs.reference_summary  jsonb               default,not null  chat.ts:1221  Older producers use legacy mode; current producers explicitly start checkpointed summaries.
-chat_run_logs.created_at         timestamptz         default,not null  chat.ts:1225
-chat_run_logs.closed_at          timestamptz         null              chat.ts:1226
+chat_run_logs.organization_id    safeOrganizationId  not null          chat.ts:1215
+chat_run_logs.run_id             text                not null          chat.ts:1216
+chat_run_logs.turn_id            safeUuid            fk,not null       chat.ts:1217
+chat_run_logs.next_seq           bigint              default,not null  chat.ts:1220
+chat_run_logs.bytes_used         bigint              default,not null  chat.ts:1221
+chat_run_logs.reference_summary  jsonb               default,not null  chat.ts:1223  Older producers use legacy mode; current producers explicitly start checkpointed summaries.
+chat_run_logs.created_at         timestamptz         default,not null  chat.ts:1227
+chat_run_logs.closed_at          timestamptz         null              chat.ts:1228
 ```
 
-## chat_run_log_entries · `chatRunLogEntries` · chat.ts:1263 · rls
+## chat_run_log_entries · `chatRunLogEntries` · chat.ts:1265 · rls
 
 Ordered chunks; deleting a log header removes its whole transient prefix.
 
 ```text
-chat_run_log_entries.organization_id               safeOrganizationId  fk,not null  chat.ts:1266
-chat_run_log_entries.run_id                        text                fk,not null  chat.ts:1267
-chat_run_log_entries.seq                           bigint              not null     chat.ts:1268
-chat_run_log_entries.batch_id                      uuid                not null     chat.ts:1269
-chat_run_log_entries.batch_index                   integer             not null     chat.ts:1270
-chat_run_log_entries.chunk                         jsonb               not null     chat.ts:1271
-chat_run_log_entries.text_message_end_seq          bigint              null         chat.ts:1273  Exclusive message end; NULL means no end has been recorded.
-chat_run_log_entries.text_boundary_initialization  text                null         chat.ts:1275  Recorded boundary initialization; NULL awaits the online repair for text starts.
+chat_run_log_entries.organization_id               safeOrganizationId  fk,not null  chat.ts:1268
+chat_run_log_entries.run_id                        text                fk,not null  chat.ts:1269
+chat_run_log_entries.seq                           bigint              not null     chat.ts:1270
+chat_run_log_entries.batch_id                      uuid                not null     chat.ts:1271
+chat_run_log_entries.batch_index                   integer             not null     chat.ts:1272
+chat_run_log_entries.chunk                         jsonb               not null     chat.ts:1273
+chat_run_log_entries.text_message_end_seq          bigint              null         chat.ts:1275  Exclusive message end; NULL means no end has been recorded.
+chat_run_log_entries.text_boundary_initialization  text                null         chat.ts:1277  Recorded boundary initialization; NULL awaits the online repair for text starts.
 ```
 
-## file_chat_threads · `fileChatThreads` · chat.ts:1342 · rls
+## file_chat_threads · `fileChatThreads` · chat.ts:1344 · rls
 
 ```text
-file_chat_threads.{...entityFeatureGateColumns()}           spread                                chat.ts:1345
-file_chat_threads.{...entityFeatureWorkspaceGateColumns()}  spread                                chat.ts:1346
-file_chat_threads.id                                        pUuid               pk,not null       chat.ts:1347
-file_chat_threads.organization_id                           safeOrganizationId  fk,not null       chat.ts:1348
-file_chat_threads.workspace_id                              safeWorkspaceId     fk,not null       chat.ts:1351
-file_chat_threads.user_id                                   text                fk,not null       chat.ts:1352
-file_chat_threads.entity_id                                 safeUuid            fk,not null       chat.ts:1356
-file_chat_threads.field_id                                  safeUuid            fk,not null       chat.ts:1357
-file_chat_threads.chat_thread_id                            safeUuid            fk,not null       chat.ts:1358
-file_chat_threads.created_at                                timestamptz         default,not null  chat.ts:1361
-file_chat_threads.updated_at                                timestamptz         default,not null  chat.ts:1362
+file_chat_threads.{...entityFeatureGateColumns()}           spread                                chat.ts:1347
+file_chat_threads.{...entityFeatureWorkspaceGateColumns()}  spread                                chat.ts:1348
+file_chat_threads.id                                        pUuid               pk,not null       chat.ts:1349
+file_chat_threads.organization_id                           safeOrganizationId  fk,not null       chat.ts:1350
+file_chat_threads.workspace_id                              safeWorkspaceId     fk,not null       chat.ts:1353
+file_chat_threads.user_id                                   text                fk,not null       chat.ts:1354
+file_chat_threads.entity_id                                 safeUuid            fk,not null       chat.ts:1358
+file_chat_threads.field_id                                  safeUuid            fk,not null       chat.ts:1359
+file_chat_threads.chat_thread_id                            safeUuid            fk,not null       chat.ts:1360
+file_chat_threads.created_at                                timestamptz         default,not null  chat.ts:1363
+file_chat_threads.updated_at                                timestamptz         default,not null  chat.ts:1364
 ```
 
-## template_chat_threads · `templateChatThreads` · chat.ts:1431 · rls
+## template_chat_threads · `templateChatThreads` · chat.ts:1433 · rls
 
 Per-user mapping of an org-scoped template to its latest chat thread, so reopening a template in the Template Studio resumes the conversation.
 
 ```text
-template_chat_threads.id               pUuid               pk,not null       chat.ts:1434
-template_chat_threads.organization_id  safeOrganizationId  fk,not null       chat.ts:1435
-template_chat_threads.user_id          text                fk,not null       chat.ts:1438
-template_chat_threads.template_id      safeUuid            fk,not null       chat.ts:1442
-template_chat_threads.chat_thread_id   safeUuid            fk,not null       chat.ts:1443
-template_chat_threads.created_at       timestamptz         default,not null  chat.ts:1446
-template_chat_threads.updated_at       timestamptz         default,not null  chat.ts:1447
+template_chat_threads.id               pUuid               pk,not null       chat.ts:1436
+template_chat_threads.organization_id  safeOrganizationId  fk,not null       chat.ts:1437
+template_chat_threads.user_id          text                fk,not null       chat.ts:1440
+template_chat_threads.template_id      safeUuid            fk,not null       chat.ts:1444
+template_chat_threads.chat_thread_id   safeUuid            fk,not null       chat.ts:1445
+template_chat_threads.created_at       timestamptz         default,not null  chat.ts:1448
+template_chat_threads.updated_at       timestamptz         default,not null  chat.ts:1449
 ```
 
-## chat_thread_search_documents · `chatThreadSearchDocuments` · chat.ts:1470 · rls
+## chat_thread_search_documents · `chatThreadSearchDocuments` · chat.ts:1472 · rls
 
 ```text
-chat_thread_search_documents.thread_id           safeUuid     pk,fk,not null    chat.ts:1473
-chat_thread_search_documents.title               text         default,not null  chat.ts:1476
-chat_thread_search_documents.searchable_text     text         default,not null  chat.ts:1477
-chat_thread_search_documents.preview_generation  uuid         null              chat.ts:1478
-chat_thread_search_documents.tsv                 tsvector     null              chat.ts:1479
-chat_thread_search_documents.updated_at          timestamptz  default,not null  chat.ts:1480
+chat_thread_search_documents.thread_id           safeUuid     pk,fk,not null    chat.ts:1475
+chat_thread_search_documents.title               text         default,not null  chat.ts:1478
+chat_thread_search_documents.searchable_text     text         default,not null  chat.ts:1479
+chat_thread_search_documents.preview_generation  uuid         null              chat.ts:1480
+chat_thread_search_documents.tsv                 tsvector     null              chat.ts:1481
+chat_thread_search_documents.updated_at          timestamptz  default,not null  chat.ts:1482
 ```
 
-## chat_thread_search_preview_passages · `chatThreadSearchPreviewPassages` · chat.ts:1488 · rls
+## chat_thread_search_preview_passages · `chatThreadSearchPreviewPassages` · chat.ts:1490 · rls
 
 ```text
-chat_thread_search_preview_passages.thread_id   safeUuid  fk,not null  chat.ts:1491
-chat_thread_search_preview_passages.generation  uuid      not null     chat.ts:1496
-chat_thread_search_preview_passages.ordinal     integer   not null     chat.ts:1497
-chat_thread_search_preview_passages.content     text      not null     chat.ts:1498
-chat_thread_search_preview_passages.tsv         tsvector  not null     chat.ts:1499
+chat_thread_search_preview_passages.thread_id   safeUuid  fk,not null  chat.ts:1493
+chat_thread_search_preview_passages.generation  uuid      not null     chat.ts:1498
+chat_thread_search_preview_passages.ordinal     integer   not null     chat.ts:1499
+chat_thread_search_preview_passages.content     text      not null     chat.ts:1500
+chat_thread_search_preview_passages.tsv         tsvector  not null     chat.ts:1501
 ```
 
-## chat_message_search_documents · `chatMessageSearchDocuments` · chat.ts:1514 · rls
+## chat_message_search_documents · `chatMessageSearchDocuments` · chat.ts:1516 · rls
 
 ```text
-chat_message_search_documents.message_id       safeUuid     pk,fk,not null    chat.ts:1517
-chat_message_search_documents.thread_id        safeUuid     fk,not null       chat.ts:1520
-chat_message_search_documents.role             varchar      not null          chat.ts:1523
-chat_message_search_documents.searchable_text  text         default,not null  chat.ts:1524
-chat_message_search_documents.tsv              tsvector     null              chat.ts:1525
-chat_message_search_documents.created_at       timestamptz  not null          chat.ts:1526
-chat_message_search_documents.updated_at       timestamptz  default,not null  chat.ts:1527
+chat_message_search_documents.message_id       safeUuid     pk,fk,not null    chat.ts:1519
+chat_message_search_documents.thread_id        safeUuid     fk,not null       chat.ts:1522
+chat_message_search_documents.role             varchar      not null          chat.ts:1525
+chat_message_search_documents.searchable_text  text         default,not null  chat.ts:1526
+chat_message_search_documents.tsv              tsvector     null              chat.ts:1527
+chat_message_search_documents.created_at       timestamptz  not null          chat.ts:1528
+chat_message_search_documents.updated_at       timestamptz  default,not null  chat.ts:1529
 ```
 
-## chat_thread_names · `chatThreadNames` · chat.ts:1544 · rls
+## chat_thread_names · `chatThreadNames` · chat.ts:1546 · rls
 
 The names a thread's requests minted that later requests must read the same way (`ChatThreadNameKind`), so each request reads them with one indexed query inste…
 
 ```text
-chat_thread_names.thread_id   safeUuid     fk,not null       chat.ts:1547
-chat_thread_names.kind        varchar      not null          chat.ts:1550
-chat_thread_names.name        text         not null          chat.ts:1551
-chat_thread_names.target      jsonb        null              chat.ts:1554  What a `ref-binding` names (`ChatRefBinding`); null for any other kind.
-chat_thread_names.created_at  timestamptz  default,not null  chat.ts:1555
+chat_thread_names.thread_id   safeUuid     fk,not null       chat.ts:1549
+chat_thread_names.kind        varchar      not null          chat.ts:1552
+chat_thread_names.name        text         not null          chat.ts:1553
+chat_thread_names.target      jsonb        null              chat.ts:1556  What a `ref-binding` names (`ChatRefBinding`); null for any other kind.
+chat_thread_names.created_at  timestamptz  default,not null  chat.ts:1557
 ```
 
-## chat_thread_compactions · `chatThreadCompactions` · chat.ts:1574 · rls
+## chat_thread_compactions · `chatThreadCompactions` · chat.ts:1576 · rls
 
 ```text
-chat_thread_compactions.id                                    pUuid               pk,not null             chat.ts:1577
-chat_thread_compactions.thread_id                             safeUuid            fk,not null             chat.ts:1578
-chat_thread_compactions.status                                varchar             default,not null        chat.ts:1581
-chat_thread_compactions.summary                               jsonb               not null                chat.ts:1586
-chat_thread_compactions.summary_markdown                      text                not null                chat.ts:1587
-chat_thread_compactions.first_summarized_message_id           safeUuid            fk,not null             chat.ts:1588
-chat_thread_compactions.last_summarized_message_id            safeUuid            fk,not null             chat.ts:1591
-chat_thread_compactions.first_kept_message_id                 safeUuid            fk,not null             chat.ts:1594
-chat_thread_compactions.summarized_message_count              integer             not null                chat.ts:1597
-chat_thread_compactions.delta_cursor                          text                null                    chat.ts:1605  Encoded `(created_at, id)` keyset cursor for the last message this checkpoint chain summarized.
-chat_thread_compactions.total_summarized_message_count        integer             default,not null        chat.ts:1612  Messages summarized by the whole checkpoint chain, not just this run.
-chat_thread_compactions.total_tokens                          integer             not null                chat.ts:1616
-chat_thread_compactions.preserved_tokens                      integer             not null                chat.ts:1617
-chat_thread_compactions.prompt_version                        smallint            not null                chat.ts:1618
-chat_thread_compactions.model_provider                        text                null                    chat.ts:1619
-chat_thread_compactions.model_id                              text                null                    chat.ts:1620
-chat_thread_compactions.memory_eligibility                    varchar             default,not null        chat.ts:1627  Whether this summary may be mined for AI memory, and when not, why.
-chat_thread_compactions.memory_extracted_at                   timestamptz         null                    chat.ts:1634  Set by the memory extractor once it has proposed memories from this compaction, so the background job stays idempotent.
-chat_thread_compactions.memory_extraction_attempted_at        timestamptz         null                    chat.ts:1637  Failed attempts stay eligible, but rotate behind untouched work so a permanently bad compaction cannot monopolize its tenant's queue slice.
-chat_thread_compactions.memory_extraction_organization_id     safeOrganizationId  fk,null                 chat.ts:1642  Stamped from the owning thread by a database trigger on insert.
-chat_thread_compactions.memory_extraction_consent_at          timestamptz         null                    chat.ts:1648  Copies organization_settings.memory_extraction_enabled_at only when extraction consent is active at insert time.
-chat_thread_compactions.memory_extraction_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1652  Snapshot of the thread's validated matter-data scope when this compaction was created.
-chat_thread_compactions.created_at                            timestamptz         default,not null        chat.ts:1658
+chat_thread_compactions.id                                    pUuid               pk,not null             chat.ts:1579
+chat_thread_compactions.thread_id                             safeUuid            fk,not null             chat.ts:1580
+chat_thread_compactions.status                                varchar             default,not null        chat.ts:1583
+chat_thread_compactions.summary                               jsonb               not null                chat.ts:1588
+chat_thread_compactions.summary_markdown                      text                not null                chat.ts:1589
+chat_thread_compactions.first_summarized_message_id           safeUuid            fk,not null             chat.ts:1590
+chat_thread_compactions.last_summarized_message_id            safeUuid            fk,not null             chat.ts:1593
+chat_thread_compactions.first_kept_message_id                 safeUuid            fk,not null             chat.ts:1596
+chat_thread_compactions.summarized_message_count              integer             not null                chat.ts:1599
+chat_thread_compactions.delta_cursor                          text                null                    chat.ts:1607  Encoded `(created_at, id)` keyset cursor for the last message this checkpoint chain summarized.
+chat_thread_compactions.total_summarized_message_count        integer             default,not null        chat.ts:1614  Messages summarized by the whole checkpoint chain, not just this run.
+chat_thread_compactions.total_tokens                          integer             not null                chat.ts:1618
+chat_thread_compactions.preserved_tokens                      integer             not null                chat.ts:1619
+chat_thread_compactions.prompt_version                        smallint            not null                chat.ts:1620
+chat_thread_compactions.model_provider                        text                null                    chat.ts:1621
+chat_thread_compactions.model_id                              text                null                    chat.ts:1622
+chat_thread_compactions.memory_eligibility                    varchar             default,not null        chat.ts:1629  Whether this summary may be mined for AI memory, and when not, why.
+chat_thread_compactions.memory_extracted_at                   timestamptz         null                    chat.ts:1636  Set by the memory extractor once it has proposed memories from this compaction, so the background job stays idempotent.
+chat_thread_compactions.memory_extraction_attempted_at        timestamptz         null                    chat.ts:1639  Failed attempts stay eligible, but rotate behind untouched work so a permanently bad compaction cannot monopolize its tenant's queue slice.
+chat_thread_compactions.memory_extraction_organization_id     safeOrganizationId  fk,null                 chat.ts:1644  Stamped from the owning thread by a database trigger on insert.
+chat_thread_compactions.memory_extraction_consent_at          timestamptz         null                    chat.ts:1650  Copies organization_settings.memory_extraction_enabled_at only when extraction consent is active at insert time.
+chat_thread_compactions.memory_extraction_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1654  Snapshot of the thread's validated matter-data scope when this compaction was created.
+chat_thread_compactions.created_at                            timestamptz         default,not null        chat.ts:1660
 ```
 
-## ai_memories · `aiMemories` · chat.ts:1789 · rls
+## ai_memories · `aiMemories` · chat.ts:1791 · rls
 
 Persistent AI memory: typed facts and preferences the assistant recalls across sessions, scoped to the firm (organization), the lawyer (user), or a matter (wor…
 
 ```text
-ai_memories.id                         pUuid               pk,not null             chat.ts:1792
-ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1793
-ai_memories.scope                      text                not null                chat.ts:1796
-ai_memories.user_id                    text                fk,null                 chat.ts:1797
-ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1801
-ai_memories.kind                       text                not null                chat.ts:1802
-ai_memories.content                    text                not null                chat.ts:1803
-ai_memories.dedup_key                  varchar             not null                chat.ts:1807  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
-ai_memories.language                   varchar             null                    chat.ts:1808
-ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1812  Workspaces whose content this memory was derived from.
-ai_memories.status                     text                default,not null        chat.ts:1816
-ai_memories.pinned                     boolean             default,not null        chat.ts:1820
-ai_memories.source                     text                not null                chat.ts:1821
-ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1822
-ai_memories.confidence                 doublePrecision     null                    chat.ts:1826
-ai_memories.created_by                 text                fk,null                 chat.ts:1829  Initiating user for explicit writes and extracted suggestions.
-ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1833
-ai_memories.created_at                 timestamptz         default,not null        chat.ts:1837
-ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1838
-ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1843  Drives the curator lifecycle (active -> stale -> archived).
-ai_memories.archived_at                timestamptz         null                    chat.ts:1844
+ai_memories.id                         pUuid               pk,not null             chat.ts:1794
+ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1795
+ai_memories.scope                      text                not null                chat.ts:1798
+ai_memories.user_id                    text                fk,null                 chat.ts:1799
+ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1803
+ai_memories.kind                       text                not null                chat.ts:1804
+ai_memories.content                    text                not null                chat.ts:1805
+ai_memories.dedup_key                  varchar             not null                chat.ts:1809  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
+ai_memories.language                   varchar             null                    chat.ts:1810
+ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1814  Workspaces whose content this memory was derived from.
+ai_memories.status                     text                default,not null        chat.ts:1818
+ai_memories.pinned                     boolean             default,not null        chat.ts:1822
+ai_memories.source                     text                not null                chat.ts:1823
+ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1824
+ai_memories.confidence                 doublePrecision     null                    chat.ts:1828
+ai_memories.created_by                 text                fk,null                 chat.ts:1831  Initiating user for explicit writes and extracted suggestions.
+ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1835
+ai_memories.created_at                 timestamptz         default,not null        chat.ts:1839
+ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1840
+ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1845  Drives the curator lifecycle (active -> stale -> archived).
+ai_memories.archived_at                timestamptz         null                    chat.ts:1846
+```
+
+## ai_memory_user_settings · `aiMemoryUserSettings` · chat.ts:1944 · rls
+
+Per-member AI memory read preference within an organization.
+
+```text
+ai_memory_user_settings.organization_id  safeOrganizationId  fk,not null       chat.ts:1947
+ai_memory_user_settings.user_id          text                fk,not null       chat.ts:1950
+ai_memory_user_settings.read_mode        text                default,not null  chat.ts:1955
+ai_memory_user_settings.updated_at       timestamptz         default,not null  chat.ts:1959
 ```

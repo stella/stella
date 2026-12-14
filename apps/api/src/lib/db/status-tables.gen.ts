@@ -337,6 +337,7 @@ export const ENUM_COLUMNS = {
   agent_skills: ["invocation", "origin", "scope"],
   ai_execution_records: ["target"],
   ai_memories: ["kind", "scope", "source"],
+  ai_memory_user_settings: ["read_mode"],
   anonymization_allowlist_entries: ["entity_feature_gate"],
   audit_logs: ["activity_category", "performer_type", "trigger_type"],
   bilingual_translation_rows: [

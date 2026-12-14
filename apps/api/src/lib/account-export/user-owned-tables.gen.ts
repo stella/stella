@@ -13,6 +13,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "agent_skill_revisions",
   "agent_skills",
   "ai_memories",
+  "ai_memory_user_settings",
   "anonymization_allowlist_entries",
   "anonymization_blacklist_entries",
   "apikey",
