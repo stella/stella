@@ -388,3 +388,38 @@ test("handles numeric markers after digits, inline wrappers containing notes, an
     blocks.some(({ plainText }) => plainText === "Post-block num note."),
   ).toBe(true);
 });
+
+test("handles adjacent numeric markers, mixed-cell structural wrappers, and nested authorialNotes", () => {
+  const withEdgeCases = xml.replace(
+    "</judgmentBody>",
+    () =>
+      `<paragraph eId="para_adj_num"><content><p>Section 5<authorialNote marker="1" eId="f_adj1"><p>Adjacent first.</p></authorialNote><authorialNote marker="2" eId="f_adj2"><p>Adjacent second.</p></authorialNote> applies.</p></content></paragraph><table><tr><td>Intro. <content><num>2<authorialNote marker="a" eId="f_cell_wrap"><p>Cell wrapper note.</p></authorialNote></num><p>Body.</p></content></td></tr></table><paragraph eId="para_nested_note"><content><p>Host<authorialNote marker="a" eId="f_outer"><p>Foot 5<authorialNote marker="b" eId="f_inner"><p>Nested note.</p></authorialNote> end.</p></authorialNote></p></content></paragraph></judgmentBody>`,
+  );
+  const result = parse(withEdgeCases).unwrap();
+  const blocks = result.documentAst.blocks;
+  expect(
+    blocks.some(({ plainText }) => plainText === "Section 5^12 applies."),
+  ).toBe(true);
+  expect(blocks.some(({ plainText }) => plainText === "Adjacent first.")).toBe(
+    true,
+  );
+  expect(blocks.some(({ plainText }) => plainText === "Adjacent second.")).toBe(
+    true,
+  );
+  const cellBodyIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "2a Body.",
+  );
+  const cellNoteIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "Cell wrapper note.",
+  );
+  expect(cellBodyIdx).toBeGreaterThan(-1);
+  expect(cellNoteIdx).toBe(cellBodyIdx + 1);
+  const outerIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "Foot 5b end.",
+  );
+  const innerIdx = blocks.findIndex(
+    ({ plainText }) => plainText === "Nested note.",
+  );
+  expect(outerIdx).toBeGreaterThan(-1);
+  expect(innerIdx).toBe(outerIdx + 1);
+});

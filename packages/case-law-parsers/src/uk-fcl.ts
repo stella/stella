@@ -207,15 +207,14 @@ const isStructuralSourceChild = (node: slimdom.Node): boolean =>
   !isAuthorialNote(node) && (isBlockElement(node) || hasBlockDescendant(node));
 
 const formatAuthorialNoteMarker = (
-  node: slimdom.Element,
+  marker: string,
   parts: readonly string[],
-): string | null => {
-  const marker = node.getAttribute("marker")?.trim() ?? "";
-  if (marker === "") {
-    return null;
-  }
+  adjacentNumericNote: boolean,
+): string => {
   const previousChar = parts.join("").at(-1) ?? "";
-  return /\d/u.test(previousChar) && /^\d+$/u.test(marker)
+  return /\d/u.test(previousChar) &&
+    /^\d+$/u.test(marker) &&
+    !adjacentNumericNote
     ? `^${marker}`
     : marker;
 };
@@ -225,17 +224,29 @@ const formatAuthorialNoteMarker = (
 // before any structural child block and at block end) so retention matches the AST block order.
 const sourceTextOf = (root: slimdom.Node) => {
   const parts: string[] = [];
+  let adjacentNumericNote = false;
+  const pushText = (value: string): void => {
+    if (value === "") {
+      return;
+    }
+    parts.push(value);
+    adjacentNumericNote = false;
+  };
   const flushNotes = (notes: slimdom.Element[]): void => {
     while (notes.length > 0) {
       const note = notes.shift();
       if (note === undefined) {
         break;
       }
-      parts.push("\n");
+      pushText("\n");
+      const noteDeferred: slimdom.Element[] = [];
       for (const noteChild of note.childNodes) {
-        visit(noteChild, null);
+        visit(noteChild, noteDeferred);
       }
-      parts.push("\n");
+      if (noteDeferred.length > 0) {
+        flushNotes(noteDeferred);
+      }
+      pushText("\n");
     }
   };
   const visit = (
@@ -247,30 +258,33 @@ const sourceTextOf = (root: slimdom.Node) => {
       node.nodeType === slimdom.Node.TEXT_NODE ||
       node.nodeType === slimdom.Node.CDATA_SECTION_NODE
     ) {
-      parts.push(node.nodeValue ?? "");
+      pushText(node.nodeValue ?? "");
       return;
     }
     if (isIgnoredSourceElement(node)) {
       return;
     }
     if (isAuthorialNote(node) && deferredNotes !== null) {
-      const marker = formatAuthorialNoteMarker(node, parts);
-      if (marker !== null) {
-        parts.push(marker);
+      const marker = node.getAttribute("marker")?.trim() ?? "";
+      if (marker !== "") {
+        parts.push(
+          formatAuthorialNoteMarker(marker, parts, adjacentNumericNote),
+        );
+        adjacentNumericNote = /^\d+$/u.test(marker);
       }
       deferredNotes.push(node);
       return;
     }
     const separatesText = separatesSourceText(node);
     if (separatesText) {
-      parts.push("\n");
+      pushText("\n");
     }
     const ownDeferred = resolveDeferredNotes(
       node,
       deferredNotes,
       carryDeferred,
     );
-    let labelOnly = isBlockElement(node) || carryDeferred;
+    let labelOnly = isStructuralSourceChild(node) || carryDeferred;
     for (const child of node.childNodes) {
       const isStructuralChild = isStructuralSourceChild(child);
       if (
@@ -289,9 +303,9 @@ const sourceTextOf = (root: slimdom.Node) => {
       }
     }
     if (isAknElement(node, "num")) {
-      parts.push(" ");
+      pushText(" ");
     } else if (separatesText || isAknElement(node, "br")) {
-      parts.push("\n");
+      pushText("\n");
     }
     if (
       isBlockElement(node) &&
@@ -342,11 +356,16 @@ type BlockContext = {
   number: number | undefined;
   role: ParagraphRole;
 };
+type NoteCollector = {
+  attachedNotes: AttachedAuthorialNote[];
+  onAuthorialNote: OnAuthorialNote;
+};
 type EmitAttachedNotesOptions = {
   blocks: Block[];
   attachedNotes: readonly AttachedAuthorialNote[];
   contextRole: ParagraphRole;
   allocateId: ReturnType<typeof createBlockIds>;
+  createNoteCollector: () => NoteCollector;
 };
 
 const emitAttachedNotes = ({
@@ -354,53 +373,70 @@ const emitAttachedNotes = ({
   attachedNotes,
   contextRole,
   allocateId,
+  createNoteCollector,
 }: EmitAttachedNotesOptions): void => {
   for (const { noteNode, noteId, label } of attachedNotes) {
     let firstEmitted = true;
-    const pushNoteBlock = (source: slimdom.Element, noteInlines: Inline[]) => {
+    const pushNoteBlock = (
+      source: slimdom.Element,
+      noteInlines: Inline[],
+      nestedNotes: readonly AttachedAuthorialNote[],
+    ) => {
       const notePlainText = inlinesToPlainText(noteInlines).trim();
-      if (notePlainText === "") {
-        return;
+      if (notePlainText !== "") {
+        const blockId = firstEmitted
+          ? noteId
+          : allocateId({
+              sourceId: source.getAttribute("eId") ?? noteId,
+              prefix: "fn",
+            }).id;
+        firstEmitted = false;
+        blocks.push({
+          type: "paragraph",
+          id: blockId,
+          anchorId: blockId,
+          role: contextRole,
+          note: { type: "footnote", label, noteId },
+          inlines: noteInlines,
+          plainText: notePlainText,
+        });
       }
-      const blockId = firstEmitted
-        ? noteId
-        : allocateId({
-            sourceId: source.getAttribute("eId") ?? noteId,
-            prefix: "fn",
-          }).id;
-      firstEmitted = false;
-      blocks.push({
-        type: "paragraph",
-        id: blockId,
-        anchorId: blockId,
-        role: contextRole,
-        note: { type: "footnote", label, noteId },
-        inlines: noteInlines,
-        plainText: notePlainText,
-      });
+      if (nestedNotes.length > 0) {
+        emitAttachedNotes({
+          blocks,
+          attachedNotes: nestedNotes,
+          contextRole,
+          allocateId,
+          createNoteCollector,
+        });
+      }
     };
     const walkNote = (el: slimdom.Element): void => {
       if (!hasBlockDescendant(el)) {
-        pushNoteBlock(el, inlinesOf(el));
+        const { attachedNotes: nestedNotes, onAuthorialNote } =
+          createNoteCollector();
+        pushNoteBlock(el, inlinesOf(el, onAuthorialNote), nestedNotes);
         return;
       }
       let inlineBuf: Inline[] = [];
+      let collector = createNoteCollector();
       for (const child of el.childNodes) {
         if (
           child instanceof slimdom.Element &&
-          (isBlockElement(child) || hasBlockDescendant(child))
+          isStructuralSourceChild(child)
         ) {
-          if (inlineBuf.length > 0) {
-            pushNoteBlock(el, inlineBuf);
+          if (inlineBuf.length > 0 || collector.attachedNotes.length > 0) {
+            pushNoteBlock(el, inlineBuf, collector.attachedNotes);
             inlineBuf = [];
+            collector = createNoteCollector();
           }
           walkNote(child);
         } else {
-          inlineBuf.push(...inlinesOf(child));
+          inlineBuf.push(...inlinesOf(child, collector.onAuthorialNote));
         }
       }
-      if (inlineBuf.length > 0) {
-        pushNoteBlock(el, inlineBuf);
+      if (inlineBuf.length > 0 || collector.attachedNotes.length > 0) {
+        pushNoteBlock(el, inlineBuf, collector.attachedNotes);
       }
     };
     walkNote(noteNode);
@@ -439,6 +475,22 @@ const blocksOf = ({ root, role, allocateId }: BlocksOptions) => {
     return structural;
   };
   let footnoteCounter = 0;
+  const createNoteCollector = (): NoteCollector => {
+    const attachedNotes: AttachedAuthorialNote[] = [];
+    const onAuthorialNote: OnAuthorialNote = (noteNode) => {
+      footnoteCounter += 1;
+      const label =
+        noteNode.getAttribute("marker")?.trim() || String(footnoteCounter);
+      const { id: noteId } = allocateId({
+        sourceId: noteNode.getAttribute("eId") ?? undefined,
+        prefix: "fn",
+      });
+      const entry = { noteNode, noteId, label } satisfies AttachedAuthorialNote;
+      attachedNotes.push(entry);
+      return entry;
+    };
+    return { attachedNotes, onAuthorialNote };
+  };
   type EmitBlockOptions = {
     node: slimdom.Element;
     inlines: Inline[];
@@ -458,6 +510,7 @@ const blocksOf = ({ root, role, allocateId }: BlocksOptions) => {
         attachedNotes,
         contextRole: context.role,
         allocateId,
+        createNoteCollector,
       });
       return;
     }
@@ -480,6 +533,7 @@ const blocksOf = ({ root, role, allocateId }: BlocksOptions) => {
         attachedNotes,
         contextRole: context.role,
         allocateId,
+        createNoteCollector,
       });
       return;
     }
@@ -497,23 +551,8 @@ const blocksOf = ({ root, role, allocateId }: BlocksOptions) => {
       attachedNotes,
       contextRole: context.role,
       allocateId,
+      createNoteCollector,
     });
-  };
-  const createNoteCollector = () => {
-    const attachedNotes: AttachedAuthorialNote[] = [];
-    const onAuthorialNote: OnAuthorialNote = (noteNode) => {
-      footnoteCounter += 1;
-      const label =
-        noteNode.getAttribute("marker")?.trim() || String(footnoteCounter);
-      const { id: noteId } = allocateId({
-        sourceId: noteNode.getAttribute("eId") ?? undefined,
-        prefix: "fn",
-      });
-      const entry = { noteNode, noteId, label } satisfies AttachedAuthorialNote;
-      attachedNotes.push(entry);
-      return entry;
-    };
-    return { attachedNotes, onAuthorialNote };
   };
   type WalkBlockOptions = {
     node: slimdom.Element;
