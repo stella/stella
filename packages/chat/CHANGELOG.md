@@ -1,5 +1,11 @@
 # @stll/chat
 
+## 0.6.50
+
+### Patch Changes
+
+- [#11130](https://github.com/stella/stella/pull/11130) [`9d3f1ef`](https://github.com/stella/stella/commit/9d3f1ef64b5d324d37a3601e5dd6beb520403254) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update the TanStack AI client to 1.5.
+
 ## 0.6.49
 
 ### Patch Changes

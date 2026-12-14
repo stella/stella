@@ -1097,7 +1097,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.49",
+      "version": "0.6.50",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1147,7 +1147,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.4.2",
+      "version": "9.4.3",
       "bin": {
         "stella": "./dist/cli.js",
       },

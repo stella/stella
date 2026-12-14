@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.4.3
+
+### Patch Changes
+
+- [#11134](https://github.com/stella/stella/pull/11134) [`2467789`](https://github.com/stella/stella/commit/2467789acec0be58a8f84b395fb401d8c50397f9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Name the decisions whose appeal reviews are not read in the case-law tool reference.
+
 ## 9.4.2
 
 ### Patch Changes
