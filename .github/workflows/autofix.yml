@@ -401,6 +401,7 @@ jobs:
           scripts/generated-files.ts
           packages/scripts/src/generated-files.ts
           scripts/download-run-artifact.sh
+          scripts/gh-retry.sh
 
       # The selection is made here from the trusted manifest, never taken from
       # the build job: only these directories are read from its artifact.

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -386,7 +387,9 @@ describe("Dependabot Bun autofix boundary", () => {
 // Every module a script loads at run time, from Bun's own import scan:
 // static, side-effect, re-export and literal dynamic imports. A call it
 // cannot follow (a computed import or a require) and undeclared
-// package imports fail, so no loaded module goes unlisted.
+// package imports fail, so no loaded module goes unlisted. A shell script
+// contributes every repository script its code names (as `scripts/x.sh`, or
+// as a sibling such as `$(dirname "${BASH_SOURCE[0]}")/x.sh`).
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 const importClosure = (
   entry: string,
@@ -401,6 +404,28 @@ const importClosure = (
       continue;
     }
     seen.add(file);
+    if (file.endsWith(".sh")) {
+      // Comments may name scripts the file never runs.
+      const shell = readFileSync(path.join(root, file), "utf-8")
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("#"))
+        .join("\n");
+      for (const [named] of shell.matchAll(/[\w./-]+\.(?:sh|ts)\b/gu)) {
+        // The path as written, then relative to the script, then a sibling.
+        const candidates = [
+          named,
+          path.join(path.dirname(file), named),
+          path.join(path.dirname(file), path.basename(named)),
+        ];
+        for (const candidate of candidates) {
+          if (candidate !== file && existsSync(path.join(root, candidate))) {
+            pending.push(path.normalize(candidate));
+            break;
+          }
+        }
+      }
+      continue;
+    }
     if (!file.endsWith(".ts")) {
       continue;
     }
@@ -1583,7 +1608,9 @@ describe("Dependabot Cargo WebAssembly autofix boundary", () => {
       actions: "read",
       contents: "read",
     });
-    expect(trusted.split(/\s+/u)).toContain("scripts/download-run-artifact.sh");
+    for (const file of importClosure("scripts/download-run-artifact.sh")) {
+      expect(trusted.split(/\s+/u), file).toContain(file);
+    }
     expect(step(PUSH_JOB, "Download rebuilt WebAssembly")["run"]).toBe(
       'bash scripts/download-run-artifact.sh --name dependabot-cargo-wasm --path "$RUNNER_TEMP/cargo-wasm"',
     );
