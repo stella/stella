@@ -1378,7 +1378,8 @@ const WithdrawConsentButton = ({
 
 /**
  * Consent to stella AI drafts, kept on the server, as one row: what drafts
- * do, what a draft sends a click away, and Allow or Withdraw at the end.
+ * do, what a draft sends on hover or focus, and Allow or Withdraw at the
+ * end.
  * Withdrawing stays possible whenever consent exists, even where the firm
  * has drafting off; it applies in this window at once and is sent again
  * until the server confirms it. Where managed policy turns drafts off, the
@@ -1467,7 +1468,13 @@ const BillingDraftConsentSettings = () => {
               text={t("billingDraftsRevoked")}
             />
           }
-          footer={consent === "grant-refused" ? <DraftConsentRefused /> : null}
+          footer={
+            consent === "grant-refused" ? (
+              <div className="text-xs">
+                <DraftConsentRefused />
+              </div>
+            ) : null
+          }
           title={t("billingDraftsTitle")}
         >
           {/* A grant on its way keeps Allow busy; one the server did not
@@ -1490,7 +1497,7 @@ const BillingDraftConsentSettings = () => {
 };
 
 /** The drafts row's line: what drafts do in this state, then what a draft
- *  sends, a click away, wherever a draft can be sent. */
+ *  sends, in a tooltip on hover or focus, wherever a draft can be sent. */
 const BillingDraftsLine = ({
   sends,
   text,

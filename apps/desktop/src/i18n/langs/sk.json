@@ -120,7 +120,7 @@
     "deleteDay": "Odstrániť tento deň",
     "deleteDayConfirmation": "Odstrániť aktivitu zaznamenanú {date}? Túto akciu nemožno vrátiť.",
     "deleteHistory": "Vymazať históriu",
-    "deleteOtherAccountHistory": "Vymazať históriu iných účtov",
+    "deleteOtherAccountHistory": "Odstrániť históriu iných účtov",
     "deleteOtherAccountHistoryConfirmation": "Vymazať históriu iných účtov na tomto zariadení za {days, plural, one {# deň} few {# dni} other {# dní}}? Vymazanie sa nedá vrátiť späť.",
     "deletionOnly": "Uloženú aktivitu nemožno otvoriť, pretože v kľúčenke chýba jej kľúč. Ak chcete začať znova, môžete vymazať uloženú aktivitu a údaje na obnovenie čakajúcich konceptov.",
     "detailsManaged": "Vaša organizácia v tomto počítači vypla záznam názvov okien a dokumentov. Názvy aplikácií sa zaznamenávajú ďalej.",

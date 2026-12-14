@@ -2089,10 +2089,7 @@ for (const state of [
       },
     });
     await expect(
-      page.getByText(
-        "3 saved days from other accounts remain on this device.",
-        { exact: true },
-      ),
+      page.getByText("3 saved days remain on this device.", { exact: true }),
     ).toBeVisible();
     const openDelete = page.getByRole("button", {
       name: enMessages.activity.deleteOtherAccountHistory,
@@ -4116,7 +4113,7 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
   await expect(
     page.getByText(enMessages.activity.billingDraftsRevoked),
   ).toBeVisible();
-  // What a draft sends is a click away, as on a card.
+  // What a draft sends shows on focus, as a tooltip.
   await page
     .getByRole("button", { name: enMessages.activity.aiDraftWhatIsSent })
     .focus();

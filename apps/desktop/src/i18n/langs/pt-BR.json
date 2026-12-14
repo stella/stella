@@ -120,7 +120,7 @@
     "deleteDay": "Apagar este dia",
     "deleteDayConfirmation": "Apagar a atividade registrada em {date}? Isso não pode ser desfeito.",
     "deleteHistory": "Excluir histórico",
-    "deleteOtherAccountHistory": "Excluir histórico de outras contas",
+    "deleteOtherAccountHistory": "Apagar histórico de outras contas",
     "deleteOtherAccountHistoryConfirmation": "Excluir o histórico de outras contas de {days, plural, one {# dia} other {# dias}} neste dispositivo? Esta ação não pode ser desfeita.",
     "deletionOnly": "A atividade salva não pode ser aberta porque a chave dela não está no chaveiro. Você pode apagar a atividade salva e os dados de recuperação de rascunhos pendentes para começar de novo.",
     "detailsManaged": "Sua organização desativou títulos de janelas e documentos neste computador. Os nomes dos apps continuam sendo registrados.",
