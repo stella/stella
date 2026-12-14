@@ -15,6 +15,13 @@ import type { Route as CourtBrowseRoute } from "@/routes/law/$country/courts/$";
 import type { Route as JurisdictionHubRoute } from "@/routes/law/$country/index";
 import type { Route as StatuteRoute } from "@/routes/law/$country/statutes/$slug/index";
 
+const AMENDMENTS_NOT_TRACKED = {
+  items: [],
+  observedAt: null,
+  coverage: { type: "not-tracked" },
+  truncated: false,
+} as const;
+
 export const publicRouteExceptions: ReadonlyMap<string, string> = new Map([
   ["/", "RootRedirect immediately navigates according to the audience; it has no stable leaf body. Destination routes are covered separately."],
   ["/law/cases/research/", "Retired research link redirects to the case-law results, covered separately."],
@@ -116,7 +123,7 @@ const decisionData = {
 } satisfies typeof DecisionRoute.types.loaderData;
 
 const statute = {
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,

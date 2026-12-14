@@ -790,13 +790,10 @@ const isStatuteVersionsPage = (
 
 // Reader hrefs are UI navigation metadata; the tool keeps its established
 // publisher-ELI projection and does not carry browser-only canonical routes.
-const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
-  page === null
-    ? null
-    : {
-        ...page,
-        items: page.items.map(({ amendingHref: _uiHref, ...item }) => item),
-      };
+const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) => ({
+  ...page,
+  items: page.items.map(({ amendingHref: _uiHref, ...item }) => item),
+});
 
 type ReadStatutePageContextOptions = {
   asOf: string | null;
@@ -855,7 +852,7 @@ const readStatutePageContext = async ({
   return {
     ...navigation,
     versions: versionsPage.items.map((version) => ({
-      amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
+      amendedBy: projectToolAmendmentPage(version.amendedBy),
       documentId: version.id,
       resourceName: legislationResourceName(version.id),
       versionValidFrom: version.versionValidFrom,

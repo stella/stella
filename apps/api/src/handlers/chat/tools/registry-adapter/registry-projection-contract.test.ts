@@ -48,6 +48,7 @@ import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/deci
 import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/handlers/legislation/reader-response";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -409,7 +410,7 @@ const recordOutboundFetches = async <TResult>(
  */
 const statuteDocumentFixture = (documentId: string) => ({
   wordingCheck: "dated_wording",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   id: documentId,
   eli: "/eli/cz/sb/2012/89",
   slug: "89-2012-sb-obcansky-zakonik",

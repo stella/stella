@@ -7,6 +7,13 @@ import type { ProvisionHistoryWalk } from "@/features/statutes/queries/provision
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import { toSafeId } from "@/lib/safe-id";
 
+const AMENDMENTS_NOT_TRACKED = {
+  items: [],
+  observedAt: null,
+  coverage: { type: "not-tracked" },
+  truncated: false,
+} as const;
+
 GlobalRegistrator.register({ url: "http://localhost:3000/law" });
 const { act, cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
@@ -63,7 +70,7 @@ const version = ({
   sourceUrl: null,
   documentUrl: null,
   isDefault,
-  amendedBy: null,
+  amendedBy: AMENDMENTS_NOT_TRACKED,
   changes: null,
 });
 

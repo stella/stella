@@ -22,6 +22,7 @@ import type { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli
 import type { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import type { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
 import {
+  AMENDMENTS_NOT_TRACKED,
   projectProvisionPreview,
   projectStatuteReader,
 } from "@/api/handlers/legislation/reader-response";
@@ -90,6 +91,7 @@ const documentFor = (
       documentWindow: WHOLE_DOCUMENT_WINDOW,
       citationCaseCount: 0,
       allowsDerivedAi: true,
+      pendingChanges: AMENDMENTS_NOT_TRACKED,
       createdAt: new Date(0),
       updatedAt: new Date(0),
       sections: null,
