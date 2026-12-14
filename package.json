@@ -182,7 +182,7 @@
     "drizzle-orm": "catalog:",
     "eslint": "catalog:",
     "fast-check": "catalog:",
-    "knip": "^6.51.0",
+    "knip": "^6.54.0",
     "lefthook": "2.3.2",
     "lightningcss": "1.33.0",
     "oxc-parser": "catalog:",
