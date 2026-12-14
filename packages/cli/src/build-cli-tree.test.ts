@@ -307,7 +307,9 @@ describe("handwritten CLI command manifest", () => {
 
     const handwrittenCommands = getHandwrittenCliCommands(generatedRouteMap);
     expect(handwrittenActual).toEqual(
-      Object.keys(handwrittenCommands).toSorted(),
+      Object.keys(handwrittenCommands)
+        .filter((name) => !generatedTopLevel.has(name))
+        .toSorted(),
     );
 
     const catalogEntries =

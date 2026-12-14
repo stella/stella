@@ -38,6 +38,7 @@ import {
   runCorpusGenerationCommand,
   type WithCorpusDatabase,
 } from "@/api/scripts/corpus-generation";
+import { seedCorpusProjectionIntentHistory } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -195,8 +196,8 @@ const SHAPE: Record<string, string> = {
 
 /**
  * One revision of the entity in `status`. Inserted reserved, as the insert
- * guard requires, then given its status's shape in one update; this suite
- * installs no transition guard, so the fixture states history directly.
+ * guard requires, then given its status's shape in one update that states
+ * its history directly: the wake reads the status, not the path to it.
  */
 const insertRevision = async ({
   generation,
@@ -223,13 +224,17 @@ const insertRevision = async ({
        '2026-08-01', '2026-08-01')`,
     [id, generation, entity(role, n), epoch, indexOf(generation)],
   );
-  await run(
-    `UPDATE corpus_index_projection_intents
-     SET status = $2,
-       ${status === "append_started" ? "" : "lease_token = NULL, lease_expires_at = NULL,"}
-       ${SHAPE[status] ?? panic(`No shape for ${status}`)}
-     WHERE id = $1`,
-    [id, status],
+  await seedCorpusProjectionIntentHistory(
+    client,
+    async () =>
+      await run(
+        `UPDATE corpus_index_projection_intents
+         SET status = $2,
+           ${status === "append_started" ? "" : "lease_token = NULL, lease_expires_at = NULL,"}
+           ${SHAPE[status] ?? panic(`No shape for ${status}`)}
+         WHERE id = $1`,
+        [id, status],
+      ),
   );
 };
 

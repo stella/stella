@@ -606,7 +606,9 @@ describe("API deployment health receipt", () => {
       ).text(),
     );
     const steps = workflowSteps(workflow, "deploy-staging.yml");
-    const script = steps.find(({ run }) => run.includes("state=failure"))?.run;
+    const script = steps.find(({ run }) =>
+      run.includes('staging-proof-readiness-cli.ts" verdict'),
+    )?.run;
     expect(script).toBeDefined();
     if (script === undefined) {
       return;
@@ -627,6 +629,7 @@ describe("API deployment health receipt", () => {
       CORPUS_SEARCH_WAIVED: "false",
       WAIVE_REASON: "",
       JOB_STATUS: "success",
+      STAGING_PROOF_GATE_DIR: import.meta.dir,
       PROOF_READINESS: "ready",
       PROOF_ENVIRONMENT: "ready",
     };

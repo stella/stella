@@ -7,9 +7,9 @@ import type {
   UploadFailure,
 } from "./upload-document.js";
 import {
+  completePresignedUpload,
   invocationFailure,
   invokeCapabilityTool,
-  parseUploadReservation,
   putPresignedObject,
   readBoundedLocalFile,
 } from "./upload-document.js";
@@ -87,29 +87,16 @@ export const setSellerLogo = async ({
     params,
     body: { mimeType, size: bytes.byteLength, sha256Hex },
   });
-  if (reserved.status !== "ok") {
-    return Result.err(invocationFailure(reserved));
-  }
-  const reservation = parseUploadReservation(reserved.payload);
-  if (reservation === null) {
-    return Result.err({
-      type: "server-response",
-      message: `${SELLER_LOGO_CAPABILITIES.reserve} returned an unexpected response`,
-    });
-  }
-  const put = await dependencies.put({
+  const uploaded = await completePresignedUpload({
+    capability: SELLER_LOGO_CAPABILITIES.reserve,
+    reserved,
     bytes,
-    headers: reservation.headers,
-    url: reservation.url,
+    put: dependencies.put,
   });
-  if (Result.isError(put)) {
-    return Result.err({
-      type: "put",
-      message: typeof put.error === "string" ? put.error : put.error.message,
-      ...(typeof put.error === "string" ? {} : { admission: put.error }),
-      cleanupWarning: undefined,
-    });
+  if (Result.isError(uploaded)) {
+    return uploaded;
   }
+  const reservation = uploaded.value;
   const stored = await dependencies.invoke(SELLER_LOGO_CAPABILITIES.store, {
     params,
     body: { uploadId: reservation.uploadId, mimeType },

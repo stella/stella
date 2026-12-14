@@ -2,6 +2,7 @@ macro_rules! with_stella_commands {
   ($consumer:ident) => {
     $consumer! {
       account::account_get_state => "account_get_state",
+      account::account_get_display_identity => "account_get_display_identity",
       account::account_record_use => "account_record_use",
       account::account_disconnect => "account_disconnect",
       commands::get_state => "get_state",
@@ -84,6 +85,7 @@ macro_rules! with_stella_commands {
       transcribe_recording::transcribe_pause => "transcribe_pause",
       transcribe_recording::transcribe_resume => "transcribe_resume",
       transcribe_recording::transcribe_stop => "transcribe_stop",
+      transcribe_recording::transcribe_open_settings => "transcribe_open_settings",
       transcribe_recording::transcribe_copy_text => "transcribe_copy_text",
       transcribe_recording::transcribe_copy_rich => "transcribe_copy_rich",
       transcribe_recording::transcribe_clean_up => "transcribe_clean_up",

@@ -161,6 +161,7 @@
     "cancel-stale-merge-groups.yml/cancel": "main",
     "cancel-failed-run.yml/cancel": "dispatch-only",
     "release-tag.yml/tag": "main",
+    "release-tag.yml/retry-staging-proof": "main",
     "release-tag.yml/finalize-eligibility": "main",
     "release-tag.yml/finalize": "main",
     "release-tag.yml/land-release-pr": "main",
