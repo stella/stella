@@ -8364,6 +8364,8 @@
         "column:public.corpus_index_projection_delete_tasks.lease_token:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.legislation_sources.last_sync_at:UPDATE:EFFECTIVE",
         "column:public.legislation_sources.last_sync_at:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.legislation_sources.observation_order:UPDATE:EFFECTIVE",
+        "column:public.legislation_sources.observation_order:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.legislation_sources.sync_cursor:UPDATE:EFFECTIVE",
         "column:public.legislation_sources.sync_cursor:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.legislation_sources.updated_at:UPDATE:EFFECTIVE",
