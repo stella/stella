@@ -142,6 +142,33 @@ test("code block actions of the streaming answer wait until the turn ends", asyn
   );
 });
 
+// The wide-block layout sizes and centres its frame's direct child, so a
+// fenced block must render as that child whether streaming or settled.
+test("a fenced block at the top of an answer is its wide frame's only child", async () => {
+  const partial = "```ts\nconst total = 1;";
+  const { view, rerender } = renderThread([question, answer(partial)], true);
+  const codeBlockFrames = () =>
+    [
+      ...view.container.querySelectorAll<HTMLElement>(
+        '[data-streamdown="code-block"]',
+      ),
+    ].map((block) => ({
+      framed: block.parentElement?.dataset["answerWideBlock"] === "",
+      onlyChild: block.parentElement?.childElementCount === 1,
+    }));
+  await waitFor(() => {
+    expect(codeBlockFrames()).toEqual([{ framed: true, onlyChild: true }]);
+  });
+
+  await act(async () => {
+    rerender([question, answer(`${partial}\n\`\`\`\n\nDone.`)], false);
+  });
+  await waitFor(() => {
+    expect(view.container.textContent).toContain("Done.");
+    expect(codeBlockFrames()).toEqual([{ framed: true, onlyChild: true }]);
+  });
+});
+
 test("only the last text part of an active turn keeps code actions disabled", async () => {
   const activeAnswer: ChatUIMessage = {
     id: "answer",

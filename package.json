@@ -229,7 +229,7 @@
     "lucide-react-native": "1.89.0",
     "lucide-static": "1.70.0",
     "mailauth/joi": "18.3.1",
-    "mailauth/nodemailer": "10.6.5",
+    "mailauth/nodemailer": "10.6.6",
     "nanoid": "3.3.20",
     "node-forge": "1.4.3",
     "postcss": "8.5.34",
