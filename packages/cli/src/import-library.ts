@@ -23,9 +23,20 @@ export const LIBRARY_WORK_KINDS = [
   "monograph",
   "textbook",
   "manual",
+  "other",
 ] as const;
 
 export type LibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
+
+export const LIBRARY_PARSE_STATUSES = [
+  "queued",
+  "processing",
+  "ready",
+  "incomplete",
+  "failed",
+] as const;
+
+export type LibraryParseStatus = (typeof LIBRARY_PARSE_STATUSES)[number];
 
 const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
   ".docx":
@@ -53,38 +64,57 @@ export type ImportLibraryInput = {
   readonly dryRun?: boolean | undefined;
 };
 
+export type InspectLibraryWarning = {
+  readonly kind: string;
+  readonly message: string;
+};
+
 export type InspectLibraryPart = {
   readonly fileIndex: number;
-  readonly fileName: string;
   readonly logicalPartId: string;
+  readonly ordinal: number;
+  readonly filename: string;
   readonly partLabel: string;
   readonly volumeLabel: string | null;
+  readonly sequenceNumber: number | null;
+  readonly warnings: readonly InspectLibraryWarning[];
+};
+
+export type InspectLibraryGroupProposal = {
+  readonly groupId: string;
+  readonly suggestedTitle: string;
+  readonly titleSource: string;
+  readonly authors: readonly string[];
+  readonly editionLabel: string;
+  readonly publicationYear: number | null;
+  readonly publisher: string | null;
+  readonly isbn: string | null;
+  readonly language: string | null;
+  readonly jurisdiction: string | null;
+  readonly primaryActEli: string | null;
+  readonly parts: readonly InspectLibraryPart[];
+  readonly warnings: readonly InspectLibraryWarning[];
 };
 
 export type InspectLibraryResponse = {
-  readonly derived: {
-    readonly title: string;
-    readonly authors: readonly string[];
-    readonly workKind: LibraryWorkKind;
-    readonly editionLabel: string | null;
-    readonly publicationYear: number | null;
-    readonly publisher: string | null;
-    readonly isbn: string | null;
-    readonly language: string | null;
-    readonly jurisdiction: string | null;
-    readonly primaryActEli: string | null;
+  readonly plan: {
+    readonly recommendedMode:
+      "one_book" | "separate_books" | "attach_existing_edition";
+    readonly totalFiles: number;
+    readonly groups: readonly InspectLibraryGroupProposal[];
   };
-  readonly parts: readonly InspectLibraryPart[];
 };
 
 export type CommitLibraryImportResponse = {
   readonly workId: string;
   readonly editionId: string;
   readonly revisionId: string;
-  readonly sectionCount: number;
   readonly partCount: number;
+  readonly parseStatus: LibraryParseStatus;
+  readonly parseError: string | null;
+  readonly sectionCount: number;
   readonly mode: LibraryImportMode;
-  readonly title: string;
+  readonly title?: string | undefined;
   readonly collectionIds?: readonly string[];
 };
 
@@ -128,38 +158,58 @@ const mimeTypeForLibraryFile = (filePath: string): string | null => {
   return EXTENSION_TO_MIME[ext] ?? null;
 };
 
+const inspectWarningSchema = v.object({
+  kind: v.string(),
+  message: v.string(),
+});
+
+const inspectPlannedPartSchema = v.object({
+  fileIndex: v.number(),
+  logicalPartId: v.string(),
+  ordinal: v.number(),
+  filename: v.string(),
+  partLabel: v.string(),
+  volumeLabel: v.nullable(v.string()),
+  sequenceNumber: v.nullable(v.number()),
+  warnings: v.array(inspectWarningSchema),
+});
+
+const inspectGroupProposalSchema = v.object({
+  groupId: v.string(),
+  suggestedTitle: v.string(),
+  titleSource: v.string(),
+  authors: v.array(v.string()),
+  editionLabel: v.string(),
+  publicationYear: v.nullable(v.number()),
+  publisher: v.nullable(v.string()),
+  isbn: v.nullable(v.string()),
+  language: v.nullable(v.string()),
+  jurisdiction: v.nullable(v.string()),
+  primaryActEli: v.nullable(v.string()),
+  parts: v.array(inspectPlannedPartSchema),
+  warnings: v.array(inspectWarningSchema),
+});
+
 const inspectLibraryResponseSchema = v.object({
-  derived: v.object({
-    title: v.string(),
-    authors: v.array(v.string()),
-    workKind: v.picklist(LIBRARY_WORK_KINDS),
-    editionLabel: v.nullable(v.string()),
-    publicationYear: v.nullable(v.number()),
-    publisher: v.nullable(v.string()),
-    isbn: v.nullable(v.string()),
-    language: v.nullable(v.string()),
-    jurisdiction: v.nullable(v.string()),
-    primaryActEli: v.nullable(v.string()),
+  plan: v.object({
+    recommendedMode: v.picklist([
+      "one_book",
+      "separate_books",
+      "attach_existing_edition",
+    ]),
+    totalFiles: v.number(),
+    groups: v.array(inspectGroupProposalSchema),
   }),
-  parts: v.array(
-    v.object({
-      fileIndex: v.number(),
-      fileName: v.string(),
-      logicalPartId: v.string(),
-      partLabel: v.string(),
-      volumeLabel: v.nullable(v.string()),
-    }),
-  ),
 });
 
 const commitLibraryImportResponseSchema = v.object({
   workId: v.string(),
   editionId: v.string(),
   revisionId: v.string(),
-  sectionCount: v.number(),
   partCount: v.number(),
-  mode: v.picklist(LIBRARY_IMPORT_MODES),
-  title: v.string(),
+  parseStatus: v.picklist(LIBRARY_PARSE_STATUSES),
+  parseError: v.nullable(v.string()),
+  sectionCount: v.number(),
 });
 
 const readStringProperty = (value: object, key: string): string | undefined => {
@@ -247,17 +297,19 @@ const setOptionalString = (
 const buildCommitManifest = ({
   input,
   mode,
-  preview,
+  primaryGroup,
+  parts,
 }: {
   readonly input: ImportLibraryInput;
   readonly mode: LibraryImportMode;
-  readonly preview: InspectLibraryResponse;
+  readonly primaryGroup: InspectLibraryGroupProposal;
+  readonly parts: readonly InspectLibraryPart[];
 }): Record<string, unknown> => {
   const entries = new Map<string, unknown>([
     ["mode", mode],
     [
       "parts",
-      preview.parts.map((part) => ({
+      parts.map((part) => ({
         fileIndex: part.fileIndex,
         logicalPartId: part.logicalPartId,
         partLabel: part.partLabel,
@@ -268,48 +320,96 @@ const buildCommitManifest = ({
   setOptionalString(entries, "workId", input.workId);
   setOptionalString(entries, "editionId", input.editionId);
   if (mode === "new_work") {
-    setOptionalString(entries, "title", input.title ?? preview.derived.title);
+    setOptionalString(
+      entries,
+      "title",
+      input.title ?? primaryGroup.suggestedTitle,
+    );
     const authors =
       input.authors !== undefined && input.authors.length > 0
         ? input.authors
-        : preview.derived.authors;
+        : primaryGroup.authors;
     if (authors.length > 0) {
       entries.set("authors", authors);
     }
-    entries.set("workKind", input.workKind ?? preview.derived.workKind);
+    if (input.workKind !== undefined) {
+      entries.set("workKind", input.workKind);
+    }
   }
   setOptionalString(
     entries,
     "editionLabel",
-    input.editionLabel ?? preview.derived.editionLabel,
+    input.editionLabel ?? primaryGroup.editionLabel,
   );
-  const publicationYear =
-    input.publicationYear ?? preview.derived.publicationYear;
+  const publicationYear = input.publicationYear ?? primaryGroup.publicationYear;
   if (publicationYear !== null) {
     entries.set("publicationYear", publicationYear);
   }
   setOptionalString(
     entries,
     "publisher",
-    input.publisher ?? preview.derived.publisher,
+    input.publisher ?? primaryGroup.publisher,
   );
-  setOptionalString(entries, "isbn", input.isbn ?? preview.derived.isbn);
+  setOptionalString(entries, "isbn", input.isbn ?? primaryGroup.isbn);
   setOptionalString(
     entries,
     "language",
-    input.language ?? preview.derived.language,
+    input.language ?? primaryGroup.language,
   );
   setOptionalString(
     entries,
     "jurisdiction",
-    input.jurisdiction ?? preview.derived.jurisdiction,
+    input.jurisdiction ?? primaryGroup.jurisdiction,
   );
   setOptionalString(
     entries,
     "primaryActEli",
-    input.primaryActEli ?? preview.derived.primaryActEli,
+    input.primaryActEli ?? primaryGroup.primaryActEli,
   );
   return Object.fromEntries(entries);
+};
+
+const assignLibraryCollections = async ({
+  dependencies,
+  baseUrl,
+  authHeaders,
+  workId,
+  collectionIds,
+}: {
+  readonly dependencies: ImportLibraryDependencies;
+  readonly baseUrl: string;
+  readonly authHeaders: Readonly<Record<string, string>>;
+  readonly workId: string;
+  readonly collectionIds: readonly string[];
+}): Promise<Result<void, ImportLibraryFailure>> => {
+  const fileResult = await Result.tryPromise({
+    try: async () =>
+      await dependencies.fetchFn(
+        `${baseUrl}/v1/library/works/${encodeURIComponent(workId)}/collections`,
+        {
+          method: "PUT",
+          headers: {
+            ...authHeaders,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ collectionIds }),
+          signal: AbortSignal.timeout(COLLECTIONS_TIMEOUT_MS),
+        },
+      ),
+    catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+  });
+  if (Result.isError(fileResult)) {
+    return Result.err({
+      type: "network",
+      message: `Imported work ${workId}, but assigning collections failed: ${fileResult.error}`,
+    });
+  }
+  if (!fileResult.value.ok) {
+    return Result.err(
+      await parseServerError(fileResult.value, "Assign collections"),
+    );
+  }
+  return Result.ok(undefined);
 };
 
 export const importLibraryFiles = async ({
@@ -426,10 +526,20 @@ export const importLibraryFiles = async ({
     return Result.ok({ dryRun: true, preview });
   }
 
+  const primaryGroup = preview.plan.groups.at(0);
+  const parts = preview.plan.groups.flatMap((group) => group.parts);
+  if (primaryGroup === undefined || parts.length === 0) {
+    return Result.err({
+      type: "server",
+      status: inspectResult.value.status,
+      message: "Import inspection returned no importable parts.",
+    });
+  }
+
   const commitForm = buildFilesFormData(loadedFiles);
   commitForm.set(
     "manifestJson",
-    JSON.stringify(buildCommitManifest({ input, mode, preview })),
+    JSON.stringify(buildCommitManifest({ input, mode, primaryGroup, parts })),
   );
 
   const commitResult = await Result.tryPromise({
@@ -464,37 +574,23 @@ export const importLibraryFiles = async ({
       message: "Unexpected response shape from /v1/library/imports/commit.",
     });
   }
-  const imported: CommitLibraryImportResponse = parsedCommit.output;
+  const imported: CommitLibraryImportResponse = {
+    ...parsedCommit.output,
+    mode,
+    title: input.title ?? primaryGroup.suggestedTitle,
+  };
 
   const collectionIds = input.collectionIds ?? [];
-  if (collectionIds.length > 0) {
-    const fileResult = await Result.tryPromise({
-      try: async () =>
-        await dependencies.fetchFn(
-          `${baseUrl}/v1/library/works/${encodeURIComponent(imported.workId)}/collections`,
-          {
-            method: "PUT",
-            headers: {
-              ...authHeaders,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ collectionIds }),
-            signal: AbortSignal.timeout(COLLECTIONS_TIMEOUT_MS),
-          },
-        ),
-      catch: (cause) =>
-        cause instanceof Error ? cause.message : String(cause),
+  if (collectionIds.length > 0 && imported.parseStatus !== "failed") {
+    const assigned = await assignLibraryCollections({
+      dependencies,
+      baseUrl,
+      authHeaders,
+      workId: imported.workId,
+      collectionIds,
     });
-    if (Result.isError(fileResult)) {
-      return Result.err({
-        type: "network",
-        message: `Imported work ${imported.workId}, but assigning collections failed: ${fileResult.error}`,
-      });
-    }
-    if (!fileResult.value.ok) {
-      return Result.err(
-        await parseServerError(fileResult.value, "Assign collections"),
-      );
+    if (Result.isError(assigned)) {
+      return assigned;
     }
     return Result.ok({
       dryRun: false,

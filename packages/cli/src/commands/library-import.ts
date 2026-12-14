@@ -169,6 +169,18 @@ export const libraryImportCommand: Command<Context> = buildCommand<
         writers,
         allActive: false,
       });
+      if (
+        !outcome.value.dryRun &&
+        outcome.value.imported.parseStatus === "failed"
+      ) {
+        const detail =
+          outcome.value.imported.parseError ??
+          "Revision assembly failed on the server.";
+        writers.stderr(
+          `Import persisted (workId=${outcome.value.imported.workId}, editionId=${outcome.value.imported.editionId}, revisionId=${outcome.value.imported.revisionId}), but parsing failed: ${detail}\n`,
+        );
+        setExit(this, EXIT_CODES.server);
+      }
       return;
     }
 

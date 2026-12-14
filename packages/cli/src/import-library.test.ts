@@ -4,38 +4,53 @@ import { describe, expect, test } from "bun:test";
 import {
   type ImportLibraryDependencies,
   importLibraryFiles,
-  type InspectLibraryResponse,
 } from "./import-library.js";
 
-const SAMPLE_PREVIEW: InspectLibraryResponse = {
-  derived: {
-    title: "Civil Code Commentary",
-    authors: ["J. Novak"],
-    workKind: "commentary",
-    editionLabel: "2nd edition, 2025",
-    publicationYear: 2025,
-    publisher: "Academic Press",
-    isbn: null,
-    language: "en",
-    jurisdiction: "EU",
-    primaryActEli: null,
+const SAMPLE_PREVIEW = {
+  plan: {
+    recommendedMode: "one_book",
+    totalFiles: 2,
+    groups: [
+      {
+        groupId: "group-1",
+        suggestedTitle: "Civil Code Commentary",
+        titleSource: "docx_properties",
+        authors: ["J. Novak"],
+        editionLabel: "2nd edition, 2025",
+        publicationYear: 2025,
+        publisher: "Academic Press",
+        isbn: null,
+        language: "en",
+        jurisdiction: "EU",
+        primaryActEli: null,
+        suggestedTarget: { kind: "new_work" },
+        parts: [
+          {
+            fileIndex: 0,
+            logicalPartId: "part-1",
+            ordinal: 0,
+            filename: "chapter-1.docx",
+            partLabel: "Chapter 1",
+            volumeLabel: null,
+            sequenceNumber: 1,
+            warnings: [],
+          },
+          {
+            fileIndex: 1,
+            logicalPartId: "part-2",
+            ordinal: 1,
+            filename: "chapter-2.docx",
+            partLabel: "Chapter 2",
+            volumeLabel: null,
+            sequenceNumber: 2,
+            warnings: [],
+          },
+        ],
+        warnings: [],
+      },
+    ],
   },
-  parts: [
-    {
-      fileIndex: 0,
-      fileName: "chapter-1.docx",
-      logicalPartId: "part-1",
-      partLabel: "Chapter 1",
-      volumeLabel: null,
-    },
-    {
-      fileIndex: 1,
-      fileName: "chapter-2.docx",
-      logicalPartId: "part-2",
-      partLabel: "Chapter 2",
-      volumeLabel: null,
-    },
-  ],
+  files: [],
 };
 
 const DEFAULT_FILES: Readonly<Record<string, Uint8Array>> = {
@@ -87,10 +102,10 @@ describe("importLibraryFiles", () => {
           workId: "work-1",
           editionId: "edition-1",
           revisionId: "rev-1",
-          sectionCount: 12,
           partCount: 2,
-          mode: "new_work",
-          title: "Custom Title",
+          parseStatus: "ready",
+          parseError: null,
+          sectionCount: 12,
         });
       }
       if (url.endsWith("/v1/library/works/work-1/collections")) {
@@ -109,6 +124,7 @@ describe("importLibraryFiles", () => {
       input: {
         filePaths: ["/tmp/chapter-1.docx", "/tmp/chapter-2.docx"],
         title: "Custom Title",
+        workKind: "commentary",
         collectionIds: ["col-1", "col-2"],
       },
     });
@@ -116,6 +132,9 @@ describe("importLibraryFiles", () => {
     expect(Result.isOk(result)).toBe(true);
     if (Result.isOk(result) && !result.value.dryRun) {
       expect(result.value.imported.workId).toBe("work-1");
+      expect(result.value.imported.parseStatus).toBe("ready");
+      expect(result.value.imported.parseError).toBeNull();
+      expect(result.value.imported.title).toBe("Custom Title");
       expect(result.value.imported.collectionIds).toEqual(["col-1", "col-2"]);
     }
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
@@ -130,6 +149,49 @@ describe("importLibraryFiles", () => {
       publicationYear: 2025,
     });
     expect(calls[2]?.body).toEqual({ collectionIds: ["col-1", "col-2"] });
+  });
+
+  test("preserves parseStatus and parseError when server assembly fails", async () => {
+    const urls: string[] = [];
+    const deps = createDeps(async (input) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith("/v1/library/imports/inspect")) {
+        return Response.json(SAMPLE_PREVIEW);
+      }
+      if (url.endsWith("/v1/library/imports/commit")) {
+        return Response.json({
+          workId: "work-2",
+          editionId: "edition-2",
+          revisionId: "rev-2",
+          partCount: 1,
+          parseStatus: "failed",
+          parseError: "Corrupt DOCX XML",
+          sectionCount: 0,
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const result = await importLibraryFiles({
+      dependencies: deps,
+      input: {
+        filePaths: ["/tmp/chapter-1.docx"],
+        collectionIds: ["col-1"],
+      },
+    });
+
+    expect(Result.isOk(result)).toBe(true);
+    if (Result.isOk(result) && !result.value.dryRun) {
+      expect(result.value.imported.workId).toBe("work-2");
+      expect(result.value.imported.parseStatus).toBe("failed");
+      expect(result.value.imported.parseError).toBe("Corrupt DOCX XML");
+      expect(result.value.imported.collectionIds).toBeUndefined();
+    }
+    expect(urls).toEqual([
+      "https://api.example.test/v1/library/imports/inspect",
+      "https://api.example.test/v1/library/imports/commit",
+    ]);
   });
 
   test("stops after inspect when dryRun is true", async () => {
