@@ -116,7 +116,8 @@ export type EcjNoticeFacts = {
   abstractCelex: readonly string[];
   /**
    * The decision's label line (court, formation and date) from each title the
-   * notice states: the first part of the Office's `#`-joined record.
+   * notice states: the first part of the Office's `#`-joined record. A record
+   * whose label slot is empty or over the label bound gives no title.
    */
   title: readonly string[];
   /**
@@ -425,16 +426,24 @@ const workExpressions = (
     }));
 };
 
+/** The longest label line a title holds, in code points. */
+export const NOTICE_TITLE_LABEL_MAX_CODE_POINTS = 1000;
+
 /**
- * The label line of one Office title record: its first non-empty `#` part
+ * The label line of one Office title record: the part before its first `#`
  * (`Order of the Court of 6 October 2026.`), as printed. A record with no
- * `#` is all label.
+ * `#` is all label. The label is absent when that part has no text, so an
+ * empty label slot never promotes the parties after it, and when it runs
+ * past the label bound, so a record that joins its parts some other way is
+ * never filed whole as a title; the record itself is kept either way.
  */
-export const noticeTitleLabel = (record: string): string =>
-  record
-    .split("#")
-    .map((part) => part.trim())
-    .find((part) => part.length > 0) ?? record.trim();
+export const noticeTitleLabel = (record: string): string | undefined => {
+  const label = (record.split("#", 1)[0] ?? "").trim();
+  return label.length > 0 &&
+    Array.from(label).length <= NOTICE_TITLE_LABEL_MAX_CODE_POINTS
+    ? label
+    : undefined;
+};
 
 /** Parse one branch notice into the facts a row keeps from it. */
 export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
@@ -514,7 +523,7 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
       "WORK_SUMMARIZED_BY_SUMMARY",
       "celex",
     ),
-    title: noticeTitle.map(noticeTitleLabel),
+    title: noticeTitle.flatMap((record) => noticeTitleLabel(record) ?? []),
     noticeTitle,
     parties: dataValues($, expression, "EXPRESSION_CASE-LAW_PARTIES"),
     caseIdentifier: dataValues(
