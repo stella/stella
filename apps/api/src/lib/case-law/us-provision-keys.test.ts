@@ -19,7 +19,7 @@ const OPINION = [
 
 /** What each reader revision makes of the same opinion. */
 const READ_AT_REVISION = {
-  4: {
+  5: {
     keys: [
       "12 C.F.R. 1026.18|s1026.18",
       "12 C.F.R. 1026.18|s1026.18/c",
@@ -85,7 +85,9 @@ test("a run counts its decisions, the keys they kept and what gave none", () => 
   );
   expect(counts).toEqual({
     decisions: 2,
-    keys: READ_AT_REVISION[4].keys.length + PROVISION_KEYS_MAX_COUNT,
+    keys:
+      READ_AT_REVISION[US_CODE_READER_REVISION].keys.length +
+      PROVISION_KEYS_MAX_COUNT,
     cappedDecisions: 1,
     droppedKeys: 3,
     droppedCitations: 0,

@@ -79,11 +79,11 @@ const FREE_LAW_PROJECT_CASES: readonly Case[] = [
     [["18 U.S.C. 3500", "18, United States Code, Section 3500"]],
   ],
   [
-    // The `(l)` is the source's: an OCR'd `(1)`, kept as printed.
+    // The `(l)` is the source's: a scanned `(1)`.
     "18, United States Code, Section 981(a)(l)(C)",
     [
       [
-        "18 U.S.C. 981(a)(l)(C)",
+        "18 U.S.C. 981(a)(1)(C)",
         "18, United States Code, Section 981(a)(l)(C)",
       ],
     ],
@@ -622,9 +622,19 @@ describe("listed paths", () => {
       [`${cfr}(a)(4)(ii) and (c)`, "(a)(4)(ii) (c)"],
       [`${cfr}(a)(1)(i)(A) and (ii)`, "(a)(1)(i)(A) (a)(1)(ii)"],
       // A scan prints the digit as a letter.
-      [`${usc}(a)(l)(C)(i), (iii)`, "(a)(l)(C)(i) (a)(l)(C)(iii)"],
-      [`${cfr}(a)(l)(iv), (vi)(A)`, "(a)(l)(iv) (a)(l)(vi)(A)"],
+      [`${usc}(a)(l)(C)(i), (iii)`, "(a)(1)(C)(i) (a)(1)(C)(iii)"],
+      [`${cfr}(a)(l)(iv), (vi)(A)`, "(a)(1)(iv) (a)(1)(vi)(A)"],
+      [`${cfr}(b)(9)(ii)(B)(l) and (2)`, "(b)(9)(ii)(B)(1) (b)(9)(ii)(B)(2)"],
+      [`${usc}(a)(l), (b)(l)(A)`, "(a)(1) (b)(1)(A)"],
+      // It stays a letter where a letter can stand, or where the order of the
+      // levels leaves no digit either.
+      [`${usc}(l)`, "(l)"],
+      [`${usc}(l)(l)`, "(l)(l)"],
       [`${usc}(k), (l)`, "(k) (l)"],
+      [`${usc}(k), (l) and (m)`, "(k) (l) (m)"],
+      [`${usc}(2)(l)`, "(2)(l)"],
+      [`${usc}(b)(l)(2)`, "(b)(l)(2)"],
+      [`${usc}(a)(7)(A)(i)(l)`, "(a)(7)(A)(i)(l)"],
     ] as const) {
       const section = cited.startsWith(usc) ? "1983" : "404.1520";
       expect([cited, ...keysOf(cited)]).toEqual([
@@ -661,7 +671,7 @@ describe("listed paths", () => {
       [`${usc}(i)(1) and (ii)`, "1983(i)(1)"],
       [`${usc}(hh), (ii)`, "1983(hh)"],
       [`${usc}(a)(1)(A)(i) and (i)`, "1983(a)(1)(A)(i)"],
-      [`${cfr}(b)(l)(i)(A), (l)(ii)`, "404.1520(b)(l)(i)(A)"],
+      [`${cfr}(b)(l)(i)(A), (l)(ii)`, "404.1520(b)(1)(i)(A)"],
     ] as const) {
       expect([cited, ...keysOf(cited)]).toEqual([cited, paths, 0, 0, 1]);
     }
