@@ -622,7 +622,7 @@ const createLawResolver =
         : await readCited(rest);
     };
     const [document, found] = await Promise.all([
-      readDocument(expression.id, legislationDb, "search"),
+      readDocument(expression.id, legislationDb, "search", { asOf }),
       readCited(provisions),
     ]);
     if (!("eli" in document)) {

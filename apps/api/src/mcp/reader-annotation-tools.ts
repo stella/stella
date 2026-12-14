@@ -74,7 +74,7 @@ import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import {
   errorResult,
   internalFailureResult,
-  notFoundResult,
+  legalNotFound,
   structuredEgressPlan,
   structuredErrorResult,
   toolDataResult,
@@ -182,12 +182,22 @@ const resolveTargetForAgent = async ({
     case "not_found":
       return {
         status: "refused",
-        result: notFoundResult(
-          `No published ${targetType} has id ${targetId}`,
-          targetType === "decision"
-            ? "Pass the decisionId from read_case_law_decision or search_case_law."
-            : "Pass the documentId of the consolidated version from read_statute.",
-        ),
+        result: legalNotFound({
+          message: `No stored ${targetType} matched id ${targetId}`,
+          hint:
+            targetType === "decision"
+              ? "Pass the decisionId from read_case_law_decision or search_case_law."
+              : "Pass the documentId of the consolidated version from read_statute.",
+          legalAnswer: {
+            reason: "document_unavailable",
+            basis: {
+              read: "document",
+              scope: targetId,
+              asOf: null,
+              completeness: "unchecked",
+            },
+          },
+        }),
       };
     case "withheld":
       return {

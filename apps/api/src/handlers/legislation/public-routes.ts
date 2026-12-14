@@ -16,7 +16,6 @@ import {
   legislationFacetsSuccessResponseSchema,
   legislationShelfSuccessResponseSchema,
   listStatutesSuccessResponseSchema,
-  publisherWindowInconsistentResponseSchema,
   resolveStatutesSuccessResponseSchema,
   statuteSitemapShardsSuccessResponseSchema,
   statuteSitemapStatutesSuccessResponseSchema,
@@ -73,7 +72,7 @@ import {
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
 import { liveReadAdmissionOf } from "@/api/lib/rate-limit/public-corpus-live-read";
-import { safePublicHandlerErrorOrStatusTextResponseSchema } from "@/api/lib/search/public-error-response";
+import { legalNotFoundResponseSchema } from "@/api/lib/search/public-error-response";
 
 const listStatutes = createSafeBoundedPublicHandler(
   {
@@ -185,10 +184,7 @@ const readStatuteBySlug = createSafeBoundedPublicHandler(
       ...safePublicHandlerResponseSchemasWithStatusText(
         statuteReaderSuccessResponseSchema,
       ),
-      404: v.union([
-        safePublicHandlerErrorOrStatusTextResponseSchema,
-        publisherWindowInconsistentResponseSchema,
-      ]),
+      404: legalNotFoundResponseSchema,
     }),
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -216,9 +212,12 @@ const readStatute = createSafeBoundedPublicHandler(
   {
     effect: "unverified",
     contract: "patch",
-    response: safePublicHandlerResponseSchemasWithStatusText(
-      statuteReaderSuccessResponseSchema,
-    ),
+    response: {
+      ...safePublicHandlerResponseSchemasWithStatusText(
+        statuteReaderSuccessResponseSchema,
+      ),
+      404: legalNotFoundResponseSchema,
+    },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "covered", by: "read_statute" },
     cache: { kind: "none" },
@@ -233,7 +232,7 @@ const readStatute = createSafeBoundedPublicHandler(
             documentId,
             legislationPublicReadDb,
             "pages",
-            query.window,
+            { window: query.window },
           ),
       ),
     );
@@ -246,9 +245,12 @@ const listStatuteVersions = createSafeBoundedPublicHandler(
   {
     effect: "unverified",
     contract: "patch",
-    response: safePublicHandlerResponseSchemasWithStatusText(
-      statuteVersionsSuccessResponseSchema,
-    ),
+    response: {
+      ...safePublicHandlerResponseSchemasWithStatusText(
+        statuteVersionsSuccessResponseSchema,
+      ),
+      404: legalNotFoundResponseSchema,
+    },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "covered", by: "read_statute" },
     cache: { kind: "none" },
@@ -276,9 +278,12 @@ const readProvisionHistory = createSafeBoundedPublicHandler(
   {
     effect: "unverified",
     contract: "patch",
-    response: safePublicHandlerResponseSchemasWithStatusText(
-      provisionHistorySuccessResponseSchema,
-    ),
+    response: {
+      ...safePublicHandlerResponseSchemasWithStatusText(
+        provisionHistorySuccessResponseSchema,
+      ),
+      404: legalNotFoundResponseSchema,
+    },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "tool", name: "read_provision_history" },
     cache: { kind: "none" },
@@ -369,10 +374,7 @@ export const createPublicLegislationRoute = (db: LegislationReadDb) => {
         ...safePublicHandlerResponseSchemasWithStatusText(
           statuteReaderSuccessResponseSchema,
         ),
-        404: v.union([
-          safePublicHandlerErrorOrStatusTextResponseSchema,
-          publisherWindowInconsistentResponseSchema,
-        ]),
+        404: legalNotFoundResponseSchema,
       },
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "covered", by: "read_statute" },

@@ -2583,6 +2583,7 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveStatuteExpressionMock.mockResolvedValue({
           type: "expression",
+          asOf: "2020-01-01",
           id: toSafeId<"legislationDocument">(uid(71)),
         });
         readPublicLegislationHandlerMock.mockResolvedValue(
@@ -2614,6 +2615,7 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveStatuteExpressionMock.mockResolvedValue({
           type: "expression",
+          asOf: "2020-01-01",
           id: toSafeId<"legislationDocument">(uid(72)),
         });
         readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -2645,6 +2647,7 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveStatuteWorkVersionMock.mockResolvedValue({
           type: "expression",
+          asOf: "2020-01-01",
           id: toSafeId<"legislationDocument">(uid(73)),
         });
         readProvisionHistoryHandlerMock.mockResolvedValue({

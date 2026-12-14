@@ -11,7 +11,6 @@ import {
   type ChatStepLedger,
   type ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
-import { WORDING_MISS } from "@stll/api-contract/legal-resolve";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 
@@ -357,21 +356,6 @@ const DECISION_ENTRY_ANSWERED = {
   boolean
 >;
 
-/** Whether an `uncovered_date` provision entry with each reason answered. */
-const UNCOVERED_DATE_ANSWERED = {
-  [WORDING_MISS.beforeFirst]: true,
-  [WORDING_MISS.afterLast]: true,
-  [WORDING_MISS.gap]: true,
-  [WORDING_MISS.unavailable]: false,
-  [WORDING_MISS.never]: true,
-  [WORDING_MISS.repealed]: true,
-  // Whether a version applies could not be said.
-  [WORDING_MISS.publisherWindowInconsistent]: false,
-} as const satisfies Record<
-  (typeof WORDING_MISS)[keyof typeof WORDING_MISS],
-  boolean
->;
-
 type ProjectedReadName = ChatProjectableToolName<
   typeof READ_TOOL_REF_FIELD_MAP
 >;
@@ -508,14 +492,8 @@ export const STEP_RECORD_READERS = {
             case PROVISION_STATUS.notFound:
             case PROVISION_STATUS.provisionNotFound:
               return { answered: true, found: [] };
-            // A date no version covers is an answer; publisher dates that
-            // leave the version undecided are not.
+            // A gap describes the store only. Leave the legal question open.
             case PROVISION_STATUS.uncoveredDate:
-              return {
-                answered: UNCOVERED_DATE_ANSWERED[item.reason],
-                found: [],
-              };
-            // An entry its input refused was never looked up.
             case PROVISION_STATUS.invalid:
               return { answered: false, found: [] };
             default:

@@ -368,11 +368,13 @@ beforeEach(() => {
   resolveStatuteExpressionMock.mockReset();
   resolveStatuteExpressionMock.mockResolvedValue({
     type: "expression",
+    asOf: "2020-01-01",
     id: "00000000-0000-4000-8000-0000000f0001",
   });
   readPublicLegislationHandlerMock.mockReset();
   readPublicLegislationHandlerMock.mockResolvedValue({
     ...statuteHit,
+    wordingCheck: "dated_wording",
     id: "00000000-0000-4000-8000-0000000f0001",
     slug: "89-2012-obcansky-zakonik",
     documentAst: null,
@@ -1072,6 +1074,7 @@ describe("compat fetch reaching the public corpus", () => {
       expect(payload.source_url).toBe(statuteHit.sourceUrl);
       expect(payload.title).toBe("Občanský zákoník");
       expect(payload.metadata?.kind).toBe("statute");
+      expect(payload.metadata).toMatchObject({ wordingCheck: "dated_wording" });
       expect(payload.url).toBe(
         `${APP_BASE_URL}/law/cze/statutes/89-2012-obcansky-zakonik`,
       );
@@ -1337,7 +1340,19 @@ test("compat statute read never fabricates an empty citation when no deployment 
       });
       expect(
         await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
-      ).toEqual({ type: "not_found" });
+      ).toEqual({
+        type: "not_found",
+        legalAnswer: {
+          reason: "document_unavailable",
+          basis: {
+            read: "document",
+            scope: STATUTE_ELI,
+            sourceDocument: "00000000-0000-4000-8000-0000000f0001",
+            asOf: "2020-01-01",
+            completeness: "unchecked",
+          },
+        },
+      });
     },
   );
 });

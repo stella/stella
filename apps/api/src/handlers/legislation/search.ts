@@ -105,6 +105,7 @@ import {
   eligibleExpression,
   inForceOn,
   inForceToday,
+  legalDayAt,
   legislationStatusToday,
   type LegislationVersionRef,
   legislationVersionRef,
@@ -297,7 +298,7 @@ const legislationSearchWindow = (
   asOf: string | undefined,
 ): SQL =>
   asOf === undefined
-    ? openedBy(ref, sql`CURRENT_DATE`)
+    ? openedBy(ref, legalDayAt(ref.country))
     : inForceOn(ref, sql`${asOf}::date`);
 
 /** The request filters a stored version must satisfy to stand for a hit. */
@@ -1599,7 +1600,11 @@ const corpusLegislationReadsOf = (
 const projectSearchHits = (
   hits: LegislationHit[],
   dependencies: SearchLegislationDependencies,
-) => hits.map(dependencies.projectHit ?? projectLegislationSearchHit);
+  asOf: string | undefined,
+) =>
+  hits.map((hit) =>
+    (dependencies.projectHit ?? projectLegislationSearchHit)(hit, asOf ?? null),
+  );
 
 /**
  * The serving legislation generation, or null under the pg-fts provider. No
@@ -1998,7 +2003,7 @@ const runSearchLegislation = async (
     const response: v.InferOutput<
       typeof searchLegislationSuccessResponseSchema
     > = {
-      items: projectSearchHits(items, dependencies),
+      items: projectSearchHits(items, dependencies, body.asOf),
       nextCursor,
       paginationOutcome,
       total: SEARCH_TOTAL_NOT_COUNTED,

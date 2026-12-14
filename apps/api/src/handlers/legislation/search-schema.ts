@@ -60,7 +60,7 @@ export const searchLegislationBodySchema = v.object({
       v.isoDate(),
       API_CALENDAR_DATE_CHECK,
       v.description(
-        "Search the consolidation in force on this date; omitted dates include historical wording.",
+        "Search stored wording for this date; omitted dates include historical wording.",
       ),
     ),
   ),

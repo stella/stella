@@ -4,17 +4,18 @@ import type {
 } from "@modelcontextprotocol/server";
 import type * as v from "valibot";
 
+import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type {
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 
-import type { statuteRefusal } from "@/api/handlers/legislation/by-eli";
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import type { DecisionReference } from "@/api/lib/chat/case-law-result-projections";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import type {
   MCP_ADVANCED_RESOURCE_SCOPES,
   McpReadClass,
@@ -473,7 +474,7 @@ export type McpCompatSearchResult =
 export type McpCompatFetchSubject =
   | { kind: "document"; workspaceId: string }
   | { kind: "decision" }
-  | { kind: "statute" };
+  | { kind: "statute"; wordingCheck: v.InferOutput<typeof wordingCheckSchema> };
 
 /**
  * One anonymizable text field inside a generic `structured` egress payload.
@@ -519,7 +520,7 @@ export type InternalToolSuccess<TData = unknown> = {
 };
 
 export type InternalToolStructuredError = {
-  legalAnswer?: Pick<ReturnType<typeof statuteRefusal>, "basis" | "reason">;
+  legalAnswer?: LegalMiss;
   type: "structured";
   message: string;
   hint?: string;

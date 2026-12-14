@@ -1201,13 +1201,14 @@ export const renderToolError = ({
 }): void => {
   const errorPayload = parsePayload(result);
   const envelope = errorEnvelope(errorPayload);
-  if (
-    (format === "json" || format === "jsonl") &&
+  const legalAnswer =
     envelope?.code === "not_found" &&
     isRecord(errorPayload) &&
     isRecord(errorPayload["error"]) &&
     isRecord(errorPayload["error"]["legalAnswer"])
-  ) {
+      ? errorPayload["error"]["legalAnswer"]
+      : undefined;
+  if (legalAnswer && (format === "json" || format === "jsonl")) {
     writers.stderr(`${JSON.stringify(errorPayload)}\n`);
     setExit(context, classifyToolError(errorPayload));
     return;
@@ -1229,6 +1230,12 @@ export const renderToolError = ({
   if (envelope !== null) {
     for (const line of toolErrorLines(envelope, { command, flagPaths })) {
       writers.stderr(`${line}\n`);
+    }
+    if (legalAnswer && isRecord(legalAnswer["basis"])) {
+      const fields = Object.entries(legalAnswer["basis"]).map(
+        ([key, value]) => `${key}=${JSON.stringify(value)}`,
+      );
+      writers.stderr(`basis ${fields.join(" ")}\n`);
     }
     if (envelope.requestId !== undefined) {
       writers.stderr(

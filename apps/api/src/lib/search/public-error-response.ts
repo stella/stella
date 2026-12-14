@@ -203,3 +203,9 @@ export const PUBLIC_ERROR_RESPONSE_MAX_BYTES =
         (PUBLIC_ERROR_TEXT_BYTES.issuePath +
           PUBLIC_ERROR_TEXT_BYTES.issueMessage +
           32));
+
+export const legalNotFoundResponseSchema = v.object({
+  ...safePublicHandlerErrorResponseSchema.entries,
+  reason: boundedString(PUBLIC_ERROR_TEXT_BYTES.reason),
+  basis: legalAnswerBasisSchema,
+});

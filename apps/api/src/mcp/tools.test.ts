@@ -142,6 +142,7 @@ import {
   corpusSearchGroupToken,
   encodeCorpusSearchCursor,
 } from "@/api/lib/legal-search/corpus-search-cursor";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { resolveLegislationAmendmentEffect } from "@/api/lib/legal-search/legislation-amendment-observations";
 import type {
   LegislationAmendmentChannelObservation,
@@ -615,7 +616,7 @@ const expectErrorEnvelope = (
     message: string;
     hint?: string;
     retryable?: boolean;
-    legalAnswer?: { reason: string; basis: typeof missingBasis };
+    legalAnswer?: LegalMiss;
   },
 ) => {
   expect(result.isError).toBe(true);
@@ -6586,6 +6587,15 @@ describe("OpenAI-compatible MCP tools", () => {
     expectErrorEnvelope(result, {
       code: "not_found",
       message: "Legislation country not found",
+      legalAnswer: {
+        reason: "unknown_country",
+        basis: {
+          read: "request",
+          scope: "FRA",
+          asOf: null,
+          completeness: "unchecked",
+        },
+      },
       hint: `Pass one of the admitted country codes: ${PUBLIC_LEGISLATION_COUNTRIES.join(", ")}.`,
     });
     expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
@@ -6594,6 +6604,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute windows the text and returns the outline and the work's versions", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue(
@@ -6753,6 +6764,7 @@ describe("OpenAI-compatible MCP tools", () => {
       } satisfies StatuteAmendmentPage;
       resolveStatuteExpressionMock.mockResolvedValue({
         type: "expression",
+        asOf: "2020-01-01",
         id: STATUTE_ID,
       });
       readPublicLegislationHandlerMock.mockResolvedValue({
@@ -6855,6 +6867,7 @@ describe("OpenAI-compatible MCP tools", () => {
     };
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue({
@@ -6922,6 +6935,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute emits navigation once and reassembles every text window", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue(
@@ -7009,7 +7023,7 @@ describe("OpenAI-compatible MCP tools", () => {
       code: "not_found",
       message: "No stored wording covers 1990-01-01.",
       legalAnswer: { reason: "before_first_wording", basis: missingBasis },
-      hint: "Omit as_of for today, or call read_provision_history to see the version windows.",
+      hint: "Check stored dates with read_provision_history or consult the publisher.",
     });
     expect(readPublicLegislationHandlerMock).not.toHaveBeenCalled();
   });
@@ -7040,7 +7054,7 @@ describe("OpenAI-compatible MCP tools", () => {
         reason: "publisher_window_inconsistent",
         basis: missingBasis,
       },
-      hint: `Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated window 2017-01-01 to 2016-12-31, reversed). Omit as_of for today, or call read_provision_history to see the version windows.`,
+      hint: `Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated start 2017-01-01, exclusive end 2016-12-31, reversed). Check stored dates with read_provision_history or consult the publisher.`,
     });
     expect(readPublicLegislationHandlerMock).not.toHaveBeenCalled();
   });
@@ -7089,7 +7103,7 @@ describe("OpenAI-compatible MCP tools", () => {
         {
           anchor: PROVISION_ANCHOR,
           eli: STATUTE_ELI,
-          message: `No in-force reading for this date: publisher data inconsistent. Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated window 2017-01-01 to 2016-12-31, reversed).`,
+          message: `No in-force reading for this date: publisher data inconsistent. Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated start 2017-01-01, exclusive end 2016-12-31, reversed).`,
           reason: "publisher_window_inconsistent",
           status: "uncovered_date",
           basis: missingBasis,
@@ -7109,6 +7123,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute withholds the text but not the metadata when AI use is barred", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue(
@@ -7145,6 +7160,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const readExcerpt = ({ allowsDerivedAi = true } = {}) => {
       resolveStatuteExpressionMock.mockResolvedValue({
         type: "expression",
+        asOf: "2020-01-01",
         id: STATUTE_ID,
       });
       readPublicLegislationHandlerMock.mockResolvedValue({
@@ -7323,6 +7339,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute and read_statute_provisions read a Work held only as promulgated and say so", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "promulgated-only",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue({
@@ -7380,7 +7397,7 @@ describe("OpenAI-compatible MCP tools", () => {
         }
         return await Promise.resolve(
           asOf === undefined
-            ? { type: "expression", id: STATUTE_ID }
+            ? { type: "expression", asOf: "2020-01-01", id: STATUTE_ID }
             : {
                 type: "uncovered-date",
                 reason: "before_first_wording",
@@ -7440,7 +7457,11 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
         },
-        { anchor: "par_9999", status: "provision_not_found" },
+        {
+          anchor: "par_9999",
+          status: "provision_not_found",
+          basis: { asOf: "2020-01-01", completeness: "unchecked" },
+        },
         {
           anchor: PROVISION_ANCHOR,
           reason: "before_first_wording",
@@ -7487,6 +7508,7 @@ describe("OpenAI-compatible MCP tools", () => {
       async ({ eli }: { eli: string }) =>
         await Promise.resolve({
           type: "expression",
+          asOf: "2020-01-01",
           id: eli === slovakEli ? slovakId : STATUTE_ID,
         }),
     );
@@ -7581,6 +7603,7 @@ describe("OpenAI-compatible MCP tools", () => {
     ];
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -7658,6 +7681,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const companies = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -7853,6 +7877,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions pages text to exact reconstruction", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -7908,6 +7933,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions keeps an entry's disagreeing names within that entry", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -7951,6 +7977,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions keeps cursor failures within their entries on MCP and CLI", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -8045,6 +8072,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions withholds one entry's wording without failing the batch", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -8078,6 +8106,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions answers a malformed entry beside the valid ones", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -8128,6 +8157,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_provision_history resolves the work, not a currently applicable version", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     readProvisionHistoryHandlerMock.mockResolvedValue({
@@ -8239,6 +8269,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_provision_history withholds one barred version among readable ones", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     readProvisionHistoryHandlerMock.mockResolvedValue({
@@ -8326,6 +8357,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_provision_history pages one long version to exact reconstruction", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     const text = `§ 1729\n\n${LONG_PROVISION_BODY}`;
@@ -8381,6 +8413,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_provision_history points at the outline when the anchor is absent", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     readProvisionHistoryHandlerMock.mockResolvedValue({
@@ -8397,6 +8430,16 @@ describe("OpenAI-compatible MCP tools", () => {
       {
         code: "not_found",
         message: "Provision not found",
+        legalAnswer: {
+          reason: "unknown_section",
+          basis: {
+            read: "provision",
+            scope: "par_9999",
+            sourceDocument: STATUTE_ID,
+            asOf: null,
+            completeness: "unchecked",
+          },
+        },
         hint: "Call read_statute for this eli and pick an anchorId from its outline.",
       },
     );

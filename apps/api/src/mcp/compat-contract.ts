@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
+
 import { DECISION_REFERENCE } from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 
@@ -35,6 +37,7 @@ const DECISION_FETCH_METADATA = v.strictObject({
 
 const STATUTE_FETCH_METADATA = v.strictObject({
   kind: v.literal("statute"),
+  wordingCheck: wordingCheckSchema,
   ...fetchMetadataCommonEntries,
 });
 

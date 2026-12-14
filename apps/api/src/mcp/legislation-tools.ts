@@ -140,9 +140,9 @@ import {
   invalidCursorResult,
   isToolErrorResult,
   legalCitationLinkFields,
+  legalNotFound,
   mapValibotIssues,
   MCP_CONTENT_MAX_CHARS,
-  notFoundResult,
   searchRefusalResult,
   structuredErrorResult,
   toolDataResult,
@@ -530,9 +530,30 @@ const describeInconsistentVersions = (
   `Versions with inconsistent publisher dates: ${versions
     .map(
       (version) =>
-        `${legislationResourceName(version.id)} (${version.language}, stated window ${version.versionValidFrom ?? "no start"} to ${version.versionValidTo ?? "no end"}, ${version.basis ?? "no basis"})`,
+        `${legislationResourceName(version.id)} (${version.language}, stated start ${version.versionValidFrom ?? "unknown"}, exclusive end ${version.versionValidTo ?? "unknown"}, ${version.basis ?? "no basis"})`,
     )
     .join("; ")}.`;
+
+const missingText = ({
+  scope,
+  sourceDocument,
+  asOf,
+  read,
+}: {
+  scope: string;
+  sourceDocument: string;
+  asOf: string | null;
+  read: "document" | "provision";
+}) =>
+  legalNotFound({
+    message:
+      read === "document" ? "Legislation not found" : "Provision not found",
+    hint: read === "document" ? FIND_THE_ELI_HINT : PICK_AN_ANCHOR_HINT,
+    legalAnswer: {
+      reason: read === "document" ? "document_unavailable" : "unknown_section",
+      basis: { scope, sourceDocument, asOf, read, completeness: "unchecked" },
+    },
+  });
 
 /**
  * The one place a resolver refusal becomes an agent-facing next step. The two
@@ -558,8 +579,7 @@ const statuteResolutionError = (
       refusal satisfies never;
       return panic("Unhandled statute refusal");
   }
-  return structuredErrorResult({
-    code: "not_found",
+  return legalNotFound({
     message,
     hint,
     legalAnswer: { reason, basis },
@@ -652,10 +672,19 @@ const searchLegislationWork = async (
   }
   const jurisdiction = publicLegislationCountry(country);
   if (jurisdiction === null) {
-    return notFoundResult(
-      "Legislation country not found",
-      `Pass one of the admitted country codes: ${ADMITTED_COUNTRIES}.`,
-    );
+    return legalNotFound({
+      message: "Legislation country not found",
+      hint: `Pass one of the admitted country codes: ${ADMITTED_COUNTRIES}.`,
+      legalAnswer: {
+        reason: "unknown_country",
+        basis: {
+          read: "request",
+          scope: country,
+          asOf: null,
+          completeness: "unchecked",
+        },
+      },
+    });
   }
 
   const observer = actionRequestObserver(
@@ -750,6 +779,7 @@ const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
       };
 
 type ReadStatutePageContextOptions = {
+  asOf: string | null;
   cursor: string | undefined;
   document: StatuteDocument;
   context: McpRequestContext;
@@ -758,6 +788,7 @@ type ReadStatutePageContextOptions = {
 // Versions and navigation describe the whole consolidation; only its first
 // text page reads and emits them.
 const readStatutePageContext = async ({
+  asOf,
   cursor,
   document,
   context,
@@ -779,7 +810,12 @@ const readStatutePageContext = async ({
     surface: "search",
   });
   if (!isStatuteVersionsPage(versionsPage)) {
-    return notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
+    return missingText({
+      read: "document",
+      scope: document.eli,
+      sourceDocument: document.id,
+      asOf,
+    });
   }
   const navigation = hasUsableAst(document.documentAst)
     ? buildStatuteOutline(
@@ -955,16 +991,21 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   if (!namesStatuteText(resolved)) {
     return statuteResolutionError(resolved, {
       uncoveredHint:
-        "Omit as_of for today, or call read_provision_history to see the version windows.",
+        "Check stored dates with read_provision_history or consult the publisher.",
     });
   }
 
   const document = await (
     context.testDependencies?.readPublicLegislationHandler ??
     defaultReadPublicLegislationHandler
-  )(resolved.id, legislationPublicReadDb, "search");
+  )(resolved.id, legislationPublicReadDb, "search", { asOf: resolved.asOf });
   if (!isStatuteDocument(document)) {
-    return notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
+    return missingText({
+      read: "document",
+      scope: eli,
+      sourceDocument: resolved.id,
+      asOf: resolved.asOf,
+    });
   }
 
   if (query !== undefined) {
@@ -972,6 +1013,7 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   }
 
   const pageContext = await readStatutePageContext({
+    asOf: resolved.asOf,
     cursor,
     document,
     context,
@@ -1144,8 +1186,8 @@ const provisionItemResult = ({
       const basis = {
         scope: item.eli,
         sourceDocument: resolution.id,
-        asOf: item.as_of ?? null,
-        completeness: "complete",
+        asOf: resolution.asOf,
+        completeness: "unchecked",
       } as const;
       if (version === undefined || version.eli !== item.eli) {
         return {
@@ -1257,7 +1299,7 @@ const provisionItemResult = ({
           status: PROVISION_STATUS.found,
           versionValidFrom: version.versionValidFrom,
           versionValidTo: version.versionValidTo,
-          wordingCheck: wordingCheck(version),
+          wordingCheck: wordingCheck(version, resolution.asOf),
           expressionKind: version.expressionKind,
           windowDisposition: version.windowDisposition,
           windowDispositionBasis: version.windowDispositionBasis,
@@ -1401,6 +1443,7 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
         return {
           type: "expression",
           id: brandPersistedLegislationDocumentId(request.consolidation_id),
+          asOf: null,
         } as const;
       }
       return await resolve(
@@ -1587,8 +1630,18 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
       return invalidCursorError("read_provision_history", cursor ?? "");
     }
     return failure?.message === "Provision not found"
-      ? notFoundResult("Provision not found", PICK_AN_ANCHOR_HINT)
-      : notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
+      ? missingText({
+          read: "provision",
+          scope: anchor,
+          sourceDocument: resolved.id,
+          asOf: null,
+        })
+      : missingText({
+          read: "document",
+          scope: eli,
+          sourceDocument: resolved.id,
+          asOf: resolved.asOf,
+        });
   }
 
   // A consolidation whose structure could not be read carries no wording to

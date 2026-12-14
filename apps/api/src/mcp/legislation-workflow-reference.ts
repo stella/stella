@@ -89,9 +89,9 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       `${SEARCH_LEGISLATION} with \`query\` and a \`country\`. Each hit ` +
       "carries the act's `eli` (the European Legislation Identifier), its " +
       "title, language, document type, publication status, effective date " +
-      "and a matched snippet. `as_of` (ISO YYYY-MM-DD) searches the consolidation " +
-      "in force on that date; omit it to include historical wording. Each hit carries its " +
-      "`versionValidFrom`/`versionValidTo`. No facets come back and `total` is not " +
+      "and a matched snippet. `as_of` (ISO YYYY-MM-DD) searches stored wording " +
+      "for that date; omit it to include historical wording. Each hit carries its " +
+      "`versionValidFrom` and exclusive `versionValidTo`. No facets come back and `total` is not " +
       "counted, so page with the returned `nextCursor` rather than " +
       "reasoning about how many results exist. The `eli` is the handle " +
       "every later call takes: it addresses the act, not one consolidation " +
@@ -101,10 +101,10 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
     title: "Read it as of a date",
     detail:
       `${READ_STATUTE} with that \`eli\`. \`as_of\` (ISO YYYY-MM-DD) picks ` +
-      "the consolidation in force on that day; omit it for the text in " +
-      "force today. Pass the same `as_of` used in search to read the matched " +
+      "stored wording for that day; omit it for " +
+      "today. Check wordingCheck. Pass the same `as_of` used in search to read the matched " +
       "consolidation. The reply carries the " +
-      "text's `versionValidFrom`/`versionValidTo`, `versions` (up to " +
+      "text's `versionValidFrom` and exclusive `versionValidTo`, `versions` (up to " +
       `${LIMITS.legislationVersionsPageSizeDefault} of the work's ` +
       "versions, newest window first), `outline` (its heading " +
       `anchors, at most ${LIMITS.legislationOutlineHeadingsMax}: past that ` +

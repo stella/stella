@@ -10,6 +10,9 @@ import {
   type LegislationExpressionKind,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_WINDOW_STATUSES } from "@stll/api-contract/legislation-status";
+import { PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE } from "@stll/api-contract/public-country-legal-day";
+
+import { SQL_NULL, sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 /** Works with no version window sort below every dated consolidation. */
 export const UNVERSIONED_SORT_DATE = "0001-01-01";
@@ -28,6 +31,7 @@ export const versionSortKey = (validFrom: SQLWrapper): SQL =>
  * never be matched against a date without its disposition and kind.
  */
 export type LegislationVersionRef = {
+  country: SQLWrapper;
   validFrom: SQLWrapper;
   validTo: SQLWrapper;
   disposition: SQLWrapper;
@@ -35,6 +39,7 @@ export type LegislationVersionRef = {
 };
 
 type LegislationVersionColumns = {
+  country: SQLWrapper;
   versionValidFrom: SQLWrapper;
   versionValidTo: SQLWrapper;
   windowDisposition: SQLWrapper;
@@ -45,6 +50,7 @@ type LegislationVersionColumns = {
 export const legislationVersionRef = (
   table: LegislationVersionColumns,
 ): LegislationVersionRef => ({
+  country: table.country,
   validFrom: table.versionValidFrom,
   validTo: table.versionValidTo,
   disposition: table.windowDisposition,
@@ -64,6 +70,7 @@ export const legislationVersionRefAt = (
     return panic(`Not a SQL table alias: ${tableAlias}`);
   }
   return {
+    country: sql.raw(`${tableAlias}.country`),
     validFrom: sql.raw(`${tableAlias}.version_valid_from`),
     validTo: sql.raw(`${tableAlias}.version_valid_to`),
     disposition: sql.raw(`${tableAlias}.window_disposition`),
@@ -153,6 +160,25 @@ export const precedesInHistory = (
 ): SQL =>
   sql`((${earlier.ref.validFrom}, ${earlier.id}) < (${later.ref.validFrom}, ${later.id}))`;
 
+/** The stored window of one read row, as ISO days. */
+export type StoredWindow = {
+  versionValidFrom: string | null;
+  versionValidTo: string | null;
+};
+
+/**
+ * Whether a row's stated window covers `day`, over values already read.
+ * Unlike `inForceOn`, a window with no stated opening covers no day: such a
+ * version can be served, but its date was never tested.
+ */
+export const statedWindowCovers = (
+  { versionValidFrom, versionValidTo }: StoredWindow,
+  day: string,
+): boolean =>
+  versionValidFrom !== null &&
+  versionValidFrom <= day &&
+  (versionValidTo === null || versionValidTo > day);
+
 /** Whether the version's window opens after `asOf`. */
 export const opensAfter = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
   sql`(${ref.validFrom} > ${asOf})`;
@@ -171,16 +197,30 @@ export const stillOpenOn = (
  * unversioned text. It can be served, but wordingCheck marks its date unchecked.
  *
  * Every read that answers "which text applied then" builds on this one
- * predicate: the listing (at `CURRENT_DATE`) and the point-in-time read (at a
+ * predicate: the listing (on the jurisdiction’s legal day) and the point-in-time read (at a
  * caller-supplied date) must not be able to disagree about a boundary, nor
  * about which versions may answer.
  */
 export const inForceOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
   sql`(${eligibleExpression(ref)} AND ${openedBy(ref, asOf)} AND ${stillOpenOn(ref, asOf)})`;
 
-/** `inForceOn` evaluated at the database's current date. */
+// The ELI need not encode a country. Use the selected row's jurisdiction,
+// with one instant across all statements in the read transaction.
+export const legalDayAt = (
+  country: SQLWrapper,
+  instant: SQLWrapper = sql`transaction_timestamp()`,
+) =>
+  sql`(${instant} AT TIME ZONE (${sqlCaseFragment({
+    operand: sql`${country}`,
+    branches: Object.entries(PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE).map(
+      ([code, zone]) => sql`WHEN ${code} THEN ${zone}`,
+    ),
+    // A country without a legal day has no day, so no window covers it.
+    fallback: sql.raw(SQL_NULL),
+  })}))::date`;
+
 export const inForceToday = (ref: LegislationVersionRef): SQL =>
-  inForceOn(ref, sql`CURRENT_DATE`);
+  inForceOn(ref, legalDayAt(ref.country));
 
 const WINDOW_STATUSES_SQL = sql.raw(
   LEGISLATION_WINDOW_STATUSES.map((status) => `'${status}'`).join(", "),

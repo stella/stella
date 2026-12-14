@@ -36,8 +36,9 @@ const textBytes = LIMITS.legislationSearchTextBytes satisfies Record<
 
 export const projectLegislationSearchHit = (
   hit: Omit<LegislationSearchHit, "wordingCheck">,
+  asOf: string | null = null,
 ): LegislationSearchHit => ({
-  wordingCheck: wordingDate(hit),
+  wordingCheck: wordingDate(hit, asOf),
   match: hit.match,
   documentId: truncateTextBytes(hit.documentId, textBytes.documentId),
   eli: truncateTextBytes(hit.eli, textBytes.eli),

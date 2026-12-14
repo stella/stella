@@ -24,6 +24,7 @@ import {
   publishedLegislationDocumentFor,
   publishedLegislationProjectionFor,
 } from "@/api/lib/legal-search/legislation-redistribution";
+import { legalDayAt } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
@@ -224,7 +225,7 @@ export const buildLegislationFacetsQuery = (
       and(
         publishedLegislationDocumentFor("search"),
         eq(legislationDocuments.country, country),
-        isLatestOpenedVersionOfWorkAt(sql`CURRENT_DATE`),
+        isLatestOpenedVersionOfWorkAt(legalDayAt(sql`${country}::text`)),
         sql`${legislationDocuments.documentType} <> ''`,
       ),
     )

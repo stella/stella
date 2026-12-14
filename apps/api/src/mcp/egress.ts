@@ -571,7 +571,7 @@ const compatFetchSubjectMetadata = (subject: McpCompatFetchSubject) => {
       return { kind: subject.kind, workspaceId: subject.workspaceId };
     case "decision":
     case "statute":
-      return { kind: subject.kind };
+      return subject;
     default:
       subject satisfies never;
       return panic("Unhandled compat fetch subject");

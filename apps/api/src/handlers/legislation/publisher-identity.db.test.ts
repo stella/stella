@@ -453,6 +453,7 @@ describe("publisher legislation identity", () => {
         await resolveStatuteWorkVersion({ eli: alias }, legislationDb, surface),
       ).toEqual({
         type: "expression",
+        asOf: null,
         id: published.id,
       });
     }
@@ -478,7 +479,7 @@ describe("publisher legislation identity", () => {
       .where(eq(legislationSources.id, sourceId));
     expect(
       await resolveStatuteWorkVersion({ eli: alias }, legislationDb, "search"),
-    ).toEqual({ type: "expression", id: published.id });
+    ).toEqual({ type: "expression", asOf: null, id: published.id });
 
     const euSourceId = await source();
     const euAlias = `publisher-alias:${euSourceId}`;

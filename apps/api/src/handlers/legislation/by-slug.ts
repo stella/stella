@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
@@ -23,6 +23,7 @@ import {
 import { status } from "@/api/http/status";
 import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
+import { legalDayAt } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
@@ -75,7 +76,13 @@ export const readStatuteBySlugHandler = async ({
   // A segment outside the minted shape matches no row by construction, so it
   // is answered before it costs a query.
   if (!isStatuteSlug(slug)) {
-    return status(404, { message: "Legislation document not found" });
+    return status(
+      404,
+      statuteRefusal({
+        type: "unknown-work",
+        basis: { ...wordingBasis({ scope: slug }), read: "request" },
+      }),
+    );
   }
 
   const countryRead = readPublicLawCountry(query.country, {
@@ -99,6 +106,7 @@ export const readStatuteBySlugHandler = async ({
     // to whatever the planner returned first.
     const [work] = await tx
       .select({
+        today: sql<string>`${legalDayAt(legislationDocuments.country)}::text`,
         sourceId: legislationDocuments.sourceId,
         eli: legislationDocuments.eli,
         language: legislationDocuments.language,
@@ -128,7 +136,7 @@ export const readStatuteBySlugHandler = async ({
     if (asOf === undefined) {
       const defaultId = await selectDefaultVersionId(tx, work, "pages");
       if (defaultId !== null) {
-        return { type: "expression", id: defaultId } as const;
+        return { type: "expression", id: defaultId, asOf: work.today } as const;
       }
     }
 
@@ -146,6 +154,6 @@ export const readStatuteBySlugHandler = async ({
     resolved.id,
     legislationDb,
     "pages",
-    query.window,
+    { window: query.window, asOf: resolved.asOf },
   );
 };

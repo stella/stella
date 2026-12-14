@@ -310,6 +310,21 @@ test("statute misses retain their dated basis on JSON stderr", async () => {
       },
     }),
   );
+  const plain = await render((context, writers) =>
+    renderToolError({
+      context,
+      writers,
+      command: "statute read",
+      result: {
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify({ error }) }],
+      },
+    }),
+  );
+  expect(plain.stderr).toContain(error.legalAnswer.basis.scope);
+  expect(plain.stderr).toContain(error.legalAnswer.basis.asOf);
+  expect(plain.stderr).toContain(error.legalAnswer.basis.nextStart);
+  expect(plain.exit).toBe(rendered.exit);
   expect(JSON.parse(rendered.stderr)).toEqual({ error });
   expect(rendered.stdout).toBe("");
   expect(rendered.exit).toBe(resolveMcpErrorCodeExit(error.code));

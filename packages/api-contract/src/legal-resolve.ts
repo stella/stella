@@ -9,8 +9,6 @@ export const WORDING_MISS = {
   gap: "wording_gap",
   afterLast: "after_last_wording",
   unavailable: "no_stored_wording",
-  repealed: "repealed",
-  never: "never_in_force",
   publisherWindowInconsistent: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
 } as const;
 
@@ -39,7 +37,7 @@ export const legalAnswerBasisSchema = v.strictObject({
   scope: v.pipe(v.string(), v.maxLength(512)),
   asOf: v.nullable(v.pipe(v.string(), v.maxLength(32))),
   completeness: v.picklist(["complete", "partial", "unchecked"]),
-  previousEnd: v.optional(v.pipe(v.string(), v.maxLength(32))),
+  previousEndExclusive: v.optional(v.pipe(v.string(), v.maxLength(32))),
   nextStart: v.optional(v.pipe(v.string(), v.maxLength(32))),
   sourceDocument: v.optional(v.pipe(v.string(), v.maxLength(64))),
 });

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript6";
 import * as v from "valibot";
 
 import {
@@ -6,7 +8,9 @@ import {
   WORDING_MISS,
 } from "@stll/api-contract/legal-resolve";
 
+import { LEGAL_RESOLVE_PROJECTION } from "@/api/lib/chat/legal-verification-projections";
 import { READ_STATUTE_PROVISIONS_PROJECTION } from "@/api/lib/chat/legislation-result-projections";
+import { legalNotFoundResponseSchema } from "@/api/lib/search/public-error-response";
 
 import { wordingBasis, wordingCheck, wordingMiss } from "./legal-answer-basis";
 import {
@@ -24,6 +28,11 @@ test("each negative resolve and provision answer requires its read basis", () =>
     const answer = { status: "not_found", reason };
     expect(v.is(legalResolveResponseSchema, { ...answer, basis })).toBe(true);
     expect(v.is(legalResolveResponseSchema, answer)).toBe(false);
+    expect(v.is(LEGAL_RESOLVE_PROJECTION, answer)).toBe(false);
+    expect(v.is(LEGAL_RESOLVE_PROJECTION, { ...answer, basis })).toBe(true);
+    const http = { reason, message: "No matching wording" };
+    expect(v.is(legalNotFoundResponseSchema, http)).toBe(false);
+    expect(v.is(legalNotFoundResponseSchema, { ...http, basis })).toBe(true);
   }
   const provision = READ_STATUTE_PROVISIONS_PROJECTION.entries.items.item;
   expect(provision.options).toHaveLength(PROVISION_READ_STATUSES.length);
@@ -50,20 +59,17 @@ test("each negative resolve and provision answer requires its read basis", () =>
   }
 });
 
-test("removing the publisher record leaves only a stored date boundary", () => {
+test("row status never changes a stored date boundary", () => {
   const read = {
     scope,
     asOf,
-    previousEnd: "2012-01-01",
+    previousEndExclusive: "2012-01-01",
     nextStart: null,
-    never: null,
+    sourceDocument: "record",
   };
-  expect(wordingMiss({ ...read, repeal: "record" }).reason).toBe(
-    WORDING_MISS.repealed,
-  );
-  expect(wordingMiss({ ...read, repeal: null }).reason).toBe(
-    WORDING_MISS.afterLast,
-  );
+  const flagged = { ...read, repeal: "record" };
+  expect(wordingMiss(flagged).reason).toBe(WORDING_MISS.afterLast);
+  expect(wordingMiss(read).reason).toBe(WORDING_MISS.afterLast);
 });
 
 test("original and undated texts never certify a dated wording", () => {
@@ -72,13 +78,123 @@ test("original and undated texts never certify a dated wording", () => {
     versionValidTo: null,
     windowDisposition: "effective",
   } as const;
-  expect(wordingCheck({ ...row, expressionKind: "consolidation" })).toBe(
+  expect(wordingCheck({ ...row, expressionKind: "consolidation" }, asOf)).toBe(
     "date_unchecked",
   );
-  expect(wordingCheck({ ...row, expressionKind: "unversioned" })).toBe(
+  expect(wordingCheck({ ...row, expressionKind: "unversioned" }, asOf)).toBe(
     "date_unchecked",
   );
-  expect(wordingCheck({ ...row, expressionKind: "promulgated" })).toBe(
+  expect(wordingCheck({ ...row, expressionKind: "promulgated" }, asOf)).toBe(
     "original_wording",
   );
+});
+
+// The general HTTP and MCP transports also carry unrelated resource errors.
+// Check their use at legal call sites, including newly added handlers.
+const missingBasis = (path: string, source: string) => {
+  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+  const violations: string[] = [];
+  const report = (node: ts.Node) =>
+    violations.push(
+      `${path}:${String(file.getLineAndCharacterOfPosition(node.getStart()).line + 1)}`,
+    );
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const call = node.expression.getText(file);
+      if (call === "notFoundResult") {
+        report(node);
+      }
+      if (call === "status" && node.arguments.at(0)?.getText(file) === "404") {
+        const body = node.arguments.at(1);
+        if (
+          !body ||
+          (!(
+            ts.isCallExpression(body) &&
+            ["statuteRefusal", "documentMiss"].includes(
+              body.expression.getText(file),
+            )
+          ) &&
+            !(
+              ts.isObjectLiteralExpression(body) &&
+              body.properties.some((p) => p.name?.getText(file) === "basis")
+            ))
+        ) {
+          report(node);
+        }
+      }
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+      const keys = new Set(node.properties.map((p) => p.name?.getText(file)));
+      for (const property of node.properties) {
+        if (
+          !ts.isPropertyAssignment(property) ||
+          !ts.isStringLiteral(property.initializer)
+        ) {
+          continue;
+        }
+        const key = property.name.getText(file);
+        if (
+          property.initializer.text === "not_found" &&
+          (key === "code" || key === "status" || key === "type") &&
+          !keys.has(key === "status" ? "basis" : "legalAnswer")
+        ) {
+          report(node);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return violations;
+};
+
+test("legal handlers cannot emit bare transport or chat misses", async () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const violations: string[] = [];
+  for (const pattern of [
+    "handlers/legislation/**/*.ts",
+    "handlers/legal-resolve/**/*.ts",
+    "handlers/chat/tools/**/*.ts",
+    "mcp/**/*.ts",
+  ]) {
+    for await (const path of new Bun.Glob(pattern).scan(root)) {
+      if (
+        path.includes(".test") ||
+        path.includes("matter-links/") ||
+        path.endsWith("/sitemap.ts")
+      ) {
+        continue;
+      }
+      const source = await Bun.file(root + path).text();
+      if (
+        path.startsWith("mcp/") &&
+        !/legislation|statute|legal-resolve|law-citation|compat-corpus|compat-shared|decision-reader-tools|stella-tools-case-law-helpers/u.test(
+          path,
+        ) &&
+        !/read_statute|resolve_law_citation|resolve_case_law_decision/u.test(
+          source,
+        )
+      ) {
+        continue;
+      }
+      if (!/not_found|notFoundResult|404/u.test(source)) {
+        continue;
+      }
+      violations.push(...missingBasis(path, source));
+    }
+  }
+  expect(violations).toEqual([]);
+});
+
+test("a fresh legal handler must state its evidence", () => {
+  for (const body of [
+    'status(404, { message: "Missing" })',
+    'structuredErrorResult({ code: "not_found", message: "Missing" })',
+    'notFoundResult("Missing")',
+    '{ status: "not_found", reason: "unknown_document" }',
+  ]) {
+    expect(
+      missingBasis("fresh.ts", `export function read() { return ${body}; }`),
+    ).toHaveLength(1);
+  }
 });

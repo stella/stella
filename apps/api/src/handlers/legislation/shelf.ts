@@ -20,6 +20,7 @@ import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislat
 import {
   eligibleExpression,
   inForceToday,
+  legalDayAt,
   legislationVersionRef,
   legislationVersionRefAt,
   versionSortKey,
@@ -98,7 +99,7 @@ const isNextVersionOfWork = sql`NOT EXISTS (
     AND earlier.language = ${legislationDocuments.language}
     AND earlier.id <> ${legislationDocuments.id}
     AND ${eligibleExpression(earlierRef)}
-    AND ${versionSortKey(earlierRef.validFrom)} > CURRENT_DATE
+    AND ${versionSortKey(earlierRef.validFrom)} > ${legalDayAt(legislationDocuments.country)}
     AND (${versionSortKey(earlierRef.validFrom)}, earlier.id)
       < (${validFromKey}, ${legislationDocuments.id})
 )`;
@@ -113,6 +114,7 @@ export const readLegislationShelf = async ({
   country,
 }: ReadLegislationShelfOptions): Promise<LegislationShelf> =>
   await legislationDb(async (tx) => {
+    const today = legalDayAt(sql`${country}::text`);
     const recentlyInForce = await tx
       .select(shelfColumns)
       .from(legislationDocuments)
@@ -126,7 +128,7 @@ export const readLegislationShelf = async ({
           eq(legislationDocuments.country, country),
           inForceToday(documentRef),
           isCurrentVersionOfWork,
-          sql`${validFromKey} >= CURRENT_DATE - ${windowDays}`,
+          sql`${validFromKey} >= ${today} - ${windowDays}`,
         ),
       )
       .orderBy(desc(validFromKey), desc(legislationDocuments.id))
@@ -144,8 +146,8 @@ export const readLegislationShelf = async ({
           publishedLegislationDocumentFor("search"),
           eq(legislationDocuments.country, country),
           eligibleExpression(documentRef),
-          sql`${validFromKey} > CURRENT_DATE`,
-          sql`${validFromKey} <= CURRENT_DATE + ${windowDays}`,
+          sql`${validFromKey} > ${today}`,
+          sql`${validFromKey} <= ${today} + ${windowDays}`,
           isNextVersionOfWork,
         ),
       )

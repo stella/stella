@@ -88,10 +88,10 @@ export const defaultResolveStatuteWorkVersion: typeof resolveStatuteWorkVersion 
     ).resolveStatuteWorkVersion(query, legislationDb, surface);
 
 export const defaultReadPublicLegislationHandler: typeof readPublicLegislationHandler =
-  async (documentId, legislationDb, surface) =>
+  async (documentId, legislationDb, surface, options) =>
     await (
       await import("@/api/handlers/legislation/get")
-    ).readPublicLegislationHandler(documentId, legislationDb, surface);
+    ).readPublicLegislationHandler(documentId, legislationDb, surface, options);
 
 export const defaultListStatuteVersionsHandler: typeof listStatuteVersionsHandler =
   async (options) =>

@@ -62,6 +62,7 @@ import {
   applicableKind,
   eligibleExpression,
   inForceOn,
+  legalDayAt,
   legislationVersionRefAt,
   notWithdrawn,
   opensBefore,
@@ -541,7 +542,9 @@ export const listStatutesHandler = async (
     return status(400, { message: "Invalid cursor" });
   }
   const asOf =
-    query.asOf === undefined ? sql`CURRENT_DATE` : sql`${query.asOf}::date`;
+    query.asOf === undefined
+      ? legalDayAt(sql`${countryRead.country}::text`)
+      : sql`${query.asOf}::date`;
   const trimmedQuery = query.query?.trim() || null;
   if (
     cursor !== null &&

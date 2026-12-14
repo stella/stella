@@ -9,6 +9,7 @@ import { blockSchema } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { status } from "@/api/http/status";
+import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedLegislationDocumentId,
@@ -423,6 +424,7 @@ describe("decision reader tool contracts", () => {
     expect(absent.status).toBe("error");
     if (absent.status === "error" && absent.error.type === "structured") {
       expect(absent.error.code).toBe("not_found");
+      expect(absent.error.legalAnswer?.basis.read).toBe("document");
     }
   });
   test("whole decision pagination emits blocks and each anchor stream exactly once", async () => {
@@ -741,13 +743,14 @@ describe("decision reader tool contracts", () => {
     const absent = await preview({
       args: { provision: { document_id: documentId, anchor: "par_1" } },
       context: contextWith({
-        readProvisionPreviewHandler: async () =>
-          status(404, { message: "Provision not found" }),
+        readProvisionPreviewHandler: async (read) =>
+          status(404, documentMiss(read.documentId, read.anchor)),
       }),
     });
     expect(absent.status).toBe("error");
     if (absent.status === "error" && absent.error.type === "structured") {
       expect(absent.error.code).toBe("not_found");
+      expect(absent.error.legalAnswer?.basis.read).toBe("provision");
     }
   });
 });

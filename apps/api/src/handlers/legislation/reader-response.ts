@@ -691,7 +691,10 @@ type ReaderRow = Omit<
   createdAt: Date;
   updatedAt: Date;
 };
-export const projectStatuteReader = (row: ReaderRow): Reader => {
+export const projectStatuteReader = (
+  row: ReaderRow,
+  asOf: string | null = null,
+): Reader => {
   const {
     isDefault: _isDefault,
     amendedBy: _amendedBy,
@@ -703,7 +706,7 @@ export const projectStatuteReader = (row: ReaderRow): Reader => {
   });
   return {
     ...metadata,
-    wordingCheck: wordingCheck(row),
+    wordingCheck: wordingCheck(row, asOf),
     pendingChanges: row.pendingChanges ?? null,
     documentAst: row.documentAst,
     fulltext: row.fulltext,

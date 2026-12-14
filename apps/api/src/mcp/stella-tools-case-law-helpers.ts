@@ -118,7 +118,7 @@ import {
   invalidCursorResult,
   isCaseLawSearchTimeout,
   legalCitationLinkFields,
-  notFoundResult,
+  legalNotFound,
   searchRefusalResult,
   structuredErrorResult,
   toolDataResult,
@@ -945,10 +945,19 @@ export const readSearchProvision = async ({
   if (!(await readWorkLinked({ jurisdiction: country, provision }))) {
     return {
       type: "refused",
-      result: notFoundResult(
-        `The case-law corpus records no provision links to ${provision.work} yet, so it cannot list the decisions citing ${text}`,
-        `Search for the provision as text instead: omit provision and pass queries, for example ${JSON.stringify([text])}.`,
-      ),
+      result: legalNotFound({
+        message: `The case-law corpus records no provision links to ${provision.work} yet, so it cannot list the decisions citing ${text}`,
+        hint: `Search for the provision as text instead: omit provision and pass queries, for example ${JSON.stringify([text])}.`,
+        legalAnswer: {
+          reason: "no_stored_links",
+          basis: {
+            read: "provision",
+            scope: provision.work,
+            asOf: null,
+            completeness: "unchecked",
+          },
+        },
+      }),
     };
   }
   // A provision-only list is complete by construction: no set to read.

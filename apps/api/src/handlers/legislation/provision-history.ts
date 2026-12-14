@@ -26,6 +26,7 @@ import {
   paginationLimitSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
+import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import { derivedAiLegislationSource } from "@/api/lib/legal-search/legislation-redistribution";
 import {
@@ -204,7 +205,7 @@ export const readProvisionHistoryHandler = async ({
   });
 
   if (versions === null) {
-    return status(404, { message: "Legislation document not found" });
+    return status(404, documentMiss(documentId));
   }
 
   // One object-storage read per version, bounded rather than one request per
@@ -295,7 +296,7 @@ export const readProvisionHistoryHandler = async ({
     items.length === 0 &&
     page.nextCursor === null
   ) {
-    return status(404, { message: "Provision not found" });
+    return status(404, documentMiss(documentId, anchor));
   }
 
   return { ...page, items };

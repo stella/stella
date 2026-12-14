@@ -128,10 +128,7 @@ export const resolveStatutesHandler = async (
       if (countryRead.kind === "unavailable") {
         return {
           ...work,
-          basis: {
-            ...wordingBasis({ scope: work.eli, asOf: work.asOf }),
-            completeness: "unchecked",
-          },
+          basis: wordingBasis({ scope: work.eli }),
           statute: null,
           unresolvedReason: countryRead.answer.response.reason,
           availability: countryRead.answer.response,
@@ -144,14 +141,11 @@ export const resolveStatutesHandler = async (
         country: work.country,
         eli: work.eli,
         asOf: work.asOf,
-        basis: {
-          ...wordingBasis({ scope: work.eli, asOf: work.asOf }),
-          completeness: countryRead.kind === "read" ? "complete" : "unchecked",
-        },
+        basis: wordingBasis({ scope: work.eli, asOf: work.asOf }),
         statute:
           statute === null
             ? null
-            : { ...statute, wordingCheck: wordingCheck(statute) },
+            : { ...statute, wordingCheck: wordingCheck(statute, work.asOf) },
         unresolvedReason:
           statute === null && inconsistentKeys.has(key)
             ? LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT

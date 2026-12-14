@@ -731,8 +731,6 @@ export const STEP_ANSWER_SHAPES = {
         "wording_gap",
         "after_last_wording",
         "no_stored_wording",
-        "repealed",
-        "never_in_force",
       ] as const
     ).map((reason) => ({
       shape: `a date with no stored wording (${reason})`,
@@ -749,9 +747,6 @@ export const STEP_ANSWER_SHAPES = {
               scope: ELI,
               asOf: "1960-01-01",
               completeness: "complete",
-              ...(reason === "repealed" || reason === "never_in_force"
-                ? { sourceDocument: foundProvision.documentId }
-                : {}),
             } as const,
             message: "No stored wording covers 1960-01-01.",
           },
@@ -759,10 +754,7 @@ export const STEP_ANSWER_SHAPES = {
       },
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
-      outcome:
-        reason === "no_stored_wording"
-          ? ("error" as const)
-          : ("nothingFound" as const),
+      outcome: "error" as const,
     })),
     {
       shape: "a date whose publisher dates leave the version undecided, alone",

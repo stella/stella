@@ -13,6 +13,7 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { isLatestOpenedVersionOfWorkAt } from "@/api/lib/legal-search/legislation-listed-version";
 import { publishedLegislationCountryFor } from "@/api/lib/legal-search/legislation-redistribution";
+import { legalDayAt } from "@/api/lib/legal-search/legislation-validity-window";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -43,7 +44,7 @@ export const legislationFacetRefreshQuery = (db: Pick<Transaction, "select">) =>
     .where(
       and(
         publishedLegislationCountryFor(legislationDocuments.country, "search"),
-        isLatestOpenedVersionOfWorkAt(sql`CURRENT_DATE`),
+        isLatestOpenedVersionOfWorkAt(legalDayAt(legislationDocuments.country)),
         sql`${legislationDocuments.documentType} <> ''`,
       ),
     )

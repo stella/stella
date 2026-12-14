@@ -1995,7 +1995,7 @@ describe("statute work resolution", () => {
         legislationDb,
         "pages",
       ),
-    ).toEqual({ type: "expression", id: sunsetAct });
+    ).toEqual({ type: "expression", asOf: null, id: sunsetAct });
     expect(
       await readStatuteByEliHandler({ eli: "CZ/1998/222" }, legislationDb),
     ).toMatchObject({ code: 404 });
@@ -2010,7 +2010,7 @@ describe("statute work resolution", () => {
         legislationDb,
         "pages",
       ),
-    ).toEqual({ type: "expression", id: civilCodeFuture });
+    ).toEqual({ type: "expression", asOf: null, id: civilCodeFuture });
   });
 
   test("reads as unknown for an ELI the corpus does not hold", async () => {

@@ -9,19 +9,22 @@ import type {
 import { WORDING_MISS } from "@stll/api-contract/legal-resolve";
 import type { LegislationExpressionEligibility } from "@stll/api-contract/legislation-expression";
 
-type WordingDates = {
-  versionValidFrom: string | null;
-  versionValidTo: string | null;
-};
+import {
+  statedWindowCovers,
+  type StoredWindow,
+} from "./legislation-validity-window";
+
 export const wordingDate = (
-  row: WordingDates,
+  row: StoredWindow,
+  asOf: string | null,
 ): v.InferOutput<typeof wordingDateSchema> =>
-  row.versionValidFrom === null && row.versionValidTo === null
-    ? "date_unchecked"
-    : "dated_wording";
+  asOf !== null && statedWindowCovers(row, asOf)
+    ? "dated_wording"
+    : "date_unchecked";
 
 export const wordingCheck = (
-  row: LegislationExpressionEligibility & WordingDates,
+  row: LegislationExpressionEligibility & StoredWindow,
+  asOf: string | null,
 ): v.InferOutput<typeof wordingCheckSchema> => {
   if (row.expressionKind === "promulgated") {
     return "original_wording";
@@ -29,7 +32,7 @@ export const wordingCheck = (
   if (row.windowDisposition !== "effective") {
     return "historical_record";
   }
-  return wordingDate(row);
+  return wordingDate(row, asOf);
 };
 
 export const decisionBasis = (
@@ -54,53 +57,44 @@ export const wordingBasis = ({
     read: "wordings",
     scope,
     asOf: asOf ?? null,
-    completeness: "complete",
+    completeness: "unchecked",
   }) as const satisfies LegalAnswerBasis;
 
 type WindowRead = {
   scope: string;
   asOf: string;
-  previousEnd: string | null;
+  previousEndExclusive: string | null;
   nextStart: string | null;
-  repeal: string | null;
-  never: string | null;
+  sourceDocument: string;
 };
 
 export const wordingMiss = ({
   scope,
   asOf,
-  previousEnd,
+  previousEndExclusive,
   nextStart,
-  repeal,
-  never,
+  sourceDocument,
 }: WindowRead) => {
   const basis = {
     ...wordingBasis({ scope, asOf }),
-    ...(previousEnd === null ? {} : { previousEnd }),
+    sourceDocument,
+    ...(previousEndExclusive === null ? {} : { previousEndExclusive }),
     ...(nextStart === null ? {} : { nextStart }),
   };
-  if (never !== null) {
-    return {
-      reason: WORDING_MISS.never,
-      basis: { ...basis, sourceDocument: never },
-    } as const;
-  }
   if (nextStart !== null) {
     return {
       reason:
-        previousEnd === null ? WORDING_MISS.beforeFirst : WORDING_MISS.gap,
+        previousEndExclusive === null
+          ? WORDING_MISS.beforeFirst
+          : WORDING_MISS.gap,
       basis,
-    } as const;
-  }
-  if (previousEnd !== null && repeal !== null) {
-    return {
-      reason: WORDING_MISS.repealed,
-      basis: { ...basis, sourceDocument: repeal },
     } as const;
   }
   return {
     reason:
-      previousEnd === null ? WORDING_MISS.unavailable : WORDING_MISS.afterLast,
+      previousEndExclusive === null
+        ? WORDING_MISS.unavailable
+        : WORDING_MISS.afterLast,
     basis,
   } as const;
 };
@@ -109,10 +103,6 @@ export type WordingMiss = ReturnType<typeof wordingMiss>;
 
 export const wordingMissMessage = ({ reason, basis }: WordingMiss) => {
   switch (reason) {
-    case WORDING_MISS.repealed:
-      return `Stored record ${basis.sourceDocument} marks the legislation as repealed.`;
-    case WORDING_MISS.never:
-      return `Stored record ${basis.sourceDocument} marks the wording as never in force.`;
     case WORDING_MISS.beforeFirst:
     case WORDING_MISS.gap:
     case WORDING_MISS.afterLast:
@@ -131,3 +121,24 @@ export const requestBasis = (index: number) =>
     asOf: null,
     completeness: "unchecked",
   }) as const satisfies LegalAnswerBasis;
+
+export type LegalMiss = {
+  reason: string;
+  basis: LegalAnswerBasis;
+};
+
+export const documentMiss = (documentId: string, anchor?: string) =>
+  ({
+    message:
+      anchor === undefined
+        ? "Legislation document not found"
+        : "Provision not found",
+    reason: anchor === undefined ? "document_unavailable" : "unknown_section",
+    basis: {
+      read: anchor === undefined ? "document" : "provision",
+      scope: anchor ?? documentId,
+      sourceDocument: documentId,
+      asOf: null,
+      completeness: "unchecked",
+    },
+  }) as const satisfies LegalMiss & { message: string };

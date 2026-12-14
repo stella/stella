@@ -37,6 +37,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   LEGISLATION_AMENDMENT_PAGE_MAX,
   readLegislationAmendments,
@@ -76,7 +77,10 @@ export const readPublicLegislationHandler = async (
   documentId: SafeId<"legislationDocument">,
   legislationDb: LegislationReadDb,
   surface: PublicCountrySurface,
-  window: DocumentWindowKind = DOCUMENT_WINDOW_KIND.whole,
+  {
+    window = DOCUMENT_WINDOW_KIND.whole,
+    asOf = null,
+  }: { window?: DocumentWindowKind; asOf?: string | null } = {},
 ) => {
   const isWholeWindow = window === DOCUMENT_WINDOW_KIND.whole;
   const loaded = await legislationDb(async (tx) => {
@@ -165,7 +169,8 @@ export const readPublicLegislationHandler = async (
   });
 
   if (loaded === null) {
-    return status(404, { message: "Legislation document not found" });
+    const miss = documentMiss(documentId);
+    return status(404, { ...miss, basis: { ...miss.basis, asOf } });
   }
   const { document, pendingChanges } = loaded;
 
@@ -195,27 +200,33 @@ export const readPublicLegislationHandler = async (
       });
 
   if (window === DOCUMENT_WINDOW_KIND.whole) {
-    return projectStatuteReader({
-      ...rest,
-      pendingChanges,
-      documentAst,
-      fulltext,
-      documentWindow: WHOLE_DOCUMENT_WINDOW,
-    });
+    return projectStatuteReader(
+      {
+        ...rest,
+        pendingChanges,
+        documentAst,
+        fulltext,
+        documentWindow: WHOLE_DOCUMENT_WINDOW,
+      },
+      asOf,
+    );
   }
   const windowed = windowDocumentText(
     { documentAst: hasUsableAst(documentAst) ? documentAst : null, fulltext },
     SERVER_RENDER_DOCUMENT_WINDOW,
   );
-  return projectStatuteReader({
-    ...rest,
-    sections: null,
-    pendingChanges,
-    // An unusable AST (empty or absent) carries no text to bound.
-    documentAst: windowed.documentAst ?? documentAst,
-    fulltext: windowed.fulltext,
-    documentWindow: windowed.documentWindow,
-  });
+  return projectStatuteReader(
+    {
+      ...rest,
+      sections: null,
+      pendingChanges,
+      // An unusable AST (empty or absent) carries no text to bound.
+      documentAst: windowed.documentAst ?? documentAst,
+      fulltext: windowed.fulltext,
+      documentWindow: windowed.documentWindow,
+    },
+    asOf,
+  );
 };
 
 const config = {

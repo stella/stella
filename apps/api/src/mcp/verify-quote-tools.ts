@@ -19,7 +19,7 @@ import { defineMcpToolSet } from "./tool-types";
 import type { TypedMcpToolHandler } from "./tool-types";
 import {
   handlerStatusOf,
-  notFoundResult,
+  legalNotFound,
   structuredErrorResult,
   toolDataResult,
   validationErrorResult,
@@ -206,10 +206,19 @@ const handleVerifyQuote: TypedMcpToolHandler<
     surface: "identity",
   });
   if (read === null || handlerStatusOf(read)?.code === 404) {
-    return notFoundResult(
-      "Decision not found",
-      "Pass decisionId from search_case_law or resolve_case_law_decision.",
-    );
+    return legalNotFound({
+      message: "Decision not found",
+      hint: "Pass decisionId from search_case_law or resolve_case_law_decision.",
+      legalAnswer: {
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: decisionId,
+          asOf: null,
+          completeness: "unchecked",
+        },
+      },
+    });
   }
   if (!isReadCaseLawDecisionSuccess(read)) {
     return structuredErrorResult({

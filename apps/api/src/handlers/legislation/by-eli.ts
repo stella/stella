@@ -22,6 +22,7 @@ import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  type LegalMiss,
   wordingBasis,
   type WordingMiss,
   wordingMiss,
@@ -29,9 +30,9 @@ import {
 } from "@/api/lib/legal-search/legal-answer-basis";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
-  applicableKind,
   eligibleExpression,
   inForceOn,
+  legalDayAt,
   legislationVersionRef,
   legislationVersionRow,
   opensAfter,
@@ -72,8 +73,16 @@ type ReadStatuteByEliQuery = v.InferOutput<typeof readStatuteByEliQuerySchema>;
  * so a caller decides whether it may answer with it.
  */
 export type StatuteExpressionResolution =
-  | { type: "expression"; id: SafeId<"legislationDocument"> }
-  | { type: "promulgated-only"; id: SafeId<"legislationDocument"> }
+  | {
+      type: "expression";
+      id: SafeId<"legislationDocument">;
+      asOf: string | null;
+    }
+  | {
+      type: "promulgated-only";
+      id: SafeId<"legislationDocument">;
+      asOf: string | null;
+    }
   | { type: "unknown-work"; basis: LegalAnswerBasis }
   | ({ type: "uncovered-date" } & WordingMiss)
   | {
@@ -176,7 +185,7 @@ export const resolveStatuteWorkVersion = async (
           type: "unknown-work",
           basis: wordingBasis({ scope: query.eli }),
         } as const)
-      : ({ type: "expression", id: version.id } as const);
+      : ({ type: "expression", id: version.id, asOf: null } as const);
   });
 
 export const resolveStatuteExpression = async (
@@ -201,9 +210,10 @@ export const resolveStoredWording = async (
     date,
   }: { workConditions: SQL[]; scope: string; date: string | undefined },
 ): Promise<StatuteExpressionResolution> => {
-  const asOf = date === undefined ? sql`CURRENT_DATE` : sql`${date}::date`;
+  const asOf =
+    date === undefined ? legalDayAt(documentRef.country) : sql`${date}::date`;
   const [expression] = await tx
-    .select({ id: legislationDocuments.id })
+    .select({ id: legislationDocuments.id, asOf: sql<string>`${asOf}::text` })
     .from(legislationDocuments)
     .innerJoin(
       legislationSources,
@@ -218,7 +228,7 @@ export const resolveStoredWording = async (
     .limit(1);
 
   if (expression !== undefined) {
-    return { type: "expression", id: expression.id } as const;
+    return { type: "expression", ...expression } as const;
   }
 
   // Why nothing answers is decided before anything else: an inconsistent
@@ -236,7 +246,17 @@ export const resolveStoredWording = async (
         completeness: "partial",
         sourceDocument: first.id,
       },
-      versions: inconsistent.map(({ asOf: _date, ...version }) => version),
+      versions: inconsistent
+        .filter(
+          (row) =>
+            row.language === first.language &&
+            row.sourceId === first.sourceId &&
+            row.eli === first.eli,
+        )
+        .map(
+          ({ asOf: _date, sourceId: _source, eli: _eli, ...version }) =>
+            version,
+        ),
     } as const;
   }
 
@@ -245,7 +265,7 @@ export const resolveStoredWording = async (
     asOf,
   });
   if (promulgated !== null) {
-    return { type: "promulgated-only", id: promulgated } as const;
+    return { type: "promulgated-only", ...promulgated } as const;
   }
 
   // Aggregate only on misses. A withdrawn row establishes identity but
@@ -253,37 +273,29 @@ export const resolveStoredWording = async (
   const d = legislationDocuments;
   const eligible = eligibleExpression(documentRef);
   const readable = sql`(${eligible} OR ${promulgatedOnly(legislationVersionRow(d))})`;
-  const kind = applicableKind(documentRef);
+
   const [history] = await tx
     .select({
       asOf: sql<string>`${asOf}::text`,
-      exists: sql<boolean>`count(*) > 0`,
-      previousEnd: sql<
+      sourceDocument: sql<string>`min(${d.id}::text)`,
+      previousEndExclusive: sql<
         string | null
       >`max(${d.versionValidTo}) filter (where ${readable} and not ${stillOpenOn(documentRef, asOf)})::text`,
       nextStart: sql<
         string | null
       >`min(${d.versionValidFrom}) filter (where ${readable} and ${opensAfter(documentRef, asOf)})::text`,
-      repeal: sql<
-        string | null
-      >`(array_agg(case when ${d.status} = 'repealed' then ${d.id}::text end
-        order by ${d.versionValidTo} desc, ${d.id} desc) filter (where ${eligible}))[1]`,
-      never: sql<
-        string | null
-      >`case when bool_and(${d.windowDisposition} = 'never-in-force' and ${d.windowDispositionBasis} = 'publisher-flag')
-        filter (where ${kind}) then min(${d.id}::text) filter (where ${kind}) end`,
     })
     .from(d)
     .innerJoin(legislationSources, eq(legislationSources.id, d.sourceId))
-    .where(and(...workConditions));
-  if (history === undefined) {
-    return panic("Missing wording aggregate");
-  }
-  return history.exists
+    .where(and(...workConditions))
+    .groupBy(d.sourceId, d.eli, d.language, d.country)
+    .orderBy(asc(d.language), asc(d.sourceId), asc(d.eli))
+    .limit(1);
+  return history !== undefined
     ? { type: "uncovered-date", ...wordingMiss({ scope, ...history }) }
     : {
         type: "unknown-work",
-        basis: wordingBasis({ scope, asOf: history.asOf }),
+        basis: wordingBasis({ scope, asOf: date }),
       };
 };
 
@@ -299,7 +311,7 @@ export const statuteRefusal = (
         reason: "unknown_document",
         basis: resolved.basis,
         message: "Legislation document not found",
-      } as const;
+      } as const satisfies LegalMiss & { message: string };
     case "uncovered-date":
       return {
         reason: resolved.reason,
@@ -337,5 +349,6 @@ export const readStatuteByEliHandler = async (
     resolved.id,
     legislationDb,
     "pages",
+    { asOf: resolved.asOf },
   );
 };

@@ -38,6 +38,7 @@ import {
 import { maskUuids } from "@/api/lib/chat/uuid-mask";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   PUBLIC_READ_TIMEOUT_CODE,
   PUBLIC_READ_TIMEOUT_HINT,
@@ -541,6 +542,16 @@ export const handlerStatusOf = (value: unknown): HandlerStatus | null => {
 /** Just the message of {@link handlerStatusOf}, for a caller that only reports it. */
 export const handlerResultMessage = (value: unknown): string | null =>
   handlerStatusOf(value)?.message ?? null;
+
+export const legalNotFound = ({
+  message,
+  hint,
+  legalAnswer,
+}: {
+  message: string;
+  hint: string;
+  legalAnswer: LegalMiss;
+}) => structuredErrorResult({ code: "not_found", message, hint, legalAnswer });
 
 /** `not_found` envelope for a resource that does not exist or is inaccessible. */
 export const notFoundResult = (
