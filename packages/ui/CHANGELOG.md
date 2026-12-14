@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.116.0
+
+### Minor Changes
+
+- [#11041](https://github.com/stella/stella/pull/11041) [`95f7cab`](https://github.com/stella/stella/commit/95f7cab30cef64d8fe84130ca9d0560295cadd05) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `@stll/ui/matter-option-label` and `@stll/ui/matter-picker-popover` for rendering aligned matter option rows and searchable matter pickers across apps.
+
 ## 0.115.1
 
 ### Patch Changes
