@@ -18,14 +18,19 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import {
   CASE_LAW_SEARCH_STAGE,
+  caseLawSearchCallPhrasings,
   caseLawSearchStageInContext,
+  caseLawSearchTimeAccount,
   createCaseLawSearchTrace,
   DECISION_QUERY_CLASS,
   decisionQueryClass,
   RANKED_COUNTS_START,
   recordCaseLawSearchCall,
+  recordSearchCallStatute,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
+  runWithSearchCallerSlotWait,
+  SEARCH_CALL_KIND,
   SEARCH_CALL_OUTCOME,
   SEARCH_CALL_SURFACE,
   searchCoalescedCaseLawPhrasing,
@@ -181,6 +186,7 @@ describe("the completed-search record", () => {
     hitsReturned: 20,
     indexMs: 88.6,
     pageRowsRead: 20,
+    partialPass: false,
     passagesScanned: 300,
     queryClass: classOf('"náhrada škody"'),
     roundCapHit: false,
@@ -455,6 +461,7 @@ describe("the completed-search record", () => {
     expect(record.attributes).toEqual({
       queryClass: "phrase",
       country: "cz",
+      partialPass: false,
       engineRequests: 3,
       rounds: 1,
       highlightRounds: 1,
@@ -852,6 +859,256 @@ describe("the search-call record", () => {
     });
   });
 
+  describe("a call across countries", () => {
+    /** Every stage a slowest-phrasing record names, listed here, not read from the code. */
+    const SLOWEST_STAGES = [
+      "slowestFilterScopeMs",
+      "slowestServingTargetMs",
+      "slowestProvisionScopeMs",
+      "slowestCourtWeightsMs",
+      "slowestIdentityMs",
+      "slowestResolveMs",
+      "slowestScanAndFacetsMs",
+      "slowestPageRowsMs",
+      "slowestPageDetailsMs",
+      "slowestPostScanMs",
+    ] as const;
+
+    /**
+     * One country's search on a fake clock: `stages` in order, then `restMs`
+     * no stage names; it completes with a record or is cancelled.
+     */
+    const countrySearch = async ({
+      index,
+      country,
+      clock,
+      stages,
+      restMs,
+      partialPass,
+      ending,
+    }: {
+      index: number;
+      country: string;
+      clock: { nowMs: number };
+      stages: readonly [
+        (typeof CASE_LAW_SEARCH_STAGE)[keyof typeof CASE_LAW_SEARCH_STAGE],
+        number,
+      ][];
+      restMs: number;
+      partialPass: boolean;
+      ending: "completes" | "cancelled";
+    }) =>
+      await Result.tryPromise({
+        try: async () =>
+          await timeCaseLawSearchPhrasing({
+            index,
+            answered: () => true,
+            run: async () =>
+              await runTracedCaseLawSearch({
+                country,
+                observer: "unobserved",
+                run: async (trace) => {
+                  const startedAt = clock.nowMs;
+                  trace.partialPass = partialPass;
+                  for (const [stage, ms] of stages) {
+                    // db-await-in-loop: stages of one search run in order.
+                    await trace.stages.time(stage, async () => {
+                      clock.nowMs += ms;
+                      return await Promise.resolve(stage);
+                    });
+                  }
+                  clock.nowMs += restMs;
+                  if (ending === "cancelled") {
+                    throw new DOMException("caller left", "AbortError");
+                  }
+                  trace.reported = true;
+                  const totalMs = clock.nowMs - startedAt;
+                  reportCaseLawSearchCompleted({
+                    ...searchEventFor(country),
+                    partialPass,
+                    time: caseLawSearchTimeAccount(trace, totalMs),
+                    totalMs,
+                  });
+                  return "page";
+                },
+              }),
+          }),
+        catch: (cause) => cause,
+      });
+
+    const searchEventFor = (country: string) => ({
+      candidatesHydrated: 1,
+      candidatesShared: 0,
+      termCountsShared: 0,
+      candidatesRanked: 1,
+      candidatesProbed: 1,
+      country,
+      db: {
+        reads: 0,
+        msByRead: {
+          alternates: 0,
+          candidates: 0,
+          courtWeights: 0,
+          identity: 0,
+          page: 0,
+          servingGeneration: 0,
+          sourceRegistry: 0,
+        },
+      },
+      earlyStopped: false,
+      engineRequests: 2,
+      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetMs: 0,
+      hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
+      hitsReturned: 1,
+      highlightRounds: 1,
+      rankedCountsEarlyReads: 0,
+      rankedCountsStart: RANKED_COUNTS_START.none,
+      indexMs: 0,
+      pageRowsRead: 1,
+      passagesScanned: 1,
+      queryClass: "term" as const,
+      roundCapHit: false,
+      rounds: 1,
+    });
+
+    const callAcross = async (
+      clock: { nowMs: number },
+      slowest: "completes" | "cancelled",
+    ) => {
+      const performanceNow = spyOn(performance, "now").mockImplementation(
+        () => clock.nowMs,
+      );
+      try {
+        await recordCaseLawSearchCall({
+          surface: SEARCH_CALL_SURFACE.mcp,
+          kind: SEARCH_CALL_KIND.countries,
+          profile,
+          country: undefined,
+          outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+          run: async () => {
+            expect(caseLawSearchCallPhrasings()).toBeUndefined();
+            await countrySearch({
+              index: 0,
+              country: "CZE",
+              clock,
+              stages: [[CASE_LAW_SEARCH_STAGE.scanAndFacets, 9]],
+              restMs: 1,
+              partialPass: false,
+              ending: "completes",
+            });
+            await countrySearch({
+              index: 1,
+              country: "SVK",
+              clock,
+              stages: [
+                [CASE_LAW_SEARCH_STAGE.servingTarget, 4],
+                [CASE_LAW_SEARCH_STAGE.scanAndFacets, 40],
+                [CASE_LAW_SEARCH_STAGE.postScan, 25],
+              ],
+              restMs: 6,
+              partialPass: true,
+              ending: slowest,
+            });
+            recordSearchCallStatute({ country: "CZE", ms: 30.4 });
+            recordSearchCallStatute({ country: "SVK", ms: 12 });
+            return "answer";
+          },
+        });
+      } finally {
+        performanceNow.mockRestore();
+      }
+      return callRecords().at(0)?.attributes ?? {};
+    };
+
+    test("names its slowest country, whose stages and remainder add up to its time", async () => {
+      const attributes = await callAcross({ nowMs: 1000 }, "completes");
+
+      expect(attributes).toMatchObject({
+        kind: "countries",
+        phrasingRecords: 2,
+        partialPassPhrasings: 1,
+        slowestPhrasingIndex: 1,
+        slowestCountry: "SVK",
+        slowestTotalMs: 75,
+        slowestServingTargetMs: 4,
+        slowestScanAndFacetsMs: 40,
+        slowestPostScanMs: 25,
+        slowestUnattributedMs: 6,
+        slowestPartialPass: true,
+        slowestEngineRequests: 2,
+        statuteJurisdictions: 2,
+        slowestStatuteCountry: "CZE",
+        slowestStatuteMs: 30,
+        totalMs: 85,
+      });
+      const named = SLOWEST_STAGES.reduce(
+        (sum, stage) => sum + Number(attributes[stage]),
+        0,
+      );
+      expect(named + Number(attributes["slowestUnattributedMs"])).toBe(
+        Number(attributes["slowestTotalMs"]),
+      );
+    });
+
+    test("names a cancelled country as its slowest, with the stages it ran", async () => {
+      const attributes = await callAcross({ nowMs: 1000 }, "cancelled");
+
+      // A cancelled search is still the slowest record, its account whole.
+      expect(attributes).toMatchObject({
+        phrasingRecords: 2,
+        slowestCountry: "SVK",
+        slowestTotalMs: 75,
+        slowestServingTargetMs: 4,
+        slowestScanAndFacetsMs: 40,
+        slowestPostScanMs: 25,
+        slowestUnattributedMs: 6,
+        slowestPartialPass: true,
+      });
+      expect(
+        recording.records
+          .filter(({ message }) => message === "case_law.search.incomplete")
+          .map(({ attributes: record }) => ({
+            country: record?.["country"],
+            outcome: record?.["outcome"],
+            partialPass: record?.["partialPass"],
+          })),
+      ).toEqual([{ country: "SVK", outcome: "failed", partialPass: true }]);
+    });
+  });
+
+  test("carries the caller's slot wait when the run that holds the slot says so", async () => {
+    const call = async () =>
+      await recordCaseLawSearchCall({
+        surface: SEARCH_CALL_SURFACE.mcp,
+        profile,
+        country: "CZE",
+        outcomeOf: () => SEARCH_CALL_OUTCOME.miss,
+        run: async () => await Promise.resolve("answer"),
+      });
+    await runWithSearchCallerSlotWait(250.4, call);
+    await call();
+
+    expect(
+      callRecords().map(({ attributes }) => attributes?.["callerSlotWaitMs"]),
+    ).toEqual([250, undefined]);
+  });
+
+  test("a statute timed outside any call is dropped", async () => {
+    recordSearchCallStatute({ country: "CZE", ms: 5 });
+    await recordCaseLawSearchCall({
+      surface: SEARCH_CALL_SURFACE.mcp,
+      profile,
+      country: "CZE",
+      outcomeOf: () => SEARCH_CALL_OUTCOME.miss,
+      run: async () => await Promise.resolve("answer"),
+    });
+
+    expect(callRecords().at(0)?.attributes).not.toHaveProperty(
+      "statuteJurisdictions",
+    );
+  });
+
   test("a phrasing's records carry the index it was given, not its start order", async () => {
     await recordCaseLawSearchCall({
       surface: SEARCH_CALL_SURFACE.mcp,
@@ -917,6 +1174,7 @@ describe("the search-call record", () => {
       rankedCountsStart: RANKED_COUNTS_START.none,
       indexMs: 0,
       pageRowsRead: 0,
+      partialPass: false,
       passagesScanned: 0,
       queryClass: "term",
       roundCapHit: false,

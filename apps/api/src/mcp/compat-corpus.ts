@@ -20,6 +20,23 @@ import { mapWithConcurrency } from "@stll/concurrency";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
 import { documentHydrationFor } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import {
+  SEARCH_INPUT_ROLE,
+  type SearchCallProfile,
+  searchCallProfileOf,
+  type SearchInputRoles,
+  searchPhrasingClass,
+} from "@/api/handlers/case-law/decisions/search-call-shape";
+import {
+  recordCaseLawSearchCall,
+  recordSearchCallStatute,
+  SEARCH_CALL_KIND,
+  SEARCH_CALL_OUTCOME,
+  SEARCH_CALL_SURFACE,
+  type SearchCallOutcome,
+  type SearchCallSettlement,
+  timeCaseLawSearchPhrasing,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import {
@@ -56,6 +73,7 @@ import {
   defaultSearchLegislationHandler,
   isLegislationSearchSuccess,
   isReadCaseLawDecisionSuccess,
+  isSearchCaseLawSuccess,
   isStatuteDocument,
 } from "@/api/mcp/public-law-handlers";
 import {
@@ -64,6 +82,7 @@ import {
 } from "@/api/mcp/public-read-continuation";
 import {
   type InternalToolErrorResult,
+  type InternalToolResult,
   isMcpEgressPlan,
   type McpCompatSearchResult,
 } from "@/api/mcp/tool-types";
@@ -73,6 +92,7 @@ import {
   errorResult,
   legalCitationLinkFields,
   searchRefusalResult,
+  searchToolCallOutcome,
   toolDataResult,
   toPlainCorpusText,
 } from "@/api/mcp/tool-utils";
@@ -232,9 +252,18 @@ const searchDecisions = async ({
   readingLanguages: readonly string[];
 }): Promise<CorpusPageOutcome> => {
   const { caseLawVisibilityRevision } = context;
-  const search =
+  const handler =
     context.testDependencies?.searchDecisionsHandler ??
     defaultSearchDecisionsHandler;
+  // Each country is a phrasing record of the call, by its position here, so
+  // the call's record names the slowest one.
+  const positions: readonly (string | undefined)[] = countries;
+  const search: typeof handler = async (options) =>
+    await timeCaseLawSearchPhrasing({
+      index: positions.indexOf(options.body.country),
+      run: async () => await handler(options),
+      answered: isSearchCaseLawSuccess,
+    });
   const outcome = await searchCaseLawCountries({
     query,
     countries,
@@ -339,21 +368,30 @@ const searchStatutes = async ({
       if (position.exhausted) {
         return { jurisdiction, result: null } as const;
       }
-      return {
-        jurisdiction,
-        result: await search(
-          {
-            query,
-            limit,
-            jurisdiction,
-            ...(position.cursor === undefined
-              ? {}
-              : { cursor: position.cursor }),
-          },
-          legislationPublicReadDb,
-          observer,
-        ),
-      } as const;
+      const startedAt = performance.now();
+      try {
+        return {
+          jurisdiction,
+          result: await search(
+            {
+              query,
+              limit,
+              jurisdiction,
+              ...(position.cursor === undefined
+                ? {}
+                : { cursor: position.cursor }),
+            },
+            legislationPublicReadDb,
+            observer,
+          ),
+        } as const;
+      } finally {
+        // A jurisdiction that failed took its time too.
+        recordSearchCallStatute({
+          country: jurisdiction,
+          ms: performance.now() - startedAt,
+        });
+      }
     },
   });
 
@@ -504,6 +542,49 @@ const compatCorpusWorkArgs = v.strictObject({
 
 type CompatCorpusPage = Extract<CompatCorpusSearchOutcome, { type: "page" }>;
 
+/** Every parameter of a compatibility search, as the call's shape reads it. */
+const COMPAT_SEARCH_INPUT_ROLES = {
+  query: SEARCH_INPUT_ROLE.query,
+  cursors: SEARCH_INPUT_ROLE.page,
+} as const satisfies SearchInputRoles<{
+  query: string;
+  cursors: CompatCorpusCursors;
+}>;
+
+/**
+ * One query, unfiltered; a later page carries a position for some source.
+ * The query is read without a country's grammar: it runs in every country.
+ */
+const compatSearchCallProfile = ({
+  query,
+  cursors,
+}: {
+  query: string;
+  cursors: CompatCorpusCursors;
+}): SearchCallProfile =>
+  searchCallProfileOf<{ query: string; cursors?: CompatCorpusCursors }>({
+    input:
+      Object.keys(cursors.decisions).length +
+        Object.keys(cursors.statutes).length ===
+      0
+        ? { query }
+        : { query, cursors },
+    roles: COMPAT_SEARCH_INPUT_ROLES,
+    phrasingClasses: [searchPhrasingClass(query, undefined)],
+  });
+
+const compatSearchCallOutcome = (
+  settled: SearchCallSettlement<InternalToolResult<CompatCorpusPage>>,
+): SearchCallOutcome =>
+  searchToolCallOutcome(settled, (page) => {
+    if (page.paginationOutcome.type === "truncated") {
+      return SEARCH_CALL_OUTCOME.partial;
+    }
+    return page.results.length === 0
+      ? SEARCH_CALL_OUTCOME.miss
+      : SEARCH_CALL_OUTCOME.hit;
+  });
+
 export const createCompatCorpusContinuation = (
   options: Pick<
     Parameters<typeof createToolContinuation>[1],
@@ -568,13 +649,25 @@ export const readCompatCorpus = async ({
       ? {}
       : { visibilityRevision: caseLawVisibilityRevision }),
     context,
-    execute: async (args) => {
-      const outcome = await searchCompatCorpus({
-        ...args,
-        context: searchContext,
-      });
-      return outcome.type === "page" ? toolDataResult(outcome) : outcome.result;
-    },
+    // One record per run of the work, which a retry reattaches to rather
+    // than repeats.
+    execute: async (args) =>
+      await recordCaseLawSearchCall({
+        surface: SEARCH_CALL_SURFACE.mcp,
+        kind: SEARCH_CALL_KIND.countries,
+        profile: compatSearchCallProfile(args),
+        country: undefined,
+        outcomeOf: compatSearchCallOutcome,
+        run: async () => {
+          const outcome = await searchCompatCorpus({
+            ...args,
+            context: searchContext,
+          });
+          return outcome.type === "page"
+            ? toolDataResult(outcome)
+            : outcome.result;
+        },
+      }),
     finish: async (answer) => await Promise.resolve(answer),
   });
   if (isMcpEgressPlan(result)) {
