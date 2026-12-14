@@ -4,7 +4,6 @@ import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
 import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
@@ -13,7 +12,6 @@ import {
   emptyCondition,
   pruneIncomplete,
 } from "@stll/conditions";
-import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Combobox,
@@ -60,7 +58,6 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { Textarea } from "@stll/ui/textarea";
-import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import type { ReferencePassageTexts } from "@/components/ai-suggestions/document-review-passage-texts";
@@ -74,7 +71,6 @@ import {
   ReferencePassageList,
   SeverityChip,
 } from "@/components/ai-suggestions/review-position-row";
-import { openEntityInInspector } from "@/components/chat/entity-open";
 import { ConditionBuilder } from "@/components/conditions/condition-builder";
 import type { FieldOption } from "@/components/conditions/condition-builder-logic";
 import {
@@ -84,9 +80,9 @@ import {
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { Switch } from "@/components/switch";
 import type { ResolvedPositionSource } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
+import { PositionSourcesRow } from "@/features/knowledge/playbook-editor/position-sources-row";
 import type { TranslationKey } from "@/i18n/types";
 import { optionalArray } from "@/lib/arrays";
-import { detached } from "@/lib/detached";
 import {
   draggable,
   dropTargetForElements,
@@ -119,7 +115,6 @@ import {
 import { clauseDetailOptions, clausesOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 
 // Drag payload shared by the position cards; the parent list interprets a drop
 // as "move dragged sourceId to target sourceId's index".
@@ -209,8 +204,8 @@ type PositionEditorProps = {
   /** The words behind every reference passage the playbook quotes, read once
    *  for the whole position list. */
   passageTexts: ReferencePassageTexts;
-  /** The position's source documents that this reader can open; the ones
-   *  they cannot open are not included. */
+  /** The position's source documents that this reader can open. The position
+   *  itself lists every stored source, so its count can be higher. */
   sources: readonly ResolvedPositionSource[];
   onOpenChange: (open: boolean) => void;
   onChange: (position: Position) => void;
@@ -474,6 +469,7 @@ export const PositionEditor = ({
               onChange(withoutPositionSource(position, source))
             }
             sources={sources}
+            storedCount={position.sources?.length ?? 0}
           />
         </div>
       )}
@@ -485,83 +481,6 @@ export const PositionEditor = ({
         })}
       </span>
     </li>
-  );
-};
-
-// ── Sources: the documents a position was taken from ──
-// Document names are shown here and never written into the position's text.
-// Only sources this reader can open are listed; when there are none, the row
-// renders nothing (no placeholder, no count). A listed source can be removed.
-// Sources are added only by the playbook builder.
-
-const PositionSourcesRow = ({
-  sources,
-  onRemove,
-}: {
-  sources: readonly ResolvedPositionSource[];
-  onRemove: (source: ResolvedPositionSource) => void;
-}) => {
-  const t = useTranslations();
-  const router = useRouter();
-  if (sources.length === 0) {
-    return null;
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className={REVIEW_SECTION_LABEL_CLASS}>
-        {t("chat.webSearch.sources")}
-      </span>
-      <ul className="flex min-w-0 flex-wrap items-center gap-1">
-        {sources.map((source) => (
-          <li
-            className="bg-muted/50 flex max-w-full min-w-0 items-center rounded-md ps-2 text-xs"
-            key={`${source.workspaceId}:${source.entityId}`}
-          >
-            <Button
-              className="group/plain flex min-w-0 self-stretch"
-              onClick={() =>
-                detached(
-                  openEntityInInspector({
-                    documentOnScreen: getCurrentWorkspaceDocument(
-                      router.state.matches,
-                    ),
-                    entityId: source.entityId,
-                    label: source.name,
-                    workspaceId: source.workspaceId,
-                  }),
-                  "position-editor.open-source",
-                )
-              }
-              variant="plain"
-            >
-              <span className="group-hover/plain:text-foreground flex min-w-0 items-baseline gap-1.5 py-1">
-                <TruncatedText className="font-medium" render={<UserText />}>
-                  {source.name}
-                </TruncatedText>
-                <TruncatedText
-                  className="text-muted-foreground"
-                  render={<UserText />}
-                >
-                  {source.workspaceName}
-                </TruncatedText>
-              </span>
-            </Button>
-            <Button
-              aria-label={t("knowledge.playbooks.removeSource", {
-                documentName: source.name,
-              })}
-              className="shrink-0"
-              onClick={() => onRemove(source)}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <XIcon />
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 };
 

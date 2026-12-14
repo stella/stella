@@ -470,7 +470,7 @@ describe("Playbook position sources", () => {
     },
   };
 
-  test("lists only the sources the reader can open, with no trace of the rest", () => {
+  test("names only the sources the reader can open", () => {
     const resolved = resolvePositionSources(graded, lookup);
     expect(resolved.map((source) => source.name)).toEqual([
       "Supply agreement.docx",

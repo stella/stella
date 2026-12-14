@@ -1224,6 +1224,7 @@
         "blocker": "Blokeeriv"
       },
       "severityLabel": "Raskusaste",
+      "sourceDocumentCount": "{count, plural, one {# allikdokument} other {# allikdokumenti}}",
       "staleCopy": {
         "loaded": "Sellest playbookist on laaditud uuem versioon. Enne muutmist laadige uuesti.",
         "unavailable": "Selle playbooki uusimat versiooni ei õnnestunud laadida. See on viimati laaditud koopia ja võib olla aegunud."

@@ -1224,6 +1224,7 @@
         "blocker": "Bloccante"
       },
       "severityLabel": "Gravità",
+      "sourceDocumentCount": "{count, plural, one {# documento di origine} many {# di documenti di origine} other {# documenti di origine}}",
       "staleCopy": {
         "loaded": "È stata caricata una versione più recente di questo playbook. Ricarica prima di modificare.",
         "unavailable": "Impossibile caricare l’ultima versione di questo playbook. Questa è l’ultima copia caricata e potrebbe non essere aggiornata."
