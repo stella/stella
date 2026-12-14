@@ -52,6 +52,7 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "recherche-entreprises",
   "rpo",
   "us-fdic",
+  "us-ny-dos",
   "vies",
 ] = [
   "ares",
@@ -68,6 +69,7 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "recherche-entreprises",
   "rpo",
   "us-fdic",
+  "us-ny-dos",
   "vies",
 ];
 
@@ -205,6 +207,11 @@ export const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<
       "**[company name]**, FDIC certificate [registry number], [address]",
     resultShape: "search-result",
   },
+  "us-ny-dos": {
+    type: "registry-reference",
+    defaultFormat: "**[company name]**, DOS ID [registry number], [address]",
+    resultShape: "full-record",
+  },
   vies: {
     type: "registry-reference",
     defaultFormat: "**[company name]**, VAT number [VAT number], [address]",
@@ -239,6 +246,7 @@ const NON_CLAUSE_DRIVEN_REGISTRY_SLUGS = [
   "gleif",
   "rpo",
   "us-fdic",
+  "us-ny-dos",
   "vies",
 ] as const;
 

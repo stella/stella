@@ -2382,6 +2382,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                           "recherche-entreprises",
                           "rpo",
                           "us-fdic",
+                          "us-ny-dos",
                           "vies"
                         ],
                         "type": "string"
@@ -5095,6 +5096,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "recherche-entreprises",
             "rpo",
             "us-fdic",
+            "us-ny-dos",
             "vies"
           ],
           "type": "string",
@@ -5104,7 +5106,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
+          "description": "Register ID or name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
@@ -11060,6 +11062,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                           "recherche-entreprises",
                           "rpo",
                           "us-fdic",
+                          "us-ny-dos",
                           "vies"
                         ],
                         "type": "string"
@@ -13773,6 +13776,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "recherche-entreprises",
             "rpo",
             "us-fdic",
+            "us-ny-dos",
             "vies"
           ],
           "type": "string",
@@ -13782,7 +13786,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
+          "description": "Register ID or name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",
@@ -20235,6 +20239,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "recherche-entreprises",
             "rpo",
             "us-fdic",
+            "us-ny-dos",
             "vies"
           ],
           "type": "string",
@@ -20244,7 +20249,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
+          "description": "Register ID or name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",

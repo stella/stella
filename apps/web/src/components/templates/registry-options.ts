@@ -73,6 +73,12 @@ export const LOOKUP_REGISTRY_OPTIONS = [
     label: "United States: FDIC BankFind",
     country: "US",
   },
+  {
+    slug: "us-ny-dos",
+    name: "New York DOS Active Corporations",
+    label: "United States: New York DOS Active Corporations",
+    country: "US",
+  },
   { slug: "gcis", name: "GCIS", label: "Taiwan: GCIS", country: "TW" },
   {
     slug: "vies",

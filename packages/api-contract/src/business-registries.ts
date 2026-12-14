@@ -13,6 +13,7 @@ export const BUSINESS_REGISTRY_SLUGS = [
   "recherche-entreprises",
   "rpo",
   "us-fdic",
+  "us-ny-dos",
   "vies",
 ] as const;
 
@@ -60,6 +61,7 @@ export const BUSINESS_REGISTRY_SEARCH_CAPABILITIES = {
     nameSearch: "native",
     identifierKinds: ["FDIC certificate number"],
   },
+  "us-ny-dos": { nameSearch: "unsupported", identifierKinds: ["DOS ID"] },
   vies: { nameSearch: "unsupported", identifierKinds: ["VAT number"] },
 } as const satisfies Record<
   BusinessRegistrySlug,
@@ -92,6 +94,7 @@ export const BUSINESS_REGISTRY_CONFIGURATION = {
   "recherche-entreprises": "none",
   rpo: "none",
   "us-fdic": "none",
+  "us-ny-dos": "none",
   vies: "none",
 } as const satisfies Record<
   BusinessRegistrySlug,

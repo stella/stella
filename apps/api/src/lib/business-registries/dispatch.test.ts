@@ -38,6 +38,10 @@ import {
   RechercheEntreprisesRequestError,
 } from "@stll/business-registries/recherche-entreprises";
 import { RpoAPIError, RpoRequestError } from "@stll/business-registries/rpo";
+import {
+  NyDosAPIError,
+  NyDosRequestError,
+} from "@stll/business-registries/us-ny-dos";
 import { ViesAPIError, ViesRequestError } from "@stll/business-registries/vies";
 import { readFailureBrand } from "@stll/errors";
 import { createTestState } from "@stll/test-state";
@@ -1399,6 +1403,13 @@ const UPSTREAM_FAILURES = {
     api: new RpoAPIError({ message: "RPO 503", httpStatus: 503 }),
     request: new RpoRequestError(
       "https://rpo.example.invalid",
+      "request failed",
+    ),
+  },
+  "us-ny-dos": {
+    api: new NyDosAPIError({ message: "NY DOS 503", httpStatus: 503 }),
+    request: new NyDosRequestError(
+      "https://ny-dos.example.invalid",
       "request failed",
     ),
   },

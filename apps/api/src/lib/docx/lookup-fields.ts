@@ -92,6 +92,7 @@ import {
 } from "@stll/business-registries/recherche-entreprises/identifier-format";
 import { isIcoShape as isRpoIcoShape } from "@stll/business-registries/rpo";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { validateDosId } from "@stll/business-registries/us-ny-dos";
 import { validateVatFormat } from "@stll/business-registries/vies";
 import {
   mapRepeatablePath,
@@ -157,6 +158,7 @@ const LOOKUP_VALUE_VALIDATORS: Record<
   "recherche-entreprises": hasRechercheEntreprisesShape,
   rpo: isRpoIcoShape,
   "us-fdic": (input) => normalizeFdicCertificate(input) !== null,
+  "us-ny-dos": validateDosId,
   vies: validateVatFormat,
 };
 
@@ -425,6 +427,11 @@ export const renderLookupHit = (hit: BusinessRegistryHit): string => {
         `FDIC certificate ${hit.id}`,
         addressText(hit),
       ]);
+    case "us-ny-dos":
+      return renderLabelledParts(hit.name, [
+        `DOS ID ${hit.id}`,
+        addressText(hit),
+      ]);
     case "rpo":
       return renderRpoLookupHit(hit);
     case "vies":
@@ -688,6 +695,15 @@ const lookupTemplateTokens = (
     }
     case "rpo": {
       tokens.set("registered on", details.entity.establishedAt);
+      break;
+    }
+    case "us-ny-dos": {
+      const { corporation } = details;
+      tokens.set("registry number", corporation.dosId);
+      tokens.set("registered on", corporation.initialDosFilingDate);
+      tokens.set("snapshot date", corporation.snapshotDate);
+      tokens.set("legal form", corporation.entityType);
+      tokens.set("jurisdiction", corporation.jurisdiction);
       break;
     }
     case "vies": {

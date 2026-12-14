@@ -1152,9 +1152,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     query: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description(
-          "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
-        ),
+        v.description("Register ID or name; KRS names are verified"),
       ),
     ),
     legal_jurisdiction: v.optional(
