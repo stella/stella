@@ -2,7 +2,11 @@ import type { Application, Command } from "@stricli/core";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { buildApp, buildFlag } from "./build-cli-tree.js";
+import {
+  buildApp,
+  buildFlag,
+  getHandwrittenCliCommands,
+} from "./build-cli-tree.js";
 import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import type { Context } from "./context.js";
@@ -10,7 +14,6 @@ import { projectDeploymentCommands } from "./deployment-command-projection.js";
 import { flagKey } from "./flag-name.js";
 import { insertCapabilities } from "./generate-capability-tree.js";
 import { generatedRouteMap as curatedRouteMap } from "./generated/route-map.js";
-import { HANDWRITTEN_CLI_COMMANDS } from "./handwritten-commands.js";
 import { RESERVED_FLAG_KEYS } from "./reserved-flag-keys.js";
 import type { FlagSpec, RouteNode } from "./route-types.js";
 
@@ -302,8 +305,9 @@ describe("handwritten CLI command manifest", () => {
       .filter((name) => !generatedTopLevel.has(name))
       .toSorted();
 
+    const handwrittenCommands = getHandwrittenCliCommands(generatedRouteMap);
     expect(handwrittenActual).toEqual(
-      Object.keys(HANDWRITTEN_CLI_COMMANDS).toSorted(),
+      Object.keys(handwrittenCommands).toSorted(),
     );
 
     const catalogEntries =
@@ -311,7 +315,7 @@ describe("handwritten CLI command manifest", () => {
       panic("Expected the exported capability catalog");
     const catalogIds = new Set(catalogEntries.map((entry) => entry.id));
 
-    for (const [command, spec] of Object.entries(HANDWRITTEN_CLI_COMMANDS)) {
+    for (const [command, spec] of Object.entries(handwrittenCommands)) {
       for (const capabilityId of spec.capabilities) {
         expect(
           catalogIds.has(capabilityId),
