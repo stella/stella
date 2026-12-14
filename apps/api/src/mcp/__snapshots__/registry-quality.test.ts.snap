@@ -510,7 +510,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -620,7 +620,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read citations/citing passages. \`cited_by\`: citers; \`cites\`: citations. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` is at most 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. Pass nextCursor as cursor. Use \`url\` for the reader and \`source_url\` for the publisher.",
+    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -1766,7 +1766,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -8633,7 +8633,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "preview_cited_provision": "0a402bb80d5ead21",
   "preview_template_conditions": "e73e244091a1f955",
   "read_capability": "800f20c524469791",
-  "read_case_law_citations": "016b3d1129f00bc6",
+  "read_case_law_citations": "ebe2d7b010b2aea3",
   "read_case_law_decision": "c312ec96b400afae",
   "read_case_law_decision_blocks": "7977fb4eba3a371a",
   "read_contact": "4ef06989f3ad72ad",
@@ -8648,8 +8648,8 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
-  "resolve_case_law_decision": "2fa178ace10bc4f6",
-  "resolve_law_citation": "2fa178ace10bc4f6",
+  "resolve_case_law_decision": "f442fb91d78eea03",
+  "resolve_law_citation": "f442fb91d78eea03",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_playbook": "eb4b63ae55bc4b85",
   "save_clause": "636b5bfc7ea2c39a",
@@ -9188,7 +9188,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -9298,7 +9298,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read citations/citing passages. \`cited_by\`: citers; \`cites\`: citations. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` is at most 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. Pass nextCursor as cursor. Use \`url\` for the reader and \`source_url\` for the publisher.",
+    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -10444,7 +10444,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -17046,7 +17046,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "preview_cited_provision": "0a402bb80d5ead21",
   "preview_template_conditions": "e73e244091a1f955",
-  "read_case_law_citations": "016b3d1129f00bc6",
+  "read_case_law_citations": "ebe2d7b010b2aea3",
   "read_case_law_decision": "c312ec96b400afae",
   "read_case_law_decision_blocks": "7977fb4eba3a371a",
   "read_contact": "4ef06989f3ad72ad",
@@ -17061,8 +17061,8 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
-  "resolve_case_law_decision": "2fa178ace10bc4f6",
-  "resolve_law_citation": "2fa178ace10bc4f6",
+  "resolve_case_law_decision": "f442fb91d78eea03",
+  "resolve_law_citation": "f442fb91d78eea03",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_playbook": "eb4b63ae55bc4b85",
   "save_clause": "636b5bfc7ea2c39a",
@@ -18842,7 +18842,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -18952,7 +18952,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read citations/citing passages. \`cited_by\`: citers; \`cites\`: citations. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` is at most 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. Pass nextCursor as cursor. Use \`url\` for the reader and \`source_url\` for the publisher.",
+    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -19788,7 +19788,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -21037,7 +21037,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "open_case_law_decision": "b98ee749e3d18b61",
   "preview_cited_provision": "0a402bb80d5ead21",
   "preview_template_conditions": "e73e244091a1f955",
-  "read_case_law_citations": "016b3d1129f00bc6",
+  "read_case_law_citations": "ebe2d7b010b2aea3",
   "read_case_law_decision": "c312ec96b400afae",
   "read_case_law_decision_blocks": "7977fb4eba3a371a",
   "read_contact": "4ef06989f3ad72ad",
@@ -21048,8 +21048,8 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "read_site_notes": "447918b474b9b5be",
   "read_statute": "faaf60ba357e0628",
   "read_statute_provisions": "16cdf4fd3902d612",
-  "resolve_case_law_decision": "2fa178ace10bc4f6",
-  "resolve_law_citation": "2fa178ace10bc4f6",
+  "resolve_case_law_decision": "f442fb91d78eea03",
+  "resolve_law_citation": "f442fb91d78eea03",
   "resolve_rate": "abbcf8f41f0fcd97",
   "search": "9d6db474977b0550",
   "search_across_matters": "c23ee934d92cafd4",
@@ -21424,7 +21424,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order; \`page\`: \`max_chars\` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. \`full: true\` returns whole text up to 200000 chars. \`query\`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -21534,7 +21534,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read citations/citing passages. \`cited_by\`: citers; \`cites\`: citations. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` is at most 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. Pass nextCursor as cursor. Use \`url\` for the reader and \`source_url\` for the publisher.",
+    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -22339,7 +22339,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -22506,15 +22506,15 @@ exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = 
   "list_case_law_courts": "152b6e8f5dd79098",
   "open_case_law_decision": "b98ee749e3d18b61",
   "preview_cited_provision": "0a402bb80d5ead21",
-  "read_case_law_citations": "016b3d1129f00bc6",
+  "read_case_law_citations": "ebe2d7b010b2aea3",
   "read_case_law_decision": "c312ec96b400afae",
   "read_case_law_decision_blocks": "7977fb4eba3a371a",
   "read_guidance": "39b525e32b00af26",
   "read_provision_history": "355df034e35bf32b",
   "read_statute": "faaf60ba357e0628",
   "read_statute_provisions": "16cdf4fd3902d612",
-  "resolve_case_law_decision": "2fa178ace10bc4f6",
-  "resolve_law_citation": "2fa178ace10bc4f6",
+  "resolve_case_law_decision": "f442fb91d78eea03",
+  "resolve_law_citation": "f442fb91d78eea03",
   "search": "9d6db474977b0550",
   "search_case_law": "72dcbe6165aa90df",
   "search_guidance": "9197db51c08a32ad",
