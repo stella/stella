@@ -28,8 +28,10 @@ import {
 } from "@/api/handlers/sharepoint/file-links";
 import {
   downloadSharepointFile,
+  DRIVE_ITEM_READ,
   endsSharepointBatch,
-  getSharepointDriveItem,
+  getSharepointDriveItemIfChanged,
+  REQUEST_RETRY_AFTER_MAX_MS,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
 import {
@@ -42,6 +44,7 @@ import {
   storeOrFail,
   writeDriveItemVersion,
 } from "@/api/handlers/sharepoint/store-drive-item";
+import { sameContentTag } from "@/api/handlers/sharepoint/sync/link-observation";
 import { isPushInFlight } from "@/api/handlers/sharepoint/sync/push-link";
 import { recordPulledOver } from "@/api/handlers/sharepoint/sync/sync-conflicts";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -67,6 +70,9 @@ export type PullableLink = {
   driveId: string;
   itemId: string;
   status: SharepointFileLinkStatus;
+  remoteEtag: string;
+  remoteCtag: string | null;
+  webUrl: string;
   remoteContentHash: string;
   /** The version SharePoint's file last matched; a newer one was never pushed. */
   syncedVersionId: SafeId<"entityVersion"> | null;
@@ -529,7 +535,9 @@ const readRoomMove = async ({
 const ROLLED_BACK_SUPERSEDED = Symbol("rolled-back-superseded");
 
 type PullLinkOptions = {
-  accessToken: Parameters<typeof getSharepointDriveItem>[0]["accessToken"];
+  accessToken: Parameters<
+    typeof getSharepointDriveItemIfChanged
+  >[0]["accessToken"];
   link: PullableLink;
   writer: PullWriter;
   trigger: PullTrigger;
@@ -577,6 +585,13 @@ const refuseUnpullableDriveItem = async ({
   return null;
 };
 
+// A push records the committed revision before it reads back any bytes
+// rewritten by SharePoint. The hash still describes the upload in that gap.
+const knownRevisionForPull = (link: PullableLink, target: DocumentTarget) =>
+  link.syncedVersionId === null || target.type === "no-file"
+    ? null
+    : link.remoteEtag;
+
 /**
  * Pulls one link. A revoked grant or throttling ends the caller's batch as
  * an error; anything else is this link's outcome.
@@ -613,18 +628,23 @@ export const pullLink = async ({
   }
 
   const ref = { driveId: link.driveId, itemId: link.itemId };
-  const item = await getSharepointDriveItem({
+  const read = await getSharepointDriveItemIfChanged({
     accessToken,
     ...ref,
-    retryAfterMaxMs,
+    ifNoneMatch: knownRevisionForPull(link, target.value),
+    retryAfterMaxMs: retryAfterMaxMs ?? REQUEST_RETRY_AFTER_MAX_MS,
     signal,
   });
-  if (Result.isError(item)) {
-    return endsSharepointBatch(item.error)
-      ? Result.err(item.error)
-      : Result.ok({ type: PULL_OUTCOME.retry, error: item.error });
+  if (Result.isError(read)) {
+    return endsSharepointBatch(read.error)
+      ? Result.err(read.error)
+      : Result.ok({ type: PULL_OUTCOME.retry, error: read.error });
   }
-  const { eTag, cTag, webUrl, size, kind, name } = item.value;
+  if (read.value.type === DRIVE_ITEM_READ.notModified) {
+    return await settleUnchanged(writer, link, link);
+  }
+  const item = read.value.item;
+  const { eTag, cTag, webUrl, size, kind, name } = item;
   if (eTag === null || webUrl === null) {
     return Result.ok({
       type: PULL_OUTCOME.retry,
@@ -656,6 +676,10 @@ export const pullLink = async ({
   if (unpullable !== null) {
     return unpullable;
   }
+  const remote = { remoteEtag: eTag, remoteCtag: cTag, webUrl };
+  if (link.syncedVersionId !== null && sameContentTag(link.remoteCtag, cTag)) {
+    return await settleUnchanged(writer, link, remote);
+  }
   const bytes = await downloadSharepointFile({
     accessToken,
     ...ref,
@@ -671,7 +695,6 @@ export const pullLink = async ({
   }
   // Hash before the scan takes ownership of the buffer.
   const contentHash = sha256Hex(bytes.value);
-  const remote = { remoteEtag: eTag, remoteCtag: cTag, webUrl };
   if (contentHash === link.remoteContentHash) {
     return await settleUnchanged(writer, link, remote);
   }
@@ -679,7 +702,7 @@ export const pullLink = async ({
   const inspected = await inspectDriveItemBytes({
     surface: DRIVE_ITEM_SURFACE.pull,
     bytes: bytes.value,
-    item: item.value,
+    item,
   });
   if (Result.isError(inspected)) {
     return await inspectFailureOutcome(inspected.error, refuseWith);
@@ -694,8 +717,8 @@ export const pullLink = async ({
 
   const source = {
     kind: "sharepoint",
-    driveId: item.value.driveId,
-    itemId: item.value.id,
+    driveId: item.driveId,
+    itemId: item.id,
     eTag,
     webUrl,
     contentHash,

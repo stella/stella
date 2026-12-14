@@ -1,10 +1,1 @@
-[
-  {
-    "kind": "scheduler",
-    "key": "reviewOrganization.reset",
-    "from": 963,
-    "to": 964,
-    "date": "2026-12-05",
-    "reason": "one sweep of the new ai_execution_records table"
-  }
-]
+[]

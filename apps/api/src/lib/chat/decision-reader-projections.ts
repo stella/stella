@@ -112,6 +112,7 @@ export const blocksDecisionOutput = v.strictObject({
     v.strictObject({
       status: v.literal("available"),
       phase: v.picklist(["blocks", "citations", "provisions"]),
+      otherEdition: v.optional(v.pipe(v.string(), v.nonEmpty())),
       items: v.array(blockSchema),
       blockFragments: v.array(blockFragmentSchema),
       citationAnchors: v.array(citationAnchorSchema),

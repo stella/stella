@@ -55,7 +55,7 @@ export const AiHeadnotes = ({
   const t = useTranslations();
   const { abstract, holding } = analysisLayersOf(analysis);
   useUnresolvedCitationTelemetry({
-    blocks,
+    blocksForAnchor: () => blocks,
     ranges: [holding, abstract]
       .flatMap((layer) => (layer === null ? [] : layer.spans))
       .flatMap(({ anchors }) => anchors),

@@ -55,6 +55,7 @@ const ACTIVE_FIELD_SCOPE = {
   activeExternal: "global",
   // A file is opened inside its matter.
   activeFile: "workspace",
+  activeLibraryEdition: "global",
   activeSkill: "global",
   activeStatute: "global",
   activeTemplate: "global",

@@ -838,7 +838,6 @@ describe("native modules support Android by default", () => {
     "dictation-device",
     "document-files",
     "key-commands",
-    "keyboard-dictation",
     "layout-metrics",
     "quick-dictation",
     "timer-actions",

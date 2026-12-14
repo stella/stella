@@ -11,9 +11,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import { Avatar, AvatarFallback } from "@stll/ui/avatar";
-import { useHasMounted } from "@stll/ui/effects";
-import { CircleUserRoundIcon, PanelLeftIcon } from "@stll/ui/icons";
-import { InspectorRailIconButton } from "@stll/ui/inspector";
+import { CircleUserRoundIcon } from "@stll/ui/icons";
 import { matterChromeStyle } from "@stll/ui/matter-colors";
 import { SidebarIdentityButton } from "@stll/ui/sidebar";
 import { cn } from "@stll/ui/utils";
@@ -40,9 +38,9 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarToggleHotkey,
-  useSidebar,
   useSidebarLayout,
 } from "@/components/sidebar";
+import { SidebarHeaderToggle } from "@/components/sidebar-header-toggle";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
 import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav";
@@ -220,8 +218,6 @@ const PublicSidebar = ({
   const currentHref = useRouterState({
     select: (state) => state.location.href,
   });
-  const { toggleSidebar } = useSidebar();
-  const mounted = useHasMounted();
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
   const feedbackChannel = resolveFeedbackChannel(authStatus.status);
@@ -281,20 +277,7 @@ const PublicSidebar = ({
           )}
         >
           {!isCollapsed && <StellaWordmark className="h-5 w-auto" />}
-          {/* The inspector's toggle primitive, so both pane toggles share
-              one size and ink (a `Button` dims its icon to 80%). */}
-          <Tooltip
-            content={t("navigation.toggleSidebar")}
-            render={
-              <InspectorRailIconButton
-                aria-label={t("navigation.toggleSidebar")}
-                disabled={!mounted}
-                onClick={toggleSidebar}
-              />
-            }
-          >
-            <PanelLeftIcon className="size-4" />
-          </Tooltip>
+          <SidebarHeaderToggle label={t("navigation.toggleSidebar")} />
         </div>
       </SidebarHeader>
       <SidebarContent>

@@ -11,6 +11,16 @@ import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import type { QueryView } from "@/lib/query-view.logic";
 
+// The weekly aggregate and daily entries may be read across a concurrent write.
+export const isTeamWeekEmpty = (summary: {
+  totalTeamMinutes: number;
+  members: readonly { daily: readonly { totalMinutes: number }[] }[];
+}) =>
+  summary.totalTeamMinutes === 0 &&
+  summary.members.every((member) =>
+    member.daily.every((entry) => entry.totalMinutes === 0),
+  );
+
 type OverviewTimeReadProps<TData> = {
   view: QueryView<TData, unknown>;
   children: (data: TData) => ReactNode;

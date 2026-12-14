@@ -18,7 +18,7 @@ import {
   stripCitationPrefix,
 } from "./citation-prefix.js";
 import { hasBlockInlines, plainTextOf } from "./document-ast.js";
-import type { Block, DocumentAst } from "./document-ast.js";
+import type { Block, CitationDocument } from "./document-ast.js";
 import { dropOverlappingSpans } from "./text-spans.js";
 
 /** What locating needs of a citation: the text the decision printed. */
@@ -185,7 +185,7 @@ export type CitationPassageMatch = {
 };
 
 export type FindCitationPassageOptions = {
-  blocks: readonly Block[];
+  document: CitationDocument;
   citationText: string;
   /** Block membership from the section projection, without repeating its text. */
   classifiedBlockIds?: readonly string[] | undefined;
@@ -200,10 +200,11 @@ export type FindCitationPassageOptions = {
  * prefers the later section for the same reason.
  */
 export const findCitationPassage = ({
-  blocks,
+  document,
   citationText,
   classifiedBlockIds,
 }: FindCitationPassageOptions): CitationPassageMatch | null => {
+  const blocks = document.allBlocks();
   const spans = locateCitationSpans({
     blocks,
     citations: [{ citationText }],
@@ -245,7 +246,7 @@ export const findCitationPassage = ({
 
 /** Resolve compact section references against the exact AST that supplied them. */
 export const classifiedCitationBlockIds = (
-  ast: DocumentAst | null,
+  ast: CitationDocument | null,
   indices: readonly number[] | undefined,
 ): string[] | undefined => {
   if (indices === undefined) {
@@ -254,12 +255,13 @@ export const classifiedCitationBlockIds = (
   if (ast === null) {
     return panic("Section references require a document AST");
   }
+  const { primary } = ast.parts();
   return indices.map((index) => {
     if (!Number.isSafeInteger(index) || index < 0) {
       return panic("Section references an invalid document block index");
     }
     return (
-      ast.blocks.at(index)?.id ??
+      primary.at(index)?.id ??
       panic("Section references a missing document block")
     );
   });

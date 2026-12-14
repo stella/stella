@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_COURTS",
   "key": "pl-courts",
-  "parserVersion": 42,
+  "parserVersion": 43,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Recover printed titles, operative points, reasons headings and page continuations from SAOS legacy plaintext exports. The scope is confined to the SAOS source."
+    "reason": "Recover printed titles, operative points, reasons headings and page continuations from SAOS legacy plaintext exports. The scope is confined to the SAOS source. Decode complete named HTML references in stripped publisher text."
   }
 }

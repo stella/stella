@@ -142,6 +142,41 @@ const DATABASE_DIRECTORY = "apps/api/src/db/";
 /** The root manifest, whose `patchedDependencies` patch npm packages. */
 const ROOT_MANIFEST = "package.json";
 const PATCH_DIRECTORY = "patches";
+
+/** Type declaration files, which no runtime import executes. */
+const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
+
+/**
+ * Whether a patch edits type declarations only. Such a patch cannot change
+ * what a parser computes, so it never takes a bump. Every file header
+ * (`diff --git`, `---`, `+++`) must name a declaration file in a plain
+ * `a/...` or `b/...` path; a header it cannot read (quoted or spaced paths,
+ * CRLF) or a patch without a `diff --git` header counts as a runtime patch.
+ */
+export const patchEditsOnlyDeclarations = (patch: string): boolean => {
+  const headers = patch
+    .split("\n")
+    .filter(
+      (line) =>
+        line.startsWith("diff --git ") ||
+        line.startsWith("--- ") ||
+        line.startsWith("+++ "),
+    );
+  return (
+    headers.some((line) => line.startsWith("diff --git ")) &&
+    headers.every((line) => {
+      const pair = /^diff --git a\/(\S+) b\/(\S+)$/u.exec(line);
+      if (pair !== null) {
+        return pair.slice(1).every((file) => DECLARATION_FILE.test(file));
+      }
+      const side = /^(?:---|\+\+\+) (?:[ab]\/(\S+)|(\/dev\/null))$/u.exec(line);
+      return (
+        side !== null &&
+        (side[2] !== undefined || DECLARATION_FILE.test(side[1] ?? ""))
+      );
+    })
+  );
+};
 export const PARSER_REPLAY_DECLARATIONS_PATH =
   "apps/api/src/handlers/case-law/ingestion/replay-declarations.json";
 export const NO_STORED_ROW_EFFECT_REASONS = [
@@ -1227,7 +1262,8 @@ class StaticTree {
   /**
    * The dependency patches the root manifest applies, by package. A patch it
    * names that the tree does not hold, or an entry naming no package, fails
-   * closed.
+   * closed. A patch editing type declarations only is left out, as if the
+   * package were unpatched.
    */
   dependencyPatches(): DependencyPatchesResult {
     const patches = new Map<string, DependencyPatch>();
@@ -1262,6 +1298,9 @@ class StaticTree {
         errors.push(
           `${ROOT_MANIFEST} patchedDependencies entry ${entry} names no package and patch file the tree holds`,
         );
+        continue;
+      }
+      if (patchEditsOnlyDeclarations(patch)) {
         continue;
       }
       patches.set(entry.slice(0, at), {
@@ -2225,12 +2264,13 @@ export const readGitTree = (
       continue;
     }
     // Other imports (JSON, wasm, etc.) still enter the dependency graph by
-    // object identity, and so do dependency patches; only code and package
-    // manifests need decoding.
+    // object identity; code, package manifests and dependency patches (read
+    // to tell declaration-only patches apart) need decoding.
     files.set(file, `git-blob:${object}`);
     if (
       /\.[cm]?[jt]sx?$/u.test(file) ||
       file.endsWith("/package.json") ||
+      (file.startsWith(`${PATCH_DIRECTORY}/`) && file.endsWith(".patch")) ||
       file === ROOT_MANIFEST ||
       file === PARSER_REPLAY_DECLARATIONS_PATH ||
       file === IDENTIFIER_RETYPES_PATH ||

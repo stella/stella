@@ -1,0 +1,199 @@
+import * as v from "valibot";
+
+import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
+import { numberFromString } from "@stll/api-contract/http-input";
+import {
+  LIBRARY_COLLECTION_COLORS,
+  LIBRARY_COLLECTION_NAME_MAX_LENGTH,
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_ELI_MAX_LENGTH,
+  LIBRARY_ISBN_MAX_LENGTH,
+  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+  LIBRARY_WORK_AUTHORS_MAX_COUNT,
+  LIBRARY_WORK_KINDS,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+} from "@stll/api-contract/library";
+
+import {
+  displayNameSchema,
+  paginationCursorSchema,
+  paginationLimitSchema,
+  resourceIdSchema,
+  uuidSchema,
+} from "@/api/lib/custom-schema";
+import { LIMITS } from "@/api/lib/limits";
+
+const trimmedString = (maxLength: number) =>
+  v.pipe(v.string(), v.maxLength(maxLength), v.trim(), v.minLength(1));
+
+const nullableTrimmedString = (maxLength: number) =>
+  v.nullable(trimmedString(maxLength));
+
+export const libraryWorkParamsSchema = v.strictObject({
+  workId: resourceIdSchema("libraryWork", {
+    description: "Library work id",
+  }),
+});
+
+export const libraryEditionParamsSchema = v.strictObject({
+  editionId: resourceIdSchema("libraryEdition", {
+    description: "Library edition id",
+  }),
+});
+
+export const librarySectionParamsSchema = v.strictObject({
+  editionId: resourceIdSchema("libraryEdition", {
+    description: "Library edition id",
+  }),
+  sectionId: resourceIdSchema("librarySection", {
+    description: "Library section shard id",
+  }),
+});
+
+export const libraryEditionAnnotationParamsSchema = v.strictObject({
+  editionId: resourceIdSchema("libraryEdition", {
+    description: "Library edition id",
+  }),
+  annotationId: resourceIdSchema("legalReaderAnnotation", {
+    description: "Reader annotation id",
+  }),
+});
+
+export const listLibraryAnnotationsQuerySchema = v.strictObject({
+  cursor: v.optional(paginationCursorSchema()),
+  limit: v.optional(
+    numberFromString(
+      paginationLimitSchema(LIMITS.readerAnnotationsPageSizeMax),
+    ),
+  ),
+});
+
+export const provisionBacklinksQuerySchema = v.strictObject({
+  jurisdiction: trimmedString(16),
+  eli: trimmedString(128),
+  anchor: trimmedString(64),
+  limit: v.optional(numberFromString(paginationLimitSchema(50))),
+});
+
+export const decisionBacklinksParamsSchema = v.strictObject({
+  decisionId: uuidSchema,
+});
+
+export const decisionBacklinksQuerySchema = v.strictObject({
+  limit: v.optional(numberFromString(paginationLimitSchema(50))),
+});
+
+export const setLibraryEditorialCoveragesBodySchema = v.strictObject({
+  items: v.pipe(
+    v.array(
+      v.strictObject({
+        sectionSlug: trimmedString(256),
+        targetJurisdiction: trimmedString(16),
+        targetEli: trimmedString(LIBRARY_ELI_MAX_LENGTH),
+        targetProvisionAnchor: trimmedString(256),
+        rangeLabel: v.optional(v.nullable(trimmedString(128))),
+      }),
+    ),
+    v.maxLength(500),
+  ),
+});
+
+export const searchLibraryEditionQuerySchema = v.strictObject({
+  query: trimmedString(200),
+});
+
+export const createLibraryWorkBodySchema = v.strictObject({
+  title: trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH),
+  authors: v.exactOptional(
+    v.pipe(
+      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+    ),
+  ),
+  workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
+  language: v.exactOptional(nullableTrimmedString(16)),
+  jurisdiction: v.exactOptional(nullableTrimmedString(16)),
+  primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
+});
+
+export const updateLibraryWorkBodySchema = v.strictObject({
+  title: v.exactOptional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
+  authors: v.exactOptional(
+    v.pipe(
+      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+    ),
+  ),
+  workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
+  language: v.exactOptional(nullableTrimmedString(16)),
+  jurisdiction: v.exactOptional(nullableTrimmedString(16)),
+  primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
+});
+
+export const listLibraryWorksQuerySchema = v.strictObject({
+  query: v.exactOptional(v.pipe(v.string(), v.maxLength(200), v.trim())),
+});
+
+export const libraryCollectionParamsSchema = v.strictObject({
+  collectionId: resourceIdSchema("libraryCollection", {
+    description: "Library collection id",
+  }),
+});
+
+export const createLibraryCollectionBodySchema = v.strictObject({
+  name: displayNameSchema({ maxLength: LIBRARY_COLLECTION_NAME_MAX_LENGTH }),
+  parentId: v.exactOptional(
+    v.nullable(
+      resourceIdSchema("libraryCollection", {
+        description: "Optional parent collection id",
+      }),
+    ),
+  ),
+  color: v.exactOptional(v.nullable(v.picklist(LIBRARY_COLLECTION_COLORS))),
+});
+
+export const updateLibraryCollectionBodySchema = v.strictObject({
+  name: v.exactOptional(
+    displayNameSchema({ maxLength: LIBRARY_COLLECTION_NAME_MAX_LENGTH }),
+  ),
+  parentId: v.exactOptional(
+    v.nullable(
+      resourceIdSchema("libraryCollection", {
+        description: "Optional parent collection id",
+      }),
+    ),
+  ),
+  color: v.exactOptional(v.nullable(v.picklist(LIBRARY_COLLECTION_COLORS))),
+});
+
+export const setWorkCollectionsBodySchema = v.strictObject({
+  collectionIds: v.pipe(
+    v.array(
+      resourceIdSchema("libraryCollection", {
+        description: "Library collection id",
+      }),
+    ),
+    v.maxLength(100),
+  ),
+});
+
+export const uploadEditionMetadataFields = {
+  editionLabel: trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH),
+  publicationYear: v.exactOptional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.regex(/^\d{4}$/u, "Publication year must be a 4-digit year"),
+    ),
+  ),
+  isbn: v.exactOptional(trimmedString(LIBRARY_ISBN_MAX_LENGTH)),
+  primaryActEliOverride: v.exactOptional(trimmedString(LIBRARY_ELI_MAX_LENGTH)),
+  editorialCutoffDate: v.exactOptional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.isoDate("Editorial cutoff date must be YYYY-MM-DD"),
+      API_CALENDAR_DATE_CHECK,
+    ),
+  ),
+};

@@ -56,6 +56,7 @@ const SHELL_WINDOW_MODULES: Record<string, readonly string[]> = {
     "src/mainview/ShortcutSetting.tsx",
     "src/mainview/SigningDriverSection.tsx",
     "src/mainview/UpdateCheck.tsx",
+    "src/shared/DesktopSidebarFooter.tsx",
     "src/shared/ShortcutRecorder.tsx",
     "src/shared/use-clipboard-shortcut.ts",
     "src/shared/use-dictation-availability.ts",
@@ -64,9 +65,12 @@ const SHELL_WINDOW_MODULES: Record<string, readonly string[]> = {
     "src/onboarding/AccessibilityGuideApp.tsx",
   ],
   "src-tauri/capabilities/transcribe.json": [
+    "src/shared/DesktopSidebarFooter.tsx",
     "src/transcribe/TranscribeApp.tsx",
+    "src/transcribe/TranscribeSidebar.tsx",
     "src/transcribe/TranscribeMatterPicker.tsx",
     "src/transcribe/transcript-docx.ts",
+    "src/transcribe/use-transcribe-account.ts",
   ],
   "src-tauri/capabilities/dictation-notice.json": [
     "src/mainview/DictationNoticeApp.tsx",

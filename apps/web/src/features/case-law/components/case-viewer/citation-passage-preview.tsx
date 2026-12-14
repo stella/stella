@@ -9,7 +9,10 @@ import {
   findCitationPassage,
 } from "@stll/legal-ast/citation-passage";
 import type { CitationPassageMatch } from "@stll/legal-ast/citation-passage";
-import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  CitationDocument,
+  parseDocumentAst,
+} from "@stll/legal-ast/document-ast";
 import { BidiText } from "@stll/ui/bidi-text";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -59,14 +62,16 @@ export const useCitationPassage = ({
 
   const ast = parseDocumentAst(decision.documentAst);
   const passage = findCitationPassage({
-    blocks: visibleDecisionBlocks(
-      ast,
-      decision.caseNumberType,
-      decision.fulltext,
-    ),
+    document: new CitationDocument({
+      blocks: visibleDecisionBlocks(
+        ast,
+        decision.caseNumberType,
+        decision.fulltext,
+      ),
+    }),
     citationText: citation.citationText,
     classifiedBlockIds: classifiedCitationBlockIds(
-      ast,
+      ast === null ? null : new CitationDocument(ast),
       citation.sectionIndex === undefined || decision.sections === null
         ? undefined
         : decision.sections.find(

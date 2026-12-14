@@ -3,6 +3,10 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { DICTATION_LEARNED_FIX_LIMITS } from "@stll/api-contract/dictation-learned-fixes";
 import type { DictationLearnedFixChange } from "@stll/api-contract/dictation-learned-fixes";
+import {
+  DEFAULT_SYNCED_DICTATION_PREFERENCES,
+  type SyncedDictationPreferences,
+} from "@stll/api-contract/dictation-preferences";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { dictationLearnedFixes } from "@/api/db/schema";
@@ -14,6 +18,14 @@ import {
   listDesktopLearnedFixes,
 } from "@/api/handlers/dictation/learned-fixes/desktop";
 import listLearnedFixes from "@/api/handlers/dictation/learned-fixes/list";
+import {
+  createDesktopDictationPreferencesReadEndpoint,
+  createDesktopDictationPreferencesUpdateEndpoint,
+  readDesktopDictationPreferences,
+  updateDesktopDictationPreferences,
+} from "@/api/handlers/dictation/preferences/desktop";
+import readDictationPreferences from "@/api/handlers/dictation/preferences/read";
+import updateDictationPreferences from "@/api/handlers/dictation/preferences/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import {
@@ -234,6 +246,192 @@ export const learnedFixesScalingScenarios = [
             .where(eq(desktopDeviceProofReplays.jti, receipt.proof.jti));
         }
       }
+    },
+  },
+  {
+    name: "member dictation preferences read",
+    definition: readDictationPreferences,
+    measure: async (fixture: LearnedFixesFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await readDictationPreferences.handler(
+          asTestRaw<Parameters<typeof readDictationPreferences.handler>[0]>({
+            session: { activeOrganizationId: fixture.organizationId },
+            user: {
+              id: fixture.userId,
+              email: `${fixture.userId}@example.test`,
+              emailVerified: true,
+            },
+            memberRole: sessionMemberRole("member"),
+            safeDb: fixture.safeDb,
+            request: new Request(
+              "https://example.test/v1/dictation/preferences",
+            ),
+            route: "/v1/dictation/preferences" satisfies ApiRoutePath,
+          }),
+        );
+        if (response instanceof HttpStatusResponse) {
+          return panic(
+            "The read must answer the caller's dictation preferences",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          ...measured(response, 1),
+        };
+      }),
+  },
+  {
+    name: "member dictation preferences update",
+    definition: updateDictationPreferences,
+    measure: async (fixture: LearnedFixesFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const body: SyncedDictationPreferences = {
+          ...DEFAULT_SYNCED_DICTATION_PREFERENCES,
+          cleanup: true,
+          updatedAt: 1000,
+        };
+        const response = await updateDictationPreferences.handler(
+          asTestRaw<Parameters<typeof updateDictationPreferences.handler>[0]>({
+            body,
+            session: { activeOrganizationId: fixture.organizationId },
+            user: {
+              id: fixture.userId,
+              email: `${fixture.userId}@example.test`,
+              emailVerified: true,
+            },
+            memberRole: sessionMemberRole("member"),
+            safeDb: fixture.safeDb,
+            request: new Request(
+              "https://example.test/v1/dictation/preferences",
+              { method: "PUT" },
+            ),
+            route: "/v1/dictation/preferences" satisfies ApiRoutePath,
+          }),
+        );
+        if (response instanceof HttpStatusResponse) {
+          return panic(
+            "The update must answer the winning dictation preferences",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          ...measured(response, 1),
+        };
+      }),
+  },
+  {
+    name: "desktop dictation preferences read",
+    definition: readDesktopDictationPreferences,
+    measure: async ({ db, organizationId, userId }: LearnedFixesFixture) => {
+      const request = new Request(
+        "https://api.example.test/v1/desktop/dictation/preferences",
+      );
+      await db.execute(sql`GRANT SELECT ON TABLE
+        pg_temp."dictation_learned_fixes" TO stella`);
+      const endpoint = createDesktopDictationPreferencesReadEndpoint({
+        authorizeAccount: async () =>
+          await Promise.resolve(
+            Result.ok({
+              organizationId,
+              userId,
+              keyId: "scaling-key",
+              consumedProof: asTestRaw<ConsumedDesktopDeviceProof>({}),
+              memberRole: sessionMemberRole("member"),
+              scopedDb: createMembershipScopedDb(markRlsDatabase(db), {
+                organizationId,
+                userId,
+                serverValidatedWorkspaceIds: [],
+              }),
+              featureAccessSnapshot: buildFeatureAccessSnapshot({
+                organizationId,
+                userId,
+                identity: {
+                  email: `${userId}@example.test`,
+                  emailVerified: true,
+                },
+                enrolments: [],
+              }),
+            }),
+          ),
+      });
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await endpoint.handler(
+          asTestRaw<Parameters<typeof endpoint.handler>[0]>({
+            request,
+            route: "/v1/desktop/dictation/preferences" satisfies ApiRoutePath,
+          }),
+        );
+        if (response instanceof HttpStatusResponse) {
+          return panic("The desktop read must answer dictation preferences");
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          ...measured(response, 1),
+        };
+      });
+    },
+  },
+  {
+    name: "desktop dictation preferences update",
+    definition: updateDesktopDictationPreferences,
+    measure: async ({ db, organizationId, userId }: LearnedFixesFixture) => {
+      const body: SyncedDictationPreferences = {
+        ...DEFAULT_SYNCED_DICTATION_PREFERENCES,
+        cleanup: true,
+        updatedAt: 2000,
+      };
+      const request = new Request(
+        "https://api.example.test/v1/desktop/dictation/preferences",
+        { method: "PUT" },
+      );
+      await db.execute(sql`GRANT SELECT, INSERT, UPDATE ON TABLE
+        pg_temp."dictation_learned_fixes" TO stella`);
+      const endpoint = createDesktopDictationPreferencesUpdateEndpoint({
+        authorizeAccount: async () =>
+          await Promise.resolve(
+            Result.ok({
+              organizationId,
+              userId,
+              keyId: "scaling-key",
+              consumedProof: asTestRaw<ConsumedDesktopDeviceProof>({}),
+              memberRole: sessionMemberRole("member"),
+              scopedDb: createMembershipScopedDb(markRlsDatabase(db), {
+                organizationId,
+                userId,
+                serverValidatedWorkspaceIds: [],
+              }),
+              featureAccessSnapshot: buildFeatureAccessSnapshot({
+                organizationId,
+                userId,
+                identity: {
+                  email: `${userId}@example.test`,
+                  emailVerified: true,
+                },
+                enrolments: [],
+              }),
+            }),
+          ),
+      });
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await endpoint.handler(
+          asTestRaw<Parameters<typeof endpoint.handler>[0]>({
+            body,
+            request,
+            route: "/v1/desktop/dictation/preferences" satisfies ApiRoutePath,
+          }),
+        );
+        if (response instanceof HttpStatusResponse) {
+          return panic("The desktop update must answer dictation preferences");
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          ...measured(response, 1),
+        };
+      });
     },
   },
 ];

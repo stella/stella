@@ -18,7 +18,7 @@ import type { OverlayLayer } from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 import { getLocaleWeekInfo, getWeekendDays } from "../lib/week";
-import { Button } from "./button";
+import { Button, buttonVariants } from "./button";
 import {
   type CalendarMonth,
   DATE_PICKER_MODE,
@@ -407,6 +407,7 @@ const TRIGGER_VARIANT_CLASS_NAMES = {
     "data-disabled:pointer-events-none data-disabled:opacity-64",
   ),
   field: cn(FIELD_TRIGGER_CLASS_NAME, "min-w-0 justify-start gap-1.5"),
+  toolbar: buttonVariants({ size: "sm", variant: "ghost" }),
 } as const satisfies Record<DatePickerPopoverVariant, string>;
 
 type NavigationLabels = { next: string; previous: string };
@@ -469,9 +470,10 @@ type DatePickerPopoverSize = "compact" | "touch";
 
 /**
  * `inline` is the borderless trigger for property rows and table cells;
- * `field` is the bordered box form controls share with `SelectTrigger`.
+ * `field` is the bordered box form controls share with `SelectTrigger`;
+ * `toolbar` uses the compact button metric for standalone actions.
  */
-type DatePickerPopoverVariant = "inline" | "field";
+type DatePickerPopoverVariant = "inline" | "field" | "toolbar";
 
 type DatePickerPopoverProps = {
   /**

@@ -1,9 +1,7 @@
-import { panic } from "better-result";
 import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import {
   corpusIndexJurisdictionServing,
-  corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
@@ -15,8 +13,14 @@ import {
   corpusAppliedProjection,
   type CorpusProjectionRevision,
 } from "@/api/lib/legal-search/corpus-index-revision-clause";
+import {
+  corpusAppliedCopyCanRecur,
+  corpusAppliedRevision,
+  type CorpusCopy,
+  corpusCopyStateAnswers,
+} from "@/api/lib/legal-search/corpus-index-served-copy";
 
-const CASE_LAW_FAMILY = "case_law" satisfies CorpusFamily;
+const CASE_LAW_FAMILY = "case_law" as const satisfies CorpusFamily;
 
 /**
  * The generation whose projection state answers for the decision's country:
@@ -32,91 +36,40 @@ export const caseLawCorpusServingGeneration = (generation: string) =>
       AND pointer.${sql.identifier(corpusIndexJurisdictionServing.jurisdiction.name)} = ${publishedCaseLawDecisions.country}
   ), ${generation})`;
 
-/** Only an applied revision with exactly one physical passage proves a singleton. */
+/** The decision as `generation` projects it, for a read beside its row. */
+const caseLawCopyOf = (generation: string) => ({
+  family: CASE_LAW_FAMILY,
+  generation: caseLawCorpusServingGeneration(generation),
+  entityId: sql`${publishedCaseLawDecisions}.${sql.identifier(publishedCaseLawDecisions.id.name)}`,
+});
+
+/** Whether another passage of the decision's applied copy can be a hit too. */
 export const caseLawCorpusDocumentCanRecur = (generation: string) =>
-  sql<boolean>`coalesce((
-    SELECT intent.expected_document_count
-    FROM ${corpusIndexProjectionIntents} intent
-    WHERE intent.id = (
-      SELECT projection_state.applied_revision
-      FROM ${corpusIndexProjectionStates} projection_state
-      WHERE projection_state.family = ${CASE_LAW_FAMILY}
-        AND projection_state.generation = ${caseLawCorpusServingGeneration(generation)}
-        AND projection_state.entity_id = ${publishedCaseLawDecisions}.${sql.identifier(publishedCaseLawDecisions.id.name)}
-    )
-  ), 0) <> 1`;
+  corpusAppliedCopyCanRecur(caseLawCopyOf(generation));
 
-/**
- * The revision this generation recorded as applied for the decision, by the
- * states table's primary key. Read beside `servedCaseLawCorpusProjection`,
- * it names the copy of the decision a passage read may return.
- */
+/** The copy of the decision a passage read may return (`corpusAppliedRevision`). */
 export const caseLawCorpusAppliedRevision = (generation: string) =>
-  sql<CorpusProjectionRevision | null>`(
-    SELECT projection_state.applied_revision
-    FROM ${corpusIndexProjectionStates} projection_state
-    WHERE projection_state.family = ${CASE_LAW_FAMILY}
-      AND projection_state.generation = ${caseLawCorpusServingGeneration(generation)}
-      AND projection_state.entity_id = ${publishedCaseLawDecisions}.${sql.identifier(publishedCaseLawDecisions.id.name)}
-  )`;
+  corpusAppliedRevision(caseLawCopyOf(generation));
 
 /**
- * Which applied copy a read may stand on.
- *
- * `served`: any applied copy. A search hit or a provider row shows the copy's
- * snippet and nothing it must agree with, so a queued upsert keeps it served.
- *
- * `current`: only a copy equal to what the generation wants (epoch,
- * fingerprint and index). A read that pairs the copy's text with the
- * decision's current AST, as research does with court paragraph numbers,
- * must not pair an old excerpt with new numbering; it falls back to the AST
- * while an upsert is queued.
- */
-type CaseLawCorpusCopy = "served" | "current";
-
-const copyIsCurrent = (copy: CaseLawCorpusCopy): SQL => {
-  switch (copy) {
-    case "served":
-      return sql``;
-    case "current":
-      return sql`
-        AND ${corpusIndexProjectionStates.appliedEpoch} = ${corpusIndexProjectionStates.desiredEpoch}
-        AND ${corpusIndexProjectionStates.appliedFingerprint} = ${corpusIndexProjectionStates.desiredFingerprint}
-        AND ${corpusIndexProjectionStates.appliedIndexId} = ${corpusIndexProjectionStates.desiredIndexId}`;
-    default:
-      copy satisfies never;
-      return panic(`Unhandled corpus copy: ${String(copy)}`);
-  }
-};
-
-/**
- * The served projection state of the decision at `resolvedGeneration`, the
- * generation the jurisdiction-serving pointer resolved for the decision's
- * country (never a bare generation): an applied upsert whose revision sits in
- * the index that generation routes the decision's current country to, with no
- * erasure queued.
- *
- * A queued upsert keeps the applied copy served until the new one lands:
- * passage reads name `applied_revision`, so a hit always comes from the copy
- * recorded here, and the published view has already decided whether the
- * decision may be shown at all. Index lag can make a snippet one parse old,
- * never hide a decision.
- *
- * An applied upsert always names its revision (the states table's
- * `applied_shape` check), so the predicate does not repeat that: restating
- * it would match the partial census index and steer the planner off the
- * primary key this lookup is registered on.
+ * The state whose copy answers for the decision (`corpusCopyStateAnswers`) at
+ * `resolvedGeneration`, the generation the jurisdiction-serving pointer
+ * resolved for the decision's country, never a bare generation.
  */
 const acceptedCaseLawProjectionStateAt = (
   resolvedGeneration: SQLWrapper,
-  copy: CaseLawCorpusCopy,
-): SQL => sql`
-        ${corpusIndexProjectionStates.family} = ${CASE_LAW_FAMILY}
-        AND ${corpusIndexProjectionStates.generation} = ${resolvedGeneration}
-        AND ${corpusIndexProjectionStates.entityId} = ${publishedCaseLawDecisions.id}
-        AND ${corpusIndexProjectionStates.desiredAction} = 'upsert'
-        AND ${corpusIndexProjectionStates.appliedAction} = 'upsert'
-        AND ${corpusIndexProjectionStates.appliedIndexId} = (${caseLawIndexIdSql(resolvedGeneration, publishedCaseLawDecisions.country)})${copyIsCurrent(copy)}`;
+  copy: CorpusCopy,
+): SQL =>
+  corpusCopyStateAnswers({
+    family: CASE_LAW_FAMILY,
+    generation: resolvedGeneration,
+    entityId: publishedCaseLawDecisions.id,
+    routedIndexId: caseLawIndexIdSql(
+      resolvedGeneration,
+      publishedCaseLawDecisions.country,
+    ),
+    copy,
+  });
 
 /** The jurisdiction-serving pointer row of the decision's country. */
 const caseLawDecisionPointer = sql`
@@ -138,10 +91,7 @@ const caseLawDecisionPointer = sql`
  * generation is a plain column of the lookup and the states table's primary
  * key, `(family, generation, entity_id)`, answers it once per candidate row.
  */
-const caseLawCorpusCopyExists = (
-  generation: string,
-  copy: CaseLawCorpusCopy,
-): SQL =>
+const caseLawCorpusCopyExists = (generation: string, copy: CorpusCopy): SQL =>
   sql`EXISTS (
       SELECT 1
       FROM (VALUES (1)) serving_anchor (present)

@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
+import { LibraryDecisionBacklinksSection } from "@/components/legal-reader/library-backlinks-section";
 import type { CitedDecisionAddress } from "@/features/case-law/citation-treatment";
 import {
   citationSummaryIsCapped,
@@ -181,6 +182,7 @@ export const DecisionCitationBox = ({
               decisionId={decisionId}
               direction="incoming"
             />
+            <LibraryDecisionBacklinksSection decisionId={decisionId} />
           </TabsPanel>
         )}
         {activeTab === "outgoing" && (

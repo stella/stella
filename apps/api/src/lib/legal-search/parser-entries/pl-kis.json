@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_KIS",
   "key": "pl-kis",
-  "parserVersion": 41,
+  "parserVersion": 44,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Render the reconstructed printed-line prose through the shared whitespace reader. Only the tax document source needs replay."
+    "reason": "PDF pages take their media box, crop box and rotation from the page tree when the page itself does not set them, and boxes are clipped to the media box, so page dimensions match the printed page; the text layer has no separate feature storage. Pass stripRepeatedFurniture to extractPdfLines for PDF renditions so repeated headers, footers, and page numbers are dropped before paragraph assembly without altering footnote or paragraph reading; AST blocks have no separate feature storage. A letter the publisher serves as HTML without any markup has every character reference decoded once, as its markup would be read; block text has no separate feature storage."
   }
 }

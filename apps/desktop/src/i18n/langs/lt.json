@@ -1564,6 +1564,7 @@
       "description": "Diktofono failai, balso pastabos, balso žinutės, susitikimų įrašai arba vaizdo įrašo garsas.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR ir MP4 arba MOV vaizdo įrašai. Iki 4 valandų.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR ir MP4 arba MOV vaizdo įrašai. Iki 4 valandų.",
+      "record": "Įrašyti",
       "release": "Atleiskite, kad transkribuotumėte",
       "title": "Nuvilkite įrašą čia"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} paruoštas. Patikrinkite aukščiau, kaip jis bus transkribuotas, tada pradėkite.",
       "start": "Pradėti transkribuoti"
+    },
+    "live": {
+      "failed": "Nepavyko atidaryti mikrofono. Patikrinkite mikrofono leidimą ir bandykite dar kartą.",
+      "finish": "Baigti",
+      "format": "Tiesiogiai",
+      "starting": "Paleidžiamas mikrofonas…",
+      "title": "Diktuojamas tekstas"
     },
     "matter": {
       "clearSearch": "Išvalyti paiešką",
@@ -1691,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Veikla: Sustabdyta · Įrašytos veiklos negalima perskaityti",
     "checkForUpdates": "Tikrinti naujinimus",
     "dictate": "Diktavimas",
+    "dictateInWindow": "Diktuoti lange",
     "dictationCancel": "Atšaukti diktavimą",
     "dictationFix": "Taisyti paskutinį diktavimą…",
     "dictationHint": "Norėdami diktuoti, laikykite {key}",

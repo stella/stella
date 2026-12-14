@@ -247,9 +247,19 @@
     "installing": "Installazione in corso…",
     "invite": "Invita",
     "invoices": "Fatture",
+    "itemTypeExamples": {
+      "event": "Il cliente ha ricevuto la comunicazione di recesso il 12 dicembre.",
+      "fact": "Il contratto è a tempo indeterminato.",
+      "issue": "Chi ha firmato il contratto per conto del fornitore?",
+      "requirement": "La comunicazione di recesso deve essere in forma scritta.",
+      "task": "Inviare la comunicazione di recesso."
+    },
+    "itemTypeMore": "Altre voci",
     "itemTypeValues": {
       "event": "Evento",
-      "requirement": "Requisito"
+      "fact": "Cosa sappiamo",
+      "issue": "Cosa dobbiamo accertare",
+      "requirement": "Cosa dobbiamo rispettare"
     },
     "key": "Chiave",
     "kind": "Tipologia",
@@ -758,7 +768,7 @@
     "contacts": "Contatti",
     "goToMatters": "Vai alle pratiche",
     "inbox": "Posta in arrivo",
-    "knowledge": "Risorse",
+    "knowledge": "Biblioteca",
     "openClipboardHistory": "Apri la cronologia degli appunti",
     "pinned": "Fissati",
     "recentMatters": "Pratiche recenti",

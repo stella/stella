@@ -1281,7 +1281,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_case_law_decision",
-    "description": "Read `decision_ids[]` in order; `page`: `max_chars` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. `full: true` returns whole text up to 200000 chars. `query`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. `include` selects fields; []: text/identity only.",
+    "description": "Read `decision_ids[]` in order. `page`: `max_chars` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. `full: true` up to 200000 chars. `query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. `include` selects fields; []: text/identity only.",
     "inputSchema": {
       "type": "object",
       "required": ["decision_ids"],
@@ -1337,7 +1337,7 @@
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): paragraphs with same-edition neighbours, 1-based position, label, headingPath and deep link. otherEdition identifies a further edition. Cite using the returned link; position is for navigation. No match: matches.warnings suggests a query. Replaces paging; no page/full."
         },
         "matches_cursor": {
           "type": "string",
@@ -1414,7 +1414,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_case_law_citations",
-    "description": "Read citations/citing passages. `cited_by`: citers; `cites`: citations. `doctrine` AND `polarity` filters. `polarity`: 'unclassified': unread; 'mixed': mentions disagreed. `doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when `doctrineAvailability` is 'unavailable'. `passage.evidenceQuote`: verbatim evidence when text is available. `passage.text` is at most 1200 chars, cut when `passage.truncated`; `passage.mention`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). `detail`, `passage_query` narrow replies. Pass nextCursor as cursor. Use `url` for the reader and `source_url` for the publisher.",
+    "description": "Read `cited_by`: citers, `cites`: citations. appealReviews: not_read means check court records. `doctrine` AND `polarity` filters. `polarity`: 'unclassified': unread; 'mixed': mentions disagreed. `doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when `doctrineAvailability` is 'unavailable'. `passage.evidenceQuote`: verbatim evidence when text is available. `passage.text` max 1200 chars, cut when `passage.truncated`; `passage.mention`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). `detail`, `passage_query` narrow replies. nextCursor as cursor. Reader `url`, publisher `source_url`.",
     "inputSchema": {
       "type": "object",
       "required": ["decision_id", "direction"],
@@ -1485,6 +1485,7 @@
             "status": {
               "examples": [
                 "none_found",
+                "not_read",
                 "upheld",
                 "overturned",
                 "partly",
@@ -1494,7 +1495,10 @@
               "type": "string"
             },
             "reason": {
-              "examples": ["no_link_in_corpus"],
+              "examples": [
+                "no_link_in_corpus",
+                "reviews_not_extracted_check_court_register"
+              ],
               "type": "string"
             },
             "basis": {
@@ -2609,6 +2613,10 @@
             "phase": {
               "examples": ["blocks", "citations", "provisions"],
               "type": "string"
+            },
+            "otherEdition": {
+              "type": "string",
+              "minLength": 1
             },
             "items": {
               "type": "array",
@@ -4332,7 +4340,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_case_law_decision",
-    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "identifier"],
@@ -4435,6 +4443,7 @@
                 "status": {
                   "examples": [
                     "none_found",
+                    "not_read",
                     "upheld",
                     "overturned",
                     "partly",
@@ -4444,7 +4453,10 @@
                   "type": "string"
                 },
                 "reason": {
-                  "examples": ["no_link_in_corpus"],
+                  "examples": [
+                    "no_link_in_corpus",
+                    "reviews_not_extracted_check_court_register"
+                  ],
                   "type": "string"
                 },
                 "basis": {
@@ -4877,6 +4889,7 @@
                 "status": {
                   "examples": [
                     "none_found",
+                    "not_read",
                     "upheld",
                     "overturned",
                     "partly",
@@ -4886,7 +4899,10 @@
                   "type": "string"
                 },
                 "reason": {
-                  "examples": ["no_link_in_corpus"],
+                  "examples": [
+                    "no_link_in_corpus",
+                    "reviews_not_extracted_check_court_register"
+                  ],
                   "type": "string"
                 },
                 "basis": {

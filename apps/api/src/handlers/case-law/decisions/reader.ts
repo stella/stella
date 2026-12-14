@@ -10,7 +10,10 @@ import {
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  allDocumentBlocks,
+  type DocumentAst,
+} from "@stll/legal-ast/document-ast";
 import { projectionPieces } from "@stll/legal-ast/projection-digest";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 
@@ -37,7 +40,7 @@ import { readDecisionHandler } from "./get";
  * Who receives the text: `model` results enter model context; `app` results
  * render only in the MCP host's reader UI.
  */
-export type ReaderAudience = "model" | "app";
+type ReaderAudience = "model" | "app";
 
 export type ReaderSourceOptions = {
   caseLawDb?: CaseLawPublicReadDb;
@@ -306,7 +309,7 @@ export const readDecisionReaderSource = defineWindowedRead(
       );
       for (const [pieceId, spans] of Object.entries(
         locateCitationSpans({
-          blocks: ast === null ? [] : ast.blocks,
+          blocks: ast === null ? [] : allDocumentBlocks(ast),
           citations: linked,
         }),
       )) {

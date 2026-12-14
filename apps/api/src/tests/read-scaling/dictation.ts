@@ -24,6 +24,7 @@ import {
   createDesktopDictationModelsEndpoint,
   readDesktopDictationModels,
 } from "@/api/handlers/dictation/desktop-transcription";
+import readMemberDictationCleanupModels from "@/api/handlers/dictation/member-cleanup-models";
 import readDictationModels from "@/api/handlers/dictation/models";
 import type { TranscriptionResult } from "@/api/handlers/dictation/provider";
 import transcribeDictation, {
@@ -465,6 +466,65 @@ export const dictationModelsScalingScenario = {
         response.unavailable !== null
       ) {
         return panic("Dictation models scaling requires the region's models");
+      }
+      return {
+        statements: counter.count,
+        transactionRoundTrips: counter.transactions,
+        responseBytes: Buffer.byteLength(JSON.stringify(response)),
+        rows: response.models.length,
+        response,
+      };
+    });
+  },
+};
+
+const MEMBER_CLEANUP_MODELS_ROUTE =
+  "/v1/dictation/cleanup-models" satisfies ApiRoutePath;
+
+export const dictationCleanupModelsScalingScenario = {
+  name: "dictation cleanup models",
+  definition: readMemberDictationCleanupModels,
+  measure: async (fixture: DesktopDictationModelsFixture) => {
+    const request = new Request(
+      `https://example.test${MEMBER_CLEANUP_MODELS_ROUTE}`,
+    );
+    return await runWithMeasuredQueryCounter(async (counter) => {
+      const settings = await fixture.scopedDb(
+        async (tx) =>
+          await loadOrgSettingsForAuth(tx, {
+            organizationId: fixture.organizationId,
+            userId: fixture.userId,
+          }),
+      );
+      if (settings.orgAIConfigStatus === "unreadable") {
+        return panic(
+          "Dictation cleanup models scaling requires readable AI settings",
+        );
+      }
+      const response = await readMemberDictationCleanupModels.handler(
+        createTestHandlerContext<
+          Parameters<typeof readMemberDictationCleanupModels.handler>[0]
+        >({
+          ...settings,
+          audit: NO_AUDIT,
+          session: { activeOrganizationId: fixture.organizationId },
+          user: { id: fixture.userId },
+          safeDb: NO_DB,
+          scopedDb: NO_DB,
+          featureAccessSnapshot: buildFeatureAccessSnapshot({
+            organizationId: fixture.organizationId,
+            userId: fixture.userId,
+            identity: { email: fixture.email, emailVerified: true },
+            enrolments: [],
+          }),
+          request,
+          route: MEMBER_CLEANUP_MODELS_ROUTE,
+        }),
+      );
+      if (response instanceof HttpStatusResponse) {
+        return panic(
+          "Dictation cleanup models scaling requires the organization's models",
+        );
       }
       return {
         statements: counter.count,

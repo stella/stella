@@ -1,7 +1,12 @@
 import { panic, TaggedError } from "better-result";
 import { Buffer } from "node:buffer";
 
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  allDocumentBlocks,
+  type Block,
+  type DocumentAst,
+  documentParts,
+} from "@stll/legal-ast/document-ast";
 import { normalizeNumericIndices } from "@stll/text-normalize";
 
 import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
@@ -45,6 +50,7 @@ import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text"
 export type CorpusChunk = {
   /** 0-based position within the document; dense, gap-free. */
   seq: number;
+  otherEdition?: true;
   /** Concatenated `plainText` of the member blocks, in document order. */
   text: string;
   /** First member block's stable deep-link anchor; null on the text fallback. */
@@ -294,46 +300,57 @@ const isChunkableBlockType = (type: string): type is Block["type"] =>
   Object.hasOwn(CHUNKABLE_BLOCK_TYPES, type);
 
 const chunkBlocks = (
-  blocks: readonly Block[],
-  textOf: (block: Block) => string,
+  ast: DocumentAst,
+  projection = corpusBlockTextProjection,
 ): CorpusChunk[] => {
-  if (blocks.length > MAX_CHUNK_BLOCKS) {
-    throw new ChunkBudgetError({
-      message: `Document has ${blocks.length} blocks; ceiling is ${MAX_CHUNK_BLOCKS}`,
-    });
-  }
-  const accumulator = createChunkAccumulator();
-  const headings = createHeadingStack();
-
+  const { primary, editions } = documentParts(ast);
+  const chunks: CorpusChunk[] = [];
   // The block-count ceiling alone does not bound the walk: one block can
   // carry an arbitrarily long `plainText`, so total characters are budgeted
   // like the plain-text path's input.
   let totalChars = 0;
-  for (const block of blocks) {
-    const text = textOf(block);
-    totalChars += text.length;
-    if (totalChars > MAX_CHUNK_INPUT_CHARS) {
-      throw new ChunkBudgetError({
-        message: `Document text exceeds the ${MAX_CHUNK_INPUT_CHARS}-char ceiling`,
+  // Each edition starts a fresh passage and heading path. The size budget
+  // and passage sequence still belong to the entire decision.
+  for (const blocks of [primary, ...editions.map((part) => part.blocks)]) {
+    const textOf = projection(blocks);
+    const accumulator = createChunkAccumulator();
+    const headings = createHeadingStack();
+    for (const block of blocks) {
+      const text = textOf(block);
+      totalChars += text.length;
+      if (totalChars > MAX_CHUNK_INPUT_CHARS) {
+        throw new ChunkBudgetError({
+          message: `Document text exceeds the ${MAX_CHUNK_INPUT_CHARS}-char ceiling`,
+        });
+      }
+      if (isBlank(text)) {
+        continue;
+      }
+      const isHeading = block.type === "heading";
+      if (isHeading) {
+        headings.push(block.level, text);
+      }
+      accumulator.add({
+        text,
+        boundaryChars: block.plainText.length,
+        anchorId: block.anchorId,
+        headingPath: headings.path(),
+        isHeading,
       });
     }
-    if (isBlank(text)) {
-      continue;
-    }
-    const isHeading = block.type === "heading";
-    if (isHeading) {
-      headings.push(block.level, text);
-    }
-    accumulator.add({
-      text,
-      boundaryChars: block.plainText.length,
-      anchorId: block.anchorId,
-      headingPath: headings.path(),
-      isHeading,
-    });
-  }
 
-  return accumulator.finish();
+    for (const chunk of accumulator.finish()) {
+      chunk.seq = chunks.length;
+      if (blocks !== primary) {
+        chunk.otherEdition = true;
+      }
+      chunks.push(chunk);
+    }
+    if (blocks === primary && chunks.length === 0 && editions.length > 0) {
+      chunks.push({ seq: 0, text: "", anchorId: null, headingPath: [] });
+    }
+  }
+  return chunks;
 };
 
 /**
@@ -378,9 +395,17 @@ export type ChunkDocumentInput = {
 const assertChunkBlockLimit = (ast: DocumentAst | null): void => {
   // The ceiling applies before the conformance scan: `every` is linear too,
   // so a many-million-block junk array must be rejected before any walk.
-  if (ast !== null && ast.blocks.length > MAX_CHUNK_BLOCKS) {
+  if (!ast) {
+    return;
+  }
+  const { primary, editions } = documentParts(ast);
+  const count = editions.reduce(
+    (sum, part) => sum + part.blocks.length,
+    primary.length,
+  );
+  if (count > MAX_CHUNK_BLOCKS) {
     throw new ChunkBudgetError({
-      message: `Document has ${ast.blocks.length} blocks; ceiling is ${MAX_CHUNK_BLOCKS}`,
+      message: `Document has ${count} blocks; ceiling is ${MAX_CHUNK_BLOCKS}`,
     });
   }
 };
@@ -403,8 +428,11 @@ export const chunkDocument = ({
   // word, while dropping bad blocks would silently lose whatever they held.
   // The structure is what is untrustworthy here, not the content.
   const fromAst =
-    ast?.blocks.every(isChunkableBlock) === true
-      ? chunkBlocks(ast.blocks, corpusBlockTextProjection(ast.blocks))
+    ast?.blocks.every(isChunkableBlock) === true &&
+    documentParts(ast).editions.every(({ blocks }) =>
+      blocks.every(isChunkableBlock),
+    )
+      ? chunkBlocks(ast)
       : [];
   if (fromAst.length > 0) {
     return fromAst;
@@ -425,7 +453,7 @@ export const caseLawIndexedPassageText = normalizeNumericIndices;
 /** Compare the passages an existing index copy and its replacement would hold. */
 export const caseLawNoteCallProjectionChanges = (ast: DocumentAst): boolean => {
   assertChunkBlockLimit(ast);
-  const { blocks } = ast;
+  const blocks = allDocumentBlocks(ast);
   if (
     !blocks.some(
       (block) =>
@@ -437,8 +465,8 @@ export const caseLawNoteCallProjectionChanges = (ast: DocumentAst): boolean => {
     return false;
   }
 
-  const legacy = chunkBlocks(blocks, (block) => block.plainText);
-  const projected = chunkBlocks(blocks, corpusBlockTextProjection(blocks));
+  const legacy = chunkBlocks(ast, () => (block) => block.plainText);
+  const projected = chunkBlocks(ast);
   return (
     legacy.length !== projected.length ||
     projected.some((chunk, index) => {

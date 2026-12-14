@@ -4,6 +4,11 @@
 // parser-output-unchanged: [pl-sn] the PDF reader moved here from pl-sn.ts; the Supreme Court page reading is the same code, reached the same way.
 // parser-output-unchanged: [pl-kis] the PDF reader moved here from pl-sn.ts; the default reading pl-kis uses is the same code.
 // parser-output-unchanged: [cz-nss] the PDF reader moved here from pl-sn.ts; the default reading the NSS document reader uses is the same code.
+// parser-output-unchanged: [cz-nss] stripRepeatedFurniture is opt-in and only pl-kis enables it.
+// parser-output-unchanged: [cz-uohs] stripRepeatedFurniture is opt-in and only pl-kis enables it.
+// parser-output-unchanged: [pl-sn] stripRepeatedFurniture is opt-in and only pl-kis enables it.
+// parser-output-unchanged: [pl-uokik] stripRepeatedFurniture is opt-in and only pl-kis enables it.
+// parser-output-unchanged: [cz-isir] stripRepeatedFurniture is opt-in and only pl-kis enables it.
 /**
  * Reading a decision PDF's typeset pages back as body lines and footnotes.
  *
@@ -228,6 +233,11 @@ export type ExtractPdfLinesOptions = {
    *   with no space glyph, is read as a space.
    */
   readonly supremeCourt?: { readonly docket: string } | undefined;
+  /**
+   * Drop repeated headers, footers, and page numbers via
+   * `withoutRepeatedFurniture` without altering paragraph or footnote reading.
+   */
+  readonly stripRepeatedFurniture?: boolean | undefined;
 };
 
 /**
@@ -1212,9 +1222,17 @@ export const extractPdfLines = async (
   options: ExtractPdfLinesOptions = {},
 ): Promise<PdfLine[]> => {
   const textPages = await readPdfTextPages(pdfBytes);
-  const { supremeCourt } = options;
+  const { stripRepeatedFurniture, supremeCourt } = options;
   if (supremeCourt === undefined) {
-    return textPages.flatMap(({ lines }) =>
+    const pageLines =
+      stripRepeatedFurniture === true
+        ? withoutRepeatedFurniture(
+            textPages,
+            bodyFontSizeOf(textPages.flatMap(({ lines }) => lines)),
+            { stripFirstPageLetterhead: false },
+          )
+        : textPages.map(({ lines }) => lines);
+    return pageLines.flatMap((lines) =>
       readPage(
         lines.map((line) => extractedLineOf(line)),
         paragraphStart,
@@ -1507,6 +1525,9 @@ const pageBandsOf = (
 const withoutRepeatedFurniture = (
   pages: readonly PdfTextPage[],
   bodySize: number,
+  {
+    stripFirstPageLetterhead = true,
+  }: { stripFirstPageLetterhead?: boolean } = {},
 ): PdfTextLine[][] => {
   let read: NotesRead = { label: 0 };
   const notePositions = pages.map(({ lines }, pageIndex) => {
@@ -1619,7 +1640,10 @@ const withoutRepeatedFurniture = (
       if (notesOn(page).has(line.bbox.y)) {
         return true;
       }
-      if ((page === 0 && firstPageFooter.has(line)) || isBarcode(line, page)) {
+      if (
+        (stripFirstPageLetterhead && page === 0 && firstPageFooter.has(line)) ||
+        isBarcode(line, page)
+      ) {
         return false;
       }
       if (!runningCandidate(line, height, page)) {

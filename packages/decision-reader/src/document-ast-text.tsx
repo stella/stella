@@ -864,7 +864,7 @@ export const HighlightedText = ({
  * containers the reader navigates by, and the publisher sets them centred
  * and heavier for exactly that reason.
  */
-export type ReaderVariant = "case-law" | "statute";
+export type ReaderVariant = "case-law" | "statute" | "library-book";
 
 /**
  * The corpus a block renders in and, for a statute, the scheme its
@@ -872,7 +872,7 @@ export type ReaderVariant = "case-law" | "statute";
  * because the same anchor shape means different things to two publishers.
  */
 type BlockRendererCorpus =
-  | { statuteAnchors?: never; variant: "case-law" }
+  | { statuteAnchors?: never; variant: "case-law" | "library-book" }
   | { statuteAnchors: StatuteAnchorScheme; variant: "statute" };
 
 /**
@@ -909,6 +909,14 @@ export const HEADING_CLASS = {
     4: "mt-[var(--reader-heading-gap-4)] mb-[var(--reader-heading-gap-bottom)] text-center text-[calc(1.15rem*var(--reader-text-scale))] leading-snug font-bold",
     5: "mt-[var(--reader-heading-gap-5)] mb-[var(--reader-heading-gap-bottom)] text-center text-[calc(1.05rem*var(--reader-text-scale))] leading-snug font-semibold",
     6: "mt-[var(--reader-heading-gap-6)] mb-[var(--reader-heading-gap-bottom)] text-center text-[calc(1rem*var(--reader-text-scale))] leading-snug font-semibold",
+  },
+  "library-book": {
+    1: "mt-6 mb-4 text-start text-[calc(1.35rem*var(--reader-text-scale))] leading-tight font-bold tracking-tight first:mt-0",
+    2: "mt-5 mb-3 text-start text-[calc(1.18rem*var(--reader-text-scale))] leading-snug font-semibold tracking-tight",
+    3: "mt-4 mb-2.5 text-start text-[calc(1.06rem*var(--reader-text-scale))] leading-snug font-semibold",
+    4: "mt-3.5 mb-2 text-start text-[calc(1rem*var(--reader-text-scale))] leading-snug font-semibold",
+    5: "mt-3 mb-1.5 text-start text-sm leading-snug font-semibold",
+    6: "mt-2.5 mb-1.5 text-start text-sm leading-snug font-medium",
   },
 } as const satisfies Record<ReaderVariant, Record<HeadingLevel, string>>;
 

@@ -39,7 +39,7 @@ const { AiHeadnotes } =
   await import("@/features/case-law/components/case-viewer/analysis/ai-headnotes");
 const { ReaderAnswerCard } =
   await import("@/features/case-law/components/case-viewer/reader-answer-card");
-const { resolveReaderAnswerCitation } =
+const { readerCitationView, resolveReaderAnswerCitation } =
   await import("@/features/case-law/components/case-viewer/reader-answer-citation.logic");
 const { ChatAnswerDecisionProvider, ChatDecisionCitation } =
   await import("@/components/chat/chat-decision-citation");
@@ -225,12 +225,12 @@ test("reader answer citations pick the paragraph chip for the open decision and 
         resolveReaderAnswerCitation({
           citation,
           decisionId: OPEN_DECISION,
-          blocks,
+          view: readerCitationView({ primary: blocks, editions: [] }),
           formatNumber: String,
           readCitedDecision: () => ({
             type: "loaded",
             decision: decisionCitationMetadata(cited),
-            blocks: [],
+            view: readerCitationView({ primary: [], editions: [] }),
           }),
         })
       }

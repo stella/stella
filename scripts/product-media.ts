@@ -15,13 +15,16 @@ import {
 } from "node:fs/promises";
 import nodePath from "node:path";
 
+import { compareCodeUnit } from "@stll/collation";
 import { createSha256 } from "@stll/sha256/bun";
 import type { Sha256Hasher } from "@stll/sha256/types";
 
 const ROOT_DIR = nodePath.resolve(import.meta.dirname, "..");
 export const PRODUCT_MEDIA_MANIFEST_PATH =
   "apps/landing/product-media-manifest.json";
-export const PRODUCT_MEDIA_PUBLIC_DIR = "apps/landing/public/media/products";
+const LANDING_PUBLIC_DIR = "apps/landing/public";
+export const PRODUCT_MEDIA_PUBLIC_DIR = `${LANDING_PUBLIC_DIR}/media/products`;
+export const CHANGELOG_MEDIA_PUBLIC_DIR = `${LANDING_PUBLIC_DIR}/media/changelog`;
 export const PRODUCT_MEDIA_BASE_URL =
   "https://downloads.stll.app/landing/product-media/v1";
 export const PRODUCT_MEDIA_OBJECT_PREFIX = "landing/product-media/v1";
@@ -29,6 +32,13 @@ export const PRODUCT_MEDIA_OBJECT_PREFIX = "landing/product-media/v1";
 const SHA_256_PATTERN = /^[0-9a-f]{64}$/u;
 const RECORDING_PATH_PATTERN =
   /^media\/products\/story-[a-z0-9-]+(?:-poster)?\.(?:jpg|mp4)$/u;
+const CHANGELOG_PATH_PATTERN =
+  /^media\/changelog\/[a-z0-9][a-z0-9-]*\.(?:mp4|png)$/u;
+const CONTENT_TYPES = {
+  ".jpg": "image/jpeg",
+  ".mp4": "video/mp4",
+  ".png": "image/png",
+} as const;
 const MAX_ASSET_BYTES = 64 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY = 4;
 const DOWNLOAD_ATTEMPTS = 3;
@@ -46,9 +56,11 @@ class ProductMediaError extends Error {
   }
 }
 
+type ContentType = (typeof CONTENT_TYPES)[keyof typeof CONTENT_TYPES];
+
 export type ProductMediaAsset = {
   bytes: number;
-  contentType: "image/jpeg" | "video/mp4";
+  contentType: ContentType;
   path: string;
   sha256: string;
 };
@@ -60,8 +72,11 @@ export type ProductMediaRecording = {
 };
 
 export type ProductMediaManifest = {
+  /** One video and one poster for each entry of `recordings`. */
   assets: readonly ProductMediaAsset[];
   baseUrl: string;
+  /** Screenshots and videos that docs/changelog notes embed, each on its own. */
+  changelogAssets: readonly ProductMediaAsset[];
   recordings: readonly ProductMediaRecording[];
   version: 1;
 };
@@ -103,18 +118,35 @@ const isSafeBaseUrl = (value: string): boolean => {
   return url.protocol === "https:" || (url.protocol === "http:" && isLoopback);
 };
 
+const contentTypeOf = (path: string): ContentType | undefined => {
+  const extension = nodePath.extname(path);
+  return extension === ".jpg" || extension === ".mp4" || extension === ".png"
+    ? CONTENT_TYPES[extension]
+    : undefined;
+};
+
 const isAsset = (value: unknown): value is ProductMediaAsset =>
   isRecord(value) &&
   typeof value["path"] === "string" &&
-  RECORDING_PATH_PATTERN.test(value["path"]) &&
   typeof value["sha256"] === "string" &&
   SHA_256_PATTERN.test(value["sha256"]) &&
   typeof value["bytes"] === "number" &&
   Number.isSafeInteger(value["bytes"]) &&
   value["bytes"] > 0 &&
   value["bytes"] <= MAX_ASSET_BYTES &&
-  (value["contentType"] === "image/jpeg" ||
-    value["contentType"] === "video/mp4");
+  Object.values(CONTENT_TYPES).some((type) => type === value["contentType"]);
+
+const isRecordingAsset = (value: unknown): value is ProductMediaAsset =>
+  isAsset(value) && RECORDING_PATH_PATTERN.test(value.path);
+
+const isChangelogAsset = (value: unknown): value is ProductMediaAsset =>
+  isAsset(value) && CHANGELOG_PATH_PATTERN.test(value.path);
+
+/** Whether a repository path holds media that the manifest pins, not Git. */
+export const isManifestMediaFile = (filePath: string): boolean =>
+  filePath.startsWith(`${CHANGELOG_MEDIA_PUBLIC_DIR}/`) ||
+  (filePath.startsWith(`${LANDING_PUBLIC_DIR}/`) &&
+    RECORDING_PATH_PATTERN.test(filePath.slice(LANDING_PUBLIC_DIR.length + 1)));
 
 const isRecording = (value: unknown): value is ProductMediaRecording =>
   isRecord(value) &&
@@ -133,7 +165,9 @@ export const validateProductMediaManifest = (
     typeof value["baseUrl"] !== "string" ||
     !isSafeBaseUrl(value["baseUrl"]) ||
     !Array.isArray(value["assets"]) ||
-    !value["assets"].every(isAsset) ||
+    !value["assets"].every(isRecordingAsset) ||
+    !Array.isArray(value["changelogAssets"]) ||
+    !value["changelogAssets"].every(isChangelogAsset) ||
     !Array.isArray(value["recordings"]) ||
     !value["recordings"].every(isRecording)
   ) {
@@ -141,17 +175,14 @@ export const validateProductMediaManifest = (
   }
 
   const assets = value["assets"];
+  const changelogAssets = value["changelogAssets"];
   const recordings = value["recordings"];
   const paths = new Set<string>();
-  for (const asset of assets) {
+  for (const asset of [...assets, ...changelogAssets]) {
     if (paths.has(asset.path)) {
       panic(`${PRODUCT_MEDIA_MANIFEST_PATH} repeats asset path ${asset.path}`);
     }
-    const extension = nodePath.extname(asset.path);
-    if (
-      (extension === ".jpg" && asset.contentType !== "image/jpeg") ||
-      (extension === ".mp4" && asset.contentType !== "video/mp4")
-    ) {
+    if (asset.contentType !== contentTypeOf(asset.path)) {
       panic(
         `${PRODUCT_MEDIA_MANIFEST_PATH} has the wrong content type for ${asset.path}`,
       );
@@ -187,6 +218,7 @@ export const validateProductMediaManifest = (
   return {
     assets,
     baseUrl: value["baseUrl"],
+    changelogAssets,
     recordings,
     version: 1,
   };
@@ -199,6 +231,13 @@ export const readProductMediaManifestSync = (
   const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
   return validateProductMediaManifest(parsed);
 };
+
+const manifestAssets = (
+  manifest: ProductMediaManifest,
+): readonly ProductMediaAsset[] => [
+  ...manifest.assets,
+  ...manifest.changelogAssets,
+];
 
 export const assetObjectKey = (asset: ProductMediaAsset): string =>
   `${PRODUCT_MEDIA_OBJECT_PREFIX}/${asset.sha256}${nodePath.extname(asset.path)}`;
@@ -302,53 +341,174 @@ const readRecordingEntries = async (
   });
 };
 
+const describeLocalAsset = async (
+  rootDir: string,
+  path: string,
+): Promise<ProductMediaAsset> => {
+  const contentType = contentTypeOf(path);
+  if (contentType === undefined) {
+    return panic(`${path}: unsupported media type`);
+  }
+  const localPath = nodePath.join(rootDir, LANDING_PUBLIC_DIR, path);
+  const { size } = await stat(localPath);
+  if (size === 0 || size > MAX_ASSET_BYTES) {
+    throw new ProductMediaError(
+      `${path}: ${String(size)} bytes; media files hold 1 to ${String(MAX_ASSET_BYTES)} bytes`,
+    );
+  }
+  return {
+    bytes: size,
+    contentType,
+    path,
+    sha256: await hashProductMediaFile(localPath),
+  };
+};
+
+type ResolveAssetsOptions = {
+  localPaths: ReadonlySet<string>;
+  pinned: readonly ProductMediaAsset[];
+  rootDir: string;
+};
+
+// A machine may hold only some of the files. A pinned file that is absent
+// keeps its entry: absence says nothing about the published object.
+const resolveAssets = async ({
+  localPaths,
+  pinned,
+  rootDir,
+}: ResolveAssetsOptions): Promise<ProductMediaAsset[]> => {
+  const kept = pinned.filter(({ path }) => !localPaths.has(path));
+  const local = await Promise.all(
+    [...localPaths].map(
+      async (path) => await describeLocalAsset(rootDir, path),
+    ),
+  );
+  return [...kept, ...local].toSorted((left, right) =>
+    compareCodeUnit(left.path, right.path),
+  );
+};
+
+const localRecordingPaths = async (rootDir: string): Promise<Set<string>> => {
+  const filenames = await readdir(
+    nodePath.join(rootDir, PRODUCT_MEDIA_PUBLIC_DIR),
+  );
+  return new Set(
+    filenames
+      .filter((name) => name.endsWith(".mp4") || name.endsWith("-poster.jpg"))
+      .map((name) => `media/products/${name}`),
+  );
+};
+
+const localChangelogPaths = async (rootDir: string): Promise<Set<string>> => {
+  const directory = nodePath.join(rootDir, CHANGELOG_MEDIA_PUBLIC_DIR);
+  // Git tracks nothing here, so a checkout has no folder until the first sync.
+  if (!existsSync(directory)) {
+    return new Set();
+  }
+  const paths = (await readdir(directory))
+    .filter((name) => !name.startsWith("."))
+    .map((name) => `media/changelog/${name}`);
+  const refused = paths.filter((path) => !CHANGELOG_PATH_PATTERN.test(path));
+  if (refused.length > 0) {
+    throw new ProductMediaError(
+      `${refused.join(", ")}: changelog media is an .mp4 or .png file named with lowercase letters, digits and hyphens`,
+    );
+  }
+  return new Set(paths);
+};
+
+type ResolveRecordingOptions = {
+  assets: readonly ProductMediaAsset[];
+  entry: RecordingManifestEntry;
+  localPaths: ReadonlySet<string>;
+  pinned: ProductMediaManifest;
+  rootDir: string;
+};
+
+// The digest covers the video and its poster, so it can be recomputed only
+// from both files and kept only while neither differs from its pinned entry.
+const resolveRecording = async ({
+  assets,
+  entry: { captureId, theme },
+  localPaths,
+  pinned,
+  rootDir,
+}: ResolveRecordingOptions): Promise<ProductMediaRecording> => {
+  const paths = recordingArtifactPaths(captureId, theme);
+  const missing = paths.filter((path) => !localPaths.has(path));
+  if (missing.length === 0) {
+    const artifactsHash = await hashProductRecordingArtifacts(
+      nodePath.join(rootDir, PRODUCT_MEDIA_PUBLIC_DIR),
+      captureId,
+      theme,
+    );
+    return { artifactsHash, captureId, theme };
+  }
+  const digestAt = (list: readonly ProductMediaAsset[], path: string) =>
+    list.find((asset) => asset.path === path)?.sha256;
+  const artifactsHash = recordingArtifactsHashFromManifest(
+    pinned,
+    captureId,
+    theme,
+  );
+  if (
+    artifactsHash === undefined ||
+    paths.some(
+      (path) => digestAt(assets, path) !== digestAt(pinned.assets, path),
+    )
+  ) {
+    throw new ProductMediaError(
+      `recording ${captureId}:${theme} changed, but ${missing.join(", ")} is not on this machine; record the video and its poster together`,
+    );
+  }
+  return { artifactsHash, captureId, theme };
+};
+
 export const createProductMediaManifest = async (
   rootDir = ROOT_DIR,
 ): Promise<ProductMediaManifest> => {
-  const publicDir = nodePath.join(rootDir, PRODUCT_MEDIA_PUBLIC_DIR);
-  const filenames = (await readdir(publicDir))
-    .filter((name) => name.endsWith(".mp4") || name.endsWith("-poster.jpg"))
-    .toSorted();
-  const assets = await Promise.all(
-    filenames.map(async (filename): Promise<ProductMediaAsset> => {
-      const path = nodePath.join(publicDir, filename);
-      const details = await stat(path);
-      return {
-        bytes: details.size,
-        contentType: filename.endsWith(".mp4") ? "video/mp4" : "image/jpeg",
-        path: `media/products/${filename}`,
-        sha256: await hashProductMediaFile(path),
-      };
-    }),
-  );
+  const pinned = readProductMediaManifestSync(rootDir);
   const entries = await readRecordingEntries(rootDir);
+  const recordedPaths = new Set<string>(
+    entries.flatMap(({ captureId, theme }) =>
+      recordingArtifactPaths(captureId, theme),
+    ),
+  );
+  const localPaths = await localRecordingPaths(rootDir);
+  const assets = await resolveAssets({
+    localPaths,
+    pinned: pinned.assets.filter(({ path }) => recordedPaths.has(path)),
+    rootDir,
+  });
   const recordings = await Promise.all(
-    entries.map(async (entry): Promise<ProductMediaRecording> => ({
-      artifactsHash: await hashProductRecordingArtifacts(
-        publicDir,
-        entry.captureId,
-        entry.theme,
-      ),
-      captureId: entry.captureId,
-      theme: entry.theme,
-    })),
+    entries.map(
+      async (entry) =>
+        await resolveRecording({ assets, entry, localPaths, pinned, rootDir }),
+    ),
   );
   return validateProductMediaManifest({
     assets,
     baseUrl: PRODUCT_MEDIA_BASE_URL,
+    changelogAssets: await resolveAssets({
+      localPaths: await localChangelogPaths(rootDir),
+      pinned: pinned.changelogAssets,
+      rootDir,
+    }),
     recordings,
     version: 1,
   });
 };
 
-const writeManifest = async (rootDir = ROOT_DIR): Promise<void> => {
+export const writeProductMediaManifest = async (
+  rootDir = ROOT_DIR,
+): Promise<void> => {
   const manifest = await createProductMediaManifest(rootDir);
   await writeFile(
     nodePath.join(rootDir, PRODUCT_MEDIA_MANIFEST_PATH),
     `${JSON.stringify(manifest, null, 2)}\n`,
   );
   process.stdout.write(
-    `product-media: wrote ${manifest.assets.length} assets to ${PRODUCT_MEDIA_MANIFEST_PATH}\n`,
+    `product-media: wrote ${manifestAssets(manifest).length} assets to ${PRODUCT_MEDIA_MANIFEST_PATH}\n`,
   );
 };
 
@@ -420,12 +580,13 @@ const downloadToCacheOnce = async (
   await mkdir(nodePath.dirname(cachePath), { recursive: true });
   const temporary = `${cachePath}.tmp-${String(process.pid)}-${crypto.randomUUID()}`;
   try {
-    const response = await fetch(assetUrl(manifest, asset), {
+    const url = assetUrl(manifest, asset);
+    const response = await fetch(url, {
       signal: AbortSignal.timeout(60_000),
     });
     if (!response.ok) {
       throw new ProductMediaError(
-        `${asset.path}: download returned HTTP ${String(response.status)}`,
+        `${asset.path}: ${url} returned HTTP ${String(response.status)}`,
       );
     }
     const declaredLength = response.headers.get("content-length");
@@ -486,6 +647,9 @@ const downloadToCache = async (
       await downloadToCacheOnce(manifest, asset, cachePath);
     } catch (error) {
       if (attempt >= DOWNLOAD_ATTEMPTS) {
+        if (error instanceof ProductMediaError) {
+          throw error;
+        }
         const detail = error instanceof Error ? error.message : "unknown error";
         throw new ProductMediaError(`${asset.path}: ${detail}`);
       }
@@ -519,10 +683,11 @@ const runBounded = async <T>(
 
 export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   const manifest = readProductMediaManifestSync(rootDir);
+  const assets = manifestAssets(manifest);
   const cacheDir = resolveProductMediaCacheDir(rootDir);
   const uniqueAssets = [
     ...new Map(
-      manifest.assets.map((asset) => [
+      assets.map((asset) => [
         `${asset.sha256}${nodePath.extname(asset.path)}`,
         asset,
       ]),
@@ -531,11 +696,7 @@ export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   await runBounded(uniqueAssets, DOWNLOAD_CONCURRENCY, async (asset) => {
     const extension = nodePath.extname(asset.path);
     const cachePath = nodePath.join(cacheDir, `${asset.sha256}${extension}`);
-    const destination = nodePath.join(
-      rootDir,
-      "apps/landing/public",
-      asset.path,
-    );
+    const destination = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
     if (await verifyFile(cachePath, asset)) {
       return;
     }
@@ -545,14 +706,10 @@ export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
     }
     await downloadToCache(manifest, asset, cachePath);
   });
-  await runBounded(manifest.assets, DOWNLOAD_CONCURRENCY, async (asset) => {
+  await runBounded(assets, DOWNLOAD_CONCURRENCY, async (asset) => {
     const extension = nodePath.extname(asset.path);
     const cachePath = nodePath.join(cacheDir, `${asset.sha256}${extension}`);
-    const destination = nodePath.join(
-      rootDir,
-      "apps/landing/public",
-      asset.path,
-    );
+    const destination = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
     if (!(await verifyFile(destination, asset))) {
       await cloneFile(cachePath, destination);
     }
@@ -563,7 +720,7 @@ export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
     }
   });
   process.stdout.write(
-    `product-media: verified ${manifest.assets.length} hydrated assets\n`,
+    `product-media: verified ${assets.length} hydrated assets\n`,
   );
 };
 
@@ -571,14 +728,18 @@ const requireLocalAssets = async (
   manifest: ProductMediaManifest,
   rootDir: string,
 ): Promise<void> => {
-  await runBounded(manifest.assets, DOWNLOAD_CONCURRENCY, async (asset) => {
-    const path = nodePath.join(rootDir, "apps/landing/public", asset.path);
-    if (!(await verifyFile(path, asset))) {
-      throw new ProductMediaError(
-        `${asset.path}: local file does not match manifest`,
-      );
-    }
-  });
+  await runBounded(
+    manifestAssets(manifest),
+    DOWNLOAD_CONCURRENCY,
+    async (asset) => {
+      const path = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
+      if (!(await verifyFile(path, asset))) {
+        throw new ProductMediaError(
+          `${asset.path}: local file does not match manifest`,
+        );
+      }
+    },
+  );
 };
 
 const publishProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
@@ -590,12 +751,12 @@ const publishProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   await requireLocalAssets(manifest, rootDir);
   const uniqueAssets = [
     ...new Map(
-      manifest.assets.map((asset) => [assetObjectKey(asset), asset]),
+      manifestAssets(manifest).map((asset) => [assetObjectKey(asset), asset]),
     ).values(),
   ];
   for (const asset of uniqueAssets) {
     const key = assetObjectKey(asset);
-    const localPath = nodePath.join(rootDir, "apps/landing/public", asset.path);
+    const localPath = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
     const digestBase64 = Buffer.from(asset.sha256, "hex").toBase64();
     const headArgs = productMediaHeadObjectArgs(bucket, key);
     const existing = runAws(headArgs);
@@ -720,30 +881,31 @@ export const assertPublishedObject = (
   }
 };
 
-const checkProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
+export const checkProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   const manifest = readProductMediaManifestSync(rootDir);
   const recordingEntries = await readRecordingEntries(rootDir);
   assertRecordingSourceMatches(manifest, recordingEntries);
-  const localFilesPresent = manifest.assets.some((asset) =>
-    existsSync(nodePath.join(rootDir, "apps/landing/public", asset.path)),
-  );
-  if (localFilesPresent) {
-    const generated = await createProductMediaManifest(rootDir);
-    if (JSON.stringify(generated) !== JSON.stringify(manifest)) {
-      throw new ProductMediaError(
-        `${PRODUCT_MEDIA_MANIFEST_PATH} does not match local product media; regenerate it`,
-      );
-    }
+  const generated = await createProductMediaManifest(rootDir);
+  if (JSON.stringify(generated) !== JSON.stringify(manifest)) {
+    const pinned = new Map(
+      manifestAssets(manifest).map(({ path, sha256 }) => [path, sha256]),
+    );
+    const changed = manifestAssets(generated)
+      .filter(({ path, sha256 }) => pinned.get(path) !== sha256)
+      .map(({ path }) => path);
+    throw new ProductMediaError(
+      `${PRODUCT_MEDIA_MANIFEST_PATH} does not match local media${changed.length === 0 ? "" : ` (${changed.join(", ")})`}; run \`bun run marketing:media:manifest\`, or delete files that another branch left behind`,
+    );
   }
   process.stdout.write(
-    `product-media: manifest covers ${manifest.assets.length} assets and ${manifest.recordings.length} recordings\n`,
+    `product-media: manifest covers ${manifest.recordings.length} recordings and ${manifest.changelogAssets.length} changelog files\n`,
   );
 };
 
 const main = async () => {
   const command = process.argv[2];
   if (command === "write-manifest") {
-    await writeManifest();
+    await writeProductMediaManifest();
     return;
   }
   if (command === "check") {

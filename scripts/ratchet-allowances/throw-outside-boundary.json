@@ -1,5 +1,0 @@
-{
-  "metric": "throw-outside-boundary",
-  "delta": 1,
-  "reason": "Decision normalization refuses an unstorable field with UnpersistableDecisionFieldError, which every ingestion and replay caller already settles per decision. The new check that a source reference names its own publisher record joins the six existing refusals in the same module."
-}

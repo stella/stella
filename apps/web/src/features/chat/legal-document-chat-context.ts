@@ -17,7 +17,7 @@ import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-k
 
 export type LegalDocumentChatContext = Pick<
   ChatThreadOptionsContext,
-  "getActiveDecision" | "getActiveStatute"
+  "getActiveDecision" | "getActiveLibraryEdition" | "getActiveStatute"
 >;
 
 type LegalDocumentChatContextArgs = {
@@ -30,11 +30,14 @@ type LegalDocumentChatContextArgs = {
    * than sending an id the field cannot resolve.
    */
   readDocumentKey: () => LegalDocumentChatKey | undefined;
+  /** Optional current section id when the bound document is a library edition. */
+  readLibrarySectionId?: (() => string | undefined) | undefined;
 };
 
 export const legalDocumentChatContext = ({
   documentKey,
   readDocumentKey,
+  readLibrarySectionId,
 }: LegalDocumentChatContextArgs): LegalDocumentChatContext => {
   const document = parseLegalDocumentChatKey(documentKey);
   if (document === null) {
@@ -48,6 +51,20 @@ export const legalDocumentChatContext = ({
           return latest?.corpus === LEGAL_DOCUMENT_CHAT_CORPUS.decision
             ? { decisionId: latest.id }
             : undefined;
+        },
+      };
+    }
+    case LEGAL_DOCUMENT_CHAT_CORPUS.libraryEdition: {
+      return {
+        getActiveLibraryEdition: () => {
+          const latest = parseLegalDocumentChatKey(readDocumentKey());
+          if (latest?.corpus !== LEGAL_DOCUMENT_CHAT_CORPUS.libraryEdition) {
+            return undefined;
+          }
+          const sectionId = readLibrarySectionId?.();
+          return sectionId === undefined
+            ? { editionId: latest.id }
+            : { editionId: latest.id, sectionId };
         },
       };
     }

@@ -34,6 +34,8 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
+import { SharepointAccessWarningStep } from "@/features/sharepoint/sharepoint-access-warning-dialog";
+import { isSharepointAccessWarningRefusal } from "@/features/sharepoint/sharepoint-access-warning.logic";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_FILE_GRANT,
@@ -97,13 +99,20 @@ export const postSharepointLink = async ({
 
 type FolderLocation = Extract<SharepointPickerLocation, { type: "folder" }>;
 
-type SaveVariables = SharepointDocumentRef & {
+type SaveRequest = {
   folder: FolderLocation;
   fileName: string;
+  confirmAccessWarning: boolean;
 };
+
+type SaveVariables = SharepointDocumentRef & SaveRequest;
 
 /** A name SharePoint refused, kept until the name changes. */
 type RefusedName = { fileName: string; messageKey: TranslationKey };
+
+/** A save waiting for the member to confirm who will read the file. */
+type AccessWarningState =
+  { type: "closed" } | { type: "confirming"; request: SaveRequest };
 
 type SharepointSaveDialogProps = SharepointDocumentRef & {
   /** The current version's file name, offered as the new file's name. */
@@ -122,11 +131,15 @@ export const SharepointSaveDialog = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const [refusedName, setRefusedName] = useState<RefusedName | null>(null);
+  const [accessWarning, setAccessWarning] = useState<AccessWarningState>({
+    type: "closed",
+  });
   const save = useResourceMutation({
     resource: { mutation: "createSharepointLink" },
     mutationFn: async ({
       folder,
       fileName: name,
+      confirmAccessWarning,
       ...document
     }: SaveVariables) =>
       await postSharepointLink({
@@ -137,6 +150,7 @@ export const SharepointSaveDialog = ({
             ...sharepointFolderDestination(folder),
           },
           fileName: name,
+          ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
         },
       }),
     onSuccess: () => {
@@ -146,7 +160,16 @@ export const SharepointSaveDialog = ({
       });
       onOpenChange(false);
     },
-    onError: (error, { fileName: name }) => {
+    onError: (error, { folder, fileName: name, confirmAccessWarning }) => {
+      // The organization asks who will read the file: nothing was saved,
+      // so the member confirms and the same save goes again.
+      if (!confirmAccessWarning && isSharepointAccessWarningRefusal(error)) {
+        setAccessWarning({
+          type: "confirming",
+          request: { folder, fileName: name, confirmAccessWarning },
+        });
+        return;
+      }
       const messageKey = APIError.is(error)
         ? sharepointNameRefusalKey(error.code)
         : null;
@@ -168,6 +191,7 @@ export const SharepointSaveDialog = ({
     }
     if (!next) {
       setRefusedName(null);
+      setAccessWarning({ type: "closed" });
     }
     onOpenChange(next);
   };
@@ -176,12 +200,16 @@ export const SharepointSaveDialog = ({
       {/* Mount only while open so each open starts at the site list. */}
       {open ? (
         <SaveDialogBody
+          accessWarning={accessWarning}
           fileName={fileName}
+          onAccessWarningBack={() => setAccessWarning({ type: "closed" })}
           pending={save.isPending}
           refusedName={refusedName}
-          save={(variables) =>
-            save.mutate({ workspaceId, entityId, ...variables })
-          }
+          save={(request) => {
+            setAccessWarning({ type: "closed" });
+            save.mutate({ workspaceId, entityId, ...request });
+          }}
+          workspaceId={workspaceId}
         />
       ) : null}
     </Dialog>
@@ -189,10 +217,13 @@ export const SharepointSaveDialog = ({
 };
 
 type SaveDialogBodyProps = {
+  workspaceId: string;
   fileName: string;
   pending: boolean;
   refusedName: RefusedName | null;
-  save: (variables: { folder: FolderLocation; fileName: string }) => void;
+  accessWarning: AccessWarningState;
+  onAccessWarningBack: () => void;
+  save: (request: SaveRequest) => void;
 };
 
 const SaveDialogBody = (props: SaveDialogBodyProps) => {
@@ -282,11 +313,15 @@ type SaveStep =
   | { type: "confirm"; folder: FolderLocation };
 
 const SaveSteps = ({
+  workspaceId,
   fileName,
   pending,
   refusedName,
+  accessWarning,
+  onAccessWarningBack,
   save,
 }: SaveDialogBodyProps) => {
+  const t = useTranslations();
   const [step, setStep] = useState<SaveStep>({
     type: "browse",
     location: SHAREPOINT_PICKER_START,
@@ -308,6 +343,19 @@ const SaveSteps = ({
         </>
       );
     case "confirm":
+      if (accessWarning.type === "confirming") {
+        const { request } = accessWarning;
+        return (
+          <SharepointAccessWarningStep
+            confirmLabel={t("common.save")}
+            dismissLabel={t("common.back")}
+            onConfirm={() => save({ ...request, confirmAccessWarning: true })}
+            onDismiss={onAccessWarningBack}
+            pending={false}
+            workspaceId={workspaceId}
+          />
+        );
+      }
       return (
         <>
           {dirty}
@@ -316,7 +364,13 @@ const SaveSteps = ({
             name={name}
             onBack={() => setStep({ type: "browse", location: step.folder })}
             onNameChange={setName}
-            onSave={() => save({ folder: step.folder, fileName: name })}
+            onSave={() =>
+              save({
+                folder: step.folder,
+                fileName: name,
+                confirmAccessWarning: false,
+              })
+            }
             pending={pending}
             refusedName={refusedName}
           />

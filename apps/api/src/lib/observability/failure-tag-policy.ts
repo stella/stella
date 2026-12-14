@@ -76,7 +76,6 @@ export const TAGGED_FAILURE_REASON = {
   CapabilityRequestMismatchError: "tagged_failure",
   CaseLawBatchApplyError: "tagged_failure",
   CaseLawBatchBoundsError: "tagged_failure",
-  CaseLawDocumentLanguageUndeclaredError: "tagged_failure",
   CaseLawPayloadDeniedError: "tagged_failure",
   CaseLawServingFlipClusterMismatchError: "tagged_failure",
   CaseLawServingFlipIncompleteError: "tagged_failure",
@@ -139,6 +138,7 @@ export const TAGGED_FAILURE_REASON = {
   CollectionDocumentCompositionError: "tagged_failure",
   CollectionDocumentPartInvalid: "tagged_failure",
   CorpusAstCensusPayloadError: "tagged_failure",
+  CorpusDocumentLanguageUndeclaredError: "tagged_failure",
   CorpusGenerationCensusDriftError: "tagged_failure",
   CorpusGenerationCensusUnreadableError: "tagged_failure",
   CorpusGenerationContractMismatchError: "tagged_failure",
@@ -155,6 +155,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusGenerationUnknownRouteError: "tagged_failure",
   CorpusGenerationUsageError: "tagged_failure",
   CorpusIndexError: "tagged_failure",
+  CorpusIndexFlipGiveUpRefusedError: "tagged_failure",
   CorpusIndexFlipPairRefusedError: "tagged_failure",
   CorpusIndexFlipParityReadError: "tagged_failure",
   CorpusIndexGenerationFlipRefusedError: "tagged_failure",
@@ -727,6 +728,9 @@ export const TAGGED_FAILURE_REASON = {
   upstream_unavailable: "upstream_unavailable",
   AwsRequestError: "upstream_unavailable",
   AwsCredentialEndpointError: "upstream_unavailable",
+  IngestDocxError: "tagged_failure",
+  IngestEpubError: "tagged_failure",
+  IngestPdfError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

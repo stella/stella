@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} veergu × {rows} rida = {answers, plural, one {# vastus} other {# vastust}}. Vastused kasutavad eelarvet.",
+    "countSummary": "{columns, plural, one {# veerg} other {# veergu}} × {rows, plural, one {# rida} other {# rida}} = {answers, plural, one {# vastus} other {# vastust}}. Vastused kasutavad eelarvet.",
+    "eligibleAnswers": "{answers, plural, one {# vastus} other {# vastust}}. Vastused kasutavad eelarvet.",
     "modelRefused": "Mudel keeldus vastamast",
     "noRowsToRun": "Valikus pole sobivaid ridu.",
     "nothingFound": "Midagi ei leitud",
     "nothingFoundInCutDocument": "Loetud osast ei leitud midagi",
     "refusedBudget": "Käivitamata: vastuste eelarve pole saadaval",
+    "replaceAnswers": "See käivitus asendab olemasolevad vastused.",
     "rerunAllPage": "Käivita kõik uuesti (sellel lehel)",
     "rerunColumnPage": "Käivita veerg uuesti (sellel lehel)",
+    "rerunSelected": "Käivita tehisintellekti veerud uuesti",
     "runColumnPage": "Käivita veerg (sellel lehel)",
     "runPageRows": "Käivita {count, plural, one {# selle lehe real} other {# selle lehe real}}",
     "runRemainingPage": "Käivita ülejäänud (sellel lehel)",

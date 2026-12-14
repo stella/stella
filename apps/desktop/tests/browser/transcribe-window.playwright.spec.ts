@@ -398,6 +398,25 @@ const open = async (
             autoCleanup: true,
           };
         },
+        transcribe_start_live: () => ({
+          job: 1,
+          model: {
+            id: "elevenlabs-direct/scribe-v3",
+            displayName: "Scribe v3",
+            provider: "ElevenLabs",
+            retainsData: false,
+          },
+          autoCleanup: true,
+        }),
+        account_get_display_identity: () => ({
+          status: "connected",
+          name: "Eva Novak",
+          avatar: null,
+        }),
+        transcribe_open_settings: () => null,
+        transcribe_pause: () => null,
+        transcribe_resume: () => null,
+        transcribe_stop: () => null,
       };
     },
   });
@@ -637,11 +656,19 @@ const cleanedPane = (page: Page) =>
 const cleanedEditor = (page: Page) =>
   page.getByRole("region", { name: en.transcribe.cleaned.editorLabel });
 
-/** The arguments of the last call of `command`. */
+/** The arguments of the last call of `command`, once the window made one:
+ *  the window can show a step's outcome before the call behind it lands. */
 const lastCall = async (page: Page, command: string) => {
-  const call = (await tauriInvocations(page)).findLast(
-    (invocation) => invocation.command === command,
-  );
+  const latest = async () =>
+    (await tauriInvocations(page)).findLast(
+      (invocation) => invocation.command === command,
+    );
+  await expect
+    .poll(async () => (await latest()) !== undefined, {
+      message: `The window never called ${command}`,
+    })
+    .toBe(true);
+  const call = await latest();
   if (call === undefined) {
     panic(`The window never called ${command}`);
   }
@@ -1375,6 +1402,100 @@ test("a transcript is deleted from the list once the delete is confirmed", async
   await page.reload();
   await expect(historyRow(page, "Jednání o smíru")).toBeVisible();
   await expect(settlement).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("live microphone recording supports pause, resume, finish, and saves with audio", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  const t = en.transcribe;
+  await chooseMatter(page);
+  await page.getByRole("button", { name: t.drop.record }).click();
+
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  await emitTauriEvent(page, "transcribe-live-level", -18);
+  await emitTauriEvent(page, "transcribe-piece", {
+    job: 1,
+    index: 0,
+    startMs: 0,
+    endMs: 12_000,
+    pauseBeforeMs: 0,
+    text: "Memo to file. I spoke with opposing counsel about the revised schedule.",
+  });
+  await expect(
+    page.getByText("I spoke with opposing counsel about the revised schedule."),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: en.activity.pause }).click();
+  await expect(page.getByRole("status")).toContainText(en.activity.paused);
+  expect((await lastCall(page, "transcribe_pause"))["job"]).toBe(1);
+
+  await page.getByRole("button", { name: en.activity.resume }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  expect((await lastCall(page, "transcribe_resume"))["job"]).toBe(1);
+
+  await page.getByRole("button", { name: t.live.finish }).click();
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.finishing,
+  );
+  expect((await lastCall(page, "transcribe_stop"))["job"]).toBe(1);
+
+  await emitTauriEvent(page, "transcribe-finished", {
+    outcome: "done",
+    job: 1,
+    durationMs: 12_000,
+  });
+  await expect(
+    page.getByRole("heading", { name: "Memo to file" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: t.result.saveToMatter }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "Memo to file 2026-11-14",
+  );
+  expect(
+    await lastCall(page, "transcribe_save_to_matter_folder"),
+  ).toMatchObject({
+    request: { includeAudio: true },
+  });
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("tray live-dictation request auto-starts live recording in an open window", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  await expect(
+    page.getByRole("button", { name: en.transcribe.drop.record }),
+  ).toBeVisible();
+  await emitTauriEvent(page, "transcribe-live-requested", null);
+  await expect(page.getByRole("status")).toContainText(
+    en.dictation.preview.listening,
+  );
+  expect(await lastCall(page, "transcribe_start_live")).toBeTruthy();
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("sidebar footer shows the signed-in user and opens settings", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  const footer = page.locator("[data-slot=sidebar-footer]");
+  const accountButton = footer.locator("button[data-sidebar-account]");
+  await expect(accountButton).toContainText("Eva Novak");
+  await expect(accountButton).toContainText(en.settings.accountLinked);
+  // The footer is the account alone; appearance is chosen on General.
+  await expect(footer.getByRole("button")).toHaveCount(1);
+
+  await accountButton.click();
+  expect(await lastCall(page, "transcribe_open_settings")).toBeTruthy();
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

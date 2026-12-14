@@ -66,6 +66,42 @@ describe("buildLineDiffSegments", () => {
     expect(segments.some((s) => s.kind === "added")).toBe(false);
   });
 
+  test("aligns edited paragraphs by similarity when a new paragraph is inserted ahead of them", () => {
+    const prev = [
+      "Header clause",
+      "Payment is due within 30 days of the invoice date.",
+      "Governing law is the law of the Czech Republic.",
+    ].join("\n");
+    const next = [
+      "Header clause",
+      "Definitions: Business Day means Monday through Friday.",
+      "Payment is due within 14 days of the invoice date.",
+      "Governing law is the law of the Czech Republic.",
+    ].join("\n");
+
+    const segments = buildLineDiffSegments(prev, next);
+    expect(segments).toContainEqual({
+      kind: "added",
+      text: "Definitions: Business Day means Monday through Friday.",
+    });
+    const changed = segments.filter((s) => s.kind === "changed");
+    expect(changed).toHaveLength(1);
+    const pair = changed.at(0);
+    expect(pair?.runs).toContainEqual({ kind: "del", text: "30" });
+    expect(pair?.runs).toContainEqual({ kind: "ins", text: "14" });
+  });
+
+  test("keeps completely unrelated multi-line replacements as separate removed and added segments", () => {
+    const prev = "Clause alpha one\nClause beta two";
+    const next = "Completely different heading\nUnrelated schedule entry";
+
+    const segments = buildLineDiffSegments(prev, next);
+    expect(segments).toEqual([
+      { kind: "removed", text: prev },
+      { kind: "added", text: next },
+    ]);
+  });
+
   test("collapses long unchanged runs to context lines with a gap", () => {
     const unchanged = Array.from({ length: 20 }, (_, i) => `line ${i}`);
     const prev = ["start", ...unchanged, "end"].join("\n");
@@ -119,11 +155,43 @@ describe("buildLineDiffSegments", () => {
     }
   });
 
+  test("prefers earliest match on equal similarity and preserves document order across crossing edits", () => {
+    const dupSegments = buildLineDiffSegments(
+      "Payment is due within 30 days.",
+      "Payment is due within 14 days.\nPayment is due within 15 days.",
+    );
+    expect(dupSegments.map((s) => s.kind)).toEqual(["changed", "added"]);
+    expect(dupSegments.at(1)).toEqual({
+      kind: "added",
+      text: "Payment is due within 15 days.",
+    });
+
+    // Swapped paragraphs cannot both be paired without crossing; only one aligns.
+    const swapped = buildLineDiffSegments(
+      "Alpha clause one two three\nBeta clause four five six",
+      "Beta clause four five seven\nAlpha clause one two eight",
+    );
+    expect(swapped.filter((s) => s.kind === "changed")).toHaveLength(1);
+  });
+
+  test("falls back to positional pairing above the 64-line alignment bound", () => {
+    const oldLines = Array.from({ length: 65 }, (_, i) => `old item ${i}`);
+    const newLines = Array.from({ length: 65 }, (_, i) => `new entry ${i}`);
+    const segments = buildLineDiffSegments(
+      oldLines.join("\n"),
+      newLines.join("\n"),
+    );
+    expect(segments.filter((s) => s.kind === "changed")).toHaveLength(65);
+  });
+
   test("caps total response size and ends with a gap marker", () => {
-    const prevLines = Array.from({ length: 30 }, (_, i) => `p${i}`);
+    const prevLines = Array.from(
+      { length: 30 },
+      (_, i) => `clause ${i} ${"x".repeat(2500)}`,
+    );
     const nextLines = Array.from(
       { length: 30 },
-      (_, i) => `n${i} ${"x".repeat(4000)}`,
+      (_, i) => `clause ${i} updated ${"x".repeat(2500)}`,
     );
     const segments = buildLineDiffSegments(
       prevLines.join("\n"),
@@ -141,6 +209,31 @@ describe("buildLineDiffSegments", () => {
     // One segment may straddle the cap; nothing is pushed after it.
     expect(totalChars).toBeLessThanOrEqual(60_000 + 10_000 + "\n…".length);
     expect(segments.at(-1)).toEqual({ kind: "gap", text: "" });
+  });
+
+  test("splits unmatched runs at line boundaries before hitting the per-segment cap", () => {
+    const oldLines = [
+      `alpha ${"a".repeat(3900)}`,
+      `beta ${"b".repeat(3900)}`,
+      `gamma ${"c".repeat(3900)}`,
+    ];
+    const newLines = [
+      `delta ${"d".repeat(3900)}`,
+      `epsilon ${"e".repeat(3900)}`,
+      `zeta ${"f".repeat(3900)}`,
+    ];
+    const segments = buildLineDiffSegments(
+      oldLines.join("\n"),
+      newLines.join("\n"),
+    );
+    const removed = segments
+      .flatMap((s) => (s.kind === "removed" ? [s.text] : []))
+      .join("\n");
+    const added = segments
+      .flatMap((s) => (s.kind === "added" ? [s.text] : []))
+      .join("\n");
+    expect(removed).toBe(oldLines.join("\n"));
+    expect(added).toBe(newLines.join("\n"));
   });
 });
 

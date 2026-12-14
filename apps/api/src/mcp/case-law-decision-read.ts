@@ -399,6 +399,7 @@ export type DecisionParagraph = {
   number?: number | undefined;
   headingPath: string[];
   label: string | null;
+  otherEdition?: string;
   text: string;
 };
 
@@ -415,12 +416,20 @@ export const decisionParagraphs = ({
 }): DecisionParagraph[] =>
   located !== null && located.length > 0
     ? located.map(
-        ({ anchorId, headingPath, label, number, text: blockText }) => ({
+        ({
+          anchorId,
+          headingPath,
+          label,
+          number,
+          otherEdition,
+          text: blockText,
+        }) => ({
           anchorId,
           headingPath,
           label,
           text: blockText,
           ...(number === undefined ? {} : { number }),
+          ...(otherEdition === undefined ? {} : { otherEdition }),
         }),
       )
     : text.split(/\r?\n/u).flatMap((line) => {
@@ -681,7 +690,7 @@ const queryMissWarning = ({
 
 /**
  * The paragraphs holding every word of `query`, each with the paragraph
- * before and after it, in document order and without repeats. At most
+ * before and after it in the same edition, in document order without repeats. At most
  * `QUERY_HIT_LIMIT` matches, and no more text than `budget` characters: the
  * first match is cut to it, and a neighbour or later match that does not fit
  * what is left is dropped and marks the answer truncated. No match returns no
@@ -792,10 +801,12 @@ export const paragraphsMatching = ({
     if (!take(hit)) {
       break;
     }
+    const edition = paragraphs[hit]?.otherEdition;
     for (const neighbour of [hit - 1, hit + 1]) {
       if (
         neighbour >= Math.max(floor, after) &&
-        neighbour < paragraphs.length
+        neighbour < paragraphs.length &&
+        paragraphs[neighbour]?.otherEdition === edition
       ) {
         take(neighbour);
       }
@@ -818,6 +829,9 @@ export const paragraphsMatching = ({
         return {
           anchorId: paragraph.anchorId,
           text: paragraph.text.slice(0, length),
+          ...(paragraph.otherEdition !== undefined && {
+            otherEdition: paragraph.otherEdition,
+          }),
           ...(paragraph.number === undefined
             ? {}
             : { number: paragraph.number }),

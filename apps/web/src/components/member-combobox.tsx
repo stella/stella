@@ -12,6 +12,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { CONTROL_SIZE, type ControlSize } from "@stll/ui/control-size";
 import { SearchIcon } from "@stll/ui/icons";
 
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
@@ -88,6 +89,7 @@ type MemberComboboxItem =
 const NONE_KEY = "__none__";
 
 type MemberComboboxProps = {
+  size?: ControlSize;
   /** The accessible name; the visible label, when the field has one. */
   label: string;
   /** Lets a label outside the control point at the field. */
@@ -128,6 +130,7 @@ type MemberComboboxProps = {
  * only the "nobody" row does, where the field offers one.
  */
 export const MemberCombobox = ({
+  size = CONTROL_SIZE.default,
   label,
   id,
   members,
@@ -242,6 +245,7 @@ export const MemberCombobox = ({
       value={selected}
     >
       <ComboboxInput
+        size={size}
         aria-label={label}
         autoFocus={autoFocus}
         id={id}

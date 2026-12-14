@@ -1,5 +1,6 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { dbClock } from "@stll/test-kit/db";
@@ -20,6 +21,8 @@ import {
   drainSearchProjectionRepairQueue,
   enqueueContactSearchRepairs,
   enqueueWorkspaceSearchRepairs,
+  flushSearchRepairs,
+  type SearchProjectionRepairOutcome,
 } from "@/api/lib/search/projection-repair-queue";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -27,6 +30,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 /** Timeout labels for each kind's old projection source snapshot wait. */
 const OLD_SOURCE_SNAPSHOT_LABELS = {
@@ -60,7 +64,7 @@ const pauseFirstTransaction = ({
         await release;
       }
       return await database.transaction(
-        async (tx) => await run(asTestRaw<Transaction>(tx)),
+        async (tx) => await run(testTransaction(tx)),
       );
     },
     update: database.update.bind(database),
@@ -73,6 +77,92 @@ if (!databaseUrl || !runPostgresTests) {
       expect(true).toBe(true));
   });
 } else {
+  test.each(["failed", "repaired"] as const)(
+    "a delayed %s settlement shares the flush's retry window",
+    async (result) => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const worker = createSearchProjectionRepairDeps(openClient().db);
+        const request = createSearchProjectionRepairDeps(db);
+        const organizationId = mintAuthProviderId<"organization">();
+        const id = createSafeId<"workspace">();
+        const mark = async () =>
+          await db.transaction(async (tx) => {
+            await enqueueWorkspaceSearchRepairs(testTransaction(tx), [id]);
+          });
+        try {
+          await db.insert(organization).values({
+            createdAt: dbClock.now(),
+            id: organizationId,
+            name: "Projection retry",
+            slug: organizationId,
+          });
+          await db.insert(workspaces).values({
+            id,
+            name: "Lease",
+            organizationId,
+            reference: "RETRY-1",
+          });
+          await mark();
+          const outcomes: SearchProjectionRepairOutcome[] = [];
+          // Both sessions read the same due mark. The request settles first.
+          const drained = await drainSearchProjectionRepairQueue({
+            deps: {
+              db: worker.db,
+              repair: {
+                ...worker.repair,
+                workspace: async (claim) => {
+                  outcomes.push(
+                    await flushSearchRepairs({
+                      deps: {
+                        db: request.db,
+                        repair: {
+                          ...request.repair,
+                          workspace: () => panic("Flush interrupted"),
+                        },
+                      },
+                      kind: "workspace",
+                      sourceIds: [id],
+                    }),
+                  );
+                  if (result === "failed") {
+                    panic("Worker interrupted");
+                  }
+                  await worker.repair.workspace(claim);
+                },
+              },
+            },
+          });
+          expect(outcomes).toEqual([{ failed: 1, repaired: 0 }]);
+          expect(drained).toEqual(
+            result === "failed"
+              ? { failed: 1, repaired: 0 }
+              : { failed: 0, repaired: 1 },
+          );
+          const pending = async () =>
+            await db
+              .select({ attempts: searchProjectionRepairQueue.attempts })
+              .from(searchProjectionRepairQueue)
+              .where(eq(searchProjectionRepairQueue.sourceId, id));
+          expect(await pending()).toEqual(
+            result === "failed" ? [{ attempts: 1 }] : [],
+          );
+          await mark();
+          expect(
+            await flushSearchRepairs({
+              deps: request,
+              kind: "workspace",
+              sourceIds: [id],
+            }),
+          ).toEqual({ failed: 0, repaired: 1 });
+          expect(await pending()).toEqual([]);
+        } finally {
+          await deleteOrganizationsForTest(db, [organizationId]);
+        }
+      });
+    },
+  );
+
   // timeout: Each case races two real PostgreSQL transactions through lock barriers.
   test.each(["contact", "workspace"] as const)(
     "a delayed %s snapshot cannot overwrite a newer settled projection",
@@ -104,6 +194,13 @@ if (!databaseUrl || !runPostgresTests) {
                 type: "person",
               },
             ]);
+            await currentRepair.db.insert(workspaces).values({
+              id: workspaceId,
+              organizationId,
+              clientId: contactId,
+              name: "Lease review",
+              reference: "FENCE-2",
+            });
             await withOwnerOrganizationScope(
               currentRepair.db,
               organizationId,
@@ -119,7 +216,7 @@ if (!databaseUrl || !runPostgresTests) {
               reference: "FENCE-1",
             });
             await currentRepair.db.transaction(async (tx) => {
-              await enqueueWorkspaceSearchRepairs(asTestRaw<Transaction>(tx), [
+              await enqueueWorkspaceSearchRepairs(testTransaction(tx), [
                 workspaceId,
               ]);
             });
@@ -157,7 +254,7 @@ if (!databaseUrl || !runPostgresTests) {
                 .update(workspaces)
                 .set({ name: currentText })
                 .where(eq(workspaces.id, workspaceId));
-              await enqueueWorkspaceSearchRepairs(asTestRaw<Transaction>(tx), [
+              await enqueueWorkspaceSearchRepairs(testTransaction(tx), [
                 workspaceId,
               ]);
             });
@@ -171,6 +268,36 @@ if (!databaseUrl || !runPostgresTests) {
           expect(
             await currentRepair.db.select().from(searchProjectionRepairQueue),
           ).toEqual([]);
+
+          // A separate matter repair has exhausted its retries since the
+          // winning publication. An old contact worker cannot restart it.
+          const previews = async () =>
+            await currentRepair.db
+              .select({
+                generation: workspaceSearchDocuments.previewGeneration,
+              })
+              .from(workspaceSearchDocuments)
+              .where(eq(workspaceSearchDocuments.workspaceId, workspaceId));
+          const published = await previews();
+          expect(published).toEqual([{ generation: expect.any(String) }]);
+          await withOwnerOrganizationScope(
+            currentRepair.db,
+            organizationId,
+            async (tx) => {
+              await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
+            },
+          );
+          const pending = {
+            attempts: searchProjectionRepairQueue.attempts,
+            revision: searchProjectionRepairQueue.revision,
+            parked: sql<boolean>`${searchProjectionRepairQueue.nextAttemptAt} = 'infinity'::timestamptz`,
+          };
+          const parked = await currentRepair.db
+            .update(searchProjectionRepairQueue)
+            .set({ attempts: 8, nextAttemptAt: sql`'infinity'::timestamptz` })
+            .where(eq(searchProjectionRepairQueue.sourceId, workspaceId))
+            .returning(pending);
+          expect(parked).toHaveLength(1);
 
           releaseOld.resolve(undefined);
           expect(await oldDrain).toEqual({ failed: 0, repaired: 1 });
@@ -186,9 +313,12 @@ if (!databaseUrl || !runPostgresTests) {
                   .from(workspaceSearchDocuments)
                   .where(eq(workspaceSearchDocuments.workspaceId, workspaceId));
           expect(titles).toEqual([{ title: currentText }]);
+          expect(await previews()).toEqual(published);
           expect(
-            await currentRepair.db.select().from(searchProjectionRepairQueue),
-          ).toEqual([]);
+            await currentRepair.db
+              .select(pending)
+              .from(searchProjectionRepairQueue),
+          ).toEqual(parked);
         } finally {
           releaseOld.resolve(undefined);
           await Promise.allSettled(oldDrain ? [oldDrain] : []);

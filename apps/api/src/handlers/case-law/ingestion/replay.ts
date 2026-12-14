@@ -95,7 +95,6 @@ import {
   reusedCitationScopeEnvelopeOf,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
-import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   describeDecisionRow,
   identifiersRewritten,
@@ -132,6 +131,7 @@ import {
   type ReplayRowOutcome,
   type ReplayUnwritten,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { olderSharedTextRule } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
@@ -1743,6 +1743,7 @@ const emptyRejectionCounts = (): Record<StoredRawReparseRejection, number> => ({
   [STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST]: 0,
   [STORED_RAW_REPARSE_REJECTION.UNSUPPORTED_CONTENT]: 0,
   [STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT]: 0,
+  [STORED_RAW_REPARSE_REJECTION.UNRESOLVED_OVERLAP]: 0,
   [STORED_RAW_REPARSE_REJECTION.SUPPLEMENT]: 0,
 });
 

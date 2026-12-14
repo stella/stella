@@ -37,10 +37,16 @@ export const isReaderCursorConflict = (
   result.isError === true &&
   parseAppFailure(result.structuredContent)?.type === "conflict";
 
-type PendingFragment = { blockId: string; totalChars: number; json: string };
+type PendingFragment = {
+  otherEdition: string | undefined;
+  blockId: string;
+  totalChars: number;
+  json: string;
+};
 type ReaderPagerData = {
   metadata: ReaderPage["metadata"];
   blocks: Block[];
+  editions: { sourceRowId: string; blocks: Block[] }[];
   citationAnchors: AvailablePage["citationAnchors"];
   provisionAnchors: AvailablePage["provisionAnchors"];
   provisionStatus: AvailablePage["provisionStatus"];
@@ -68,6 +74,7 @@ export const createReaderPager = (
   metadata,
   status: "available",
   blocks: [],
+  editions: [],
   citationAnchors: [],
   provisionAnchors: [],
   provisionStatus: null,
@@ -133,11 +140,36 @@ const retainProvisionStatus = ({
   page: AvailablePage["provisionStatus"];
 }) => page ?? current;
 
-export const appendReaderPage = ({
-  state,
-  page,
-  cursor,
-}: AppendReaderPageOptions) => {
+const pageDestination = (state: ReaderPager, content: AvailablePage) => {
+  const { otherEdition } = content;
+  const editions = [...state.editions];
+  const blocks = [...state.blocks];
+  const blockIds = new Set(
+    [...blocks, ...editions.flatMap((part) => part.blocks)].map(({ id }) => id),
+  );
+  let destination = blocks;
+  if (otherEdition !== undefined) {
+    if (content.phase !== "blocks" || blocks.length === 0) {
+      return invalidPage("Unexpected edition page");
+    }
+    const previous = editions.at(-1);
+    if (previous?.sourceRowId === otherEdition) {
+      editions.pop();
+      destination = [...previous.blocks];
+    } else {
+      if (editions.some((part) => part.sourceRowId === otherEdition)) {
+        return invalidPage("Repeated edition");
+      }
+      destination = [];
+    }
+    editions.push({ sourceRowId: otherEdition, blocks: destination });
+  } else if (content.phase === "blocks" && editions.length > 0) {
+    return invalidPage("Primary blocks after another edition");
+  }
+  return { blocks, editions, blockIds, destination };
+};
+
+const pageIssue = ({ state, page, cursor }: AppendReaderPageOptions) => {
   if (state.complete || cursor !== state.nextCursor) {
     return invalidPage("Unexpected reader page cursor");
   }
@@ -154,11 +186,24 @@ export const appendReaderPage = ({
   ) {
     return invalidPage("Decision metadata changed between pages");
   }
+  return null;
+};
+
+export const appendReaderPage = ({
+  state,
+  page,
+  cursor,
+}: AppendReaderPageOptions) => {
+  const issue = pageIssue({ state, page, cursor });
+  if (issue) {
+    return issue;
+  }
   const content = page.content;
   if (content.status !== "available") {
     const base = {
       metadata: state.metadata,
       blocks: [],
+      editions: [],
       citationAnchors: [],
       provisionAnchors: [],
       provisionStatus: null,
@@ -187,14 +232,18 @@ export const appendReaderPage = ({
   if (contentIssue !== null) {
     return contentIssue;
   }
-  const blocks = [...state.blocks];
-  const blockIds = new Set(blocks.map(({ id }) => id));
+  const target = pageDestination(state, content);
+  if ("status" in target) {
+    return target;
+  }
+  const { blocks, editions, blockIds, destination } = target;
+  const { otherEdition } = content;
   for (const block of content.items) {
     if (blockIds.has(block.id)) {
       return invalidPage("Reader page repeated a block");
     }
     blockIds.add(block.id);
-    blocks.push(block);
+    destination.push(block);
   }
   let pendingFragment = state.pendingFragment;
   for (const fragment of content.blockFragments) {
@@ -212,12 +261,14 @@ export const appendReaderPage = ({
         return invalidPage("Reader block fragment has no prefix");
       }
       pendingFragment = {
+        otherEdition,
         blockId: fragment.blockId,
         totalChars: fragment.totalChars,
         json: "",
       };
     }
     if (
+      pendingFragment.otherEdition !== otherEdition ||
       pendingFragment.blockId !== fragment.blockId ||
       pendingFragment.totalChars !== fragment.totalChars ||
       fragment.offset !== pendingFragment.json.length ||
@@ -226,6 +277,7 @@ export const appendReaderPage = ({
       return invalidPage("Reader block fragments are not contiguous");
     }
     pendingFragment = {
+      otherEdition,
       blockId: fragment.blockId,
       totalChars: fragment.totalChars,
       json: pendingFragment.json + fragment.json,
@@ -242,7 +294,7 @@ export const appendReaderPage = ({
     if (!block.success || block.output.id !== pendingFragment.blockId) {
       return invalidPage("Reader block fragment is not a matching block");
     }
-    blocks.push(block.output);
+    destination.push(block.output);
     blockIds.add(block.output.id);
     pendingFragment = null;
   }
@@ -258,6 +310,7 @@ export const appendReaderPage = ({
       metadata: state.metadata,
       status: "available",
       blocks,
+      editions,
       citationAnchors: [...state.citationAnchors, ...content.citationAnchors],
       provisionAnchors: [
         ...state.provisionAnchors,

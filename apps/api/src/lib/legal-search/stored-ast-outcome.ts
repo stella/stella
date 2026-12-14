@@ -131,7 +131,7 @@ export const storedAstReadOutcome = (
   }
   const degradations = [
     ...persistedAstDegradations(raw),
-    ...headMatterOrderDegradations(ast.blocks),
+    ...headMatterOrderDegradations(ast),
   ];
   if (degradations.length === 0) {
     return { type: "read" };

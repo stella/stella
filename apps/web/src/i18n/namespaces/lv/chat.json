@@ -279,6 +279,7 @@
       "open": "Atvērt pielikumu un rīku izvēlni",
       "openMcpSettings": "Atvērt MCP iestatījumus",
       "openSkills": "Atvērt prasmes",
+      "pinSkill": "Piespraust “{name}” šai lietai",
       "referenceMatter": "Atsaukties uz šo lietu",
       "searchFiles": "Meklēt failus",
       "searchMatters": "Meklēt lietas",
@@ -291,7 +292,8 @@
         "rawSendMode": "Nav pieejams anonimizētās tērzēšanās",
         "reviewEdits": "Lai izmantotu šo prasmi, pārslēdziet labojumus uz manuālu pārskatīšanu",
         "webSearch": "Lai izmantotu šo prasmi, ieslēdziet meklēšanu tīmeklī"
-      }
+      },
+      "unpinSkill": "Atspraust “{name}” no šīs lietas"
     },
     "connectConnector": {
       "checkAction": "Pārbaudīt savienojumu",
@@ -1195,7 +1197,7 @@
       "toggleOff": "Izslēgt meklēšanu tīmeklī",
       "toggleOn": "Ieslēgt meklēšanu tīmeklī"
     },
-    "workedFor": "Darba ilgums: {duration}"
+    "workedFor": "Apstrādes laiks: {duration}"
   },
   "memory": {
     "addPlaceholder": "Pievienojiet piezīmi, kas asistentam jāatceras…",

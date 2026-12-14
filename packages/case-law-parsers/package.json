@@ -331,6 +331,10 @@
       "types": "./src/us-citation-scanner.ts",
       "import": "./src/us-citation-scanner.ts"
     },
+    "./text-check": {
+      "types": "./src/text-check.ts",
+      "import": "./src/text-check.ts"
+    },
     "./validate-ast": {
       "types": "./src/validate-ast.ts",
       "import": "./src/validate-ast.ts"

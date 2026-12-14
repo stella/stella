@@ -115,7 +115,7 @@ const comparisonLiteralActivatesSuite = (
   const operator = match[3];
   const comparisonTrueWhenEqual = operator === "===" || operator === "==";
   const prefix = source.slice(0, match.index);
-  if (/describe\.skipIf\(\s*$/u.test(prefix)) {
+  if (/describe\s*\.skipIf\(\s*$/u.test(prefix)) {
     return !comparisonTrueWhenEqual;
   }
   if (/if\s*\(\s*$/u.test(prefix)) {
@@ -137,13 +137,14 @@ const comparisonLiteralActivatesSuite = (
   }
 
   const skipWhenTrue = new RegExp(
-    `describe\\.skipIf\\(\\s*${identifier}\\s*\\)`,
+    `describe\\s*\\.skipIf\\(\\s*${identifier}\\s*\\)`,
     "u",
   ).test(source);
   const skipWhenFalse =
-    new RegExp(`describe\\.skipIf\\(\\s*!\\s*${identifier}\\s*\\)`, "u").test(
-      source,
-    ) ||
+    new RegExp(
+      `describe\\s*\\.skipIf\\(\\s*!\\s*${identifier}\\s*\\)`,
+      "u",
+    ).test(source) ||
     new RegExp(
       `if\\s*\\([^)]*!\\s*${identifier}\\b[^)]*\\)\\s*\\{\\s*describe\\.skip`,
       "su",
@@ -1059,6 +1060,26 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
         `DIRECT_GATE (declared in ${file})`,
         `INDIRECT_GATE (declared in ${file})`,
       ],
+    });
+  });
+
+  test("reads a gate whose call chain spans lines", () => {
+    const file = "apps/api/src/example.test.ts";
+    const scan = scanGates({
+      file,
+      source: `const runSuite = process.env["CHAINED_GATE"] === "true";
+describe
+  .skipIf(!runSuite)
+  .each(["first", "second"])("suite %s", () => {});
+const SKIP_CHAINED = process.env["SKIPPED_GATE"] === "true";
+describe
+  .skipIf(SKIP_CHAINED)
+  .each(["first"])("skipped %s", () => {});`,
+    });
+
+    expect(scan).toEqual({
+      declarations: [{ file, gate: "CHAINED_GATE", gateValue: "true" }],
+      unsupported: [`SKIPPED_GATE (declared in ${file})`],
     });
   });
 

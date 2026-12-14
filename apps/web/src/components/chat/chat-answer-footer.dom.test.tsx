@@ -161,7 +161,7 @@ test("assistant footer holds the turn's duration and consulted sources in the ac
     throw new Error("Expected an assistant answer footer");
   }
   expect(footerItems(footer)).toEqual(["actions", "duration", "citations"]);
-  expect(footer.textContent).toContain("Worked for 19s");
+  expect(footer.textContent).toContain("Processing time: 19s");
 
   // The disclosure's root leaves its trigger in the row; a wrapper with a box
   // would take the row's items and break the line.

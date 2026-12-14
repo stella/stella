@@ -90,6 +90,7 @@ const project = (row: Row, overrides: RowOverrides = {}) => ({
     input,
     textS3Key,
     astS3Key: null,
+    projectionEpoch: lease.epoch,
   }),
 });
 

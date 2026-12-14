@@ -31,8 +31,11 @@ import {
   findCitationPassage,
 } from "@stll/legal-ast/citation-passage";
 import type { CitationPassageMention } from "@stll/legal-ast/citation-passage";
-import { hasBlockInlines, plainTextOf } from "@stll/legal-ast/document-ast";
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  CitationDocument,
+  hasBlockInlines,
+  plainTextOf,
+} from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 
 import {
@@ -108,7 +111,7 @@ export type CitationPassage = {
   evidenceAnchorId?: string | null;
 };
 
-export type CitationPolarityEvidence = {
+type CitationPolarityEvidence = {
   source: CitationPolaritySource | null;
   ruleId: SafeId<"caseLawPolarityRule"> | null;
   classifierVersion: string | null;
@@ -144,7 +147,7 @@ export type CitationWithPassage = Omit<
     passage: CitationPassage | null;
   };
 
-export type DecisionCitationsPage = {
+type DecisionCitationsPage = {
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -174,10 +177,7 @@ const PASSAGE_MAX_CHARS = LIMITS.caseLawCitationPassageChars;
  * Keeps a citation by the text of its citing paragraph, in that decision's
  * language: the whole paragraph, not the excerpt a reply carries of it.
  */
-export type CitationPassageFilter = (
-  paragraph: string,
-  language: string,
-) => boolean;
+type CitationPassageFilter = (paragraph: string, language: string) => boolean;
 
 /** Documents whose AST is fetched at once while resolving one page. */
 const PASSAGE_AST_GROUP_SIZE = LIMITS.caseLawCitationPassageConcurrency;
@@ -289,7 +289,7 @@ const excerptAround = (
 };
 
 export type CitationPassageOptions = {
-  ast: DocumentAst;
+  ast: CitationDocument;
   citationText: string;
   /** The section the citation row was extracted from, when the row kept it. */
   classifiedBlockIds?: readonly string[] | undefined;
@@ -317,7 +317,7 @@ export const citationPassageIn = ({
   paragraphMatches,
 }: CitationPassageOptions): CitationPassage | null => {
   const match = findCitationPassage({
-    blocks: ast.blocks,
+    document: ast,
     citationText,
     classifiedBlockIds,
   });
@@ -330,10 +330,14 @@ export const citationPassageIn = ({
   // The quote anchors to the paragraph that carries it, which need not repeat
   // the citation: a court often discusses a precedent in the paragraph after
   // the one naming it. The citing paragraph wins when it carries the quote.
+  const { primary, editions } = ast.parts();
+  const citingBlocks =
+    editions.find(({ blocks }) => blocks.some(({ id }) => id === match.blockId))
+      ?.blocks ?? primary;
   const quoteBlocks =
     evidenceQuote === null || evidenceQuote === undefined
       ? []
-      : ast.blocks.filter(
+      : citingBlocks.filter(
           (block) =>
             hasBlockInlines(block) &&
             plainTextOf(block.inlines).includes(evidenceQuote),
@@ -381,7 +385,7 @@ export class CitationTextGateError extends TaggedError(
 }
 
 type DecisionText = {
-  ast: DocumentAst;
+  ast: CitationDocument;
   language: string;
   sections: Awaited<ReturnType<typeof readDecisionSectionIndex>>;
   evidenceSections: DecisionSection[] | null;
@@ -660,7 +664,7 @@ const readDecisionTextAttempt = async ({
           : {
               id: pointer.id,
               text: {
-                ast,
+                ast: new CitationDocument(ast),
                 language: pointer.language,
                 sections,
                 evidenceSections,
@@ -1213,8 +1217,12 @@ export const polarityExcerptIn = ({
     .join(omission);
 };
 
-export type CitationDecisionText =
-  | { type: "eligible"; ast: DocumentAst; sections: DecisionSection[] | null }
+type CitationDecisionText =
+  | {
+      type: "eligible";
+      ast: CitationDocument;
+      sections: DecisionSection[] | null;
+    }
   | { type: "withheld"; reason: DecisionTextWithheldReason }
   | { type: "absent-ast" }
   | { type: "gate-failed"; error: CitationTextGateError };

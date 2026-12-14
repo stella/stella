@@ -17,7 +17,7 @@ import {
   buildFulltextParagraphBlocks,
   isFulltextParagraphIdentity,
   readerAnchorPiecesOf,
-  visibleDecisionBlocks,
+  visibleDecisionParts,
 } from "@stll/legal-ast/case-law-reader";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import {
@@ -374,8 +374,8 @@ export const decisionBodyContent = ({
   fulltext: string | null;
   textFields: ReadDecisionTextFields;
 }) => {
-  const visibleBlocks = visibleDecisionBlocks(ast, caseNumberType);
-  const topMatter = decisionTopMatter({ blocks: visibleBlocks, textFields });
+  const { primary, visibleBlocks } = visibleDecisionParts(ast, caseNumberType);
+  const topMatter = decisionTopMatter({ blocks: primary, textFields });
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );

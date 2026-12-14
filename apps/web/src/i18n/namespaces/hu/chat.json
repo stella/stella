@@ -279,6 +279,7 @@
       "open": "Mellékletek és eszközök menüjének megnyitása",
       "openMcpSettings": "MCP-beállítások megnyitása",
       "openSkills": "Készségek megnyitása",
+      "pinSkill": "A(z) „{name}” rögzítése ehhez az ügyhöz",
       "referenceMatter": "Hivatkozás erre az ügyre",
       "searchFiles": "Fájlok keresése",
       "searchMatters": "Ügyek keresése",
@@ -291,7 +292,8 @@
         "rawSendMode": "Anonimizált csevegésekben nem érhető el",
         "reviewEdits": "A készség használatához állítsa a szerkesztéseket kézi ellenőrzésre",
         "webSearch": "A készség használatához kapcsolja be a webes keresést"
-      }
+      },
+      "unpinSkill": "A(z) „{name}” rögzítésének megszüntetése ennél az ügynél"
     },
     "connectConnector": {
       "checkAction": "Kapcsolat ellenőrzése",
@@ -1195,7 +1197,7 @@
       "toggleOff": "Webes keresés kikapcsolása",
       "toggleOn": "Webes keresés bekapcsolása"
     },
-    "workedFor": "Munkaidő: {duration}"
+    "workedFor": "Feldolgozási idő: {duration}"
   },
   "memory": {
     "addPlaceholder": "Adjon hozzá egy megjegyzést, amelyet az asszisztensnek meg kell jegyeznie…",

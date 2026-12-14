@@ -59,6 +59,7 @@ import { useDecisionProvisionAnchors } from "@/features/case-law/components/case
 import { useDecisionStatuteCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-statute-citation-anchors";
 import { DecisionMainViewAction } from "@/features/case-law/components/decision-main-view-action";
 import { ReaderProvisionModeToggle } from "@/features/case-law/components/reader-provision-mode-toggle";
+import { primaryDecisionOutline } from "@/features/case-law/decision-outline.logic";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useReaderProvisionMode } from "@/hooks/use-reader-provision-mode";
 import { detached } from "@/lib/detached";
@@ -122,7 +123,13 @@ export const CaseDecisionInspectorView = ({
         return panic("Unhandled analysis state");
     }
   })();
-  const analysisContents = analysisReaderOutline(analysisTree);
+  const { primary, tree } = primaryDecisionOutline(
+    ast,
+    analysisTree ?? undefined,
+  );
+  const analysisContents = analysisReaderOutline(
+    analysisTree === null ? null : tree,
+  );
   // No text is shown before the decision loads, so the default is moot then.
   const caseNumberType =
     decision?.caseNumberType ?? DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
@@ -362,7 +369,7 @@ export const CaseDecisionInspectorView = ({
         {/* The same bar the PDF floats over its page, over the text. */}
         <LegalReaderControls
           textScale={textScale}
-          blocks={ast === null ? [] : ast.blocks}
+          blocks={primary}
           content={contentElement}
           analysis={analysisContents}
           viewport={viewportElement}

@@ -720,6 +720,9 @@
     "transcribing": "Transcription…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Appuyez sur Ouvrir les paramètres du clavier et activez stella.",
+    "androidSetupMic": "Autorisez l’accès au microphone afin que le clavier puisse enregistrer directement.",
+    "androidSetupSwitch": "Appuyez sur Changer de clavier ou sur l’icône de clavier dans n’importe quelle app et choisissez stella.",
     "fullAccessBody": "Un clavier n’a pas le droit d’utiliser le micro : l’app stella enregistre et transcrit donc pour lui, comme dans une conversation. L’accès complet permet au clavier et à l’app de cet iPhone de se transmettre le début et la fin d’une dictée, ainsi que son texte. Le clavier ne conserve rien de ce que vous tapez et n’établit aucune connexion réseau lui-même.",
     "fullAccessNotSeen": "Le clavier n’a pas encore fonctionné avec l’accès complet.",
     "fullAccessOn": "Le clavier fonctionne avec l’accès complet.",
@@ -731,6 +734,7 @@
     "micDenied": "stella n’a pas le droit d’utiliser le micro. Autorisez-le dans Réglages.",
     "micFailed": "Le micro n’a pas pu être activé. Réessayez.",
     "micOff": "Le micro est désactivé. Touchez le micro du clavier pour dicter.",
+    "openKeyboardSettings": "Ouvrir les paramètres du clavier",
     "openSettings": "Ouvrir Réglages",
     "recordingHere": "Enregistrement pour le clavier stella. Revenez à l’app dans laquelle vous tapiez, avec le lien de retour en haut à gauche ou en balayant le bord inférieur, et arrêtez la dictée depuis le clavier.",
     "settingsHint": "Dictez dans n’importe quelle app avec le micro du clavier.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Sur le même écran, activez Autoriser l’accès complet.",
     "setupSwitch": "Dans n’importe quelle app, maintenez la touche globe et choisissez stella.",
     "setupTitle": "Activation",
+    "switchKeyboard": "Changer de clavier",
     "title": "Clavier stella",
     "warmActive": "Le micro reste prêt jusqu’à {time}.",
     "warmHint": "Pendant cette durée, stella garde le micro ouvert en arrière-plan après une dictée, pour que la suivante démarre directement depuis le clavier. iOS affiche l’indicateur du micro pendant ce temps. Rien n’est enregistré ni envoyé tant que vous ne touchez pas le micro du clavier. Si l’option est désactivée, le clavier ouvre stella pour chaque dictée.",
@@ -1067,6 +1072,11 @@
     "toggleList": "Afficher ou masquer la liste"
   },
   "signIn": {
+    "continueWithApple": "Continuer avec Apple",
+    "continueWithEmail": "Continuer par e-mail",
+    "continueWithGoogle": "Continuer avec Google",
+    "continueWithMicrosoft": "Continuer avec Microsoft",
+    "continueWithSso": "Authentification unique (SSO)",
     "done": "Terminé",
     "errors": {
       "address": "Saisissez une adresse https, par exemple stella.example.com.",

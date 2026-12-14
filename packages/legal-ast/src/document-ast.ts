@@ -1,3 +1,6 @@
+// parser-output-unchanged: [case-law-citations] the optional boundaries do not change citation extraction on existing blocks or scopes.
+// parser-output-unchanged: [case-law-reviews] review derivation reads the same sections for every existing document.
+// parser-output-unchanged: optional edition boundaries leave single-part documents unchanged.
 // parser-output-unchanged: an annex is also resolved by its number in statute anchor resolution; no decision parser resolves anchors, so parser output is unchanged.
 // parser-output-unchanged: adds the opening-formula paragraph role to the vocabulary; only the Czech and Slovak readers that emit it change their output, and each carries its own parser version bump.
 // parser-output-unchanged: persisted readers and ingestion writers accept head matter after the body and report late blocks; parsers emit the same output, and writers now store such an AST instead of refusing it.
@@ -66,6 +69,7 @@ import {
   requestedAnnexDesignator,
 } from "./statute-anchor-scheme.js";
 import type { StatuteBlocks } from "./statute-anchor-scheme.js";
+import { normalizeWordHyphensInDecision } from "./word-hyphens.js";
 
 export type {
   Inline,
@@ -476,6 +480,12 @@ export type GuidanceMetadata = {
 
 export type DocumentAstMetadata = DecisionMetadata | GuidanceMetadata;
 
+type EditionBlocks<T> = {
+  /** The primary edition's blocks. */
+  blocks: T[];
+  furtherEditions?: { sourceRowId: string; blocks: T[] }[];
+};
+
 /**
  * A document read by any legal reader. A producer that only ever writes one
  * kind of metadata (every decision parser) narrows `TMetadata`, so its own
@@ -487,8 +497,102 @@ export type DocumentAst<
   version: 1;
   source: DocumentAstSource;
   metadata: TMetadata;
-  blocks: Block[];
+} & EditionBlocks<Block>;
+
+/** The primary edition and the complete further editions in source order. */
+export const documentParts = <T extends readonly unknown[]>({
+  blocks,
+  furtherEditions = [],
+}: {
+  blocks: T;
+  furtherEditions?: readonly { sourceRowId: string; blocks: T }[];
+}) => ({
+  primary: blocks,
+  editions: furtherEditions,
+});
+
+/** All blocks in reading order for document-wide identities and projections. */
+export const allDocumentBlocks = <T>(ast: EditionBlocks<T>): T[] => {
+  const { primary, editions } = documentParts(ast);
+  return editions.length === 0
+    ? primary
+    : primary.concat(editions.flatMap((part) => part.blocks));
 };
+
+/** Preserve referential identity for fixed-point normalizers. */
+export const mapChangedDocumentBlocks = <T extends DocumentAst>(
+  ast: T,
+  transform: (blocks: Block[]) => Block[],
+): T => {
+  const mapped = mapDocumentBlocks(ast, transform);
+  const original = documentParts(ast);
+  const unchanged =
+    mapped.blocks === original.primary &&
+    documentParts(mapped).editions.every(
+      ({ blocks }, index) => blocks === original.editions.at(index)?.blocks,
+    );
+  return unchanged ? ast : { ...ast, ...mapped };
+};
+
+/** Apply the shared single-document text rule separately to each rendering. */
+export const normalizeEditionHyphens = (ast: DocumentAst) =>
+  mapChangedDocumentBlocks(
+    ast,
+    (blocks) =>
+      normalizeWordHyphensInDecision({
+        documentAst: {
+          version: ast.version,
+          source: ast.source,
+          metadata: ast.metadata,
+          blocks,
+        },
+      }).documentAst.blocks,
+  );
+
+/** Apply a block transformation to each edition independently. */
+export const mapDocumentBlocks = <T, U, TRest>(
+  ast: TRest & EditionBlocks<T>,
+  mapBlocks: (blocks: T[]) => U[],
+): Omit<TRest, keyof EditionBlocks<T>> & EditionBlocks<U> => {
+  const { blocks, furtherEditions } = ast;
+  const mapped = {
+    blocks: mapBlocks(blocks),
+    ...(furtherEditions && {
+      furtherEditions: furtherEditions.map(
+        ({ sourceRowId, blocks: editionBlocks }) => ({
+          sourceRowId,
+          blocks: mapBlocks(editionBlocks),
+        }),
+      ),
+    }),
+  };
+  // Replacing fields in place preserves the serialized key order.
+  const base: Omit<TRest, keyof EditionBlocks<T>> = ast;
+  return { ...base, ...mapped };
+};
+
+/** Citation readers choose whole-document or per-edition access explicitly. */
+export class CitationDocument<
+  T extends EditionBlocks<Block> = EditionBlocks<Block>,
+> {
+  readonly #ast: T;
+
+  constructor(ast: T) {
+    this.#ast = ast;
+  }
+
+  allBlocks() {
+    return allDocumentBlocks(this.#ast);
+  }
+
+  parts() {
+    return documentParts(this.#ast);
+  }
+
+  mapBlocks(mapBlocks: (blocks: Block[]) => Block[]) {
+    return mapDocumentBlocks(this.#ast, mapBlocks);
+  }
+}
 
 export type DecisionDocumentAst = DocumentAst<DecisionMetadata>;
 
@@ -557,9 +661,8 @@ export type WireBlock =
   | (Omit<ImageBlock, "plainText"> & { plainText?: string | undefined })
   | (Omit<TableBlock, "rows"> & { rows: WireTableCell[][] });
 
-export type WireDocumentAst = Omit<DocumentAst, "blocks"> & {
-  blocks: WireBlock[];
-};
+export type WireDocumentAst = Omit<DocumentAst, keyof EditionBlocks<Block>> &
+  EditionBlocks<WireBlock>;
 
 /** An image's text axis: its alt text, or nothing when it has none. */
 const imagePlainText = (alt: string | undefined): string => alt ?? "";
@@ -631,41 +734,41 @@ const TABLE_ROW_SEPARATOR = "\n";
  * reprojected, so a parser-built join would describe the text they used
  * to hold.
  */
-export const withProjectedPlainText = (ast: DocumentAst): DocumentAst => ({
-  ...ast,
-  blocks: ast.blocks.map((block): Block => {
-    switch (block.type) {
-      case "table": {
-        const rows = block.rows.map((row) =>
-          row.map((cell) => ({
-            ...cell,
-            plainText: projectPlainText(cell.inlines),
-          })),
-        );
-        return {
-          ...block,
-          rows,
-          plainText: rows
-            .map((row) =>
-              row.map((cell) => cell.plainText).join(TABLE_CELL_SEPARATOR),
-            )
-            .join(TABLE_ROW_SEPARATOR),
-        };
+export const withProjectedPlainText = (ast: DocumentAst): DocumentAst =>
+  mapDocumentBlocks(ast, (blocks) =>
+    blocks.map((block): Block => {
+      switch (block.type) {
+        case "table": {
+          const rows = block.rows.map((row) =>
+            row.map((cell) => ({
+              ...cell,
+              plainText: projectPlainText(cell.inlines),
+            })),
+          );
+          return {
+            ...block,
+            rows,
+            plainText: rows
+              .map((row) =>
+                row.map((cell) => cell.plainText).join(TABLE_CELL_SEPARATOR),
+              )
+              .join(TABLE_ROW_SEPARATOR),
+          };
+        }
+        case "image": {
+          return { ...block, plainText: imagePlainText(block.alt) };
+        }
+        case "heading":
+        case "paragraph": {
+          return { ...block, plainText: projectPlainText(block.inlines) };
+        }
+        default: {
+          block satisfies never;
+          return panic(`Unhandled block: ${String(block)}`);
+        }
       }
-      case "image": {
-        return { ...block, plainText: imagePlainText(block.alt) };
-      }
-      case "heading":
-      case "paragraph": {
-        return { ...block, plainText: projectPlainText(block.inlines) };
-      }
-      default: {
-        block satisfies never;
-        return panic(`Unhandled block: ${String(block)}`);
-      }
-    }
-  }),
-});
+    }),
+  );
 
 /**
  * The same AST with every rebuildable `plainText` dropped.
@@ -676,34 +779,34 @@ export const withProjectedPlainText = (ast: DocumentAst): DocumentAst => ({
  * parsed `DocumentAst` keeps `plainText` required and no consumer of a
  * parsed AST sees the omission.
  */
-export const omitDerivablePlainText = (ast: DocumentAst): WireDocumentAst => ({
-  ...ast,
-  blocks: ast.blocks.map((block): WireBlock => {
-    // Every branch drops `plainText` and keeps the rest of the block by
-    // spreading it. Listing the fields to keep instead would silently
-    // drop each one added later.
-    switch (block.type) {
-      case "heading":
-      case "paragraph":
-      case "image": {
-        const { plainText: _derived, ...rest } = block;
-        return rest;
+export const omitDerivablePlainText = (ast: DocumentAst): WireDocumentAst =>
+  mapDocumentBlocks(ast, (blocks) =>
+    blocks.map((block): WireBlock => {
+      // Every branch drops `plainText` and keeps the rest of the block by
+      // spreading it. Listing the fields to keep instead would silently
+      // drop each one added later.
+      switch (block.type) {
+        case "heading":
+        case "paragraph":
+        case "image": {
+          const { plainText: _derived, ...rest } = block;
+          return rest;
+        }
+        case "table": {
+          return {
+            ...block,
+            rows: block.rows.map((row) =>
+              row.map(({ plainText: _cellDerived, ...cell }) => cell),
+            ),
+          };
+        }
+        default: {
+          block satisfies never;
+          return panic(`Unhandled block: ${String(block)}`);
+        }
       }
-      case "table": {
-        return {
-          ...block,
-          rows: block.rows.map((row) =>
-            row.map(({ plainText: _cellDerived, ...cell }) => cell),
-          ),
-        };
-      }
-      default: {
-        block satisfies never;
-        return panic(`Unhandled block: ${String(block)}`);
-      }
-    }
-  }),
-});
+    }),
+  );
 
 const inlineArraySchema = v.array(v.lazy(() => inlineSchema));
 
@@ -1065,6 +1168,11 @@ const storedRowsShape = v.array(v.array(v.object({ inlines: v.unknown() })));
 
 const storedBlocksShape = v.object({
   blocks: v.array(v.unknown()),
+  furtherEditions: v.exactOptional(
+    v.array(
+      v.object({ sourceRowId: v.string(), blocks: v.array(v.unknown()) }),
+    ),
+  ),
 });
 
 const isBlockType = (type: string): type is Block["type"] =>
@@ -1112,7 +1220,7 @@ export const persistedAstDegradations = (
   }
   const degradations: PersistedAstDegradation[] = [];
   const held = { id: new Set<string>(), anchorId: new Set<string>() };
-  for (const candidate of stored.output.blocks) {
+  for (const candidate of allDocumentBlocks(stored.output)) {
     const parsed = v.safeParse(storedBlockShape, candidate);
     if (!parsed.success) {
       continue;
@@ -1362,6 +1470,31 @@ export const isHeadMatterBlock = (block: Block): boolean =>
     isApparatusRole(block.role)) ||
   (block.type === "heading" && block.role === "publisher-heading");
 
+const furtherEditionsSchema = <T extends v.GenericSchema>(block: T) =>
+  v.exactOptional(
+    v.pipe(
+      v.array(
+        v.object({
+          sourceRowId: v.pipe(v.string(), v.nonEmpty()),
+          blocks: v.pipe(v.array(block), v.nonEmpty()),
+        }),
+      ),
+      v.nonEmpty(),
+    ),
+  );
+
+type PartSource = EditionBlocks<Block>;
+
+const validEditionRows = <T>(ast: EditionBlocks<T>) => {
+  const { primary, editions } = documentParts(ast);
+  return (
+    editions.length === 0 ||
+    (primary.length > 0 &&
+      new Set(editions.map(({ sourceRowId }) => sourceRowId)).size ===
+        editions.length)
+  );
+};
+
 /** Head-matter blocks placed after the body started, in document order. */
 const lateHeadMatter = (blocks: readonly Block[]): Block[] => {
   const late: Block[] = [];
@@ -1388,10 +1521,17 @@ export const headMatterPrecedesBody = (blocks: readonly Block[]): boolean =>
  * blocks where they were written: the reader serves them and reports each
  * late block, and a reparse with the current parser repairs the row.
  */
+const misplacedHeadMatter = (ast: PartSource) => {
+  const { primary, editions } = documentParts(ast);
+  return lateHeadMatter(primary).concat(
+    editions.flatMap((part) => lateHeadMatter(part.blocks)),
+  );
+};
+
 export const headMatterOrderDegradations = (
-  blocks: readonly Block[],
+  ast: PartSource,
 ): PersistedAstDegradation[] =>
-  lateHeadMatter(blocks).map((block) => ({
+  misplacedHeadMatter(ast).map((block) => ({
     kind: "head-matter-order",
     blockId: block.id,
   }));
@@ -1399,7 +1539,7 @@ export const headMatterOrderDegradations = (
 const HEAD_MATTER_ORDER_MESSAGE = "Head matter must precede the decision body";
 
 const headMatterOrderCheck = v.check(
-  ({ blocks }: DocumentAst) => headMatterPrecedesBody(blocks),
+  (ast: DocumentAst) => misplacedHeadMatter(ast).length === 0,
   HEAD_MATTER_ORDER_MESSAGE,
 );
 
@@ -1411,13 +1551,21 @@ const documentAstAnyOrderSchema: v.GenericSchema<DocumentAst> = v.pipe(
     source: documentAstSourceSchema,
     metadata: documentAstMetadataSchema,
     blocks: v.array(blockSchema),
+    furtherEditions: furtherEditionsSchema(blockSchema),
   }),
   v.check(
-    ({ blocks }) => footnoteGroupsShareLabels(blocks),
-    "Adjacent footnote blocks sharing a noteId must repeat one label",
+    (ast) => validEditionRows(ast),
+    "Further editions require a primary edition and unique source row ids",
   ),
+  v.check((ast) => {
+    const { primary, editions } = documentParts(ast);
+    return (
+      footnoteGroupsShareLabels(primary) &&
+      editions.every(({ blocks }) => footnoteGroupsShareLabels(blocks))
+    );
+  }, "Adjacent footnote blocks sharing a noteId must repeat one label"),
   v.check(
-    ({ blocks }) => hasUniqueBlockIdentities(blocks),
+    (ast) => hasUniqueBlockIdentities(allDocumentBlocks(ast)),
     "Block ids and anchorIds must be unique",
   ),
 );
@@ -1451,6 +1599,7 @@ const persistedDocumentAstWireSchema = v.object({
   source: v.optional(documentAstSourceSchema),
   metadata: v.optional(documentAstMetadataSchema),
   blocks: v.array(persistedBlockSchema),
+  furtherEditions: furtherEditionsSchema(persistedBlockSchema),
 });
 
 /**
@@ -1476,20 +1625,33 @@ const persistedDocumentAstWireSchema = v.object({
 export const persistedDocumentAstSchema: v.GenericSchema<unknown, DocumentAst> =
   v.pipe(
     persistedDocumentAstWireSchema,
-    v.transform(({ blocks, metadata, source }): DocumentAst => ({
-      version: 1,
-      source: source ?? emptyDocumentAstSource(),
-      metadata: metadata ?? emptyDocumentAstMetadata(),
-      blocks: withUniqueBlockIdentities(
-        blocks.map((block, index) =>
-          isUnreadBlockDraft(block)
+    v.transform(({ metadata, source, version, ...parts }): DocumentAst => {
+      let nextIndex = 0;
+      const decoded = mapDocumentBlocks(parts, (blocks) =>
+        blocks.map((block) => {
+          const index = nextIndex++;
+          return isUnreadBlockDraft(block)
             ? unreadBlock(block, index)
-            : fillBlockPlainText(block),
-        ),
-      ),
-    })),
+            : fillBlockPlainText(block);
+        }),
+      );
+      return {
+        version,
+        source: source ?? emptyDocumentAstSource(),
+        metadata: metadata ?? emptyDocumentAstMetadata(),
+        ...decoded,
+        blocks:
+          decoded.furtherEditions === undefined
+            ? withUniqueBlockIdentities(decoded.blocks)
+            : decoded.blocks,
+      };
+    }),
     v.check(
-      ({ blocks }) => hasUniqueBlockIdentities(blocks),
+      (ast) => validEditionRows(ast),
+      "Further editions require a primary edition and unique source row ids",
+    ),
+    v.check(
+      (ast) => hasUniqueBlockIdentities(allDocumentBlocks(ast)),
       "Block ids and anchorIds must be unique",
     ),
   );

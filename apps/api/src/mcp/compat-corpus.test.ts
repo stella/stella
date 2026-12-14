@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { InferOutput } from "valibot";
 
@@ -16,6 +16,7 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
+import { runTracedCaseLawSearch } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   corpusCountryQuotas,
@@ -41,6 +42,7 @@ import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -592,6 +594,79 @@ describe("compat search reaching the public corpus", () => {
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
       });
     });
+  });
+
+  test("one search writes one call record naming the country that held it", async () => {
+    const recording = installRecordingLogger();
+    const slowCountry = PUBLIC_CASE_LAW_COUNTRIES.at(-1);
+    let nowMs = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
+    try {
+      await withCorpus(async () => {
+        // One country's search writes its phrasing record, as the real one
+        // does; the others answer without one.
+        searchDecisionsHandlerMock.mockImplementation(
+          async ({ body }: { body: unknown }) => {
+            const { country } = asTestRaw<{ country: string }>(body);
+            if (country === slowCountry) {
+              await Result.tryPromise({
+                try: async () =>
+                  await runTracedCaseLawSearch({
+                    country,
+                    observer: "unobserved",
+                    run: async () => {
+                      throw new Error("stopped");
+                    },
+                  }),
+                catch: (cause) => cause,
+              });
+              // The others settle before the next macrotask, so only this
+              // country's search spans the clock's one step.
+              await new Promise<void>((resolve) => {
+                setImmediate(resolve);
+              });
+              nowMs += 50;
+            }
+            return {
+              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              hits: country === decisionHit.country ? [decisionHit] : [],
+              nextCursor: null,
+            };
+          },
+        );
+        await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "promlčení" }, context: callContext }),
+        });
+      });
+    } finally {
+      clock.mockRestore();
+      recording.restore();
+    }
+
+    const asked = searchDecisionsHandlerMock.mock.calls.map(
+      ([options]) =>
+        asTestRaw<{ body: { country: string } }>(options).body.country,
+    );
+    const calls = recording.records.filter(
+      ({ message }) => message === "case_law.search_call.completed",
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls.at(0)?.attributes).toMatchObject({
+      surface: "mcp",
+      kind: "countries",
+      outcome: "hit",
+      phrasingRecords: 1,
+      slowestCountry: slowCountry,
+      slowestPhrasingMs: 50,
+      slowestPhrasingIndex: asked.indexOf(slowCountry ?? ""),
+      statuteJurisdictions: PUBLIC_LEGISLATION_COUNTRIES.length,
+    });
+    expect(JSON.stringify(calls)).not.toContain("promlčení");
   });
 
   test("the default surface returns matter hits, then decisions, then statutes", async () => {
@@ -1190,6 +1265,58 @@ describe("the law audience reaches no matter data", () => {
       expect(payload.error?.code).toBe("validation_error");
       expect(payload.error?.issues?.at(0)?.path).toBe("id");
       expect(searchProviderSearchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  test("fetch exports a marked edition even when the stored fulltext is unmarked", async () => {
+    await withCorpus(async () => {
+      const texts = ["The order stands.", "Rehearing was denied."];
+      const blocks = texts.map((plainText, index) => ({
+        type: "paragraph" as const,
+        id: `row-${index}`,
+        anchorId: `p-${index}`,
+        plainText,
+        inlines: [{ type: "text" as const, text: plainText }],
+      }));
+      readGatedDecisionMock.mockResolvedValue({
+        ...decisionHit,
+        id: DECISION_ID,
+        citationsFrom: [],
+        citationsTo: [],
+        citationsNextCursor: null,
+        fulltext: texts.join("\n\n"),
+        source: { allowsDerivedAi: true },
+        documentAst: {
+          version: 1,
+          source: {
+            system: "courtlistener",
+            documentId: "14",
+            webUrl: "",
+            printUrl: "",
+          },
+          metadata: {
+            caseNumber: null,
+            ecli: null,
+            court: null,
+            decisionDate: null,
+            decisionType: null,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: blocks.slice(0, 1),
+          furtherEditions: [{ sourceRowId: "19", blocks: blocks.slice(1) }],
+        },
+      });
+      const payload = await run({
+        context: createContext({ searchProvider: forbiddenSearchProvider }),
+        mode: "law",
+        call: async (context) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `decision:${DECISION_ID}` }, context }),
+      });
+      expect(payload.text).toBe(texts.join("\n\n[Other edition]\n\n"));
     });
   });
 

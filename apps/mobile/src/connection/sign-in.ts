@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { buildAuthorizeUrl, readAuthorizationCallback } from "./authorize";
+import type { MobileSignInProvider } from "./capabilities";
 import { resolveClientId } from "./client-id";
 import { discoverAuthorizationServer } from "./discovery";
 import {
@@ -53,6 +54,7 @@ export const signIn = async ({
   fetch,
   now,
   openAuthSession,
+  provider,
   redirectUri,
   resourceFor,
   serverUrlInput,
@@ -62,6 +64,7 @@ export const signIn = async ({
   readonly fetch: Fetch;
   readonly now: () => number;
   readonly openAuthSession: OpenAuthSession;
+  readonly provider?: MobileSignInProvider;
   /** This build's redirect (`mobileRedirectUri`). */
   readonly redirectUri: string;
   readonly resourceFor: (serverUrl: string) => string;
@@ -84,6 +87,7 @@ export const signIn = async ({
         clientId,
         codeChallenge: pkce.codeChallenge,
         metadata,
+        ...(provider === undefined ? {} : { provider }),
         redirectUri,
         resource,
         state,

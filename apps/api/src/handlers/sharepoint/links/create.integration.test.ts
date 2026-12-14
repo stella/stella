@@ -19,12 +19,18 @@ import {
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_LINK_DESTINATION,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_ROOT_ITEM_ID,
 } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_ACCESS_POLICY,
+  SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
+  type SharepointAccessPolicy,
+} from "@stll/api-contract/sharepoint-access";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -37,6 +43,7 @@ import {
   sharepointConnections,
   sharepointFileLinks,
   sharepointPushAttempts,
+  workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -81,6 +88,7 @@ const testClock = createTestClock();
 let testDb: TestDatabase;
 let ids: TestIds;
 let fixture: { testDb: TestDatabase; ids: TestIds };
+let visibilityBefore: MatterVisibility | null;
 const s3 = startFakeS3();
 
 const DRIVE_ID = "b!matterFiles";
@@ -101,11 +109,36 @@ const recordAuditEvent: AuditRecorder = async (_tx, event) => {
 const operations = () =>
   events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
 
+const confirmations = () =>
+  events.filter(
+    ({ metadata }) =>
+      metadata?.["operation"] === "sharepoint_access_warning_confirmed",
+  );
+
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
+  visibilityBefore =
+    (
+      await testDb
+        .select({ visibility: workspaces.visibility })
+        .from(workspaces)
+        .where(eq(workspaces.id, ids.wsA1))
+    ).at(0)?.visibility ?? null;
 });
+
+const setPolicy = async (policy: SharepointAccessPolicy) =>
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointAccessPolicy: policy })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+
+const setVisibility = async (visibility: MatterVisibility | null) =>
+  await testDb
+    .update(workspaces)
+    .set({ visibility })
+    .where(eq(workspaces.id, ids.wsA1));
 
 type SeedOptions = { itemId: string; parentId?: string; name?: string };
 
@@ -273,8 +306,10 @@ beforeEach(async () => {
     .set({
       sharepointConnectionEnabled: true,
       sharepointFileWriteEnabled: false,
+      sharepointAccessPolicy: SHAREPOINT_ACCESS_POLICY.off,
     })
     .where(eq(organizationSettings.organizationId, ids.orgA));
+  await setVisibility(visibilityBefore);
   await connectSharepointMember(fixture, ids.userA1);
   graph = createFakeGraph();
   graph.putFolder(DRIVE_ID, FOLDER_ID);
@@ -291,8 +326,12 @@ afterAll(async () => {
   await testDb.delete(entities).where(inArray(entities.id, documents));
   await testDb
     .update(organizationSettings)
-    .set({ sharepointFileWriteEnabled: false })
+    .set({
+      sharepointFileWriteEnabled: false,
+      sharepointAccessPolicy: SHAREPOINT_ACCESS_POLICY.off,
+    })
     .where(eq(organizationSettings.organizationId, ids.orgA));
+  await setVisibility(visibilityBefore);
   s3.stop();
   await releaseRlsFixture();
 });
@@ -491,6 +530,127 @@ describe("saving a document as a new SharePoint file", () => {
       body: { code: SHAREPOINT_REFUSAL_CODE.destinationDenied },
     });
     expect(await storedLink(entityId)).toBe(null);
+  });
+});
+
+describe("saving under the organization's warn access policy", () => {
+  test("while others can open the matter, a save without the confirmation records and sends nothing", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    await setVisibility("admins_and_assigned");
+    await setPolicy(SHAREPOINT_ACCESS_POLICY.warn);
+
+    const refusal = refusalOf(await create(entityId));
+
+    expect(refusal).toMatchObject({
+      status: 409,
+      body: { code: SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE },
+    });
+    expect(graph.requests).toEqual([]);
+    expect(await attemptsOf(entityId)).toEqual([]);
+    expect(await storedLink(entityId)).toBe(null);
+    expect(events).toEqual([]);
+  });
+
+  test("the copy beside a linked document is asked about before SharePoint is read", async () => {
+    const original = await seedLinkedDocument({
+      itemId: "01ORIGINAL",
+      parentId: FOLDER_ID,
+      name: "Engagement letter.docx",
+    });
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    await setVisibility("all_members");
+    await setPolicy(SHAREPOINT_ACCESS_POLICY.warn);
+
+    const refusal = refusalOf(
+      await create(entityId, {
+        destination: {
+          type: SHAREPOINT_LINK_DESTINATION.besideLinkedDocument,
+          entityId: original,
+        },
+        fileName: FILE_NAME,
+      }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 409,
+      body: { code: SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE },
+    });
+    expect(graph.requests).toEqual([]);
+    expect(await attemptsOf(entityId)).toEqual([]);
+  });
+
+  test("with the confirmation it saves, and the confirmation is audited with the link", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    await setVisibility("admins_and_assigned");
+    await setPolicy(SHAREPOINT_ACCESS_POLICY.warn);
+
+    const answer = await create(entityId, {
+      ...INTO_FOLDER_AS_FILE_NAME,
+      confirmAccessWarning: true,
+    });
+
+    expect(answer).toMatchObject({
+      link: { entityId, mode: SHAREPOINT_FILE_LINK_MODE.synced },
+    });
+    expect(operations()).toEqual([
+      "sharepoint_file_created",
+      "sharepoint_link_mode_changed",
+      "sharepoint_access_warning_confirmed",
+    ]);
+    expect(confirmations()).toEqual([
+      expect.objectContaining({
+        resourceType: "entity",
+        resourceId: entityId,
+        workspaceId: ids.wsA1,
+        metadata: {
+          operation: "sharepoint_access_warning_confirmed",
+          policy: SHAREPOINT_ACCESS_POLICY.warn,
+          matterVisibility: "admins_and_assigned",
+          otherReaders: 1,
+        },
+      }),
+    ]);
+  });
+
+  test("a confirmed save SharePoint refuses records no confirmation", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    graph.put(DRIVE_ID, "01THEIRS", {
+      eTag: '"{9F0A},4"',
+      cTag: '"c:{9F0A},4"',
+      name: FILE_NAME,
+      parentId: FOLDER_ID,
+    });
+    await setVisibility("admins_and_assigned");
+    await setPolicy(SHAREPOINT_ACCESS_POLICY.warn);
+
+    const refusal = refusalOf(
+      await create(entityId, {
+        ...INTO_FOLDER_AS_FILE_NAME,
+        confirmAccessWarning: true,
+      }),
+    );
+
+    expect(refusal).toMatchObject({
+      status: 409,
+      body: { code: SHAREPOINT_REFUSAL_CODE.nameTaken },
+    });
+    expect(confirmations()).toEqual([]);
+  });
+
+  test("asks nothing when only the caller can open the matter", async () => {
+    const entityId = await seedUnlinkedDocument();
+    await grantWrite();
+    await setVisibility("assigned_only");
+    await setPolicy(SHAREPOINT_ACCESS_POLICY.warn);
+
+    expect(await create(entityId)).toMatchObject({
+      link: { entityId, mode: SHAREPOINT_FILE_LINK_MODE.synced },
+    });
+    expect(confirmations()).toEqual([]);
   });
 });
 

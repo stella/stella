@@ -282,6 +282,21 @@ const readPage = async (
     },
   });
 
+test("edition hits rank once and carry the first matching passage snippet and anchor", async () => {
+  engineHits = [
+    { document_id: "doc-a", chunk_id: "doc-a:2", anchor_id: "other" },
+    { document_id: "doc-b", chunk_id: "doc-b:1", anchor_id: "unique" },
+    { document_id: "doc-a", chunk_id: "doc-a:1", anchor_id: "primary" },
+  ];
+  const page = await readPage();
+  expect(page.pageRanked.map((hit) => hit.id)).toEqual(["doc-a", "doc-b"]);
+  expect(page.pageRanked.at(0)?.lexicalScore).toBe(corpusIndexLexicalScore(0));
+  expect(page.snippetById.get("doc-a")).toBe("snip doc-a");
+  expect(page.anchorIdById.get("doc-a")).toBe("other");
+  expect(page.snippetById.get("doc-b")).toBe("snip doc-b");
+  expect(page.anchorIdById.get("doc-b")).toBe("unique");
+});
+
 describe("passage hits group into document hits", () => {
   beforeEach(() => {
     // Engine order: doc-b's best passage outscores every doc-a passage.

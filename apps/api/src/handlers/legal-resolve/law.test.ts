@@ -331,6 +331,61 @@ describe("law citation resolution", () => {
       },
     );
 
+    test("reads a cited subdivision the publisher files under a container", async () => {
+      // e-Sbírka files the Charter (2/1993 Sb.) as an annex, so its blocks
+      // carry `prilohy-cl_38-odst_2` where the citation names `cl_38-odst_2`.
+      const asked: { anchor: string; citedAnchor: string | undefined }[] = [];
+      const result = await resolveCzechLaw(
+        {
+          collection: "sb",
+          year: "1993",
+          number: "2",
+          section: "čl. 38 odst. 2",
+        },
+        {
+          ...dependencies(),
+          readPreview: (async (input) => {
+            asked.push({
+              anchor: input.anchor,
+              citedAnchor: input.citedAnchor,
+            });
+            return blocksOf("prilohy-cl_38-odst_2");
+          }) satisfies typeof readProvisionPreviewHandler,
+        },
+      );
+      expect(asked).toEqual([{ anchor: "cl_38", citedAnchor: "cl_38-odst_2" }]);
+      expect(result).toMatchObject({
+        status: "resolved",
+        document: {
+          section: "čl. 38 odst. 2",
+          blocks: [{ anchorId: "prilohy-cl_38-odst_2" }],
+        },
+      });
+    });
+
+    test("does not read a container's other subdivision as the cited one", async () => {
+      const result = await resolveCzechLaw(
+        {
+          collection: "sb",
+          year: "1993",
+          number: "2",
+          section: "čl. 38 odst. 2",
+        },
+        {
+          ...dependencies(),
+          readPreview: (async () =>
+            blocksOf(
+              "prilohy-cl_38-odst_1",
+              "prilohy-cl_38-odst_12",
+            )) satisfies typeof readProvisionPreviewHandler,
+        },
+      );
+      expect(result).toEqual({
+        status: "not_found",
+        reason: "unknown_section",
+      });
+    });
+
     test("does not answer a missing subdivision with its whole section", async () => {
       const asked: { anchor: string; citedAnchor: string | undefined }[] = [];
       expect(

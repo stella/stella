@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { eq, ne, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { chunk } from "@stll/concurrency/chunk";
@@ -158,6 +158,15 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
         await worker.transaction(async (tx) =>
           drainKeyReopenPage(tx, reservation, { size: 1 }),
         );
+      // A claim takes the oldest entry of the whole queue, and the files that
+      // ran before this one in the worker's database may have left some.
+      await writer.transaction(async (tx) =>
+        asIngestionRole(tx, async () => {
+          await tx
+            .delete(caseLawCitationKeyReopens)
+            .where(ne(caseLawCitationKeyReopens.matchKey, key));
+        }),
+      );
       try {
         await writer.insert(caseLawSources).values(source);
         await writer.insert(caseLawDecisions).values({

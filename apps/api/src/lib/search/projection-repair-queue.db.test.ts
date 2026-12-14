@@ -1,10 +1,8 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { organization } from "@/api/db/auth-schema";
-import { databaseRelations } from "@/api/db/database-relations";
 import type { Transaction } from "@/api/db/root";
 import {
   contacts,
@@ -18,7 +16,6 @@ import type { SearchProjectionKind } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  createSearchProjectionRepairDeps,
   drainSearchProjectionRepairQueue,
   enqueueContactSearchRepairs,
   enqueueEntitySearchRepairs,
@@ -29,9 +26,11 @@ import {
 import type {
   SearchProjectionRepairClaim,
   SearchProjectionRepairDeps,
+  SearchProjectionRepairOutcome,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { pgliteSearchRepairDeps } from "@/api/tests/search/projection-repair-pglite";
 
 // The queue is now the only durable record that a projection is behind, so
 // what is asserted here is the part no type can hold: that the mark commits
@@ -255,6 +254,36 @@ test("a drained repair removes its row; a failed one backs off out of the batch"
   expect(await queueRows()).toHaveLength(1);
 });
 
+test("overlapping failures spend one retry and a late flush respects the delay", async () => {
+  const document = await seedEntity(
+    entityId(10),
+    await seedWorkspace(workspaceId(1)),
+  );
+  await enqueueEntitySearchRepairs(asTx(), [document]);
+  const log = emptyLog();
+  log.failing.add(document);
+  const deps = repairDeps(log);
+  const flush = async () =>
+    await flushSearchRepairs({ deps, kind: "entity", sourceIds: [document] });
+  const races: SearchProjectionRepairOutcome[] = [];
+  const outcome = await drainSearchProjectionRepairQueue({
+    deps: {
+      db: deps.db,
+      repair: {
+        ...deps.repair,
+        entity: async (claim) => {
+          races.push(await flush());
+          await deps.repair.entity(claim);
+        },
+      },
+    },
+  });
+  expect(races).toEqual([{ failed: 1, repaired: 0 }]);
+  expect(outcome).toEqual({ failed: 1, repaired: 0 });
+  expect(await queueRows()).toMatchObject([{ attempts: 1 }]);
+  expect(await flush()).toEqual({ failed: 0, repaired: 0 });
+});
+
 test("a permanently failing repair parks at the attempt cap and un-parks on a real edit", async () => {
   const matter = await seedWorkspace(workspaceId(1));
   const poison = await seedEntity(entityId(10), matter);
@@ -280,6 +309,15 @@ test("a permanently failing repair parks at the attempt cap and un-parks on a re
     await drainSearchProjectionRepairQueue({ deps: repairDeps(parked) }),
   ).toEqual({ failed: 0, repaired: 0 });
   expect(await queueRows()).toHaveLength(1);
+
+  expect(
+    await flushSearchRepairs({
+      deps: repairDeps(parked),
+      kind: "entity",
+      sourceIds: [poison],
+    }),
+  ).toEqual({ failed: 0, repaired: 0 });
+  expect(await queueRows()).toMatchObject([{ attempts: 8 }]);
 
   // A real edit re-marks the row, resetting the schedule and un-parking it.
   await enqueueEntitySearchRepairs(asTx(), [poison]);
@@ -427,6 +465,48 @@ test("a flush repairs only the sources it was handed", async () => {
   ]);
 });
 
+test("a second worker for a settled contact preserves a later matter retry", async () => {
+  const party = await seedContact(contactId(20));
+  const matter = await seedWorkspace(workspaceId(1));
+  await db
+    .update(workspaces)
+    .set({ clientId: party })
+    .where(eq(workspaces.id, matter));
+  await enqueueContactSearchRepairs(asTx(), [party]);
+  const deps = pgliteSearchRepairDeps(client);
+  const failed = emptyLog();
+  failed.failing.add(matter);
+  const snapshots: Awaited<ReturnType<typeof queueRows>>[] = [];
+  const delayed = await drainSearchProjectionRepairQueue({
+    deps: {
+      db: deps.db,
+      repair: {
+        ...deps.repair,
+        contact: async (claim) => {
+          await flushSearchRepairs({
+            deps,
+            kind: "contact",
+            sourceIds: [party],
+          });
+          await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
+          await flushSearchRepairs({
+            deps: repairDeps(failed),
+            kind: "workspace",
+            sourceIds: [matter],
+          });
+          snapshots.push(await queueRows());
+          await deps.repair.contact(claim);
+        },
+      },
+    },
+  });
+  expect(delayed).toEqual({ failed: 0, repaired: 1 });
+  expect(snapshots).toMatchObject([
+    [{ kind: "workspace", sourceId: matter, attempts: 1 }],
+  ]);
+  expect(snapshots).toEqual([await queueRows()]);
+});
+
 // The production collaborators, not recording stand-ins: each kind's rebuild
 // must read and write through the connection the drain was handed. The
 // projections are asserted in this database, so a rebuild that reached for
@@ -456,38 +536,9 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
   await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
   await enqueueEntitySearchRepairs(asTx(), [document]);
 
-  // The rebuilds read through the relational API, so the handle carries the
-  // production relations over the same client. `execute` yields a result
-  // object on PGlite and a row array on the production driver; that is the
-  // one difference the transaction shim adapts, at every savepoint level.
-  // Contact and matter rebuilds read their sources inside the organization
-  // transaction the owner scope opens, so the shim carries reads too.
-  const relational = drizzle({ client, relations: databaseRelations });
-  type RelationalTransaction = Parameters<
-    Parameters<typeof relational.transaction>[0]
-  >[0];
-  const shim = (tx: RelationalTransaction): unknown => ({
-    execute: async (query: SQL) => (await tx.execute(query)).rows,
-    insert: tx.insert.bind(tx),
-    query: tx.query,
-    select: tx.select.bind(tx),
-    rollback: tx.rollback.bind(tx),
-    transaction: async (run: (savepoint: unknown) => Promise<unknown>) =>
-      await tx.transaction(async (savepoint) => await run(shim(savepoint))),
-  });
-  const handed = asTestRaw<
-    Parameters<typeof createSearchProjectionRepairDeps>[0]
-  >({
-    delete: relational.delete.bind(relational),
-    query: relational.query,
-    select: relational.select.bind(relational),
-    update: relational.update.bind(relational),
-    transaction: async (run: (tx: unknown) => Promise<unknown>) =>
-      await relational.transaction(async (tx) => await run(shim(tx))),
-  });
   expect(
     await drainSearchProjectionRepairQueue({
-      deps: createSearchProjectionRepairDeps(handed),
+      deps: pgliteSearchRepairDeps(client),
     }),
   ).toEqual({ failed: 0, repaired: 3 });
 

@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Confirmar tempo",
       "discard": "Descartar cronômetro",
+      "discardConfirmAction": "Descartar cronômetro",
+      "discardConfirmDescription": "Isso remove o cronômetro e o tempo registrado sem salvar um lançamento de tempo.",
+      "discardConfirmTitle": "Descartar este cronômetro?",
+      "durationSummary": "Trabalhado {elapsed} · {billedMinutes} min faturados",
       "matterInaccessible": "Escolha um caso ao qual você tenha acesso.",
       "narrativeRequired": "Adicione uma descrição antes de confirmar o tempo.",
       "pause": "Pausar",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Valor total",
       "totalEntries": "{count, plural, one {# entrada} many {# entradas} other {# entradas}}",
+      "unsavedLineEdits": "Salve ou redefina as alterações não salvas nas linhas antes de finalizar.",
       "void": "Anular"
     },
     "loading": "Carregando…",

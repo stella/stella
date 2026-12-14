@@ -192,3 +192,95 @@ function statuteLabelClasses(length: number) {
   }
   return STATUTE_LABEL_CLASSES[10];
 }
+
+type RailReferenceIdentity =
+  | Extract<DocumentIdentity, { kind: "caseNumber" }>
+  | (Extract<DocumentIdentity, { kind: "statute" }> & { caption: string });
+
+// Split only complete references. In other numbering systems a space or a
+// slash can be part of the identifier itself.
+const AUTHORITY_REFERENCE =
+  /^([\p{Lu}]+)-([\p{Lu}]+\d+\/)(?:\d{2})?(\d{2})\/([\p{Lu}]+)$/u;
+const DOCKET_REFERENCE = /^(.+) (\d+\/\d{2})$/u;
+
+function railReference(identity: RailReferenceIdentity) {
+  switch (identity.kind) {
+    case "statute": {
+      const labels = statuteIdentityLabels(identity);
+      return (
+        labels && {
+          caption: identity.caption,
+          number: labels.short,
+          long: labels.long,
+        }
+      );
+    }
+    case "caseNumber": {
+      const labels = caseNumberIdentityLabels(identity);
+      if (!labels) {
+        return null;
+      }
+      const authority = AUTHORITY_REFERENCE.exec(labels.long);
+      if (authority) {
+        const [, agency, serial, year, topic] = authority;
+        if (!agency || !serial || !year || !topic) {
+          return panic("Incomplete authority reference match");
+        }
+        return {
+          caption: agency,
+          number: `${serial}${year}`,
+          long: labels.long,
+        };
+      }
+      const docket = DOCKET_REFERENCE.exec(labels.short);
+      return {
+        caption: docket?.[1],
+        number: docket?.[2] ?? labels.short,
+        long: labels.long,
+      };
+    }
+    default: {
+      identity satisfies never;
+      return panic("Unknown rail reference");
+    }
+  }
+}
+
+export const DocumentRailReference = ({
+  identity,
+}: {
+  identity: RailReferenceIdentity;
+}) => {
+  const reference = railReference(identity);
+  if (!reference) {
+    return unknownDocumentMark();
+  }
+  return (
+    <span
+      role="img"
+      aria-label={reference.long}
+      data-slot="document-identity-badge"
+      data-kind={identity.kind}
+      dir="ltr"
+      className="flex min-w-0 flex-col items-center gap-0.5 text-center"
+    >
+      {reference.caption && (
+        <TruncatedText
+          className="text-muted-foreground text-3xs max-w-full leading-3"
+          hint={false}
+          render={<bdi />}
+        >
+          {reference.caption}
+        </TruncatedText>
+      )}
+      <TruncatedText
+        lines={2}
+        hint={false}
+        render={<bdi />}
+        className="text-3xs max-w-full leading-3.5 font-semibold tracking-tight break-all tabular-nums"
+      >
+        {reference.number}
+      </TruncatedText>
+    </span>
+  );
+};

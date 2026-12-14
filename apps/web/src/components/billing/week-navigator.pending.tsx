@@ -41,10 +41,7 @@ export const WeekNavigatorFace = ({ date }: { date?: string | undefined }) => {
         </ButtonFace>
       }
       range={
-        <span
-          aria-hidden="true"
-          className="flex min-h-7 items-center gap-1.5 rounded-md px-1.5 text-sm opacity-64"
-        >
+        <ButtonFace size="sm" variant="ghost">
           {week === undefined ? (
             <FaceLabelPending className="w-24" />
           ) : (
@@ -54,7 +51,7 @@ export const WeekNavigatorFace = ({ date }: { date?: string | undefined }) => {
               <PendingDate date={week.end} />
             </>
           )}
-        </span>
+        </ButtonFace>
       }
       next={
         <ButtonFace size="icon-sm" variant="ghost">

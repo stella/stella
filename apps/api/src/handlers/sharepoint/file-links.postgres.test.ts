@@ -538,6 +538,7 @@ if (!databaseUrl || !runPostgresTests) {
                   secretSchema,
                   SHAREPOINT_TEST_ACCESS_TOKEN,
                 ),
+                accessWarning: { type: "clear" },
                 writer: {
                   safeDb: createSafeDb(
                     markRlsDatabase(laterSession.db),

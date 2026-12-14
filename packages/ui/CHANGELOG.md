@@ -1,5 +1,25 @@
 # @stll/ui
 
+## 0.117.1
+
+### Patch Changes
+
+- [#11139](https://github.com/stella/stella/pull/11139) [`ec2c170`](https://github.com/stella/stella/commit/ec2c1706a697b4e56c6f381de27f802f9b9ce541) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Align compact command search icons and spacing with command results. Position preview cards on the popup layer above floating controls.
+
+- [#11124](https://github.com/stella/stella/pull/11124) [`ce1149a`](https://github.com/stella/stella/commit/ce1149ad1124949b0141aae782ca0e084eb3c5ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `valibot` to `1.6.0`, `lucide-react` to `1.89.0` and `use-intl` to `4.16.1`.
+
+## 0.117.0
+
+### Minor Changes
+
+- [#11097](https://github.com/stella/stella/pull/11097) [`a5a080a`](https://github.com/stella/stella/commit/a5a080a0fe1555e12477b0327f56b3e4954c52ff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `DocumentRailReference` for two-line case and statute numbers.
+
+## 0.116.0
+
+### Minor Changes
+
+- [#11041](https://github.com/stella/stella/pull/11041) [`95f7cab`](https://github.com/stella/stella/commit/95f7cab30cef64d8fe84130ca9d0560295cadd05) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `@stll/ui/matter-option-label` and `@stll/ui/matter-picker-popover` for rendering aligned matter option rows and searchable matter pickers across apps.
+
 ## 0.115.1
 
 ### Patch Changes

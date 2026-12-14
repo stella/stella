@@ -247,9 +247,19 @@
     "installing": "Inštaluje sa…",
     "invite": "Pozvať",
     "invoices": "Faktúry",
+    "itemTypeExamples": {
+      "event": "Klient prevzal výpoveď 12. decembra.",
+      "fact": "Zmluva je na dobu neurčitú.",
+      "issue": "Kto podpísal zmluvu za dodávateľa?",
+      "requirement": "Výpoveď musí byť písomná.",
+      "task": "Odoslať výpoveď."
+    },
+    "itemTypeMore": "Ďalšie záznamy",
     "itemTypeValues": {
       "event": "Udalosť",
-      "requirement": "Požiadavka"
+      "fact": "Čo vieme",
+      "issue": "Čo potrebujeme zistiť",
+      "requirement": "Čo treba dodržať"
     },
     "key": "Kláves",
     "kind": "Druh",
@@ -758,7 +768,7 @@
     "contacts": "Kontakty",
     "goToMatters": "Prejsť na spisy",
     "inbox": "Doručené",
-    "knowledge": "Analytika",
+    "knowledge": "Knižnica",
     "openClipboardHistory": "Otvoriť históriu schránky",
     "pinned": "Pripnuté",
     "recentMatters": "Nedávne spisy",

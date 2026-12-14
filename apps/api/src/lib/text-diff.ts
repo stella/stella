@@ -9,6 +9,7 @@
  * responses stay bounded even for large documents.
  */
 
+import { panic } from "better-result";
 import { diffArrays, diffWordsWithSpace } from "diff";
 
 type VersionDiffRun = {
@@ -61,6 +62,145 @@ const toRunKind = (part: {
   return "same";
 };
 
+const MAX_SIMILARITY_ALIGN_LINES = 64;
+const MAX_SIMILARITY_ALIGN_CHARS = MAX_TOTAL_CHARS;
+const MIN_PAIR_SIMILARITY = 0.35;
+
+type TokenBag = {
+  readonly counts: ReadonlyMap<string, number>;
+  readonly total: number;
+};
+
+const tokenizeForSimilarity = (line: string): TokenBag => {
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const match of line.toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)) {
+    const token = match[0];
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+    total += 1;
+  }
+  return { counts, total };
+};
+
+const tokenDiceSimilarity = (left: TokenBag, right: TokenBag): number => {
+  if (left.total === 0 || right.total === 0) {
+    return 0;
+  }
+  const [smaller, larger] =
+    left.counts.size <= right.counts.size
+      ? [left.counts, right.counts]
+      : [right.counts, left.counts];
+  let overlap = 0;
+  for (const [token, count] of smaller.entries()) {
+    const other = larger.get(token);
+    if (other !== undefined) {
+      overlap += Math.min(count, other);
+    }
+  }
+  return (2 * overlap) / (left.total + right.total);
+};
+
+type AlignedPair = { readonly oldIndex: number; readonly newIndex: number };
+type AlignChoice = "skip-old" | "skip-new" | "match";
+
+const totalLineChars = (lines: readonly string[]): number => {
+  let total = 0;
+  for (const line of lines) {
+    total += line.length;
+  }
+  return total;
+};
+
+/**
+ * Find the maximum-similarity order-preserving pairing between removed and
+ * added lines via bounded dynamic programming. Pairs below MIN_PAIR_SIMILARITY
+ * stay unpaired so inserted paragraphs do not get word-diffed against
+ * unrelated edited paragraphs; equal-score ties prefer the earliest match.
+ */
+const alignSimilarLines = (
+  oldLines: readonly string[],
+  newLines: readonly string[],
+): AlignedPair[] => {
+  const rows = oldLines.length;
+  const cols = newLines.length;
+  const oldTokens = oldLines.map(tokenizeForSimilarity);
+  const newTokens = newLines.map(tokenizeForSimilarity);
+
+  const scores: number[][] = Array.from({ length: rows + 1 }, () =>
+    Array.from({ length: cols + 1 }, () => 0),
+  );
+  const choice: AlignChoice[][] = Array.from({ length: rows + 1 }, () =>
+    Array.from({ length: cols + 1 }, (): AlignChoice => "skip-old"),
+  );
+
+  for (let i = rows - 1; i >= 0; i -= 1) {
+    const oldTokenBag =
+      oldTokens[i] ?? panic("Missing old token bag during diff alignment");
+    const rowScores =
+      scores[i] ?? panic("Missing score row during diff alignment");
+    const nextRowScores =
+      scores[i + 1] ?? panic("Missing next score row during diff alignment");
+    const rowChoice =
+      choice[i] ?? panic("Missing choice row during diff alignment");
+    for (let j = cols - 1; j >= 0; j -= 1) {
+      const skipOld = nextRowScores[j] ?? 0;
+      const skipNew = rowScores[j + 1] ?? 0;
+      let best = skipOld;
+      let picked: AlignChoice = "skip-old";
+      if (skipNew > best) {
+        best = skipNew;
+        picked = "skip-new";
+      }
+      const newTokenBag =
+        newTokens[j] ?? panic("Missing new token bag during diff alignment");
+      const sim = tokenDiceSimilarity(oldTokenBag, newTokenBag);
+      if (sim >= MIN_PAIR_SIMILARITY) {
+        const matchScore = sim + (nextRowScores[j + 1] ?? 0);
+        if (matchScore >= best) {
+          best = matchScore;
+          picked = "match";
+        }
+      }
+      rowScores[j] = best;
+      rowChoice[j] = picked;
+    }
+  }
+
+  const pairs: AlignedPair[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < rows && j < cols) {
+    const picked =
+      choice[i]?.[j] ?? panic("Missing choice entry during diff traceback");
+    switch (picked) {
+      case "match":
+        pairs.push({ oldIndex: i, newIndex: j });
+        i += 1;
+        j += 1;
+        break;
+      case "skip-new":
+        j += 1;
+        break;
+      case "skip-old":
+        i += 1;
+        break;
+      default:
+        picked satisfies never;
+        panic("Unhandled diff alignment choice");
+    }
+  }
+  return pairs;
+};
+
+export const buildWordDiffRuns = (
+  oldLine: string,
+  newLine: string,
+): VersionDiffRun[] =>
+  diffWordsWithSpace(oldLine, newLine).map((part) => ({
+    kind: toRunKind(part),
+    text: part.value,
+  }));
+
 /**
  * Diff two texts line-by-line, then word-by-word within changed line
  * pairs. Returns an empty array when nothing changed; otherwise
@@ -100,31 +240,86 @@ export const buildLineDiffSegments = (
     segments.push(bounded);
   };
 
-  /** Zip a removed run with the added run that follows it: line pairs
-   *  matched by index merge into word-level "changed" segments; the
-   *  longer side's leftover lines stay plain removed/added. */
-  const pushChangedPairs = (oldLines: string[], newLines: string[]): void => {
-    const pairCount = Math.min(oldLines.length, newLines.length);
-    for (const [i, oldLine] of oldLines.slice(0, pairCount).entries()) {
-      const newLine = newLines.at(i) ?? "";
-      if (oldLine.length + newLine.length > MAX_SEGMENT_CHARS) {
-        push({ kind: "removed", text: oldLine });
-        push({ kind: "added", text: newLine });
-        continue;
+  const pushLineSlice = (
+    kind: "removed" | "added",
+    lines: readonly string[],
+  ): void => {
+    let chunk: string[] = [];
+    let chunkLen = 0;
+    for (const line of lines) {
+      const addedLen = chunk.length === 0 ? line.length : line.length + 1;
+      if (chunk.length > 0 && chunkLen + addedLen > MAX_SEGMENT_CHARS) {
+        push({ kind, text: chunk.join("\n") });
+        chunk = [line];
+        chunkLen = line.length;
+      } else {
+        chunk.push(line);
+        chunkLen += addedLen;
       }
-      push({
-        kind: "changed",
-        runs: diffWordsWithSpace(oldLine, newLine).map((part) => ({
-          kind: toRunKind(part),
-          text: part.value,
-        })),
-      });
     }
-    if (oldLines.length > pairCount) {
-      push({ kind: "removed", text: oldLines.slice(pairCount).join("\n") });
+    if (chunk.length > 0) {
+      push({ kind, text: chunk.join("\n") });
     }
-    if (newLines.length > pairCount) {
-      push({ kind: "added", text: newLines.slice(pairCount).join("\n") });
+  };
+
+  const pushWordDiffPair = (oldLine: string, newLine: string): void => {
+    if (oldLine.length + newLine.length > MAX_SEGMENT_CHARS) {
+      push({ kind: "removed", text: oldLine });
+      push({ kind: "added", text: newLine });
+      return;
+    }
+    push({
+      kind: "changed",
+      runs: buildWordDiffRuns(oldLine, newLine),
+    });
+  };
+
+  /** Align a removed run with the added run that follows it: similar lines
+   *  merge into word-level "changed" segments in document order; inserted or
+   *  deleted lines around them stay plain removed/added. */
+  const pushChangedPairs = (oldLines: string[], newLines: string[]): void => {
+    if (oldLines.length === 1 && newLines.length === 1) {
+      pushWordDiffPair(oldLines[0] ?? "", newLines[0] ?? "");
+      return;
+    }
+    if (
+      oldLines.length > MAX_SIMILARITY_ALIGN_LINES ||
+      newLines.length > MAX_SIMILARITY_ALIGN_LINES ||
+      totalLineChars(oldLines) + totalLineChars(newLines) >
+        MAX_SIMILARITY_ALIGN_CHARS
+    ) {
+      const pairCount = Math.min(oldLines.length, newLines.length);
+      for (const [i, oldLine] of oldLines.slice(0, pairCount).entries()) {
+        pushWordDiffPair(oldLine, newLines.at(i) ?? "");
+      }
+      if (oldLines.length > pairCount) {
+        pushLineSlice("removed", oldLines.slice(pairCount));
+      }
+      if (newLines.length > pairCount) {
+        pushLineSlice("added", newLines.slice(pairCount));
+      }
+      return;
+    }
+
+    const pairs = alignSimilarLines(oldLines, newLines);
+    let oldCursor = 0;
+    let newCursor = 0;
+    for (const { oldIndex, newIndex } of pairs) {
+      if (oldIndex > oldCursor) {
+        pushLineSlice("removed", oldLines.slice(oldCursor, oldIndex));
+      }
+      if (newIndex > newCursor) {
+        pushLineSlice("added", newLines.slice(newCursor, newIndex));
+      }
+      pushWordDiffPair(oldLines[oldIndex] ?? "", newLines[newIndex] ?? "");
+      oldCursor = oldIndex + 1;
+      newCursor = newIndex + 1;
+    }
+    if (oldCursor < oldLines.length) {
+      pushLineSlice("removed", oldLines.slice(oldCursor));
+    }
+    if (newCursor < newLines.length) {
+      pushLineSlice("added", newLines.slice(newCursor));
     }
   };
 

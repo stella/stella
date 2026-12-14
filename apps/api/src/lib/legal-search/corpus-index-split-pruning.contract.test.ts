@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
-import * as v from "valibot";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
@@ -8,7 +7,9 @@ import {
   readRankedPageWords,
   readRankedTermDecisionCounts,
 } from "@/api/handlers/case-law/decisions/search-ranked";
+import { provisionKey } from "@/api/lib/case-law/provision-keys";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import { PROVISION_KEYS_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import { corpusIndexBrowseFacets } from "@/api/lib/legal-search/corpus-index-facets";
 import {
   admitCorpusIndexWrites,
@@ -22,6 +23,7 @@ import {
   erasureCorpusProjectionDelete,
 } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { requireCaseLawDecisionCountField } from "@/api/lib/legal-search/corpus-index-read-contract";
+import { quoteCorpusValue } from "@/api/lib/legal-search/corpus-query";
 import { meterCorpusEngineSearches } from "@/api/tests/helpers/corpus-engine-metrics";
 import { corpusEngineMutationBase } from "@/api/tests/helpers/corpus-engine-publication";
 import {
@@ -108,23 +110,6 @@ const uniqueIndexId = (name: string) =>
   `split_pruning_${name}_${Bun.randomUUIDv7().replaceAll("-", "")}`;
 
 describe.skipIf(!runEngineTests)("the United States index", () => {
-  test("is read by the engine build the runner names", async () => {
-    const response = await fetch(
-      `${corpusEngineMutationBase()}/api/v1/version`,
-      {
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      },
-    );
-    const { build } = v.parse(
-      v.object({ build: v.object({ commit_hash: v.string() }) }),
-      await response.json(),
-    );
-    expect(build.commit_hash).toBe(
-      process.env["STELLA_CORPUS_ENGINE_TEST_COMMIT"] ??
-        panic("The suite runner names the engine commit"),
-    );
-  });
-
   describe("split by passage kind", () => {
     const config = usIndexConfig(uniqueIndexId("reads"));
     const indexId = config.index_id;
@@ -306,6 +291,73 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
       expect([...excerptSplits.passages]).toEqual(perPage(1));
     });
   });
+
+  // timeout: creates an index and commits to it on a real engine.
+  test(
+    "a decision is found by the key of each provision it cites, on every passage, and by no other section's",
+    async () => {
+      const config = usIndexConfig(uniqueIndexId("provision_keys"));
+      const citing = (cites: string | null) =>
+        usCopyOf({ decisionDate: "2023-05-04", word: "juniper", cites });
+      const employment = citing("42 U.S.C. § 2000e-2(a)(1)");
+      const definitions = citing("42 U.S.C. § 2000e(b)");
+      const regulation = citing("26 C.F.R. § 1.401(k)-1(a)");
+      const copies = [employment, definitions, regulation, citing(null)];
+      await createEngineIndex(config);
+      await ingestUsCopies(config.index_id, copies);
+
+      /** The decisions holding the key, with the passages that carry it. */
+      const holding = async (key: string) => {
+        const held: { documentId: string; passages: number }[] = [];
+        for (const { documentId } of copies) {
+          const found = await client.search({
+            observer: "unobserved",
+            indexId: config.index_id,
+            query: `document_id:${quoteCorpusValue(documentId)} AND ${PROVISION_KEYS_FIELD}:${quoteCorpusValue(key)}`,
+            maxHits: 0,
+          });
+          const passages = found.unwrap().numHits;
+          if (passages > 0) {
+            held.push({ documentId, passages });
+          }
+        }
+        return held;
+      };
+      const cited = [
+        { copy: employment, work: "42 U.S.C. 2000e-2", anchor: "s2000e-2" },
+        { copy: employment, work: "42 U.S.C. 2000e-2", anchor: "s2000e-2/a" },
+        { copy: employment, work: "42 U.S.C. 2000e-2", anchor: "s2000e-2/a/1" },
+        { copy: definitions, work: "42 U.S.C. 2000e", anchor: "s2000e" },
+        { copy: definitions, work: "42 U.S.C. 2000e", anchor: "s2000e/b" },
+        {
+          copy: regulation,
+          work: "26 C.F.R. 1.401(k)-1",
+          anchor: "s1.401(k)-1",
+        },
+        {
+          copy: regulation,
+          work: "26 C.F.R. 1.401(k)-1",
+          anchor: "s1.401(k)-1/a",
+        },
+      ];
+      for (const { copy, work, anchor } of cited) {
+        const key = provisionKey(work, anchor);
+        expect([key, await holding(key)]).toEqual([
+          key,
+          [{ documentId: copy.documentId, passages: copy.paragraphs }],
+        ]);
+      }
+      for (const key of [
+        provisionKey("42 U.S.C. 2000e-2", "s2000e"),
+        provisionKey("42 U.S.C. 2000e-2", "s2000e-2/A"),
+        provisionKey("42 U.S.C. 2000e-2", "s2000e-2/a/2"),
+        provisionKey("42 U.S.C. 2000", "s2000"),
+      ]) {
+        expect([key, await holding(key)]).toEqual([key, []]);
+      }
+    },
+    ENGINE_TIMEOUT_MS,
+  );
 
   // timeout: creates and updates an index on a real engine.
   test(

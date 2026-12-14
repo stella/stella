@@ -1,0 +1,126 @@
+package app.stll.keyboarddictation
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+
+class ChunkRulesRecord : Record {
+  @Field var minimumMs: Double = 10_000.0
+  @Field var maximumMs: Double = 60_000.0
+  @Field var silenceDb: Double = -42.0
+  @Field var pauseMs: Double = 1_200.0
+  @Field var totalMaxMs: Double = 300_000.0
+}
+
+/**
+ * Android counterpart to `KeyboardDictationModule.swift`: bridges the
+ * in-process `StellaInputMethodService` and `KeyboardDictationSession` to the
+ * shared React Native `KeyboardDictationHost` transcription pipeline.
+ */
+class KeyboardDictationModule : Module() {
+  override fun definition() = ModuleDefinition {
+    Name("KeyboardDictation")
+
+    Events("onCapture", "onStatus")
+
+    OnCreate {
+      appContext.reactContext?.let { KeyboardDictationSession.configure(it) }
+      KeyboardDictationSession.onCapture = {
+        sendEvent("onCapture", emptyMap<String, Any>())
+      }
+      KeyboardDictationSession.onStatus = {
+        sendEvent("onStatus", emptyMap<String, Any>())
+      }
+    }
+
+    Function("configure") { _: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.configure(context)
+    }
+
+    Function("setKeepWarm") { seconds: Int ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setKeepWarm(context, seconds)
+    }
+
+    Function("setLayout") { layout: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setLayout(context, layout)
+    }
+
+    Function("setMicrophone") { microphone: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setMicrophone(context, microphone)
+    }
+
+    Function("start") { warmSeconds: Int, rules: ChunkRulesRecord ->
+      val context = appContext.reactContext ?: return@Function "failed"
+      KeyboardDictationSession.start(
+        context = context,
+        warmSeconds = warmSeconds,
+        rules = ChunkRules(
+          minimumMs = rules.minimumMs.toLong(),
+          maximumMs = rules.maximumMs.toLong(),
+          silenceDb = rules.silenceDb,
+          pauseMs = rules.pauseMs.toLong(),
+          totalMaxMs = rules.totalMaxMs.toLong(),
+        ),
+      )
+    }
+
+    Function("end") {
+      KeyboardDictationSession.end()
+    }
+
+    Function("claimHandoff") { _: String, _: String ->
+      // Android IME records in-process; cold URL handoff is iOS-only.
+      false
+    }
+
+    Function("startCapture") { jobId: String, language: String ->
+      KeyboardDictationSession.startCapture(jobId, language)
+    }
+
+    Function("stopCapture") { jobId: String ->
+      KeyboardDictationSession.stopCapture(jobId)
+    }
+
+    Function("cancelCapture") { jobId: String ->
+      KeyboardDictationSession.cancelCapture(jobId)
+    }
+
+    Function("deliver") { jobId: String, outcome: String, text: String? ->
+      KeyboardDictationSession.deliver(jobId, outcome, text)
+    }
+
+    Function("takeCaptures") {
+      KeyboardDictationSession.takeCaptures()
+    }
+
+    Function("status") {
+      KeyboardDictationSession.status(appContext.reactContext)
+    }
+
+    Function("openInputMethodSettings") {
+      val context = appContext.reactContext ?: return@Function false
+      val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+      true
+    }
+
+    Function("showInputMethodPicker") {
+      val context = appContext.reactContext ?: return@Function false
+      val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        ?: return@Function false
+      imm.showInputMethodPicker()
+      true
+    }
+  }
+}

@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Potvrdiť čas",
       "discard": "Zahodiť časovač",
+      "discardConfirmAction": "Zahodiť časovač",
+      "discardConfirmDescription": "Tým odstránite časovač aj zaznamenaný čas bez uloženia časového záznamu.",
+      "discardConfirmTitle": "Zahodiť tento časovač?",
+      "durationSummary": "Odpracované {elapsed} · fakturované {billedMinutes} min",
       "matterInaccessible": "Vyberte spis, ku ktorému máte prístup.",
       "narrativeRequired": "Pred potvrdením času pridajte popis.",
       "pause": "Pozastaviť",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Celková čiastka",
       "totalEntries": "{count, plural, one {# záznam} few {# záznamy} other {# záznamov} many {# záznamu}}",
+      "unsavedLineEdits": "Pred dokončením uložte alebo vráťte neuložené úpravy položiek.",
       "void": "Zrušiť"
     },
     "loading": "Načítava sa…",

@@ -720,6 +720,9 @@
     "transcribing": "Transcribing…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Tap Open keyboard settings and turn on stella.",
+    "androidSetupMic": "Allow microphone access so the keyboard can record directly.",
+    "androidSetupSwitch": "Tap Switch keyboard or the keyboard icon in any app and choose stella.",
     "fullAccessBody": "A keyboard may not use the microphone, so the stella app records and transcribes for it, as it does in a chat. Full Access lets the keyboard and the app on this iPhone pass the start and end of a dictation, and its text, to each other. The keyboard keeps nothing you type and makes no network connection of its own.",
     "fullAccessNotSeen": "The keyboard has not run with Full Access yet.",
     "fullAccessOn": "The keyboard runs with Full Access.",
@@ -731,6 +734,7 @@
     "micDenied": "stella may not use the microphone. Allow it in Settings.",
     "micFailed": "The microphone could not be opened. Try again.",
     "micOff": "The microphone is off. Tap the keyboard’s microphone to dictate.",
+    "openKeyboardSettings": "Open keyboard settings",
     "openSettings": "Open Settings",
     "recordingHere": "Recording for the stella keyboard. Go back to the app you were typing in, with the back link at the top left or a swipe along the bottom edge, and stop the dictation from the keyboard.",
     "settingsHint": "Dictate into any app with the keyboard’s microphone.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "On the same screen, turn on Allow Full Access.",
     "setupSwitch": "In any app, touch and hold the globe key and choose stella.",
     "setupTitle": "Turn it on",
+    "switchKeyboard": "Switch keyboard",
     "title": "stella keyboard",
     "warmActive": "The microphone is warm until {time}.",
     "warmHint": "While warm, stella keeps the microphone open in the background after a dictation, so the next one starts right from the keyboard. iOS shows the microphone indicator meanwhile. Nothing is recorded or sent until you tap the keyboard’s microphone. Off, the keyboard opens stella for every dictation.",
@@ -1067,6 +1072,11 @@
     "toggleList": "Show or hide the list"
   },
   "signIn": {
+    "continueWithApple": "Continue with Apple",
+    "continueWithEmail": "Continue with email",
+    "continueWithGoogle": "Continue with Google",
+    "continueWithMicrosoft": "Continue with Microsoft",
+    "continueWithSso": "Single sign-on (SSO)",
     "done": "Done",
     "errors": {
       "address": "Enter an https address, such as stella.example.com.",

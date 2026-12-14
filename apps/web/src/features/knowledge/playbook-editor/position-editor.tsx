@@ -1025,9 +1025,7 @@ const TierSection = ({
         >
           {icon}
         </span>
-        <span
-          className={cn("text-[13px] font-semibold", TIER_HEAD_CLASS[tone])}
-        >
+        <span className={cn("text-sm font-semibold", TIER_HEAD_CLASS[tone])}>
           {title}
         </span>
         <div className="ms-auto flex flex-wrap items-center justify-end gap-1">

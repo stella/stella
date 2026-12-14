@@ -58,6 +58,8 @@ describe("dictation preferences", () => {
       cleanup: true,
       style: "notes",
       translateTo: "en",
+      cleanupInstructions: "Use British spelling.",
+      cleanupModel: "anthropic::claude-haiku-4-5",
       microphone: "system",
       citations: "as-dictated",
     } as const;

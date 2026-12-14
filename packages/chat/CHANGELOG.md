@@ -1,5 +1,35 @@
 # @stll/chat
 
+## 0.6.50
+
+### Patch Changes
+
+- [#11130](https://github.com/stella/stella/pull/11130) [`9d3f1ef`](https://github.com/stella/stella/commit/9d3f1ef64b5d324d37a3601e5dd6beb520403254) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update the TanStack AI client to 1.5.
+
+## 0.6.49
+
+### Patch Changes
+
+- [#11124](https://github.com/stella/stella/pull/11124) [`ce1149a`](https://github.com/stella/stella/commit/ce1149ad1124949b0141aae782ca0e084eb3c5ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `valibot` to `1.6.0`, `lucide-react` to `1.89.0` and `use-intl` to `4.16.1`.
+- Updated dependencies [[`ec2c170`](https://github.com/stella/stella/commit/ec2c1706a697b4e56c6f381de27f802f9b9ce541), [`ce1149a`](https://github.com/stella/stella/commit/ce1149ad1124949b0141aae782ca0e084eb3c5ef)]:
+  - @stll/ui@0.117.1
+  - @stll/ai-catalog@0.23.1
+
+## 0.6.48
+
+### Patch Changes
+
+- Updated dependencies [[`a5a080a`](https://github.com/stella/stella/commit/a5a080a0fe1555e12477b0327f56b3e4954c52ff), [`a5a080a`](https://github.com/stella/stella/commit/a5a080a0fe1555e12477b0327f56b3e4954c52ff)]:
+  - @stll/ui@0.117.0
+  - @stll/ai-catalog@0.23.0
+
+## 0.6.47
+
+### Patch Changes
+
+- Updated dependencies [[`95f7cab`](https://github.com/stella/stella/commit/95f7cab30cef64d8fe84130ca9d0560295cadd05)]:
+  - @stll/ui@0.116.0
+
 ## 0.6.46
 
 ### Patch Changes

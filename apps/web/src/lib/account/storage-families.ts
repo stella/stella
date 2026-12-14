@@ -7,6 +7,7 @@ import {
   GUEST_ANNOTATIONS_STORAGE_KEY,
   LAW_HISTORY_STORAGE_KEY,
   LEGACY_GUEST_ANNOTATIONS_STORAGE_KEY,
+  MATTER_SKILL_PINS_PREFIX,
   MCP_OAUTH_REQUEST_STORAGE_KEY,
   READER_PROVISION_MODE_STORAGE_KEY,
 } from "@/lib/account/storage-keys";
@@ -155,6 +156,14 @@ const mergeStringLists = (raw: string, existing: string | null) => {
  * its owner leaves and why.
  */
 export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
+  // Skill ids the user pinned in a matter. Labels and content stay in the live catalog.
+  {
+    area: "local",
+    prefix: MATTER_SKILL_PINS_PREFIX,
+    restoration: "data",
+    owner: "scoped",
+    retention: "kept-for-owner",
+  },
   // The user's preferred heading depth in DOCX outlines.
   {
     area: "local",
@@ -424,6 +433,11 @@ export const DEVICE_STORAGE_FAMILIES = [
   },
   { area: "local", prefix: "stella-dev", restoration: "data" },
   { area: "local", prefix: "stella.session-signal", restoration: "data" },
+  {
+    area: "local",
+    prefix: "stella.library.reader.panes",
+    restoration: "layout",
+  },
   {
     area: "local",
     prefix: "stella:chat-turn-notifications",

@@ -1075,6 +1075,12 @@
       }
     },
     {
+      "id": "openai/gpt-6.3-astra",
+      "reasoning": {
+        "default_effort": "medium"
+      }
+    },
+    {
       "id": "openai/gpt-oss-120b",
       "reasoning": {
         "default_effort": "medium"
