@@ -1272,7 +1272,7 @@
       {
         "position": "root/1/1/0",
         "relation": "corpus_index_projection_states",
-        "nodeType": "Index Only Scan",
+        "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
       }
     ]
@@ -1320,7 +1320,7 @@
       {
         "position": "root/2/1/0",
         "relation": "corpus_index_projection_states",
-        "nodeType": "Index Only Scan",
+        "nodeType": "Index Scan",
         "index": "corpus_index_projection_states_pkey"
       }
     ]
