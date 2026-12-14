@@ -1138,9 +1138,11 @@
           "timeline": "Idővonalnézet"
         }
       },
+      "askAboutMatter": "Kérdés az ügyről",
       "matterDetails": "Ügy részletei",
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
       "nextDeadline": "Következő határidő",
+      "noUpcomingTasks": "Nincsenek közelgő feladatok",
       "openTasks": "Nyitott agenda",
       "recentActivity": "Legutóbbi tevékenység",
       "timeAndTeam": "Idő és csapat",

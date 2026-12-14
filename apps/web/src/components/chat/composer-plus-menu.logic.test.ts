@@ -8,11 +8,13 @@ import {
   chooseShortcutPopupSide,
   COMPOSER_MENU_SHORTCUT,
   contextMentionSearchKey,
+  prioritizePinnedSkills,
   resolveComposerMenuShortcut,
   SHORTCUT_POPUP_COMFORT_HEIGHT,
   SHORTCUT_POPUP_SIDE,
   shouldDrainSkillPages,
 } from "@/components/chat/composer-plus-menu.logic";
+import { getReservedChatCommands } from "@/lib/reserved-chat-commands";
 
 const baseOptions = {
   charBeforeCaret: null,
@@ -179,10 +181,49 @@ describe("resolveComposerMenuShortcut", () => {
   });
 });
 
+test("pins only reorder available skills and prompts while preserving commands and catalog order", () => {
+  const commands = getReservedChatCommands({ hasPersistedThread: true }).map(
+    (command) => ({ kind: "command", command }) as const,
+  );
+  const skill = (id: string) =>
+    ({
+      kind: "skill",
+      skill: { id, scope: "team", name: id, slug: id, description: id },
+    }) as const;
+  const prompt = {
+    kind: "prompt",
+    prompt: { id: "p", name: "p", scope: "private", body: "p" },
+  } as const;
+  const items = [...commands, skill("a"), prompt, skill("b"), skill("c")];
+  expect(prioritizePinnedSkills(items, new Set(["c", "missing", "p"]))).toEqual(
+    [...commands, prompt, skill("c"), skill("a"), skill("b")],
+  );
+  expect(prioritizePinnedSkills(items, undefined)).toEqual(items);
+});
+
 describe("shouldDrainSkillPages", () => {
+  test("requests an unloaded pin even before the user searches", () => {
+    const options = {
+      open: true,
+      isFetchingNextPage: false,
+      hasNextPage: true,
+      query: "",
+      missingPin: true,
+    };
+    expect(shouldDrainSkillPages(options)).toBe(true);
+    expect(shouldDrainSkillPages({ ...options, open: false })).toBe(false);
+    expect(
+      shouldDrainSkillPages({ ...options, isFetchingNextPage: true }),
+    ).toBe(false);
+    expect(shouldDrainSkillPages({ ...options, hasNextPage: false })).toBe(
+      false,
+    );
+  });
+
   test("keeps loading pages until a non-empty search reaches the end", () => {
     expect(
       shouldDrainSkillPages({
+        missingPin: false,
         hasNextPage: true,
         isFetchingNextPage: false,
         open: true,
@@ -195,12 +236,17 @@ describe("shouldDrainSkillPages", () => {
       { hasNextPage: true, isFetchingNextPage: true, open: true },
       { hasNextPage: true, isFetchingNextPage: false, open: false },
     ]) {
-      expect(shouldDrainSkillPages({ ...options, query: "conflict" })).toBe(
-        false,
-      );
+      expect(
+        shouldDrainSkillPages({
+          ...options,
+          missingPin: false,
+          query: "conflict",
+        }),
+      ).toBe(false);
     }
     expect(
       shouldDrainSkillPages({
+        missingPin: false,
         hasNextPage: true,
         isFetchingNextPage: false,
         open: true,
