@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Shipped static assets: every file under apps/*/public is copied into an
 // image or deployed as-is, so dead weight there costs every pull and deploy
-// while no import graph, typecheck or knip run can see it. Two checks:
+// while no import graph, typecheck or knip run can see it. Four checks:
 //
 // - Byte-identical raster files anywhere in the tree: keep one canonical file.
 // - Files under apps/*/public that no consumer names: no source, config, HTML
@@ -10,12 +10,23 @@
 //   not a template that assembles it), so this check and a reader's grep can
 //   both find the consumer. A file fetched by convention rather than by
 //   reference belongs in PUBLIC_ASSET_EXCEPTIONS with its reason.
+// - Tracked files that the product-media manifest pins: Git holds the hash, the
+//   download server holds the bytes (scripts/product-media.ts).
+// - Release notes that embed changelog media the manifest does not name. The
+//   file itself is ignored by Git, so nothing else would report it missing.
 
 import { panic } from "better-result";
 import nodePath from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
 import { createSha256 } from "@stll/sha256/bun";
+
+import {
+  CHANGELOG_MEDIA_PUBLIC_DIR,
+  isManifestMediaFile,
+  PRODUCT_MEDIA_MANIFEST_PATH,
+  readProductMediaManifestSync,
+} from "./product-media";
 
 const RASTER_EXTENSIONS = new Set([
   ".avif",
@@ -159,10 +170,6 @@ export const PUBLIC_ASSET_EXCEPTIONS: ReadonlyMap<RegExp, string> = new Map([
     /^apps\/landing\/public\/media\/products\/(?:case-law-search|contacts|import-export|invoicing|templates|time-tracking)(?:-dark)?\.png$/u,
     "product captures from #5964 for product pages not built yet; wire them into a page or delete them",
   ],
-  [
-    /^apps\/landing\/public\/media\/changelog\/[^/]+\.(?:mp4|webm|png)$/u,
-    "release demo videos and screenshots embedded by docs/changelog/*.md notes, which the changelog page and GitHub release notes render",
-  ],
 ]);
 
 const isConsumer = (filePath: string): boolean =>
@@ -205,7 +212,39 @@ export const findUnreferencedPublicAssets = async ({
     .toSorted(compareCodeUnit);
 };
 
-const listRepositoryFiles = (rootDir: string): string[] => {
+const RELEASE_NOTE = /^docs\/changelog\/v[^/]+\.md$/u;
+const CHANGELOG_MEDIA_URL =
+  /https:\/\/stll\.app\/(?<path>media\/changelog\/[^\s"'()<>?#]+)/gu;
+
+export type UnpinnedChangelogMedia = { note: string; path: string };
+
+export const findUnpinnedChangelogMedia = async ({
+  files,
+  pinnedPaths,
+  rootDir,
+}: {
+  files: readonly string[];
+  pinnedPaths: ReadonlySet<string>;
+  rootDir: string;
+}): Promise<UnpinnedChangelogMedia[]> => {
+  const embeds = await Promise.all(
+    files
+      .filter((filePath) => RELEASE_NOTE.test(filePath))
+      .map(async (note) => {
+        const file = Bun.file(nodePath.join(rootDir, note));
+        // A note deleted in the working tree is still listed by Git.
+        const text = (await file.exists()) ? await file.text() : "";
+        return [...text.matchAll(CHANGELOG_MEDIA_URL)].flatMap(({ groups }) =>
+          groups?.["path"] === undefined
+            ? []
+            : [{ note, path: groups["path"] }],
+        );
+      }),
+  );
+  return embeds.flat().filter(({ path }) => !pinnedPaths.has(path));
+};
+
+export const listRepositoryFiles = (rootDir: string): string[] => {
   const result = Bun.spawnSync(
     [
       "git",
@@ -229,10 +268,40 @@ const listRepositoryFiles = (rootDir: string): string[] => {
 const main = async (): Promise<number> => {
   const rootDir = nodePath.resolve(import.meta.dir, "..");
   const files = listRepositoryFiles(rootDir);
-  const [duplicates, unreferenced] = await Promise.all([
+  const trackedMedia = files.filter(isManifestMediaFile);
+  const [duplicates, unreferenced, unpinned] = await Promise.all([
     findDuplicateRasterAssets({ files, rootDir }),
-    findUnreferencedPublicAssets({ files, rootDir }),
+    findUnreferencedPublicAssets({
+      files: files.filter((filePath) => !isManifestMediaFile(filePath)),
+      rootDir,
+    }),
+    findUnpinnedChangelogMedia({
+      files,
+      pinnedPaths: new Set(
+        readProductMediaManifestSync(rootDir).changelogAssets.map(
+          ({ path }) => path,
+        ),
+      ),
+      rootDir,
+    }),
   ]);
+
+  if (trackedMedia.length > 0) {
+    console.error(
+      `public-assets: landing media tracked by Git. Run \`bun run marketing:media:manifest\`, commit ${PRODUCT_MEDIA_MANIFEST_PATH} and untrack each file with \`git rm --cached <file>\`; docs/changelog/README.md has the steps:`,
+    );
+    for (const filePath of trackedMedia) {
+      console.error(`  ${filePath}`);
+    }
+  }
+  if (unpinned.length > 0) {
+    console.error(
+      `public-assets: release notes embed media that ${PRODUCT_MEDIA_MANIFEST_PATH} does not name. Put the file in ${CHANGELOG_MEDIA_PUBLIC_DIR}/ and run \`bun run marketing:media:manifest\`; docs/changelog/README.md has the steps:`,
+    );
+    for (const { note, path } of unpinned) {
+      console.error(`  ${note}: ${path}`);
+    }
+  }
 
   if (duplicates.length > 0) {
     console.error(
@@ -256,7 +325,11 @@ const main = async (): Promise<number> => {
       console.error(`  ${size.toLocaleString("en-US")} bytes  ${filePath}`);
     }
   }
-  if (duplicates.length > 0 || unreferenced.length > 0) {
+  if (
+    [duplicates, unreferenced, trackedMedia, unpinned].some(
+      (findings) => findings.length > 0,
+    )
+  ) {
     return 1;
   }
   console.log(
