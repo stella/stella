@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { US_CODE_DASHED_SECTIONS } from "../src/us-code-dashed-sections";
+import { decodeSections, encodeSections } from "../src/us-code-section-codec";
 import { US_CODE_SECTIONS } from "../src/us-code-sections";
 import {
-  dashedTitlesOf,
   digestOfTitles,
-  encodeSections,
   readTitleSections,
   sectionsOfRun,
 } from "./us-code-sections";
@@ -61,11 +59,24 @@ describe("readTitleSections", () => {
       ]);
     }
   });
+});
 
-  test("numbers in a row are held by their ends", () => {
-    expect(
-      encodeSections(["1", "2", "3", "3a", "4", "*", "6", "7-1", "8"]),
-    ).toBe("1~3 3a 4 * 6 7-1 8");
+describe("the sections as held", () => {
+  test("a section is held by what it adds to the one before it", () => {
+    const sections =
+      "1 2 3 3a 4 * 6 7-1 8 9 2000e 2000e-1 2000f 2000 1981 1981a 1982";
+    const held = encodeSections(sections.split(" "));
+    expect(held).toBe("1~2 a 1 * 2 1-1 1~1 1991e e-1 f 0 =1981 a 1");
+    expect(decodeSections(held).join(" ")).toBe(sections);
+  });
+
+  test("every committed title reads back as it is held", () => {
+    for (const [number, held] of Object.entries(US_CODE_SECTIONS.titles)) {
+      expect([number, encodeSections(decodeSections(held))]).toEqual([
+        number,
+        held,
+      ]);
+    }
   });
 });
 
@@ -75,10 +86,5 @@ describe("the committed sections", () => {
     expect(digestOfTitles(US_CODE_SECTIONS.titles)).toBe(
       US_CODE_SECTIONS.digest,
     );
-  });
-
-  test("give the dashed ones a page reads without them", () => {
-    const dashed: Record<string, string> = US_CODE_DASHED_SECTIONS.titles;
-    expect(dashed).toEqual(dashedTitlesOf(US_CODE_SECTIONS.titles));
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { isUsCodeWork } from "./us-code-citations";
+import { decodeSections, UNCOUNTED_SECTIONS } from "./us-code-section-codec";
 import { sectionsOfRange, US_CODE_SECTION_LIST } from "./us-code-section-list";
 import { US_CODE_SECTIONS } from "./us-code-sections";
 
@@ -39,14 +40,12 @@ describe("the sections of the Code", () => {
     expect(US_CODE_SECTION_LIST.insertsAfter(42, "2000e")).toBe(true);
     expect(US_CODE_SECTION_LIST.insertsAfter(42, "1983a")).toBe(false);
     const misformed = Object.entries(US_CODE_SECTIONS.titles).flatMap(
-      ([title, sections]) =>
-        sections
-          .split(/[ ~]/u)
-          .filter(
-            (section) =>
-              section !== "*" &&
-              !isUsCodeWork({ code: "usc", title: Number(title), section }),
-          ),
+      ([title, held]) =>
+        decodeSections(held).filter(
+          (section) =>
+            section !== UNCOUNTED_SECTIONS &&
+            !isUsCodeWork({ code: "usc", title: Number(title), section }),
+        ),
     );
     expect(misformed).toEqual([]);
   });

@@ -22,7 +22,6 @@ import {
   usCodeWorkIdentifier,
   usSectionIdentity,
 } from "./us-code-citations";
-import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
 
@@ -176,7 +175,7 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  6: "0548ffb97819e8e7c25af499c363c8d7ab91faed1a14e2555145b2bd54d2662d",
+  6: "9889c5d3f35c3ee485638c2b992b36b963e6c3556a72d3310057bc63a5673570",
 };
 
 const targetsOf = (citations: readonly LocatedUsCodeCitation[]) =>
@@ -196,10 +195,7 @@ test("the revision pins citation spans, targets and publisher identities", () =>
     targetsOf(locateUsCodeCitations(text)),
   );
   const keyed = revisionFixture.texts.map((text) => {
-    const { citations, ...counts } = readUsCodeCitations(
-      text,
-      US_CODE_SECTION_LIST,
-    );
+    const { citations, ...counts } = readUsCodeCitations(text);
     return { ...counts, citations: targetsOf(citations) };
   });
   const identities = revisionFixture.addresses.map(usSectionIdentity);
@@ -230,16 +226,9 @@ describe("US code citations in federal opinions", () => {
         opinionId: snippet.opinionId,
         citations: readSnippet(
           snippet.text,
-          readUsCodeCitations(snippet.text, US_CODE_SECTION_LIST).citations,
+          readUsCodeCitations(snippet.text).citations,
         ),
       }).toEqual(golden[index] ?? { opinionId: -1, citations: [] });
-    }
-  });
-
-  test("a page without the whole list links the same citations", () => {
-    for (const { text } of snippets) {
-      const { citations } = readUsCodeCitations(text, US_CODE_SECTION_LIST);
-      expect(locateUsCodeCitations(text)).toEqual(citations);
     }
   });
 

@@ -15,7 +15,6 @@ import {
 } from "./us-code-citations";
 import type { LocatedUsCodeCitation } from "./us-code-citations";
 import { LISTED_PATHS_MAX, TEXT_LISTED_PATHS_MAX } from "./us-code-path-list";
-import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 
 /** `42 U.S.C. 1983(a)(1) et seq.`, then the printed span it was read from. */
 const read = (text: string): readonly [string, string][] =>
@@ -474,10 +473,7 @@ describe("readUsCodeCitations", () => {
       "the U.S.C. and its titles",
       "section 1915A of title 28, United States Code, governs",
     ].map((text) => {
-      const { citations, ranges, refused } = readUsCodeCitations(
-        text,
-        US_CODE_SECTION_LIST,
-      );
+      const { citations, ranges, refused } = readUsCodeCitations(text);
       return [text, citations.length, ranges, refused];
     });
     expect(counts).toEqual([
@@ -496,10 +492,7 @@ describe("readUsCodeCitations", () => {
 
 /** The sections with their paths, and what was left out: refused, unproven, undecided. */
 const keysOf = (text: string) => {
-  const { citations, refused, unproven, undecided } = readUsCodeCitations(
-    text,
-    US_CODE_SECTION_LIST,
-  );
+  const { citations, refused, unproven, undecided } = readUsCodeCitations(text);
   return [
     citations
       .map(
@@ -592,7 +585,6 @@ describe("sections announced", () => {
       ["28 U.S.C. §§ 1331-32-33", "1331", 1],
       ["28 U.S.C. §§ 1331—32—33", "1331", 1],
       ["6 U.S.C. §§ 242a-32-33", "242a-32", 1],
-      ["43 U.S.C. § 315a-12.5", "315a", 1],
       ["1 U.S.C. 1−1", "1", 1],
       // One printed number that is no section, and may be another's misprint.
       ["42 U.S.C. § 2000(e)-2", "", 1],
@@ -605,18 +597,38 @@ describe("sections announced", () => {
       ["Treas. Reg. § 1.117-\n\n        3(c).", "1.117-3(c)", 0],
       ["42 U.S.C. § 2000e-\n   5(f)", "2000e-5(f)", 0],
       ["12 C.F.R. § 1026.18—12 claims", "1026.18", 1],
-      // A dash is a range's where the part prints no section with one.
-      ["20 C.F.R. 404.1545-46", "404.1545", 1],
+      // A part with no dashed section: a range after a sign for several, and
+      // after any other a range or a section the part no longer has.
+      ["20 C.F.R. 404.1545-46", "", 1],
       ["20 C.F.R. §§ 404.1545-46", "404.1545", 1],
       ["20 C.F.R. §§ 404.1545-6", "404.1545", 1],
       ["20 C.F.R. §§ 404.1545 through 46", "404.1545", 1],
-      ["20 C.F.R. § 404.1520(d)-22", "404.1520(d)", 1],
-      ["20 C.F.R. § 416.971-76", "416.971", 1],
+      ["20 C.F.R. §§ 404.1520(d)-22", "404.1520(d)", 1],
+      ["20 C.F.R. § 404.1520(d)-22", "", 1],
+      ["20 C.F.R. § 416.971-76", "", 1],
+      ["20 C.F.R. § 404.1520-1", "", 1],
+      ["46 C.F.R. § 67.07-11", "", 1],
+      ["20 C.F.R. § 404.1520, 404.1571-76", "404.1520", 1],
       ["20 C.F.R. §§ 404.1520, 404.1571-76, 416.920", "404.1520", 1],
+      ["20 C.F.R. § 404.1520-404.1530", "404.1520 404.1530", 0],
+      ["20 C.F.R. § 404.1520-42 U.S.C. § 405(g)", "404.1520", 0],
+      // No section of the part is in force: nothing is known of its dashes.
+      ["45 C.F.R. §§ 9999.10-12", "", 1],
+      // A part with dashed sections, few or many: one section after its sign.
+      ["48 C.F.R. § 1404.804-70", "1404.804-70", 0],
+      // After a sign for several, one that no range can be taken for: its
+      // digits do not run on, or the list has it and not the range's end.
+      ["17 C.F.R. §§ 240.10b-5", "240.10b-5", 0],
+      ["26 C.F.R. §§ 1.401(k)-1", "1.401(k)-1", 0],
       ["48 C.F.R. §§ 31.205-41", "31.205-41", 0],
+      ["49 C.F.R. §§ 178.340-343", "", 1],
+      ["29 C.F.R. § 2520.102-30X3)", "", 1],
+      ["26 C.F.R. §§ 1.100-05", "", 1],
+      ["48 C.F.R. §§ 15.301-308", "", 1],
       ["48 C.F.R. § 31.205-41", "31.205-41", 0],
       ["48 C.F.R. §§ 31.205-41, 52.216-7", "31.205-41 52.216-7", 0],
-      ["48 C.F.R. §§ 15.300-08", "15.300", 1],
+      ["48 C.F.R. §§ 15.300-08", "", 1],
+      ["48 C.F.R. §§ 31.205-41, 15.301-308", "31.205-41", 1],
       ["40 C.F.R. § 86.1811-04", "86.1811-04", 0],
       ["Treas. Reg. § 1.1502-20", "1.1502-20", 0],
       ["17 C.F.R. § 210.4-10(c)", "210.4-10(c)", 0],
@@ -665,7 +677,23 @@ describe("sections announced", () => {
       // A note's mark after the sentence's point is no part of the number.
       ["42 U.S.C. § 1983.2 The", "1983", 0],
       ["42 U.S.C. § 2000e-16.8 In", "2000e-16", 0],
-      ["17 C.F.R. § 240.10b-5.20 Underlying", "240.10b-5", 0],
+      ["42 U.S.C. §§ 1981-1983.2 The", "1981 1983", 0],
+      // A point and digits that may be something else leave the number open:
+      // two digits, no new sentence, no section of the title, a regulation.
+      ["42 U.S.C. § 1983.25 The", "", 1],
+      ["42 U.S.C. § 1983.2 and", "", 1],
+      ["42 U.S.C. 1983.2 and", "", 1],
+      ["42 U.S.C. § 19833.2 The", "", 1],
+      ["26 U.S.C. § 1.6 The", "", 1],
+      ["26 U.S.C. § 61.1 The", "", 1],
+      ["17 U.S.C. § 240.1 The", "", 1],
+      ["17 U.S.C. § 240.10 The", "", 1],
+      ["43 U.S.C. § 315a-12.5", "", 1],
+      ["42 U.S.C. §§ 1981, 1983.25", "1981", 1],
+      ["17 C.F.R. § 240.10b-5.1 The", "", 1],
+      ["17 C.F.R. 240.10b-5.1 The", "", 1],
+      ["17 C.F.R. § 240.10b-5.20 Underlying", "", 1],
+      ["49 C.F.R. § 571.208.1 NHTSA", "", 1],
       // A connector or an em dash against the number; any other word.
       ["11 U.S.C. §§ 101through150", "101 150", 0],
       ["11 U.S.C. §§ 101and 362", "101 362", 0],
@@ -688,7 +716,10 @@ describe("sections announced", () => {
       ["42 U.S.C. 2018 Supp. III", "", 1],
       // A number before the sign is the page's, a misprint or the edition.
       ["28 U.S.C. 8 § 1331", "1331", 0],
-      ["21 U.S.C. 10 years\n §§ 841(a)(1)", "841(a)(1)", 0],
+      ["42 U.S.C. 1983 § 1988", "1988", 1],
+      // A term is none of the page's numbers.
+      ["42 U.S.C. 1983 months\n§ 1988", "1983", 0],
+      ["21 U.S.C. 841 years § 846", "841", 0],
       ["under 28 U.S.C.\n24\n\n§ 1915A(a).", "1915a(a)", 0],
       ["28 U.S.C. 8 Section 1331", "", 1],
       ["28 U.S.C. 1331 F.3d", "", 1],

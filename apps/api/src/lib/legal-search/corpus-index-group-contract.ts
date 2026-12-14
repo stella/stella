@@ -35,7 +35,7 @@ import {
   US_CODE_SECTION_LIST_DIGEST,
   US_CODE_SECTION_LIST_RELEASE,
 } from "@stll/legal-atlas/us-code-section-list";
-import { US_REGULATION_DASHED_PARTS } from "@stll/legal-atlas/us-regulation-parts";
+import { US_REGULATION_PARTS } from "@stll/legal-atlas/us-regulation-parts";
 
 import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
@@ -109,8 +109,8 @@ type UsCodeReaderKeySource = {
     digest: typeof US_CODE_SECTION_LIST_DIGEST;
   };
   regulationParts: {
-    date: typeof US_REGULATION_DASHED_PARTS.date;
-    digest: typeof US_REGULATION_DASHED_PARTS.digest;
+    date: typeof US_REGULATION_PARTS.date;
+    digest: typeof US_REGULATION_PARTS.digest;
   };
   keyBuilderDigest: string;
 };
@@ -430,8 +430,8 @@ const provisionKeySourceOf = (
           digest: US_CODE_SECTION_LIST_DIGEST,
         },
         regulationParts: {
-          date: US_REGULATION_DASHED_PARTS.date,
-          digest: US_REGULATION_DASHED_PARTS.digest,
+          date: US_REGULATION_PARTS.date,
+          digest: US_REGULATION_PARTS.digest,
         },
         keyBuilderDigest: usKeyBuilderDigest(),
       };

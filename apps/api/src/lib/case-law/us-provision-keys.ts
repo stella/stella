@@ -6,7 +6,7 @@
  * clock enters them. The same text under the same reader revision
  * (`US_CODE_READER_REVISION`), the same lists of the Code's sections
  * (`US_CODE_SECTION_LIST_DIGEST`) and of the regulations' dashed parts
- * (`US_REGULATION_DASHED_PARTS`), and the same key builder
+ * (`US_REGULATION_PARTS`), and the same key builder
  * (`usKeyBuilderDigest`) gives the same keys.
  */
 
@@ -23,10 +23,7 @@ import {
   usCodeReference,
   usCodeWorkIdentifier,
 } from "@stll/legal-atlas/us-code-citations";
-import {
-  sectionsOfRange,
-  US_CODE_SECTION_LIST,
-} from "@stll/legal-atlas/us-code-section-list";
+import { sectionsOfRange } from "@stll/legal-atlas/us-code-section-list";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -221,7 +218,7 @@ export const usProvisionKeysOfTexts = (
   let unproven = 0;
   let undecided = 0;
   for (const text of texts) {
-    const read = readUsCodeCitations(text, US_CODE_SECTION_LIST);
+    const read = readUsCodeCitations(text);
     ranges += read.ranges;
     refused += read.refused;
     unproven += read.unproven;
@@ -329,9 +326,7 @@ export const usKeyBuilderDigest = (): string => {
     JSON.stringify(
       Object.entries(builderSamples()).map(([name, texts]) => ({
         name,
-        read: texts.map((text) =>
-          readUsCodeCitations(text, US_CODE_SECTION_LIST),
-        ),
+        read: texts.map((text) => readUsCodeCitations(text)),
         built: usProvisionKeysOfTexts(texts),
       })),
     ),

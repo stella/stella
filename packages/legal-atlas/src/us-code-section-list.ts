@@ -2,26 +2,10 @@
  * The sections of the United States Code in the order its publisher prints
  * them, for what a citation alone does not say: whether a dashed number is a
  * section, and which sections a range runs over.
- *
- * Apart from the reader (`us-code-citations.ts`) because of its size: a page
- * in the browser reads citations without it.
  */
 
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-
-import type { UsCodeSectionList } from "./us-code-section-range";
+import { decodeSections, UNCOUNTED_SECTIONS } from "./us-code-section-codec";
 import { US_CODE_SECTIONS } from "./us-code-sections";
-
-/**
- * Stands between the two ends of a repealed run whose heading does not say
- * which sections it covers (`343a...343c-1`).
- */
-const UNCOUNTED = "*";
-/** `1331~1349`: whole numbers printed one after another. */
-const NUMBERS = /^(?<first>\d+)~(?<last>\d+)$/u;
-
-const wholeNumber = (digits: string | undefined): number | null =>
-  parseIntegerToken(digits, { sign: "unsigned" }).unwrapOr(null);
 
 type TitleSections = {
   order: readonly string[];
@@ -36,26 +20,16 @@ type TitleSections = {
 
 const LETTERED_DASHED = /^(?<near>\d+)[a-z]+(?<tail>-.+)$/u;
 
-const decode = (printed: string): TitleSections => {
+const decode = (held: string): TitleSections => {
   const order: string[] = [];
   const uncounted: number[] = [];
   let runs = 0;
-  const add = (section: string): void => {
-    order.push(section);
-    uncounted.push(runs);
-  };
-  for (const token of printed.split(" ")) {
-    const run = NUMBERS.exec(token)?.groups;
-    const first = wholeNumber(run?.["first"]);
-    const last = wholeNumber(run?.["last"]);
-    if (first !== null && last !== null) {
-      for (let number = first; number <= last; number += 1) {
-        add(String(number));
-      }
-    } else if (token === UNCOUNTED) {
+  for (const section of decodeSections(held)) {
+    if (section === UNCOUNTED_SECTIONS) {
       runs += 1;
     } else {
-      add(token);
+      order.push(section);
+      uncounted.push(runs);
     }
   }
   return {
@@ -79,9 +53,7 @@ const decode = (printed: string): TitleSections => {
   };
 };
 
-const PRINTED = new Map<string, string>(
-  Object.entries(US_CODE_SECTIONS.titles),
-);
+const HELD = new Map<string, string>(Object.entries(US_CODE_SECTIONS.titles));
 const decoded = new Map<number, TitleSections>();
 
 const titleSections = (title: number): TitleSections | null => {
@@ -89,21 +61,28 @@ const titleSections = (title: number): TitleSections | null => {
   if (known !== undefined) {
     return known;
   }
-  const printed = PRINTED.get(String(title));
-  if (printed === undefined) {
+  const held = HELD.get(String(title));
+  if (held === undefined) {
     return null;
   }
-  const sections = decode(printed);
+  const sections = decode(held);
   decoded.set(title, sections);
   return sections;
 };
 
 /** The publisher's list, as the citation reader asks it. */
-export const US_CODE_SECTION_LIST: UsCodeSectionList = {
-  names: (title, section) => titleSections(title)?.places.has(section) ?? false,
-  insertsAfter: (title, base) =>
+export const US_CODE_SECTION_LIST = {
+  /** Whether the title lists `section`, repealed or in force. */
+  names: (title: number, section: string): boolean =>
+    titleSections(title)?.places.has(section) ?? false,
+  /** Whether the title lists dashed sections after `base` (`2000e-2`). */
+  insertsAfter: (title: number, base: string): boolean =>
     titleSections(title)?.insertedAfter.has(base) ?? false,
-  insertsLettered: (title, near, tail) =>
+  /**
+   * Whether the title lists `near`, letters, a dash and `tail` as one section:
+   * 2000e-5 for `2000` and `5`, which a print that lost the letter leaves.
+   */
+  insertsLettered: (title: number, near: string, tail: string): boolean =>
     titleSections(title)?.unlettered.has(`${near}-${tail}`) ?? false,
 };
 

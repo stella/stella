@@ -1,4 +1,4 @@
-import { US_CODE_DASHED_SECTIONS } from "./us-code-dashed-sections";
+import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 
 /**
  * What a dash, or a word such as `to`, makes of two numbers of the United
@@ -13,26 +13,12 @@ import { US_CODE_DASHED_SECTIONS } from "./us-code-dashed-sections";
  * plural sign and only where the title lists both ends.
  */
 
-/** The sections a title of the Code lists, as far as a reading needs them. */
-export type UsCodeSectionList = {
-  /** Whether the title lists `section`, repealed or in force. */
-  names: (title: number, section: string) => boolean;
-  /** Whether the title lists dashed sections after `base` (`2000e-2`). */
-  insertsAfter: (title: number, base: string) => boolean;
-  /**
-   * Whether the title lists `near`, letters, a dash and `tail` as one section:
-   * 2000e-5 for `2000` and `5`, which a print that lost the letter leaves.
-   */
-  insertsLettered: (title: number, near: string, tail: string) => boolean;
-};
-
 /** Whether the citation announces one section or several (`§§`). */
 export type Announced = "one" | "several";
 
 const LAST_PART = /^(?<head>.*-)?(?<digits>\d+)(?<letters>[a-z]*)$/u;
 const PART = /^(?<digits>\d+)(?<letters>[a-z]*)$/u;
 const NUMBER_ALONE = /^\d+(?:-|$)/u;
-const NUMBER_ALONE_DASHED = /^\d+-/u;
 /** One letter, or one repeated, as the Code letters its inserted sections. */
 const LETTERED = /^\d+(?:(?<letter>[a-z])\k<letter>{0,3})?$/u;
 
@@ -90,7 +76,6 @@ const staysOnNumber = (near: string, far: string): boolean => {
 };
 
 type PrintedPair = {
-  sections: UsCodeSectionList;
   title: number;
   announced: Announced;
   near: string;
@@ -100,7 +85,6 @@ type PrintedPair = {
 
 /** The far end a shortened print names, where the title lists both ends. */
 const listedEnd = ({
-  sections,
   title,
   announced,
   near,
@@ -109,8 +93,8 @@ const listedEnd = ({
   const far = completedEnd(near, printed);
   return far !== null &&
     announced === "several" &&
-    sections.names(title, near) &&
-    sections.names(title, far)
+    US_CODE_SECTION_LIST.names(title, near) &&
+    US_CODE_SECTION_LIST.names(title, far)
     ? far
     : null;
 };
@@ -185,8 +169,8 @@ const isInsertedAfterLetters = (near: string, printed: string): boolean => {
  * list does not name (`1331-2`, `2201-02`) is taken for no section.
  */
 export const isDashedSection = (dash: PrintedDash): boolean => {
-  const { sections, title, near, printed, setOff } = dash;
-  if (sections.names(title, `${near}-${printed}`)) {
+  const { title, near, printed, setOff } = dash;
+  if (US_CODE_SECTION_LIST.names(title, `${near}-${printed}`)) {
     return true;
   }
   return (
@@ -195,15 +179,10 @@ export const isDashedSection = (dash: PrintedDash): boolean => {
 };
 
 /** Whether a section printed whole, after a single sign or none, is one. */
-export const isPrintedSection = (
-  sections: UsCodeSectionList,
-  title: number,
-  section: string,
-): boolean =>
+export const isPrintedSection = (title: number, section: string): boolean =>
   section.split("-").every((part) => LETTERED.test(part)) &&
   dashesOf(section).every(({ near, tail }) =>
     isDashedSection({
-      sections,
       title,
       announced: "one",
       near,
@@ -211,27 +190,3 @@ export const isPrintedSection = (
       setOff: false,
     }),
   );
-
-const DASHED = new Map<string, ReadonlySet<string>>(
-  Object.entries(US_CODE_DASHED_SECTIONS.titles).map(([title, sections]) => [
-    title,
-    new Set(sections.split(" ")),
-  ]),
-);
-
-/**
- * What is known without the whole list, which is too large for a page in the
- * browser: the dashed sections whose number carries no letters. Any other
- * section printed as the Code prints them is taken to exist, so this names
- * links, which lead nowhere where it does not, and never an index's keys.
- */
-export const DASHED_SECTION_LIST: UsCodeSectionList = {
-  names: (title, section) =>
-    DASHED.get(String(title))?.has(section) === true ||
-    (!NUMBER_ALONE_DASHED.test(section) &&
-      dashesOf(section).every(({ near, tail }) =>
-        isInsertedAfterLetters(near, tail),
-      )),
-  insertsAfter: () => true,
-  insertsLettered: (_title, _near, tail) => leadingDigits(tail).length === 1,
-};

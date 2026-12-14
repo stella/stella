@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { US_REGULATION_DASHED_PARTS } from "../src/us-regulation-parts";
+import { US_REGULATION_PARTS } from "../src/us-regulation-parts";
 import {
-  dashedPartsOf,
   digestOfParts,
+  partsOfSections,
   sectionsOfStructure,
+  titlesOfFiles,
 } from "./us-regulation-parts";
 
 describe("sectionsOfStructure", () => {
@@ -30,33 +31,91 @@ describe("sectionsOfStructure", () => {
   });
 });
 
-describe("dashedPartsOf", () => {
-  test("gives the parts in order, and marks the ones with a zero", () => {
-    expect(
-      dashedPartsOf([
-        "86.1811-04",
-        "86.1",
-        "31.205-41",
-        "1.401(k)-1",
-        "1.61-1",
-        "404.1545",
-      ]),
-    ).toBe("1 31 86-0");
-  });
-
-  test("a part with one dashed section among many is none of them", () => {
+describe("partsOfSections", () => {
+  test("one dashed section in force makes its part one with dashes", () => {
     const plain = Array.from(
-      { length: 10 },
+      { length: 400 },
       (_, index) => `60.${String(index + 1)}`,
     );
-    expect(dashedPartsOf([...plain, "60.5-1"])).toBe("");
-    expect(dashedPartsOf([...plain.slice(1), "60.5-1"])).toBe("60");
+    expect(partsOfSections(plain)).toMatchObject({
+      never: "60",
+      sometimes: "",
+    });
+    expect(partsOfSections([...plain, "60.5-1"])).toMatchObject({
+      never: "",
+      sometimes: "60",
+    });
+  });
+
+  test("a heading over several sections is no dash of theirs", () => {
+    expect(partsOfSections(["721.10-721.12"])).toEqual({
+      never: "721",
+      sometimes: "",
+      certain: "",
+    });
+  });
+
+  test("a section is certain where its digits run on and no range ends there", () => {
+    expect(
+      partsOfSections([
+        "404.1545",
+        "240.10b-5",
+        "31.205-42",
+        "31.205-41",
+        "31.205-41a",
+        "15.300-8",
+        "15.308",
+        "1.61-2T",
+        "1.71-2T",
+        "1.72",
+        "86.1811-11",
+      ]),
+    ).toEqual({
+      never: "404",
+      sometimes: "1 14 16 55 154",
+      certain: "1.61-2T 31.205-41,41a,42",
+    });
   });
 });
 
-test("the committed parts state the digest of what they hold", () => {
-  expect(US_REGULATION_DASHED_PARTS.date).toMatch(/^\d{4}-\d\d-\d\d$/u);
-  expect(digestOfParts(US_REGULATION_DASHED_PARTS.titles)).toBe(
-    US_REGULATION_DASHED_PARTS.digest,
+describe("the committed parts", () => {
+  test("state their date and the digest of what they hold and how it was derived", () => {
+    const { date, digest, titles } = US_REGULATION_PARTS;
+    expect(date).toMatch(/^\d{4}-\d\d-\d\d$/u);
+    expect(digestOfParts(titles)).toBe(digest);
+    expect(
+      digestOfParts(titles, (sections) => ({
+        ...partsOfSections(sections),
+        certain: "",
+      })),
+    ).not.toBe(digest);
+  });
+
+  test("hold every title in order but the reserved one", () => {
+    expect(Object.keys(US_REGULATION_PARTS.titles).map(Number)).toEqual(
+      Array.from({ length: 50 }, (_, at) => at + 1).filter(
+        (title) => title !== 35,
+      ),
+    );
+  });
+});
+
+describe("titlesOfFiles", () => {
+  const names = Object.keys(US_REGULATION_PARTS.titles).map(
+    (title) => `title-${title}.json`,
   );
+
+  test("orders the titles whatever order the directory gives", () => {
+    expect(titlesOfFiles([...names.toReversed(), "notes.txt"])).toEqual(
+      names.map((name) => ({ title: Number(/\d+/u.exec(name)?.[0]), name })),
+    );
+  });
+
+  test("fails where a title is missing", () => {
+    expect(() =>
+      titlesOfFiles(
+        names.filter((name) => name !== "title-48.json" && name !== names[0]),
+      ),
+    ).toThrow("No structure for title 1, 48");
+  });
 });

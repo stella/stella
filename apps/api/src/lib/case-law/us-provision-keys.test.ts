@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
 import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
+import { assertProperty, propertySeed } from "@stll/property-testing";
 
 import { PROVISION_KEYS_MAX_COUNT } from "@/api/lib/case-law/provision-keys";
 import {
@@ -126,6 +129,48 @@ test("what a text leaves open gives no key and is counted", () => {
     unproven: 1,
     undecided: 1,
   });
+});
+
+test("a page links the works a decision is keyed by", () => {
+  assertProperty(
+    "a page links the works a decision is keyed by",
+    fc.property(
+      fc.constantFrom(
+        "28 U.S.C. % 1331",
+        "42 U.S.C. % 2000e",
+        "43 U.S.C. % 315a",
+        "26 U.S.C. % 61",
+        "20 C.F.R. % 404.1545",
+        "46 C.F.R. % 67.07",
+        "48 C.F.R. % 31.205",
+        "49 C.F.R. % 178.340",
+      ),
+      fc.constantFrom("§", "§§", "sec."),
+      fc.constantFrom("-", "\u2013", " \u2014 ", ".", ", ", "(a)-"),
+      fc.integer({ min: 1, max: 9999 }).map(String),
+      fc.constantFrom(".", " The court", " claims", ".2 The", "(b)"),
+      (cited, marker, separator, tail, following) => {
+        const text = `${cited.replace("%", () => marker)}${separator}${tail}${following}`;
+        const { keys, ranges } = usProvisionKeysOfTexts([text]);
+        // A range is keyed by the sections between its ends as well.
+        fc.pre(ranges === 0);
+        expect([
+          text,
+          ...new Set(keys.map((key) => key.slice(0, key.indexOf("|")))),
+        ]).toEqual([
+          text,
+          ...[
+            ...new Set(
+              PROVISION_CITATION_GRAMMARS.USA.locateAbbreviatedProvisions(
+                text,
+              ).map(({ abbreviation }) => abbreviation.canonicalAbbreviation),
+            ),
+          ].toSorted(),
+        ]);
+      },
+    ),
+    { numRuns: 1000, seed: propertySeed() },
+  );
 });
 
 test("a citation printed again changes neither the keys nor what the bound drops", () => {

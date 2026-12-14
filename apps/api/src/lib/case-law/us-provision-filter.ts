@@ -13,7 +13,6 @@ import {
   isConcurrentUsCodeSection,
   readUsCodeCitations,
 } from "@stll/legal-atlas/us-code-citations";
-import { US_CODE_SECTION_LIST } from "@stll/legal-atlas/us-code-section-list";
 
 import {
   provisionKey,
@@ -57,10 +56,7 @@ const refused = (reason: UsProvisionRefusalReason): UsProvisionFilterRead => ({
  * not name.
  */
 export const readUsProvisionFilter = (text: string): UsProvisionFilterRead => {
-  const { citations, ranges, unproven, undecided } = readUsCodeCitations(
-    text,
-    US_CODE_SECTION_LIST,
-  );
+  const { citations, ranges, unproven, undecided } = readUsCodeCitations(text);
   const [citation, ...others] = citations;
   if (citation === undefined) {
     return refused("no_section");
