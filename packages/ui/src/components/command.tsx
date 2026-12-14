@@ -54,6 +54,8 @@ const CommandDialogPopup = ({
   />
 );
 
+const COMMAND_ROW_ICON_LAYOUT = "gap-2 [&_svg:not([class*='size-'])]:size-4";
+
 type CommandInputProps = Omit<AutocompletePrimitive.Input.Props, "size"> & {
   size?: ControlSize | number;
   wrapperClassName?: string;
@@ -84,10 +86,16 @@ const CommandInput = ({
   };
   return (
     <div
-      className={cn("flex min-w-0 flex-1 items-center gap-3", wrapperClassName)}
+      className={cn(
+        "flex min-w-0 flex-1 items-center",
+        size === CONTROL_SIZE.sm
+          ? COMMAND_ROW_ICON_LAYOUT
+          : "gap-3 [&_svg]:size-5",
+        wrapperClassName,
+      )}
       data-slot="command-input-wrapper"
     >
-      <SearchIcon className="text-muted-foreground size-5 shrink-0" />
+      <SearchIcon className="text-muted-foreground shrink-0" />
       <AutocompletePrimitive.Input
         className={cn(
           "placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-base outline-none disabled:cursor-not-allowed disabled:opacity-64 sm:text-sm",
@@ -180,7 +188,7 @@ const CommandCollection = (props: AutocompletePrimitive.Collection.Props) => (
 );
 
 const commandItemVariants = cva(
-  "data-highlighted:bg-accent data-highlighted:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  `data-highlighted:bg-accent data-highlighted:text-accent-foreground relative flex cursor-default items-center rounded-md px-2 py-1.5 text-sm outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${COMMAND_ROW_ICON_LAYOUT}`,
   {
     defaultVariants: { size: "default" },
     variants: {

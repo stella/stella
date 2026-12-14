@@ -56,17 +56,13 @@ const applyCrop = (
       }
     }
   })();
+  // Base the new crop on the source CropBox, matching the visible page the
+  // user adjusted, so a non-zero origin crops to the intended fraction too.
   const sourceBox = page.getCropBox();
-  // LibPDF currently exposes the upper-right coordinates through Rectangle's
-  // `width`/`height` fields. Subtract the lower-left origin so non-zero
-  // CropBox origins crop to the intended fraction too. Base the new crop on
-  // the source CropBox, matching the visible page the user adjusted.
-  const sourceWidth = sourceBox.width - sourceBox.x;
-  const sourceHeight = sourceBox.height - sourceBox.y;
-  const x = sourceBox.x + sourceWidth * sourceCrop.x;
-  const y = sourceBox.y + sourceHeight * sourceCrop.y;
-  const width = sourceWidth * sourceCrop.width;
-  const height = sourceHeight * sourceCrop.height;
+  const x = sourceBox.x + sourceBox.width * sourceCrop.x;
+  const y = sourceBox.y + sourceBox.height * sourceCrop.y;
+  const width = sourceBox.width * sourceCrop.width;
+  const height = sourceBox.height * sourceCrop.height;
   page.dict.set(
     PdfName.of("CropBox"),
     PdfArray.of(

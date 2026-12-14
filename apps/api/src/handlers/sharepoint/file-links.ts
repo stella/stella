@@ -624,6 +624,8 @@ const DOCUMENT_LINK_COLUMNS = {
   seenAt: sharepointFileLinks.seenAt,
   observedAt: sharepointFileLinks.observedAt,
   failureCode: sharepointFileLinks.failureCode,
+  remoteEtag: sharepointFileLinks.remoteEtag,
+  remoteCtag: sharepointFileLinks.remoteCtag,
   remoteContentHash: sharepointFileLinks.remoteContentHash,
   syncedVersionId: sharepointFileLinks.syncedVersionId,
   generation: sharepointFileLinks.generation,

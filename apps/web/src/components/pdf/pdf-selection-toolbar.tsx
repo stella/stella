@@ -50,7 +50,7 @@ export const PDF_SELECTION_CHAT = {
   fileChat: "file-chat",
   none: "none",
 } as const;
-export type PdfSelectionChat =
+type PdfSelectionChat =
   (typeof PDF_SELECTION_CHAT)[keyof typeof PDF_SELECTION_CHAT];
 
 type PdfSelectionDocument = PdfCitedDocument & {
