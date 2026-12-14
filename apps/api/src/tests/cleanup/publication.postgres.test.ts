@@ -11,7 +11,8 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { openPublication } from "./publication";
 
 const databaseUrl = process.env["DATABASE_URL"];
-if (!databaseUrl || process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true") {
+const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+if (!databaseUrl || !runPostgresTests) {
   describe.skip("file publication and recovery", () => {
     test("requires the local Postgres test runner", () => {});
   });
