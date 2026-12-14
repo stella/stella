@@ -1,3 +1,4 @@
+// parser-output-unchanged: The rejection tag distinguishes a held CourtListener record without changing published payloads.
 // parser-output-unchanged: the replay rejection values move unchanged from ingestion-types.
 /**
  * Why a stored payload produced no result. Enumerated so a caller can report
@@ -15,6 +16,8 @@ export const STORED_RAW_REPARSE_REJECTION = {
   UNSUPPORTED_CONTENT: "unsupported-content",
   /** The payload parsed to nothing that could be stored as a decision. */
   NO_DOCUMENT: "no-document",
+  /** Repeated primary text makes the decision's structure ambiguous. */
+  UNRESOLVED_OVERLAP: "unresolved-overlap",
   /** The payload is a supplement to another decision, not one of its own. */
   SUPPLEMENT: "supplement",
 } as const;

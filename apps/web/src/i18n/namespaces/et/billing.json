@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Kinnita aeg",
       "discard": "Loobu taimerist",
+      "discardConfirmAction": "Loobu taimerist",
+      "discardConfirmDescription": "See eemaldab taimeri ja selle salvestatud aja ilma ajakannet loomata.",
+      "discardConfirmTitle": "Kas loobuda sellest taimerist?",
+      "durationSummary": "Töötatud {elapsed} · arveldatav {billedMinutes} min",
       "matterInaccessible": "Valige toimik, millele teil on juurdepääs.",
       "narrativeRequired": "Enne aja kinnitamist lisage kirjeldus.",
       "pause": "Peata",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Kogusumma",
       "totalEntries": "{count, plural, one {# kirje} other {# kirjet}}",
+      "unsavedLineEdits": "Salvestage või lähtestage enne lõplikku vormistamist salvestamata rea muudatused.",
       "void": "Tühista"
     },
     "loading": "Laadimine…",

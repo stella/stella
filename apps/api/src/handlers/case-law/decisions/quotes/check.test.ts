@@ -6,6 +6,7 @@ import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-r
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { readDecisionTextMetadata } from "@stll/case-law-ingestion-core/decision-text";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
@@ -103,10 +104,81 @@ test("a quotation verifies exact text and exposes fuzzy alterations", () => {
   }
 });
 
+test("quotation anchors prefer the primary and never combine two editions", () => {
+  const shared = "The order stands.";
+  const primary = `Costs are awarded. ${shared}`;
+  const other = `${shared} Rehearing was denied.`;
+  const paragraph = (plainText: string, index: number) =>
+    ({
+      type: "paragraph",
+      id: `row-${index}`,
+      anchorId: `p-${index}`,
+      number: 1,
+      plainText,
+      inlines: [{ type: "text", text: plainText }],
+    }) satisfies DocumentAst["blocks"][number];
+  const documentAst = {
+    version: 1,
+    source: {
+      system: "courtlistener",
+      documentId: "14",
+      webUrl: "",
+      printUrl: "",
+    },
+    metadata: {
+      caseNumber: null,
+      ecli: null,
+      court: null,
+      decisionDate: null,
+      decisionType: null,
+      keywords: [],
+      statutes: [],
+    },
+    blocks: [paragraph(primary, 0)],
+    furtherEditions: [{ sourceRowId: "19", blocks: [paragraph(other, 1)] }],
+  } satisfies DocumentAst;
+  const read = { ...readOf(), documentAst };
+  expect(verify(read, shared)).toMatchObject({
+    status: "exact",
+    segments: [
+      {
+        occurrences: [
+          {
+            start: `¶ 1 ${primary}`.indexOf(shared),
+            paragraphs: [
+              { position: 1, url: expect.stringMatching(/#par=1$/u) },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(verify(read, "Rehearing was denied.")).toMatchObject({
+    status: "exact",
+    segments: [
+      {
+        occurrences: [
+          {
+            otherEdition: "19",
+            paragraphs: [{ position: 2, url: expect.stringMatching(/#p-1$/u) }],
+          },
+        ],
+      },
+    ],
+  });
+  expect(
+    verify(read, "Costs are awarded. ... Rehearing was denied.").verified,
+  ).toBe(false);
+  expect(verify(read, "Other edition").verified).toBe(false);
+});
+
 test("an absent quote is not_found and unreadable text is cannot_verify", () => {
   expect(
     verify(readOf(), "Zcela odlišná citace právního závěru."),
-  ).toMatchObject({ status: "not_found", verified: false });
+  ).toMatchObject({
+    status: "not_found",
+    verified: false,
+  });
   expect(
     verify(
       { ...readOf(), documentReadFailed: true, fulltext: null },

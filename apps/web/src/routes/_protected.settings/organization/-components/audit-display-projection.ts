@@ -237,6 +237,8 @@ export const AUDIT_RESOURCE_PROJECTIONS = {
     "settings.organization.auditResourceKinds.workspace_member",
   [AUDIT_RESOURCE_TYPE.WORK_OBLIGATION]:
     "settings.organization.auditResourceKinds.work_obligation",
+  [AUDIT_RESOURCE_TYPE.LIBRARY_WORK]: "internalLibrary.title",
+  [AUDIT_RESOURCE_TYPE.LIBRARY_EDITION]: "internalLibrary.editionLabel",
 } as const satisfies Record<AuditResourceType, TranslationKey>;
 
 export const isAuditAction = (value: string): value is AuditAction =>

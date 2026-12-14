@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -12,6 +14,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DialogFooter, DialogFormState, DialogPanel } from "@stll/ui/dialog";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { queryView } from "@/lib/query-view.logic";
@@ -83,12 +86,67 @@ export const SharepointAccessWarningDialog = ({
   );
 };
 
-/** Who the matter's visibility lets in, and everyone else who can open it. */
-export const SharepointMatterReaders = ({
-  workspaceId,
-}: {
+type SharepointAccessWarningStepProps = {
   workspaceId: string;
-}) => {
+  /** The action the member confirms, such as importing. */
+  confirmLabel: string;
+  /** Where declining leads, such as back to the picker. */
+  dismissLabel: string;
+  pending: boolean;
+  onConfirm: () => void;
+  onDismiss: () => void;
+};
+
+/**
+ * The same question asked inside a dialog the member already has open, in
+ * place of its content: a second modal over it would fight it for focus.
+ */
+export const SharepointAccessWarningStep = ({
+  workspaceId,
+  confirmLabel,
+  dismissLabel,
+  pending,
+  onConfirm,
+  onDismiss,
+}: SharepointAccessWarningStepProps) => {
+  const t = useTranslations();
+  const titleId = useId();
+  return (
+    <>
+      <DialogFormState dirty />
+      <DialogPanel className="flex min-h-80 flex-col gap-3">
+        <section
+          aria-labelledby={titleId}
+          className="flex flex-col gap-2 text-sm"
+        >
+          <h3 className="font-medium" id={titleId}>
+            {t("sharepoint.accessWarning.title")}
+          </h3>
+          <p className="text-pretty">
+            {t("sharepoint.accessWarning.description")}
+          </p>
+          <SharepointMatterReaders workspaceId={workspaceId} />
+        </section>
+      </DialogPanel>
+      <DialogFooter>
+        <Button
+          disabled={pending}
+          disabledReason={t("common.saving")}
+          onClick={onDismiss}
+          variant="ghost"
+        >
+          {dismissLabel}
+        </Button>
+        <Button loading={pending} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};
+
+/** Who the matter's visibility lets in, and everyone else who can open it. */
+const SharepointMatterReaders = ({ workspaceId }: { workspaceId: string }) => {
   const t = useTranslations();
   const viewer = useSharepointViewer();
   const view = queryView(

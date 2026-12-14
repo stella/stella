@@ -73,6 +73,7 @@ const textSourceSchema = v.picklist(["ast", "fulltext"]);
 const segmentsSchema = <T extends v.GenericSchema>(segment: T) =>
   v.pipe(v.array(segment), v.maxLength(LIMITS.caseLawQuoteMaxSegments));
 const passageSchema = v.object({
+  otherEdition: v.exactOptional(boundedString(128)),
   start: v.number(),
   end: v.number(),
   text: boundedString(QUOTE_TEXT_MAX_BYTES),
@@ -237,5 +238,7 @@ export const VERIFY_QUOTE_TOOL_HANDLERS = { verify_quote: handleVerifyQuote };
 export const VERIFY_QUOTE_TOOL_SET = defineMcpToolSet(
   definitions,
   VERIFY_QUOTE_TOOL_HANDLERS,
-  { verify_quote: defineMcpToolOutput(verifyQuoteOutputSchema) },
+  {
+    verify_quote: defineMcpToolOutput(verifyQuoteOutputSchema),
+  },
 );

@@ -458,6 +458,8 @@ import {
 } from "@/api/lib/oauth-resource-policy";
 import {
   bridgeOauthUiInteraction,
+  OAUTH_UI_PROVIDER_PARAM,
+  parseOauthLoginProvider,
   shouldBridgeOauthUiPath,
 } from "@/api/lib/oauth-ui-fragment";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -1663,9 +1665,17 @@ const oauthUiFragmentBridgePlugin = {
         matcher: (ctx: HookEndpointContext) =>
           shouldBridgeOauthUiPath(ctx.path),
         handler: createAuthMiddleware(async (ctx) => {
+          const requestUrl = ctx.request?.url;
+          const loginProvider =
+            requestUrl !== undefined && URL.canParse(requestUrl)
+              ? parseOauthLoginProvider(
+                  new URL(requestUrl).searchParams.get(OAUTH_UI_PROVIDER_PARAM),
+                )
+              : undefined;
           bridgeOauthUiInteraction(ctx.context, {
             authOrigin: env.BETTER_AUTH_URL,
             frontendUrl: env.FRONTEND_URL,
+            loginProvider,
           });
           await Promise.resolve();
         }),

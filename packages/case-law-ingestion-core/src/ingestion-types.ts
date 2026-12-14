@@ -29,8 +29,13 @@ import {
   persistedDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
-import { EMPTY_AST } from "@stll/legal-ast/document-types";
+// parser-output-unchanged: Additional editions pass through the same controls as the primary. Existing single-edition inputs follow their original path.
+import {
+  type DocumentAst,
+  documentParts,
+  normalizeEditionHyphens,
+} from "@stll/legal-ast/document-ast";
+import { EMPTY_AST, hasDocumentBlocks } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { normalizeWordHyphensInDecision } from "@stll/legal-ast/word-hyphens";
@@ -622,6 +627,20 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
       return Result.err(raw.plainTextOutcome["error"]);
     }
     const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);
+    if (hasDocumentBlocks(raw.documentAst) && raw.documentAst.furtherEditions) {
+      const documentAst = normalizeEditionHyphens(raw.documentAst);
+      if (documentAst !== raw.documentAst) {
+        return toPlainTextIngestionResult<T>(
+          { ...raw, documentAst, sharedTextRuleEvidence },
+          metadataUrlSchema,
+        );
+      }
+      for (const { blocks } of documentParts(documentAst).editions) {
+        for (const block of blocks) {
+          yield* validatePlainTextControls(block.plainText);
+        }
+      }
+    }
     const identifiers = raw.identifiers;
     // Word's hyphen codes are text in every reader's output: a result that
     // holds them crosses the boundary as it reads, keeping the evidence its

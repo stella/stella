@@ -61,6 +61,7 @@ import { desktopRunnerUpgradeScalingScenario } from "./desktop-runner-upgrade";
 import {
   desktopDictationCleanupModelsScalingScenario,
   desktopDictationModelsScalingScenario,
+  dictationCleanupModelsScalingScenario,
   dictationModelsScalingScenario,
   dictationScalingScenario,
 } from "./dictation";
@@ -80,6 +81,7 @@ import {
   globalSearchHitsScalingScenario,
 } from "./global-search-split";
 import { graphToolsScalingScenarios } from "./graph-tools";
+import { internalLibraryScalingScenarios } from "./internal-library";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
 import { invoiceSendScalingScenarios } from "./invoice-sends";
 import { legalHoldScalingScenarios } from "./legal-holds";
@@ -232,6 +234,7 @@ const measuredApiScenarios = [
   dictationScalingScenario,
   desktopDictationModelsScalingScenario,
   desktopDictationCleanupModelsScalingScenario,
+  dictationCleanupModelsScalingScenario,
   dictationModelsScalingScenario,
   organizationSlugScalingScenario,
   organizationAuditExportScalingScenario,
@@ -244,6 +247,7 @@ const measuredApiScenarios = [
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
   ...rateCardScalingScenarios,
+  ...internalLibraryScalingScenarios,
 ];
 const measuredApiReads = [
   ...apiApp.routes

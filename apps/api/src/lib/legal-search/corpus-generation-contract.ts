@@ -87,7 +87,7 @@ const CORPUS_GENERATIONS = {
     "case_law_v12",
     "case_law_v13",
   ],
-  legislation: ["legislation_v2", "legislation_v3"],
+  legislation: ["legislation_v2", "legislation_v3", "legislation_v4"],
 } as const satisfies {
   [Family in CorpusFamily]: readonly ManifestGenerationByFamily[Family][];
 };

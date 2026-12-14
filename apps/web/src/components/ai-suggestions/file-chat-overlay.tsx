@@ -1357,6 +1357,9 @@ const FileChatOverlayInner = ({
       ? undefined
       : activeLegalDocumentRef(activeLegal).key;
   const getActiveLegalKey = useLatestCallback(() => activeLegalKey);
+  const getActiveLibrarySectionId = useLatestCallback(() =>
+    activeLegal?.type === "library-edition" ? activeLegal.sectionId : undefined,
+  );
   /**
    * Park a `suggest_changes` batch in the review panel. The editor is not
    * touched here: the user reviews each suggestion in the panel and the
@@ -1462,6 +1465,7 @@ const FileChatOverlayInner = ({
       : legalDocumentChatContext({
           documentKey: activeLegalKey,
           readDocumentKey: getActiveLegalKey,
+          readLibrarySectionId: getActiveLibrarySectionId,
         })),
     ...(activeDraft ? { getActiveDraft: () => getActiveDraft() } : {}),
     ...(activeFile ? { getActiveFile: () => getActiveFile() } : {}),

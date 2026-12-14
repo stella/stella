@@ -959,6 +959,7 @@ describe("buildSendRequestBody", () => {
         entityId: "entity-A",
         fileName: "document.docx",
       }),
+      getActiveLibraryEdition: () => ({ editionId: "edition-A" }),
       getActiveSkill: () => ({ skillId: "skill-A", skillName: "Review" }),
       getActiveStatute: () => ({ documentId: "statute-A" }),
       getActiveTemplate: () => ({

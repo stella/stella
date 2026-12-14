@@ -720,6 +720,9 @@
     "transcribing": "Prepisujem…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Klepnite na Otvoriť nastavenia klávesnice a zapnite stella.",
+    "androidSetupMic": "Povoľte prístup k mikrofónu, aby klávesnica mohla priamo nahrávať.",
+    "androidSetupSwitch": "Klepnite na Prepnúť klávesnicu alebo na ikonu klávesnice v ľubovoľnej aplikácii a vyberte stella.",
     "fullAccessBody": "Klávesnica nesmie používať mikrofón, preto za ňu nahráva a prepisuje aplikácia stella, rovnako ako v konverzácii. Úplný prístup umožní klávesnici a aplikácii v tomto iPhone odovzdávať si začiatok a koniec diktátu aj jeho text. Klávesnica si nič z toho, čo píšete, neukladá a sama sa k sieti nepripája.",
     "fullAccessNotSeen": "Klávesnica zatiaľ nebežala s úplným prístupom.",
     "fullAccessOn": "Klávesnica beží s úplným prístupom.",
@@ -731,6 +734,7 @@
     "micDenied": "Aplikácia stella nesmie používať mikrofón. Povoľte ho v Nastaveniach.",
     "micFailed": "Mikrofón sa nepodarilo zapnúť. Skúste to znova.",
     "micOff": "Mikrofón je vypnutý. Na diktovanie ťuknite na mikrofón na klávesnici.",
+    "openKeyboardSettings": "Otvoriť nastavenia klávesnice",
     "openSettings": "Otvoriť Nastavenia",
     "recordingHere": "Nahrávam pre klávesnicu stella. Vráťte sa do aplikácie, v ktorej ste písali, odkazom späť vľavo hore alebo potiahnutím po spodnom okraji, a diktát zastavte na klávesnici.",
     "settingsHint": "Diktujte do ľubovoľnej aplikácie mikrofónom na klávesnici.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Na tej istej obrazovke zapnite Povoliť úplný prístup.",
     "setupSwitch": "V ľubovoľnej aplikácii podržte kláves so zemeguľou a vyberte stella.",
     "setupTitle": "Zapnutie",
+    "switchKeyboard": "Prepnúť klávesnicu",
     "title": "Klávesnica stella",
     "warmActive": "Mikrofón zostane zapnutý do {time}.",
     "warmHint": "Počas zvoleného času nechá stella po diktáte mikrofón zapnutý na pozadí, takže ďalší diktát začne rovno z klávesnice. iOS medzitým ukazuje indikátor mikrofónu. Nič sa nenahráva ani neodosiela, kým neťuknete na mikrofón na klávesnici. Pri voľbe Vypnuté otvorí klávesnica pre každý diktát aplikáciu stella.",
@@ -1067,6 +1072,11 @@
     "toggleList": "Zobraziť alebo skryť zoznam"
   },
   "signIn": {
+    "continueWithApple": "Pokračovať cez Apple",
+    "continueWithEmail": "Pokračovať e-mailom",
+    "continueWithGoogle": "Pokračovať cez Google",
+    "continueWithMicrosoft": "Pokračovať cez Microsoft",
+    "continueWithSso": "Jednotné prihlášenie (SSO)",
     "done": "Hotovo",
     "errors": {
       "address": "Zadajte adresu https, napríklad stella.example.com.",

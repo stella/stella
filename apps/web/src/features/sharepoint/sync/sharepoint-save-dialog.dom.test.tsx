@@ -9,6 +9,11 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_ACCESS_POLICY,
+  SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
+  type SharepointAccessPolicy,
+} from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -17,7 +22,7 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -69,15 +74,28 @@ type Grant = "read" | "readwrite" | null;
 
 const AUTHORIZE_URL = "https://login.microsoftonline.com/organizations/oauth2";
 
+const READER = {
+  userId: "colleague",
+  name: "Ada Colleague",
+  email: "ada@example.test",
+  image: null,
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
 const mount = ({
   grant = "readwrite",
   writeAllowed = true,
   refusal = null,
+  accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
 }: {
   grant?: Grant;
   /** Whether the organization lets members save files. */
   writeAllowed?: boolean;
   refusal?: { status: number; code: string } | null;
+  /** Whether the organization asks who will read files from SharePoint. */
+  accessPolicy?: SharepointAccessPolicy;
 }) => {
   const creates: { pathname: string; body: unknown }[] = [];
   const connects: unknown[] = [];
@@ -108,6 +126,14 @@ const mount = ({
             ? ["files.read", "files.readwrite"]
             : ["files.read"],
           sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+          accessPolicy,
+        });
+      }
+      if (pathname.endsWith(`/sharepoint/readers/${WORKSPACE_ID}`)) {
+        return Response.json({
+          policy: accessPolicy,
+          visibility: "all_members",
+          readers: [READER],
         });
       }
       if (
@@ -137,7 +163,20 @@ const mount = ({
         request.method === "POST" &&
         pathname.endsWith(`/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}`)
       ) {
-        creates.push({ pathname, body: await request.json() });
+        const body: unknown = await request.json();
+        creates.push({ pathname, body });
+        if (
+          accessPolicy === SHAREPOINT_ACCESS_POLICY.warn &&
+          !(isRecord(body) && body["confirmAccessWarning"] === true)
+        ) {
+          return Response.json(
+            {
+              code: SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE,
+              message: "Confirm who will be able to read these files",
+            },
+            { status: 409 },
+          );
+        }
         if (refusal !== null) {
           return Response.json(
             { code: refusal.code, message: "Refused" },
@@ -293,6 +332,71 @@ test("a name the folder already holds stays on the field and keeps the dialog op
     });
   });
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("asks who will read the file when the organization does, and saves once confirmed", async () => {
+  const server = mount({ accessPolicy: SHAREPOINT_ACCESS_POLICY.warn });
+
+  await choosePleadings();
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.save }),
+  );
+
+  const warning = await screen.findByRole("region", {
+    name: messages.sharepoint.accessWarning.title,
+  });
+  expect(
+    await within(warning).findByText(
+      messages.sharepoint.accessWarning.audience.allMembers,
+    ),
+  ).toBeDefined();
+  expect(within(warning).getByText(READER.name)).toBeDefined();
+  expect(server.creates).toHaveLength(1);
+  expect(server.openChanges).toEqual([]);
+
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+
+  await waitFor(() => expect(server.openChanges).toEqual([false]));
+  expect(server.creates.map(({ body }) => body)).toEqual([
+    {
+      destination: {
+        type: SHAREPOINT_LINK_DESTINATION.folder,
+        driveId: DRIVE.id,
+        parentItemId: PLEADINGS.id,
+      },
+      fileName: FILE_NAME,
+    },
+    {
+      destination: {
+        type: SHAREPOINT_LINK_DESTINATION.folder,
+        driveId: DRIVE.id,
+        parentItemId: PLEADINGS.id,
+      },
+      fileName: FILE_NAME,
+      confirmAccessWarning: true,
+    },
+  ]);
+});
+
+test("going back from the question saves nothing and keeps the chosen name", async () => {
+  const server = mount({ accessPolicy: SHAREPOINT_ACCESS_POLICY.warn });
+
+  await choosePleadings();
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: save.fileName }),
+    { target: { value: "Engagement letter (signed).docx" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  await screen.findByRole("region", {
+    name: messages.sharepoint.accessWarning.title,
+  });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.back }));
+
+  expect(
+    await screen.findByRole("textbox", { name: save.fileName }),
+  ).toHaveProperty("value", "Engagement letter (signed).docx");
+  expect(server.creates).toHaveLength(1);
+  expect(server.openChanges).toEqual([]);
 });
 
 test("a name SharePoint would refuse is caught before saving", async () => {

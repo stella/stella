@@ -10,7 +10,10 @@ import {
   CITATION_SCOPE_METADATA_KEY,
   preserveCitationScopeEnvelope,
 } from "@stll/case-law-parsers/citation-scopes";
-import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
+import {
+  CitationDocument,
+  isDocumentAstInAnyBlockOrder,
+} from "@stll/legal-ast/document-ast";
 
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
@@ -944,7 +947,7 @@ export const finishRefreshedRowTx = async ({
     await writeDecisionAnchorRedirectsTx(tx, {
       decisionId: existing.id,
       replaced: replacedBlockAnchors,
-      current: corpusPayload.ast,
+      current: new CitationDocument(corpusPayload.ast),
     });
   }
 

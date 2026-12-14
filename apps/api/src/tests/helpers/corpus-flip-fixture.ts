@@ -6,9 +6,13 @@
  * engine that answers the census, the document count and the index
  * incarnation from maps. Shared by the flip's own suite, the operator
  * command's suite and its PostgreSQL suite, so all three flip the same pair.
+ *
+ * The registry, proof and seeding steps take a generation of either family;
+ * `applySeeded` applies what the walk seeded, for a pair stood up from
+ * canonical rows instead of `seedShown`.
  */
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import {
   caseLawDecisions,
@@ -20,7 +24,7 @@ import {
   corpusIndexRouteProofs,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { toSafeId } from "@/api/lib/branded-types";
+import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type { CorpusIndexFlipEngine } from "@/api/lib/legal-search/corpus-index-generation-flip";
 import { registeredCorpusIndexGroups } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
@@ -31,6 +35,7 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { lifecycleIs } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { advanceCorpusIndexRouteProof } from "@/api/lib/legal-search/corpus-index-route-proof";
 import { readCorpusIndexRouteProofsTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { advanceCorpusIndexGenerationSeedingTx } from "@/api/lib/legal-search/corpus-index-route-seeding";
@@ -39,6 +44,11 @@ import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers
 export const FLIP_V7 = "case_law_v7";
 export const FLIP_V10 = "case_law_v10";
 export type FlipGeneration = typeof FLIP_V7 | typeof FLIP_V10;
+
+type DeclaredGeneration = keyof typeof CORPUS_INDEX_MANIFESTS;
+
+/** Documents the fake engine holds for each applied revision. */
+const DOCUMENTS_PER_REVISION = 3;
 
 const APPLIED_AT = new Date("2026-08-26T00:00:00.000Z");
 const fingerprint = (epoch: number) => String(epoch).padStart(64, "0");
@@ -148,13 +158,13 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
   } satisfies CorpusIndexFlipEngine & Record<"aggregate", unknown>;
 
   const register = async (
-    generation: FlipGeneration,
+    generation: DeclaredGeneration,
     status: "building" | "serving",
   ) =>
     await runInTransaction(
       async (tx) =>
         await tx.insert(corpusIndexGenerations).values({
-          family: "case_law",
+          family: CORPUS_INDEX_MANIFESTS[generation].family,
           generation,
           cluster: "q09",
           manifestDigest: corpusIndexManifestDigest(
@@ -189,12 +199,38 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
     }
   };
 
+  /** Walk one route's census pass until it is proven or cannot go on. */
+  const proveRoute = async (
+    generation: DeclaredGeneration,
+    indexId: string,
+  ): Promise<"proven" | "index_missing"> => {
+    const { family } = CORPUS_INDEX_MANIFESTS[generation];
+    for (let page = 0; page <= 50; page += 1) {
+      // db-await-in-loop: each page's cursor is the one the page before recorded
+      const step = await advanceCorpusIndexRouteProof({
+        runInTransaction,
+        client: engineClient,
+        admit: async (_unit, work) => await work(),
+        route: { family, generation, indexId },
+        limit: 8,
+      });
+      if (step.isErr()) {
+        break;
+      }
+      const { type } = step.value.advance;
+      if (type === "proven" || type === "index_missing") {
+        return type;
+      }
+    }
+    return panic(`Route census failed on ${indexId}`);
+  };
+
   /** Prove every route the generation declares through the real census pass. */
-  const proveRoutes = async (generation: FlipGeneration) => {
+  const proveRoutes = async (generation: DeclaredGeneration) => {
     const read = await runInTransaction(
       async (tx) =>
         await readCorpusIndexRouteProofsTx(tx, {
-          family: "case_law",
+          family: CORPUS_INDEX_MANIFESTS[generation].family,
           generation,
         }),
     );
@@ -205,22 +241,8 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
       if (!incarnations.has(indexId)) {
         incarnations.set(indexId, `${indexId}:01JFIRST`);
       }
-      for (let page = 0; ; page += 1) {
-        // db-await-in-loop: each page's cursor is the one the page before recorded
-        const step = await advanceCorpusIndexRouteProof({
-          runInTransaction,
-          client: engineClient,
-          admit: async (_unit, work) => await work(),
-          route: { family: "case_law", generation, indexId },
-          limit: 8,
-        });
-        if (step.isErr() || page > 50) {
-          panic(`Route census failed on ${indexId}`);
-        }
-        if (step.value.advance.type === "proven") {
-          break;
-        }
-      }
+      // db-await-in-loop: one route's pass after another
+      await proveRoute(generation, indexId);
     }
   };
 
@@ -263,14 +285,14 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
     });
 
   /** Walk the generation's seeding pass to its end. */
-  const seedRoutes = async (generation: FlipGeneration) => {
+  const seedRoutes = async (generation: DeclaredGeneration) => {
     for (let page = 0; page < 20; page += 1) {
       // db-await-in-loop: each page resumes from the cursor the page before stored
       const step = await runInTransaction(
         async (tx) =>
           await advanceCorpusIndexGenerationSeedingTx(
             tx,
-            { family: "case_law", generation },
+            { family: CORPUS_INDEX_MANIFESTS[generation].family, generation },
             { limit: 100 },
           ),
       );
@@ -282,10 +304,136 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
   };
 
   /**
+   * Take one desired upsert to applied, held by the engine: its revision
+   * through the append lifecycle the database's triggers allow (reserved,
+   * started, committed, applied), then the state naming it as applied.
+   */
+  const applyUpsertTx = async (
+    tx: Transaction,
+    {
+      generation,
+      entityId,
+      revision,
+      epoch,
+      desiredFingerprint,
+      indexId,
+    }: {
+      generation: DeclaredGeneration;
+      entityId: string;
+      revision: SafeId<"corpusIndexProjectionIntent">;
+      epoch: bigint;
+      desiredFingerprint: string;
+      indexId: string;
+    },
+  ) => {
+    const { family } = CORPUS_INDEX_MANIFESTS[generation];
+    const ofRevision = eq(corpusIndexProjectionIntents.id, revision);
+    await tx.insert(corpusIndexProjectionIntents).values({
+      id: revision,
+      family,
+      generation,
+      entityId,
+      epoch,
+      fingerprint: desiredFingerprint,
+      indexId,
+      status: "reserved",
+      leaseToken: Bun.randomUUIDv7(),
+      leaseExpiresAt: sql`clock_timestamp() + interval '5 minutes'`,
+    });
+    await tx
+      .update(corpusIndexProjectionIntents)
+      .set({ status: "append_started", appendStartedAt: APPLIED_AT })
+      .where(ofRevision);
+    await tx
+      .update(corpusIndexProjectionIntents)
+      .set({
+        status: "append_committed",
+        appendCommittedAt: APPLIED_AT,
+        expectedDocumentCount: DOCUMENTS_PER_REVISION,
+      })
+      .where(ofRevision);
+    await tx
+      .update(corpusIndexProjectionIntents)
+      .set({
+        status: "applied",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        appliedAt: APPLIED_AT,
+      })
+      .where(ofRevision);
+    await tx
+      .update(corpusIndexProjectionStates)
+      .set({
+        appliedAction: "upsert",
+        appliedEpoch: epoch,
+        appliedRevision: revision,
+        appliedFingerprint: desiredFingerprint,
+        appliedIndexId: indexId,
+        appliedAt: APPLIED_AT,
+      })
+      .where(
+        and(
+          eq(corpusIndexProjectionStates.family, family),
+          eq(corpusIndexProjectionStates.generation, generation),
+          eq(corpusIndexProjectionStates.entityId, entityId),
+        ),
+      );
+  };
+
+  /**
+   * Apply every upsert the generation wants and has not applied, but for
+   * those of the `pending` index, which stay owed.
+   */
+  const applySeeded = async (
+    generation: DeclaredGeneration,
+    pending?: string,
+  ) => {
+    const wanted = await runInTransaction(
+      async (tx) =>
+        await tx
+          .select({
+            entityId: corpusIndexProjectionStates.entityId,
+            epoch: corpusIndexProjectionStates.desiredEpoch,
+            desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+            indexId: corpusIndexProjectionStates.desiredIndexId,
+          })
+          .from(corpusIndexProjectionStates)
+          .where(
+            and(
+              eq(corpusIndexProjectionStates.generation, generation),
+              lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
+              isNull(corpusIndexProjectionStates.appliedAction),
+            ),
+          ),
+    );
+    for (const { indexId, desiredFingerprint, ...state } of wanted) {
+      if (indexId === null || desiredFingerprint === null) {
+        panic(`An upsert names no index: ${state.entityId}`);
+      }
+      if (indexId === pending) {
+        continue;
+      }
+      const revision = toSafeId<"corpusIndexProjectionIntent">(
+        Bun.randomUUIDv7(),
+      );
+      // db-await-in-loop: one append lifecycle per state
+      await runInTransaction(
+        async (tx) =>
+          await applyUpsertTx(tx, {
+            ...state,
+            generation,
+            revision,
+            desiredFingerprint,
+            indexId,
+          }),
+      );
+      engine.set(revision, { indexId, count: DOCUMENTS_PER_REVISION });
+    }
+  };
+
+  /**
    * A decision the generation shows at `epoch`, held by the engine: the
-   * desired state, then its revision through the append lifecycle the
-   * database's triggers allow (reserved, started, committed, applied), then
-   * the state naming it as applied.
+   * desired state, then its revision applied (`applyUpsertTx`).
    */
   const seedShown = async (
     generation: FlipGeneration,
@@ -300,11 +448,6 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
       desiredFingerprint: fingerprint(epoch),
       desiredIndexId: indexId,
     };
-    const ofRevision = eq(corpusIndexProjectionIntents.id, revision);
-    const ofState = and(
-      eq(corpusIndexProjectionStates.generation, generation),
-      eq(corpusIndexProjectionStates.entityId, flipEntityId(n)),
-    );
     await runInTransaction(async (tx) => {
       await standCanonicalTx(tx, n, epoch);
       await tx
@@ -323,52 +466,16 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
           ],
           set: desired,
         });
-      await tx.insert(corpusIndexProjectionIntents).values({
-        id: revision,
-        family: "case_law",
+      await applyUpsertTx(tx, {
         generation,
         entityId: flipEntityId(n),
+        revision,
         epoch: BigInt(epoch),
-        fingerprint: fingerprint(epoch),
+        desiredFingerprint: fingerprint(epoch),
         indexId,
-        status: "reserved",
-        leaseToken: Bun.randomUUIDv7(),
-        leaseExpiresAt: sql`clock_timestamp() + interval '5 minutes'`,
       });
-      await tx
-        .update(corpusIndexProjectionIntents)
-        .set({ status: "append_started", appendStartedAt: APPLIED_AT })
-        .where(ofRevision);
-      await tx
-        .update(corpusIndexProjectionIntents)
-        .set({
-          status: "append_committed",
-          appendCommittedAt: APPLIED_AT,
-          expectedDocumentCount: 3,
-        })
-        .where(ofRevision);
-      await tx
-        .update(corpusIndexProjectionIntents)
-        .set({
-          status: "applied",
-          leaseToken: null,
-          leaseExpiresAt: null,
-          appliedAt: APPLIED_AT,
-        })
-        .where(ofRevision);
-      await tx
-        .update(corpusIndexProjectionStates)
-        .set({
-          appliedAction: "upsert",
-          appliedEpoch: BigInt(epoch),
-          appliedRevision: revision,
-          appliedFingerprint: fingerprint(epoch),
-          appliedIndexId: indexId,
-          appliedAt: APPLIED_AT,
-        })
-        .where(ofState);
     });
-    engine.set(revision, { indexId, count: 3 });
+    engine.set(revision, { indexId, count: DOCUMENTS_PER_REVISION });
   };
 
   /** A decision the generation wants erased and never showed. */
@@ -457,9 +564,11 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
     removeCanonical,
     register,
     attestGroups,
+    proveRoute,
     proveRoutes,
     ageProofs,
     seedRoutes,
+    applySeeded,
     seedShown,
     seedErased,
     seedPending,

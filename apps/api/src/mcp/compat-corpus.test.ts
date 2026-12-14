@@ -1193,6 +1193,58 @@ describe("the law audience reaches no matter data", () => {
     });
   });
 
+  test("fetch exports a marked edition even when the stored fulltext is unmarked", async () => {
+    await withCorpus(async () => {
+      const texts = ["The order stands.", "Rehearing was denied."];
+      const blocks = texts.map((plainText, index) => ({
+        type: "paragraph" as const,
+        id: `row-${index}`,
+        anchorId: `p-${index}`,
+        plainText,
+        inlines: [{ type: "text" as const, text: plainText }],
+      }));
+      readGatedDecisionMock.mockResolvedValue({
+        ...decisionHit,
+        id: DECISION_ID,
+        citationsFrom: [],
+        citationsTo: [],
+        citationsNextCursor: null,
+        fulltext: texts.join("\n\n"),
+        source: { allowsDerivedAi: true },
+        documentAst: {
+          version: 1,
+          source: {
+            system: "courtlistener",
+            documentId: "14",
+            webUrl: "",
+            printUrl: "",
+          },
+          metadata: {
+            caseNumber: null,
+            ecli: null,
+            court: null,
+            decisionDate: null,
+            decisionType: null,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: blocks.slice(0, 1),
+          furtherEditions: [{ sourceRowId: "19", blocks: blocks.slice(1) }],
+        },
+      });
+      const payload = await run({
+        context: createContext({ searchProvider: forbiddenSearchProvider }),
+        mode: "law",
+        call: async (context) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "fetch",
+          )({ args: { id: `decision:${DECISION_ID}` }, context }),
+      });
+      expect(payload.text).toBe(texts.join("\n\n[Other edition]\n\n"));
+    });
+  });
+
   test("its fetch reads a decision without touching matter content", async () => {
     await withCorpus(async () => {
       const payload = await run({

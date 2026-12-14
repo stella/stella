@@ -24,13 +24,13 @@ import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { CheckIcon } from "@/icons.gen";
 import { deviceAccountStore } from "@/native/account-store";
 import { DICTATION_ROUTE_AVAILABLE } from "@/native/dictation-device";
+import { setKeyboardMicrophone } from "@/native/keyboard-dictation";
 import type { ApiError } from "@/state/api-request";
 import { readDictationModels } from "@/state/dictation";
 import { classOf } from "@/state/dictation-fallback";
 import type { ModelClass } from "@/state/dictation-fallback";
 import {
   DEFAULT_DICTATION_PREFERENCES,
-  readDictationPreferences,
   shownModel,
   writeDictationPreferences,
 } from "@/state/dictation-preferences";
@@ -38,6 +38,10 @@ import type {
   DictationMicrophone,
   DictationPreferences,
 } from "@/state/dictation-preferences";
+import {
+  pullDictationPreferences,
+  pushDictationPreferences,
+} from "@/state/dictation-preferences-sync";
 import { useUiColors } from "@/theme";
 
 /**
@@ -57,9 +61,14 @@ export const DictationSetting = ({
 }) => {
   const t = useTranslations("settings");
   const read = async () =>
-    await readDictationPreferences(deviceAccountStore, session).catch(
-      () => DEFAULT_DICTATION_PREFERENCES,
-    );
+    (
+      await pullDictationPreferences({
+        account: session,
+        fetch,
+        source,
+        store: deviceAccountStore,
+      })
+    ).unwrapOr(DEFAULT_DICTATION_PREFERENCES);
   const [stored, setStored] = useState(read);
   const [models] = useState(
     async () => await readDictationModels({ fetch, source }),
@@ -71,14 +80,20 @@ export const DictationSetting = ({
   ) => {
     startSaving(async () => {
       const current = await stored;
+      const updated = change(current);
       await writeDictationPreferences(
         deviceAccountStore,
         session,
-        change(current),
+        updated,
       ).catch(() => undefined);
-      const kept = read();
-      await kept;
-      setStored(kept);
+      const synced = await pushDictationPreferences({
+        account: session,
+        fetch,
+        local: updated,
+        source,
+        store: deviceAccountStore,
+      }).catch(() => updated);
+      setStored(Promise.resolve(synced));
     });
   };
 
@@ -103,6 +118,7 @@ export const DictationSetting = ({
             save((current) => ({ ...current, enabled }));
           }}
           onMicrophone={(microphone) => {
+            setKeyboardMicrophone(microphone);
             save((current) => ({ ...current, microphone }));
           }}
           onModel={(modelId, modelClass) => {

@@ -497,6 +497,9 @@ pub fn run() {
               tray::MenuAction::OpenTranscribe => {
                 transcribe_window::show(&handle);
               }
+              tray::MenuAction::OpenTranscribeLive => {
+                transcribe_window::show_live(&handle);
+              }
               tray::MenuAction::Dictate(command) => {
                 // Settings says why nothing listens.
                 if dictation::from_tray(&handle, command)

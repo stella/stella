@@ -37,17 +37,17 @@ const EU_OFFICIAL_LANGUAGES = [
 ] as const;
 
 /**
- * The languages a jurisdiction's case-law documents are written in, ISO
- * 639-1, whether or not a stemmer exists for them, and the one a reader of
- * that jurisdiction is taken to write in (`primary`, null where there is no
- * one).
+ * The languages a jurisdiction's documents are written in, case law and
+ * statutes alike, ISO 639-1, whether or not a stemmer exists for them, and
+ * the one a reader of that jurisdiction is taken to write in (`primary`, null
+ * where there is no one).
  *
  * The one answer to "which stemmers apply to the documents of an index": the
- * projection stems a decision under its own language and blocks, under its
- * own failure kind, a decision whose language its jurisdiction does not
- * declare here ({@link caseLawDocumentStemLanguage}); a query stems the
+ * projection stems a document under its own language and blocks, under its
+ * own failure kind, a document whose language its jurisdiction does not
+ * declare here ({@link corpusDocumentStemLanguage}); a query stems the
  * reader's words under every stemmer the searched jurisdictions' documents
- * were stemmed with ({@link caseLawDocumentStemLanguages}). A document in an
+ * were stemmed with ({@link corpusDocumentStemLanguages}). A document in an
  * undeclared language would hold stems no query asks for, so it is not
  * written.
  *
@@ -61,7 +61,7 @@ const EU_OFFICIAL_LANGUAGES = [
  * Total over the declared jurisdictions, so a new corpus has to answer
  * rather than inherit a default.
  */
-const CASE_LAW_DOCUMENT_LANGUAGES = {
+const CORPUS_DOCUMENT_LANGUAGES = {
   AUT: { primary: "de", languages: ["de", "en"] },
   BRA: { primary: "pt", languages: ["pt", "en"] },
   COE: { primary: null, languages: ["en", "fr"] },
@@ -101,13 +101,13 @@ const canonicalJurisdiction = (
 };
 
 /**
- * A case-law document whose language its jurisdiction does not declare, or
+ * A corpus document whose language its jurisdiction does not declare, or
  * whose jurisdiction is not declared at all. Its stems would be unreachable,
  * so its projection revision is blocked under its own failure kind rather
  * than written.
  */
-export class CaseLawDocumentLanguageUndeclaredError extends TaggedError(
-  "CaseLawDocumentLanguageUndeclaredError",
+export class CorpusDocumentLanguageUndeclaredError extends TaggedError(
+  "CorpusDocumentLanguageUndeclaredError",
 )<{
   jurisdiction: string;
   language: string;
@@ -115,12 +115,12 @@ export class CaseLawDocumentLanguageUndeclaredError extends TaggedError(
 }> {}
 
 /**
- * The stemmer a case-law document is projected under, or null where its
+ * The stemmer a corpus document is projected under, or null where its
  * language has none; an error where its jurisdiction does not declare its
  * language, because the read side asks each searched jurisdiction's
  * documents in that jurisdiction's declared languages only.
  */
-export const caseLawDocumentStemLanguage = ({
+export const corpusDocumentStemLanguage = ({
   jurisdiction,
   language,
 }: {
@@ -128,27 +128,27 @@ export const caseLawDocumentStemLanguage = ({
   language: string;
 }): Result<
   MorphologyLanguage | null,
-  CaseLawDocumentLanguageUndeclaredError
+  CorpusDocumentLanguageUndeclaredError
 > => {
   const declared = canonicalJurisdiction(jurisdiction);
   if (declared === null) {
     return Result.err(
-      new CaseLawDocumentLanguageUndeclaredError({
+      new CorpusDocumentLanguageUndeclaredError({
         jurisdiction,
         language,
-        message: `Case-law document of an undeclared jurisdiction: ${jurisdiction}`,
+        message: `Corpus document of an undeclared jurisdiction: ${jurisdiction}`,
       }),
     );
   }
   const normalized = language.toLowerCase();
   const declaredLanguages: readonly string[] =
-    CASE_LAW_DOCUMENT_LANGUAGES[declared].languages;
+    CORPUS_DOCUMENT_LANGUAGES[declared].languages;
   if (!declaredLanguages.includes(normalized)) {
     return Result.err(
-      new CaseLawDocumentLanguageUndeclaredError({
+      new CorpusDocumentLanguageUndeclaredError({
         jurisdiction: declared,
         language,
-        message: `Case-law document of ${declared} in an undeclared language: ${language}`,
+        message: `Corpus document of ${declared} in an undeclared language: ${language}`,
       }),
     );
   }
@@ -174,7 +174,7 @@ const stemLanguagesOf = (
  * because that field holds each document's stems in the document's own
  * language and nothing else. An undeclared code contributes none.
  */
-export const caseLawDocumentStemLanguages = (
+export const corpusDocumentStemLanguages = (
   jurisdictions: readonly string[],
 ): readonly MorphologyLanguage[] =>
   stemLanguagesOf(
@@ -182,11 +182,11 @@ export const caseLawDocumentStemLanguages = (
       const declared = canonicalJurisdiction(jurisdiction);
       return declared === null
         ? []
-        : CASE_LAW_DOCUMENT_LANGUAGES[declared].languages;
+        : CORPUS_DOCUMENT_LANGUAGES[declared].languages;
     }),
   );
 
-type DocumentLanguages = typeof CASE_LAW_DOCUMENT_LANGUAGES;
+type DocumentLanguages = typeof CORPUS_DOCUMENT_LANGUAGES;
 
 /** The languages a reader of a jurisdiction is taken to write in, as a union. */
 type CorpusMorphologyLanguage = Exclude<
@@ -207,7 +207,7 @@ export const CORPUS_MORPHOLOGY_LANGUAGES: readonly CorpusMorphologyLanguage[] =
     ...new Set(
       CASE_LAW_JURISDICTIONS.flatMap(
         (jurisdiction): CorpusMorphologyLanguage[] => {
-          const { primary } = CASE_LAW_DOCUMENT_LANGUAGES[jurisdiction];
+          const { primary } = CORPUS_DOCUMENT_LANGUAGES[jurisdiction];
           return primary === null ? [] : [primary];
         },
       ),
@@ -219,7 +219,7 @@ export const CORPUS_MORPHOLOGY_LANGUAGES: readonly CorpusMorphologyLanguage[] =
  * null. An unscoped search spans every jurisdiction of a generation and the
  * European index spans 24 languages, so neither has one.
  *
- * Derived from {@link CASE_LAW_DOCUMENT_LANGUAGES}, so this answer (function
+ * Derived from {@link CORPUS_DOCUMENT_LANGUAGES}, so this answer (function
  * words, the passage query's stem field, expansion dictionaries) and the
  * per-document one cannot disagree.
  */
@@ -230,7 +230,5 @@ export const corpusMorphologyLanguage = (
     return null;
   }
   const declared = canonicalJurisdiction(jurisdiction);
-  return declared === null
-    ? null
-    : CASE_LAW_DOCUMENT_LANGUAGES[declared].primary;
+  return declared === null ? null : CORPUS_DOCUMENT_LANGUAGES[declared].primary;
 };

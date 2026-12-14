@@ -426,6 +426,11 @@ export const DEVICE_STORAGE_FAMILIES = [
   { area: "local", prefix: "stella.session-signal", restoration: "data" },
   {
     area: "local",
+    prefix: "stella.library.reader.panes",
+    restoration: "layout",
+  },
+  {
+    area: "local",
     prefix: "stella:chat-turn-notifications",
     restoration: "data",
   },

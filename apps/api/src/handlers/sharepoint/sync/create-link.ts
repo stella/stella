@@ -24,6 +24,7 @@ import {
   sharepointFileLinks,
   sharepointPushAttempts,
 } from "@/api/db/schema";
+import type { AccessWarningOutcome } from "@/api/handlers/sharepoint/access-warning";
 import { linkModeAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import {
   downloadSharepointFile,
@@ -224,8 +225,12 @@ const claimCreate = async ({
     return { type: CLAIM.claimed, attempt };
   });
 
+/** What the organization's access policy asked of the save, and the answer. */
+type SaveAccessWarning = Exclude<AccessWarningOutcome, { type: "unconfirmed" }>;
+
 type SettleCreatedOptions = {
   writer: PushWriter;
+  accessWarning: SaveAccessWarning;
   attempt: CreateAttempt;
   file: CreatedDriveItem;
 };
@@ -233,10 +238,12 @@ type SettleCreatedOptions = {
 /**
  * Records a file that holds the attempt's bytes: the attempt commits, and
  * the document is linked to the file with the attempt's version synced,
- * kept up to date by the member who saved it.
+ * kept up to date by the member who saved it. A confirmation the save
+ * carried is audited with the link.
  */
 const settleCreated = async ({
   writer,
+  accessWarning,
   attempt,
   file,
 }: SettleCreatedOptions): Promise<Result<CreateOutcome, SafeDbError>> =>
@@ -306,6 +313,9 @@ const settleCreated = async ({
         syncUserId: writer.userId,
       }),
     );
+    if (accessWarning.type === "confirmed") {
+      await writer.recordAuditEvent(tx, accessWarning.audit);
+    }
     return { type: CREATE_OUTCOME.created };
   });
 
@@ -413,6 +423,7 @@ const findOwnFile = async ({
 type ResolveStaleOptions = {
   accessToken: AccessToken;
   writer: PushWriter;
+  accessWarning: SaveAccessWarning;
   attempt: CreateAttempt;
 };
 
@@ -424,6 +435,7 @@ type ResolveStaleOptions = {
 const resolveStaleCreate = async ({
   accessToken,
   writer,
+  accessWarning,
   attempt,
 }: ResolveStaleOptions): Promise<
   Result<CreateOutcome | null, SharepointGraphError | SafeDbError>
@@ -434,7 +446,12 @@ const resolveStaleCreate = async ({
   }
   switch (found.value.type) {
     case FOUND.own:
-      return await settleCreated({ writer, attempt, file: found.value.file });
+      return await settleCreated({
+        writer,
+        accessWarning,
+        attempt,
+        file: found.value.file,
+      });
     case FOUND.missing:
     case FOUND.other: {
       const refusal =
@@ -456,6 +473,8 @@ const resolveStaleCreate = async ({
 type CreateLinkedFileOptions = {
   accessToken: AccessToken;
   writer: PushWriter;
+  /** Checked before the save; a confirmation is audited with the link. */
+  accessWarning: SaveAccessWarning;
   entityId: SafeId<"entity">;
   /** The document's current version; at least one byte. */
   version: { id: SafeId<"entityVersion">; bytes: Uint8Array };
@@ -473,6 +492,7 @@ type CreateLinkedFileOptions = {
 export const createLinkedFile = async ({
   accessToken,
   writer,
+  accessWarning,
   entityId,
   version,
   destination,
@@ -498,6 +518,7 @@ export const createLinkedFile = async ({
     const resolved = await resolveStaleCreate({
       accessToken,
       writer,
+      accessWarning,
       attempt: stale,
     });
     if (Result.isError(resolved)) {
@@ -536,7 +557,12 @@ export const createLinkedFile = async ({
     bytes: version.bytes,
   });
   if (Result.isOk(created)) {
-    return await settleCreated({ writer, attempt, file: created.value });
+    return await settleCreated({
+      writer,
+      accessWarning,
+      attempt,
+      file: created.value,
+    });
   }
   const { type: failure, refusal } = created.error;
   switch (failure) {
@@ -558,7 +584,12 @@ export const createLinkedFile = async ({
   }
   switch (found.value.type) {
     case FOUND.own:
-      return await settleCreated({ writer, attempt, file: found.value.file });
+      return await settleCreated({
+        writer,
+        accessWarning,
+        attempt,
+        file: found.value.file,
+      });
     case FOUND.missing:
       return await settleRefused({ writer, attempt, refusal });
     case FOUND.other:

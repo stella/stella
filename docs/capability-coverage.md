@@ -329,6 +329,35 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `legislation.matter-links.list` | read | stella:read | FEATURE_PUBLIC_LAW | generic invoke → `stella capability legislation matter-links-list` |
 | `legislation.search` | read | stella:read | FEATURE_PUBLIC_LAW | curated tool `search_legislation` |
 
+## library
+
+| Capability | Access | Scope | Feature | Reachable via |
+| --- | --- | --- | --- | --- |
+| `library.backlinks.decisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-decisions-list` |
+| `library.backlinks.provisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-provisions-list` |
+| `library.collections.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-create` |
+| `library.collections.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library collections-delete` |
+| `library.collections.list` | read | stella:read | — | generic invoke → `stella capability library collections-list` |
+| `library.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library collections-update` |
+| `library.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library create` |
+| `library.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library delete` |
+| `library.editions.annotations.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-create` |
+| `library.editions.annotations.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-delete` |
+| `library.editions.annotations.list` | read | stella:read | — | generic invoke → `stella capability library editions-annotations-list` |
+| `library.editions.annotations.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-update` |
+| `library.editions.coverages.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-coverages-update` |
+| `library.editions.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `source`, which JSON cannot carry. No JSON-transport alternative: A library edition requires an uploaded source file. |
+| `library.editions.get` | read | stella:read | — | generic invoke → `stella capability library editions-get` |
+| `library.editions.search` | read | stella:read | — | generic invoke → `stella capability library editions-search` |
+| `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` |
+| `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` |
+| `library.get` | read | stella:read | — | generic invoke → `stella capability library get` |
+| `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. No JSON-transport alternative: Library import commit requires uploaded source files. |
+| `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. No JSON-transport alternative: Library import inspection requires uploaded source files. |
+| `library.list` | read | stella:read | — | generic invoke → `stella capability library list` |
+| `library.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library update` |
+| `library.works.collections.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library works-collections-update` |
+
 ## lists
 
 | Capability | Access | Scope | Feature | Reachable via |
@@ -873,7 +902,7 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 7 |
 | agent_autonomy_ceiling | 4 |
 | assistant_chat | 28 |
-| auth_plumbing | 64 |
+| auth_plumbing | 66 |
 | billing_ui | 1 |
 | chat_thread_ui | 43 |
 | compound_consent | 1 |
@@ -884,7 +913,7 @@ mechanics, and similar), not gaps in coverage.
 | human_confirmation | 5 |
 | mcp_transport | 12 |
 | native_device | 5 |
-| native_tool_ui | 17 |
+| native_tool_ui | 20 |
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 13 |

@@ -520,6 +520,23 @@ export const loadPublicCaseLawDecisionRoute = async ({
   return { decision: decisionHeader(decision), document };
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Publishers such as CourtListener flag decisions that should stay out of
+ * search-engine indexes (`metadata.publisherBlocked.blocked === true`).
+ */
+const decisionIsPublisherBlocked = (
+  decision: Pick<PublicCaseLawDecisionHeader, "metadata">,
+): boolean => {
+  if (!isRecord(decision.metadata)) {
+    return false;
+  }
+  const publisherBlocked = decision.metadata["publisherBlocked"];
+  return isRecord(publisherBlocked) && publisherBlocked["blocked"] === true;
+};
+
 export const createPublicCaseLawDecisionHead = async ({
   decision,
   params,
@@ -528,7 +545,10 @@ export const createPublicCaseLawDecisionHead = async ({
   const canonicalUrl = createPublicLawCanonicalUrl(path);
 
   return createPublicLawHead({
-    indexing: decisionHasNoDocument(decision) ? "noindex" : "default",
+    indexing:
+      decisionHasNoDocument(decision) || decisionIsPublisherBlocked(decision)
+        ? "noindex"
+        : "default",
     alternateLinks: createDecisionAlternateLinks(decision),
     description: buildDescription(decision),
     jsonLd: await createCaseLawDecisionJsonLd({

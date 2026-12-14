@@ -1564,6 +1564,7 @@
       "description": "Soubory z diktafonu, hlasové poznámky a zprávy, záznamy jednání nebo zvuk z videa.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR a video MP4 nebo MOV. Nejvýše 4 hodiny.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR a video MP4 nebo MOV. Nejvýše 4 hodiny.",
+      "record": "Nahrávat",
       "release": "Pusťte ji a začne přepis",
       "title": "Přetáhněte sem nahrávku"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} je připraven. Zkontrolujte výše, jak se přepíše, a pak začněte.",
       "start": "Začít přepisovat"
+    },
+    "live": {
+      "failed": "Mikrofon se nepodařilo otevřít. Zkontrolujte oprávnění k mikrofonu a zkuste to znovu.",
+      "finish": "Dokončit",
+      "format": "Živě",
+      "starting": "Spouštění mikrofonu…",
+      "title": "Hlasový diktát"
     },
     "matter": {
       "clearSearch": "Vymazat hledání",
@@ -1691,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Aktivita: Zastaveno · Uloženou aktivitu nelze přečíst",
     "checkForUpdates": "Zkontrolovat aktualizace",
     "dictate": "Diktování",
+    "dictateInWindow": "Diktovat v okně",
     "dictationCancel": "Zrušit diktování",
     "dictationFix": "Opravit poslední diktát…",
     "dictationHint": "Pro diktování podržte {key}",

@@ -8,6 +8,7 @@ import {
 import {
   bridgeOauthUiInteraction,
   bridgeOauthUiRedirect,
+  parseOauthLoginProvider,
   shouldBridgeOauthUiPath,
 } from "@/api/lib/oauth-ui-fragment";
 
@@ -130,4 +131,31 @@ describe("OAuth UI fragment bridge", () => {
       expect(shouldBridgeOauthUiPath(path)).toBe(true);
     },
   );
+
+  test("forwards a validated login provider hint only on the login page redirect", () => {
+    expect(parseOauthLoginProvider("google")).toBe("google");
+    expect(parseOauthLoginProvider("unknown")).toBeUndefined();
+
+    const loginRedirect = bridgeOauthUiRedirect({
+      authOrigin: "https://api.stll.app",
+      frontendUrl: "https://my.stll.app",
+      location: "/oauth-ui/auth?client_id=ios&sig=signed",
+      loginProvider: "google",
+    });
+    expect(loginRedirect).not.toBeNull();
+    const loginUrl = new URL(loginRedirect ?? "https://invalid");
+    expect(loginUrl.pathname).toBe("/auth");
+    expect(loginUrl.searchParams.get("provider")).toBe("google");
+
+    const consentRedirect = bridgeOauthUiRedirect({
+      authOrigin: "https://api.stll.app",
+      frontendUrl: "https://my.stll.app",
+      location: "/oauth-ui/consent?client_id=ios&sig=signed",
+      loginProvider: "google",
+    });
+    expect(consentRedirect).not.toBeNull();
+    const consentUrl = new URL(consentRedirect ?? "https://invalid");
+    expect(consentUrl.pathname).toBe("/consent");
+    expect(consentUrl.search).toBe("");
+  });
 });

@@ -1564,6 +1564,7 @@
       "description": "Fichiers de dictaphone, mémos vocaux, messages vocaux, enregistrements de réunion ou le son d’une vidéo.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR et vidéo MP4 ou MOV. Jusqu’à 4 heures.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR et vidéo MP4 ou MOV. Jusqu’à 4 heures.",
+      "record": "Enregistrer",
       "release": "Relâchez pour transcrire",
       "title": "Déposez un enregistrement ici"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} est prêt. Vérifiez ci-dessus comment il sera transcrit, puis lancez.",
       "start": "Lancer la transcription"
+    },
+    "live": {
+      "failed": "Impossible d’ouvrir le microphone. Vérifiez l’autorisation du microphone et réessayez.",
+      "finish": "Terminer",
+      "format": "En direct",
+      "starting": "Démarrage du microphone…",
+      "title": "Dictée vocale"
     },
     "matter": {
       "clearSearch": "Effacer la recherche",
@@ -1691,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Activité : Arrêtée · Activité enregistrée illisible",
     "checkForUpdates": "Vérifier les mises à jour",
     "dictate": "Dicter",
+    "dictateInWindow": "Dicter dans une fenêtre",
     "dictationCancel": "Annuler la dictée",
     "dictationFix": "Corriger la dernière dictée…",
     "dictationHint": "Maintenez {key} pour dicter",

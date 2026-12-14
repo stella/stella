@@ -108,6 +108,16 @@ test("legislation reads derive the opening marker from the manifest", () => {
   expect(corpusIndexReadContract("legislation", "legislation_v2")).toEqual({
     family: "legislation",
     openingPassageQuery: "is_opening:true",
+    textStemField: null,
+    positionalFields: new Set(["title", "text"]),
+    window: null,
+  });
+  expect(corpusIndexReadContract("legislation", "legislation_v4")).toEqual({
+    family: "legislation",
+    openingPassageQuery: "is_opening:true",
+    textStemField: "text_stem",
+    positionalFields: new Set(["title", "text"]),
+    window: CORPUS_INDEX_MANIFESTS.legislation_v4.projection.window,
   });
 });
 
@@ -417,10 +427,15 @@ test("the panic carries the tagged contract error as its cause", () => {
   }
 });
 
-test("only the Czech group of the partial generation maps the provision keys field", () => {
-  expect(caseLawIndexGroupReadContract("case_law_v9", "cze")).toEqual({
-    provisionKeysField: "provision_keys",
-  });
+test("only the Czech group of v9 and the United States group of v13 map the provision keys field", () => {
+  for (const [generation, group] of [
+    ["case_law_v9", "cze"],
+    ["case_law_v13", "usa"],
+  ] as const) {
+    expect(caseLawIndexGroupReadContract(generation, group)).toEqual({
+      provisionKeysField: "provision_keys",
+    });
+  }
   for (const generation of [
     "case_law_v5",
     "case_law_v6",
@@ -457,11 +472,15 @@ test("the target serving a jurisdiction answers whether it has provision keys", 
   for (const jurisdiction of ["SVK", "POL", "AUT", "HUN", "EU", "USA"]) {
     expect(
       caseLawJurisdictionReadContract("case_law_v8", jurisdiction),
-    ).toEqual({ provisionKeysField: null });
+    ).toEqual({
+      provisionKeysField: null,
+    });
     // v9 holds none of them.
     expect(
       caseLawJurisdictionReadContract("case_law_v9", jurisdiction),
-    ).toEqual({ provisionKeysField: null });
+    ).toEqual({
+      provisionKeysField: null,
+    });
   }
   // A read spanning groups reaches indexes that do not map the field.
   expect(caseLawJurisdictionReadContract("case_law_v9", undefined)).toEqual({

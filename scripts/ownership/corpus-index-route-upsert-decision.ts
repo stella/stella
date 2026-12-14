@@ -29,6 +29,11 @@ export default {
           "The gated per-jurisdiction flip checks that the generation it flips readers to holds the jurisdiction; it routes reads and writes no projection.",
       },
       {
+        path: "apps/api/src/lib/legal-search/corpus-index-flip-give-up.ts",
+        reason:
+          "The guarded flip reads which index of the generation it replaces holds a country it gives up; it writes no projection.",
+      },
+      {
         path: "apps/api/src/lib/legal-search/corpus-index-read-contract.ts",
         reason:
           "Read-side routing: which generation's index answers a query for a jurisdiction.",

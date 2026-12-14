@@ -18,7 +18,7 @@
  * matching several blocks, is gone.
  */
 
-import type { DocumentAst } from "./document-ast.js";
+import type { CitationDocument } from "./document-ast.js";
 import { blockAnchorPrefix, blockAnchorText } from "./stable-block-anchors.js";
 
 /** One block of the replaced document: its anchor and its words. */
@@ -57,9 +57,9 @@ const onlyMatch = (
 
 /** The replaced document's anchors as the replaced blocks of a document. */
 export const replacedBlockAnchorsOf = (
-  ast: DocumentAst,
+  ast: CitationDocument,
 ): ReplacedBlockAnchor[] =>
-  ast.blocks.map((block) => ({
+  ast.allBlocks().map((block) => ({
     anchorId: block.anchorId,
     text: blockAnchorText(block),
   }));
@@ -71,9 +71,9 @@ export const replacedBlockAnchorsOf = (
  */
 export const planAnchorRedirects = (
   replaced: readonly ReplacedBlockAnchor[],
-  current: DocumentAst,
+  current: CitationDocument,
 ): Map<string, string | null> => {
-  const currentBlocks: CurrentBlock[] = current.blocks.map((block) => ({
+  const currentBlocks: CurrentBlock[] = current.allBlocks().map((block) => ({
     anchorId: block.anchorId,
     text: blockAnchorText(block),
     prefix: blockAnchorPrefix(block.anchorId),

@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   cold-search:
-    # The corpus engine image is arm64 only (QUICKWIT_V09_RUNTIME).
+    # The corpus engine image is arm64 only (QUICKWIT_V093_RUNTIME).
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:

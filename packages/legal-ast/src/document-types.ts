@@ -1,5 +1,8 @@
+// parser-output-unchanged: The empty-document discriminator reads the same blocks property as the existing normalizer.
 // parser-output-unchanged: decisionSectionSchema is now private; validation and document output are unchanged.
 import * as v from "valibot";
+
+import type { DocumentAst } from "./document-ast.js";
 
 export const DECISION_SECTION_TYPES = [
   "header",
@@ -33,6 +36,10 @@ export const persistedDecisionSectionsSchema = v.nullable(
 
 /** Empty AST placeholder for legal documents without a parser. */
 export type EmptyAst = Record<string, never>;
+
+export const hasDocumentBlocks = (
+  ast: DocumentAst | EmptyAst,
+): ast is DocumentAst => "blocks" in ast;
 
 /** Constant empty AST for sources without a parser. */
 export const EMPTY_AST: EmptyAst = {};

@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Conferma tempo",
       "discard": "Scarta timer",
+      "discardConfirmAction": "Elimina timer",
+      "discardConfirmDescription": "Questo rimuove il timer e il tempo registrato senza salvare una registrazione del tempo.",
+      "discardConfirmTitle": "Eliminare questo timer?",
+      "durationSummary": "Lavorato {elapsed} · {billedMinutes} min fatturati",
       "matterInaccessible": "Scegli una pratica a cui hai accesso.",
       "narrativeRequired": "Aggiungi una descrizione prima di confermare il tempo.",
       "pause": "Pausa",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Importo totale",
       "totalEntries": "{count, plural, one {# voce} many {# voci} other {# voci}}",
+      "unsavedLineEdits": "Salva o ripristina le modifiche alle righe non salvate prima di finalizzare.",
       "void": "Annulla fattura"
     },
     "loading": "Caricamento…",

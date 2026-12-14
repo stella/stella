@@ -280,7 +280,8 @@
     "scripts/document-identity-guard.test.ts": ["**"],
     "scripts/document-worker-storage-boundary.test.ts": [
       "apps/api/src/**",
-      "packages/**"
+      "packages/**",
+      "scripts/guard-rollouts/**"
     ],
     "scripts/dom-test-isolation.test.ts": ["**"],
     "scripts/download-run-artifact.test.ts": ["**"],

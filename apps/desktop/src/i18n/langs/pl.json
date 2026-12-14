@@ -1564,6 +1564,7 @@
       "description": "Pliki z dyktafonu, notatki głosowe, wiadomości głosowe, nagrania spotkań lub dźwięk z wideo.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR oraz wideo MP4 lub MOV. Do 4 godzin.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR oraz wideo MP4 lub MOV. Do 4 godzin.",
+      "record": "Nagrywaj",
       "release": "Puść, aby transkrybować",
       "title": "Upuść tutaj nagranie"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} jest gotowy. Sprawdź powyżej, jak zostanie transkrybowany, a potem zacznij.",
       "start": "Rozpocznij transkrypcję"
+    },
+    "live": {
+      "failed": "Nie udało się otworzyć mikrofonu. Sprawdź uprawnienia mikrofonu i spróbuj ponownie.",
+      "finish": "Zakończ",
+      "format": "Na żywo",
+      "starting": "Uruchamianie mikrofonu…",
+      "title": "Dyktowanie głosowe"
     },
     "matter": {
       "clearSearch": "Wyczyść wyszukiwanie",
@@ -1691,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Aktywność: Zatrzymana · Nie można odczytać zapisanej aktywności",
     "checkForUpdates": "Sprawdź aktualizacje",
     "dictate": "Dyktowanie",
+    "dictateInWindow": "Dyktuj w oknie",
     "dictationCancel": "Anuluj dyktowanie",
     "dictationFix": "Popraw ostatnie dyktowanie…",
     "dictationHint": "Przytrzymaj {key}, aby dyktować",

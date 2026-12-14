@@ -103,7 +103,7 @@ const offsetCursor = encodePaginationCursor([Number.MAX_SAFE_INTEGER]);
 
 const readerCursor = encodeReaderCursor({
   decisionId: UUID,
-  version: readerVersion([]),
+  version: readerVersion({ primary: [], editions: [] }),
   phase: "provisions",
   offset: Number.MAX_SAFE_INTEGER,
   blockOffset: Number.MAX_SAFE_INTEGER,
@@ -112,7 +112,7 @@ const readerCursor = encodeReaderCursor({
     2_147_483_647,
     "a".repeat(LIMITS.decisionReaderProvisionAnchorMaxChars),
   ]),
-  batchDigest: readerVersion([]),
+  batchDigest: readerVersion({ primary: [], editions: [] }),
 });
 
 // These use the same encoders as the handlers: tuple shapes come from the

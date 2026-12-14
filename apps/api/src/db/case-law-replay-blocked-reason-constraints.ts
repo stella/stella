@@ -6,7 +6,8 @@ import type { OnlineRepair } from "./online-migration-connection";
 /**
  * The replay receipt reason check, re-added NOT VALID under the same name
  * each time a migration widens it:
- * 20261209003000_case_law_replay_kept_observation for `kept-observation`.
+ * 20261209003000_case_law_replay_kept_observation for `kept-observation`,
+ * 20261214053000_case_law_replay_unresolved_overlap for `unresolved-overlap`.
  * Keeping the name keeps a release that validates this check compatible with
  * the widened schema. Each replacement admits every reason the check it
  * replaces admitted, so every row satisfies it already and there is no data
@@ -17,7 +18,7 @@ export const CASE_LAW_REPLAY_BLOCKED_REASON_CONSTRAINTS = [
   {
     tableName: "case_law_replay_blocked",
     constraintName: "case_law_replay_blocked_reason_check",
-    introducedBy: "20261209003000_case_law_replay_kept_observation",
+    introducedBy: "20261214053000_case_law_replay_unresolved_overlap",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;

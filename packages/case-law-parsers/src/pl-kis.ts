@@ -1,7 +1,3 @@
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
-// parser-output-unchanged: [pl-kis] imports the shared PDF reader from its new owner, pdf-bands.ts, under its new names; the default reading is the same code.
 /**
  * Polish tax interpretations and rulings (EUREKA) document reader.
  *
@@ -28,6 +24,7 @@ import { inlineStyleValue } from "@stll/case-law-parsers/inline-style";
 import {
   assemblePdfParagraphs,
   extractPdfLines,
+  PDF_PARAGRAPH_START,
   pdfParagraphsToHtml,
 } from "@stll/case-law-parsers/pdf-bands";
 import {
@@ -353,6 +350,10 @@ export const parsePlKisDocumentPdf = async (
   parseContent(
     input,
     pdfParagraphsToHtml(
-      assemblePdfParagraphs(await extractPdfLines(input.pdfBytes)),
+      assemblePdfParagraphs(
+        await extractPdfLines(input.pdfBytes, PDF_PARAGRAPH_START.INDENT, {
+          stripRepeatedFurniture: true,
+        }),
+      ),
     ),
   );

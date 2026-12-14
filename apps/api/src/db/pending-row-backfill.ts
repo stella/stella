@@ -37,7 +37,7 @@ import {
   pendingRowPickSql,
   type PendingRowWindowBound,
   pendingRowWindowSql,
-} from "../lib/db/aggregate-lock";
+} from "../lib/db/aggregate-lock/pending-row-locks";
 import { isRecord } from "../lib/type-guards";
 import { createBackfillRuntime } from "./backfill-runtime";
 import type {

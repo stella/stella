@@ -20,7 +20,7 @@ import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-se
 import { advanceCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readCaseLawProvisionKeys } from "@/api/lib/legal-search/corpus-index-projection-provision-keys";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -34,6 +34,10 @@ const EMPTY_CZE_DECISION_ID = toSafeId<"caseLawDecision">(
 );
 const POL_DECISION_ID = toSafeId<"caseLawDecision">(
   "0198e331-e578-7000-8000-000000000404",
+);
+
+const USA_DECISION_ID = toSafeId<"caseLawDecision">(
+  "0198e331-e578-7000-8000-000000000405",
 );
 
 const WORK = "262/2006 Sb.";
@@ -63,9 +67,7 @@ const insertLink = async ({
       ${spanStart}, ${spanStart + 5}, ${`citation ${String(spanStart)}`}, 1)`);
 
 const inTx = async <T>(operation: (tx: Transaction) => Promise<T>) =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -110,6 +112,16 @@ beforeEach(async () => {
       country: "POL",
       language: "pl",
       contentHash: "c".repeat(64),
+    },
+    {
+      id: USA_DECISION_ID,
+      sourceId: SOURCE_ID,
+      caseNumber: "No. 29-84731",
+      court: "Supreme Court of the United States",
+      courtId: "scotus",
+      country: "USA",
+      language: "en",
+      contentHash: "d".repeat(64),
     },
   ]);
   await db.insert(corpusIndexGenerations).values({
@@ -190,6 +202,42 @@ test("one loader reads the prefixes of every recorded anchor, distinct and sorte
       ]),
   );
   expect(alone.get(CZE_DECISION_ID)).toEqual(keys.get(CZE_DECISION_ID));
+});
+
+test("a United States decision has no link read for it, recorded or not", async () => {
+  await insertLink({
+    decisionId: USA_DECISION_ID,
+    jurisdiction: "USA",
+    work: "42 U.S.C. 1983",
+    anchor: "s1983",
+    spanStart: 10,
+  });
+  const queries: string[] = [];
+  const logged = drizzle({
+    client,
+    logger: {
+      logQuery: (query) => {
+        queries.push(query);
+      },
+    },
+  });
+  const keysOf = async (id: typeof USA_DECISION_ID, jurisdiction: string) =>
+    await logged.transaction(
+      async (tx) =>
+        await readCaseLawProvisionKeys(testTransaction(tx), [
+          { id, jurisdiction },
+        ]),
+    );
+  const linkReads = () =>
+    queries.filter((query) => query.includes("case_law_provision_citations"));
+
+  expect((await keysOf(USA_DECISION_ID, "USA")).get(USA_DECISION_ID)).toEqual(
+    [],
+  );
+  expect(linkReads()).toEqual([]);
+  // The log sees the read where one is made.
+  await keysOf(CZE_DECISION_ID, "CZE");
+  expect(linkReads()).toHaveLength(1);
 });
 
 test("a decision past the key cap keeps the cap, shallowest first", async () => {

@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Confirmer le temps",
       "discard": "Abandonner le chronomètre",
+      "discardConfirmAction": "Supprimer le chronomètre",
+      "discardConfirmDescription": "Cela supprime le chronomètre et le temps enregistré sans créer de saisie de temps.",
+      "discardConfirmTitle": "Supprimer ce chronomètre ?",
+      "durationSummary": "Travaillé {elapsed} · {billedMinutes} min facturées",
       "matterInaccessible": "Choisissez un dossier auquel vous avez accès.",
       "narrativeRequired": "Ajoutez une description avant de confirmer le temps.",
       "pause": "Mettre en pause",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Montant total",
       "totalEntries": "{count, plural, one {# entrée} other {# entrées} many {# entrées}}",
+      "unsavedLineEdits": "Enregistrez ou réinitialisez les modifications de ligne non enregistrées avant de finaliser.",
       "void": "Annuler"
     },
     "loading": "Chargement…",

@@ -24,6 +24,7 @@
 @source "../../../decision-reader/src/display-elision-policy.tsx";
 @source "../../../decision-reader/src/document-ast-text.tsx";
 @source "../../../decision-reader/src/reader-adapters.tsx";
+@source "../../../decision-reader/src/reader-disclosure.tsx";
 @source "../../../decision-reader/src/sanitize-href.ts";
 @source "../../../decision-reader/src/source-link-policy.tsx";
 @source "../../../ui/src/components/accordion.tsx";
@@ -33,6 +34,7 @@
 @source "../../../ui/src/components/button.shared.ts";
 @source "../../../ui/src/components/button.tsx";
 @source "../../../ui/src/components/checkbox.tsx";
+@source "../../../ui/src/components/collapsible.tsx";
 @source "../../../ui/src/components/composer-tokens.ts";
 @source "../../../ui/src/components/control-face.tsx";
 @source "../../../ui/src/components/court-badge.tsx";

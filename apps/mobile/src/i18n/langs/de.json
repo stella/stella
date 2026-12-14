@@ -720,6 +720,9 @@
     "transcribing": "Wird transkribiert…"
   },
   "keyboardDictation": {
+    "androidSetupEnable": "Tippen Sie auf Tastatureinstellungen öffnen und aktivieren Sie stella.",
+    "androidSetupMic": "Erlauben Sie den Mikrofonzugriff, damit die Tastatur direkt aufnehmen kann.",
+    "androidSetupSwitch": "Tippen Sie auf Tastatur wechseln oder das Tastatursymbol in einer beliebigen App und wählen Sie stella.",
     "fullAccessBody": "Eine Tastatur darf das Mikrofon nicht verwenden, deshalb nimmt die stella-App für sie auf und transkribiert, wie in einer Unterhaltung. Mit vollem Zugriff können sich Tastatur und App auf diesem iPhone Beginn und Ende eines Diktats sowie seinen Text übergeben. Die Tastatur speichert nichts von dem, was Sie tippen, und baut selbst keine Netzwerkverbindung auf.",
     "fullAccessNotSeen": "Die Tastatur lief noch nicht mit vollem Zugriff.",
     "fullAccessOn": "Die Tastatur läuft mit vollem Zugriff.",
@@ -731,6 +734,7 @@
     "micDenied": "stella darf das Mikrofon nicht verwenden. Erlauben Sie es in den Einstellungen.",
     "micFailed": "Das Mikrofon konnte nicht geöffnet werden. Versuchen Sie es erneut.",
     "micOff": "Das Mikrofon ist aus. Tippen Sie zum Diktieren auf das Mikrofon der Tastatur.",
+    "openKeyboardSettings": "Tastatureinstellungen öffnen",
     "openSettings": "Einstellungen öffnen",
     "recordingHere": "Aufnahme für die stella-Tastatur. Kehren Sie zur App zurück, in der Sie getippt haben, über den Zurück-Link oben links oder durch Wischen am unteren Rand, und beenden Sie das Diktat über die Tastatur.",
     "settingsHint": "Diktieren Sie mit dem Mikrofon der Tastatur in jede App.",
@@ -738,6 +742,7 @@
     "setupFullAccess": "Aktivieren Sie auf demselben Bildschirm „Vollen Zugriff erlauben“.",
     "setupSwitch": "Halten Sie in einer beliebigen App die Globustaste gedrückt und wählen Sie stella.",
     "setupTitle": "Einschalten",
+    "switchKeyboard": "Tastatur wechseln",
     "title": "stella-Tastatur",
     "warmActive": "Das Mikrofon bleibt bis {time} bereit.",
     "warmHint": "Während dieser Zeit hält stella das Mikrofon nach einem Diktat im Hintergrund offen, sodass das nächste direkt über die Tastatur beginnt. iOS zeigt währenddessen die Mikrofonanzeige. Nichts wird aufgenommen oder gesendet, bis Sie auf das Mikrofon der Tastatur tippen. Ist die Option aus, öffnet die Tastatur für jedes Diktat stella.",
@@ -1067,6 +1072,11 @@
     "toggleList": "Liste ein- oder ausblenden"
   },
   "signIn": {
+    "continueWithApple": "Mit Apple fortfahren",
+    "continueWithEmail": "Mit E-Mail fortfahren",
+    "continueWithGoogle": "Mit Google fortfahren",
+    "continueWithMicrosoft": "Mit Microsoft fortfahren",
+    "continueWithSso": "Single Sign-On (SSO)",
     "done": "Fertig",
     "errors": {
       "address": "Geben Sie eine https-Adresse ein, etwa stella.example.com.",

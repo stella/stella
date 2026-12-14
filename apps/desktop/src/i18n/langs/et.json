@@ -1564,6 +1564,7 @@
       "description": "Diktofonifailid, häälmärkmed, häälsõnumid, koosolekute salvestised või video heli.",
       "formats": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, WMA, AMR ning MP4- või MOV-video. Kuni 4 tundi.",
       "formatsMac": "WAV, MP3, M4A, AAC, FLAC, Ogg, Opus, AIFF, AMR ning MP4- või MOV-video. Kuni 4 tundi.",
+      "record": "Salvesta",
       "release": "Laske lahti, et transkribeerida",
       "title": "Lohistage salvestis siia"
     },
@@ -1604,6 +1605,13 @@
     "kept": {
       "ready": "{name} on valmis. Kontrollige ülalt, kuidas see transkribeeritakse, ja alustage siis.",
       "start": "Alusta transkribeerimist"
+    },
+    "live": {
+      "failed": "Mikrofoni ei saanud avada. Kontrollige mikrofoni luba ja proovige uuesti.",
+      "finish": "Lõpeta",
+      "format": "Otse",
+      "starting": "Mikrofoni käivitamine…",
+      "title": "Hääldikteerimine"
     },
     "matter": {
       "clearSearch": "Tühjenda otsing",
@@ -1691,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Tegevus: Seiskunud · Salvestatud tegevust ei saa lugeda",
     "checkForUpdates": "Kontrolli värskendusi",
     "dictate": "Dikteerimine",
+    "dictateInWindow": "Dikteeri aknas",
     "dictationCancel": "Tühista dikteerimine",
     "dictationFix": "Paranda viimane dikteerimine…",
     "dictationHint": "Dikteerimiseks hoidke all {key}",

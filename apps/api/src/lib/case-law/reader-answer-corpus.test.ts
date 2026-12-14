@@ -119,6 +119,21 @@ describe("private reader answer corpus excerpts", () => {
             },
             ...read.ast.blocks,
           ],
+          furtherEditions: [
+            {
+              sourceRowId: "second",
+              blocks: [
+                {
+                  type: "paragraph",
+                  id: "second-numbered",
+                  anchorId: "second-n10",
+                  number: 10,
+                  plainText: "Other rendering",
+                  inlines: [{ type: "text", text: "Other rendering" }],
+                },
+              ],
+            },
+          ],
         },
       }),
     });
@@ -128,6 +143,7 @@ describe("private reader answer corpus excerpts", () => {
     expect(result.value?.paragraphs).toEqual([
       { paragraphId: "n10", number: 10, text: "The holding" },
       { paragraphId: "paragraph-0", text: "Civil liability" },
+      { paragraphId: "second-n10", number: 10, text: "Other rendering" },
     ]);
   });
 

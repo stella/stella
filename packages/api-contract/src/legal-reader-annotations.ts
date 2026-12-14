@@ -15,10 +15,19 @@ export const READER_MATTER_TARGET_TYPES = [
 export type ReaderMatterTargetType =
   (typeof READER_MATTER_TARGET_TYPES)[number];
 
-/** What a reader's mark sits on: a public-law document or matter content. */
+/**
+ * Organization-wide internal library content a mark sits on: one edition of a
+ * library work, pinned to a parsed revision and section shard.
+ */
+export const READER_LIBRARY_TARGET_TYPES = ["library-edition"] as const;
+export type ReaderLibraryTargetType =
+  (typeof READER_LIBRARY_TARGET_TYPES)[number];
+
+/** What a reader's mark sits on: public-law, matter, or library content. */
 export const READER_ANNOTATION_TARGET_TYPES = [
   ...READER_DOCUMENT_TARGET_TYPES,
   ...READER_MATTER_TARGET_TYPES,
+  ...READER_LIBRARY_TARGET_TYPES,
 ] as const;
 export type ReaderAnnotationTargetType =
   (typeof READER_ANNOTATION_TARGET_TYPES)[number];

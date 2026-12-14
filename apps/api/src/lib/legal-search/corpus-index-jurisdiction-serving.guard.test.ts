@@ -78,6 +78,9 @@ test("the routing primitives are called by the declaration, the write side, the 
     "scripts/corpus-index-query-diff-report.ts",
   ]);
   expect(modulesMatching(/\bcorpusIndexIdFromManifest\(/u)).toEqual([
+    // The guarded flip: which index of each generation holds a country an
+    // operator gives up. It serves no read from it.
+    "lib/legal-search/corpus-index-flip-give-up.ts",
     "lib/legal-search/corpus-index-group-contract.ts",
     "lib/legal-search/corpus-index-manifest.ts",
     "lib/legal-search/corpus-index-projection-descriptor.ts",
@@ -144,6 +147,19 @@ test("the SQL acceptance of an indexed hit resolves its generation through the p
   ]);
   expect(modulesMatching(/\bcurrentCaseLawCorpusProjection\(/u)).toEqual([
     "lib/case-law/research-answer-runner.ts",
+  ]);
+});
+
+test("which copy answers for a row is stated once, and each family asks for it in one module", () => {
+  expect(modulesMatching(/\bcorpusCopyStateAnswers = /u)).toEqual([
+    "lib/legal-search/corpus-index-served-copy.ts",
+  ]);
+  expect(modulesMatching(/\bcorpusCopyStateAnswers\(/u)).toEqual([
+    "lib/legal-search/case-law-corpus-projection.ts",
+    "lib/legal-search/legislation-corpus-projection.ts",
+  ]);
+  expect(modulesMatching(/\bservedLegislationCorpusProjection\(/u)).toEqual([
+    "handlers/legislation/search.ts",
   ]);
 });
 

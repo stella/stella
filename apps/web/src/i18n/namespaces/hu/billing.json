@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Idő megerősítése",
       "discard": "Időmérő elvetése",
+      "discardConfirmAction": "Időzítő elvetése",
+      "discardConfirmDescription": "Ez eltávolítja az időzítőt és a rögzített időt időbejegyzés mentése nélkül.",
+      "discardConfirmTitle": "Elveti ezt az időzítőt?",
+      "durationSummary": "Ledolgozva {elapsed} · {billedMinutes} perc számlázva",
       "matterInaccessible": "Válasszon egy ügyet, amelyhez van hozzáférése.",
       "narrativeRequired": "Az idő megerősítése előtt adjon meg egy leírást.",
       "pause": "Szüneteltetés",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Végösszeg",
       "totalEntries": "{count, plural, one {# tétel} other {# tétel}}",
+      "unsavedLineEdits": "Véglegesítés előtt mentse vagy állítsa vissza a nem mentett tételmódosításokat.",
       "void": "Érvénytelenítés"
     },
     "loading": "Betöltés…",

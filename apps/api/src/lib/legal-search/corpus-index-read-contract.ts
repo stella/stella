@@ -2,7 +2,7 @@ import { panic, TaggedError } from "better-result";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import {
-  caseLawDocumentStemLanguages,
+  corpusDocumentStemLanguages,
   corpusMorphologyLanguage,
   documentMorphologyLanguage,
 } from "@stll/legal-morphology/corpus-language";
@@ -30,6 +30,9 @@ import {
   corpusIndexPublisherFields,
   type CorpusIndexStemFields,
   corpusIndexStemFields,
+  corpusIndexTextStemField,
+  type LegislationIndexWindowContract,
+  legislationIndexWindowContract,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import type {
@@ -212,6 +215,15 @@ export const caseLawJurisdictionReadContract = (
 export type LegislationIndexReadContract = {
   family: "legislation";
   openingPassageQuery: string;
+  /** The stem companion of the text, or null; see the case-law contract. */
+  textStemField: string | null;
+  /** The fields indexed with positions: only these can answer a phrase. */
+  positionalFields: ReadonlySet<string>;
+  /**
+   * How a query asks this generation for the versions of a date, or null where
+   * it cannot and PostgreSQL alone filters them.
+   */
+  window: LegislationIndexWindowContract | null;
 };
 
 export type CorpusIndexReadContract =
@@ -266,6 +278,9 @@ export function corpusIndexReadContract(
       return {
         family: manifest.family,
         openingPassageQuery: openingPassageQuery(manifest),
+        textStemField: corpusIndexTextStemField(manifest),
+        positionalFields: corpusIndexPositionalFields(manifest),
+        window: legislationIndexWindowContract(manifest),
       };
     default:
       manifest satisfies never;
@@ -380,10 +395,10 @@ const caseLawReadDocumentStemLanguages = ({
     return stem === null ? [] : [stem];
   }
   if (jurisdiction !== undefined) {
-    return caseLawDocumentStemLanguages([jurisdiction]);
+    return corpusDocumentStemLanguages([jurisdiction]);
   }
   const manifest = requireCorpusIndexManifest("case_law", generation);
-  return caseLawDocumentStemLanguages(
+  return corpusDocumentStemLanguages(
     CASE_LAW_JURISDICTIONS.filter((held) =>
       corpusIndexManifestCoversJurisdiction(manifest, held),
     ),

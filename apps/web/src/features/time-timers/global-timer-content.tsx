@@ -14,6 +14,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@stll/ui/popover";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { toMatterOption } from "@/components/workspaces/matter-combobox";
 import { useTimerMutation } from "@/features/time-timers/mutations";
@@ -34,7 +35,10 @@ import { detached } from "@/lib/detached";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 
 type TimerPanelState =
-  { type: "list" } | { type: "start" } | { type: "confirm"; timer: TimeTimer };
+  | { type: "list" }
+  | { type: "start" }
+  | { type: "confirm"; timer: TimeTimer }
+  | { type: "discard"; timer: TimeTimer };
 
 class TimerSnapshotConflictError extends TaggedError(
   "TimerSnapshotConflictError",
@@ -42,6 +46,20 @@ class TimerSnapshotConflictError extends TaggedError(
   message: string;
   runningCount: number;
 }> {}
+
+const resolveInitialMatter = <T extends Parameters<typeof toMatterOption>[0]>(
+  matterById: Map<string, T>,
+  panel: TimerPanelState,
+  workspaceId: string | undefined,
+) => {
+  const selectedMatterId =
+    panel.type === "confirm" ? panel.timer.matterId : workspaceId;
+  if (selectedMatterId === undefined || selectedMatterId === null) {
+    return null;
+  }
+  const selectedMatter = matterById.get(selectedMatterId);
+  return selectedMatter ? toMatterOption(selectedMatter) : null;
+};
 
 export const GlobalTimerContent = ({
   workspaceId,
@@ -94,13 +112,7 @@ export const GlobalTimerContent = ({
       matter,
     ]),
   );
-  const selectedMatterId =
-    panel.type === "confirm" ? panel.timer.matterId : workspaceId;
-  const selectedMatter =
-    selectedMatterId === undefined || selectedMatterId === null
-      ? undefined
-      : matterById.get(selectedMatterId);
-  const initialMatter = selectedMatter ? toMatterOption(selectedMatter) : null;
+  const initialMatter = resolveInitialMatter(matterById, panel, workspaceId);
 
   return (
     <div className="flex items-center">
@@ -131,7 +143,7 @@ export const GlobalTimerContent = ({
         </PopoverTrigger>
         <PopoverPanel align="end" className="w-96 max-w-[calc(100vw-2rem)]">
           <PopoverTitle>{t("billing.globalTimer.title")}</PopoverTitle>
-          {panel.type === "list" ? (
+          {panel.type === "list" && (
             <>
               {timers.isPending && (
                 <p className="text-muted-foreground text-sm">
@@ -236,9 +248,10 @@ export const GlobalTimerContent = ({
                             className="min-h-11"
                             disabled={mutation.isPending}
                             disabledReason={t("common.saving")}
-                            onClick={() =>
-                              mutation.mutate({ type: "discard", id: timer.id })
-                            }
+                            onClick={() => {
+                              mutation.reset();
+                              setPanel({ type: "discard", timer });
+                            }}
                             variant="ghost"
                           >
                             {t("billing.globalTimer.discard")}
@@ -283,7 +296,27 @@ export const GlobalTimerContent = ({
                 </Button>
               )}
             </>
-          ) : (
+          )}
+          {panel.type === "discard" && (
+            <TimerDiscardConfirm
+              error={mutation.error}
+              isPending={mutation.isPending}
+              matterName={
+                panel.timer.matterId
+                  ? matterById.get(panel.timer.matterId)?.name
+                  : undefined
+              }
+              timer={panel.timer}
+              onCancel={() => setPanel({ type: "list" })}
+              onConfirm={() =>
+                mutation.mutate(
+                  { type: "discard", id: panel.timer.id },
+                  { onSuccess: () => setPanel({ type: "list" }) },
+                )
+              }
+            />
+          )}
+          {(panel.type === "start" || panel.type === "confirm") && (
             <TimerForm
               key={panel.type === "confirm" ? panel.timer.id : "start"}
               initialMatter={initialMatter}
@@ -307,6 +340,77 @@ export const GlobalTimerContent = ({
           {t("billing.globalTimer.pause")}
         </Button>
       )}
+    </div>
+  );
+};
+
+const TimerDiscardConfirm = ({
+  timer,
+  matterName,
+  error,
+  isPending,
+  onCancel,
+  onConfirm,
+}: {
+  timer: TimeTimer;
+  matterName: string | undefined;
+  error: Error | null;
+  isPending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) => {
+  const t = useTranslations();
+  const title =
+    matterName ?? (timer.description || t("billing.narrativePlaceholder"));
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-medium">
+          {t("billing.globalTimer.discardConfirmTitle")}
+        </p>
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("billing.globalTimer.discardConfirmDescription")}
+        </p>
+      </div>
+      <div className="border-border bg-muted/40 flex flex-col gap-1 rounded-md border p-2.5 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <TruncatedText className="font-medium">
+            <BidiText>{title}</BidiText>
+          </TruncatedText>
+          <TimerElapsed
+            className="shrink-0 font-mono tabular-nums"
+            timer={timer}
+          />
+        </div>
+        {timer.matterId !== null && timer.description && (
+          <TruncatedText
+            className="text-muted-foreground"
+            lines={2}
+            render={<p />}
+          >
+            <BidiText>{timer.description}</BidiText>
+          </TruncatedText>
+        )}
+      </div>
+      <TimerError error={error} />
+      <div className="flex justify-end gap-2">
+        <Button
+          disabled={isPending}
+          disabledReason={t("common.saving")}
+          onClick={onCancel}
+          variant="ghost"
+        >
+          {t("common.cancel")}
+        </Button>
+        <Button
+          disabled={isPending}
+          disabledReason={t("common.saving")}
+          onClick={onConfirm}
+          variant="destructive"
+        >
+          {t("billing.globalTimer.discardConfirmAction")}
+        </Button>
+      </div>
     </div>
   );
 };

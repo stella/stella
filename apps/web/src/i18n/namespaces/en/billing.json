@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "Confirm time",
       "discard": "Discard timer",
+      "discardConfirmAction": "Discard timer",
+      "discardConfirmDescription": "This removes the timer and its recorded time without saving a time entry.",
+      "discardConfirmTitle": "Discard this timer?",
+      "durationSummary": "Worked {elapsed} · {billedMinutes} min billed",
       "matterInaccessible": "Choose a matter you can access.",
       "narrativeRequired": "Add a description before confirming time.",
       "pause": "Pause",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "Total amount",
       "totalEntries": "{count, plural, one {# entry} other {# entries}}",
+      "unsavedLineEdits": "Save or reset unsaved line changes before finalizing.",
       "void": "Void"
     },
     "loading": "Loading…",

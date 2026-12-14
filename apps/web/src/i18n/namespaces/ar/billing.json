@@ -112,6 +112,10 @@
     "globalTimer": {
       "confirm": "تأكيد الوقت",
       "discard": "إلغاء المؤقت",
+      "discardConfirmAction": "تجاهل المؤقت",
+      "discardConfirmDescription": "سيؤدي هذا إلى إزالة المؤقت والوقت المسجل دون حفظ قيد وقت.",
+      "discardConfirmTitle": "تجاهل هذا المؤقت؟",
+      "durationSummary": "المدة المسجلة {elapsed} · {billedMinutes} دقيقة للفوترة",
       "matterInaccessible": "اختر ملفًا قانونيًا يمكنك الوصول إليه.",
       "narrativeRequired": "أضف وصفًا قبل تأكيد الوقت.",
       "pause": "إيقاف مؤقت",
@@ -355,6 +359,7 @@
       },
       "totalAmount": "المبلغ الإجمالي",
       "totalEntries": "{count, plural, zero {لا إدخالات} one {إدخال واحد} two {إدخالان} few {# إدخالات} many {# إدخالًا} other {# إدخال}}",
+      "unsavedLineEdits": "احفظ تعديلات البنود غير المحفوظة أو أعد تعيينها قبل الاعتماد النهائي.",
       "void": "إبطال"
     },
     "loading": "جارٍ التحميل…",

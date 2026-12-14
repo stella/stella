@@ -2059,6 +2059,7 @@ const caseLawDecisionProjection = v.strictObject({
       ),
       paragraphs: v.array(
         v.strictObject({
+          otherEdition: v.optional(v.string()),
           position: v.pipe(
             v.number(),
             v.description(

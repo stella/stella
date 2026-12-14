@@ -24,6 +24,10 @@ import * as aggregateLock from "@/api/lib/db/aggregate-lock";
 import { rewalkBuildingTargetBatchTx } from "@/api/lib/legal-search/case-law-building-target-rewalk";
 import type { CorpusIndexRouteMode } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
+  attestCorpusIndexGroupEnrollmentTx,
+  bindCorpusIndexGroupEnrollmentTx,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -981,6 +985,19 @@ test("a retiring generation with route modes is erase-only for every jurisdictio
 
 test("a copy is written at the decision's own epoch, which its desired state can trail", async () => {
   await register(PARTIAL, "building");
+  // The group is under a contract of its own, so nothing is reserved for it
+  // until its index is attested.
+  await inTx(async (tx) => {
+    const group = {
+      manifest: CORPUS_INDEX_MANIFESTS[PARTIAL],
+      indexGroup: "usa",
+    };
+    const { effectiveDigest } = await bindCorpusIndexGroupEnrollmentTx(
+      tx,
+      group,
+    );
+    await attestCorpusIndexGroupEnrollmentTx(tx, { ...group, effectiveDigest });
+  });
   await inTx(async (tx) => {
     await insertDecision(tx, 1, "USA");
     await tx
@@ -1021,11 +1038,14 @@ test("a copy is written at the decision's own epoch, which its desired state can
     family: material.family,
     manifest: material.manifest,
     input: material.input,
-    payload: { text: "Opinion of the Court.", ast: null },
+    payload: { text: "Opinion of the Court. See 42 U.S.C. § 1983.", ast: null },
     revision: material.lease.intentId,
     projectionEpoch: material.projectionEpoch,
   }).unwrap();
   expect(documents).toEqual([
-    expect.objectContaining({ epoch: Number(canonicalEpoch) }),
+    expect.objectContaining({
+      epoch: Number(canonicalEpoch),
+      provision_keys: ["42 U.S.C. 1983|s1983"],
+    }),
   ]);
 });

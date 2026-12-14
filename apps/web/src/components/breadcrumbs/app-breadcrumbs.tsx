@@ -18,6 +18,7 @@ import type { DeclaredBreadcrumb } from "@/components/breadcrumbs/app-breadcrumb
 import { ChatBreadcrumb } from "@/components/breadcrumbs/chat-breadcrumb";
 import { ClausesBreadcrumb } from "@/components/breadcrumbs/clauses-breadcrumb";
 import { ContactBreadcrumb } from "@/components/breadcrumbs/contact-breadcrumb";
+import { LibraryBreadcrumb } from "@/components/breadcrumbs/library-breadcrumb";
 import { PdfBreadcrumb } from "@/components/breadcrumbs/pdf-breadcrumb";
 import { PlaybooksBreadcrumb } from "@/components/breadcrumbs/playbooks-breadcrumb";
 import { SearchViewBreadcrumb } from "@/components/breadcrumbs/search-view-breadcrumb";
@@ -162,6 +163,8 @@ function renderKnowledgeDetailBreadcrumb(
   switch (detail) {
     case "clauses":
       return <ClausesBreadcrumb />;
+    case "library":
+      return <LibraryBreadcrumb />;
     case "playbooks":
       return <PlaybooksBreadcrumb />;
     case "skill":

@@ -1,7 +1,9 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { getTableName, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+
+import { dbClock } from "@stll/test-kit/db";
 
 import {
   corpusIndexGenerations,
@@ -15,7 +17,9 @@ import {
   readLegislationCandidateRows,
   rehydrateLegislationCandidates,
 } from "@/api/handlers/legislation/search";
-import { createSafeId } from "@/api/lib/branded-types";
+import type { SearchLegislationBody } from "@/api/handlers/legislation/search-schema";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -33,6 +37,8 @@ import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { caseLawFreshnessPendingStatesQuery } from "@/api/lib/observability/case-law-freshness-metrics";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   installCorpusDispositionScan,
   installCorpusRevisionScan,
@@ -44,9 +50,9 @@ import {
 
 /**
  * Rehydration decides which corpus hits a legislation page may serve. A
- * generation states desired and applied per document, and only a row where
- * the two agree, in the index the document's jurisdiction routes to, may
- * stand for a hit. These tests hold that reading.
+ * generation states desired and applied per document, and only a row whose
+ * applied copy sits in the index the document's jurisdiction routes to, with
+ * no erasure wanted, may stand for a hit. These tests hold that reading.
  */
 
 const PROJECTED_GENERATION = "legislation_v2";
@@ -62,6 +68,13 @@ const secondProjectedIntentId = createSafeId<"corpusIndexProjectionIntent">();
 const projectedId = createSafeId<"legislationDocument">();
 const queuedId = createSafeId<"legislationDocument">();
 const movedId = createSafeId<"legislationDocument">();
+const erasingId = createSafeId<"legislationDocument">();
+const erasingIntentId = createSafeId<"corpusIndexProjectionIntent">();
+/** A version that ended, and the one that replaced it, which no index holds yet. */
+const endedId = createSafeId<"legislationDocument">();
+const endedIntentId = createSafeId<"corpusIndexProjectionIntent">();
+const openedId = createSafeId<"legislationDocument">();
+const UNAPPLIED_FOR_SECONDS = 3 * 60 * 60;
 const withdrawnId = createSafeId<"legislationDocument">();
 const projectedIntentId = createSafeId<"corpusIndexProjectionIntent">();
 const queuedIntentId = createSafeId<"corpusIndexProjectionIntent">();
@@ -105,17 +118,40 @@ beforeAll(
     // The document carries nothing that says what an index holds; that is
     // stated by its projection state alone.
     await db.insert(legislationDocuments).values(
-      [projectedId, queuedId, movedId, unheldId, secondProjectedId].map(
-        (id, index) => ({
-          id,
-          sourceId,
-          eli: `CZ/2020/${id === secondProjectedId ? 6 : index + 1}`,
-          title: `Projected act ${index + 1}`,
-          country: "CZE",
-          language: "cs",
-          contentHash: `hash-${index}`,
-        }),
-      ),
+      [
+        projectedId,
+        queuedId,
+        movedId,
+        unheldId,
+        secondProjectedId,
+        erasingId,
+      ].map((id, index) => ({
+        id,
+        sourceId,
+        eli: `CZ/2021/${index + 1}`,
+        title: `Projected act ${index + 1}`,
+        country: "CZE",
+        language: "cs",
+        contentHash: `hash-${index}`,
+      })),
+    );
+    await db.insert(legislationDocuments).values(
+      [
+        {
+          id: endedId,
+          versionValidFrom: "2020-01-01",
+          versionValidTo: "2022-01-01",
+        },
+        { id: openedId, versionValidFrom: "2022-01-01", versionValidTo: null },
+      ].map((version) => ({
+        ...version,
+        sourceId,
+        eli: "CZ/2019/1",
+        title: "Amended act",
+        country: "CZE",
+        language: "cs",
+        contentHash: `hash-${version.versionValidFrom}`,
+      })),
     );
     // Withdrawn by its publisher; nothing has erased it from the index yet.
     await db.insert(legislationDocuments).values({
@@ -154,6 +190,12 @@ beforeAll(
         },
         { id: queuedIntentId, entityId: queuedId, indexId: PROJECTED_INDEX_ID },
         { id: movedIntentId, entityId: movedId, indexId: OTHER_INDEX_ID },
+        { id: endedIntentId, entityId: endedId, indexId: PROJECTED_INDEX_ID },
+        {
+          id: erasingIntentId,
+          entityId: erasingId,
+          indexId: PROJECTED_INDEX_ID,
+        },
         {
           id: withdrawnIntentId,
           entityId: withdrawnId,
@@ -206,8 +248,8 @@ beforeAll(
         appliedIndexId: PROJECTED_INDEX_ID,
         appliedAt: new Date(),
       },
-      // The applied revision is behind a queued content change, so what the
-      // engine holds for this document is not what the generation wants.
+      // The applied revision is behind a queued content change: the copy the
+      // engine holds answers until the newer one is applied.
       {
         family: "legislation",
         generation: PROJECTED_GENERATION,
@@ -222,6 +264,45 @@ beforeAll(
         appliedFingerprint: APPLIED_FINGERPRINT,
         appliedIndexId: PROJECTED_INDEX_ID,
         appliedAt: new Date(),
+      },
+      {
+        family: "legislation",
+        generation: PROJECTED_GENERATION,
+        entityId: endedId,
+        desiredAction: "upsert",
+        desiredEpoch: 1n,
+        desiredFingerprint: APPLIED_FINGERPRINT,
+        desiredIndexId: PROJECTED_INDEX_ID,
+        appliedAction: "upsert",
+        appliedEpoch: 1n,
+        appliedRevision: endedIntentId,
+        appliedFingerprint: APPLIED_FINGERPRINT,
+        appliedIndexId: PROJECTED_INDEX_ID,
+        appliedAt: dbClock.fromNow(0),
+      },
+      {
+        family: "legislation",
+        generation: PROJECTED_GENERATION,
+        entityId: openedId,
+        desiredAction: "upsert",
+        desiredEpoch: 1n,
+        desiredFingerprint: APPLIED_FINGERPRINT,
+        desiredIndexId: PROJECTED_INDEX_ID,
+        desiredAt: dbClock.fromNow(-UNAPPLIED_FOR_SECONDS * 1000),
+      },
+      // Its erasure is wanted; the engine still holds the copy.
+      {
+        family: "legislation",
+        generation: PROJECTED_GENERATION,
+        entityId: erasingId,
+        desiredAction: "erase",
+        desiredEpoch: 2n,
+        appliedAction: "upsert",
+        appliedEpoch: 1n,
+        appliedRevision: erasingIntentId,
+        appliedFingerprint: APPLIED_FINGERPRINT,
+        appliedIndexId: PROJECTED_INDEX_ID,
+        appliedAt: dbClock.fromNow(0),
       },
       // Converged, but on the index of a jurisdiction the document no longer
       // carries: the copy that would answer sits in another index entirely.
@@ -275,12 +356,51 @@ test("a generation admits exactly what its projection state holds", async () => 
     legislationDb,
   });
 
-  // Applied equals desired for the first document, in the index this
-  // generation routes its jurisdiction to. The second still owes the index a
-  // mutation, the third is converged on another jurisdiction's index, and the
-  // fourth has no state row in this generation at all.
+  // The first document's applied copy is in the index this generation routes
+  // its jurisdiction to, and so is the second's, whose replacement is queued.
+  // The third is converged on another jurisdiction's index, and the fourth
+  // has no state row in this generation at all.
+  expect(new Set(result.ranked.map((hit) => hit.id))).toEqual(
+    new Set([projectedId, queuedId]),
+  );
+  expect([...result.context.byId.keys()]).toEqual([projectedId, queuedId]);
+});
+
+test("a new version not applied yet hides its Work only from searches for its own dates, for as long as the oldest unapplied state", async () => {
+  // The engine holds the version that ended, not the one that replaced it.
+  const search = async (body: Pick<SearchLegislationBody, "asOf" | "status">) =>
+    (
+      await rehydrateLegislationCandidates({
+        body: { query: "smlouva", ...body },
+        candidates: candidatesOf(endedId, openedId),
+        generation: PROJECTED_GENERATION,
+        legislationDb,
+      })
+    ).ranked.map((hit) => hit.id);
+
+  expect(await search({})).toEqual([openedId]);
+  expect(await search({ asOf: "2021-06-01" })).toEqual([endedId]);
+  expect(await search({ status: "current" })).toEqual([]);
+  expect(await search({ asOf: "2022-06-01" })).toEqual([]);
+
+  const { rows } = await drizzle({ client }).execute<{ age: number }>(
+    caseLawFreshnessPendingStatesQuery({
+      family: "legislation",
+      generation: PROJECTED_GENERATION,
+    }),
+  );
+  expect(rows.at(0)?.age).toBeGreaterThanOrEqual(UNAPPLIED_FOR_SECONDS);
+});
+
+test("a version whose erasure is queued answers nothing", async () => {
+  const result = await rehydrateLegislationCandidates({
+    body: { query: "smlouva" },
+    candidates: candidatesOf(erasingId, projectedId),
+    generation: PROJECTED_GENERATION,
+    legislationDb,
+  });
+
   expect(result.ranked.map((hit) => hit.id)).toEqual([projectedId]);
-  expect([...result.context.byId.keys()]).toEqual([projectedId]);
 });
 
 test("the request filters still bind on the projection state", async () => {
@@ -325,11 +445,13 @@ test("rehydration accounts for exclusions and absent canonical rows in one read"
       missingId,
     ),
   });
-  expect(result.ranked.map((hit) => hit.id)).toEqual([projectedId]);
-  expect([...result.context.byId.keys()]).toEqual([projectedId]);
+  expect(new Set(result.ranked.map((hit) => hit.id))).toEqual(
+    new Set([projectedId, queuedId]),
+  );
+  expect([...result.context.byId.keys()]).toEqual([projectedId, queuedId]);
   expect(hitDispositions.snapshot()).toEqual({
     malformed: 0,
-    excluded: 4,
+    excluded: 3,
     drift: 1,
   });
   expect(reads).toBe(1);
@@ -341,14 +463,14 @@ test("the legislation read separates eligible content from id-only dispositions"
     const options = {
       body: { query: "smlouva" },
       generation: PROJECTED_GENERATION,
-      ids: [projectedId, withdrawnId, queuedId, missingId],
+      ids: [projectedId, withdrawnId, movedId, missingId],
     };
     const read = await readLegislationCandidateRows(tx, options);
     expect(read.rows.map((row) => row.id)).toEqual([projectedId]);
     expect(read.dispositions).toEqual(
       expect.arrayContaining([
         { id: withdrawnId, type: "excluded" },
-        { id: queuedId, type: "excluded" },
+        { id: movedId, type: "excluded" },
         { id: missingId, type: "drift" },
       ]),
     );
@@ -356,13 +478,13 @@ test("the legislation read separates eligible content from id-only dispositions"
     expect(JSON.stringify(read)).not.toContain("Withdrawn act");
     const records = await legislationCandidateRowsStatement(tx, {
       ...options,
-      ids: [withdrawnId, queuedId],
+      ids: [withdrawnId, movedId],
     });
     expect(records).toHaveLength(2);
     expect(records).toEqual(
       expect.arrayContaining([
         { id: withdrawnId, row: null },
-        { id: queuedId, row: null },
+        { id: movedId, row: null },
       ]),
     );
     await tx.execute(sql`SET LOCAL enable_seqscan = off`);
@@ -374,6 +496,53 @@ test("the legislation read separates eligible content from id-only dispositions"
       /Index(?: Only)? Scan using legislation_documents_pkey|Bitmap Index Scan on legislation_documents_pkey/u,
     );
   });
+});
+
+/** How often the executed plan read `table`, summed over its scans. */
+const readsOf = (node: unknown, table: string): number => {
+  if (Array.isArray(node)) {
+    return node.reduce<number>((sum, child) => sum + readsOf(child, table), 0);
+  }
+  if (!isRecord(node)) {
+    return 0;
+  }
+  const loops = node["Actual Loops"];
+  return (
+    (node["Relation Name"] === table && typeof loops === "number" ? loops : 0) +
+    readsOf(node["Plan"], table) +
+    readsOf(node["Plans"], table)
+  );
+};
+
+test("a candidate with another stored version reads no passage count", async () => {
+  const passageCountReads = async (id: SafeId<"legislationDocument">) =>
+    await legislationDb(async (tx) => {
+      const statement = legislationCandidateRowsStatement(tx, {
+        body: { query: "smlouva" },
+        generation: PROJECTED_GENERATION,
+        ids: [id],
+      });
+      const [explained] = executedRows(
+        await tx.execute(
+          sql`EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ${statement.getSQL()}`,
+        ),
+      );
+      const [record] = await statement;
+      return {
+        canRecur: record?.row?.canRecur,
+        reads: readsOf(
+          isRecord(explained) ? explained["QUERY PLAN"] : undefined,
+          getTableName(corpusIndexProjectionIntents),
+        ),
+      };
+    });
+
+  expect(await passageCountReads(endedId)).toEqual({
+    canRecur: true,
+    reads: 0,
+  });
+  // The only stored version: its passage count decides.
+  expect((await passageCountReads(projectedId)).reads).toBeGreaterThan(0);
 });
 
 test("legislation scan counts retained omissions once as eligible candidates grow", async () => {
