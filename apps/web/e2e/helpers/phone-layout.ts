@@ -1,29 +1,21 @@
 // The e2e tsconfig is node-only; the collector runs in the browser.
 /// <reference lib="dom" />
 import type { Page } from "@playwright/test";
-import { panic } from "better-result";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import { SIDEWAYS_SCROLLER_ATTRIBUTE } from "@stll/ui/sideways-scroller";
 
-const APP_DOCUMENT = path.resolve(import.meta.dirname, "../../index.html");
-
-// The app's own viewport declaration. Without it a phone browser lays the
-// page out at desktop width and zooms it out to fit the screen.
-const APP_VIEWPORT =
-  /<meta\s+name="viewport"\s+content="([^"]+)"/u.exec(
-    readFileSync(APP_DOCUMENT, "utf-8"),
-  )?.[1] ?? panic(`${APP_DOCUMENT} declares no viewport meta tag`);
+import { VIEWPORT_CONTENT } from "../../src/routes/-root-head";
 
 /**
  * Loads fixture markup as a document shaped like the app's: standards mode
- * and the app's viewport, so the phone lays it out at screen width.
+ * and the app's viewport, so the phone lays it out at screen width. Without
+ * that viewport a phone browser lays the page out at desktop width and zooms
+ * it out to fit the screen.
  */
 export const setPhoneContent = async (page: Page, body: string) => {
   // safe-html: test fixture markup, wrapped in a static document shell.
   await page.setContent(
-    `<!doctype html><html><head><meta name="viewport" content="${APP_VIEWPORT}"></head><body>${body}</body></html>`,
+    `<!doctype html><html><head><meta name="viewport" content="${VIEWPORT_CONTENT}"></head><body>${body}</body></html>`,
   );
 };
 
