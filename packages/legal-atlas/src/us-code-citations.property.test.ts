@@ -301,10 +301,17 @@ test("an open section list keeps the small numbers its lines start with", () => 
     fc.property(
       fc.integer({ min: 1, max: 80 }),
       fc.integer({ min: 2, max: 12 }),
-      fc.constantFrom(" and", ",", ";"),
-      (first, count, separator) => {
+      fc.array(fc.constantFrom(" and", ",", ";"), {
+        minLength: 11,
+        maxLength: 11,
+      }),
+      (first, count, separators) => {
         const numbers = Array.from({ length: count }, (_, i) => first + i);
-        const text = `9 U.S.C. §§\n${numbers.join(`${separator}\n`)}.`;
+        const items = numbers.map(
+          (number, i) =>
+            `${String(number)}${i === count - 1 ? "." : separators[i]}`,
+        );
+        const text = `9 U.S.C. §§\n${items.join("\n")}`;
         expect(targets(text)).toEqual(
           numbers.map((number) => `9 U.S.C. ${String(number)}`),
         );
@@ -319,6 +326,13 @@ test("an open section list keeps the small numbers its lines start with", () => 
   const numbered =
     "1 Order\n2 Facts\n3 Findings\n4 Analysis\n5 9 U.S.C. §§\n6 10 and\n7 11.";
   expect(targets(numbered)).toEqual(["9 U.S.C. 10", "9 U.S.C. 11"]);
+  const page = "1 Order\n2 Facts\n3 Findings\n4 Analysis";
+  expect(
+    targets(`${page} §\n5 (a) Jurisdiction\n6 See 28 U.S.C. §§ 1331,\n7 1332.`),
+  ).toEqual(["28 U.S.C. 1331", "28 U.S.C. 1332"]);
+  expect(
+    targets(`${page}\n5 9 U.S.C. §§\n6 and related provisions\n7 Findings`),
+  ).toEqual([]);
 });
 
 test("a code at the margin uses the preceding title only when it wraps", () => {

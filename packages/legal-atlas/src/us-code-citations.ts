@@ -200,7 +200,7 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
 const GAP = String.raw`(?:\n\u2007*(?!\u2007)|[^\S\n])`;
 
 const OPENS_SECTION_LIST = /§[^\S\n]*$/u;
-const CONTINUES_SECTION_LIST = /(?:[,;&§]|\b(?:and|or|to|through))[^\S\n]*$/iu;
+const CONTINUES_SECTION_LIST = /(?:[,;&]|\b(?:and|or|to|through))[^\S\n]*$/iu;
 // A list's own number is followed by what a list prints; on numbered paper
 // prose or the section itself follows.
 const LISTED_SECTION =
@@ -219,11 +219,10 @@ const blankMargins = (text: string): string => {
       continue;
     }
     nonblank += 1;
-    if (listOpen && LISTED_SECTION.test(line)) {
-      listOpen = CONTINUES_SECTION_LIST.test(line);
-      continue;
-    }
-    listOpen = OPENS_SECTION_LIST.test(line);
+    const listed: boolean = listOpen && LISTED_SECTION.test(line);
+    listOpen =
+      OPENS_SECTION_LIST.test(line) ||
+      (listed && CONTINUES_SECTION_LIST.test(line));
     const digits = /^[^\S\r\n]*([1-9]\d?)(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
     if (digits === undefined) {
       continue;
@@ -231,6 +230,12 @@ const blankMargins = (text: string): string => {
     const number = parseIntegerToken(digits, {
       sign: "unsigned",
     }).unwrapOr(Number.NaN);
+    // A number that goes on from the margin above it is the margin's.
+    const inMargin = run.length > 0 && number === previous + 1;
+    if (listed && !inMargin) {
+      run.length = 0;
+      continue;
+    }
     if (number !== previous + 1 && !(number === 1 && previous > 1)) {
       run.length = 0;
     }
