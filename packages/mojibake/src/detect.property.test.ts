@@ -578,6 +578,81 @@ describe("a native capital before a mark", () => {
   });
 });
 
+describe("damage next to foreign names", () => {
+  const names = [
+    "Søren",
+    "Straße",
+    "Łódź",
+    "Müller",
+    "Œuvre",
+    "Kőrösi",
+    "Núñez",
+    "Þórður",
+  ];
+
+  test("six or more damaged native words are found beside two or three foreign names typed in later", () => {
+    let asserted = 0;
+    assertProperty(
+      "six or more damaged native words are found beside two or three foreign names typed in later",
+      fc.property(
+        fc.constantFrom(...LANGUAGES),
+        fc.constantFrom(...DECODING_PAIRS),
+        fc.uniqueArray(fc.constantFrom(...names), {
+          minLength: 2,
+          maxLength: 3,
+        }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.nat(),
+        (language, pair, candidates, repeats, offset) => {
+          const alphabet = alphabetFor(language);
+          // A name in the language's own letters ("Müller" in Estonian) is
+          // a native word: a pair that breaks it is ruled out by design. A
+          // name the pair would rewrite into other foreign letters (Þórður
+          // in Polish read as Latin-1) cannot be told from a chance repair
+          // without a lexicon and still weighs against the pair.
+          const mentioned = candidates.filter((name) => {
+            const undone = undoMisdecoding(name, pair);
+            return (
+              (undone === null || undone === name) &&
+              Array.from(name).some(
+                (char) =>
+                  /\p{L}/u.test(char) &&
+                  alphabet?.native.has(char.codePointAt(0) ?? 0) !== true,
+              )
+            );
+          });
+          if (mentioned.length < 2) {
+            return;
+          }
+          const original = UDHR_ARTICLE_1[language];
+          const misread = misdecode(original, pair);
+          if (misread === null || misread === original) {
+            return;
+          }
+          if (brokenWords(original, misread, language).distinct < 6) {
+            return;
+          }
+          asserted += 1;
+          const parts = misread.split(" ");
+          const mentions = mentioned.flatMap((name) =>
+            Array.from({ length: repeats }, () => name),
+          );
+          for (const [index, name] of mentions.entries()) {
+            parts.splice((offset + index * 7) % (parts.length + 1), 0, name);
+          }
+          const check = checkTextEncoding(parts.join(" "), language);
+          expect(
+            check.status === "suspect" &&
+              check.findings.some(({ kind }) => kind === "misdecoded"),
+          ).toBe(true);
+        },
+      ),
+      { numRuns: 800, seed: propertySeed() },
+    );
+    expect(asserted).toBeGreaterThan(40);
+  });
+});
+
 describe("generated text", () => {
   test("a repair the detector proposes never writes a wrong word", () => {
     assertProperty(

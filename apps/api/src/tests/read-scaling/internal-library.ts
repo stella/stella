@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { inArray, sql } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   legalReaderAnnotations,
@@ -22,13 +24,16 @@ import listLibrarySectionCitations from "@/api/handlers/library/editions/section
 import getLibrarySection from "@/api/handlers/library/editions/sections/get";
 import getLibraryWork from "@/api/handlers/library/get";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
+import inspectLibraryImportUploads from "@/api/handlers/library/imports/uploads/previews/create";
 import listLibraryWorks from "@/api/handlers/library/list";
 import { HttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
+import { libraryImportUploadKey } from "@/api/lib/library/source-upload";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -518,5 +523,47 @@ export const internalLibraryScalingScenarios = [
           ),
         (res) => res.plan.groups.length,
       ),
+  },
+  {
+    name: "library import upload preview inspect",
+    definition: inspectLibraryImportUploads,
+    measure: async (fixture: LibraryScalingFixture) => {
+      const { envBase } = await import("@/api/env-base");
+      const storage = startFakeS3();
+      const uploadId = createSafeId<"libraryImportUpload">();
+      storage.put(
+        envBase.S3_BUCKET,
+        libraryImportUploadKey({
+          organizationId: fixture.organizationId,
+          uploadId,
+        }),
+        Buffer.from(SAMPLE_PDF_BYTES, "utf-8"),
+        PDF_MIME_TYPE,
+      );
+      try {
+        return await measureResponse(
+          async () =>
+            await inspectLibraryImportUploads.handler(
+              asTestRaw<
+                Parameters<typeof inspectLibraryImportUploads.handler>[0]
+              >({
+                ...baseContext(fixture, "/v1/library/imports/uploads/previews"),
+                body: {
+                  uploads: [
+                    {
+                      uploadId,
+                      fileName: "commentary-ch1.pdf",
+                      mimeType: PDF_MIME_TYPE,
+                    },
+                  ],
+                },
+              }),
+            ),
+          (res) => res.plan.groups.length,
+        );
+      } finally {
+        storage.stop();
+      }
+    },
   },
 ] as const;
