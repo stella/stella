@@ -27,7 +27,7 @@ const triggers = (on: unknown): string[] => {
 // call must be one reviewed for that.
 const DEFAULT_SCOPE_EVENTS = ["workflow_run"];
 const REVIEWED_REUSABLE_WORKFLOWS: Record<string, string> = {
-  "stella/.github/.github/workflows/npm-independent-release.yml@7d719a3632282d73b7b66d7e684abd3328879f87":
+  "stella/.github/.github/workflows/npm-independent-release.yml@6addb5b2b11b202554eee18beedcc84fadd09fee":
     "checkout, artifact download, setup-node without a cache input, hardened publish action from the pinned release-tooling checkout; no cache",
 };
 const DESKTOP_WINDOWS_BUILD_CACHE_USE =
