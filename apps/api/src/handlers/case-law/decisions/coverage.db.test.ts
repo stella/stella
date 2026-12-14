@@ -51,10 +51,12 @@ import {
   publishedCaseLawDecisionSqlFor,
 } from "@/api/lib/case-law/published-decisions-sql";
 import {
+  invalidateCaseLawSourceArrivalsTx,
   refreshCaseLawSourceArrivals,
   sourceArrivalsSpans,
 } from "@/api/lib/case-law/source-arrivals-refresh";
 import { SOURCE_ARRIVALS_FRESHNESS_MS } from "@/api/lib/case-law/source-arrivals-window";
+import { lockCaseLawRemovalSnapshots } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -1560,8 +1562,11 @@ test("a refresh counts its week span by span outside the swap and still counts e
     transaction: async (run) => await refreshDb.transaction(run),
   };
   await refreshCaseLawSourceArrivals(spanCounted, { now: NOW });
-  expect(statements).toHaveLength(sourceArrivalsSpans(NOW).length);
-  for (const statement of statements) {
+  // The start snapshot, then one statement per span.
+  const [snapshot, ...spans] = statements;
+  expect(snapshot).toContain("pg_current_snapshot()");
+  expect(spans).toHaveLength(sourceArrivalsSpans(NOW).length);
+  for (const statement of spans) {
     expect(statement).toContain("GROUP BY d.source_id");
   }
   const arrivals = await readAsReader(
@@ -1572,6 +1577,51 @@ test("a refresh counts its week span by span outside the swap and still counts e
       }),
   );
   expect(arrivals.get(String(czSourceId))?.addedLastWeek).toBe(2);
+});
+
+test("a removal that commits between the first hour and the swap wins over the count taken around it", async () => {
+  // The removal commits after the first span was counted: the counts may
+  // hold what it removed, so the swap stores nothing for its source, which
+  // stays unknown as the removal left it. Every other source is stored.
+  let spansCounted = 0;
+  const removedMidCount: typeof refreshDb = {
+    execute: async (query) => {
+      const result = await refreshDb.execute(query);
+      if (new PgDialect().sqlToQuery(query).sql.includes("GROUP BY")) {
+        spansCounted += 1;
+        if (spansCounted === 1) {
+          await refreshDb.transaction(async (tx) => {
+            await lockCaseLawRemovalSnapshots(tx);
+            await invalidateCaseLawSourceArrivalsTx(tx, czSourceId);
+          });
+        }
+      }
+      return result;
+    },
+    transaction: async (run) => await refreshDb.transaction(run),
+  };
+  const readArrivals = async () =>
+    await readAsReader(
+      async (tx) =>
+        await readCaseLawArrivalsQuery(tx, {
+          sourceIds: [czSourceId, atSourceId],
+          now: NOW,
+        }),
+    );
+
+  const raced = await refreshCaseLawSourceArrivals(removedMidCount, {
+    now: NOW,
+  });
+  expect(raced.withheld).toBe(1);
+  const afterRace = await readArrivals();
+  expect(afterRace.has(String(czSourceId))).toBe(false);
+  expect(afterRace.has(String(atSourceId))).toBe(true);
+
+  // The next recount starts after the removal committed: it sees it, so the
+  // source is counted again. A source never removed was counted all along.
+  const next = await refreshCaseLawSourceArrivals(refreshDb, { now: NOW });
+  expect(next.withheld).toBe(0);
+  expect((await readArrivals()).get(String(czSourceId))?.addedLastWeek).toBe(2);
 });
 
 test(

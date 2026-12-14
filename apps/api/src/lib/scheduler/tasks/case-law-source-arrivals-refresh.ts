@@ -31,7 +31,7 @@ export const refreshCaseLawSourceArrivalsTask: SchedulerTask = async ({
   // The claim instant, not the slot: the stored week ends when it was counted.
   const now = dueAt.claimedAtDate();
   const started = performance.now();
-  const { sources } = await withLongRunningConnection(
+  const { sources, withheld } = await withLongRunningConnection(
     {
       lockTimeout: REFRESH_LOCK_TIMEOUT_MS,
       statementTimeout: REFRESH_STATEMENT_TIMEOUT_MS,
@@ -47,6 +47,8 @@ export const refreshCaseLawSourceArrivalsTask: SchedulerTask = async ({
   );
   logger.info("scheduler.case_law_source_arrivals_refreshed", {
     "caseLawSourceArrivals.sources": sources,
+    // Sources a removal committed during the count left unknown.
+    "caseLawSourceArrivals.withheld": withheld,
     "caseLawSourceArrivals.durationMs": durationMs,
   });
 };

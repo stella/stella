@@ -5869,6 +5869,20 @@ export const lockCaseLawRemovalSnapshots = async (
     IN SHARE ROW EXCLUSIVE MODE`);
 };
 
+/**
+ * The weekly arrivals swap waits for removals in progress. ROW EXCLUSIVE
+ * conflicts with the removal fence above, so a removal still running commits
+ * before the swap's next statement reads, and one that starts later waits for
+ * the swap. As a utility statement it takes no snapshot of its own.
+ */
+export const lockCaseLawSourceArrivalsSwap = async (
+  tx: ExecuteTransaction,
+): Promise<void> => {
+  await tx.execute(
+    sql`LOCK TABLE case_law_source_arrivals IN ROW EXCLUSIVE MODE`,
+  );
+};
+
 /** A sitemap recount holds its snapshot fence before reading its inputs. */
 export const lockCaseLawSitemapSnapshot = async (
   tx: ExecuteTransaction,

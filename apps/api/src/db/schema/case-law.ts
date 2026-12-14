@@ -525,6 +525,13 @@ export const caseLawSources = p.pgTable(
     syncCursor: p.text("sync_cursor"),
     /** Weekly publisher-removal checkpoint; null begins the next bounded cycle. */
     removalCheckpoint: jsonb("removal_checkpoint").$type<RemovalCheckpoint>(),
+    /**
+     * The transaction of the latest removal that discarded this source's
+     * weekly arrivals. A recount whose start snapshot cannot see it may have
+     * counted the removed decisions, so it stores no count for the source;
+     * null when no removal ever discarded one.
+     */
+    arrivalsRemovedIn: xid8("arrivals_removed_in"),
     lastSyncAt: timestamptz("last_sync_at"),
     /** An unused recovery proof from a committed complete listing checkpoint. */
     lastCompleteListingAt: timestamptz("last_complete_listing_at"),

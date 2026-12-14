@@ -1,14 +1,17 @@
 import { panic } from "better-result";
 import { eq, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
-import { caseLawSourceArrivals } from "@/api/db/schema";
+import { caseLawSourceArrivals, caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   SOURCE_ARRIVALS_COUNT_SPAN_MS,
   SOURCE_ARRIVALS_WINDOW_MS,
 } from "@/api/lib/case-law/source-arrivals-window";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawSourceArrivalsSwap,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -107,11 +110,29 @@ const spanCountRow = (row: unknown): { sourceId: string; added: number } => {
   return panic("Source arrivals span count returned an unexpected row.");
 };
 
-/** Sum the week's spans per source, one statement per span. */
+const snapshotRow = (row: unknown): string => {
+  if (isRecord(row) && typeof row["snapshot"] === "string") {
+    return row["snapshot"];
+  }
+  return panic("Source arrivals start snapshot returned an unexpected row.");
+};
+
+/**
+ * Sum the week's spans per source, one statement per span, and the snapshot
+ * taken before the first. Every span statement starts later and sees every
+ * transaction that snapshot sees, so a removal it sees is reflected in every
+ * span; one it does not see may be reflected in some spans and not others.
+ */
 const countSourceArrivals = async (
   db: Pick<RefreshDb, "execute">,
   { now, signal }: { now: Date; signal: AbortSignal | undefined },
-): Promise<ReadonlyMap<string, number>> => {
+): Promise<{ counts: ReadonlyMap<string, number>; startSnapshot: string }> => {
+  const [startSnapshot] = executedRows(
+    await db.execute(sql`SELECT pg_current_snapshot()::text AS snapshot`),
+  ).map(snapshotRow);
+  if (startSnapshot === undefined) {
+    return panic("Source arrivals start snapshot returned no row.");
+  }
   const counts = new Map<string, number>();
   for (const span of sourceArrivalsSpans(now)) {
     signal?.throwIfAborted();
@@ -122,7 +143,24 @@ const countSourceArrivals = async (
       counts.set(sourceId, (counts.get(sourceId) ?? 0) + added);
     }
   }
-  return counts;
+  return { counts, startSnapshot };
+};
+
+/** Whether source `s` has no removal the start snapshot cannot see. */
+const removalSeenBy = (startSnapshot: string) => sql`(
+  s.arrivals_removed_in IS NULL
+  OR pg_visible_in_snapshot(s.arrivals_removed_in, ${startSnapshot}::pg_snapshot)
+)`;
+
+const summaryRow = (row: unknown): { sources: number; withheld: number } => {
+  if (
+    isRecord(row) &&
+    typeof row["sources"] === "number" &&
+    typeof row["withheld"] === "number"
+  ) {
+    return { sources: row["sources"], withheld: row["withheld"] };
+  }
+  return panic("Source arrivals refresh aggregate returned an unexpected row.");
 };
 
 /**
@@ -131,17 +169,33 @@ const countSourceArrivals = async (
  * withheld ones included and those without arrivals as zero: the reader's row
  * policy decides what is published, so a policy change takes effect on the
  * next read, not the next refresh.
+ *
+ * A removal wins over a count taken around it. The counts run outside the
+ * fence removals take (`lockCaseLawRemovalSnapshots`), so the swap first
+ * takes a lock that fence conflicts with: a removal still in progress
+ * commits before the swap reads, and one that starts later waits for the
+ * swap and discards what it stored. A source whose latest removal the start
+ * snapshot cannot see may have had removed decisions counted, so the swap
+ * stores no row for it and its arrivals stay unknown until the next recount,
+ * exactly as the removal left them. That removal is recorded on the source
+ * (`arrivals_removed_in`), so a source never counted and one just discarded
+ * are told apart from stored state.
  */
 export const refreshCaseLawSourceArrivals = async (
   db: RefreshDb,
   { now, signal }: { now: Date; signal?: AbortSignal },
 ) => {
-  const counts = await countSourceArrivals(db, { now, signal });
+  const { counts, startSnapshot } = await countSourceArrivals(db, {
+    now,
+    signal,
+  });
   signal?.throwIfAborted();
   const counted = JSON.stringify(
     Array.from(counts, ([source_id, added]) => ({ source_id, added })),
   );
   return await withAggregateTransaction(db, async (tx) => {
+    // The statements after it see a removal it waited for.
+    await lockCaseLawSourceArrivalsSwap(tx);
     await tx.delete(caseLawSourceArrivals).where(sql`true`);
     await tx.execute(sql`
       INSERT INTO ${caseLawSourceArrivals}
@@ -150,20 +204,30 @@ export const refreshCaseLawSourceArrivals = async (
       FROM case_law_sources s
       LEFT JOIN jsonb_to_recordset(${counted}::text::jsonb)
         AS counted(source_id uuid, added integer) ON counted.source_id = s.id
+      WHERE ${removalSeenBy(startSnapshot)}
     `);
 
-    const [summary] = await tx
-      .select({ sources: sql<number>`count(*)::int` })
-      .from(caseLawSourceArrivals);
+    const [summary] = executedRows(
+      await tx.execute(sql`
+        SELECT
+          (SELECT count(*)::integer FROM ${caseLawSourceArrivals}) AS sources,
+          (SELECT count(*)::integer FROM case_law_sources s
+            WHERE NOT (${removalSeenBy(startSnapshot)})) AS withheld
+      `),
+    ).map(summaryRow);
     if (!summary) {
       panic("Source arrivals refresh aggregate returned no row.");
     }
     signal?.throwIfAborted();
-    return { sources: summary.sources };
+    return summary;
   });
 };
 
-/** A changed source has no arrivals snapshot until its next recount. */
+/**
+ * A changed source has no arrivals snapshot until its next recount. The
+ * removal's own transaction is recorded on the source, so a recount that
+ * began before it commits cannot store a count taken around it.
+ */
 export const invalidateCaseLawSourceArrivalsTx = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
@@ -172,4 +236,9 @@ export const invalidateCaseLawSourceArrivalsTx = async (
   await tx
     .delete(caseLawSourceArrivals)
     .where(eq(caseLawSourceArrivals.sourceId, sourceId));
+  // audit: skip — the removal fence belongs to the canonical removal audit.
+  await tx
+    .update(caseLawSources)
+    .set({ arrivalsRemovedIn: sql`pg_current_xact_id()` })
+    .where(eq(caseLawSources.id, sourceId));
 };
