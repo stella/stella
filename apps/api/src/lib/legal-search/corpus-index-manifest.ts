@@ -1269,7 +1269,7 @@ const LEGISLATION_V4_WINDOW = {
   eraField: WINDOW_ERA_FIELD,
   floor: "1700-01-01",
   ceiling: "2200-01-01",
-  horizon: "2026-01-01",
+  horizon: "2027-01-01",
 } as const satisfies LegislationIndexWindowContract;
 
 export const CORPUS_INDEX_MANIFESTS = deepFreeze({

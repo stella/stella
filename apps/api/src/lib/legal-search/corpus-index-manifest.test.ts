@@ -75,7 +75,7 @@ const EXPECTED_DIGESTS = {
   legislation_v3:
     "a3a9c8005b8475abc0565d4c9ff7aa41b2e9882a86e7202217789ea02c6aa8d0",
   legislation_v4:
-    "de111b38912c856274867d6340eb73a7772f2cda55b0abac288e6498edb0f1a2",
+    "45acaec123307d75b5ee5dfbb4bffc7beb3e5884ecb689f46ec4ed6c84c5b16a",
 } as const satisfies Record<keyof typeof CORPUS_INDEX_MANIFESTS, string>;
 
 /** The case-law generations that hold every jurisdiction. */

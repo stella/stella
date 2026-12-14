@@ -265,7 +265,7 @@ describe.skipIf(!runEngineTests)("the legislation index", () => {
       "1 jurisdiction:CZE window_era:past",
       "1 jurisdiction:CZE window_era:past",
       "1 jurisdiction:CZE window_era:past",
-      "1 jurisdiction:CZE window_era:recent",
+      "1 jurisdiction:CZE window_era:past",
       "1 jurisdiction:CZE window_era:recent",
       "1 jurisdiction:CZE window_era:recent",
     ]);
