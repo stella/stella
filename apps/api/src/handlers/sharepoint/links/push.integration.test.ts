@@ -1586,6 +1586,29 @@ describe("a file SharePoint stores with other bytes than it was sent", () => {
     return { entityId, pushed: pushed.versionId };
   };
 
+  test("a check during read-back preserves a newer local edit when SharePoint rewrites the upload", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    const checks: unknown[] = [];
+    const saves: SafeId<"entityVersion">[] = [];
+    graph.afterNextCommit(() => {
+      graph.beforeNextDownload(async () => {
+        saves.push(
+          (await writeLocalVersion(fixture, entityId)).entityVersionId,
+        );
+        checks.push(await checkForChangesCall(entityId));
+      });
+    });
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(checks).toMatchObject([{ result: "in_sync" }]);
+    expect(await documentVersionCount(fixture, entityId)).toBe(2);
+    expect(saves).toEqual([
+      (await currentDocumentFile(fixture, entityId)).versionId,
+    ]);
+    expect(await conflictsOf(entityId)).toEqual([]);
+  });
+
   test("a check for changes after the push takes nothing back", async () => {
     const { entityId, pushed } = await pushRewritten();
     const versions = await documentVersionCount(fixture, entityId);

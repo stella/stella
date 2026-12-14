@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import type { ConditionNode } from "@stll/conditions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import messages from "@/i18n/langs/en.json";
 import type { WorkspaceView } from "@/lib/types";
 
@@ -27,11 +28,18 @@ const { resolveActionCapabilities } =
 const { propertiesQueryRoot } =
   await import("@/lib/resource-query-roots.logic");
 const { toSafeId } = await import("@/lib/safe-id");
+const { ChatEditorProvider } =
+  await import("@/components/chat-editor-provider");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
+const { ViewChromeActions } = await import("../../-$viewId.route.pending");
+const { OverviewChatAction } = await import("./overview-chat-action");
 const { ViewToolbar } = await import("./view-toolbar");
 const { ViewToolbarFace } = await import("./view-toolbar.pending");
 
 afterEach(() => {
   testing.cleanup();
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -113,7 +121,7 @@ const warmClient = () => {
 };
 
 /** `children` on a matter route under the member layout, with the app's intl. */
-const renderInApp = async (children: ReactElement) => {
+const renderInApp = async (children: ReactElement, ai = true) => {
   const rootRoute = router.createRootRoute({ component: router.Outlet });
   const memberRoute = router.createRoute({
     getParentRoute: () => rootRoute,
@@ -152,7 +160,7 @@ const renderInApp = async (children: ReactElement) => {
             <ActionCapabilitiesProvider
               value={resolveActionCapabilities({
                 role: "member",
-                ai: true,
+                ai,
                 deepl: false,
                 ocr: undefined,
                 desktop: "none",
@@ -236,6 +244,10 @@ for (const { gatedTail, view } of CASES) {
       view.layout.type === "table" ? [1, 2] : [0, 0],
     );
     testing.cleanup();
+    useInspectorTabsStore.setState(
+      useInspectorTabsStore.getInitialState(),
+      true,
+    );
 
     // Once the table's controls mount, the auth client reads the session; the
     // test hands the member to them directly, so that read finds none.
@@ -275,7 +287,77 @@ for (const { gatedTail, view } of CASES) {
       }
     } finally {
       testing.cleanup();
+      useInspectorTabsStore.setState(
+        useInspectorTabsStore.getInitialState(),
+        true,
+      );
       globalThis.fetch = networkFetch;
     }
   });
 }
+
+const overview = {
+  version: 1,
+  id: "view-overview",
+  name: "Overview",
+  position: 0,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  layout: {
+    type: "overview",
+    version: 1,
+    filters: [],
+    hiddenProperties: [],
+    calculations: [],
+    sorts: [],
+  },
+} satisfies WorkspaceView;
+
+const renderActions = async (view: WorkspaceView, ai = true) =>
+  renderInApp(
+    <ChatEditorProvider>
+      <ViewChromeActions
+        view={view}
+        overview={<OverviewChatAction workspaceId={WORKSPACE_ID} />}
+      >
+        <div data-slot="entity-actions" />
+      </ViewChromeActions>
+    </ChatEditorProvider>,
+    ai,
+  );
+
+test("asking from the overview opens a fresh chat for the current matter beside the previous matter's chat", async () => {
+  const store = useInspectorTabsStore.getState();
+  const previous = "00000000-0000-7000-8000-0000000000bb";
+  store.openChat({
+    workspaceId: previous,
+    contextMatterIds: [previous],
+    focus: INSPECTOR_FOCUS_INTENT.claim,
+  });
+  store.setMinimized(true);
+  const oldChat = useInspectorTabsStore.getState().tabs.at(0);
+  const container = await renderActions(overview);
+  expect(container.querySelector('[data-slot="entity-actions"]')).toBeNull();
+  testing.fireEvent.click(
+    testing.within(container).getByRole("button", {
+      name: messages.workspaces.overview.askAboutMatter,
+    }),
+  );
+  const { activeId, minimized, tabs } = useInspectorTabsStore.getState();
+  expect(minimized).toBe(false);
+  expect(tabs).toHaveLength(2);
+  expect(tabs.at(0)).toEqual(oldChat);
+  expect(activeId).not.toBe(oldChat?.id);
+  expect(tabs.find((tab) => tab.id === activeId)).toMatchObject({
+    type: "chat",
+    workspaceId: WORKSPACE_ID,
+    contextMatterIds: [WORKSPACE_ID],
+  });
+});
+
+test("members without AI and entity views never show the matter-wide chat action", async () => {
+  const unavailable = await renderActions(overview, false);
+  expect(unavailable.querySelector("button")).toBeNull();
+  const table = await renderActions(tableView);
+  expect(table.querySelector("button")).toBeNull();
+  expect(table.querySelector('[data-slot="entity-actions"]')).not.toBeNull();
+});

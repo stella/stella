@@ -213,15 +213,8 @@ export const BR_TST_PLACEHOLDER = "removido no backend";
 
 // ── Record types ─────────────────────────────────────────
 
-export const BR_TST_TIPOS = [
-  "ACORDAO",
-  "DESPACHO",
-  "SUM",
-  "OJ",
-  "OJT",
-  "PN",
-] as const;
-export type BrTstTipo = (typeof BR_TST_TIPOS)[number];
+const BR_TST_TIPOS = ["ACORDAO", "DESPACHO", "SUM", "OJ", "OJT", "PN"] as const;
+type BrTstTipo = (typeof BR_TST_TIPOS)[number];
 
 const isTipo = (value: unknown): value is BrTstTipo =>
   BR_TST_TIPOS.some((tipo) => tipo === value);
@@ -438,7 +431,7 @@ const WITHHELD_FIELDS = new Set(["codCPFSignatario"]);
  * row, so no stored part, payload or metadata carries the identifier, while
  * the stored record still states that the publisher served the field.
  */
-export const brTstRetainedRecord = (
+const brTstRetainedRecord = (
   record: Record<string, unknown>,
 ): Record<string, unknown> =>
   Object.fromEntries(
@@ -478,7 +471,7 @@ const idOf = (record: Record<string, unknown>): string | undefined => {
  * it. Decisions and precedents are numbered by different tables, so the type
  * is part of the key.
  */
-export const brTstSourceDocumentId = (
+const brTstSourceDocumentId = (
   record: Record<string, unknown>,
 ): string | undefined => {
   const tipo = tipoOf(record);
@@ -527,7 +520,7 @@ export const brTstQuarantineId = (record: Record<string, unknown>): string =>
  * quarantine identity when it states none, so a record with no id is held
  * and counted like any other rather than dropped from the slice.
  */
-export const brTstListingIdentity = (
+const brTstListingIdentity = (
   record: Record<string, unknown>,
 ): ListingIdentity => ({
   type: "document",

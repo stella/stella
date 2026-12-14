@@ -174,7 +174,7 @@ describe.skipIf(!enabled)("sitemap backlog drain (postgres)", () => {
         await db.execute(sql`
           INSERT INTO case_law_decisions
             (id, source_id, source_document_id, country, language, court, case_number, decision_date, metadata)
-          SELECT md5(i::text)::uuid, '00000000-0000-4000-8000-000000000001'::uuid,
+          SELECT overlay(overlay(md5(i::text) placing '4' from 13) placing '8' from 17)::uuid, '00000000-0000-4000-8000-000000000001'::uuid,
             i::text, (ARRAY['XBA', 'XBB', 'XBC'])[1 + i % ${COUNTRY_COUNT}], 'xx', 'Fixture court', i::text,
             ('1900-01-01'::date + make_interval(months => (i / ${COUNTRY_COUNT})::int))::date, '{}'::jsonb
           FROM generate_series(0, ${COUNTRY_COUNT * MONTH_COUNT - 1}) AS i

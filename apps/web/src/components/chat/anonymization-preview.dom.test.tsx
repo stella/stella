@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 
@@ -97,6 +98,10 @@ describe("anonymization shield preview", () => {
     await waitFor(() => {
       expect(card()).not.toBeNull();
     });
+    const positioner = card()?.closest('[data-slot="preview-card-positioner"]');
+    expect(
+      positioner?.classList.contains(OVERLAY_LAYER_CLASS_NAMES.popup),
+    ).toBe(true);
   });
 
   test("keyboard focus on the shield opens the preview and keeps focus on the shield", async () => {
@@ -119,6 +124,8 @@ describe("anonymization shield preview", () => {
     const on = messages.chat.anonymizationPreview.on;
 
     expect(description(shield)).toBe(off);
+    expect(shield.querySelector(".lucide-eye")).not.toBeNull();
+    expect(shield.querySelector(".lucide-eye-off")).toBeNull();
     hover(shield);
     await waitFor(() => {
       expect(card()?.textContent).toContain(off);
@@ -127,6 +134,7 @@ describe("anonymization shield preview", () => {
     fireEvent.click(shield);
 
     expect(shield.getAttribute("aria-pressed")).toBe("true");
+    expect(shield.querySelector(".lucide-eye-off")).not.toBeNull();
     expect(description(shield)).toBe(on);
     expect(card()?.textContent).toContain(on);
     expect(card()?.textContent).not.toContain(off);
