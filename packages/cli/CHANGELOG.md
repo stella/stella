@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 9.3.8
+
+### Patch Changes
+
+- [#11024](https://github.com/stella/stella/pull/11024) [`d77d0ed`](https://github.com/stella/stella/commit/d77d0ed18b2e74e78f72903b12a1439715da0fe0) Thanks [@andreadorizza](https://github.com/andreadorizza)! - `capability sharepoint` gains `links-create`: save a document that has no SharePoint file as a new file in a SharePoint or OneDrive folder, or beside another document's SharePoint file, and keep the document up to date with it. The caller's Microsoft account must have granted file write access. A folder that already holds the name is refused and no file is replaced.
+
+- [#11080](https://github.com/stella/stella/pull/11080) [`34180cb`](https://github.com/stella/stella/commit/34180cb025bfc595544298b8faf74df8798825a9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `case-law read` marks a matched paragraph that comes from a further edition of the decision with `otherEdition`, and its neighbours come from the same edition.
+
+- [#11030](https://github.com/stella/stella/pull/11030) [`fa5a667`](https://github.com/stella/stella/commit/fa5a667b1bd759bb7212170e8ad64afd508bced9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - State the reference type next to each case number in case-law results.
+
+- [#11057](https://github.com/stella/stella/pull/11057) [`c661414`](https://github.com/stella/stella/commit/c6614149c3058a4108adce14cefc67caf2ddf186) Thanks [@andreadorizza](https://github.com/andreadorizza)! - When the organization asks members to confirm who can read files from SharePoint, `capability sharepoint links-create` is refused with `sharepoint_access_warning_unconfirmed` while anyone else can open the matter, until it is sent again with `confirmAccessWarning: true`; confirm with the user first.
+
 ## 9.3.7
 
 ### Patch Changes
