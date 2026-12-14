@@ -265,3 +265,13 @@ export const decisionAiUse = (
   text: decisionBodyAllowsDerivedAi(supplied),
   publisherFields: supplied.source.allowsDerivedAi,
 });
+
+/**
+ * The permission a client reads out of a served answer. The API and its
+ * clients roll out separately, so an answer may come from another release:
+ * one that does not state the permission permits nothing.
+ */
+export const servedDecisionAiUse = (served: unknown): DecisionAiUse => {
+  const read = v.safeParse(decisionAiUseSchema, served);
+  return read.success ? read.output : { text: false, publisherFields: false };
+};

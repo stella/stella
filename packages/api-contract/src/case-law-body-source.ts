@@ -14,6 +14,7 @@ export {
   DECISION_BODY_TEXT_SOURCE,
   decisionAiUse,
   decisionAiUseSchema,
+  servedDecisionAiUse,
   withoutCollectionLinks,
 } from "./case-law-body-source-shape";
 export type {

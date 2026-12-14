@@ -64,13 +64,19 @@ type MockReadsOptions = {
   analysisAnswers: readonly unknown[];
   /** The `updatedAt` each public decision read answers, in turn. */
   decisionVersions: readonly string[];
+  /** Fields the decision read answers besides the ones every read here needs. */
+  decisionFields?: Record<string, unknown>;
 };
 
 /**
  * Stands in for the public decision read and the analysis read; every
  * request's path is recorded.
  */
-const mockReads = ({ analysisAnswers, decisionVersions }: MockReadsOptions) => {
+const mockReads = ({
+  analysisAnswers,
+  decisionFields = {},
+  decisionVersions,
+}: MockReadsOptions) => {
   const paths: string[] = [];
   const count = (suffix: string) =>
     paths.filter((path) => path.endsWith(suffix)).length;
@@ -87,6 +93,7 @@ const mockReads = ({ analysisAnswers, decisionVersions }: MockReadsOptions) => {
         id: DECISION_ID,
         caseNumber: "1 A 1/2026",
         updatedAt: inTurn(decisionVersions, count(DECISION_PATH)),
+        ...decisionFields,
       });
     },
     { preconnect: previousFetch.preconnect },
@@ -113,6 +120,40 @@ const refetchDecision = async (queryClient: QueryClient) => {
   await queryClient.invalidateQueries(publicDecisionReadFilter(DECISION_ID));
   await queryClient.refetchQueries(publicDecisionReadFilter(DECISION_ID));
 };
+
+describe("the AI permission of a served decision", () => {
+  const PERMITS_NOTHING = { text: false, publisherFields: false };
+
+  test.each([
+    ["stated", { aiUse: { text: true, publisherFields: true } }],
+    ["stated apart", { aiUse: { text: false, publisherFields: true } }],
+  ])("%s is read as served", async (_case, decisionFields) => {
+    mockReads({
+      analysisAnswers: [],
+      decisionFields,
+      decisionVersions: [VERSION_1],
+    });
+    const decision = await newQueryClient().query(decisionOptions(DECISION_ID));
+    expect(decision.aiUse).toEqual(decisionFields.aiUse);
+  });
+
+  // The API and the web roll out together, not in order.
+  test.each([
+    ["absent", {}],
+    ["stated on the source", { source: { allowsDerivedAi: true } }],
+    ["incomplete", { aiUse: { text: true } }],
+    ["not a permission", { aiUse: true }],
+  ])("%s permits nothing and keeps the decision", async (_case, fields) => {
+    mockReads({
+      analysisAnswers: [],
+      decisionFields: fields,
+      decisionVersions: [VERSION_1],
+    });
+    const decision = await newQueryClient().query(decisionOptions(DECISION_ID));
+    expect(decision.aiUse).toEqual(PERMITS_NOTHING);
+    expect(decision.caseNumber).toBe("1 A 1/2026");
+  });
+});
 
 describe("decision analysis query", () => {
   test("returns completed sections while generation continues", async () => {
