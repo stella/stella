@@ -12,12 +12,12 @@
     "name": "valkey"
   },
   {
-    "source": "ghcr.io/stella/quickwit:main-5f83b0bfaf7ed2a67a29de3cd09995ab828e711b@sha256:c87f789f5867360b8958fb38ab74b6dc61afd26c029d5c3b424494091b5917ed",
+    "source": "ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53",
     "name": "quickwit"
   },
   {
-    "source": "ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53",
-    "name": "quickwit-v093"
+    "source": "ghcr.io/stella/quickwit:main-5f83b0bfaf7ed2a67a29de3cd09995ab828e711b@sha256:c87f789f5867360b8958fb38ab74b6dc61afd26c029d5c3b424494091b5917ed",
+    "name": "quickwit-v09"
   },
   {
     "source": "docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",

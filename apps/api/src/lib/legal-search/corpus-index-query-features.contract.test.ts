@@ -22,7 +22,7 @@ import {
   courtYearAggregation,
   parseCourtYearAggregation,
 } from "@/api/lib/legal-search/corpus-index-court-year";
-import { QUICKWIT_V09_RUNTIME } from "@/api/lib/legal-search/corpus-index-engine-version";
+import { QUICKWIT_V093_RUNTIME } from "@/api/lib/legal-search/corpus-index-engine-version";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexConfigFromManifest,
@@ -37,10 +37,10 @@ const RUN_ENGINE = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
 const engineLabel = () =>
   engineBuilds.every(
     ({ version, commit }) =>
-      version === QUICKWIT_V09_RUNTIME.version &&
-      commit === QUICKWIT_V09_RUNTIME.commit,
+      version === QUICKWIT_V093_RUNTIME.version &&
+      commit === QUICKWIT_V093_RUNTIME.commit,
   )
-    ? `pinned ${QUICKWIT_V09_RUNTIME.version} (${QUICKWIT_V09_RUNTIME.commit.slice(0, 7)})`
+    ? `pinned ${QUICKWIT_V093_RUNTIME.version} (${QUICKWIT_V093_RUNTIME.commit.slice(0, 7)})`
     : "recorded engine build";
 const engineBuilds: {
   endpoint: string;

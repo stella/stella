@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
 import { legalDocumentChatContext } from "./legal-document-chat-context";
-import { decisionChatKey, statuteChatKey } from "./legal-document-chat-key";
+import {
+  decisionChatKey,
+  libraryEditionChatKey,
+  statuteChatKey,
+} from "./legal-document-chat-key";
 import type { LegalDocumentChatKey } from "./legal-document-chat-key";
 
 const DECISION = decisionChatKey("decision-1");
+const LIBRARY_EDITION = libraryEditionChatKey("edition-1");
 const STATUTE = statuteChatKey("document-1");
 
 const contextFor = (
@@ -18,6 +23,16 @@ describe("the capability a bound legal document travels by", () => {
 
     expect(context.getActiveStatute).toBeUndefined();
     expect(context.getActiveDecision?.()).toEqual({ decisionId: "decision-1" });
+  });
+
+  test("is the library edition field, carrying the edition's own id", () => {
+    const context = contextFor(LIBRARY_EDITION);
+
+    expect(context.getActiveDecision).toBeUndefined();
+    expect(context.getActiveStatute).toBeUndefined();
+    expect(context.getActiveLibraryEdition?.()).toEqual({
+      editionId: "edition-1",
+    });
   });
 
   test("is the statute field, carrying the consolidation's own id", () => {

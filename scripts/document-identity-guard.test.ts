@@ -10,7 +10,10 @@ import {
 const OWNER = "packages/ui/src/components/document-identity-badge.tsx";
 const fixture = (filename: string, source: string) =>
   new Map([
-    [OWNER, "export const DocumentIdentityBadge = () => <span />;"],
+    [
+      OWNER,
+      "export const DocumentIdentityBadge = () => <span />; export const DocumentRailReference = () => <span />;",
+    ],
     [filename, source],
   ]);
 
@@ -21,9 +24,10 @@ const ROWS = {
   decision: `export const ResultsTable = ({ rows }) => <TableRow>{rows.map(row => <TableCell><DocumentIdentityBadge identity={row.identity} />{row.caseNumber}</TableCell>)}</TableRow>;`,
   recents: `export const DocumentRecents = ({ items }) => <ul>{items.map(item => <li><DocumentIdentityBadge identity={item.identity} />{item.courtAbbreviation}</li>)}</ul>;`,
   rail: `export const StatuteRailIcon = ({ tab }: InspectorRailIconProps<StatuteViewPayload>) => <DocumentIdentityBadge identity={tab.payload.identity} />;`,
+  railReference: `export const StatuteRailIcon = ({ tab }: InspectorRailIconProps<StatuteViewPayload>) => <DocumentRailReference identity={tab.payload.identity} />;`,
 } as const;
 const IMPORT =
-  'import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";\n';
+  'import { DocumentIdentityBadge, DocumentRailReference } from "@stll/ui/document-identity-badge";\n';
 
 describe("document identity ownership guard", () => {
   test.each(Object.entries(ROWS))(
@@ -36,7 +40,7 @@ describe("document identity ownership guard", () => {
       expect(good.surfaces).toHaveLength(1);
       expect(good.violations).toEqual([]);
       const mutated = row.replace(
-        /<DocumentIdentityBadge[^>]*\/>/u,
+        /<Document(?:IdentityBadge|RailReference)[^>]*\/>/u,
         '<span data-kind="statute">172/26</span>',
       );
       expect(mutated).not.toBe(row);

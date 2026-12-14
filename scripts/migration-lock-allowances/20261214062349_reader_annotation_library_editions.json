@@ -1,0 +1,5 @@
+{
+  "add-column": "Additive nullable UUID columns (library_revision_id, library_section_id) on legal_reader_annotations under 1s lock_timeout; metadata-only in PostgreSQL.",
+  "add-constraint": "NOT VALID check constraints on legal_reader_annotations under 1s lock_timeout; no table scan in migration transaction, validated online post-deploy.",
+  "add-foreign-key": "NOT VALID composite foreign key from legal_reader_annotations to library_sections under 1s lock_timeout; no table scan in migration transaction, validated online post-deploy."
+}

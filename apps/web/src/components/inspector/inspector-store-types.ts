@@ -54,6 +54,7 @@ export type TaskTab = {
   creationStatus: "pending" | "ready";
   label: string;
   isNew: boolean;
+  openedFrom?: "list" | "task";
   status?: TaskStatus | null;
   workspaceId: string;
 };
@@ -392,6 +393,7 @@ type InspectorTabsActions = {
     workspaceId: string;
     label?: string;
     isNew?: boolean;
+    openedFrom?: TaskTab["openedFrom"];
   }) => void;
   openPendingTask: (args: { workspaceId: string; label?: string }) => string;
   openTabs: (args: OpenTabsArgs) => void;

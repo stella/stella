@@ -9,9 +9,9 @@
 
 use std::collections::VecDeque;
 
-use heifer::heifer_isobmff::boxes::{ColorInfo, Property};
-use heifer::heifer_isobmff::writer::{HeifWriter, ImageSpec};
-use heifer::heifer_isobmff::{FourCC, HeifFile, ItemId};
+use heifer::{FourCC, HeifFile, ItemId};
+use heifer_isobmff::boxes::{ColorInfo, HevcConfig, Property};
+use heifer_isobmff::writer::{HeifWriter, ImageSpec};
 
 use crate::{Limits, Preview, RGBA, Refusal, fitted_size, options};
 
@@ -19,7 +19,7 @@ use crate::{Limits, Preview, RGBA, Refusal, fitted_size, options};
 struct CodedTile {
     width: u32,
     height: u32,
-    config: heifer::heifer_isobmff::boxes::HevcConfig,
+    config: HevcConfig,
     slices: Vec<Vec<u8>>,
 }
 
@@ -94,10 +94,9 @@ fn decode_tile(
     limits: Limits,
 ) -> Result<heifer::Image<u8>, Refusal> {
     let mut writer = HeifWriter::new();
-    let image = writer.add_image(&ImageSpec {
-        color: colour.cloned(),
-        ..ImageSpec::new(tile.width, tile.height, tile.config.clone(), &tile.slices)
-    });
+    let mut spec = ImageSpec::new(tile.width, tile.height, tile.config.clone(), &tile.slices);
+    spec.color = colour.cloned();
+    let image = writer.add_image(&spec);
     if let Some(alpha) = alpha {
         writer.add_alpha(
             image,
@@ -110,13 +109,7 @@ fn decode_tile(
         );
     }
     let file = writer.finish();
-    match heifer::decode_srgb_rgba8(&file, &options(limits)) {
-        Ok(decoded) => Ok(decoded),
-        Err(heifer::Error::Unsupported(_)) => {
-            heifer::decode_rgba8(&file, &options(limits)).map_err(|_| Refusal::Unreadable)
-        }
-        Err(_) => Err(Refusal::Unreadable),
-    }
+    heifer::decode_srgb_rgba8(&file, &options(limits)).map_err(|_| Refusal::Unreadable)
 }
 
 /// For each source position along one axis, the (at most two) preview
@@ -182,13 +175,7 @@ impl Band {
 
 /// The rotation and mirroring of the grid item, applied to the preview.
 fn transformed(file: &HeifFile<'_>, grid: ItemId, preview: Preview) -> Result<Preview, Refusal> {
-    let mut image = heifer::Image::<u8> {
-        width: preview.width,
-        height: preview.height,
-        bit_depth: 8,
-        has_alpha: true,
-        data: preview.rgba,
-    };
+    let mut image = heifer::Image::<u8>::new(preview.width, preview.height, 8, true, preview.rgba);
     for property in file
         .item_properties(grid)
         .map_err(|_| Refusal::Unreadable)?

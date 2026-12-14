@@ -230,6 +230,7 @@ const upsertTaskTab = (state: Draft<InspectorTabsStore>, tab: TaskTab) => {
   if (tab.label) {
     existing.label = tab.label;
   }
+  existing.openedFrom = tab.openedFrom ?? "task";
   if (tab.isNew) {
     existing.isNew = true;
   }
@@ -446,7 +447,13 @@ export const createInspectorTabsSlice = (
       dropSupersededFileSuggestion(state, tab);
     }),
 
-  openTask: ({ taskId, workspaceId, label = "", isNew = false }) =>
+  openTask: ({
+    taskId,
+    workspaceId,
+    label = "",
+    isNew = false,
+    openedFrom = "task",
+  }) =>
     openTabs(set, {
       targets: [
         {
@@ -455,6 +462,7 @@ export const createInspectorTabsSlice = (
           creationStatus: "ready",
           label,
           isNew,
+          openedFrom,
           workspaceId,
         },
       ],

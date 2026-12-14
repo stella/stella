@@ -247,9 +247,19 @@
     "installing": "Installation läuft…",
     "invite": "Einladen",
     "invoices": "Rechnungen",
+    "itemTypeExamples": {
+      "event": "Der Mandant hat die Kündigung am 12. Dezember erhalten.",
+      "fact": "Der Vertrag ist unbefristet.",
+      "issue": "Wer hat den Vertrag für den Lieferanten unterzeichnet?",
+      "requirement": "Die Kündigung muss schriftlich erfolgen.",
+      "task": "Die Kündigung versenden."
+    },
+    "itemTypeMore": "Weitere Einträge",
     "itemTypeValues": {
       "event": "Ereignis",
-      "requirement": "Anforderung"
+      "fact": "Was wir wissen",
+      "issue": "Was zu klären ist",
+      "requirement": "Was einzuhalten ist"
     },
     "key": "Taste",
     "kind": "Art",
@@ -758,7 +768,7 @@
     "contacts": "Kontakte",
     "goToMatters": "Zu Akten",
     "inbox": "Posteingang",
-    "knowledge": "Analytik",
+    "knowledge": "Bibliothek",
     "openClipboardHistory": "Zwischenablageverlauf öffnen",
     "pinned": "Angeheftet",
     "recentMatters": "Zuletzt verwendete Akten",

@@ -97,7 +97,7 @@ describe("assistant turn duration", () => {
             }
             expect(
               renderDuration({ ...timing, status: timing.status }),
-            ).toContain("Worked for 0s");
+            ).toContain("Processing time: 0s");
             renderedMessages += 1;
           }
         }
@@ -118,7 +118,7 @@ describe("assistant turn duration", () => {
     const live = renderLiveStatus(runningTiming);
     expect(live).toContain("data-turn-live-status");
     expect(live).toContain("2 min");
-    expect(live).not.toContain("Worked for");
+    expect(live).not.toContain("Processing time:");
 
     const finished = renderDuration({
       status: "finished",
@@ -129,7 +129,7 @@ describe("assistant turn duration", () => {
       status: "finished",
       durationMs: 134_000,
     });
-    expect(finished).toContain("Worked for 2m 14s");
+    expect(finished).toContain("Processing time: 2m 14s");
     expect(reloaded).toBe(finished);
     expect(finished).toContain("tabular-nums");
     expect(finished).toContain("data-chat-copy-exclude");
@@ -154,7 +154,7 @@ describe("assistant turn duration", () => {
     );
     expect(getChatTurnDurationMs(timing, 1100)).toBe(139_000);
     expect(renderDuration({ status: "finished", durationMs: 4000 })).toContain(
-      "Worked for 4s",
+      "Processing time: 4s",
     );
   });
 
@@ -241,11 +241,11 @@ describe("assistant turn duration", () => {
       seconds: 1,
     });
     expect(renderDuration({ status: "finished", durationMs: 0 })).toContain(
-      "Worked for 0s",
+      "Processing time: 0s",
     );
     expect(
       renderDuration({ status: "finished", durationMs: 3_661_999 }),
-    ).toContain("Worked for 1h 1m 1s");
+    ).toContain("Processing time: 1h 1m 1s");
   });
 });
 
@@ -264,6 +264,6 @@ test("uses the formatting preference for Arabic duration digits and units", () =
       </FormattingProvider>
     </IntlProvider>,
   );
-  expect(html).toMatch(/مدة العمل: ٤\s*ث/u);
-  expect(html).not.toContain("Worked for");
+  expect(html).toMatch(/مدة المعالجة: ٤\s*ث/u);
+  expect(html).not.toContain("Processing time:");
 });

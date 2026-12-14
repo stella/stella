@@ -259,6 +259,11 @@ export const FIRST_PARTY_MODEL_PROVIDERS: Exclude<
   ? typeof FIRST_PARTY_MODEL_PROVIDER_VALUES
   : never = FIRST_PARTY_MODEL_PROVIDER_VALUES;
 
+const GPT_63_ASTRA_MODEL_IDS = {
+  openai: "gpt-6.3-astra",
+  openrouter: "openai/gpt-6.3-astra",
+} as const;
+
 /**
  * Provider IDs for the GPT-6.2 family, kept in one row per member like GPT-6
  * below.
@@ -443,6 +448,7 @@ export const BYOK_MODEL_OPTIONS = {
   ],
   openai: [
     ...GPT_62_OPENAI_MODEL_IDS,
+    GPT_63_ASTRA_MODEL_IDS.openai,
     ...GPT_61_OPENAI_MODEL_IDS,
     ...GPT_6_OPENAI_MODEL_IDS,
     ...GPT_56_OPENAI_MODEL_IDS,
@@ -453,6 +459,7 @@ export const BYOK_MODEL_OPTIONS = {
   ],
   openrouter: [
     ...GPT_62_OPENROUTER_MODEL_IDS,
+    GPT_63_ASTRA_MODEL_IDS.openrouter,
     ...GPT_61_OPENROUTER_MODEL_IDS,
     ...GPT_6_OPENROUTER_MODEL_IDS,
     ...GPT_56_OPENROUTER_MODEL_IDS,
@@ -644,6 +651,7 @@ export type ModelDisplayMetadata = {
  */
 export const RECOMMENDED_CHAT_MODELS = [
   "claude-opus-5-5",
+  GPT_63_ASTRA_MODEL_IDS.openai,
   GPT_62_MODEL_IDS.sol.openai,
   // GPT-6.1 has no fast tier yet; GPT-6 Luna is the newest one.
   GPT_6_MODEL_IDS.luna.openai,
@@ -747,9 +755,14 @@ export const MODEL_DISPLAY_METADATA = {
     iconProvider: "anthropic",
     supersededBy: "claude-haiku-5-5",
   },
+  [GPT_63_ASTRA_MODEL_IDS.openai]: {
+    displayName: "GPT-6.3 Astra",
+    iconProvider: "openai",
+  },
   [GPT_62_MODEL_IDS.astra.openai]: {
     displayName: "GPT-6.2 Astra",
     iconProvider: "openai",
+    supersededBy: GPT_63_ASTRA_MODEL_IDS.openai,
   },
   [GPT_62_MODEL_IDS.sol.openai]: {
     displayName: "GPT-6.2 Sol",
@@ -767,7 +780,7 @@ export const MODEL_DISPLAY_METADATA = {
   [GPT_6_MODEL_IDS.astra.openai]: {
     displayName: "GPT-6 Astra",
     iconProvider: "openai",
-    supersededBy: GPT_62_MODEL_IDS.astra.openai,
+    supersededBy: GPT_63_ASTRA_MODEL_IDS.openai,
   },
   [GPT_6_MODEL_IDS.sol.openai]: {
     displayName: "GPT-6 Sol",
@@ -810,9 +823,14 @@ export const MODEL_DISPLAY_METADATA = {
     iconProvider: "openai",
     supersededBy: "gpt-5.5",
   },
+  [GPT_63_ASTRA_MODEL_IDS.openrouter]: {
+    displayName: "GPT-6.3 Astra",
+    iconProvider: "openai",
+  },
   [GPT_62_MODEL_IDS.astra.openrouter]: {
     displayName: "GPT-6.2 Astra",
     iconProvider: "openai",
+    supersededBy: GPT_63_ASTRA_MODEL_IDS.openrouter,
   },
   [GPT_62_MODEL_IDS.sol.openrouter]: {
     displayName: "GPT-6.2 Sol",
@@ -830,7 +848,7 @@ export const MODEL_DISPLAY_METADATA = {
   [GPT_6_MODEL_IDS.astra.openrouter]: {
     displayName: "GPT-6 Astra",
     iconProvider: "openai",
-    supersededBy: GPT_62_MODEL_IDS.astra.openrouter,
+    supersededBy: GPT_63_ASTRA_MODEL_IDS.openrouter,
   },
   [GPT_6_MODEL_IDS.sol.openrouter]: {
     displayName: "GPT-6 Sol",
@@ -1310,6 +1328,7 @@ export const MODEL_STREAMING_TOOL_USE = {
   "gemini-3.6-flash": "supported",
   "gemini-3.5-flash-lite": "supported",
   "gemini-3.1-pro-preview": "supported",
+  [GPT_63_ASTRA_MODEL_IDS.openrouter]: "supported",
   "openai/gpt-6.2-astra": "supported",
   "openai/gpt-6.2-sol": "supported",
   "openai/gpt-6.1-sol": "supported",
@@ -1334,6 +1353,7 @@ export const MODEL_STREAMING_TOOL_USE = {
   "anthropic/claude-sonnet-4.6": "supported",
   "openai/gpt-5.5": "supported",
   "openai/gpt-5.4-mini": "supported",
+  [GPT_63_ASTRA_MODEL_IDS.openai]: "supported",
   "gpt-6.2-astra": "supported",
   "gpt-6.2-sol": "supported",
   "gpt-6.1-sol": "supported",
@@ -1552,6 +1572,7 @@ export const CONTEXT_WINDOW_TOKENS = {
   "gpt-5.4-mini": 400_000,
   "gpt-5.4": 400_000,
   "gpt-5.5": 400_000,
+  [GPT_63_ASTRA_MODEL_IDS.openai]: 922_000,
   "gpt-6.2-astra": 922_000,
   "gpt-6.2-sol": 922_000,
   "gpt-6.1-sol": 922_000,
@@ -1595,6 +1616,7 @@ export const CONTEXT_WINDOW_TOKENS = {
   "anthropic/claude-opus-5": 1_000_000,
   "anthropic/claude-opus-4.8": 200_000,
   "anthropic/claude-sonnet-4.6": 200_000,
+  [GPT_63_ASTRA_MODEL_IDS.openrouter]: 922_000,
   "openai/gpt-6.2-astra": 922_000,
   "openai/gpt-6.2-sol": 922_000,
   "openai/gpt-6.1-sol": 922_000,

@@ -247,9 +247,19 @@
     "installing": "Instalando…",
     "invite": "Invitar",
     "invoices": "Facturas",
+    "itemTypeExamples": {
+      "event": "El cliente recibió la notificación de terminación del contrato el 12 de diciembre.",
+      "fact": "El contrato es de duración indefinida.",
+      "issue": "¿Quién firmó el contrato en nombre del proveedor?",
+      "requirement": "La notificación de terminación del contrato debe hacerse por escrito.",
+      "task": "Enviar la notificación de terminación del contrato."
+    },
+    "itemTypeMore": "Más registros",
     "itemTypeValues": {
       "event": "Evento",
-      "requirement": "Requisito"
+      "fact": "Lo que sabemos",
+      "issue": "Lo que hay que averiguar",
+      "requirement": "Lo que hay que cumplir"
     },
     "key": "Tecla",
     "kind": "Tipo",
@@ -758,7 +768,7 @@
     "contacts": "Contactos",
     "goToMatters": "Ir a asuntos",
     "inbox": "Bandeja de entrada",
-    "knowledge": "Inteligencia",
+    "knowledge": "Biblioteca",
     "openClipboardHistory": "Abrir el historial del portapapeles",
     "pinned": "Fijados",
     "recentMatters": "Asuntos recientes",

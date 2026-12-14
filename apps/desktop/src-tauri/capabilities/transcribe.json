@@ -17,6 +17,8 @@
     "allow-transcribe-clear-file",
     "allow-transcribe-start",
     "allow-transcribe-start-live",
+    "allow-transcribe-pause",
+    "allow-transcribe-resume",
     "allow-transcribe-stop",
     "allow-transcribe-copy-text",
     "allow-transcribe-copy-rich",

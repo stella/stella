@@ -14,6 +14,7 @@ import {
   setPresentationPrefs,
 } from "../helpers/presentation-prefs";
 import { createProfileTestSession } from "../helpers/profile-session";
+import { sidebarToggle } from "../helpers/sidebar-state";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
 
@@ -70,10 +71,7 @@ test("profile language and collapsed sidebar render in the first HTML response",
     const sidebar = page.locator('[data-slot="sidebar"]');
     await expect(sidebar).toBeVisible();
     if ((await sidebar.getAttribute("data-state")) !== "collapsed") {
-      await page
-        .locator('[data-slot="sidebar-header"]')
-        .getByRole("button")
-        .click();
+      await sidebarToggle(page).click();
     }
     await expect(sidebar).toHaveAttribute("data-state", "collapsed");
     await expect
@@ -144,18 +142,12 @@ test("profile language and collapsed sidebar render in the first HTML response",
       );
       // Exercise a hydrated handler so server attributes alone cannot satisfy
       // the final geometry assertion.
-      await page
-        .locator('[data-slot="sidebar-header"]')
-        .getByRole("button")
-        .click();
+      await sidebarToggle(page).click();
       await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute(
         "data-state",
         "expanded",
       );
-      await page
-        .locator('[data-slot="sidebar-header"]')
-        .getByRole("button")
-        .click();
+      await sidebarToggle(page).click();
       await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute(
         "data-state",
         "collapsed",
@@ -427,10 +419,7 @@ test("overlapping preference changes survive reload and update another mounted t
       .getByRole("menuitemradio", { name: en.appearance.dark, exact: true })
       .click();
     await expect.poll(() => themeHeld).toBe(true);
-    await peer
-      .locator('[data-slot="sidebar-header"]')
-      .getByRole("button")
-      .click();
+    await sidebarToggle(peer).click();
     await expect(peer.locator('[data-slot="sidebar"]')).toHaveAttribute(
       "data-state",
       "collapsed",

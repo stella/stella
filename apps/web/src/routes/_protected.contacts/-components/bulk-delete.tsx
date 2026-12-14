@@ -164,10 +164,15 @@ export function BulkDeleteContacts({
           })}
           onClick={() => setOpen(true)}
           size="sm"
-          variant="destructive"
+          variant={
+            purpose === "selection" ? "destructive-ghost" : "destructive"
+          }
+          aria-label={copy.action(contactIds.length)}
         >
           <Trash2Icon />
-          {copy.action(contactIds.length)}
+          {purpose === "selection"
+            ? t("common.delete")
+            : copy.action(contactIds.length)}
         </Button>
         {exceedsLimit ? (
           <p className="text-muted-foreground mt-1 text-xs">

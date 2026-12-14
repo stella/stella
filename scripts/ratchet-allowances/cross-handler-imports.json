@@ -1,0 +1,5 @@
+{
+  "metric": "cross-handler-imports",
+  "delta": 2,
+  "reason": "Library edition and multi-part import handlers pass the shared case-law citation extractor from handlers/case-law/ingestion/citation-extractor into lib/library without adding a lib-to-handler dependency."
+}

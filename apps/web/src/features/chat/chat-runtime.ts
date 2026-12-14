@@ -2655,6 +2655,7 @@ export const ACTIVE_DOCUMENT_SEND_FIELD = {
   getActiveDraft: "activeDraft",
   getActiveExternal: "activeExternal",
   getActiveFile: "activeFile",
+  getActiveLibraryEdition: "activeLibraryEdition",
   getActiveSkill: "activeSkill",
   getActiveStatute: "activeStatute",
   getActiveTemplate: "activeTemplate",
@@ -2785,6 +2786,20 @@ const applyChatContext = ({
       ...(activeSkill.skillId === undefined
         ? {}
         : { skillId: toSafeId<"agentSkill">(activeSkill.skillId) }),
+    };
+  }
+
+  const activeLibraryEdition = context?.getActiveLibraryEdition?.();
+  if (activeLibraryEdition) {
+    body.activeLibraryEdition = {
+      editionId: toSafeId<"libraryEdition">(activeLibraryEdition.editionId),
+      ...(activeLibraryEdition.sectionId === undefined
+        ? {}
+        : {
+            sectionId: toSafeId<"librarySection">(
+              activeLibraryEdition.sectionId,
+            ),
+          }),
     };
   }
 

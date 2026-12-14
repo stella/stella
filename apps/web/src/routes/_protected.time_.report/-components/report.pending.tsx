@@ -114,13 +114,14 @@ const PENDING_DATE_FORMAT = {
 } as const satisfies Intl.DateTimeFormatOptions;
 
 const DateFieldFace = ({ date }: { date?: string | undefined }) => (
-  <span
-    className="flex min-h-7 min-w-28 items-center gap-1.5 rounded-md px-1.5 text-sm opacity-64"
-    aria-hidden="true"
+  <ButtonFace
+    className="min-w-28 justify-start"
+    size="default"
+    variant="outline"
   >
     <CalendarIcon className="size-3.5 shrink-0" />
     <PendingDate date={date} options={PENDING_DATE_FORMAT} />
-  </span>
+  </ButtonFace>
 );
 
 const SelectFieldFace = ({ children }: { children: ReactNode }) => (

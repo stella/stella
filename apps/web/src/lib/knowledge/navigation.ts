@@ -3,6 +3,7 @@ import type { ComponentType, SVGProps } from "react";
 import {
   ClipboardCheckIcon,
   LayoutTemplateIcon,
+  LibraryIcon,
   PackageIcon,
   PaletteIcon,
   TextQuoteIcon,
@@ -26,7 +27,14 @@ type KnowledgeSectionAccess =
     };
 
 export type KnowledgeSection = KnowledgeSectionAccess & {
-  key: "templates" | "styles" | "clauses" | "playbooks" | "workflows" | "tools";
+  key:
+    | "templates"
+    | "styles"
+    | "clauses"
+    | "playbooks"
+    | "workflows"
+    | "tools"
+    | "library";
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** The organization's own page. */
   to:
@@ -35,7 +43,8 @@ export type KnowledgeSection = KnowledgeSectionAccess & {
     | "/knowledge/clauses"
     | "/knowledge/playbooks"
     | "/knowledge/workflows"
-    | "/knowledge/tools";
+    | "/knowledge/tools"
+    | "/knowledge/library";
   // "clauses", "playbooks", and "workflows" reuse the shared common.* labels
   // instead of feature-scoped duplicates; other sections use their own title.
   titleKey: Extract<
@@ -43,6 +52,7 @@ export type KnowledgeSection = KnowledgeSectionAccess & {
     | "knowledge.sections.templates.title"
     | "styleSets.title"
     | "knowledge.sections.tools.title"
+    | "internalLibrary.title"
     | "common.clauses"
     | "common.playbooks"
     | "common.workflows"
@@ -79,6 +89,13 @@ export const knowledgeSections: readonly KnowledgeSection[] = [
     icon: TextQuoteIcon,
     to: "/knowledge/clauses",
     titleKey: "common.clauses",
+  },
+  {
+    key: "library",
+    publicAccess: "account",
+    icon: LibraryIcon,
+    to: "/knowledge/library",
+    titleKey: "internalLibrary.title",
   },
   {
     key: "playbooks",

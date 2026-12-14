@@ -95,6 +95,7 @@ import {
   TRANSCRIBE_FILE_EVENT,
   TRANSCRIBE_FINISHED_EVENT,
   TRANSCRIBE_LIVE_LEVEL_EVENT,
+  TRANSCRIBE_LIVE_REQUEST_EVENT,
   TRANSCRIBE_PIECE_EVENT,
   transcriptText,
   wholeMinutes,
@@ -383,9 +384,14 @@ const TranscribeApp = () => {
     };
   }, [go, reloadList, reloadModel, writers]);
 
+  const hasRunningSession =
+    session !== null && !finished.some((entry) => entry.job === session.job);
   const { startLive, startingLive, liveFailed } = useLiveRecordingStart({
     options,
     writers,
+    autoStartLive: snapshot?.autoStartLive === true,
+    canAutoStart:
+      usableFor({ snapshot, destination, model }) && !hasRunningSession,
     reloadModel,
     reloadList,
     onStarted: (nextSession) => {
@@ -560,6 +566,8 @@ const useTranscribeSnapshot = ({
 type LiveRecordingStartArgs = {
   options: { current: StartOptions };
   writers: HistoryWriters;
+  autoStartLive: boolean;
+  canAutoStart: boolean;
   reloadModel: () => void;
   reloadList: () => void;
   onStarted: (session: Session) => void;
@@ -569,6 +577,8 @@ type LiveRecordingStartArgs = {
 const useLiveRecordingStart = ({
   options,
   writers,
+  autoStartLive,
+  canAutoStart,
   reloadModel,
   reloadList,
   onStarted,
@@ -577,8 +587,10 @@ const useLiveRecordingStart = ({
   const t = useTranslations("transcribe");
   const [startingLive, setStartingLive] = useState(false);
   const [liveFailed, setLiveFailed] = useState(false);
+  const autoStartHandled = useRef(false);
+  const pendingTrayLive = useRef(false);
 
-  const startLive = async () => {
+  const startLive = useLatestCallback(async () => {
     const chosen = options.current;
     if (!usableFor(chosen) || startingLive) {
       return;
@@ -627,7 +639,50 @@ const useLiveRecordingStart = ({
       startedAt: Temporal.Now.instant().epochMilliseconds,
       writer,
     });
-  };
+  });
+
+  const onLiveRequested = useLatestCallback(() => {
+    if (canAutoStart) {
+      void startLive();
+    } else {
+      pendingTrayLive.current = true;
+    }
+  });
+
+  useExternalSyncEffect(
+    () =>
+      subscribeDesktopEvent<unknown>({
+        event: TRANSCRIBE_LIVE_REQUEST_EVENT,
+        handler: onLiveRequested,
+        onError: () => {
+          report(DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed);
+        },
+      }),
+    [onLiveRequested],
+  );
+
+  useExternalSyncEffect(() => {
+    if (!canAutoStart) {
+      return undefined;
+    }
+    const shouldStartFromSnapshot = autoStartLive && !autoStartHandled.current;
+    const shouldStartFromTray = pendingTrayLive.current;
+    if (!shouldStartFromSnapshot && !shouldStartFromTray) {
+      return undefined;
+    }
+    const timer = globalThis.setTimeout(() => {
+      if (shouldStartFromSnapshot) {
+        autoStartHandled.current = true;
+      }
+      if (shouldStartFromTray) {
+        pendingTrayLive.current = false;
+      }
+      void startLive();
+    }, 0);
+    return () => {
+      globalThis.clearTimeout(timer);
+    };
+  }, [autoStartLive, canAutoStart, startLive]);
 
   return { startLive, startingLive, liveFailed };
 };
@@ -1368,7 +1423,7 @@ const LiveScreen = ({
       editing={editing}
       fileName={session.file.name}
       history={history}
-      includeAudio={session.source === "file"}
+      includeAudio={true}
       matter={session.matter}
       meta={[
         session.file.durationMs === null
@@ -1956,7 +2011,10 @@ const StatusRow = ({
 }) => {
   const t = useTranslations("transcribe");
   const tPreview = useTranslations("dictation.preview");
+  const tActivity = useTranslations("activity");
   const [stopping, setStopping] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [togglingPause, setTogglingPause] = useState(false);
   const loudnessRef = useRef(SILENT_DBFS);
   useExternalSyncEffect(() => {
     if (!live || outcome !== null) {
@@ -1977,6 +2035,28 @@ const StatusRow = ({
   }, [live, outcome]);
   if (outcome === null) {
     if (live) {
+      let liveLabel = tPreview("listening");
+      if (stopping) {
+        liveLabel = tPreview("finishing");
+      } else if (paused) {
+        liveLabel = tActivity("paused");
+      }
+      const togglePause = async () => {
+        const nextPaused = !paused;
+        setTogglingPause(true);
+        const result = await Result.tryPromise(async () =>
+          invoke(nextPaused ? "transcribe_pause" : "transcribe_resume", {
+            job,
+          }),
+        );
+        if (Result.isOk(result)) {
+          setPaused(nextPaused);
+          if (nextPaused) {
+            loudnessRef.current = SILENT_DBFS;
+          }
+        }
+        setTogglingPause(false);
+      };
       return (
         <div
           className="text-muted-foreground flex shrink-0 items-center gap-3 border-t px-7 py-3 text-xs"
@@ -1984,7 +2064,7 @@ const StatusRow = ({
         >
           <span className="text-foreground-strong-muted flex items-center gap-2 font-medium whitespace-nowrap">
             <DictateIcon aria-hidden="true" className="size-3.5" />
-            {stopping ? tPreview("finishing") : tPreview("listening")}
+            {liveLabel}
           </span>
           <DotScope
             className="h-5 w-28 shrink-0"
@@ -1994,20 +2074,33 @@ const StatusRow = ({
             }
           />
           <div className="flex-1" />
-          <Button
-            disabled={stopping}
-            disabledReason={tPreview("finishing")}
-            onClick={() => {
-              setStopping(true);
-              void invoke("transcribe_stop", { job }).catch(() => {
-                setStopping(false);
-              });
-            }}
-            size="xs"
-            variant="default"
-          >
-            {t("live.finish")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              disabled={stopping || togglingPause}
+              disabledReason={tPreview("finishing")}
+              onClick={() => {
+                void togglePause();
+              }}
+              size="xs"
+              variant="outline"
+            >
+              {paused ? tActivity("resume") : tActivity("pause")}
+            </Button>
+            <Button
+              disabled={stopping}
+              disabledReason={tPreview("finishing")}
+              onClick={() => {
+                setStopping(true);
+                void invoke("transcribe_stop", { job }).catch(() => {
+                  setStopping(false);
+                });
+              }}
+              size="xs"
+              variant="default"
+            >
+              {t("live.finish")}
+            </Button>
+          </div>
         </div>
       );
     }

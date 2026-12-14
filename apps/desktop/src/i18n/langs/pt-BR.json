@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Atividade: Parada · Não é possível ler a atividade salva",
     "checkForUpdates": "Verificar atualizações",
     "dictate": "Ditar",
+    "dictateInWindow": "Ditar na janela",
     "dictationCancel": "Cancelar o ditado",
     "dictationFix": "Corrigir o último ditado…",
     "dictationHint": "Segure {key} para ditar",

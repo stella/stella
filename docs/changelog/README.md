@@ -42,9 +42,9 @@ Example:
 
 ## We are shipping faster table editing, cleaner sorting, and smoother bulk actions.
 
-![A table with the updated sorting controls](https://github.com/user-attachments/assets/example-image-id)
+![A table with the updated sorting controls](https://stll.app/media/changelog/table-sorting.png)
 
-<video controls src="https://github.com/user-attachments/assets/example-video-id"></video>
+<video controls src="https://stll.app/media/changelog/table-editing.mp4"></video>
 ```
 
 The changelog page renders `#` as the manual heading, `##` as the subheading,
@@ -53,12 +53,42 @@ Markdown images with safe `https://` URLs as responsive screenshots, and
 commit entries keep their clickable pull request links under a collapsed
 `Full release notes` section.
 
-Use GitHub user attachments for screenshots and short videos. Paste an image
-into a GitHub issue, PR comment, or release description draft, then copy its
-generated Markdown into the changelog note. For a video, drag in an `.mp4` and
-put its `https://github.com/user-attachments/assets/...` URL in the `<video>`
-element shown above. Keep videos short and compressed; the website embeds the
-file responsively.
+## Screenshots and videos
+
+Media is served from the site itself, so notes do not depend on a third-party
+host. Git holds only each file's hash: the bytes live on the downloads server
+as immutable objects, and the landing build hydrates and verifies them. Any
+other `https://` URL still renders, so older notes keep working.
+
+1. Put the `.mp4` or `.png` file in `apps/landing/public/media/changelog/`
+   (ignored by Git; lowercase letters, digits and hyphens in the name). Keep
+   videos short and compressed.
+2. Pin it. Files that are not on your machine keep their entries:
+
+   ```bash
+   bun run marketing:media:manifest
+   ```
+
+3. Publish it with an AWS session that can write to the downloads bucket. The
+   first command hydrates the media already published, which the second one
+   verifies before it uploads what is missing:
+
+   ```bash
+   bun run marketing:media:sync
+   PRODUCT_MEDIA_S3_BUCKET="$(gh variable get DOWNLOADS_BUCKET)" bun run marketing:media:publish
+   ```
+
+4. Embed `https://stll.app/media/changelog/<file>` in the note, as in the
+   example above.
+
+Publish before opening the pull request: every landing build downloads what
+the manifest names and fails on a missing object. Merge the changed
+`apps/landing/product-media-manifest.json` before the release pull request,
+which accepts only release data.
+
+To replace a file, use a new name, or repeat the steps before running the
+landing site: `sync`, `dev` and `build` restore the pinned bytes. To remove
+one, delete its entry from the manifest together with the local file.
 
 Stable releases (`vX.Y.Z`) generate their commit list from the previous stable
 tag, so the stable release includes the changes shipped through earlier

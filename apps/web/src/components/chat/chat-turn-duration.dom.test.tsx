@@ -37,5 +37,5 @@ test("shows a summary only after the turn ends", () => {
   );
   expect(rendered.container.textContent).toBe("");
   rendered.rerender(view({ status: "finished", durationMs: 5000 }));
-  expect(rendered.container.textContent).toBe("Worked for 5s");
+  expect(rendered.container.textContent).toBe("Processing time: 5s");
 });

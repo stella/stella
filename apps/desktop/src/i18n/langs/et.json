@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Tegevus: Seiskunud · Salvestatud tegevust ei saa lugeda",
     "checkForUpdates": "Kontrolli värskendusi",
     "dictate": "Dikteerimine",
+    "dictateInWindow": "Dikteeri aknas",
     "dictationCancel": "Tühista dikteerimine",
     "dictationFix": "Paranda viimane dikteerimine…",
     "dictationHint": "Dikteerimiseks hoidke all {key}",

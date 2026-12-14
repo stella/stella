@@ -49,6 +49,7 @@ import {
   activeDraftSchema,
   activeExternalSchema,
   activeFileSchema,
+  activeLibraryEditionSchema,
   activeSkillSchema,
   activeStatuteSchema,
   activeTemplateSchema,
@@ -343,6 +344,10 @@ const ACTIVE_CONTEXT_CASES = {
       fileFieldId: "019fc771-8b17-7000-b85e-559afc54cfe6",
       fileName: "message.eml",
     },
+  },
+  activeLibraryEdition: {
+    schema: activeLibraryEditionSchema,
+    sample: { editionId: "019fc771-8b17-7000-b85e-559afc54cfe5" },
   },
   activeSkill: {
     schema: activeSkillSchema,

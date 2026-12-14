@@ -11,6 +11,7 @@ export const TRANSCRIBE_FILE_EVENT = "transcribe-file";
 export const TRANSCRIBE_PIECE_EVENT = "transcribe-piece";
 export const TRANSCRIBE_FINISHED_EVENT = "transcribe-finished";
 export const TRANSCRIBE_LIVE_LEVEL_EVENT = "transcribe-live-level";
+export const TRANSCRIBE_LIVE_REQUEST_EVENT = "transcribe-live-requested";
 
 export type TranscribeDestination = "local" | "cloud";
 
@@ -37,6 +38,7 @@ export type TranscribeSnapshot = {
   destination: TranscribeDestination;
   file: FileChoice | null;
   running: number | null;
+  autoStartLive?: boolean;
 };
 
 /** The stella AI model a recording goes to; a start names its id back. */
@@ -132,7 +134,9 @@ export const isTranscribeSnapshot = (
   isDictationAccess(value["cloudAccess"]) &&
   (value["destination"] === "local" || value["destination"] === "cloud") &&
   (value["file"] === null || isFileChoice(value["file"])) &&
-  (value["running"] === null || typeof value["running"] === "number");
+  (value["running"] === null || typeof value["running"] === "number") &&
+  (value["autoStartLive"] === undefined ||
+    typeof value["autoStartLive"] === "boolean");
 
 export const isRecordingModel = (value: unknown): value is RecordingModel =>
   isRecord(value) &&

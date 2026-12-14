@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Veikla: Sustabdyta · Įrašytos veiklos negalima perskaityti",
     "checkForUpdates": "Tikrinti naujinimus",
     "dictate": "Diktavimas",
+    "dictateInWindow": "Diktuoti lange",
     "dictationCancel": "Atšaukti diktavimą",
     "dictationFix": "Taisyti paskutinį diktavimą…",
     "dictationHint": "Norėdami diktuoti, laikykite {key}",

@@ -8,8 +8,8 @@ import {
   LandingLayout,
   LandingRowsPending,
   LandingSection,
-  LandingSectionHeadingPending,
 } from "@stll/ui/landing-shell";
+import { MatterIcon } from "@stll/ui/matter-icon";
 import { StellaMark } from "@stll/ui/stella-mark";
 
 import { PendingText } from "@/components/pending-text";
@@ -81,16 +81,19 @@ export const ChatIndexShell = ({
   </LandingLayout>
 );
 
-/**
- * The chat home in its pending phase. The matters heading waits as well:
- * whether it reads "pinned" or "last accessed" depends on the member's pins.
- */
+export const ChatLandingMattersHeadingPending = () => (
+  <span className={LANDING_SECTION_HEADING_CLASS}>
+    <MatterIcon className="size-4" variant="all" />
+    <PendingText barClassName="w-16" id="common.matters" />
+  </span>
+);
+
 const ChatIndexPendingView = () => (
   <ChatIndexShell
     placeholder
     composer={<LandingBoxPending box="composer" />}
     matters={{
-      heading: <LandingSectionHeadingPending />,
+      heading: <ChatLandingMattersHeadingPending />,
       rows: <LandingRowsPending />,
     }}
     recentChats={{

@@ -84,7 +84,7 @@ export const SITEMAP_SHARD_RENDER_SOURCES = [
  * renders every file again instead of serving what the previous code built.
  */
 export const SITEMAP_SHARD_RENDER_SOURCE_SHA256 =
-  "cb3d3c44f184c03b6e21e77d7b256ac4f90517815768b530d0586a3283514a53";
+  "5b532cdd97e675df60cd90b66e8a0efd24e04920de56e17a4e39c193fcc309e1";
 
 /**
  * The stored encoding for render code whose sources hash to

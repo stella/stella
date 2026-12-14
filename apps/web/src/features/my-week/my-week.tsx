@@ -229,6 +229,16 @@ const weekSubmitDisabledReason = ({
   return failed ? tCommon("loadFailed") : tCommon("loading");
 };
 
+const TeamTimeReportLink = () => {
+  const canReadTime = usePermissions({ timeEntry: ["read"] });
+  const t = useTranslations("billing.timeReport");
+  return canReadTime ? (
+    <Button render={<Link to="/time/report" />} size="sm" variant="link">
+      {t("title")}
+    </Button>
+  ) : null;
+};
+
 export const MyWeek = ({
   organizationId,
   userId,
@@ -256,8 +266,6 @@ export const MyWeek = ({
     totals,
     week,
   } = useWeekData({ organizationId, userId, timezoneId, date });
-  const tReport = useTranslations("billing.timeReport");
-  const canReadTime = usePermissions({ timeEntry: ["read"] });
   const canDecide = usePermissions({ timeEntry: ["create"] });
   const canEdit = usePermissions({ timeEntry: ["update"] });
   const canApprove = usePermissions({ timeEntry: ["approve"] });
@@ -335,7 +343,7 @@ export const MyWeek = ({
                 {tCommon("logTime")}
               </Button>
             )}
-            {canReadTime && <Link to="/time/report">{tReport("title")}</Link>}
+            <TeamTimeReportLink />
             {/* Members approve what is assigned to them, so the link follows
                 the queue, not the role; it shows nothing while none waits. */}
             <PendingApprovalsLink

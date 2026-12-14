@@ -18,6 +18,7 @@ import type { DeclaredBreadcrumb } from "@/components/breadcrumbs/app-breadcrumb
 import { ChatBreadcrumb } from "@/components/breadcrumbs/chat-breadcrumb";
 import { ClausesBreadcrumb } from "@/components/breadcrumbs/clauses-breadcrumb";
 import { ContactBreadcrumb } from "@/components/breadcrumbs/contact-breadcrumb";
+import { LibraryBreadcrumb } from "@/components/breadcrumbs/library-breadcrumb";
 import { PdfBreadcrumb } from "@/components/breadcrumbs/pdf-breadcrumb";
 import { PlaybooksBreadcrumb } from "@/components/breadcrumbs/playbooks-breadcrumb";
 import { SearchViewBreadcrumb } from "@/components/breadcrumbs/search-view-breadcrumb";
@@ -32,8 +33,9 @@ import { getTranslator } from "@/i18n/i18n-store";
 
 /*
  * On a phone the header actions leave the trail too little room, so every
- * item above the current one folds away whole and an ellipsis stands in for
- * them; the current item takes the rest of the bar and truncates. A wider
+ * item above the current one folds away whole. The current item takes the
+ * rest of the bar and truncates. Between the phone and desktop widths an
+ * ellipsis indicates the folded items when the bar has room. A wider
  * window keeps every item reachable and truncates them instead, so a link to
  * a parent never disappears beside a busy header. A crumb component may draw
  * several items, so the fold works on the drawn items, and the ellipsis shows
@@ -82,10 +84,13 @@ export const AppBreadcrumbs = () => {
       aria-label={t("common.breadcrumb")}
     >
       <BreadcrumbList className={APP_CRUMB_LIST_CLASS}>
-        <BreadcrumbItem className="shrink-0" data-crumb-fold="">
+        <BreadcrumbItem className="shrink-0 max-sm:hidden" data-crumb-fold="">
           <BreadcrumbEllipsis />
         </BreadcrumbItem>
-        <BreadcrumbSeparator className="shrink-0" data-crumb-fold="" />
+        <BreadcrumbSeparator
+          className="shrink-0 max-sm:hidden"
+          data-crumb-fold=""
+        />
         {breadcrumbs.map(([key, breadcrumb], index) => (
           <Fragment key={key}>
             {index !== 0 && <BreadcrumbSeparator className="shrink-0" />}
@@ -162,6 +167,8 @@ function renderKnowledgeDetailBreadcrumb(
   switch (detail) {
     case "clauses":
       return <ClausesBreadcrumb />;
+    case "library":
+      return <LibraryBreadcrumb />;
     case "playbooks":
       return <PlaybooksBreadcrumb />;
     case "skill":
