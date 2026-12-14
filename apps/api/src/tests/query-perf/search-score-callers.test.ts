@@ -476,7 +476,7 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
   );
 
   test(
-    "every projection answers the same pages: decisions, order, language versions, total and cursors",
+    "every projection answers the same pages of a generated search",
     async () => {
       const databaseUrl =
         process.env["DATABASE_URL"] ??
