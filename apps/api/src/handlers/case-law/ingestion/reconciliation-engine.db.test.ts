@@ -2124,6 +2124,98 @@ test("a slice the publisher will not serve parks its items rather than storing t
   ]);
 });
 
+test("a body refused as an error page stays owed and is stored once the publisher serves the text", async () => {
+  // The refusal writes no decision row, so the walk parks the listed
+  // identity, and the due retry asks the publisher again rather than
+  // replaying what it served before.
+  const fake = startFakeS3();
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const documentId = "00000000-0000-4000-8000-0000000000e1";
+  let served = "404 Not Found\nnginx/1.24.0";
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
+      listed.push(options);
+      return await Promise.resolve({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: documentId },
+            payload: { unid: documentId },
+          },
+        ],
+        totalPages: 1,
+      });
+    },
+    buildDecision: async (payload) => {
+      builds.push(payload);
+      return await Promise.resolve({
+        type: "built",
+        decision: plainTextIngestionResult({
+          caseNumber: FIXTURE_CASE_NUMBERS[0],
+          sourceDocumentId: documentId,
+          court: FIXTURE_COURT,
+          country: "CZE",
+          language: FIXTURE_LANGUAGE,
+          metadata: {},
+          textFields: absentDecisionTextFields(
+            TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+          ),
+          rawHash: String(builds.length).padEnd(64, "0"),
+          fulltext: served,
+          documentAst: EMPTY_AST,
+        }),
+      });
+    },
+  };
+  const decisionRows = async () =>
+    await db
+      .select({ fulltext: caseLawDecisions.fulltext })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId))
+      .limit(10);
+  const itemRows = async () =>
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        nextAttemptAt: caseLawReconciliationItems.nextAttemptAt,
+      })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+      .limit(10);
+  try {
+    const refused = await runUnitWith({ sourceId, reconciliation });
+    expect(refused).toMatchObject({
+      type: "worked",
+      summary: { slice: OWED_SLICE, written: 0, parked: 1 },
+    });
+    expect(await decisionRows()).toEqual([]);
+    const [parked] = await itemRows();
+    expect(parked?.status).toBe(RECONCILIATION_ITEM_STATUS.PARKED);
+    const due = parked?.nextAttemptAt ?? panic("A refused body must stay due");
+
+    served = "Soud rozhodl takto: žaloba se zamítá.";
+    const fetched = await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => due,
+    });
+    expect(fetched).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", written: 1 },
+    });
+    expect(builds).toEqual([{ unid: documentId }, { unid: documentId }]);
+    expect(await decisionRows()).toEqual([{ fulltext: served }]);
+    expect(
+      (await itemRows()).filter(
+        ({ status }) => status === RECONCILIATION_ITEM_STATUS.PARKED,
+      ),
+    ).toEqual([]);
+  } finally {
+    fake.stop();
+  }
+});
+
 /** A fresh tip, so priority 2 never fires and the short arm is exercised. */
 const seedFreshTip = async (
   sourceId: SafeId<"caseLawSource">,
