@@ -4,15 +4,19 @@
  * that many requests stay one connection.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+
+import * as coalescedDrain from "@stll/concurrency/coalesced-drain";
 
 import {
   createDocumentDemand,
   isDeferredDocumentFetchable,
   WAITING_DOCUMENT_REQUESTS_MAX,
 } from "@/api/handlers/case-law/decisions/document-demand";
+import * as captureModule from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { DocumentFetchRequest } from "@/api/lib/legal-search/deferred-document-state";
+import * as observeFailureModule from "@/api/lib/observability/observe-failure";
 
 const requestFor = (
   decisionId = createSafeId<"caseLawDecision">(),
@@ -121,6 +125,117 @@ describe("a reader's request for a missing document", () => {
       other,
     ]);
     expect(writer.mostActive()).toBe(1);
+  });
+
+  test("reads during a busy drain leave their request and wait on nothing", async () => {
+    const real = coalescedDrain.createCoalescedDrain;
+    let waiters = 0;
+    // Every reaction attached to a drain's completion goes through `then`.
+    const drainSpy = spyOn(
+      coalescedDrain,
+      "createCoalescedDrain",
+    ).mockImplementation((run, options) => {
+      const drain = real(run, options);
+      return () => {
+        const { completion } = drain();
+        return {
+          completion: new Proxy(completion, {
+            // `catch` and `finally` reach `then` through the proxy as well.
+            get: (target, key) => {
+              if (key !== "then") {
+                const value: unknown = Reflect.get(target, key, target);
+                return value;
+              }
+              waiters += 1;
+              return target.then.bind(target);
+            },
+          }),
+        };
+      };
+    });
+    try {
+      const writer = heldWriter();
+      const requestDocument = createDocumentDemand(writer.write);
+      requestDocument(requestFor());
+      await settle();
+      for (let index = 0; index < WAITING_DOCUMENT_REQUESTS_MAX; index += 1) {
+        requestDocument(requestFor());
+      }
+      await settle();
+      writer.release();
+      await settle();
+
+      expect(writer.written).toHaveLength(WAITING_DOCUMENT_REQUESTS_MAX + 1);
+      expect(waiters).toBe(0);
+    } finally {
+      drainSpy.mockRestore();
+    }
+  });
+
+  test("an unexpected drain failure is reported once per drain, not once per reader", async () => {
+    const drainFailures: unknown[] = [];
+    const readerFailures: unknown[] = [];
+    const real = coalescedDrain.createCoalescedDrain;
+    let drains = 0;
+    const drainSpy = spyOn(
+      coalescedDrain,
+      "createCoalescedDrain",
+    ).mockImplementation((run, options) =>
+      real(async () => {
+        drains += 1;
+        await run();
+      }, options),
+    );
+    const observeSpy = spyOn(observeFailureModule, "observeFailure");
+    observeSpy.mockImplementation((error, options) => {
+      if (options.sink.event === "case_law.document_demand.drain_failed") {
+        drainFailures.push(error);
+      }
+    });
+    // Each reader's detached work, with its rejection kept for the count.
+    const detachedSpy = spyOn(captureModule, "detached").mockImplementation(
+      (work) => {
+        Promise.try(work).catch((error: unknown) => {
+          readerFailures.push(error);
+        });
+      },
+    );
+    try {
+      const writer = heldWriter();
+      const requestDocument = createDocumentDemand(writer.write);
+      requestDocument(requestFor());
+      await settle();
+
+      // A request the run cannot read stands in for any failure outside a
+      // write: the reader stores it, and the drain's next read of it throws.
+      const unreadable = requestFor();
+      let reads = 0;
+      Object.defineProperty(unreadable, "decisionId", {
+        get: () => {
+          reads += 1;
+          if (reads > 1) {
+            throw new TypeError("Synthetic drain failure");
+          }
+          return createSafeId<"caseLawDecision">();
+        },
+      });
+      requestDocument(unreadable);
+      for (let index = 0; index < 5; index += 1) {
+        requestDocument(requestFor());
+      }
+      await settle();
+      writer.release();
+      await settle();
+
+      // The busy drain and its one coalesced rerun both meet the request.
+      expect(drains).toBe(2);
+      expect(drainFailures).toHaveLength(drains);
+      expect(readerFailures).toEqual([]);
+    } finally {
+      drainSpy.mockRestore();
+      detachedSpy.mockRestore();
+      observeSpy.mockRestore();
+    }
   });
 
   test("a stalled writer holds a bounded number of requests and recovers", async () => {

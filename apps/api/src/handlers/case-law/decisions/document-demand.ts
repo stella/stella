@@ -16,6 +16,8 @@ import { Result } from "better-result";
 import { isDeferredDocumentAdapterKey } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { createCoalescedDrain } from "@stll/concurrency/coalesced-drain";
 
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
+import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
@@ -64,7 +66,18 @@ export const isDeferredDocumentFetchable = ({
   documentUrl !== null &&
   isDeferredDocumentAdapterKey(adapterKey);
 
-const DEMAND_WRITE_TIMEOUT_MS = 15_000;
+export const DEMAND_WRITE_TIMEOUT_MS = 15_000;
+
+/**
+ * The database's own bounds on a request's transaction. The deadline above
+ * cannot end it: the driver does not cancel a running statement on abort, so a
+ * write waiting on a row lock would keep its transaction and connection after
+ * the deadline, and the next write would open another beside it. Both bounds
+ * sit under the deadline, so the transaction has ended before the drain moves
+ * on. A request that loses its lock wait is dropped like any failed write.
+ */
+export const DEMAND_LOCK_TIMEOUT_MS = 2000;
+export const DEMAND_STATEMENT_TIMEOUT_MS = 10_000;
 
 /**
  * Decisions whose request may wait for the writer at once. Past it a request
@@ -77,21 +90,36 @@ const DEMAND_WRITE_FAILED = failureSink({
   expected: [],
 });
 
-const writeDocumentRequest = async (
-  request: DocumentFetchRequest,
-): Promise<void> =>
-  await withTimeout(
-    async (signal) =>
-      await recordDocumentFetchRequest({
-        ...request,
-        scopedDb: async (write) =>
-          await getCaseLawIngestionDb()(write, { signal }),
-      }),
-    {
-      label: "caseLaw.recordDocumentFetchRequest",
-      timeoutMs: DEMAND_WRITE_TIMEOUT_MS,
-    },
-  );
+const DEMAND_DRAIN_FAILED = failureSink({
+  event: "case_law.document_demand.drain_failed",
+  expected: [],
+});
+
+/** The writer of requests through `ingestionDb`, resolved on each write. */
+export const createDocumentRequestWriter =
+  (ingestionDb: () => IngestionScopedDb) =>
+  async (request: DocumentFetchRequest): Promise<void> =>
+    await withTimeout(
+      async (signal) =>
+        await recordDocumentFetchRequest({
+          ...request,
+          scopedDb: async (write) =>
+            await ingestionDb()(
+              async (tx) => {
+                await setSharedTransactionTimeouts(tx, {
+                  statementTimeoutMs: DEMAND_STATEMENT_TIMEOUT_MS,
+                  lockTimeoutMs: DEMAND_LOCK_TIMEOUT_MS,
+                });
+                return await write(tx);
+              },
+              { signal },
+            ),
+        }),
+      {
+        label: "caseLaw.recordDocumentFetchRequest",
+        timeoutMs: DEMAND_WRITE_TIMEOUT_MS,
+      },
+    );
 
 /** The requests of one process, with the writer supplied so tests can drive it. */
 export const createDocumentDemand = (
@@ -99,7 +127,7 @@ export const createDocumentDemand = (
 ) => {
   const waiting = new Map<SafeId<"caseLawDecision">, DocumentFetchRequest>();
 
-  const drain = createCoalescedDrain(async () => {
+  const writeWaiting = async () => {
     for (
       let next = waiting.values().next();
       next.done !== true;
@@ -120,10 +148,22 @@ export const createDocumentDemand = (
         });
       }
     }
+  };
+
+  // No reader holds a ticket, so the run never rejects one: it reports its own
+  // unexpected failure, once per drain.
+  const drain = createCoalescedDrain(async () => {
+    const drained = await Result.tryPromise({
+      try: writeWaiting,
+      catch: (error) => error,
+    });
+    if (Result.isError(drained)) {
+      observeFailure(drained.error, { sink: DEMAND_DRAIN_FAILED });
+    }
   });
 
   return (request: DocumentFetchRequest): void => {
-    detached(async () => {
+    detached(() => {
       if (
         waiting.size >= WAITING_DOCUMENT_REQUESTS_MAX &&
         !waiting.has(request.decisionId)
@@ -134,11 +174,14 @@ export const createDocumentDemand = (
         return;
       }
       waiting.set(request.decisionId, request);
-      await runOutsidePublicReadScope(async () => await drain().completion);
+      // Started outside the read's scope, so a rerun the drain starts later
+      // inherits none of it either. The ticket is not awaited.
+      runOutsidePublicReadScope(drain);
     }, "case-law.document-demand");
   };
 };
 
 /** Leave a reader's request with the ingestion queue, after the read answers. */
-export const requestDeferredDocument =
-  createDocumentDemand(writeDocumentRequest);
+export const requestDeferredDocument = createDocumentDemand(
+  createDocumentRequestWriter(getCaseLawIngestionDb),
+);
