@@ -5,6 +5,7 @@ import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
+import { provisionLinkTracking } from "@stll/api-contract/provision-link-capability";
 
 import {
   caseLawProvisionCitations,
@@ -64,6 +65,11 @@ export const readStatuteCitationCountsHandler = async (
   if (jurisdiction === null) {
     return status(404, { message: "Not Found" });
   }
+  // The decisions counted below: the Union's acts are cited from every public
+  // country, a national act from its own.
+  const tracking = provisionLinkTracking(
+    jurisdiction === "EU" ? PUBLIC_CASE_LAW_COUNTRIES : [jurisdiction],
+  );
   return await caseLawDb(async (tx) => {
     if (jurisdiction === "EU") {
       // The source-level count projection cannot distinguish citing countries.
@@ -119,7 +125,7 @@ export const readStatuteCitationCountsHandler = async (
       if (rows.length > PROVISION_COUNT_LIMIT) {
         return { status: "unavailable" as const };
       }
-      return { status: "ready" as const, provisions: rows };
+      return { status: "ready" as const, tracking, provisions: rows };
     }
 
     const [state] = await tx
@@ -169,6 +175,6 @@ export const readStatuteCitationCountsHandler = async (
       return { status: "unavailable" as const };
     }
 
-    return { status: "ready" as const, provisions: rows };
+    return { status: "ready" as const, tracking, provisions: rows };
   });
 };

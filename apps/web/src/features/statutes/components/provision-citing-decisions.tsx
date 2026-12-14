@@ -255,7 +255,12 @@ export const ProvisionCitingDecisions = ({
     rest: loaded,
   });
   const listPending = isPending || (pinLeading && leadingQuery.isPending);
-  const snapshot = data?.pages.at(0)?.snapshot;
+  const firstPage = data?.pages.at(0);
+  const snapshot = firstPage?.snapshot;
+  // An empty list says that nothing cites the provision only where the
+  // decisions that could are read for it; a filter that matches none may
+  // always be cleared.
+  const sayEmpty = firstPage?.tracking === "tracked" || !pinLeading;
   return (
     <div className="flex flex-col gap-2">
       <CitingDecisionsFilters
@@ -286,7 +291,7 @@ export const ProvisionCitingDecisions = ({
           }
         />
       )}
-      {!listPending && !isError && decisions.length === 0 && (
+      {!listPending && !isError && sayEmpty && decisions.length === 0 && (
         <CollectionEmpty
           filters={{
             active: filters.citingYear !== undefined,

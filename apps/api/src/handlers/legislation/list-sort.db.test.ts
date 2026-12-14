@@ -294,6 +294,43 @@ describe("ordering the statute list by a column", () => {
     },
   );
 
+  test("an uncited act counts zero only where its country's decisions are read for citations", async () => {
+    const polishAct = (number: number) =>
+      `https://example.test/eli/pl/du/${String(YEAR)}/${String(number)}`;
+    await db.insert(legislationDocuments).values(
+      [1, 2].map((number) => ({
+        id: createSafeId<"legislationDocument">(),
+        sourceId,
+        eli: polishAct(number),
+        title: `Ustawa ${String(number)}`,
+        country: "POL",
+        language: "pl",
+        versionValidFrom: "2012-01-01",
+      })),
+    );
+    await db.insert(caseLawStatuteCitationCounts).values({
+      sourceId: caseLawSourceId,
+      jurisdiction: "POL",
+      workEli: polishAct(1),
+      targetType: STATUTE_CITATION_TARGET_TYPE.WORK,
+      anchor: "",
+      decisionCount: 3,
+    });
+
+    const polish = await readPage({ country: "POL" });
+    expect(
+      new Map(polish.items.map((row) => [row.eli, row.citationCaseCount])),
+    ).toEqual(
+      new Map([
+        [polishAct(1), 3],
+        // No decision was read for it: no count, not a count of none.
+        [polishAct(2), null],
+      ]),
+    );
+    const czech = await readPage({ country: "CZE", year: YEAR });
+    expect(czech.items.map((row) => row.citationCaseCount)).toContain(0);
+  });
+
   test("Works never amended come last in both directions", async () => {
     for (const sort of ["lastAmended-asc", "lastAmended-desc"] as const) {
       // db-await-in-loop: two orders, each one walk.

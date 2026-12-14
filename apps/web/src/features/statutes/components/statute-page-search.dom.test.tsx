@@ -43,6 +43,7 @@ const responsePage = {
   limit: 10,
   nextCursor: null,
   snapshot: null,
+  tracking: "tracked",
 } satisfies PublicLawData<
   (typeof api.case.provisions)["citing-decisions"]["post"]
 >;

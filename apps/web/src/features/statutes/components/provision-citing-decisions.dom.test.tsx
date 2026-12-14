@@ -5,6 +5,7 @@ import {
   PROVISION_CITING_FILTER_LIMITS,
   PROVISION_CITING_SNAPSHOT_LIMIT,
 } from "@stll/api-contract/provision-citing-decisions";
+import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/provision-link-capability";
 import { DECISION_DATE_VERSION_BASIS } from "@stll/api-contract/provision-version-basis";
 import type { UiLocale } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -105,7 +106,14 @@ const page = (
   nextCursor: string | null = null,
   snapshot: CitingPage["snapshot"] = null,
   limit = 10,
-) => ({ items, limit, nextCursor, snapshot }) satisfies CitingPage;
+) =>
+  ({
+    items,
+    limit,
+    nextCursor,
+    snapshot,
+    tracking: "tracked",
+  }) satisfies CitingPage;
 
 const createClient = (leading: CitingDecisionRow[] = []) => {
   const client = new QueryClient({
@@ -213,6 +221,18 @@ const seed = (
     [null],
     filters,
   );
+
+for (const tracking of PROVISION_LINK_TRACKINGS.filter(
+  (state) => state !== "tracked",
+)) {
+  test(`an empty list that is ${tracking} does not say that nothing cites the provision`, async () => {
+    const client = createClient();
+    seedPages(client, [{ ...page([]), tracking }], [null]);
+    const ui = await mount({ client });
+
+    expect(ui.queryByText(en.statutes.citingDecisionsNone)).toBeNull();
+  });
+}
 
 for (const [locale, messages] of [
   ["en", en],
