@@ -7,6 +7,7 @@ import { useNow, useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
+import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -92,23 +93,34 @@ const roundBilledMinutes = (
 };
 
 const useTimerRateResolution = ({
-  enabled,
+  timer,
+  billable,
+  canReadBilling,
   matterId,
   userId,
   timezoneId,
 }: {
-  enabled: boolean;
+  timer: TimeTimer | null;
+  billable: boolean;
+  canReadBilling: boolean;
   matterId: string | null;
   userId: string;
   timezoneId: string;
 }) => {
-  const shouldResolveRate = enabled && matterId !== null;
-  const todayInTz = Temporal.Now.plainDateISO(timezoneId).toString();
+  const shouldResolveRate =
+    timer !== null && billable && canReadBilling && matterId !== null;
+  const workDate =
+    timer !== null
+      ? Temporal.Instant.from(timer.startedAt)
+          .toZonedDateTimeISO(timezoneId)
+          .toPlainDate()
+          .toString()
+      : Temporal.Now.plainDateISO(timezoneId).toString();
   const rateQuery = useQuery({
     ...resolvedRateOptions({
       workspaceId: matterId ?? "",
       userId,
-      date: todayInTz,
+      date: workDate,
       activityCode: "",
     }),
     enabled: shouldResolveRate,
@@ -134,6 +146,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   const format = useFormatter();
   const user = useAuthenticatedUser();
   const canManageRates = usePermissions({ rate: ["create"] });
+  const canReadBilling = usePermissions(BILLING_MATTER_READ_PERMISSION);
   const id = useId();
   const [matter, setMatter] = useState(initialMatter);
   const [billable, setBillable] = useState(true);
@@ -153,7 +166,9 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   );
   const { rateQuery, resolvedRate, missingRate, rateLoading, rateFailed } =
     useTimerRateResolution({
-      enabled: timer !== null && billable,
+      timer,
+      billable,
+      canReadBilling,
       matterId: matter?.id ?? null,
       userId: user.id,
       timezoneId: user.timezoneId,
