@@ -264,6 +264,9 @@ describe("a 1970 Supreme Court docket", () => {
     expect(coverage.sources).toMatchObject([
       { verdict: "not_reconciled", reason: "First decision year unknown." },
     ]);
+    expect(decisionAbsenceHint(coverage)).toContain(
+      "First decision year unknown",
+    );
   });
 
   test("the collection declares decisions from before 1970", () => {

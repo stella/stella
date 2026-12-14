@@ -263,7 +263,7 @@ describe("decision legal resolution", () => {
     expect(v.parse(legalResolveResponseSchema, result)).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
-      hint: "No stored entry matched this identifier. Publisher listings compared with the corpus as of 2026-11-17T19:00:00.000Z: cz-regional 2025–2026 (reconciled). Check the identifier, alternate references and the publisher's records.",
+      hint: "No stored entry matched this identifier. Publisher listing reconciliation with the corpus as of 2026-11-17T19:00:00.000Z: cz-regional 2025–2026 (reconciled). Check the identifier, alternate references and the publisher's records.",
       coverage: {
         status: "read",
         asOf: "2026-11-17T19:00:00.000Z",

@@ -376,11 +376,11 @@ export const decisionAbsenceHint = (
           ...source.unreconciledYears.map(yearsText),
         ].join(", ")})`;
       case "not_reconciled":
-        return `${source.source} (not reconciled)`;
+        return `${source.source} (not reconciled: ${source.reason.replace(/\.$/u, "")})`;
       default:
         source satisfies never;
         return panic("Unhandled listing verdict");
     }
   });
-  return `No stored entry matched this identifier. Publisher listings compared with the corpus as of ${coverage.asOf}: ${listings.join("; ")}. Check the identifier, alternate references and the publisher's records.`;
+  return `No stored entry matched this identifier. Publisher listing reconciliation with the corpus as of ${coverage.asOf}: ${listings.join("; ")}. Check the identifier, alternate references and the publisher's records.`;
 };
