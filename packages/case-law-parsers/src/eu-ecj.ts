@@ -265,6 +265,17 @@ const classSelector = (prefix: string): string =>
 const LEGACY_DOCUMENT_CONTAINER = "div.texte";
 
 /**
+ * Whether an XHTML item is the simplified rendition, which its converter
+ * labels in the content type it declares. Such an item can leave out the
+ * title and closing matter its source HTML prints.
+ */
+export const ecjIsSimplifiedHtml = (html: string): boolean =>
+  html.includes("html-simplified;") &&
+  (
+    load(html)('head > meta[http-equiv="content-type" i]').attr("content") ?? ""
+  ).startsWith("html-simplified;");
+
+/**
  * Selectors that mark converter output, most specific first.
  *
  * A document is converted once and so carries one spelling throughout,
