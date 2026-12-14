@@ -223,12 +223,27 @@ struct Chosen {
   choice: FileChoice,
 }
 
+struct LiveStop {
+  flag: Arc<AtomicBool>,
+  #[cfg(dictation)]
+  capture: crate::dictation_engine::CaptureStop,
+}
+
+impl LiveStop {
+  /// Stops microphone capture immediately and returns `true` on the first call.
+  fn trigger(&self) -> bool {
+    #[cfg(dictation)]
+    self.capture.stop();
+    !self.flag.swap(true, Ordering::SeqCst)
+  }
+}
+
 struct Job {
   id: u64,
   stop: Arc<AtomicBool>,
   /// For live microphone recording: stops capture cleanly so the final spoken
   /// stretch still finishes transcribing and emits `Finished::Done`.
-  recording_stop: Option<Arc<AtomicBool>>,
+  recording_stop: Option<LiveStop>,
   workers: Arc<LocalWorkers>,
   task: tauri::async_runtime::JoinHandle<()>,
 }
@@ -238,7 +253,7 @@ impl Job {
   /// in the middle of a piece.
   fn end_now(&self) {
     if let Some(recording_stop) = &self.recording_stop {
-      recording_stop.store(true, Ordering::SeqCst);
+      recording_stop.trigger();
     }
     self.stop.store(true, Ordering::SeqCst);
     self.task.abort();
@@ -884,6 +899,7 @@ pub async fn transcribe_start_live(
       // Clear any previous file choice so saving to a matter does not attach
       // an unrelated file from an earlier run.
       inner.file = None;
+      let capture_stop = recorder.stop_handle();
       let task = tauri::async_runtime::spawn(run_live(
         app.clone(),
         recorder,
@@ -894,7 +910,10 @@ pub async fn transcribe_start_live(
       inner.job = Some(Job {
         id: job,
         stop,
-        recording_stop: Some(recording_stop),
+        recording_stop: Some(LiveStop {
+          flag: recording_stop,
+          capture: capture_stop,
+        }),
         workers,
         task,
       });
@@ -930,7 +949,7 @@ pub fn transcribe_stop(
         .job
         .as_ref()
         .and_then(|running| running.recording_stop.as_ref())
-        && !recording_stop.swap(true, Ordering::SeqCst)
+        && recording_stop.trigger()
       {
         return None;
       }
@@ -1169,6 +1188,8 @@ fn capture_live_mic(
     sender.blocking_send(Decoded::Piece(piece)).is_ok()
   };
 
+  let sample_ms = |sample: u64| sample.saturating_mul(1_000) / u64::from(rate);
+
   while !recording_stop.load(Ordering::SeqCst)
     && !abort.load(Ordering::SeqCst)
     && !recorder.has_ended()
@@ -1183,12 +1204,11 @@ fn capture_live_mic(
     }
     let mono = crate::dictation_audio::to_mono(&raw, channels);
     total_frames = total_frames.saturating_add(mono.len() as u64);
-    for stretch in segmenter.push(&mono) {
-      let end_ms = total_frames.saturating_mul(1_000) / u64::from(rate);
-      let stretch_ms = (stretch.len() as u64).saturating_mul(1_000) / u64::from(rate);
-      let start_ms = end_ms.saturating_sub(stretch_ms);
+    for stretch in segmenter.push_spanned(&mono) {
+      let start_ms = sample_ms(stretch.start_sample);
+      let end_ms = sample_ms(stretch.end_sample);
       if !send_stretch(
-        &stretch,
+        &stretch.samples,
         &mut index,
         start_ms,
         end_ms,
@@ -1200,19 +1220,22 @@ fn capture_live_mic(
     }
   }
 
-  let tail_raw = recorder.finish_samples();
+  let (tail_raw, lost) = recorder.finish_capture();
   if abort.load(Ordering::SeqCst) {
+    return;
+  }
+  if lost {
+    let _ = sender.blocking_send(Decoded::Failed(Failure::Unreadable));
     return;
   }
   if !tail_raw.is_empty() {
     let mono = crate::dictation_audio::to_mono(&tail_raw, channels);
     total_frames = total_frames.saturating_add(mono.len() as u64);
-    for stretch in segmenter.push(&mono) {
-      let end_ms = total_frames.saturating_mul(1_000) / u64::from(rate);
-      let stretch_ms = (stretch.len() as u64).saturating_mul(1_000) / u64::from(rate);
-      let start_ms = end_ms.saturating_sub(stretch_ms);
+    for stretch in segmenter.push_spanned(&mono) {
+      let start_ms = sample_ms(stretch.start_sample);
+      let end_ms = sample_ms(stretch.end_sample);
       if !send_stretch(
-        &stretch,
+        &stretch.samples,
         &mut index,
         start_ms,
         end_ms,
@@ -1224,16 +1247,15 @@ fn capture_live_mic(
     }
   }
   let rest = segmenter.finish();
-  let duration_ms = total_frames.saturating_mul(1_000) / u64::from(rate);
+  let duration_ms = sample_ms(total_frames);
   if !rest.samples.is_empty() {
-    let stretch_ms =
-      (rest.samples.len() as u64).saturating_mul(1_000) / u64::from(rate);
-    let start_ms = duration_ms.saturating_sub(stretch_ms);
+    let start_ms = sample_ms(rest.start_sample);
+    let end_ms = sample_ms(rest.start_sample.saturating_add(rest.samples.len() as u64));
     let _ = send_stretch(
       &rest.samples,
       &mut index,
       start_ms,
-      duration_ms,
+      end_ms,
       &mut last_end_ms,
       rest.speech(),
     );
@@ -2055,6 +2077,7 @@ mod tests {
     Job {
       id,
       stop: Arc::new(AtomicBool::new(false)),
+      recording_stop: None,
       workers: Arc::new(LocalWorkers::default()),
       task: tauri::async_runtime::spawn(async {}),
     }

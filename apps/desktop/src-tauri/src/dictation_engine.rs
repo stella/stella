@@ -1540,6 +1540,23 @@ impl Drop for StopOnDrop {
   }
 }
 
+/// Handle that stops the capture thread immediately without waiting for the
+/// consumer loop to drain downstream backpressure.
+pub(crate) struct CaptureStop(Mutex<Option<Sender<CaptureSignal>>>);
+
+impl CaptureStop {
+  pub(crate) fn stop(&self) {
+    if let Some(sender) = self
+      .0
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner)
+      .take()
+    {
+      drop(sender.send(CaptureSignal::Stop));
+    }
+  }
+}
+
 /// The audio stream is tied to the thread that built it, so a thread holds it
 /// for exactly as long as the key is down, while the dictation thread takes
 /// its audio as it arrives.
@@ -1629,14 +1646,21 @@ impl Recorder {
     lock(&self.tape).take_level()
   }
 
+  /// Returns a handle that immediately stops the underlying capture thread.
+  pub(crate) fn stop_handle(&self) -> CaptureStop {
+    CaptureStop(Mutex::new(Some(self.stop.0.clone())))
+  }
+
   /// Whether capture stopped on its own (device lost or length limit reached).
   pub(crate) fn has_ended(&self) -> bool {
     self.ended().is_some()
   }
 
-  /// Stops the stream and returns any remaining captured frames.
-  pub(crate) fn finish_samples(self) -> Vec<f32> {
-    self.finish().last
+  /// Stops the stream and returns any remaining captured frames along with
+  /// whether capture failed or lost its device before stopping.
+  pub(crate) fn finish_capture(self) -> (Vec<f32>, bool) {
+    let finished = self.finish();
+    (finished.last, finished.lost)
   }
 
   /// Whole frames captured and not taken yet, left on the tape.
