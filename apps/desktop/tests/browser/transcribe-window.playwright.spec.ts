@@ -1457,6 +1457,9 @@ test("tray live-dictation request auto-starts live recording in an open window",
   page,
 }) => {
   const { pageErrors } = await open(page, "light");
+  await expect(
+    page.getByRole("button", { name: en.transcribe.drop.record }),
+  ).toBeVisible();
   await emitTauriEvent(page, "transcribe-live-requested", null);
   await expect(page.getByRole("status")).toContainText(
     en.dictation.preview.listening,
