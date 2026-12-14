@@ -31,7 +31,7 @@
     "uri": "stella://reference/legislation-workflow",
     "name": "legislation-workflow",
     "title": "Legislation workflow",
-    "description": "The order to read the stella legislation corpus in: find an act, read the consolidation in force on a date, read named provisions in bulk, follow one provision across amendments. Read this before the first search_legislation call.",
+    "description": "The order to read the stella legislation corpus in: find an act, read stored wording for a date, read named provisions in bulk, follow one provision across amendments. Read this before the first search_legislation call.",
     "mimeType": "text/markdown"
   },
   {

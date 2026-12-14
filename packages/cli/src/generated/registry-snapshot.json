@@ -179,6 +179,15 @@
             },
             "workspaceId": {
               "type": "string"
+            },
+            "wordingCheck": {
+              "examples": [
+                "dated_wording",
+                "date_unchecked",
+                "original_wording",
+                "historical_record"
+              ],
+              "type": "string"
             }
           },
           "required": ["kind", "charCount", "source", "truncated"]
@@ -3776,8 +3785,6 @@
                   "wording_gap",
                   "after_last_wording",
                   "no_stored_wording",
-                  "repealed",
-                  "never_in_force",
                   "publisher_window_inconsistent"
                 ],
                 "type": "string"
@@ -4642,7 +4649,7 @@
               "examples": ["complete", "partial", "unchecked"],
               "type": "string"
             },
-            "previousEnd": {
+            "previousEndExclusive": {
               "type": "string",
               "maxLength": 32
             },
@@ -4663,8 +4670,6 @@
             "wording_gap",
             "after_last_wording",
             "no_stored_wording",
-            "repealed",
-            "never_in_force",
             "publisher_window_inconsistent",
             "promulgated_only",
             "unparsed_section",
@@ -5116,7 +5121,7 @@
               "examples": ["complete", "partial", "unchecked"],
               "type": "string"
             },
-            "previousEnd": {
+            "previousEndExclusive": {
               "type": "string",
               "maxLength": 32
             },
@@ -5137,8 +5142,6 @@
             "wording_gap",
             "after_last_wording",
             "no_stored_wording",
-            "repealed",
-            "never_in_force",
             "publisher_window_inconsistent",
             "promulgated_only",
             "unparsed_section",
