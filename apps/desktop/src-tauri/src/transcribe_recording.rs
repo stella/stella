@@ -459,6 +459,11 @@ impl TranscribeState {
   pub(crate) fn request_live_start(&self) {
     self.pending_live_start.store(true, Ordering::SeqCst);
   }
+
+  /// Drops a pending live-start request that no window will consume.
+  pub(crate) fn cancel_live_start(&self) {
+    self.pending_live_start.store(false, Ordering::SeqCst);
+  }
 }
 
 /// The recording the window holds, while no transcription of it runs: the
@@ -1371,9 +1376,10 @@ async fn transcribe_live(
   };
   let meter_app = app.clone();
   let wav_writer = LiveWavWriter::create(app, plan.job);
+  let capture_stop = recorder.stop_handle();
   let saved_audio: Arc<Mutex<Option<TempLiveAudio>>> = Arc::new(Mutex::new(None));
   let saved_audio_out = Arc::clone(&saved_audio);
-  std::thread::Builder::new()
+  let capture_thread = std::thread::Builder::new()
     .name("transcribe-live-mic".to_string())
     .spawn(move || {
       capture_live_mic(
@@ -1387,6 +1393,14 @@ async fn transcribe_live(
     })
     .map_err(|_error| Failure::Unreadable)?;
   let result = transcribe_stream(app, receiver, plan).await;
+  if result.is_err() {
+    // End capture immediately and wait for the capture thread to drop its
+    // writer before removing any temp WAV. Leave `stop` untouched so
+    // `run_live` still announces `Finished::Failed` to the window.
+    capture_stop.stop();
+    recording_stop.store(true, Ordering::SeqCst);
+    drop(tokio::task::spawn_blocking(move || capture_thread.join()).await);
+  }
   let audio = saved_audio
     .lock()
     .unwrap_or_else(PoisonError::into_inner)
@@ -1452,6 +1466,7 @@ fn capture_live_mic(
 
   while !recording_stop.load(Ordering::SeqCst)
     && !abort.load(Ordering::SeqCst)
+    && !sender.is_closed()
     && !recorder.has_ended()
   {
     std::thread::sleep(LIVE_POLL_INTERVAL);
@@ -1497,7 +1512,7 @@ fn capture_live_mic(
   }
 
   let (tail_raw, lost) = recorder.finish_capture();
-  if abort.load(Ordering::SeqCst) {
+  if abort.load(Ordering::SeqCst) || sender.is_closed() {
     if let Some(writer) = wav_writer {
       writer.discard();
     }

@@ -340,6 +340,9 @@ pub fn show(app: &AppHandle) {
   // Bound before the page can ask for its history.
   crate::transcribe_history::window_created(app);
   let Ok(window) = builder.build() else {
+    app
+      .state::<transcribe_recording::TranscribeState>()
+      .cancel_live_start();
     crate::transcribe_history::window_closed(app);
     tracing::error!("transcribe window could not be created");
     return;
