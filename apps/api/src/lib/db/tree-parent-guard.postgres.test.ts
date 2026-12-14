@@ -6,12 +6,13 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
-import { organization } from "@/api/db/auth-schema";
+import { organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   clauseCategories,
   entities,
+  libraryCollections,
   templateCategories,
   workspaces,
 } from "@/api/db/schema";
@@ -51,6 +52,7 @@ const nullableId = <T extends SafeIdType>(value: string | null) =>
 type Scope = {
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
+  userId: string;
 };
 
 type Tree = {
@@ -151,6 +153,35 @@ const TREES: Record<TreeName, Tree> = {
         ).map(({ id, parentId }) => [id, parentId]),
       ),
   },
+  libraryCollections: {
+    insert: async (db, scope, rows) =>
+      await db.insert(libraryCollections).values(
+        rows.map((row) => ({
+          id: toSafeId<"libraryCollection">(row.id),
+          parentId: nullableId<"libraryCollection">(row.parentId),
+          organizationId: (row.scope ?? scope).organizationId,
+          name: "Collection",
+          createdBy: (row.scope ?? scope).userId,
+        })),
+      ),
+    setParent: async (db, id, parentId) =>
+      await db
+        .update(libraryCollections)
+        .set({ parentId: nullableId<"libraryCollection">(parentId) })
+        .where(eq(libraryCollections.id, toSafeId<"libraryCollection">(id))),
+    parents: async (db, scope) =>
+      new Map(
+        (
+          await db
+            .select({
+              id: libraryCollections.id,
+              parentId: libraryCollections.parentId,
+            })
+            .from(libraryCollections)
+            .where(eq(libraryCollections.organizationId, scope.organizationId))
+        ).map(({ id, parentId }) => [id, parentId]),
+      ),
+  },
 };
 
 const isTreeName = (key: string): key is TreeName =>
@@ -161,6 +192,12 @@ const TREE_NAMES = Object.keys(TREE_PARENT_GUARDS).filter(isTreeName);
 const createScope = async (db: GatedTestDb): Promise<Scope> => {
   const organizationId = mintAuthProviderId<"organization">();
   const workspaceId = createSafeId<"workspace">();
+  const userId = `tree-guard-user-${organizationId}`;
+  await db.insert(user).values({
+    id: userId,
+    name: "Tree guard user",
+    email: `${userId}@example.test`,
+  });
   await db.insert(organization).values({
     id: organizationId,
     name: "Tree guard tests",
@@ -173,11 +210,13 @@ const createScope = async (db: GatedTestDb): Promise<Scope> => {
     name: "Tree guard tests",
     reference: workspaceId,
   });
-  return { organizationId, workspaceId };
+  return { organizationId, workspaceId, userId };
 };
 
-const dropScope = async (db: GatedTestDb, scope: Scope) =>
+const dropScope = async (db: GatedTestDb, scope: Scope) => {
   await deleteOrganizationsForTest(db, [scope.organizationId]);
+  await db.delete(user).where(eq(user.id, scope.userId));
+};
 
 /** Every chain ends at a root; a stored loop fails here. */
 const expectAcyclic = (parents: ReadonlyMap<string, string | null>) => {

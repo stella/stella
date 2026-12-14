@@ -122,6 +122,9 @@ const RESOURCE_ARBS = {
   dictationLearnedFix: fc
     .subarray([...statements.dictationLearnedFix], { minLength: 1 })
     .map((v): PermissionInput => ({ dictationLearnedFix: v })),
+  libraryWork: fc
+    .subarray([...statements.libraryWork], { minLength: 1 })
+    .map((v): PermissionInput => ({ libraryWork: v })),
 } satisfies Record<keyof typeof statements, fc.Arbitrary<PermissionInput>>;
 
 const ALL_RESOURCE_ARBS: readonly fc.Arbitrary<PermissionInput>[] =
