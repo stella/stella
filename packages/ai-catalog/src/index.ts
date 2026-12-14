@@ -1678,6 +1678,18 @@ export const DECISION_MODEL_CATALOG = {
 >;
 
 export {
+  COMBINED_TOOLS_AND_SCHEMA,
+  COMBINED_TOOLS_AND_SCHEMA_PROVIDERS,
+  getCombinedToolsAndSchema,
+  getOpenAIMidConversationChannels,
+  OPENAI_MID_CONVERSATION_CHANNELS,
+} from "./adapter-model-metadata";
+export type {
+  CombinedToolsAndSchemaProvider,
+  MidConversationChannelsDeclaration,
+} from "./adapter-model-metadata";
+
+export {
   MODEL_REASONING_CAPABILITIES,
   REASONING_REPLAY_FORMATS,
 } from "./reasoning-capabilities";
