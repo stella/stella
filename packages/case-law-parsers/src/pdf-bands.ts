@@ -1229,6 +1229,7 @@ export const extractPdfLines = async (
         ? withoutRepeatedFurniture(
             textPages,
             bodyFontSizeOf(textPages.flatMap(({ lines }) => lines)),
+            { stripFirstPageLetterhead: false },
           )
         : textPages.map(({ lines }) => lines);
     return pageLines.flatMap((lines) =>
@@ -1524,6 +1525,9 @@ const pageBandsOf = (
 const withoutRepeatedFurniture = (
   pages: readonly PdfTextPage[],
   bodySize: number,
+  {
+    stripFirstPageLetterhead = true,
+  }: { stripFirstPageLetterhead?: boolean } = {},
 ): PdfTextLine[][] => {
   let read: NotesRead = { label: 0 };
   const notePositions = pages.map(({ lines }, pageIndex) => {
@@ -1636,7 +1640,10 @@ const withoutRepeatedFurniture = (
       if (notesOn(page).has(line.bbox.y)) {
         return true;
       }
-      if ((page === 0 && firstPageFooter.has(line)) || isBarcode(line, page)) {
+      if (
+        (stripFirstPageLetterhead && page === 0 && firstPageFooter.has(line)) ||
+        isBarcode(line, page)
+      ) {
         return false;
       }
       if (!runningCandidate(line, height, page)) {
