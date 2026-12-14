@@ -89,6 +89,10 @@ import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
+import {
+  CASE_LAW_MAINTENANCE_LANE,
+  CASE_LAW_MAINTENANCE_LANE_LINE,
+} from "@/api/lib/db/case-law-maintenance-lane-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -132,6 +136,108 @@ export const tryShareCorpusSchemaLaneForMaintenance = async (
       )
     ).at(0),
   ).granted;
+
+/** A reserved session's parameterized statements (Bun SQL `unsafe`). */
+export type CaseLawMaintenanceLaneSession = {
+  unsafe: (
+    statement: string,
+    values: string[],
+  ) => PromiseLike<readonly Record<string, unknown>[]>;
+};
+
+const MAINTENANCE_LANE_KEY = [
+  CASE_LAW_MAINTENANCE_LANE.domain,
+  CASE_LAW_MAINTENANCE_LANE.lane,
+];
+
+const MAINTENANCE_LANE_LINE_KEY = [
+  CASE_LAW_MAINTENANCE_LANE_LINE.domain,
+  CASE_LAW_MAINTENANCE_LANE_LINE.lane,
+];
+
+const grantedOn = async (
+  session: CaseLawMaintenanceLaneSession,
+  statement: string,
+  values: string[],
+) =>
+  v.parse(grantedLock, (await session.unsafe(statement, values)).at(0)).granted;
+
+/**
+ * The maintenance lane, without waiting, from a waiter already in line.
+ * Session-level: the session keeps it until `releaseCaseLawMaintenanceLane`
+ * or until it ends. Nobody waits inside Postgres for this key, so a waiting
+ * session stays idle and the load brakes never count it.
+ */
+export const tryCaseLawMaintenanceLane = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  await grantedOn(
+    session,
+    "SELECT pg_try_advisory_lock(hashtext($1), hashtext($2)) AS granted",
+    MAINTENANCE_LANE_KEY,
+  );
+
+/**
+ * An entry's first try at the maintenance lane: refused while another
+ * session is in line, so a pass that comes straight back never overtakes a
+ * waiter. CASE evaluates the line check first and the volatile try only when
+ * the line is empty. The `(int, int)` form stores its halves in classid and
+ * objid, with objsubid 2.
+ */
+export const tryCaseLawMaintenanceLaneBehindLine = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  await grantedOn(
+    session,
+    `SELECT CASE WHEN EXISTS (
+         SELECT 1 FROM pg_catalog.pg_locks l
+          WHERE l.locktype = 'advisory'
+            AND l.granted
+            AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+            AND l.classid = hashtext($3)::oid
+            AND l.objid = hashtext($4)::oid
+            AND l.objsubid = 2
+            AND l.pid <> pg_backend_pid())
+       THEN false
+       ELSE pg_try_advisory_lock(hashtext($1), hashtext($2))
+       END AS granted`,
+    [...MAINTENANCE_LANE_KEY, ...MAINTENANCE_LANE_LINE_KEY],
+  );
+
+/** Joins the line of waiters. Nobody takes the line key exclusive, so it is
+ * always granted. */
+export const joinCaseLawMaintenanceLaneLine = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  await grantedOn(
+    session,
+    "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+    MAINTENANCE_LANE_LINE_KEY,
+  );
+
+/** Leaves the line of waiters this session joined. */
+export const leaveCaseLawMaintenanceLaneLine = async (
+  session: CaseLawMaintenanceLaneSession,
+) => {
+  await session.unsafe(
+    "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
+    MAINTENANCE_LANE_LINE_KEY,
+  );
+};
+
+/** Releases the maintenance lane; false when this session did not hold it. */
+export const releaseCaseLawMaintenanceLane = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  v.parse(
+    v.object({ released: v.boolean() }),
+    (
+      await session.unsafe(
+        "SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released",
+        MAINTENANCE_LANE_KEY,
+      )
+    ).at(0),
+  ).released;
 
 /** Releases every session-level advisory lock the borrower left behind. */
 export const RELEASE_SESSION_ADVISORY_LOCKS_SQL =

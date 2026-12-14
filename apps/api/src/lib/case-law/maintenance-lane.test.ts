@@ -8,11 +8,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { createEuCompletionStore } from "@/api/handlers/case-law/ingestion/eu-completion-store";
 import {
-  CASE_LAW_MAINTENANCE_LANE,
   createMaintenanceLaneSession,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
 } from "@/api/lib/case-law/maintenance-lane";
+import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
 const API_SRC = path.resolve(import.meta.dir, "../..");
 const SCRIPTS_DIR = path.join(API_SRC, "scripts");
@@ -402,15 +402,15 @@ describe("case-law maintenance lane", () => {
     });
   });
 
-  // Session semantics on a fake lock connection: the lock statement is issued
-  // before the hold is returned, release unlocks then closes, and a release
-  // the server does not confirm is an invariant failure.
+  // Session semantics on a fake lock connection: the lane is tried before the
+  // hold is returned, release unlocks then closes, and a release the server
+  // does not confirm is an invariant failure.
   test("hold locks, release unlocks and closes", async () => {
     const calls: string[] = [];
     const fake = {
       unsafe: async (statement: string, values?: readonly string[]) => {
         calls.push(`${statement} ${JSON.stringify(values)}`);
-        return await Promise.resolve([{ released: true }]);
+        return await Promise.resolve([{ granted: true, released: true }]);
       },
       end: async () => {
         calls.push("end");
@@ -419,9 +419,14 @@ describe("case-law maintenance lane", () => {
     };
     const hold = await holdCaseLawMaintenanceLane({ sql: fake, now: () => 0 });
     expect(hold.waitedMs).toBe(0);
-    expect(calls).toEqual([
-      'SELECT pg_advisory_lock(hashtext($1), hashtext($2)) ["case_law","maintenance"]',
-    ]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain(
+      "pg_try_advisory_lock(hashtext($1), hashtext($2))",
+    );
+    expect(calls[0]).toEndWith(
+      '["case_law","maintenance","case_law","maintenance_line"]',
+    );
+    expect(calls.join("\n")).not.toMatch(/pg_advisory_lock\(/u);
     await hold.release();
     expect(calls.at(-2)).toBe(
       'SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released ["case_law","maintenance"]',
@@ -434,7 +439,7 @@ describe("case-law maintenance lane", () => {
     const schedule = spyOn(globalThis, "setTimeout");
     const clear = spyOn(globalThis, "clearTimeout");
     const fake = {
-      unsafe: async () => [{ released: true }],
+      unsafe: async () => [{ granted: true, released: true }],
       end: async () => {},
     };
     try {
@@ -480,7 +485,9 @@ describe("case-law maintenance lane", () => {
     const fake = {
       unsafe: async (statement: string) =>
         await Promise.resolve(
-          statement.includes("unlock") ? [{ released: false }] : [],
+          statement.includes("unlock")
+            ? [{ released: false }]
+            : [{ granted: true }],
         ),
       end: async () => {
         await Promise.resolve();
@@ -512,6 +519,47 @@ describe("case-law maintenance lane", () => {
     expect(closed).toBe(1);
   });
 
+  // A refused script waits in line, sleeping in the process between tries,
+  // and leaves the line once the lane is its own. No statement blocks.
+  test("a refused hold waits in line between non-blocking tries", async () => {
+    const statements: string[] = [];
+    const sleeps: number[] = [];
+    let clock = 0;
+    const replies = [
+      [{ granted: false }],
+      [{ granted: true }],
+      [{ granted: false }],
+      [{ granted: true }],
+      [{}],
+    ];
+    const hold = await holdCaseLawMaintenanceLane({
+      sql: {
+        unsafe: async (statement) => {
+          statements.push(statement);
+          return replies.shift() ?? [{ released: true }];
+        },
+        end: async () => {},
+      },
+      now: () => clock,
+      random: () => 0.5,
+      sleep: async (milliseconds) => {
+        sleeps.push(milliseconds);
+        clock += milliseconds;
+      },
+    });
+    expect(sleeps).toEqual([1000, 1000]);
+    expect(hold.waitedMs).toBe(2000);
+    expect(statements.map((statement) => statement.split("(")[0])).toEqual([
+      "SELECT CASE WHEN EXISTS ",
+      "SELECT pg_try_advisory_lock_shared",
+      "SELECT pg_try_advisory_lock",
+      "SELECT pg_try_advisory_lock",
+      "SELECT pg_advisory_unlock_shared",
+    ]);
+    expect(statements.join("\n")).not.toMatch(/pg_advisory_lock\(/u);
+    await hold.release();
+  });
+
   test("a failed unlock closes its session", async () => {
     const failure = new TypeError("Lane unlock failed");
     let closed = 0;
@@ -521,7 +569,7 @@ describe("case-law maintenance lane", () => {
           if (statement.includes("unlock")) {
             throw failure;
           }
-          return [];
+          return [{ granted: true }];
         },
         end: async () => {
           closed += 1;

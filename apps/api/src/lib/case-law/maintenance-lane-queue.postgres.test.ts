@@ -16,12 +16,12 @@ import { Temporal } from "@stll/time";
 
 import { createLongRunningSession } from "@/api/db/long-running-connection";
 import {
-  CASE_LAW_MAINTENANCE_LANE,
   type CaseLawScriptHandles,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
   openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 

@@ -1806,27 +1806,9 @@
   },
   {
     "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
-    "fingerprint": "253b62ab63c5a844321169d2e0eb05fa410af385ca09d54e9650a020ed9064d5",
-    "count": 1,
-    "reason": "pg_advisory_lock( in apps/api/src/lib/case-law/maintenance-lane.ts: Existing session coordination remains with its connection owner."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
     "fingerprint": "5f890a94280335808b8cba68703dd873a8ca6df57c9dbefd0eafece9e4ddffc5",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/case-law/maintenance-lane.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
-    "fingerprint": "b977d44eb3924b6b3e77f8316dbb1ce7da0ba2ec06317537f206572780f6ed75",
-    "count": 1,
-    "reason": "pg_try_advisory_lock( in apps/api/src/lib/case-law/maintenance-lane.ts: Existing session coordination remains with its connection owner."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
-    "fingerprint": "c162dc2590be49e7a6ff1add8e7f1d52e1919f9e417ca4c2baf4bcec45a879bb",
-    "count": 1,
-    "reason": "pg_advisory_unlock( in apps/api/src/lib/case-law/maintenance-lane.ts: Existing session coordination remains with its connection owner."
   },
   {
     "file": "apps/api/src/lib/case-law/provision-state-backfill/backfill.ts",
