@@ -1,7 +1,8 @@
+import type * as v from "valibot";
+
+import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type { StatuteVersionWindow } from "@stll/api-contract/statute-version";
 import { versionCoversDate } from "@stll/api-contract/statute-version";
-
-import type { PublicStatute } from "@/features/statutes/queries/statutes";
 
 /**
  * The label the API gives a served wording, from the fixture's own window and
@@ -11,7 +12,7 @@ import type { PublicStatute } from "@/features/statutes/queries/statutes";
 export const fixtureWordingCheck = (
   version: StatuteVersionWindow,
   asOf: string | null,
-): PublicStatute["wordingCheck"] => {
+): v.InferOutput<typeof wordingCheckSchema> => {
   if (version.expressionKind === "promulgated") {
     return "original_wording";
   }
