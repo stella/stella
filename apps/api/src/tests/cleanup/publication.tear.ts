@@ -31,8 +31,18 @@ const open = async () => {
   return { run, last: initial() };
 };
 type Action = { op: Operation };
-type State = { owner: Ownership; deletes: number };
-const initial = (): State => ({ owner: "writing", deletes: 0 });
+type State = {
+  owner: Ownership;
+  deletes: number;
+  originalPresent: boolean;
+  replacementPresent: boolean;
+};
+const initial = (): State => ({
+  owner: "writing",
+  deletes: 0,
+  originalPresent: false,
+  replacementPresent: false,
+});
 const files = host<Awaited<ReturnType<typeof open>>, Action, Action, State>({
   open,
   async act(app, action) {
@@ -49,6 +59,9 @@ export default test<Action, State, { files: typeof files }>({
   choices: ({ state }) =>
     operations
       .filter((op) => {
+        if (op === "late") {
+          return state.owner === "recovering" && !state.originalPresent;
+        }
         if (op === "publish") {
           return state.owner === "writing";
         }
@@ -64,18 +77,26 @@ export default test<Action, State, { files: typeof files }>({
       const { op } = action;
       switch (op) {
         case "publish":
+          s.originalPresent = true;
           s.owner = "published";
           break;
         case "abandon":
+          s.originalPresent = true;
           s.owner = "orphaned";
           s.deletes++;
           break;
+        case "late":
+          s.originalPresent = true;
+          s.replacementPresent = true;
+          break;
         case "sweep":
+          s.originalPresent = false;
           s.owner = "retired";
           s.deletes++;
           break;
         case "uncertain":
         case "restart":
+          s.originalPresent = false;
           s.owner = "recovering";
           s.deletes += op === "restart" ? 2 : 1;
           break;
@@ -87,7 +108,15 @@ export default test<Action, State, { files: typeof files }>({
     expect(w.snapshots.files.owner, "durable-cleanup-owner").toEqual(
       w.state.owner,
     );
-    expect(w.snapshots.files.deletes, "published-keys-survive").toEqual(
+    expect(
+      w.snapshots.files.originalPresent,
+      "original-object-lifetime",
+    ).toEqual(w.state.originalPresent);
+    expect(
+      w.snapshots.files.replacementPresent,
+      "published-replacement-survives",
+    ).toEqual(w.state.replacementPresent);
+    expect(w.snapshots.files.deletes, "exact-delete-count").toEqual(
       w.state.deletes,
     );
   },

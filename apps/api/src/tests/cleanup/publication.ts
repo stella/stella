@@ -19,6 +19,7 @@ export const operations = [
   "publish",
   "abandon",
   "uncertain",
+  "late",
   "sweep",
   "restart",
 ] as const;
@@ -34,18 +35,40 @@ export const openPublication = async (
   },
   sweeper: SafeDb,
 ) => {
-  const intentId = createSafeId<"pendingUpload">();
-  const objectKey = `${scope.organizationId}/${scope.workspaceId}/${intentId}.docx`;
+  const objects = new Set<string>();
+  const begin = async () => {
+    const id = createSafeId<"pendingUpload">();
+    const objectKey = `${scope.organizationId}/${scope.workspaceId}/${id}.docx`;
+    (
+      await safeDb(async (tx) => {
+        await tx
+          .insert(intents)
+          .values({ ...scope, id, objectKey, status: STATUS.WRITING });
+      })
+    ).unwrap();
+    return { id, objectKey };
+  };
+  const publish = async ({
+    id,
+    objectKey,
+  }: Awaited<ReturnType<typeof begin>>) => {
+    (
+      await safeDb(async (tx) => {
+        await lockObjectCleanupIntentsForWriter(tx, [id]);
+        objects.add(objectKey);
+        await retirePublishedObjectCleanupIntentsInTransaction({
+          tx,
+          intentIds: [id],
+        });
+      })
+    ).unwrap();
+  };
+  const original = await begin();
+  const { id: intentId, objectKey } = original;
   const own = eq(intents.id, intentId);
+  let replacementKey: string | undefined;
   let published = false;
   let deletes = 0;
-  (
-    await safeDb(async (tx) => {
-      await tx
-        .insert(intents)
-        .values({ ...scope, id: intentId, objectKey, status: STATUS.WRITING });
-    })
-  ).unwrap();
   const cleanup = async (uncertain: boolean) => {
     (
       await cleanupObjectAfterWriter({
@@ -54,6 +77,12 @@ export const openPublication = async (
         writeState: uncertain ? "uncertain" : "confirmed",
         deleteObject: async () => {
           deletes++;
+          if (uncertain) {
+            objects.delete(objectKey);
+          } else {
+            // Confirmed PUT, failed DELETE.
+            objects.add(objectKey);
+          }
           return await Promise.resolve(uncertain);
         },
       })
@@ -62,16 +91,17 @@ export const openPublication = async (
   return async (op: Operation) => {
     switch (op) {
       case "publish":
-        (
-          await safeDb(async (tx) => {
-            await lockObjectCleanupIntentsForWriter(tx, [intentId]);
-            await retirePublishedObjectCleanupIntentsInTransaction({
-              tx,
-              intentIds: [intentId],
-            });
-          })
-        ).unwrap();
+        await publish(original);
         published = true;
+        break;
+      case "late":
+        if (replacementKey === undefined) {
+          const replacement = await begin();
+          await publish(replacement);
+          replacementKey = replacement.objectKey;
+        }
+        // The outstanding PUT lands after the first DELETE and a successful retry.
+        objects.add(objectKey);
         break;
       case "abandon":
       case "uncertain":
@@ -104,6 +134,7 @@ export const openPublication = async (
               return panic("Cleanup crossed object keys");
             }
             deletes++;
+            objects.delete(key);
             if (op === "restart") {
               await cleanup(true);
             }
@@ -124,6 +155,12 @@ export const openPublication = async (
     ).unwrap();
     const owner: Ownership =
       rows.at(0)?.status ?? (published ? "published" : "retired");
-    return { owner, deletes };
+    return {
+      owner,
+      deletes,
+      originalPresent: objects.has(objectKey),
+      replacementPresent:
+        replacementKey !== undefined && objects.has(replacementKey),
+    };
   };
 };

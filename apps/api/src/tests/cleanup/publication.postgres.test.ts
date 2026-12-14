@@ -41,9 +41,23 @@ if (!databaseUrl || !runPostgresTests) {
           expect(await run("restart")).toEqual({
             owner: "recovering",
             deletes: 3,
+            originalPresent: false,
+            replacementPresent: false,
           });
-          expect(await run("sweep")).toEqual({ owner: "retired", deletes: 4 });
-          expect(await run("sweep")).toEqual({ owner: "retired", deletes: 4 });
+          expect(await run("late")).toEqual({
+            owner: "recovering",
+            deletes: 3,
+            originalPresent: true,
+            replacementPresent: true,
+          });
+          const settled = {
+            owner: "retired" as const,
+            deletes: 4,
+            originalPresent: false,
+            replacementPresent: true,
+          };
+          expect(await run("sweep")).toEqual(settled);
+          expect(await run("sweep")).toEqual(settled);
         } finally {
           await db
             .delete(bufferObjectCleanupIntents)

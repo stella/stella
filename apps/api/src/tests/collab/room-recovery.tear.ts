@@ -55,7 +55,27 @@ const open = async () => {
   };
 };
 
-type Snapshot = { text: string; journal: string[]; revision: number };
+const roomText = (authority: Awaited<ReturnType<typeof open>>["authority"]) => {
+  const paragraph = authority.document.package.document.content.at(0);
+  if (paragraph?.type !== "paragraph") {
+    return panic("Missing edited paragraph");
+  }
+  const text = paragraph.content
+    .flatMap((run) =>
+      run.type === "run"
+        ? run.content.map((leaf) => (leaf.type === "text" ? leaf.text : ""))
+        : [],
+    )
+    .join("");
+  return text;
+};
+
+type Snapshot = {
+  text: string;
+  restored: string;
+  journal: string[];
+  revision: number;
+};
 const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
   open,
   act(app, action) {
@@ -100,20 +120,10 @@ const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
     }
     return action;
   },
-  observe({ authority }) {
-    const paragraph = authority.document.package.document.content.at(0);
-    if (paragraph?.type !== "paragraph") {
-      return panic("Missing edited paragraph");
-    }
-    const text = paragraph.content
-      .flatMap((run) =>
-        run.type === "run"
-          ? run.content.map((leaf) => (leaf.type === "text" ? leaf.text : ""))
-          : [],
-      )
-      .join("");
+  observe({ authority, restore }) {
     return {
-      text: Array.from(text).toSorted().join(""),
+      text: roomText(authority),
+      restored: roomText(restore()),
       journal: authority.journal.map((entry) => entry.opId),
       revision: authority.headRev,
     };
@@ -122,7 +132,8 @@ const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
 
 const initial = () => ({
   step: 0,
-  pending: new Array<number>(),
+  text: ".",
+  pending: new Array<{ id: number; anchor: string }>(),
   committed: new Array<number>(),
 });
 export default test<Action, ReturnType<typeof initial>, { room: typeof room }>({
@@ -135,17 +146,29 @@ export default test<Action, ReturnType<typeof initial>, { room: typeof room }>({
     const state = w.state;
     const step = ++state.step;
     const { op } = action;
-    if (op === "lost" || op === "crash") {
-      state.pending.push(step);
+    // Each edit targets the start of its base revision. Later inserts
+    // at the same gap follow earlier ones, just before the original anchor.
+    const edit =
+      op === "retry"
+        ? state.pending.shift()
+        : {
+            id: step,
+            anchor: op === "offline" ? "." : state.text.charAt(0),
+          };
+    if (edit && (op === "lost" || op === "crash")) {
+      state.pending.push(edit);
     }
-    const id = op === "retry" ? state.pending.shift() : step;
     if (
+      edit &&
       op !== "takeover" &&
       op !== "crash" &&
-      id !== undefined &&
-      !state.committed.includes(id)
+      !state.committed.includes(edit.id)
     ) {
-      state.committed.push(id);
+      state.committed.push(edit.id);
+      state.text = state.text.replace(
+        edit.anchor,
+        () => String.fromCodePoint(64 + edit.id) + edit.anchor,
+      );
     }
     w.hosts.room.send(action);
   },
@@ -156,12 +179,7 @@ export default test<Action, ReturnType<typeof initial>, { room: typeof room }>({
     expect(actual.journal, "one-record-per-edit").toEqual(
       committed.map((id) => `edit-${id}`),
     );
-    // Concurrent insertions may have different positions. Every committed
-    // character, including the original period, must survive exactly once.
-    expect(actual.text, "editor-content").toEqual(
-      [".", ...committed.map((id) => String.fromCodePoint(64 + id))]
-        .toSorted()
-        .join(""),
-    );
+    expect(actual.text, "sequenced-editor-text").toEqual(w.state.text);
+    expect(actual.restored, "replayed-editor-text").toEqual(actual.text);
   },
 });
