@@ -184,3 +184,34 @@ for (const language of ["ga", "lv"]) {
     ).toEqual(headings.map((node) => words($(node).text())));
   });
 }
+test("the published General Court summary has its own heading before the judgment", async () => {
+  const celex = "62003TJ0033";
+  const file = new URL(
+    `eu-ecj-court-html/${celex}.en.html.gz`,
+    PARSER_FIXTURES_DIR,
+  );
+  const source = new TextDecoder().decode(
+    Bun.gunzipSync(await Bun.file(file).bytes()),
+  );
+  const parsed = parseEcjDecisionHtml({
+    html: source,
+    language: "en",
+    celex,
+    caseNumber: "T-33/03",
+    court: "General Court",
+    ecli: undefined,
+    decisionDate: "2005-03-09",
+    decisionType: "judgment",
+    sourceUrl: undefined,
+  });
+  const $ = load(source);
+  const headings = parsed.documentAst.blocks.filter(
+    (block) => block.type === "heading",
+  );
+  expect(headings.at(0)?.plainText).toBe(
+    $(".S73Alineacentregras").first().text(),
+  );
+  expect(headings.at(1)?.plainText).toBe($(".S48Titre").text());
+  expect(parsed.fulltext).toContain("There is no likelihood of confusion");
+  expect(parsed.validationIssues).not.toContain("MISSING_WORDS");
+});

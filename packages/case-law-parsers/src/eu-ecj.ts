@@ -999,7 +999,8 @@ const visitCuriaClassedParagraph = ({
     .find((match) => match !== null);
   if (
     curiaHeadingMatch !== undefined ||
-    lowerClasses.includes("c75debutdesmotifs")
+    lowerClasses.includes("c75debutdesmotifs") ||
+    lowerClasses.includes("s48titre")
   ) {
     builder.zone = "body";
     const depth = curiaHeadingMatch?.groups?.["depth"];
@@ -1014,7 +1015,8 @@ const visitCuriaClassedParagraph = ({
     return true;
   }
   if (
-    lowerClasses.includes("c19centre") &&
+    (lowerClasses.includes("c19centre") ||
+      lowerClasses.includes("s73alineacentregras")) &&
     builder.zone === "header" &&
     builder.blocks.length === 0
   ) {
