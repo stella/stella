@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} columns × {rows} rows = {answers, plural, one {# answer} other {# answers}}. Answers spend budget.",
+    "countSummary": "{columns, plural, one {# column} other {# columns}} × {rows, plural, one {# row} other {# rows}} = {answers, plural, one {# answer} other {# answers}}. Answers spend budget.",
+    "eligibleAnswers": "{answers, plural, one {# answer} other {# answers}}. Answers spend budget.",
     "modelRefused": "The model refused to answer",
     "noRowsToRun": "There are no eligible rows in this selection.",
     "nothingFound": "Nothing found",
     "nothingFoundInCutDocument": "Nothing found in the part that was read",
     "refusedBudget": "Not run: answer budget unavailable",
+    "replaceAnswers": "This run will replace existing answers.",
     "rerunAllPage": "Rerun all (this page)",
     "rerunColumnPage": "Rerun column (this page)",
+    "rerunSelected": "Rerun AI columns",
     "runColumnPage": "Run column (this page)",
     "runPageRows": "Run for {count, plural, one {# row on this page} other {# rows on this page}}",
     "runRemainingPage": "Run remaining (this page)",

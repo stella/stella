@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -10,14 +10,17 @@ import type {
 } from "@stll/api-contract/chat-run-target";
 import { modelSelectionLabel } from "@stll/chat/model-selector";
 import { BidiText } from "@stll/ui/bidi-text";
-import { CloudIcon, LaptopIcon } from "@stll/ui/icons";
-import { Menu, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { CloudIcon, LaptopIcon, SplitIcon } from "@stll/ui/icons";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
 import { ChatComposerChipsPending } from "@/components/chat/chat-composer-dock.pending";
+import { ChatConsultPicker } from "@/components/chat/chat-consult-picker";
+import { isAllLocalConsult } from "@/components/chat/chat-consult-picker.logic";
 import {
   ChatModelOptionsMenu,
   chatRunOnTarget,
@@ -36,11 +39,15 @@ import {
   localRunTargetState,
 } from "@/components/chat/chat-run-target-menu.logic";
 import { LocalFolderApproval } from "@/components/chat/local-folder-approval";
+import { useChatConsult } from "@/features/chat/chat-consult-store";
 import {
   localRunnersOptions,
   modelOptionsOptions,
 } from "@/features/chat/queries";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
+import { useFormatter } from "@/i18n/formatting-context";
+import { useChatAnonymized } from "@/lib/chat-anonymized-store";
+import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { queryView } from "@/lib/query-view.logic";
 
 type ChatModelSelectorProps = {
@@ -274,8 +281,45 @@ export const ChatModelSelector = ({
   disabled = false,
   models,
 }: ChatModelSelectorProps) => {
+  const anonymized = useChatAnonymized(models.threadRef);
+  const selectedTarget = chatRunOnTarget(models.runTarget);
+  const approval = selectedTarget.kind === "local" && (
+    <LocalFolderApproval
+      activeOrganizationId={models.activeOrganizationId}
+      target={selectedTarget}
+    />
+  );
+  // A menu opened in one thread or send mode cannot carry into another.
+  return (
+    <>
+      <ModelChip
+        key={JSON.stringify([
+          getChatThreadKey(models.threadRef),
+          disabled || models.state === "loading",
+          anonymized,
+        ])}
+        anonymized={anonymized}
+        disabled={disabled}
+        models={models}
+      />
+      {approval}
+    </>
+  );
+};
+
+const ModelChip = ({
+  models,
+  disabled,
+  anonymized,
+}: Required<ChatModelSelectorProps> & { anonymized: boolean }) => {
   const t = useTranslations();
-  const [open, setOpen] = useState(false);
+  const format = useFormatter();
+  const anchor = useRef<HTMLButtonElement>(null);
+  const draft = useChatConsult(models.threadRef);
+  const consult = anonymized ? null : draft;
+  const [panel, setPanel] = useState<"models" | "consult" | null>(null);
+  const open = panel === "models";
+  const combining = panel === "consult";
   const [detailsRequested, setDetailsRequested] = useState(false);
   const selectedTarget = chatRunOnTarget(models.runTarget);
   const localTrigger = useLocalModelTrigger(
@@ -288,20 +332,22 @@ export const ChatModelSelector = ({
     localTrigger === null &&
       (open || detailsRequested || models.selectedModel !== null),
   );
-  const trigger = localTrigger ?? cloudTrigger;
-  const approval = selectedTarget.kind === "local" && (
-    <LocalFolderApproval
-      activeOrganizationId={models.activeOrganizationId}
-      target={selectedTarget}
-    />
-  );
+  const trigger =
+    consult === null
+      ? (localTrigger ?? cloudTrigger)
+      : ({
+          type: "ready",
+          label: t(
+            isAllLocalConsult(consult.workers)
+              ? "chat.consult.activeLocalCount"
+              : "chat.consult.activeCount",
+            { count: format.number(consult.workers.length) },
+          ),
+          icon: <SplitIcon aria-hidden="true" className="size-3.5" />,
+          chosen: true,
+        } as const);
   if (trigger.type === "pending") {
-    return (
-      <>
-        <ChatComposerChipsPending />
-        {approval}
-      </>
-    );
+    return <ChatComposerChipsPending />;
   }
 
   const modelChipDisabled = disabled || models.state === "loading";
@@ -316,7 +362,12 @@ export const ChatModelSelector = ({
     <>
       <Menu
         onOpenChange={(next) => {
-          setOpen(next && !modelChipDisabled);
+          if (next && !modelChipDisabled) {
+            const requested = consult === null ? "models" : "consult";
+            setPanel(combining ? null : requested);
+          } else {
+            setPanel((current) => (current === "models" ? null : current));
+          }
         }}
         open={open && !modelChipDisabled}
       >
@@ -331,8 +382,9 @@ export const ChatModelSelector = ({
               "bg-accent text-accent-foreground hover:text-accent-foreground",
           )}
           data-composer-chip="model"
+          ref={anchor}
           {...unavailableChip(modelChipDisabled)}
-          onFocus={() => setDetailsRequested(true)}
+          onFocus={containedEventHandler(() => setDetailsRequested(true))}
           onMouseEnter={() => setDetailsRequested(true)}
           tooltip={modelChipTooltip}
         >
@@ -350,11 +402,28 @@ export const ChatModelSelector = ({
         </MenuTrigger>
         <MenuPopup
           align="start"
+          finalFocus={!combining}
           className="w-[min(32rem,calc(100vw-2rem))] max-w-(--available-width)"
           side="top"
           sideOffset={6}
         >
           <ChatModelOptionsMenu
+            consultItem={
+              <MenuItem
+                disabled={anonymized}
+                onClick={() => setPanel("consult")}
+              >
+                <SplitIcon aria-hidden="true" />
+                <span className="flex flex-col">
+                  {t("chat.consult.combineModels")}
+                  {anonymized && (
+                    <span className="text-muted-foreground text-2xs text-wrap">
+                      {t("chat.consult.disabledAnonymized")}
+                    </span>
+                  )}
+                </span>
+              </MenuItem>
+            }
             enabled={open}
             key={open ? "open" : "closed"}
             models={models}
@@ -362,7 +431,13 @@ export const ChatModelSelector = ({
           />
         </MenuPopup>
       </Menu>
-      {approval}
+      <ChatConsultPicker
+        activeOrganizationId={models.activeOrganizationId}
+        anchor={anchor}
+        open={combining}
+        onClose={() => setPanel(null)}
+        threadRef={models.threadRef}
+      />
     </>
   );
 };

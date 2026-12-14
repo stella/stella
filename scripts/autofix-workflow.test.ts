@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +19,16 @@ import textNormalize from "../packages/text-normalize/package.json" with { type:
 import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
 import {
+  CargoWasmError,
+  cargoWasmGenerators,
+  generatorsById,
+  placeCargoWasm,
+  selectCargoWasm,
+  selectionOutputs,
+} from "./dependabot-cargo-wasm";
+import {
   CI_GENERATION_COMMANDS,
+  type Generator,
   GENERATORS,
   generatorsForFiles,
   orderGenerators,
@@ -322,10 +333,10 @@ describe("Dependabot Bun autofix boundary", () => {
       'patch_excludes+=(":(exclude,literal)$path")',
     );
     expect(restriction).toContain(
-      `":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${tauri_excludes[@]}" "\${patch_excludes[@]}")"`,
+      `":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${tauri_excludes[@]}" "\${patch_excludes[@]}" "\${wasm_excludes[@]}")"`,
     );
     expect(restriction).toContain(
-      `git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${patch_excludes[@]}")"`,
+      `git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${patch_excludes[@]}" "\${wasm_excludes[@]}")"`,
     );
 
     for (const url of PATCH_SCRIPTS.map(
@@ -376,7 +387,9 @@ describe("Dependabot Bun autofix boundary", () => {
 // Every module a script loads at run time, from Bun's own import scan:
 // static, side-effect, re-export and literal dynamic imports. A call it
 // cannot follow (a computed import or a require) and undeclared
-// package imports fail, so no loaded module goes unlisted.
+// package imports fail, so no loaded module goes unlisted. A shell script
+// contributes every repository script its code names (as `scripts/x.sh`, or
+// as a sibling such as `$(dirname "${BASH_SOURCE[0]}")/x.sh`).
 const transpiler = new Bun.Transpiler({ loader: "ts" });
 const importClosure = (
   entry: string,
@@ -385,12 +398,34 @@ const importClosure = (
 ) => {
   const canonicalRoot = realpathSync(root);
   const seen = new Set<string>();
-  const pending = [entry];
+  const pending: string[] = [entry];
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     if (seen.has(file)) {
       continue;
     }
     seen.add(file);
+    if (file.endsWith(".sh")) {
+      // Comments may name scripts the file never runs.
+      const shell = readFileSync(path.join(root, file), "utf-8")
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("#"))
+        .join("\n");
+      for (const [named] of shell.matchAll(/[\w./-]+\.(?:sh|ts)\b/gu)) {
+        // The path as written, then relative to the script, then a sibling.
+        const candidates: string[] = [
+          named,
+          path.join(path.dirname(file), named),
+          path.join(path.dirname(file), path.basename(named)),
+        ];
+        for (const candidate of candidates) {
+          if (candidate !== file && existsSync(path.join(root, candidate))) {
+            pending.push(path.normalize(candidate));
+            break;
+          }
+        }
+      }
+      continue;
+    }
     if (!file.endsWith(".ts")) {
       continue;
     }
@@ -1337,4 +1372,267 @@ test("rechecks refresh-approved lockfile pins at the final collection boundary",
   expect(restriction.indexOf("assert-frozen-lock")).toBeLessThan(
     restriction.indexOf('excludes+=(":(exclude,literal)bun.lock")'),
   );
+});
+
+describe("Dependabot Cargo WebAssembly autofix boundary", () => {
+  const BUILD_JOB = "dependabot-cargo-wasm";
+  const PUSH_JOB = "dependabot-bun-autofix";
+  const SCRIPT = "scripts/dependabot-cargo-wasm.ts";
+  const parsed = (): unknown =>
+    Bun.YAML.parse(readFileSync(WORKFLOW_URL, "utf-8"));
+  const job = (id: string) => {
+    const document = parsed();
+    const jobs = isRecord(document) ? document["jobs"] : undefined;
+    const definition = isRecord(jobs) ? jobs[id] : undefined;
+    if (!isRecord(definition)) {
+      throw new TypeError(`autofix must declare ${id}`);
+    }
+    return definition;
+  };
+  const step = (jobId: string, name: string) =>
+    workflowStepByName(workflowJobSteps(parsed(), jobId), name);
+  const stepOrder = (jobId: string, names: readonly string[]) => {
+    const steps = workflowJobSteps(parsed(), jobId);
+    return names.map((name) => steps.indexOf(workflowStepByName(steps, name)));
+  };
+  const generator = ({
+    id,
+    outputs = [`packages/${id}/generated/*`],
+    inputs = [`packages/${id}/Cargo.lock`, `packages/${id}/Cargo.toml`],
+    outputKind = "committed",
+  }: {
+    readonly id: string;
+    readonly outputs?: readonly string[];
+    readonly inputs?: readonly string[];
+    readonly outputKind?: Generator["outputKind"];
+  }): Generator => ({
+    id,
+    outputKind,
+    outputs,
+    inputs,
+    write: ["bun", "run", "build:wasm"],
+    check: null,
+    unchecked: "fixture",
+    autofix: false,
+    after: [],
+  });
+
+  // A crate whose committed output the manifest does not name would never be
+  // rebuilt by the autofix, and its Dependabot pull requests would stay red.
+  test("the manifest names every Cargo crate that commits generated files", () => {
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
+      cwd: path.resolve(import.meta.dir, ".."),
+    });
+    expect(tracked.exitCode).toBe(0);
+    const files = tracked.stdout.toString().split("\0").filter(Boolean);
+    const crates = files
+      .filter((file) => path.posix.basename(file) === "Cargo.lock")
+      .map((file) => path.posix.dirname(file))
+      .filter((dir) =>
+        files.some((file) => file.startsWith(`${dir}/generated/`)),
+      )
+      .toSorted();
+
+    expect(crates.length).toBeGreaterThan(0);
+    expect(
+      cargoWasmGenerators()
+        .map(({ crateDir }) => crateDir)
+        .toSorted(),
+    ).toEqual(crates);
+  });
+
+  test("selects only the crates whose Cargo files the update changed", () => {
+    const ids = (paths: readonly string[]) =>
+      selectCargoWasm(paths).map(({ id }) => id);
+    expect(ids(["packages/heic-decoder/Cargo.lock"])).toEqual([
+      "heic-decoder-wasm",
+    ]);
+    expect(
+      ids([
+        "packages/pst-reader/Cargo.toml",
+        "packages/scan-engine/Cargo.lock",
+      ]),
+    ).toEqual(["scan-engine-wasm", "pst-reader-wasm"]);
+    // The recording reader builds the desktop's recording crate.
+    expect(ids(["apps/desktop/src-tauri/crates/recording/Cargo.toml"])).toEqual(
+      ["recording-wasm"],
+    );
+    expect(ids(["apps/desktop/src-tauri/Cargo.lock"])).toEqual([]);
+    expect(ids(["packages/heic-decoder/src/lib.rs"])).toEqual([]);
+
+    expect(
+      selectionOutputs(selectCargoWasm(["packages/heic-decoder/Cargo.lock"])),
+    ).toBe(
+      "ids=heic-decoder-wasm\noutputs=packages/heic-decoder/generated/*\n",
+    );
+    expect(selectionOutputs([])).toBe("ids=\noutputs=\n");
+  });
+
+  test("refuses a Cargo generator that commits anything but its generated directory", () => {
+    expect(cargoWasmGenerators([generator({ id: "crate" })])).toEqual([
+      {
+        id: "crate",
+        crateDir: "packages/crate",
+        cargoInputs: ["packages/crate/Cargo.lock", "packages/crate/Cargo.toml"],
+        outputDir: "packages/crate/generated",
+        outputGlob: "packages/crate/generated/*",
+        write: ["bun", "run", "build:wasm"],
+      },
+    ]);
+    for (const overrides of [
+      { outputs: ["packages/crate/generated/*", "packages/crate/README.md"] },
+      { outputs: ["packages/crate/src/*"] },
+      { outputKind: "derived" as const },
+      {
+        inputs: ["packages/crate/Cargo.lock", "packages/other/Cargo.lock"],
+      },
+    ]) {
+      expect(() =>
+        cargoWasmGenerators([generator({ id: "crate", ...overrides })]),
+      ).toThrow(CargoWasmError);
+    }
+    expect(() => generatorsById(["web-route-tree"])).toThrow(
+      "is not a Cargo WebAssembly generator",
+    );
+    expect(() => generatorsById([])).toThrow(CargoWasmError);
+  });
+
+  test("places only regular files and replaces the whole generated directory", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "cargo-wasm-place-"));
+    try {
+      const [crate] = cargoWasmGenerators([generator({ id: "crate" })]);
+      if (crate === undefined) {
+        throw new TypeError("fixture generator missing");
+      }
+      const from = path.join(root, "artifact");
+      const repo = path.join(root, "repo");
+      mkdirSync(path.join(repo, crate.outputDir), { recursive: true });
+      writeFileSync(path.join(repo, crate.outputDir, "stale.js"), "old\n");
+
+      expect(() => placeCargoWasm(from, [crate], repo)).toThrow("is missing");
+      mkdirSync(path.join(from, crate.outputDir), { recursive: true });
+      expect(() => placeCargoWasm(from, [crate], repo)).toThrow("is empty");
+
+      writeFileSync(path.join(from, crate.outputDir, "crate_bg.wasm"), "wasm");
+      symlinkSync("/etc/passwd", path.join(from, crate.outputDir, "crate.js"));
+      expect(() => placeCargoWasm(from, [crate], repo)).toThrow(
+        "crate.js is not a regular file",
+      );
+      expect(readdirSync(path.join(repo, crate.outputDir))).toEqual([
+        "stale.js",
+      ]);
+
+      rmSync(path.join(from, crate.outputDir, "crate.js"));
+      writeFileSync(path.join(from, "packages", "elsewhere.ts"), "x\n");
+      placeCargoWasm(from, [crate], repo);
+      expect(readdirSync(path.join(repo, crate.outputDir))).toEqual([
+        "crate_bg.wasm",
+      ]);
+      expect(readdirSync(path.join(repo, "packages"))).toEqual(["crate"]);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("builds only for Dependabot's Cargo updates and hands off an artifact, never a push", () => {
+    const build = job(BUILD_JOB);
+    const condition = build["if"];
+    expect(typeof condition).toBe("string");
+    for (const clause of [
+      "github.actor != 'autofix-ci[bot]'",
+      "github.event.pull_request.user.login == 'dependabot[bot]'",
+      "github.event.pull_request.head.repo.full_name == github.repository",
+      "startsWith(github.event.pull_request.head.ref, 'dependabot/cargo/')",
+    ]) {
+      expect(condition).toContain(clause);
+    }
+    expect(condition).not.toContain("dependabot/bun/");
+    expect(build["permissions"]).toBeUndefined();
+    // Each crate's rust-toolchain.toml pins its toolchain; an override
+    // here would build with another one.
+    expect(JSON.stringify(build)).not.toContain("RUSTUP_TOOLCHAIN");
+    const text = JSON.stringify(build);
+    expect(text).not.toContain("secrets.");
+    expect(text).not.toContain("autofix-ci/action");
+    expect(step(BUILD_JOB, "Checkout Dependabot head")["with"]).toMatchObject({
+      "persist-credentials": false,
+      ref: `\${{ github.event.pull_request.head.sha }}`,
+    });
+    expect(step(BUILD_JOB, "Select WebAssembly to rebuild")["run"]).toContain(
+      `bun --no-install --no-env-file ${SCRIPT} select`,
+    );
+    expect(step(BUILD_JOB, "Build WebAssembly")["run"]).toContain(
+      `bun --no-env-file ${SCRIPT} build "$RUNNER_TEMP/cargo-wasm"`,
+    );
+    const upload = step(BUILD_JOB, "Upload WebAssembly");
+    expect(upload["with"]).toMatchObject({
+      name: "dependabot-cargo-wasm",
+      path: `\${{ runner.temp }}/cargo-wasm/`,
+      "if-no-files-found": "error",
+    });
+    const order = stepOrder(BUILD_JOB, [
+      "Checkout Dependabot head",
+      "Select WebAssembly to rebuild",
+      "Install dependencies",
+      "Build WebAssembly",
+      "Upload WebAssembly",
+    ]);
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+  });
+
+  test("the pushing job selects from trusted sources and admits only the selected output", () => {
+    const push = job(PUSH_JOB);
+    expect(push["needs"]).toBe(BUILD_JOB);
+    const condition = push["if"];
+    expect(typeof condition).toBe("string");
+    expect(condition).toContain("!cancelled()");
+    expect(condition).toContain(
+      "needs.dependabot-cargo-wasm.result == 'success'",
+    );
+    expect(condition).toContain(
+      "needs.dependabot-cargo-wasm.result == 'skipped'",
+    );
+
+    const trusted = step(PUSH_JOB, "Verify trusted autofix sources")["run"];
+    if (typeof trusted !== "string") {
+      throw new TypeError("trusted sources must be a command");
+    }
+    for (const file of importClosure(SCRIPT)) {
+      expect(trusted.split(/\s+/u), file).toContain(file);
+    }
+    expect(step(PUSH_JOB, "Select rebuilt WebAssembly")["run"]).toContain(
+      `bun --no-install --no-env-file ${SCRIPT} select`,
+    );
+    expect(push["permissions"]).toEqual({
+      actions: "read",
+      contents: "read",
+    });
+    for (const file of importClosure("scripts/download-run-artifact.sh")) {
+      expect(trusted.split(/\s+/u), file).toContain(file);
+    }
+    expect(step(PUSH_JOB, "Download rebuilt WebAssembly")["run"]).toBe(
+      'bash scripts/download-run-artifact.sh --name dependabot-cargo-wasm --path "$RUNNER_TEMP/cargo-wasm"',
+    );
+    expect(step(PUSH_JOB, "Place rebuilt WebAssembly")["run"]).toContain(
+      `bun --no-install --no-env-file ${SCRIPT} place "$RUNNER_TEMP/cargo-wasm" "\${ids[@]}"`,
+    );
+    const restrict = step(PUSH_JOB, "Restrict generated changes");
+    expect(restrict["env"]).toMatchObject({
+      WASM_ALLOWED: `\${{ steps.wasm.outputs.outputs }}`,
+    });
+    expect(restrict["run"]).toContain(
+      'wasm_excludes+=(":(exclude,glob)$output")',
+    );
+    const order = stepOrder(PUSH_JOB, [
+      "Verify trusted autofix sources",
+      "Select rebuilt WebAssembly",
+      "Download rebuilt WebAssembly",
+      "Place rebuilt WebAssembly",
+      "Restrict generated changes",
+      "Push autofixes",
+    ]);
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+  });
 });

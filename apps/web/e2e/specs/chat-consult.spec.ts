@@ -24,15 +24,11 @@ test("combine models picker runs partial-failure consult, expands worker answer,
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 
-  // Open the "Combine models" picker and select the first two available models.
-  // Exact: the prompt sent below opens with the same words, and a button that
-  // shows it would match a substring.
-  const combineButton = page.getByRole("button", {
-    name: "Combine models",
-    exact: true,
-  });
-  await expect(combineButton).toBeVisible();
-  await combineButton.click();
+  const modelChip = page.locator('[data-composer-chip="model"]');
+  await modelChip.click();
+  await page
+    .getByRole("menuitem", { name: "Combine models", exact: true })
+    .click();
 
   const candidateButtons = page.locator(
     '[role="dialog"] button[aria-pressed="false"]',
@@ -45,7 +41,7 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   await candidateButtons.nth(0).click();
   await candidateButtons.nth(0).click();
 
-  await expect(combineButton).toContainText("2 models");
+  await expect(modelChip).toContainText("2 models");
   await page.keyboard.press("Escape");
 
   const runNonce = crypto.randomUUID();
@@ -74,7 +70,7 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   });
 
   // One-shot consult resets after send (no "2 models" badge left active).
-  await expect(combineButton).not.toContainText("2 models");
+  await expect(modelChip).not.toContainText("2 models");
 
   // One worker failed visibly and the other succeeded and expands to its full answer.
   await expect(transcript).toContainText("Failed");

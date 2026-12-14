@@ -247,9 +247,19 @@
     "installing": "Instalando…",
     "invite": "Convidar",
     "invoices": "Faturas",
+    "itemTypeExamples": {
+      "event": "O cliente recebeu a notificação de rescisão em 12 de dezembro.",
+      "fact": "O contrato é por prazo indeterminado.",
+      "issue": "Quem assinou o contrato em nome do fornecedor?",
+      "requirement": "A notificação de rescisão deve ser feita por escrito.",
+      "task": "Enviar a notificação de rescisão do contrato."
+    },
+    "itemTypeMore": "Mais registros",
     "itemTypeValues": {
       "event": "Evento",
-      "requirement": "Requisito"
+      "fact": "O que sabemos",
+      "issue": "O que precisamos esclarecer",
+      "requirement": "O que deve ser cumprido"
     },
     "key": "Tecla",
     "kind": "Tipo",

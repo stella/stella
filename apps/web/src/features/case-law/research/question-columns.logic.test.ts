@@ -9,7 +9,8 @@ import {
 import { roles } from "@stll/permissions";
 
 import { aiColumnRunScope } from "@/components/workspaces/ai-column-run.logic";
-import en from "@/i18n/langs/en.json";
+import cs from "@/i18n/namespaces/cs/inspector.json";
+import en from "@/i18n/namespaces/en/inspector.json";
 
 import {
   allowedColumnActions,
@@ -81,9 +82,12 @@ const answer = (
 
 const columns = [column("c1"), column("c2")];
 const page = ["d1", "d2", "d3"];
+const english = createTranslator({
+  locale: "en",
+  messages: { aiColumns: en.aiColumns },
+});
 
 test("header labels name the page or selected rows with the actual scoped count", () => {
-  const t = createTranslator({ locale: "en", messages: en });
   for (const [selectedRowIds, expected] of [
     [[], "Run for 3 rows on this page"],
     [["d2"], "Run for 1 selected row"],
@@ -91,7 +95,7 @@ test("header labels name the page or selected rows with the actual scoped count"
   ] satisfies [string[], string][]) {
     const scope = aiColumnRunScope({ pageRowIds: page, selectedRowIds });
     expect(
-      t(
+      english(
         scope.type === "selection"
           ? "aiColumns.runSelectedRows"
           : "aiColumns.runPageRows",
@@ -103,16 +107,36 @@ test("header labels name the page or selected rows with the actual scoped count"
     pageRowIds: page,
     selectedRowIds: ["d1", "d2"],
   });
-  expect(t("aiColumns.selectedRun", { count: scope.count })).toBe(
+  expect(english("aiColumns.selectedRun", { count: scope.count })).toBe(
     "Run AI columns for 2 rows",
   );
   expect(
-    t("aiColumns.countSummary", {
+    english("aiColumns.countSummary", {
       columns: columns.length,
       rows: scope.count,
       answers: columns.length * scope.count,
     }),
   ).toBe("2 columns × 2 rows = 4 answers. Answers spend budget.");
+});
+
+test("the selection count inflects each dimension independently", () => {
+  const czech = createTranslator({
+    locale: "cs",
+    messages: { aiColumns: cs.aiColumns },
+  });
+
+  expect(
+    english("aiColumns.countSummary", { columns: 1, rows: 1, answers: 1 }),
+  ).toBe("1 column × 1 row = 1 answer. Answers spend budget.");
+  expect(
+    english("aiColumns.countSummary", { columns: 2, rows: 1, answers: 2 }),
+  ).toBe("2 columns × 1 row = 2 answers. Answers spend budget.");
+  expect(
+    czech("aiColumns.countSummary", { columns: 1, rows: 3, answers: 3 }),
+  ).toBe("1 sloupec × 3 řádky = 3 odpovědi. Odpovědi čerpají rozpočet.");
+  expect(
+    czech("aiColumns.countSummary", { columns: 5, rows: 1, answers: 5 }),
+  ).toBe("5 sloupců × 1 řádek = 5 odpovědí. Odpovědi čerpají rozpočet.");
 });
 
 test("queued cells match the run's billable holes for remaining and forced reruns", () => {

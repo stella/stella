@@ -345,7 +345,7 @@ export const WorkspaceBreadcrumb = ({
                       includeSearch: false,
                     }}
                     activeProps={{ className: "text-foreground" }}
-                    className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center gap-1.5"
+                    className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center gap-1.5 pointer-coarse:min-h-6 pointer-coarse:min-w-6"
                     params={{
                       workspaceId,
                     }}
@@ -429,7 +429,7 @@ export const WorkspaceBreadcrumb = ({
           <Link
             activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ className: "text-foreground" }}
-            className="hover:text-foreground max-w-80 min-w-0"
+            className="hover:text-foreground inline-flex max-w-80 min-w-0 items-center pointer-coarse:min-h-6 pointer-coarse:min-w-6"
             dir="auto"
             onClick={() => {
               startEditingName();

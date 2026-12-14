@@ -8,7 +8,7 @@
 //! the canvas. Every size is checked against the caller's limits from the
 //! container before the decoder allocates anything for it.
 
-use heifer::heifer_isobmff::{FourCC, HeifFile, ItemId};
+use heifer::{FourCC, HeifFile, ItemId};
 
 mod tiled;
 #[cfg(target_arch = "wasm32")]
@@ -127,26 +127,23 @@ fn check_primary(file: &HeifFile<'_>, max: u64) -> Result<(), Refusal> {
     }
 }
 
+/// Decoding options for an image converted to sRGB. An image whose colour
+/// information cannot be converted (an ICC profile the decoder does not
+/// read) keeps its own colour space: a preview with slightly wrong colours
+/// beats none, and the picture is decoded only once either way.
 pub(crate) fn options(limits: Limits) -> heifer::Options {
     heifer::Options::new()
         .with_max_threads(1)
         .with_max_pixels(limits.max_decoded_pixels.max(1))
+        .with_fallback_to_coded_color(true)
 }
 
-/// The primary image in sRGB, or in its own colour space when that cannot be
-/// converted (an HDR transfer, a non-RGB ICC profile): a preview with
-/// slightly wrong colours beats none.
+/// The primary image in sRGB (see `options`).
 fn decode_primary(bytes: &[u8], limits: Limits) -> Result<heifer::Image<u8>, Refusal> {
     let file = HeifFile::parse(bytes).map_err(|_| Refusal::Unreadable)?;
     check_primary(&file, limits.max_decoded_pixels)?;
     drop(file);
-    match heifer::decode_srgb_rgba8(bytes, &options(limits)) {
-        Ok(image) => Ok(image),
-        Err(heifer::Error::Unsupported(_)) => {
-            heifer::decode_rgba8(bytes, &options(limits)).map_err(|_| Refusal::Unreadable)
-        }
-        Err(_) => Err(Refusal::Unreadable),
-    }
+    heifer::decode_srgb_rgba8(bytes, &options(limits)).map_err(|_| Refusal::Unreadable)
 }
 
 /// The first frame of an image sequence (`image/heic-sequence`) that has no
@@ -158,13 +155,13 @@ fn decode_first_frame(bytes: &[u8], limits: Limits) -> Result<heifer::Image<u8>,
     within(sequence.width, sequence.height, limits.max_decoded_pixels)?;
     let frame = heifer::decode_sequence_frame_with_options(bytes, 0, &options(limits))
         .map_err(|_| Refusal::Unreadable)?;
-    Ok(heifer::Image {
-        width: frame.width,
-        height: frame.height,
-        bit_depth: 8,
-        has_alpha: frame.has_alpha,
-        data: frame.to_rgba8(),
-    })
+    Ok(heifer::Image::new(
+        frame.width,
+        frame.height,
+        8,
+        frame.has_alpha,
+        frame.to_rgba8(),
+    ))
 }
 
 /// The largest size with the same aspect ratio within `max` pixels, never

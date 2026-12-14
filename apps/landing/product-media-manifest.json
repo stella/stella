@@ -338,6 +338,56 @@
     }
   ],
   "baseUrl": "https://downloads.stll.app/landing/product-media/v1",
+  "changelogAssets": [
+    {
+      "bytes": 3285374,
+      "contentType": "video/mp4",
+      "path": "media/changelog/legal-file-formats.mp4",
+      "sha256": "16b360e826ee2348354f6f305c32d5caa125dc79435bf24f27c9019b40daab34"
+    },
+    {
+      "bytes": 689405,
+      "contentType": "video/mp4",
+      "path": "media/changelog/pdf-signing.mp4",
+      "sha256": "6c3abbdff49f18659658149075a5656f7c508782b637abc3549964227bb82ba9"
+    },
+    {
+      "bytes": 281612,
+      "contentType": "image/png",
+      "path": "media/changelog/single-sign-on-settings-dark.png",
+      "sha256": "f12446d6d203d2f54d21a8db8de4bdec5336a2577aef8e57ee36c29dbd14158a"
+    },
+    {
+      "bytes": 283126,
+      "contentType": "image/png",
+      "path": "media/changelog/single-sign-on-settings.png",
+      "sha256": "6319e1258ddf2d70a535f3fc7b57eb00512d5493a45ef7508136dd54e40cde6b"
+    },
+    {
+      "bytes": 216798,
+      "contentType": "image/png",
+      "path": "media/changelog/single-sign-on-sign-in-dark.png",
+      "sha256": "37f2803031ba1888e4f3d97136162e9fad1874981d0e922f587e956e9d80d543"
+    },
+    {
+      "bytes": 196714,
+      "contentType": "image/png",
+      "path": "media/changelog/single-sign-on-sign-in.png",
+      "sha256": "313355934456debb97c1b361a6e6072e91bc601e7848a7caa52c530c05b594ca"
+    },
+    {
+      "bytes": 995597,
+      "contentType": "video/mp4",
+      "path": "media/changelog/single-sign-on.mp4",
+      "sha256": "b5eb7b28f1aba3a59a5a1948dadf0c18c1f03f2703898c3ed8854d689213ee58"
+    },
+    {
+      "bytes": 879486,
+      "contentType": "video/mp4",
+      "path": "media/changelog/voice-dictation-transcription.mp4",
+      "sha256": "62dd2208251c27e659ce58d89e3df69a96a7870657cf59aa81c0e4736413bcb3"
+    }
+  ],
   "recordings": [
     {
       "artifactsHash": "8f56ab75428299e3d615a81dfba575437ca430e8ec3cd4f58aed0d04a4361923",

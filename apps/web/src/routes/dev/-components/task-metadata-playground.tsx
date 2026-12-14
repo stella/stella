@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 
+import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
 import {
-  ItemTypeSelect,
   MetadataRow,
   PrioritySelect,
   StatusSelect,
@@ -22,6 +22,7 @@ const WORK_TYPE = {
 } satisfies ComponentProps<typeof WorkTypeSelect>;
 const ITEM_TYPE = {
   ariaLabel: "Item type",
+  placement: "inspector",
   value: "task",
   onChange: () => undefined,
 } satisfies ComponentProps<typeof ItemTypeSelect>;

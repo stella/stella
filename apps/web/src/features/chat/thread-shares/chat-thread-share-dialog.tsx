@@ -11,6 +11,7 @@ import {
   type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
+import { CONTROL_SIZE, type ControlSize } from "@stll/ui/control-size";
 import {
   Dialog,
   DialogClose,
@@ -281,6 +282,7 @@ const ChatThreadShareDialogBody = ({
     );
   }
 
+  const inviteControlSize = CONTROL_SIZE.default;
   const picker = (() => {
     switch (candidates.type) {
       case "pending":
@@ -295,6 +297,7 @@ const ChatThreadShareDialogBody = ({
       case "items":
         return (
           <MemberCombobox
+            size={inviteControlSize}
             autoFocus
             choice={{ type: MEMBER_CHOICE.member }}
             label={t("chat.share.addPerson")}
@@ -338,6 +341,7 @@ const ChatThreadShareDialogBody = ({
             <ShareRoleSelect
               disabled={changeShares.isPending}
               label={t("chat.share.newShareRole")}
+              size={inviteControlSize}
               onChange={setNewShareRole}
               role={newShareRole}
             />
@@ -349,6 +353,7 @@ const ChatThreadShareDialogBody = ({
                     ? t("chat.share.sharing")
                     : t("chat.share.selectPerson")
                 }
+                size={inviteControlSize}
                 onClick={addSelectedMember}
               >
                 {t("chat.share.action")}
@@ -489,6 +494,7 @@ const ShareAccessList = ({
                 )}
                 <ShareRoleSelect
                   disabled={removing}
+                  size={CONTROL_SIZE.sm}
                   label={
                     row.type === "member"
                       ? t("chat.share.roleFor", { name: row.name })
@@ -554,11 +560,13 @@ const isShareRole = (value: unknown): value is ChatThreadParticipantRole =>
  * each choice with a line saying what it allows.
  */
 const ShareRoleSelect = ({
+  size,
   role,
   label,
   disabled,
   onChange,
 }: {
+  size: ControlSize;
   role: ChatThreadParticipantRole;
   label: string;
   disabled: boolean;
@@ -575,7 +583,7 @@ const ShareRoleSelect = ({
       }}
       value={role}
     >
-      <SelectTrigger aria-label={label} className="w-28 shrink-0" size="sm">
+      <SelectTrigger aria-label={label} className="w-28 shrink-0" size={size}>
         <SelectValue>{t(ROLE_LABEL_KEYS[role].label)}</SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false} className="min-w-64">

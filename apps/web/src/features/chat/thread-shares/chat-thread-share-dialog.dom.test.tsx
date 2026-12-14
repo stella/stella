@@ -327,6 +327,26 @@ afterAll(async () => {
 });
 
 describe("sharing a private chat", () => {
+  test("the invite role uses the member field's desktop and mobile metrics", async () => {
+    renderDialog(GLOBAL_THREAD);
+    const member = await testing.screen.findByRole("combobox", {
+      name: share.addPerson,
+    });
+    const role = testing.screen.getByRole("combobox", {
+      name: share.newShareRole,
+    });
+    const textSizes = (field: HTMLElement) =>
+      [...field.classList]
+        .filter((token) => /^(?:sm:)?text-(?:base|sm|xs)$/u.test(token))
+        .toSorted();
+    const control = member.closest('[data-slot="input-control"]');
+    if (!(control instanceof HTMLElement)) {
+      throw new TypeError("Expected the member input control");
+    }
+    expect(textSizes(control)).not.toHaveLength(0);
+    expect(textSizes(role)).toEqual(textSizes(control));
+  });
+
   test("asks once that the whole chat becomes readable, then adds the colleague", async () => {
     const { queryClient } = renderDialog(GLOBAL_THREAD);
     await testing.waitFor(() => expect(dialogText()).toContain(share.onlyYou));
