@@ -58,7 +58,7 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/decision-reader"
   },
   "dependencies": {
-    "@fontsource-variable/source-serif-4": "^5.3.1",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
     "@stll/api-contract": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/legal-atlas": "workspace:*",
