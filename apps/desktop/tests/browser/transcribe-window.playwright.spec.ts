@@ -1507,23 +1507,26 @@ test("editing a misspelled word in the cleaned-up editor suggests saving a learn
   const { pageErrors } = await open(page, "light");
   await transcribeAll(page);
   const editor = cleanedEditor(page);
-  await expect(editor.getByText("with costs", { exact: false })).toBeVisible();
+  const heading = editor.getByRole("heading", { name: "Settlement" });
+  await expect(heading).toBeVisible();
 
-  await editor.getByText("with costs", { exact: false }).click();
+  await heading.click();
   await page.keyboard.press("End");
   await page.keyboard.press("Backspace");
-  await page.keyboard.type("s.");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("ant");
 
   const saveFix = cleanedPane(page).getByRole("button", {
     name: en.dictation.fixPanel.save,
   });
   await expect(saveFix).toBeVisible();
-  await expect(cleanedPane(page)).toContainText("costs");
+  await expect(cleanedPane(page)).toContainText("Settlement");
   await saveFix.click();
   await expect(saveFix).toHaveCount(0);
   expect(await lastCall(page, "transcribe_teach_fix")).toMatchObject({
-    from: "costs",
-    to: "costss",
+    from: "Settlement",
+    to: "Settlemant",
   });
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
