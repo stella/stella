@@ -626,7 +626,7 @@ const walkRefreshedPassagePages = async ({
       .from(corpusIndexProjectionIntents)
       .where(eq(corpusIndexProjectionIntents.id, copy.appliedRevision));
     if (state === undefined || intent === undefined) {
-      return panic("An admitted copy without its state or intent");
+      panic("An admitted copy without its state or intent");
     }
     const next = createSafeId<"corpusIndexProjectionIntent">();
     await db

@@ -24,7 +24,7 @@ export const LEGAL_SEARCH_HIT_WORDS = {
   orderOnly: "order_only",
 } as const;
 
-export type LegalSearchHitWords =
+type LegalSearchHitWords =
   (typeof LEGAL_SEARCH_HIT_WORDS)[keyof typeof LEGAL_SEARCH_HIT_WORDS];
 
 export type LegalSearchReads = {
@@ -60,7 +60,7 @@ export type LegalSearchDefaultProjection =
  * A corpus's answer fields by the read that fills them: `excerpt` by the
  * highlight requests, `words` by reading every hit's words.
  */
-export type LegalSearchFieldsByRead = {
+type LegalSearchFieldsByRead = {
   excerpt: PropertyKey;
   words: PropertyKey;
 };
@@ -112,12 +112,11 @@ export type LegalSearchProjected<
  * spells that projection out as a type argument and then sends none: it gets
  * the default's answer, every field present, of which its type claims fewer.
  */
-export const namedLegalSearchProjection = <
+export function namedLegalSearchProjection<
   Projection extends LegalSearchProjection,
->(
-  projection: Projection | undefined,
-): Projection =>
-  projection ??
-  // Sound as described above: the default answers a superset of every
-  // projection's fields.
-  (LEGAL_SEARCH_PROJECTION.reading as Projection);
+>(projection: Projection | undefined): Projection;
+export function namedLegalSearchProjection(
+  projection: LegalSearchProjection | undefined,
+): LegalSearchProjection {
+  return legalSearchProjectionOf(projection);
+}
