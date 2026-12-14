@@ -3,15 +3,13 @@ import { sql } from "drizzle-orm";
 
 import { caseLawDecisionReviews, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  type planDecisionReviews,
-  readsDecisionReviews,
-} from "@/api/handlers/case-law/ingestion/review-extractors";
+import type { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
+import { readsDecisionReviews } from "@/api/lib/case-law/review-coverage";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";

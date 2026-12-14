@@ -14,13 +14,13 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
-import { readsDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
+import { readsDecisionReviews } from "@/api/lib/case-law/review-coverage";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 

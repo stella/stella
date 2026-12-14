@@ -9,6 +9,10 @@ import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { planCzechAppealReviews } from "@/api/handlers/case-law/ingestion/cz-appeal-reviews";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import {
+  readsDecisionReviews,
+  type ReviewExtractionCountry,
+} from "@/api/lib/case-law/review-coverage";
 
 /** Null preserves existing edges when an observation supplies no new evidence. */
 type PlanDecisionReviewsOptions = {
@@ -63,11 +67,10 @@ const planCzechReviews = ({
   });
 };
 
-const extractors = { CZE: planCzechReviews } as const;
-
-export const readsDecisionReviews = (
-  country: string,
-): country is keyof typeof extractors => Object.hasOwn(extractors, country);
+const extractors = { CZE: planCzechReviews } as const satisfies Record<
+  ReviewExtractionCountry,
+  typeof planCzechReviews
+>;
 
 export const planDecisionReviews = (options: PlanDecisionReviewsOptions) =>
   readsDecisionReviews(options.country)
