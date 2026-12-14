@@ -24,6 +24,12 @@ import {
   rejectCourtListenerRecord,
 } from "@stll/case-law-parsers/courtlistener/rejection";
 import { COURTLISTENER_TEXT_USABILITY } from "@stll/case-law-parsers/courtlistener/usability";
+import {
+  checkText,
+  hasDecodedMarkup,
+  hasUnresolvedRepetition,
+} from "@stll/case-law-parsers/text-check";
+import { allDocumentBlocks } from "@stll/legal-ast/document-ast";
 
 import {
   absentTextField,
@@ -32,7 +38,10 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 
-import { planCourtListenerRecord } from "./plan";
+import {
+  furtherEditionAttribution,
+  planAdmittedCourtListenerRecord,
+} from "./plan";
 import {
   chooseDecisionDate,
   type ShownDecisionDate,
@@ -42,7 +51,7 @@ import { admitCourtListenerRecord } from "./record";
 import { hasVisibleText } from "./snapshot-columns";
 
 export const COURTLISTENER_IMPORT_KEY = IMPORT_SOURCE_KEYS.COURTLISTENER;
-export const COURTLISTENER_PARSER_VERSION = 30;
+export const COURTLISTENER_PARSER_VERSION = 31;
 
 const textField = (value: string) =>
   hasVisibleText(value)
@@ -63,19 +72,81 @@ export const courtListenerTextRejectionReason = (
   }
 };
 
+const passageSource = (
+  block: Extract<
+    CourtListenerTextOutcome,
+    { status: "parsed" }
+  >["blocks"][number],
+) => {
+  if (block.type === "paragraph") {
+    if (block.role === "quote") {
+      return "quote" as const;
+    }
+    if (
+      block.role === "headnotes" ||
+      block.role === "summary" ||
+      block.role === "syllabus"
+    ) {
+      return "apparatus" as const;
+    }
+  }
+  return "body" as const;
+};
+
+const guardComposition = (
+  candidate: CourtListenerTextOutcome,
+): CourtListenerTextOutcome => {
+  if (candidate.status !== "parsed") {
+    return candidate;
+  }
+  const check = checkText({
+    unresolvedOverlap: hasUnresolvedRepetition(
+      candidate.blocks.map((block) => ({
+        source: passageSource(block),
+        text: block.plainText,
+      })),
+    ),
+    unknownRole: candidate.opinions.some(
+      (x) => Object.keys(x.unknownOpinionTypes).length > 0,
+    ),
+    decodedMarkup: allDocumentBlocks(candidate).some((b) =>
+      hasDecodedMarkup(b.plainText),
+    ),
+  });
+  if (check.status === "accepted") {
+    return candidate;
+  }
+  return {
+    status: "held",
+    reason: check.reason,
+    opinions: candidate.opinions.map((x) => ({
+      ...x,
+      rendering: {
+        ...x.rendering,
+        outcome: "held",
+        reason: check.reason,
+      },
+    })),
+  };
+};
+
 export const mapCourtListenerRecord = (
   input: unknown,
+): Result<IngestionResult, CourtListenerRecordRejectedError> =>
+  mapCourtListenerWithReport(input);
+
+export const mapCourtListenerWithReport = (
+  input: unknown,
+  onReport?: (outcome: CourtListenerTextOutcome) => void,
 ): Result<IngestionResult, CourtListenerRecordRejectedError> => {
-  const planned = planCourtListenerRecord(input);
-  if (Result.isError(planned)) {
-    return Result.err(planned.error);
-  }
   const admitted = admitCourtListenerRecord(input);
   if (Result.isError(admitted)) {
     return Result.err(admitted.error);
   }
   const { record, opinions, sourceRecordKey, clusterId } = admitted.value;
-  const composed = composeCourtListenerText(opinions, record.cluster);
+  const candidate = composeCourtListenerText(opinions, record.cluster);
+  const composed = guardComposition(candidate);
+  onReport?.(composed);
   if (composed.status !== "parsed") {
     return Result.err(
       rejectCourtListenerRecord({
@@ -122,6 +193,19 @@ export const mapCourtListenerRecord = (
       }),
     );
   }
+  const shown = new Set(
+    composed.opinions
+      .filter((x) => x.rendering.outcome === "shown")
+      .map((x) => x.opinionId),
+  );
+  const further = opinions.filter((x) => !shown.has(x.row.id));
+  const planned = planAdmittedCourtListenerRecord({
+    ...admitted.value,
+    opinions: opinions.filter((x) => shown.has(x.row.id)),
+  });
+  if (Result.isError(planned)) {
+    return Result.err(planned.error);
+  }
   const plan = planned.value;
   const decisionDateSource = chooseDecisionDate({
     blocks: composed.blocks,
@@ -165,6 +249,9 @@ export const mapCourtListenerRecord = (
         scdbPresent: plan.scdbPresent,
       },
       textSelection: composed.opinions,
+      ...(further.length > 0 && {
+        furtherEditionAttribution: furtherEditionAttribution(further),
+      }),
       sourceDefects: composed.sourceDefects,
       diagnostics: plan.diagnostics,
     }),
@@ -186,7 +273,10 @@ export const mapCourtListenerRecord = (
         keywords: [],
         statutes: [],
       },
-      blocks: [...composed.blocks],
+      blocks: composed.blocks,
+      ...(composed.furtherEditions && {
+        furtherEditions: composed.furtherEditions,
+      }),
     },
     sections: [...composed.sections],
     citationScopes: composed.citationScopes,
@@ -240,7 +330,11 @@ export const reparseStoredRaw = (
         : undefined;
     return {
       type: "rejected",
-      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      rejection:
+        mapped.error.reason ===
+        COURTLISTENER_REJECTION_REASON.UNRESOLVED_OVERLAP
+          ? STORED_RAW_REPARSE_REJECTION.UNRESOLVED_OVERLAP
+          : STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
       detail: mapped.error.reason,
       ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
     };

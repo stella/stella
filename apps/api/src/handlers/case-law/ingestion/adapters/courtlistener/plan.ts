@@ -402,6 +402,28 @@ const stated = (
     Object.entries(values).filter(([, value]) => hasVisibleText(value)),
   );
 
+const opinionAttributionOf = ({
+  extractedByOcr,
+  perCuriam,
+  row,
+  type,
+}: AdmittedOpinion) => ({
+  opinionId: row.id,
+  type,
+  perCuriam,
+  extractedByOcr,
+  ...stated({
+    authorStr: row.author_str,
+    authorId: row.author_id,
+    joinedByStr: row.joined_by_str,
+  }),
+});
+
+/** What the publisher states about the rows kept as further editions. */
+export const furtherEditionAttribution = (
+  opinions: readonly AdmittedOpinion[],
+) => opinions.toSorted(compareOpinionOrder).map(opinionAttributionOf);
+
 const planMetadata = (
   admitted: AdmittedCourtListenerRecord,
   ordered: readonly AdmittedOpinion[],
@@ -465,19 +487,7 @@ const planMetadata = (
       blocked: admitted.blocked,
       dateBlocked: cluster.date_blocked,
     },
-    opinionAttribution: ordered.map(
-      ({ extractedByOcr, perCuriam, row, type }) => ({
-        opinionId: row.id,
-        type,
-        perCuriam,
-        extractedByOcr,
-        ...stated({
-          authorStr: row.author_str,
-          authorId: row.author_id,
-          joinedByStr: row.joined_by_str,
-        }),
-      }),
-    ),
+    opinionAttribution: ordered.map(opinionAttributionOf),
     judgeAttribution: {
       relations: admitted.judgeRelations === null ? "unavailable" : "complete",
       unresolvedCount: unresolved.length,
@@ -661,8 +671,14 @@ export const planCourtListenerRecord = (
   if (Result.isError(admitted)) {
     return Result.err(admitted.error);
   }
-  const { clusterId, opinions, sourceRecordKey } = admitted.value;
-  const planned = planDecision(admitted.value);
+  return planAdmittedCourtListenerRecord(admitted.value);
+};
+
+export const planAdmittedCourtListenerRecord = (
+  admitted: AdmittedCourtListenerRecord,
+): Result<CourtListenerDecisionPlan, CourtListenerRecordRejectedError> => {
+  const { clusterId, opinions, sourceRecordKey } = admitted;
+  const planned = planDecision(admitted);
   if (Result.isError(planned)) {
     return Result.err(
       rejectCourtListenerRecord({
