@@ -47,6 +47,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/autofix.yml/dependabot-cargo-wasm": {
+    "kind": "ordinary",
+    "qualifier": "Builds Dependabot Cargo updates into an artifact; no push, publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/autofix.yml/dependabot-docker-autofix": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
