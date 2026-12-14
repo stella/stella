@@ -8,6 +8,7 @@ import { projectionStateRowsVisited } from "./legislation-candidate-plan";
 import {
   budgetProblem,
   budgetViolations,
+  indexSearchesOf,
   metricsFromPlan,
   scaleViolations,
   scheduledJobBudgetProblems,
@@ -744,6 +745,45 @@ test("a run that reads the same pages at twice the corpus passes; one that grows
   expect(scaleViolations({ size: 5000, double: 9800 })).toEqual([
     "reads grow with the corpus: 5000 pages at one size, 9800 at twice the size (at most 5564)",
   ]);
+});
+
+test("a b-tree level may cost one page per index search of the smaller run", () => {
+  const searches = 1024;
+  const run = { size: 1815, indexSearches: searches };
+  expect(scaleViolations({ ...run, double: 1815 + searches })).toEqual([]);
+  expect(scaleViolations({ ...run, double: 2 * 1815 })).toHaveLength(1);
+  // Searches that double with the corpus are work over the corpus.
+  expect(
+    scaleViolations({
+      size: 3 * searches,
+      double: 6 * searches,
+      indexSearches: searches,
+    }),
+  ).toHaveLength(1);
+});
+
+test("index searches count every descent of a plan and refuse a missing count", () => {
+  const scan = (counts: Record<string, unknown>) => ({
+    "Node Type": "Index Scan",
+    "Actual Loops": 4,
+    ...counts,
+  });
+  expect(
+    indexSearchesOf({
+      "Node Type": "Nested Loop",
+      Plans: [
+        scan({ "Index Searches": 1 }),
+        {
+          "Node Type": "Bitmap Heap Scan",
+          Plans: [
+            scan({ "Node Type": "Bitmap Index Scan", "Index Searches": 128 }),
+          ],
+        },
+        scan({ "Actual Loops": 0 }),
+      ],
+    }),
+  ).toBe(129);
+  expect(() => indexSearchesOf(scan({}))).toThrow("Index Searches");
 });
 
 test("a run issues no more statements at the larger corpus than at one size", () => {

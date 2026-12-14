@@ -90,6 +90,28 @@ export const metricsFromPlan = (
   return { sharedBlocks: hit + read, executionTimeMs: time };
 };
 
+const INDEX_SCANS: ReadonlySet<unknown> = new Set([
+  "Bitmap Index Scan",
+  "Index Only Scan",
+  "Index Scan",
+]);
+
+/** Index descents of a plan, as PostgreSQL counts them over every loop. */
+export const indexSearchesOf = (node: Record<string, unknown>): number => {
+  const children = Array.isArray(node["Plans"]) ? node["Plans"] : [];
+  let below = 0;
+  for (const child of children) {
+    below += isRecord(child) ? indexSearchesOf(child) : 0;
+  }
+  if (!INDEX_SCANS.has(node["Node Type"]) || node["Actual Loops"] === 0) {
+    return below;
+  }
+  const searches = node["Index Searches"];
+  return typeof searches === "number"
+    ? below + searches
+    : panic("Query perf index scan lacks its Index Searches count");
+};
+
 /** A measurement against its absolute budget; no earlier recording takes part. */
 export const budgetViolations = (
   measured: QueryPerfMetrics,
@@ -202,7 +224,9 @@ export const scheduledJobBudgetProblems = (
 
 /**
  * A run measured on a scenario and on its twin at twice the corpus size. The
- * twin may cost a b-tree level more, never a share of the extra rows.
+ * twin may cost a b-tree level more, never a share of the extra rows. A level
+ * costs one page per descent, so `indexSearches` is the smaller run's count:
+ * a run that searches more often at the larger size gets nothing for it.
  */
 const SCALE_TOLERANCE = 1.1;
 const SCALE_SLACK_PAGES = 64;
@@ -210,11 +234,14 @@ const SCALE_SLACK_PAGES = 64;
 export const scaleViolations = ({
   size,
   double,
+  indexSearches = 0,
 }: {
   size: number;
   double: number;
+  indexSearches?: number;
 }) => {
-  const allowed = Math.floor(size * SCALE_TOLERANCE) + SCALE_SLACK_PAGES;
+  const allowed =
+    Math.floor(size * SCALE_TOLERANCE) + SCALE_SLACK_PAGES + indexSearches;
   return double > allowed
     ? [
         `reads grow with the corpus: ${size} pages at one size, ${double} at twice the size (at most ${allowed})`,
