@@ -70,6 +70,9 @@ export const librarySourceFormatForMimeType = (
       return "pdf";
     case EPUB_MIME_TYPE:
       return "epub";
+    default:
+      mimeType satisfies never;
+      return panic("Unsupported library source MIME type");
   }
 };
 
