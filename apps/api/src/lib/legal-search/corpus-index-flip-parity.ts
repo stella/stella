@@ -269,9 +269,11 @@ const stateLookup = (
   family: CorpusFamily,
   generation: string,
 ): SQL => sql`JOIN LATERAL (
-        SELECT ${states.desiredAction}, ${states.desiredIndexId},
+        SELECT ${states.desiredAction}, ${states.desiredEpoch},
+          ${states.desiredFingerprint}, ${states.desiredIndexId},
           ${states.desiredAt}, ${states.workStatus},
           ${states.appliedAction}, ${states.appliedEpoch},
+          ${states.appliedFingerprint},
           ${states.appliedRevision}, ${states.appliedRevisionSettled},
           ${states.appliedIndexId}, ${states.appliedAt}, ${states.createdAt}
         FROM ${states}
@@ -382,6 +384,31 @@ const exemptAfter = (
       return exemptWithin(watermark);
     case "never_exempt":
       return sql`false`;
+    default:
+      lag satisfies never;
+      return panic(`Unhandled flip lag: ${String(lag)}`);
+  }
+};
+
+/**
+ * Whether the candidate shows the entity at least as the serving side does.
+ * A family whose lag is never exempt needs the copy to be the wanted one too:
+ * the two copies of one epoch are filtered differently (a candidate that skips
+ * a text by the window its copy holds hides it, where the serving side asks
+ * PostgreSQL), so equal epochs do not prove equal answers while a newer one is
+ * owed.
+ */
+const candidateKeepsUp = (family: CorpusFamily): SQL => {
+  const shown = sql`${candidateShows}
+          AND ${candidateState.appliedEpoch} >= ${servingState.appliedEpoch}`;
+  const lag = CORPUS_INDEX_FLIP_LAG[family];
+  switch (lag) {
+    case "exempt_within_watermark":
+      return shown;
+    case "never_exempt":
+      return sql`${shown}
+          AND NOT ${corpusIndexProjectionNeedsWork(candidateState)}
+          AND NOT ${corpusIndexProjectionIsBlocked(candidateState.workStatus)}`;
     default:
       lag satisfies never;
       return panic(`Unhandled flip lag: ${String(lag)}`);
@@ -547,8 +574,7 @@ export const corpusIndexFlipRegressionQuery = (
       ${namedRevisionLookup(servingState, "serving_revision")}
       WHERE ${servingShows}
         AND NOT (
-          ${candidateShows}
-          AND ${candidateState.appliedEpoch} >= ${servingState.appliedEpoch}
+          ${candidateKeepsUp(family)}
         )
     ),
     regressions AS (
@@ -936,7 +962,9 @@ const readRegressionsTx = async (
 /**
  * One page of the coverage walk: the serving generation's states in entity
  * order, read through its primary key, and among them the ones that want an
- * upsert while the candidate has no state at all. Every such state counts,
+ * upsert while the candidate has no state, or one that wants the entity gone:
+ * a settled erase is no pending work, so the regression statement passes it
+ * over. Every such state counts,
  * shown or not yet: one the serving generation applies after its page was
  * read would otherwise reach readers with nothing in the candidate, and the
  * regression statement, which walks candidate states, could not see it. The
@@ -969,13 +997,17 @@ export const corpusIndexFlipCoveragePageQuery = (
       -- One primary-key probe per state: as an anti-join the planner may
       -- read the candidate's states whole.
       LEFT JOIN LATERAL (
-        SELECT true AS present
+        SELECT ${states.desiredAction} AS desired_action
         FROM ${states}
         WHERE ${generationOf(states, family, candidate)}
           AND ${states.entityId} = walked.entity_id
         LIMIT 1
       ) candidate_presence ON true
-      WHERE candidate_presence.present IS NULL
+      WHERE candidate_presence.desired_action IS NULL
+        OR (
+          walked.desired_action = 'upsert'
+          AND candidate_presence.desired_action <> 'upsert'
+        )
     )
     SELECT
       (SELECT count(*) FROM walked)::int AS walked,
@@ -1005,8 +1037,8 @@ export const corpusIndexFlipCoveragePageQuery = (
  * The serving states inserted after the walk's insert watermark, read through
  * the insert-order index in insert order (at most `limit`), and the listed
  * states the walk found with no candidate state, read again: each probed by
- * primary key in both generations. A state that wants an upsert with no
- * candidate state is missing; a listed state with no serving state left was
+ * primary key in both generations. A state that wants an upsert the candidate
+ * does not want is missing; a listed state with no serving state left was
  * removed.
  */
 export const corpusIndexFlipBehindCursorQuery = (
@@ -1036,7 +1068,7 @@ export const corpusIndexFlipBehindCursorQuery = (
     probed AS MATERIALIZED (
       SELECT reread.entity_id::text AS entity_id,
         serving_now.desired_action,
-        candidate_presence.present
+        coalesce(candidate_now.desired_action = 'upsert', false) AS covered
       FROM reread
       LEFT JOIN LATERAL (
         SELECT ${states.desiredAction} AS desired_action
@@ -1046,12 +1078,12 @@ export const corpusIndexFlipBehindCursorQuery = (
         LIMIT 1
       ) serving_now ON true
       LEFT JOIN LATERAL (
-        SELECT true AS present
+        SELECT ${states.desiredAction} AS desired_action
         FROM ${states}
         WHERE ${generationOf(states, family, candidate)}
           AND ${states.entityId} = reread.entity_id
         LIMIT 1
-      ) candidate_presence ON true
+      ) candidate_now ON true
     )
     SELECT
       (SELECT count(*) FROM inserted)::int AS inserted,
@@ -1059,13 +1091,13 @@ export const corpusIndexFlipBehindCursorQuery = (
       (SELECT count(*) FROM probed WHERE probed.desired_action IS NULL)::int AS removed,
       (
         SELECT count(*) FROM probed
-        WHERE probed.desired_action = 'upsert' AND probed.present IS NULL
+        WHERE probed.desired_action = 'upsert' AND NOT probed.covered
       )::int AS missing,
       coalesce((
         SELECT json_agg(sampled.entity_id ORDER BY sampled.entity_id)
         FROM (
           SELECT entity_id FROM probed
-          WHERE probed.desired_action = 'upsert' AND probed.present IS NULL
+          WHERE probed.desired_action = 'upsert' AND NOT probed.covered
           ORDER BY entity_id
           LIMIT ${CORPUS_INDEX_FLIP_SAMPLE_MAX}
         ) AS sampled

@@ -192,6 +192,8 @@ type ModelApplied =
     };
 
 type ModelSide = {
+  /** A generation that holds no index for the entity's country drops it. */
+  holds: "recorded" | "outside";
   applied: ModelApplied;
   work: WorkStatus;
   /** When the state was created, and when its current desired state was. */
@@ -202,7 +204,7 @@ type ModelSide = {
 type ModelEntity = {
   /** Every active generation takes a change from one canonical counter. */
   epoch: number;
-  /** Whether a decision is erased does not depend on the generation. */
+  /** What every generation that holds the entity's country wants. */
   action: "upsert" | "erase";
   serving: ModelSide | null;
   candidate: ModelSide | null;
@@ -232,12 +234,32 @@ const appliedArbitrary: fc.Arbitrary<ModelApplied> = fc.oneof(
 
 const ageArbitrary = fc.constantFrom<Age>("old", "recent");
 
-const sideArbitrary: fc.Arbitrary<ModelSide> = fc.record({
+const recordedSideArbitrary: fc.Arbitrary<ModelSide> = fc.record({
+  holds: fc.constant("recorded" as const),
   applied: appliedArbitrary,
   work: fc.constantFrom(...WORK_STATUSES),
   created: ageArbitrary,
   desired: ageArbitrary,
 });
+
+/** Erased and settled: no walk of unfinished candidate work reads it. */
+const droppedSideArbitrary: fc.Arbitrary<ModelSide> = fc.record({
+  holds: fc.constant("outside" as const),
+  applied: fc.constant({ type: "erase", epochsBehind: 0 } as const),
+  work: fc.constant("eligible" as const),
+  created: ageArbitrary,
+  desired: ageArbitrary,
+});
+
+const sideArbitrary: fc.Arbitrary<ModelSide> = fc.oneof(
+  { arbitrary: recordedSideArbitrary, weight: 6 },
+  { arbitrary: droppedSideArbitrary, weight: 1 },
+);
+
+const wantedAction = (
+  { action }: ModelEntity,
+  { holds }: ModelSide,
+): ModelEntity["action"] => (holds === "recorded" ? action : "erase");
 
 const entityArbitrary: fc.Arbitrary<ModelEntity> = fc.record({
   epoch: fc.integer({ min: 1, max: 3 }),
@@ -272,7 +294,7 @@ const copyOf = (
   side: ModelSide,
 ): "intact" | "delete_in_flight" | "deleted" | "none" => {
   const { applied } = side;
-  if (entity.action !== "upsert") {
+  if (wantedAction(entity, side) !== "upsert") {
     return "none";
   }
   if (applied.type === "erase") {
@@ -308,10 +330,13 @@ const expectedOutcome = (
   if (serving === null) {
     return { type: "fine" };
   }
-  // Any serving state that wants an upsert needs a candidate state, shown yet
-  // or not: the serving generation may apply it at any moment.
-  if (candidate === null) {
-    return entity.action === "upsert"
+  // Any serving state that wants an upsert needs a candidate that wants it
+  // too, shown yet or not: the serving generation may apply it at any moment.
+  if (
+    candidate === null ||
+    (candidate.holds === "outside" && entity.action === "upsert")
+  ) {
+    return wantedAction(entity, serving) === "upsert"
       ? { type: "missing", entityId: entityId(index) }
       : { type: "fine" };
   }
@@ -326,10 +351,17 @@ const expectedOutcome = (
     candidate.applied.type === "none"
       ? null
       : appliedEpoch(entity, candidate.applied);
+  // A legislation copy is also the wanted one, or the two sides may filter one
+  // epoch differently.
+  const keepsUp =
+    pair.family !== "legislation" ||
+    (candidateEpoch === entity.epoch &&
+      (candidate.work === "eligible" || candidate.work === "retry_scheduled"));
   if (
     candidateShown &&
     candidateEpoch !== null &&
-    candidateEpoch >= servingEpoch
+    candidateEpoch >= servingEpoch &&
+    keepsUp
   ) {
     return { type: "fine" };
   }
@@ -471,7 +503,7 @@ const writeSide = async (
   const id = entityId(index);
   const { applied } = side;
   const desired =
-    entity.action === "upsert"
+    wantedAction(entity, side) === "upsert"
       ? `'upsert', ${entity.epoch}, ${fingerprint(entity.epoch)}, '${routes.wanted}'`
       : `'erase', ${entity.epoch}, NULL, NULL`;
   let appliedValues = "NULL, NULL, NULL, false, NULL, NULL, NULL";
@@ -590,6 +622,7 @@ const shownBySince = (
   epoch: 2,
   action: "upsert",
   serving: {
+    holds: "recorded",
     work: "eligible",
     created: servingCreated,
     desired: "recent",
@@ -607,7 +640,13 @@ const candidateSide = (
   applied: ModelApplied,
   work: WorkStatus = "eligible",
   desired: Age = "old",
-): ModelSide => ({ applied, work, created: "old", desired });
+): ModelSide => ({
+  holds: "recorded",
+  applied,
+  work,
+  created: "old",
+  desired,
+});
 
 /** The read judges `pair` as the oracle does, entity by entity. */
 const assertMatchesOracle = async (
@@ -921,6 +960,7 @@ describe("corpus index flip parity", () => {
         epoch: 1,
         action: "upsert",
         serving: {
+          holds: "recorded",
           work: "eligible",
           created: "old",
           desired: "old",

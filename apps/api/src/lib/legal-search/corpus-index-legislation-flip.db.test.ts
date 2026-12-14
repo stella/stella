@@ -300,6 +300,24 @@ test("a country v3 shows and v4 does not record refuses the flip", async () => {
   await expectNothingMoved();
 });
 
+test("a statute moved out of the recorded countries refuses the flip after v4 let go of it", async () => {
+  await standPair([
+    { n: 1, country: "CZE" },
+    { n: 2, country: "CZE" },
+  ]);
+  await createAndProve([V4_CZE, V4_SVK, V4_USA]);
+  // v4 erased its copy and settled: no unfinished work names the statute.
+  await db.execute(sql`
+    UPDATE corpus_index_projection_states
+    SET desired_action = 'erase', desired_fingerprint = NULL,
+      desired_index_id = NULL, applied_action = 'erase',
+      applied_revision = NULL, applied_fingerprint = NULL,
+      applied_index_id = NULL
+    WHERE generation = ${V4} AND entity_id = ${documentId(2)}`);
+  expect((await refusalOf(V4, V3)).reason).toBe("parity:regressions");
+  await expectNothingMoved();
+});
+
 test("v3 cannot return to serving through the guard: its route set is open", async () => {
   await standPair([{ n: 1, country: "CZE" }]);
   await createAndProve([V4_CZE, V4_SVK, V4_USA]);
