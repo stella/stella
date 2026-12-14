@@ -69,6 +69,24 @@ export const API_OAUTH_ROUTES = {
     uncataloged: "native_tool_ui",
     client: "mobile",
   },
+  "GET /v1/dictation/cleanup-models": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/dictation/member-cleanup-models.ts",
+    uncataloged: "native_tool_ui",
+    client: "mobile",
+  },
+  "GET /v1/dictation/preferences": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/dictation/preferences/read.ts",
+    uncataloged: "native_tool_ui",
+    client: "mobile",
+  },
+  "PUT /v1/dictation/preferences": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/dictation/preferences/update.ts",
+    uncataloged: "native_tool_ui",
+    client: "mobile",
+  },
   "POST /v1/dictation/cleanup": {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/dictation/member-cleanup.ts",

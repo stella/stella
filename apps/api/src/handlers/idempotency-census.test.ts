@@ -1391,6 +1391,12 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "lifecycle",
   },
+  // Each update carries a monotonic updatedAt timestamp, so a repeat returns
+  // the winning preferences without duplicating state.
+  "PUT /v1/dictation/preferences": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/entity-views": {
     type: "replay",
   },
