@@ -226,7 +226,9 @@ pub fn failed_start() {
 /// graphics card: switch the rest of this session to the processor without
 /// leaving a startup crash marker behind.
 pub fn failed_later() {
-  tracing::warn!("dictation worker failed on the graphics card; switching session to CPU");
+  tracing::warn!(
+    "dictation worker failed on the graphics card; switching session to CPU"
+  );
   lock().backend = Backend::CpuForThisSession;
 }
 
@@ -259,7 +261,9 @@ pub enum Settled<T> {
 pub fn settle<T, E>(attempt: Attempt, reply: Result<Option<T>, E>) -> Settled<T> {
   match (attempt, reply) {
     (_, Ok(Some(text))) => Settled::Answer(Some(text)),
-    (Attempt::FirstOnGpu | Attempt::LaterOnGpu, Ok(None) | Err(_)) => Settled::RetryOnProcessor,
+    (Attempt::FirstOnGpu | Attempt::LaterOnGpu, Ok(None) | Err(_)) => {
+      Settled::RetryOnProcessor
+    }
     (Attempt::Processor, Ok(None)) => Settled::Answer(None),
     (Attempt::Processor, Err(_)) => Settled::Stopped,
   }
@@ -352,23 +356,38 @@ mod tests {
 
   #[test]
   fn a_first_request_on_the_graphics_card_without_text_goes_to_the_processor() {
-    assert_eq!(settle(Attempt::FirstOnGpu, NO_TEXT), Settled::RetryOnProcessor);
+    assert_eq!(
+      settle(Attempt::FirstOnGpu, NO_TEXT),
+      Settled::RetryOnProcessor
+    );
     assert_eq!(settle(Attempt::FirstOnGpu, DIED), Settled::RetryOnProcessor);
-    assert_eq!(settle(Attempt::FirstOnGpu, TEXT), Settled::Answer(Some("text")));
+    assert_eq!(
+      settle(Attempt::FirstOnGpu, TEXT),
+      Settled::Answer(Some("text"))
+    );
   }
 
   #[test]
   fn a_later_graphics_card_failure_falls_back_to_the_processor() {
     assert_eq!(settle(Attempt::LaterOnGpu, DIED), Settled::RetryOnProcessor);
-    assert_eq!(settle(Attempt::LaterOnGpu, NO_TEXT), Settled::RetryOnProcessor);
-    assert_eq!(settle(Attempt::LaterOnGpu, TEXT), Settled::Answer(Some("text")));
+    assert_eq!(
+      settle(Attempt::LaterOnGpu, NO_TEXT),
+      Settled::RetryOnProcessor
+    );
+    assert_eq!(
+      settle(Attempt::LaterOnGpu, TEXT),
+      Settled::Answer(Some("text"))
+    );
   }
 
   #[test]
   fn a_request_on_the_processor_is_final() {
     assert_eq!(settle(Attempt::Processor, NO_TEXT), Settled::Answer(None));
     assert_eq!(settle(Attempt::Processor, DIED), Settled::Stopped);
-    assert_eq!(settle(Attempt::Processor, TEXT), Settled::Answer(Some("text")));
+    assert_eq!(
+      settle(Attempt::Processor, TEXT),
+      Settled::Answer(Some("text"))
+    );
   }
 
   /// The engine retries on a new worker, which never starts on the graphics
