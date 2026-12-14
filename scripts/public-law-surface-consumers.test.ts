@@ -113,6 +113,7 @@ const CONSUMERS = {
   "apps/api/src/handlers/legislation/search-schema.ts": "search",
   "apps/api/src/lib/legal-search/legislation-matter-link-provisions.ts":
     "search",
+  "apps/api/src/lib/legal-search/legislation-query.ts": "search",
   "apps/api/src/lib/legal-search/legislation-work-names.ts": "search",
   "apps/api/src/lib/legal-search/case-law-multi-country.ts": "search",
   "apps/api/src/handlers/chat/chat-prompt.ts": "search",
