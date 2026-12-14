@@ -3,7 +3,7 @@
  * Jurisdictions whose appeal reviews ingestion extracts. A decision from any
  * other jurisdiction answers `not_read`, never an empty review list.
  */
-export const REVIEW_EXTRACTION_COUNTRIES = ["CZE"] as const;
+const REVIEW_EXTRACTION_COUNTRIES = ["CZE"] as const;
 
 export type ReviewExtractionCountry =
   (typeof REVIEW_EXTRACTION_COUNTRIES)[number];
