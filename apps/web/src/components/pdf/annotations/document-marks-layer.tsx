@@ -13,7 +13,6 @@ export const DocumentMarksContext = createContext<DocumentMarksSurface | null>(
  * anchors cover. The boxes are in PDF units converted with the page's own
  * viewport, so they redraw with the page whenever it re-renders at another
  * scale, and never take a press: the text layer below keeps every selection.
- * A comment under the pointer shows its words beside the first box.
  */
 export const DocumentMarkPageLayer = ({ pageId }: { pageId: string }) => {
   const surface = use(DocumentMarksContext);

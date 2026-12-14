@@ -247,9 +247,19 @@
     "installing": "Diegiama…",
     "invite": "Pakviesti",
     "invoices": "Sąskaitos",
+    "itemTypeExamples": {
+      "event": "Klientas gavo pranešimą apie sutarties nutraukimą gruodžio 12 d.",
+      "fact": "Sutartis yra neterminuota.",
+      "issue": "Kas pasirašė sutartį tiekėjo vardu?",
+      "requirement": "Pranešimas apie sutarties nutraukimą turi būti pateiktas raštu.",
+      "task": "Išsiųsti pranešimą apie sutarties nutraukimą."
+    },
+    "itemTypeMore": "Kiti įrašai",
     "itemTypeValues": {
       "event": "Įvykis",
-      "requirement": "Reikalavimas"
+      "fact": "Ką žinome",
+      "issue": "Ką reikia išsiaiškinti",
+      "requirement": "Ko reikia laikytis"
     },
     "key": "Klavišas",
     "kind": "Rūšis",
@@ -758,7 +768,7 @@
     "contacts": "Kontaktai",
     "goToMatters": "Eiti į bylas",
     "inbox": "Gautieji",
-    "knowledge": "Analitika",
+    "knowledge": "Biblioteka",
     "openClipboardHistory": "Atidaryti iškarpinės istoriją",
     "pinned": "Prisegti",
     "recentMatters": "Naujausios bylos",

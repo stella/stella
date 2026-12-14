@@ -68,6 +68,9 @@ import {
   legalReaderAnnotations,
   legislationDocuments,
   legislationSources,
+  libraryEditions,
+  librarySections,
+  libraryWorks,
   properties,
   publishedCaseLawDecisions,
   workspaces,
@@ -93,6 +96,7 @@ import type {
   IncomingActiveDraft,
   IncomingActiveExternal,
   IncomingActiveFile,
+  IncomingActiveLibraryEdition,
   IncomingActiveStatute,
   IncomingActiveTemplate,
   IncomingUserContext,
@@ -168,6 +172,7 @@ import {
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
@@ -967,6 +972,7 @@ type BuildChatSystemPromptProps = {
   activeDraft?: IncomingActiveDraft | undefined;
   activeExternal: IncomingActiveExternal | undefined;
   activeFile: IncomingActiveFile | undefined;
+  activeLibraryEdition?: IncomingActiveLibraryEdition | undefined;
   /** The turn's active skill, resolved and narrowed once by the sender. */
   activeSkillContext: ActiveChatSkillContext | null;
   activeStatute: IncomingActiveStatute | undefined;
@@ -1252,7 +1258,9 @@ const buildActiveCorpusSections = async ({
   contextMode,
   ...props
 }: Omit<
-  ActiveDecisionSectionProps & ActiveStatuteSectionProps,
+  ActiveDecisionSectionProps &
+    ActiveLibraryEditionSectionProps &
+    ActiveStatuteSectionProps,
   "privateAnnotations"
 > & { contextMode: ChatThreadContextMode }) =>
   await Result.gen(async function* () {
@@ -1268,10 +1276,17 @@ const buildActiveCorpusSections = async ({
     const decisionSection = yield* Result.await(
       buildActiveDecisionSection(sectionProps),
     );
+    const libraryEditionSection = yield* Result.await(
+      buildActiveLibraryEditionSection(sectionProps),
+    );
     const statuteSection = yield* Result.await(
       buildActiveStatuteSection(sectionProps),
     );
-    return Result.ok({ decisionSection, statuteSection });
+    return Result.ok({
+      decisionSection,
+      libraryEditionSection,
+      statuteSection,
+    });
   });
 
 /** The open file's section, read from the matter it is stored in. */
@@ -1364,6 +1379,7 @@ export const buildChatSystemPromptParts = async ({
   activeDraft,
   activeExternal,
   activeFile,
+  activeLibraryEdition,
   activeSkillContext,
   activeStatute,
   activeTemplate,
@@ -1442,18 +1458,20 @@ export const buildChatSystemPromptParts = async ({
             }),
           );
 
-    const { decisionSection, statuteSection } = yield* Result.await(
-      buildActiveCorpusSections({
-        contextMode,
-        activeDecision,
-        activeStatute,
-        caseLawDb,
-        legislationDb,
-        organizationId,
-        safeDb,
-        userId,
-      }),
-    );
+    const { decisionSection, libraryEditionSection, statuteSection } =
+      yield* Result.await(
+        buildActiveCorpusSections({
+          contextMode,
+          activeDecision,
+          activeLibraryEdition,
+          activeStatute,
+          caseLawDb,
+          legislationDb,
+          organizationId,
+          safeDb,
+          userId,
+        }),
+      );
     const externalSection = buildActiveExternalSection({ activeExternal });
     const activeSkillSection = buildActiveSkillSection(
       activeSkillContext,
@@ -1537,6 +1555,7 @@ export const buildChatSystemPromptParts = async ({
       ),
       decisionSection.prompt,
       statuteSection,
+      libraryEditionSection,
       externalSection,
       activeSkillSection,
       matterScopeSection,
@@ -3144,6 +3163,149 @@ const readActiveStatuteFulltext = async (
       })) ?? "",
   } as const;
 };
+
+const ACTIVE_LIBRARY_OUTLINE_LIMIT = 40;
+const ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS = 6000;
+
+type ActiveLibraryEditionSectionProps = {
+  activeLibraryEdition: IncomingActiveLibraryEdition | undefined;
+  organizationId: SafeId<"organization"> | undefined;
+  safeDb: SafeDb;
+};
+
+const buildActiveLibraryEditionSection = async ({
+  activeLibraryEdition,
+  organizationId,
+  safeDb,
+}: ActiveLibraryEditionSectionProps): Promise<Result<string, SafeDbError>> =>
+  await Result.gen(async function* () {
+    if (!activeLibraryEdition || !organizationId) {
+      return Result.ok("");
+    }
+
+    const resolved = yield* Result.await(
+      safeDb(async (tx) => {
+        const [row] = await tx
+          .select({
+            activeRevisionId: libraryEditions.activeRevisionId,
+            authors: libraryWorks.authors,
+            editionId: libraryEditions.id,
+            editionLabel: libraryEditions.editionLabel,
+            primaryActEli: libraryWorks.primaryActEli,
+            publicationYear: libraryEditions.publicationYear,
+            publisher: libraryEditions.publisher,
+            title: libraryWorks.title,
+            workKind: libraryWorks.workKind,
+          })
+          .from(libraryEditions)
+          .innerJoin(
+            libraryWorks,
+            and(
+              eq(libraryWorks.organizationId, libraryEditions.organizationId),
+              eq(libraryWorks.id, libraryEditions.workId),
+            ),
+          )
+          .where(
+            and(
+              eq(libraryEditions.organizationId, organizationId),
+              eq(libraryEditions.id, activeLibraryEdition.editionId),
+            ),
+          )
+          .limit(1);
+        if (!row) {
+          return null;
+        }
+        const outlineRead =
+          row.activeRevisionId === null
+            ? { type: "complete" as const, rows: [] }
+            : await readBounded(
+                tx
+                  .select({
+                    headingLevel: librarySections.headingLevel,
+                    id: librarySections.id,
+                    sectionIndex: librarySections.sectionIndex,
+                    title: librarySections.title,
+                  })
+                  .from(librarySections)
+                  .where(
+                    and(
+                      eq(librarySections.organizationId, organizationId),
+                      eq(librarySections.editionId, row.editionId),
+                      eq(librarySections.revisionId, row.activeRevisionId),
+                    ),
+                  )
+                  .orderBy(asc(librarySections.sectionIndex)),
+                ACTIVE_LIBRARY_OUTLINE_LIMIT,
+              );
+        const outline = outlineRead.type === "complete" ? outlineRead.rows : [];
+        const currentSection =
+          row.activeRevisionId !== null &&
+          activeLibraryEdition.sectionId !== undefined
+            ? ((
+                await tx
+                  .select({
+                    id: librarySections.id,
+                    plainText: librarySections.plainText,
+                    title: librarySections.title,
+                  })
+                  .from(librarySections)
+                  .where(
+                    and(
+                      eq(librarySections.organizationId, organizationId),
+                      eq(librarySections.editionId, row.editionId),
+                      eq(librarySections.revisionId, row.activeRevisionId),
+                      eq(librarySections.id, activeLibraryEdition.sectionId),
+                    ),
+                  )
+                  .limit(1)
+              ).at(0) ?? null)
+            : null;
+        return { currentSection, outline, row };
+      }),
+    );
+
+    if (!resolved) {
+      return Result.ok("");
+    }
+
+    const { currentSection, outline, row } = resolved;
+    const metadataParts: string[] = [`Work kind: ${row.workKind}`];
+    if (row.authors.length > 0) {
+      metadataParts.push(`Authors: ${row.authors.join(", ")}`);
+    }
+    if (row.publisher) {
+      metadataParts.push(`Publisher: ${row.publisher}`);
+    }
+    if (row.publicationYear !== null) {
+      metadataParts.push(`Year: ${String(row.publicationYear)}`);
+    }
+    if (row.primaryActEli) {
+      metadataParts.push(`Primary statute: ${row.primaryActEli}`);
+    }
+
+    const lines = [
+      `The user is currently reading the internal library book "${row.title}" (${row.editionLabel}, editionId=${row.editionId}).`,
+      `${metadataParts.join("; ")}.`,
+      `Use the library tools with editionId "${row.editionId}" to search or read other sections of this book before quoting.`,
+    ];
+    if (currentSection) {
+      const excerpt =
+        currentSection.plainText.length > ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS
+          ? `${currentSection.plainText.slice(0, ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS)}…`
+          : currentSection.plainText;
+      lines.push(
+        `Currently open section: "${currentSection.title}" (sectionId=${currentSection.id}):`,
+        excerpt,
+      );
+    }
+    if (outline.length > 0) {
+      lines.push("Outline:");
+      for (const section of outline) {
+        lines.push(`- ${section.title} (sectionId=${section.id})`);
+      }
+    }
+    return Result.ok(lines.join("\n"));
+  });
 
 type ActiveStatuteSectionProps = {
   activeStatute: IncomingActiveStatute | undefined;

@@ -29,7 +29,6 @@ import {
 import { useComposedRefs } from "@stll/ui/effects-refs";
 import { cn } from "@stll/ui/utils";
 
-import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import {
   DOCX_PAGE_FIT_WIDTH,
   useDocxFitZoom,
@@ -38,10 +37,7 @@ import {
 import { useDocxBlockScroll } from "@/components/docx/use-docx-block-scroll";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FilePreviewUnavailable } from "@/components/inspector/inspector-pdf-error-fallback";
-import {
-  PdfSignPlacementBar,
-  PdfSignPlacementLayer,
-} from "@/components/inspector/pdf-sign-placement-viewer";
+import { PdfSignPlacementLayer } from "@/components/inspector/pdf-sign-placement-viewer";
 import { VIEWER_OVERLAY_BAR_TOP_CLEARANCE } from "@/components/inspector/viewer-overlay-bar";
 import { ZoomControls } from "@/components/inspector/zoom-controls";
 import type { ZoomDirection } from "@/components/inspector/zoom-controls";
@@ -49,7 +45,6 @@ import { DocumentMarkPageLayer } from "@/components/pdf/annotations/document-mar
 import { PageAnonymization } from "@/components/pdf/page-anonymization";
 import { PageCitation } from "@/components/pdf/page-citation";
 import { PdfSelectionActions } from "@/components/pdf/pdf-selection-actions";
-import { PDF_SELECTION_CHAT } from "@/components/pdf/pdf-selection-toolbar";
 import {
   PDF_COLOR_MODE_ICONS,
   PdfColorModeIcon,
@@ -332,22 +327,15 @@ const PeekPdfViewerContent = ({
   }
 
   return (
-    <FileViewerWithAI
-      activeFile={{ entityId, fileFieldId: fieldId, fileName: file.fileName }}
+    <PdfSelectionActions
+      entityId={entityId}
+      file={file}
+      fileFieldId={fieldId}
+      fileName={file.fileName}
       workspaceId={workspaceId}
     >
-      <PdfSignPlacementBar fieldId={fieldId} key={fieldId} />
-      <PdfSelectionActions
-        chat={PDF_SELECTION_CHAT.fileChat}
-        entityId={entityId}
-        file={file}
-        fileFieldId={fieldId}
-        fileName={file.fileName}
-        workspaceId={workspaceId}
-      >
-        {viewport}
-      </PdfSelectionActions>
-    </FileViewerWithAI>
+      {viewport}
+    </PdfSelectionActions>
   );
 };
 

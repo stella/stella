@@ -55,6 +55,14 @@ const pageContracts = {
     pages.correspondence satisfies ApiRoutes["workspaces"][":workspaceId"]["correspondence"][":correspondenceId"]["get"]["response"][200],
   registryLookup:
     pages.registryLookup satisfies ApiRoutes["contacts"]["business-registries"]["get"]["response"][200],
+  libraryEdition:
+    pages.libraryEdition satisfies ApiRoutes["library"]["editions"][":editionId"]["get"]["response"][200],
+  librarySection:
+    pages.librarySection satisfies ApiRoutes["library"]["editions"][":editionId"]["sections"][":sectionId"]["get"]["response"][200],
+  librarySectionAnnotations:
+    pages.librarySectionAnnotations satisfies ApiRoutes["library"]["editions"][":editionId"]["sections"][":sectionId"]["annotations"]["get"]["response"][200],
+  librarySectionCitations:
+    pages.librarySectionCitations satisfies ApiRoutes["library"]["editions"][":editionId"]["sections"][":sectionId"]["citations"]["get"]["response"][200],
 } satisfies Record<keyof typeof pages, unknown>;
 
 test("every installed docked-chat geometry payload has an HTTP contract check", () => {

@@ -4,6 +4,10 @@ import type React from "react";
 
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 
+import {
+  OVERLAY_COLLISION_PADDING,
+  OVERLAY_LAYER_CLASS_NAMES,
+} from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 
@@ -32,7 +36,8 @@ export const PreviewCardPopup = ({
     <PreviewCardPrimitive.Positioner
       align={align}
       anchor={anchor}
-      className="z-50"
+      className={OVERLAY_LAYER_CLASS_NAMES.popup}
+      collisionPadding={OVERLAY_COLLISION_PADDING}
       data-slot="preview-card-positioner"
       sideOffset={sideOffset}
     >

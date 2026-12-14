@@ -95,7 +95,7 @@ export function ChatCitationsPlayground({
 }: {
   cassette?: Cassette;
   /** The transcript's density: the thread page's, or a document overlay's. */
-  density?: ComponentProps<typeof ChatThreadMessages>["assistantTextDensity"];
+  density?: ComponentProps<typeof ChatThreadMessages>["textDensity"];
   /** Suggestions the settled answer ends with, as a thread page gives them. */
   followUps?: SuggestedFollowupsProps | undefined;
 }) {
@@ -171,7 +171,7 @@ export function ChatCitationsPlayground({
           >
             <ChatThreadMessages
               activitySession={activitySession}
-              assistantTextDensity={density}
+              textDensity={density}
               isGenerating={frame.isGenerating}
               key={`run-${run}`}
               messages={frame.messages}

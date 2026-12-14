@@ -112,6 +112,8 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/folio-collab/**/*.ts",
   "apps/api/src/handlers/legal-resolve/**/*.ts",
   "apps/api/src/handlers/legal-reader/**/*.ts",
+  "apps/api/src/handlers/library/**/*.ts",
+  "apps/web/src/features/library/**/*.{ts,tsx}",
   "apps/api/src/handlers/invoice-links/**/*.ts",
   "apps/api/src/handlers/mcp/**/*.ts",
   "apps/api/src/handlers/me/**/*.ts",
@@ -399,6 +401,7 @@ export const RESULT_BOUNDARY_GLOBS = [
   "apps/api/src/lib/document-translation/run-queue.ts",
   "apps/api/src/lib/recording-transcription/run-queue.ts",
   "apps/api/src/lib/entity-deletion-cleanup-queue.ts",
+  "apps/api/src/lib/entities/deletion-cleanup-request.ts",
   "apps/api/src/lib/file-derivative-queue.ts",
   // BullMQ's worker fetch loop consumes the errors its fetch overrides rethrow.
   "apps/api/src/lib/bullmq-queue.ts",

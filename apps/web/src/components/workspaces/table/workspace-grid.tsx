@@ -1,5 +1,3 @@
-import { createContext, useContext } from "react";
-
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
@@ -22,6 +20,9 @@ export const WORKSPACE_TABLE_FRAME_CLASS = "relative h-full flex-1";
 /** A standalone table's scroller: rows and columns scroll together. */
 export const WORKSPACE_TABLE_SCROLL_CLASS =
   "scrollbar-subtle h-full overflow-auto";
+
+// Let the last row scroll past the floating controls without moving the header.
+export const SELECTION_SCROLL_CLEARANCE = "pb-20 scroll-pb-20";
 
 /** The grid itself: header rows over body rows, at the table's type size. */
 export const WORKSPACE_TABLE_GRID_CLASS = "relative flex flex-col text-sm";
@@ -120,33 +121,6 @@ export const WorkspaceGridCell = ({
     {...containPortalEvents(props)}
   />
 );
-
-/** The grid's column count (its `aria-colcount`), for a cell across them. */
-const WorkspaceGridColumnCountContext = createContext<number | undefined>(
-  undefined,
-);
-
-export const WorkspaceGridColumnCountProvider =
-  WorkspaceGridColumnCountContext.Provider;
-
-/**
- * A cell across every column of its row: it spans the grid's tracks and says
- * so to assistive tech, from the column count the grid itself announces.
- */
-export const WorkspaceGridSpanCell = ({
-  style,
-  ...props
-}: Omit<React.ComponentProps<"div">, "aria-colindex" | "aria-colspan">) => {
-  const columnCount = useContext(WorkspaceGridColumnCountContext);
-  return (
-    <WorkspaceGridCell
-      {...props}
-      aria-colindex={1}
-      aria-colspan={columnCount}
-      style={{ gridColumn: "1 / -1", ...style }}
-    />
-  );
-};
 
 export const WorkspaceGridFillerCell = ({
   className,

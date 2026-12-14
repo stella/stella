@@ -279,6 +279,7 @@
       "open": "Otevřít nabídku příloh a nástrojů",
       "openMcpSettings": "Otevřít nastavení MCP",
       "openSkills": "Otevřít nastavení dovedností",
+      "pinSkill": "Připnout dovednost „{name}“ k tomuto spisu",
       "referenceMatter": "Odkázat na tento spis",
       "searchFiles": "Hledat soubory",
       "searchMatters": "Hledat spisy",
@@ -291,7 +292,8 @@
         "rawSendMode": "Není k dispozici v anonymizovaných chatech",
         "reviewEdits": "Pro tuto dovednost přepněte úpravy na ruční kontrolu",
         "webSearch": "Pro tuto dovednost zapněte vyhledávání na webu"
-      }
+      },
+      "unpinSkill": "Odepnout dovednost „{name}“ od tohoto spisu"
     },
     "connectConnector": {
       "checkAction": "Ověřit připojení",
@@ -1195,7 +1197,7 @@
       "toggleOff": "Vypnout vyhledávání na webu",
       "toggleOn": "Zapnout vyhledávání na webu"
     },
-    "workedFor": "Pracovalo {duration}"
+    "workedFor": "Doba zpracování: {duration}"
   },
   "memory": {
     "addPlaceholder": "Přidejte poznámku, kterou si má asistent zapamatovat…",

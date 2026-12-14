@@ -210,6 +210,17 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "flow_definitions",
   "legal_reader_annotations",
   "legal_reader_answers",
+  "library_citation_occurrences",
+  "library_collection_works",
+  "library_collections",
+  "library_editions",
+  "library_editorial_coverages",
+  "library_ingestion_jobs",
+  "library_revision_parts",
+  "library_revisions",
+  "library_sections",
+  "library_source_files",
+  "library_works",
   "matter_counters",
   "matter_inbound_addresses",
   "notifications",
@@ -301,6 +312,23 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
     ],
     // Independent search history deletion barriers under one owner policy.
     ["search_history_country_clears", "search_history_tombstones"],
+    // Legal reader and organization-wide internal library tables, removed
+    // together in one statement.
+    [
+      "legal_reader_annotations",
+      "legal_reader_answers",
+      "library_citation_occurrences",
+      "library_collection_works",
+      "library_collections",
+      "library_editions",
+      "library_editorial_coverages",
+      "library_ingestion_jobs",
+      "library_revision_parts",
+      "library_revisions",
+      "library_sections",
+      "library_source_files",
+      "library_works",
+    ],
   ];
 
 /**

@@ -260,6 +260,15 @@ export const IntelligenceLibraryPendingView = ({
         />
       ),
     })),
+    {
+      key: "books",
+      label: (
+        <LibraryTabLabel
+          label={<PendingText barClassName="w-12" id="internalLibrary.title" />}
+          quietLabel={null}
+        />
+      ),
+    },
   ];
   const activeIndex = Math.max(
     0,

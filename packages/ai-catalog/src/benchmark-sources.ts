@@ -75,6 +75,7 @@ export const MODEL_BENCHMARK_SOURCES = {
   "gemini-3.1-pro-preview": [
     { sourceModelId: "Gemini 3.1 Pro Preview", reasoningEffort: null },
   ],
+  "openai/gpt-6.3-astra": [],
   "openai/gpt-6.2-astra": [],
   "openai/gpt-6.2-sol": [],
   "openai/gpt-6.1-sol": [],
@@ -128,6 +129,7 @@ export const MODEL_BENCHMARK_SOURCES = {
   "openai/gpt-5.4-mini": [
     { sourceModelId: "GPT-5.4 mini (High)", reasoningEffort: "high" },
   ],
+  "gpt-6.3-astra": [],
   "gpt-6.2-astra": [],
   "gpt-6.2-sol": [],
   "gpt-6.1-sol": [],
@@ -261,6 +263,7 @@ export const MODEL_UNRATED_REASON = {
   "gemini-4-neon": "too_new",
   "gemini-4-hydrogen": "too_new",
   "gemini-4-carbon": "too_new",
+  "openai/gpt-6.3-astra": "too_new",
   "openai/gpt-6.2-astra": "too_new",
   "openai/gpt-6.2-sol": "too_new",
   "openai/gpt-6.1-sol": "too_new",
@@ -272,6 +275,7 @@ export const MODEL_UNRATED_REASON = {
   "google/gemini-3.1-pro-preview": "named_default_effort",
   "anthropic/claude-sonnet-5.5": "too_new",
   "anthropic/claude-sonnet-4.6": "named_default_effort",
+  "gpt-6.3-astra": "too_new",
   "gpt-6.2-astra": "too_new",
   "gpt-6.2-sol": "too_new",
   "gpt-6.1-sol": "too_new",

@@ -160,7 +160,7 @@ export const DocumentSwitcher = ({
       </TooltipRoot>
       <PopoverPopup align="start" className="w-80" padding="none">
         <Command mode="none" onValueChange={setQuery} value={query}>
-          <div className="border-b px-2.5 py-2">
+          <div className="border-b px-3 py-2">
             <CommandInput
               aria-label={label}
               autoFocus

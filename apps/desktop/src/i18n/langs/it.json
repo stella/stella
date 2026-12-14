@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Attività: interrotta · Attività salvata illeggibile",
     "checkForUpdates": "Controlla gli aggiornamenti",
     "dictate": "Dettatura",
+    "dictateInWindow": "Detta nella finestra",
     "dictationCancel": "Annulla la dettatura",
     "dictationFix": "Correggi l’ultima dettatura…",
     "dictationHint": "Tieni premuto {key} per dettare",

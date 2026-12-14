@@ -247,9 +247,19 @@
     "installing": "Notiek instalēšana…",
     "invite": "Uzaicināt",
     "invoices": "Rēķini",
+    "itemTypeExamples": {
+      "event": "Klients paziņojumu par līguma izbeigšanu saņēma 12. decembrī.",
+      "fact": "Līgums ir noslēgts uz nenoteiktu laiku.",
+      "issue": "Kas parakstīja līgumu piegādātāja vārdā?",
+      "requirement": "Paziņojums par līguma izbeigšanu jāsniedz rakstveidā.",
+      "task": "Nosūtīt paziņojumu par līguma izbeigšanu."
+    },
+    "itemTypeMore": "Citi ieraksti",
     "itemTypeValues": {
       "event": "Notikums",
-      "requirement": "Prasība"
+      "fact": "Ko mēs zinām",
+      "issue": "Kas jānoskaidro",
+      "requirement": "Kas jāievēro"
     },
     "key": "Taustiņš",
     "kind": "Veids",
@@ -758,7 +768,7 @@
     "contacts": "Kontakti",
     "goToMatters": "Doties uz lietām",
     "inbox": "Iesūtne",
-    "knowledge": "Analītika",
+    "knowledge": "Bibliotēka",
     "openClipboardHistory": "Atvērt starpliktuves vēsturi",
     "pinned": "Piesprausts",
     "recentMatters": "Nesenās lietas",

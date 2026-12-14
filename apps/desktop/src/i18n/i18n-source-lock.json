@@ -1470,6 +1470,7 @@
   "tray.activityStoppedStoreUnreadable": "Activity: Stopped · Saved activity unreadable",
   "tray.checkForUpdates": "Check for updates",
   "tray.dictate": "Dictate",
+  "tray.dictateInWindow": "Dictate in window",
   "tray.dictationCancel": "Cancel dictation",
   "tray.dictationFix": "Fix last dictation…",
   "tray.dictationHint": "Hold {key} to dictate",

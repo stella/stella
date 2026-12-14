@@ -247,9 +247,19 @@
     "installing": "Telepítés folyamatban…",
     "invite": "Meghívás",
     "invoices": "Számlák",
+    "itemTypeExamples": {
+      "event": "Az ügyfél december 12-én átvette a felmondást.",
+      "fact": "A szerződés határozatlan idejű.",
+      "issue": "Ki írta alá a szerződést a beszállító nevében?",
+      "requirement": "A felmondást írásba kell foglalni.",
+      "task": "Elküldeni a felmondást."
+    },
+    "itemTypeMore": "További bejegyzések",
     "itemTypeValues": {
       "event": "Esemény",
-      "requirement": "Követelmény"
+      "fact": "Amit tudunk",
+      "issue": "Amit ki kell deríteni",
+      "requirement": "Amit be kell tartani"
     },
     "key": "Billentyű",
     "kind": "Fajta",
@@ -758,7 +768,7 @@
     "contacts": "Kapcsolatok",
     "goToMatters": "Ügyekhez",
     "inbox": "Beérkezett",
-    "knowledge": "Analitika",
+    "knowledge": "Könyvtár",
     "openClipboardHistory": "Vágólapelőzmények megnyitása",
     "pinned": "Rögzített",
     "recentMatters": "Legutóbbi ügyek",

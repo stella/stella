@@ -17,6 +17,7 @@ import {
   resetMetricLineSinkForTesting,
   setMetricLineSinkForTesting,
 } from "@/api/lib/observability/request-metrics";
+import { reportPublicReadSlotWait } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { SYNTHETIC_PRINCIPAL } from "@/api/lib/synthetic-principal/constants";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
@@ -266,6 +267,53 @@ test.each([
       )
       .find((record) => record.event === "mcp.request.phases");
     expect(phaseRecord?.toolName).toBe(toolCallRecord?.attributes?.["tool"]);
+  },
+);
+
+test.each([
+  { waits: [], logged: undefined, recorded: undefined },
+  { waits: [0], logged: 0, recorded: 0 },
+  { waits: [300.4, 250.4], logged: 551, recorded: 550 },
+])(
+  "a call's log line and metric carry its wait for a slot: $waits",
+  async ({ waits, logged, recorded }) => {
+    const logRecords: LogRecord[] = [];
+    const metricLines: string[] = [];
+    installRecordingAnalytics();
+    setLogSinkForTesting((record) => {
+      logRecords.push(record);
+    });
+    setMetricLineSinkForTesting((line) => {
+      metricLines.push(line);
+    });
+    await observeMcpRequest({
+      method: "tools/call",
+      mode: "default",
+      run: async () =>
+        await observeMcpToolCall({
+          context: customerContext(),
+          mode: "default",
+          toolName: "read_statute",
+          run: async () => {
+            for (const waitedMs of waits) {
+              reportPublicReadSlotWait(waitedMs);
+            }
+            return await Promise.resolve(result());
+          },
+        }),
+    });
+    const attributes = logRecords.find(
+      ({ message }) => message === "mcp.tool_call.completed",
+    )?.attributes;
+    expect(attributes).toBeDefined();
+    expect(attributes?.["slot_wait_ms"]).toBe(logged);
+    const phases = metricLines
+      .map((line) =>
+        asTestRaw<{ event?: unknown; slotWait?: unknown }>(JSON.parse(line)),
+      )
+      .find((record) => record.event === "mcp.request.phases");
+    expect(phases).toBeDefined();
+    expect(phases?.slotWait).toBe(recorded);
   },
 );
 

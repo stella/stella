@@ -411,7 +411,9 @@ export const expandTranscript = async (page: Page) => {
  * the server has settled it, which the last words of its answer do not.
  */
 export const expectTurnsFinished = async (page: Page, count: number) => {
-  await expect(transcript(page).getByText(/^Worked for/u)).toHaveCount(count, {
+  await expect(
+    transcript(page).locator("[data-chat-turn-duration]"),
+  ).toHaveCount(count, {
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 };

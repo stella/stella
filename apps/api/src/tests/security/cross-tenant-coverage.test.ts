@@ -175,7 +175,22 @@ type DatedWaiver = {
  * until then names the dedicated tests that cover the domain; the guard checks
  * those tests exist and fails once the date has passed.
  */
-const DATED_CROSS_TENANT_WAIVERS: Record<string, DatedWaiver> = {};
+const DATED_CROSS_TENANT_WAIVERS: Record<string, DatedWaiver> = {
+  library: {
+    reason: WAIVER_REASON.isolatedOutsideRlsHarness,
+    expiresOn: "2026-12-31",
+    substituteTests: [
+      {
+        file: "handlers/library/library.db.test.ts",
+        titles: [
+          "enforces org-level RLS across all seven library tables and cascades deletion",
+          "supports section-scoped library-edition annotations with org RLS, visibility, and work cascade",
+          "resolves hierarchical provision and decision backlinks across active revisions with org RLS",
+        ],
+      },
+    ],
+  },
+};
 
 const waivedDomains = [
   ...Object.keys(CROSS_TENANT_WAIVERS),

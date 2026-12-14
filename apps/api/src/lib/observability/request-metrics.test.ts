@@ -151,6 +151,29 @@ test("a tools/call phase record says whether the call ran over its budget", () =
   });
 });
 
+test("a phase record tells the wait for a slot apart from the work", () => {
+  const record = (slotWaitMs?: number) =>
+    buildMcpRequestMetricRecord({
+      method: "tools/call",
+      mode: "default",
+      overlap: false,
+      path: "modern",
+      phases: {
+        auth: 0,
+        context: 0,
+        server_build: 0,
+        tool_projection: 0,
+        dispatch: 900,
+      },
+      queryCount: 0,
+      totalMs: 900,
+      ...(slotWaitMs === undefined ? {} : { slotWaitMs }),
+    });
+  expect(record(600.7)).toMatchObject({ dispatch: 900, slotWait: 600 });
+  expect(record(0)).toMatchObject({ slotWait: 0 });
+  expect(record()).not.toHaveProperty("slotWait");
+});
+
 test("MCP phase records are integral, non-overlapping, and bounded", () => {
   const freeText = "private caller supplied text";
   const record = buildMcpRequestMetricRecord({

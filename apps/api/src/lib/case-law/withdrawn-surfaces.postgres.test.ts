@@ -854,7 +854,14 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
               .limit(1),
         );
         expect(JSON.stringify(persisted)).toContain(secret);
-        return { chatRunLogEntries: entries, chatRunLogs: entries };
+        return {
+          chatRunLogEntries: entries,
+          chatRunLogs: entries,
+          libraryCitationOccurrences: {
+            kind: "reference-only",
+            marker,
+          },
+        };
       },
   };
   type ExercisedStores = {

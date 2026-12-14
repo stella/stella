@@ -465,10 +465,11 @@ describe("checking a synced link", () => {
 
     await runPoll(graph.fetch, at(1));
     await runPoll(graph.fetch, at(2));
-    // The pull reads the item once more, unconditionally, then its bytes.
+    // The pull revalidates the last synced revision. Using the newer tag
+    // seen by the poll here would skip the download.
     expect(itemReads(graph)).toEqual([
       TAGS.original.eTag,
-      null,
+      TAGS.original.eTag,
       TAGS.edited.eTag,
       TAGS.edited.eTag,
     ]);

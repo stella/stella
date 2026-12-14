@@ -71,6 +71,7 @@
     "./mcp-chat-tool-policy": "./src/mcp-chat-tool-policy.gen.ts",
     "./untrusted-content-fence": "./src/untrusted-content-fence.ts",
     "./audit-log": "./src/audit-log.ts",
+    "./library": "./src/library.ts",
     "./legal-holds": "./src/legal-holds.ts",
     "./matter-visibility": "./src/matter-visibility.ts",
     "./model-run-caps": "./src/model-run-caps.ts",
@@ -369,7 +370,7 @@
     "@stll/time": "0.5.0",
     "@stll/uuid-codec": "workspace:*",
     "@tanstack/ai": "catalog:",
-    "@valibot/to-json-schema": "^1.8.0",
+    "@valibot/to-json-schema": "^1.8.1",
     "better-result": "catalog:",
     "valibot": "catalog:"
   },

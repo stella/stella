@@ -34,6 +34,7 @@ import {
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { workspaceTableAdapter } from "@/lib/workspaces/table-adapter";
 import { mergeLayout } from "@/lib/workspaces/view-layout";
+import { TableWithUploadFooter } from "@/routes/_protected.workspaces/$workspaceId/-components/bottom-row";
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
 import { GroupedTableLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout";
 import { isGroupedTableView } from "@/routes/_protected.workspaces/$workspaceId/-components/table/pending-table-columns.logic";
@@ -178,7 +179,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
     state: tableState.state,
     ...tableState.listeners,
   });
-  const rowHost = useEntityRowHost({ workspaceId, table, addRow: true });
+  const { rowHost, startEditing } = useEntityRowHost({ workspaceId });
 
   if (table.getRowModel().rows.length === 0) {
     return (
@@ -212,16 +213,21 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
       view={{ workspaceId, viewId: view.id }}
     >
       <FindHighlightScope highlight={find.highlight}>
-        <WorkspaceTable
-          hasNextPage={hasNextPage}
-          isFetchingNextPage={isFetchingNextPage}
-          onLoadMore={() => {
-            detached(fetchNextPage(), "table-layout.fetch-next-page");
-          }}
-          rowHost={rowHost}
-          table={table}
-          contentMode={tableState.contentMode}
-        />
+        <TableWithUploadFooter
+          onFolderCreated={startEditing}
+          workspaceId={workspaceId}
+        >
+          <WorkspaceTable
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            onLoadMore={() => {
+              detached(fetchNextPage(), "table-layout.fetch-next-page");
+            }}
+            rowHost={rowHost}
+            table={table}
+            contentMode={tableState.contentMode}
+          />
+        </TableWithUploadFooter>
       </FindHighlightScope>
       {TableDevtoolsGate ? (
         <Suspense fallback={null}>

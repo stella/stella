@@ -4,8 +4,10 @@ import type { ReactElement } from "react";
 import type { RouteComponent } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
+  BellIcon,
   HelpCircleIcon,
   NewChatIcon,
   PanelLeftIcon,
@@ -37,7 +39,10 @@ import {
   SIDEBAR_WIDTH_PX,
 } from "@/components/sidebar-sizing";
 import { StellaWordmarkArabic } from "@/components/stella-wordmark";
-import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav";
+import {
+  getWorkspacePrimaryNavItems,
+  layoutMemberSidebar,
+} from "@/components/workspace-primary-nav";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
@@ -45,7 +50,7 @@ import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launc
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
 import { rememberedTimeBillingAccess } from "@/lib/workspaces/time-billing-access-memory";
 
-type PrimaryNavItem = ReturnType<typeof getWorkspacePrimaryNavItems>[number];
+type PrimaryNavItem = ReturnType<typeof layoutMemberSidebar>["rows"][number];
 
 const neverChanges = () => () => undefined;
 
@@ -65,7 +70,7 @@ const neverChanges = () => () => undefined;
 const usePendingNavItems = (
   inspectorScope: InspectorStorageScope | undefined,
   timeBillingHint: boolean,
-): readonly PrimaryNavItem[] => {
+) => {
   const includeInbox = usePublicShellInboxEntryEnabled();
   const includeTimesheets = useSyncExternalStore(
     neverChanges,
@@ -222,6 +227,8 @@ function ProtectedPendingSkeletonContent({
       inspectorPaneOpen: paneRequested,
       viewportWidth,
     });
+  const { headerSearch, rows } = layoutMemberSidebar(navItems, !sidebarOpen);
+  const showBell = navItems.some((item) => item.id === "inbox");
   const paneSize = {
     desiredWidth: prefs.inspectorWidth,
     sidebarWidth: sidebarOpen ? SIDEBAR_WIDTH_PX : SIDEBAR_WIDTH_ICON_PX,
@@ -254,16 +261,26 @@ function ProtectedPendingSkeletonContent({
         <div
           className={cn(
             "flex shrink-0 items-center border-b",
-            sidebarOpen ? "justify-between ps-3 pe-2" : "justify-center",
+            sidebarOpen ? "ps-3 pe-2" : "justify-center",
             TOOLBAR_ROW_HEIGHT,
           )}
         >
           {sidebarOpen ? (
             <>
-              <StellaWordmarkLatin className="h-5 w-auto rtl:hidden" />
-              <StellaWordmarkArabic className="hidden h-5 w-auto rtl:block" />
+              <StellaWordmarkLatin className="me-auto h-5 w-auto rtl:hidden" />
+              <StellaWordmarkArabic className="me-auto hidden h-5 w-auto rtl:block" />
             </>
           ) : null}
+          {headerSearch && (
+            <ButtonFace size="icon" variant="ghost">
+              <headerSearch.icon className="size-4" />
+            </ButtonFace>
+          )}
+          {sidebarOpen && showBell && (
+            <ButtonFace size="icon-sm" variant="ghost">
+              <BellIcon className="size-4" />
+            </ButtonFace>
+          )}
           <span
             className={cn(
               "text-muted-foreground grid place-items-center",
@@ -273,21 +290,41 @@ function ProtectedPendingSkeletonContent({
             <PanelLeftIcon className="size-4" />
           </span>
         </div>
+        {!sidebarOpen && showBell && (
+          <div className="flex h-11 shrink-0 items-center justify-center">
+            <ButtonFace size="icon-sm" variant="ghost">
+              <BellIcon className="size-4" />
+            </ButtonFace>
+          </div>
+        )}
         <div className="flex flex-col gap-1 p-2">
-          {navItems.map((item) => (
-            <div
-              className="flex h-8 items-center gap-2 px-2 text-sm"
-              data-nav-item={item.id}
-              key={item.id}
-            >
-              <item.icon className="text-muted-foreground size-4 shrink-0" />
+          {rows.map((item) => {
+            const text = (
               <NavItemText
                 intlMounted={intlMounted}
                 labelKey={item.labelKey}
                 sidebarOpen={sidebarOpen}
               />
-            </div>
-          ))}
+            );
+            return (
+              <div data-nav-item={item.id} key={item.id}>
+                {item.id === "chat" ? (
+                  <ButtonFace
+                    size={item.button.size}
+                    variant={item.button.variant}
+                  >
+                    <item.icon className="size-4" />
+                    {text}
+                  </ButtonFace>
+                ) : (
+                  <div className="flex h-8 items-center gap-2 px-2 text-sm">
+                    <item.icon className="text-muted-foreground size-4 shrink-0" />
+                    {text}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
         {sidebarOpen && (
           <div className="flex flex-col gap-1 border-t p-2">

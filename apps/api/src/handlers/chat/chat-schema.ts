@@ -226,6 +226,16 @@ export const activeStatuteSchema = activeContextSchema({
   documentId: resourceIdSchema("legislationDocument"),
 });
 
+/**
+ * The internal library book edition open in the library reader. Only the
+ * edition id travels: the work's metadata, active revision outline, and
+ * reader annotations are resolved server-side under the caller's org RLS.
+ */
+export const activeLibraryEditionSchema = activeContextSchema({
+  editionId: resourceIdSchema("libraryEdition"),
+  sectionId: v.exactOptional(resourceIdSchema("librarySection")),
+});
+
 export const activeExternalSchema = activeContextSchema({
   connectorSlug: v.exactOptional(v.string()),
   provider: v.exactOptional(v.string()),
@@ -354,6 +364,7 @@ const sendMessageCommonProperties = {
   activeTemplate: v.exactOptional(activeTemplateSchema),
   activeDecision: v.exactOptional(activeDecisionSchema),
   activeExternal: v.exactOptional(activeExternalSchema),
+  activeLibraryEdition: v.exactOptional(activeLibraryEditionSchema),
   activeSkill: v.exactOptional(activeSkillSchema),
   activeStatute: v.exactOptional(activeStatuteSchema),
   browserExtension: v.exactOptional(browserExtensionSchema),
@@ -564,6 +575,9 @@ export type IncomingActiveDraft = v.InferOutput<typeof activeDraftSchema>;
 export type IncomingActiveTemplate = v.InferOutput<typeof activeTemplateSchema>;
 export type IncomingActiveDecision = v.InferOutput<typeof activeDecisionSchema>;
 export type IncomingActiveExternal = v.InferOutput<typeof activeExternalSchema>;
+export type IncomingActiveLibraryEdition = v.InferOutput<
+  typeof activeLibraryEditionSchema
+>;
 export type IncomingActiveStatute = v.InferOutput<typeof activeStatuteSchema>;
 
 /**
@@ -579,6 +593,7 @@ export const ACTIVE_CONTEXT_SCHEMAS = {
   activeDraft: activeDraftSchema,
   activeExternal: activeExternalSchema,
   activeFile: activeFileSchema,
+  activeLibraryEdition: activeLibraryEditionSchema,
   activeSkill: activeSkillSchema,
   activeStatute: activeStatuteSchema,
   activeTemplate: activeTemplateSchema,

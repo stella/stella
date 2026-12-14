@@ -50,7 +50,6 @@ export const WeekNavigator = ({
       }
       range={
         <DatePickerPopover
-          className="w-auto"
           hideClear
           onChange={(value) => {
             if (value !== null) {
@@ -63,6 +62,7 @@ export const WeekNavigator = ({
             end: format.dateTime(plainDateEpoch(week.end), SHORT_DATE),
           })}
           value={date}
+          variant="toolbar"
         />
       }
       next={

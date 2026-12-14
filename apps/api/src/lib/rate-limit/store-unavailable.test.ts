@@ -151,7 +151,7 @@ test("every fail-closed counter is owned by the shared unavailable outcome", asy
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const sources = new Map<string, string>();
   for await (const path of new Bun.Glob("**/*.ts").scan(root)) {
-    if (path.endsWith(".test.ts")) {
+    if (path.endsWith(".test.ts") || path.endsWith(".tear.ts")) {
       continue;
     }
     sources.set(path, await readFile(`${root}/${path}`, "utf-8"));

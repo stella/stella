@@ -110,6 +110,7 @@ import type {
   IncomingActiveDraft,
   IncomingActiveExternal,
   IncomingActiveFile,
+  IncomingActiveLibraryEdition,
   IncomingActiveStatute,
   IncomingActiveTemplate,
   IncomingUserContext,
@@ -3785,6 +3786,7 @@ export const createSendMessage = (
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
           activeFile: boundActiveFile,
+          activeLibraryEdition: body.activeLibraryEdition,
           activeSkillContext: validationActiveSkillContext,
           activeStatute: body.activeStatute,
           activeTemplate: body.activeTemplate,
@@ -4428,6 +4430,7 @@ type PrepareChatContextProps = {
   activeDraft: IncomingActiveDraft | undefined;
   activeExternal: IncomingActiveExternal | undefined;
   activeFile: IncomingActiveFile | undefined;
+  activeLibraryEdition?: IncomingActiveLibraryEdition | undefined;
   activeSkillContext: ActiveChatSkillContext | null;
   activeStatute: IncomingActiveStatute | undefined;
   activeTemplate: IncomingActiveTemplate | undefined;
@@ -4538,6 +4541,7 @@ const prepareChatContext = async ({
   activeDraft,
   activeExternal,
   activeFile,
+  activeLibraryEdition,
   activeSkillContext,
   activeStatute,
   activeTemplate,
@@ -4585,6 +4589,7 @@ const prepareChatContext = async ({
         activeDraft,
         activeExternal,
         activeFile,
+        activeLibraryEdition,
         activeSkillContext,
         activeStatute,
         activeTemplate,

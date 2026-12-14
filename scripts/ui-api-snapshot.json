@@ -1152,7 +1152,10 @@
     ],
     "./dialog-context": ["DialogProvider", "useDialogLabels"],
     "./directional-icon": ["DirectionalIcon"],
-    "./document-identity-badge": ["DocumentIdentityBadge"],
+    "./document-identity-badge": [
+      "DocumentIdentityBadge",
+      "DocumentRailReference"
+    ],
     "./document-identity-badge.logic": [
       "COURT_TIER_WEIGHT",
       "caseNumberIdentityLabels",
@@ -2258,7 +2261,7 @@
       "search-child"
     ],
     "DatePickerPopover.size": ["compact", "touch"],
-    "DatePickerPopover.variant": ["field", "inline"],
+    "DatePickerPopover.variant": ["field", "inline", "toolbar"],
     "DateRangeFilter.layer": [
       "chrome",
       "chrome-raised",
@@ -2269,7 +2272,7 @@
     ],
     "DateRangeFilter.orientation": ["horizontal", "vertical"],
     "DateRangeFilter.size": ["compact", "touch"],
-    "DateRangeFilter.variant": ["field", "inline"],
+    "DateRangeFilter.variant": ["field", "inline", "toolbar"],
     "DetailsGrid.density": ["compact", "default"],
     "DetailsGrid.labelWidth": ["auto", "lg", "md", "sm"],
     "DetailsGrid.orientation": ["auto", "horizontal", "vertical"],

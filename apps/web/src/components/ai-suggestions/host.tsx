@@ -21,6 +21,7 @@ import type {
   RefObject,
 } from "react";
 
+import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -42,6 +43,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  Maximize2Icon,
   MessageSquareIcon,
   UserIcon,
 } from "@stll/ui/icons";
@@ -68,10 +70,13 @@ import {
   isPressOutsideDockedChat,
 } from "@/components/chat/docked-chat-stack";
 import { DockedComposer } from "@/components/chat/docked-composer";
+import { FLOATING_GLASS_CLASS } from "@/components/floating-surface";
 import { PromptEditorContent } from "@/components/prompt-editor";
 import { usePulse } from "@/hooks/use-pulse";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { chatThreadRoute } from "@/lib/chat-thread-ref";
+import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import type { ComposerSkillChatContext } from "@/lib/prompts/chat-skill-availability.logic";
 import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
@@ -344,11 +349,9 @@ type ChatThreadCardProps = {
   /** Scroll container ref for the transcript inside the card. */
   scrollRef: RefObject<HTMLDivElement | null>;
   onCollapse: () => void;
-  /**
-   * Optional title area at the start of the header row (e.g. the thread's
-   * rename affordance). Optional because Template Studio renders this card
-   * without a header beyond the collapse control.
-   */
+  /** A local thread id can exist before there is a conversation to open. */
+  persistedThread: ChatThreadRef | null;
+  /** Only the file overlay offers a rename affordance. */
   titleSlot?: ReactNode | undefined;
   children: ReactNode;
 };
@@ -365,6 +368,7 @@ type ChatThreadCardProps = {
 export const ChatThreadCard = ({
   scrollRef,
   onCollapse,
+  persistedThread,
   titleSlot,
   children,
 }: ChatThreadCardProps) => {
@@ -406,12 +410,9 @@ export const ChatThreadCard = ({
       <div
         aria-label={t("chat.aiThread")}
         className={cn(
-          "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl border",
-          "bg-popover/90 border-border text-popover-foreground",
-          "[backdrop-filter:blur(18px)_saturate(160%)] [-webkit-backdrop-filter:blur(18px)_saturate(160%)]",
+          "relative flex max-h-[min(45dvh,380px)] min-h-0 w-full flex-col overflow-hidden rounded-2xl",
+          FLOATING_GLASS_CLASS,
           "before:bg-foreground/[0.06] before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
-          "hover:bg-popover focus-within:bg-popover",
-          "shadow-[0_1px_2px_rgb(0_0_0/0.06),0_20px_64px_rgb(0_0_0/0.18)]",
           "animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 motion-reduce:animate-none",
         )}
         ref={watchOutsidePresses}
@@ -425,6 +426,17 @@ export const ChatThreadCard = ({
             <div className="flex min-w-0 flex-1 items-center ps-1.5">
               {titleSlot}
             </div>
+          )}
+          {persistedThread && (
+            <Button
+              aria-label={t("inspector.openChat")}
+              render={<Link {...chatThreadRoute(persistedThread)} />}
+              size="icon-xs"
+              tooltip={t("inspector.openChat")}
+              variant="ghost"
+            >
+              <Maximize2Icon aria-hidden="true" className="size-3.5" />
+            </Button>
           )}
           <ThreadCardCollapseButton
             cue={{ seq: collapseCueSeq, shown: collapseCueShown }}
@@ -811,7 +823,7 @@ export const PromptBar = (props: PromptBarProps) => {
                 >
                   <Button
                     aria-keyshortcuts="Tab"
-                    className="text-foreground h-9 gap-2.5 rounded-full px-3 text-[13px] font-medium"
+                    className="text-foreground h-9 gap-2.5 rounded-full px-3"
                     onClick={() => submitPreset(preset)}
                     size="sm"
                     type="button"
@@ -1120,7 +1132,7 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
 
       {display ? (
         <>
-          <div className="bg-muted text-foreground mt-2 rounded-md px-2.5 py-1.5 text-[13px] leading-snug text-pretty wrap-break-word">
+          <div className="bg-muted text-foreground mt-2 rounded-md px-2.5 py-1.5 text-sm leading-snug text-pretty wrap-break-word">
             <span className="decoration-foreground-ghost line-through">
               {suggestion.originalText}
             </span>
@@ -1131,7 +1143,7 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
         </>
       ) : (
         <>
-          <div className="bg-muted text-muted-foreground mt-2 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-[12.5px] leading-snug text-pretty wrap-break-word">
+          <div className="bg-muted text-muted-foreground mt-2 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-sm leading-snug text-pretty wrap-break-word">
             <div className="flex gap-1.5">
               <span
                 className="text-muted-foreground w-3 shrink-0 text-center tabular-nums"
@@ -1144,7 +1156,7 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
               </span>
             </div>
           </div>
-          <div className="bg-muted text-foreground mt-1 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-[12.5px] leading-snug text-pretty wrap-break-word">
+          <div className="bg-muted text-foreground mt-1 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-sm leading-snug text-pretty wrap-break-word">
             <div className="flex gap-1.5">
               <span
                 className="text-muted-foreground w-3 shrink-0 text-center tabular-nums"

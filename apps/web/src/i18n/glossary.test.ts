@@ -70,3 +70,12 @@ test("the contact action names a contact in every language", async () => {
     );
   }
 });
+
+test("the knowledge navigation item names the library in every language", async () => {
+  for (const lang of UI_LOCALES) {
+    const messages = await messagesFor(lang);
+    expect(messageAt(messages, "navigation.knowledge")).not.toMatch(
+      /analyt|analit|analīt|analüüt|intellig|intelig|الذكاء/iu,
+    );
+  }
+});

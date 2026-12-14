@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import {
@@ -42,6 +43,7 @@ import { PropertyIcon } from "@stll/workspace-ui/property-icon";
 
 import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
 import { FolderExpandToggle } from "@/components/file-tree/folder-expand-toggle";
+import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-controls";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
@@ -75,12 +77,7 @@ import {
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import type {
-  ViewLayout,
-  WorkspaceEntity,
-  WorkspaceProperty,
-  WorkspaceView,
-} from "@/lib/types";
+import type { ViewLayout, WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
@@ -93,11 +90,13 @@ import {
   propertiesKeys,
   propertiesOptions,
 } from "@/lib/workspaces/queries/properties";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { useTableStore } from "@/lib/workspaces/table-store";
 import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
+import { selectedColumnRun } from "@/routes/_protected.workspaces/$workspaceId/-components/property-popover.logic";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
 import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import { admitsOnlyTaskKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
@@ -133,22 +132,41 @@ type ViewToolbarProps = {
   workspaceId: string;
 };
 
+function useViewActions(view: WorkspaceView, workspaceId: string) {
+  const propertiesQuery = useQuery(
+    resourceQueryOptions(propertiesOptions(workspaceId), {
+      resources: [RESOURCE_TYPE.PROPERTY],
+      scope: { type: "workspace", workspaceId },
+    }),
+  );
+  const propertiesView = queryView(propertiesQuery);
+  const properties =
+    propertiesView.type === "items" ? propertiesView.items : [];
+  const selectedEntities = useTableStore(
+    (s) => s.selectedEntities[workspaceId]?.[view.id],
+  );
+  const aiProperties =
+    view.layout.type === "table"
+      ? properties.filter(
+          (property) =>
+            property.tool.type === "ai-model" &&
+            !view.layout.hiddenProperties.includes(property.id),
+        )
+      : [];
+
+  return { propertiesView, properties, selectedEntities, aiProperties };
+}
 export const ViewToolbar = ({
   paneRef,
   view,
   workspaceId,
 }: ViewToolbarProps) => {
-  const propertiesQuery = useQuery(propertiesOptions(workspaceId));
-  const propertiesView = queryView(propertiesQuery);
-  const properties =
-    propertiesView.type === "items" ? propertiesView.items : [];
+  const { propertiesView, properties, selectedEntities, aiProperties } =
+    useViewActions(view, workspaceId);
   const updateView = useUpdateView(workspaceId);
   const { filters, sorts, hiddenProperties } = view.layout;
   const folderState = useWorkspaceStore((s) => s.folderState);
   const toggleAllFolders = useWorkspaceStore((s) => s.toggleAllFolders);
-  const selectedEntities = useTableStore(
-    (s) => s.selectedEntities[workspaceId]?.[view.id],
-  );
   // Assignee sub-grouping needs a board scoped to tasks alone (see
   // kanban-view.logic.ts's `assigneeGroup`); a view admitting several kinds,
   // or one that does not provably restrict its kinds, does not offer it.
@@ -161,15 +179,6 @@ export const ViewToolbar = ({
     });
   };
   const columnToggleGroups = useMatterColumnToggleGroups(properties);
-  const aiProperties =
-    view.layout.type === "table"
-      ? properties.filter(
-          (property) =>
-            property.tool.type === "ai-model" &&
-            !hiddenProperties.includes(property.id),
-        )
-      : [];
-
   return (
     <ViewToolbarChrome data-slot="workspace-view-toolbar">
       <QueryViewFeedback view={propertiesView} />
@@ -336,34 +345,16 @@ export const ViewToolbar = ({
           />
         </>
       )}
-
-      {view.layout.type === "table" && (
-        <SelectionActions
-          aiProperties={aiProperties}
-          selectedEntities={selectedEntities}
-          workspaceId={workspaceId}
-        />
-      )}
     </ViewToolbarChrome>
   );
 };
 
-type SelectionActionsProps = {
-  aiProperties: readonly WorkspaceProperty[];
-  selectedEntities: WorkspaceEntity[] | undefined;
-  workspaceId: string;
-};
-
-/**
- * Secondary actions for the current row selection (delete, copy/move
- * to matter, download, …). Reuses the row actions menu so the
- * toolbar and the row context menu cannot drift apart.
- */
-const SelectionActions = ({
-  aiProperties,
-  selectedEntities,
+export const SelectionActions = ({
+  view,
   workspaceId,
-}: SelectionActionsProps) => {
+}: Pick<ViewToolbarProps, "view" | "workspaceId">) => {
+  const { aiProperties, selectedEntities } = useViewActions(view, workspaceId);
+  const setRowSelection = useTableStore((s) => s.setRowSelection);
   const t = useTranslations();
   const startWorkflow = useStartWorkflow(workspaceId);
   const [isRunningAIColumns, setIsRunningAIColumns] = useState(false);
@@ -371,19 +362,19 @@ const SelectionActions = ({
   if (!firstSelected || selectedEntities === undefined) {
     return null;
   }
-  const selectedRunRows = selectedEntities.filter(
-    (entity) => entity.kind !== "folder" && !entity.readOnly,
+  const run = selectedColumnRun(
+    selectedEntities,
+    aiProperties.map((property) => property.id),
   );
-  const aiPropertyIds = aiProperties.map((property) => property.id);
   const runSelectedAIColumns = async () => {
-    if (aiPropertyIds.length === 0 || selectedRunRows.length === 0) {
+    if (run.running || run.answers === 0) {
       return;
     }
     setIsRunningAIColumns(true);
     try {
       const result = await startWorkflow({
-        entityIds: selectedRunRows.map((entity) => entity.entityId),
-        propertyIds: aiPropertyIds,
+        entityIds: run.entityIds,
+        propertyIds: run.propertyIds,
       });
       if (!result) {
         return;
@@ -418,46 +409,37 @@ const SelectionActions = ({
   };
 
   return (
-    <div className="relative ms-auto flex items-center gap-1.5">
-      {/* The bulk actions behind the "…" menu stay invisible until a
-          row is selected, so nothing signals that selecting rows
-          unlocked them. This group only mounts once something is
-          selected, which makes mount the 0 → 1 transition: a double
-          tint blink then points at the count and the menu exactly
-          once per selection, without any timer state. */}
-      <div
-        aria-hidden
-        className="bg-primary/12 animate-attention-flash-twice pointer-events-none absolute -inset-x-1.5 -inset-y-1 rounded-md opacity-0 motion-reduce:animate-none"
-      />
-      <span className="text-muted-foreground relative text-xs">
-        {t("common.selectedCount", {
-          count: selectedEntities.length,
-        })}
-      </span>
-      {aiPropertyIds.length > 0 && (
-        <div className="flex flex-col items-start gap-0.5">
-          <AiColumnSelectionAction
-            columns={aiPropertyIds.length}
-            rows={selectedRunRows.length}
-            disabled={isRunningAIColumns || selectedRunRows.length === 0}
-            onRun={() =>
-              detached(
-                runSelectedAIColumns(),
-                "view-toolbar.run-selected-ai-columns",
-              )
-            }
-          />
-        </div>
-      )}
+    <FloatingSelectionBar
+      count={selectedEntities.length}
+      placement="above-footer"
+      onClear={() => setRowSelection({ workspaceId, viewId: view.id }, {})}
+    >
       <RowActions
         entity={firstSelected}
         selectedEntities={
           selectedEntities.length > 1 ? selectedEntities : undefined
         }
+        selectionActions
         triggerClassName="relative"
         workspaceId={workspaceId}
       />
-    </div>
+      {(run.answers > 0 || run.running) && (
+        <AiColumnSelectionAction
+          placement="floating"
+          answers={run.answers}
+          replacesAnswers={run.replacesAnswers}
+          columns={run.propertyIds.length}
+          rows={run.entityIds.length}
+          disabled={isRunningAIColumns || run.running}
+          onRun={() =>
+            detached(
+              runSelectedAIColumns(),
+              "view-toolbar.run-selected-ai-columns",
+            )
+          }
+        />
+      )}
+    </FloatingSelectionBar>
   );
 };
 

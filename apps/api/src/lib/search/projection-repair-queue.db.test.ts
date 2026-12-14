@@ -29,6 +29,7 @@ import {
 import type {
   SearchProjectionRepairClaim,
   SearchProjectionRepairDeps,
+  SearchProjectionRepairOutcome,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -255,6 +256,36 @@ test("a drained repair removes its row; a failed one backs off out of the batch"
   expect(await queueRows()).toHaveLength(1);
 });
 
+test("overlapping failures spend one retry and a late flush respects the delay", async () => {
+  const document = await seedEntity(
+    entityId(10),
+    await seedWorkspace(workspaceId(1)),
+  );
+  await enqueueEntitySearchRepairs(asTx(), [document]);
+  const log = emptyLog();
+  log.failing.add(document);
+  const deps = repairDeps(log);
+  const flush = async () =>
+    await flushSearchRepairs({ deps, kind: "entity", sourceIds: [document] });
+  const races: SearchProjectionRepairOutcome[] = [];
+  const outcome = await drainSearchProjectionRepairQueue({
+    deps: {
+      db: deps.db,
+      repair: {
+        ...deps.repair,
+        entity: async (claim) => {
+          races.push(await flush());
+          await deps.repair.entity(claim);
+        },
+      },
+    },
+  });
+  expect(races).toEqual([{ failed: 1, repaired: 0 }]);
+  expect(outcome).toEqual({ failed: 1, repaired: 0 });
+  expect(await queueRows()).toMatchObject([{ attempts: 1 }]);
+  expect(await flush()).toEqual({ failed: 0, repaired: 0 });
+});
+
 test("a permanently failing repair parks at the attempt cap and un-parks on a real edit", async () => {
   const matter = await seedWorkspace(workspaceId(1));
   const poison = await seedEntity(entityId(10), matter);
@@ -280,6 +311,15 @@ test("a permanently failing repair parks at the attempt cap and un-parks on a re
     await drainSearchProjectionRepairQueue({ deps: repairDeps(parked) }),
   ).toEqual({ failed: 0, repaired: 0 });
   expect(await queueRows()).toHaveLength(1);
+
+  expect(
+    await flushSearchRepairs({
+      deps: repairDeps(parked),
+      kind: "entity",
+      sourceIds: [poison],
+    }),
+  ).toEqual({ failed: 0, repaired: 0 });
+  expect(await queueRows()).toMatchObject([{ attempts: 8 }]);
 
   // A real edit re-marks the row, resetting the schedule and un-parking it.
   await enqueueEntitySearchRepairs(asTx(), [poison]);
@@ -427,35 +467,7 @@ test("a flush repairs only the sources it was handed", async () => {
   ]);
 });
 
-// The production collaborators, not recording stand-ins: each kind's rebuild
-// must read and write through the connection the drain was handed. The
-// projections are asserted in this database, so a rebuild that reached for
-// any other connection leaves them missing here.
-test("a drain rebuilds every projection kind on the connection it is handed", async () => {
-  const party = await seedContact(contactId(20));
-  const matter = await seedWorkspace(workspaceId(1));
-  await db
-    .update(workspaces)
-    .set({ clientId: party })
-    .where(eq(workspaces.id, matter));
-  const document = await seedEntity(entityId(10), matter);
-  const version = toSafeId<"entityVersion">(uuid(30));
-  await db.insert(entityVersions).values({
-    createdAt: SEED_AT,
-    entityId: document,
-    id: version,
-    versionNumber: 1,
-    workspaceId: matter,
-  });
-  await db
-    .update(entities)
-    .set({ currentVersionId: version })
-    .where(eq(entities.id, document));
-
-  await enqueueContactSearchRepairs(asTx(), [party]);
-  await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
-  await enqueueEntitySearchRepairs(asTx(), [document]);
-
+const productionRepairDeps = () => {
   // The rebuilds read through the relational API, so the handle carries the
   // production relations over the same client. `execute` yields a result
   // object on PGlite and a row array on the production driver; that is the
@@ -485,9 +497,83 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
     transaction: async (run: (tx: unknown) => Promise<unknown>) =>
       await relational.transaction(async (tx) => await run(shim(tx))),
   });
+  return createSearchProjectionRepairDeps(handed);
+};
+
+test("a second worker for a settled contact preserves a later matter retry", async () => {
+  const party = await seedContact(contactId(20));
+  const matter = await seedWorkspace(workspaceId(1));
+  await db
+    .update(workspaces)
+    .set({ clientId: party })
+    .where(eq(workspaces.id, matter));
+  await enqueueContactSearchRepairs(asTx(), [party]);
+  const deps = productionRepairDeps();
+  const failed = emptyLog();
+  failed.failing.add(matter);
+  const snapshots: Awaited<ReturnType<typeof queueRows>>[] = [];
+  const delayed = await drainSearchProjectionRepairQueue({
+    deps: {
+      db: deps.db,
+      repair: {
+        ...deps.repair,
+        contact: async (claim) => {
+          await flushSearchRepairs({
+            deps,
+            kind: "contact",
+            sourceIds: [party],
+          });
+          await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
+          await flushSearchRepairs({
+            deps: repairDeps(failed),
+            kind: "workspace",
+            sourceIds: [matter],
+          });
+          snapshots.push(await queueRows());
+          await deps.repair.contact(claim);
+        },
+      },
+    },
+  });
+  expect(delayed).toEqual({ failed: 0, repaired: 1 });
+  expect(snapshots).toMatchObject([
+    [{ kind: "workspace", sourceId: matter, attempts: 1 }],
+  ]);
+  expect(snapshots).toEqual([await queueRows()]);
+});
+
+// The production collaborators, not recording stand-ins: each kind's rebuild
+// must read and write through the connection the drain was handed. The
+// projections are asserted in this database, so a rebuild that reached for
+// any other connection leaves them missing here.
+test("a drain rebuilds every projection kind on the connection it is handed", async () => {
+  const party = await seedContact(contactId(20));
+  const matter = await seedWorkspace(workspaceId(1));
+  await db
+    .update(workspaces)
+    .set({ clientId: party })
+    .where(eq(workspaces.id, matter));
+  const document = await seedEntity(entityId(10), matter);
+  const version = toSafeId<"entityVersion">(uuid(30));
+  await db.insert(entityVersions).values({
+    createdAt: SEED_AT,
+    entityId: document,
+    id: version,
+    versionNumber: 1,
+    workspaceId: matter,
+  });
+  await db
+    .update(entities)
+    .set({ currentVersionId: version })
+    .where(eq(entities.id, document));
+
+  await enqueueContactSearchRepairs(asTx(), [party]);
+  await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
+  await enqueueEntitySearchRepairs(asTx(), [document]);
+
   expect(
     await drainSearchProjectionRepairQueue({
-      deps: createSearchProjectionRepairDeps(handed),
+      deps: productionRepairDeps(),
     }),
   ).toEqual({ failed: 0, repaired: 3 });
 

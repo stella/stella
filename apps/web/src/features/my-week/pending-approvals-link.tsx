@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
+
 import { queryView } from "@/lib/query-view.logic";
 import { timeApprovalPendingOptions } from "@/lib/workspaces/queries/time-approvals";
 
@@ -26,11 +28,10 @@ export const PendingApprovalsLink = ({
     return null;
   }
   return (
-    <Link
-      className="text-sm tabular-nums underline underline-offset-4"
-      to="/time/approvals"
-    >
-      {t("pending", { count: pending.items })}
-    </Link>
+    <Button render={<Link to="/time/approvals" />} size="sm" variant="link">
+      <span className="tabular-nums">
+        {t("pending", { count: pending.items })}
+      </span>
+    </Button>
   );
 };
