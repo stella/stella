@@ -72,7 +72,8 @@ describe.skipIf(!runEngineTests)("the configuration of", () => {
   const stage = Number(process.env["STELLA_CORPUS_ENGINE_TEST_STAGE"] ?? 0);
 
   // timeout: creates an index on a real engine.
-  test.each(SHAPES)(
+  // Each shape uses a distinct indexId, so attestations run concurrently.
+  test.concurrent.each(SHAPES)(
     "$name is admitted as the engine reports it",
     async ({ contract }) => {
       const { indexId, manifest } = contract;
