@@ -43,7 +43,6 @@ const parseBunIgnores = (source: string) => {
 type IgnorePolicy =
   | {
       readonly blocker: string;
-      readonly repositoryBlocker: string | undefined;
       readonly type: "upstream_blocker";
     }
   | {
@@ -62,7 +61,6 @@ const ignorePolicies = {
   },
   "@formatjs/icu-messageformat-parser": {
     blocker: "intl-messageformat",
-    repositoryBlocker: undefined,
     type: "upstream_blocker",
   },
   expo: {
@@ -345,21 +343,14 @@ describe("Dependabot dependency groups", () => {
             Bun.semver.satisfies(candidate, ignore.versions.at(0) ?? ""),
           ).toBe(true);
 
-          const blockerPaths = [
-            `${repositoryRoot}/node_modules/${policy.blocker}/package.json`,
-            ...(policy.repositoryBlocker === undefined
-              ? []
-              : [`${repositoryRoot}/${policy.repositoryBlocker}`]),
-          ];
-          const blockerRanges = await Promise.all(
-            blockerPaths.map(async (blockerPath) =>
-              readDeclaredRange(
-                await readManifest(blockerPath),
-                dependency,
-                blockerPath,
-              ),
+          const blockerPath = `${repositoryRoot}/node_modules/${policy.blocker}/package.json`;
+          const blockerRanges = [
+            readDeclaredRange(
+              await readManifest(blockerPath),
+              dependency,
+              blockerPath,
             ),
-          );
+          ];
           const unblocked = firstUnblockedIgnoredVersion({
             blockerRanges,
             ignoredCeiling: undefined,
