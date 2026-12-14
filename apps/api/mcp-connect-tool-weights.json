@@ -464,18 +464,18 @@
     {
       "name": "read_statute",
       "nameChars": 12,
-      "descriptionChars": 541,
-      "inputSchemaChars": 1050,
-      "totalChars": 1603,
-      "estimatedTokens": 622
+      "descriptionChars": 540,
+      "inputSchemaChars": 1053,
+      "totalChars": 1605,
+      "estimatedTokens": 623
     },
     {
       "name": "read_statute_provisions",
       "nameChars": 23,
       "descriptionChars": 809,
-      "inputSchemaChars": 1961,
-      "totalChars": 2793,
-      "estimatedTokens": 1095
+      "inputSchemaChars": 1964,
+      "totalChars": 2796,
+      "estimatedTokens": 1096
     },
     {
       "name": "reformat_into_template",
@@ -512,10 +512,10 @@
     {
       "name": "resolve_law_citation",
       "nameChars": 20,
-      "descriptionChars": 746,
+      "descriptionChars": 719,
       "inputSchemaChars": 1797,
-      "totalChars": 2563,
-      "estimatedTokens": 1005
+      "totalChars": 2536,
+      "estimatedTokens": 996
     },
     {
       "name": "resolve_rate",
@@ -648,10 +648,10 @@
     {
       "name": "search_legislation",
       "nameChars": 18,
-      "descriptionChars": 783,
-      "inputSchemaChars": 2503,
-      "totalChars": 3304,
-      "estimatedTokens": 1310
+      "descriptionChars": 715,
+      "inputSchemaChars": 2485,
+      "totalChars": 3218,
+      "estimatedTokens": 1280
     },
     {
       "name": "set_field_value",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157415,
-    "estimatedTokens": 62669
+    "characters": 157307,
+    "estimatedTokens": 62632
   }
 }

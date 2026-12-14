@@ -280,16 +280,16 @@
       "default": {"title": 27, "description": 379, "inputSchema": 235, "outputSchema": 437, "annotations": 105, "payloadUtf8Bytes": 1328}
     },
     "read_statute": {
-      "advanced": {"title": 12, "description": 541, "inputSchema": 1050, "outputSchema": 2037, "annotations": 90, "payloadUtf8Bytes": 3874},
-      "anonymized": {"title": 12, "description": 541, "inputSchema": 1050, "outputSchema": 2037, "annotations": 90, "payloadUtf8Bytes": 3874},
-      "default": {"title": 12, "description": 541, "inputSchema": 1050, "outputSchema": 2037, "annotations": 90, "payloadUtf8Bytes": 3874},
-      "law": {"title": 12, "description": 541, "inputSchema": 1050, "outputSchema": 2037, "annotations": 90, "payloadUtf8Bytes": 3874}
+      "advanced": {"title": 12, "description": 540, "inputSchema": 1053, "outputSchema": 2170, "annotations": 90, "payloadUtf8Bytes": 4009},
+      "anonymized": {"title": 12, "description": 540, "inputSchema": 1053, "outputSchema": 2170, "annotations": 90, "payloadUtf8Bytes": 4009},
+      "default": {"title": 12, "description": 540, "inputSchema": 1053, "outputSchema": 2170, "annotations": 90, "payloadUtf8Bytes": 4009},
+      "law": {"title": 12, "description": 540, "inputSchema": 1053, "outputSchema": 2170, "annotations": 90, "payloadUtf8Bytes": 4009}
     },
     "read_statute_provisions": {
-      "advanced": {"title": 23, "description": 809, "inputSchema": 2063, "outputSchema": 2406, "annotations": 101, "payloadUtf8Bytes": 5558},
-      "anonymized": {"title": 23, "description": 809, "inputSchema": 2063, "outputSchema": 2406, "annotations": 101, "payloadUtf8Bytes": 5558},
-      "default": {"title": 23, "description": 809, "inputSchema": 2063, "outputSchema": 2406, "annotations": 101, "payloadUtf8Bytes": 5558},
-      "law": {"title": 23, "description": 809, "inputSchema": 2063, "outputSchema": 2406, "annotations": 101, "payloadUtf8Bytes": 5558}
+      "advanced": {"title": 23, "description": 809, "inputSchema": 2066, "outputSchema": 2662, "annotations": 101, "payloadUtf8Bytes": 5817},
+      "anonymized": {"title": 23, "description": 809, "inputSchema": 2066, "outputSchema": 2662, "annotations": 101, "payloadUtf8Bytes": 5817},
+      "default": {"title": 23, "description": 809, "inputSchema": 2066, "outputSchema": 2662, "annotations": 101, "payloadUtf8Bytes": 5817},
+      "law": {"title": 23, "description": 809, "inputSchema": 2066, "outputSchema": 2662, "annotations": 101, "payloadUtf8Bytes": 5817}
     },
     "reformat_into_template": {
       "advanced": {"title": 22, "description": 733, "inputSchema": 1938, "outputSchema": 2250, "annotations": 124, "payloadUtf8Bytes": 5221},
@@ -304,16 +304,16 @@
       "default": {"title": 20, "description": 107, "inputSchema": 423, "outputSchema": 398, "annotations": 121, "payloadUtf8Bytes": 1219}
     },
     "resolve_case_law_decision": {
-      "advanced": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4131, "annotations": 114, "payloadUtf8Bytes": 5648},
-      "anonymized": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4131, "annotations": 114, "payloadUtf8Bytes": 5648},
-      "default": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4131, "annotations": 114, "payloadUtf8Bytes": 5648},
-      "law": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4131, "annotations": 114, "payloadUtf8Bytes": 5648}
+      "advanced": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4501, "annotations": 114, "payloadUtf8Bytes": 6018},
+      "anonymized": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4501, "annotations": 114, "payloadUtf8Bytes": 6018},
+      "default": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4501, "annotations": 114, "payloadUtf8Bytes": 6018},
+      "law": {"title": 36, "description": 522, "inputSchema": 609, "outputSchema": 4501, "annotations": 114, "payloadUtf8Bytes": 6018}
     },
     "resolve_law_citation": {
-      "advanced": {"title": 27, "description": 746, "inputSchema": 1797, "outputSchema": 4131, "annotations": 105, "payloadUtf8Bytes": 6960},
-      "anonymized": {"title": 27, "description": 746, "inputSchema": 1797, "outputSchema": 4131, "annotations": 105, "payloadUtf8Bytes": 6960},
-      "default": {"title": 27, "description": 746, "inputSchema": 1797, "outputSchema": 4131, "annotations": 105, "payloadUtf8Bytes": 6960},
-      "law": {"title": 27, "description": 746, "inputSchema": 1797, "outputSchema": 4131, "annotations": 105, "payloadUtf8Bytes": 6960}
+      "advanced": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4501, "annotations": 105, "payloadUtf8Bytes": 7303},
+      "anonymized": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4501, "annotations": 105, "payloadUtf8Bytes": 7303},
+      "default": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4501, "annotations": 105, "payloadUtf8Bytes": 7303},
+      "law": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4501, "annotations": 105, "payloadUtf8Bytes": 7303}
     },
     "resolve_rate": {
       "advanced": {"title": 20, "description": 221, "inputSchema": 495, "outputSchema": 257, "annotations": 98, "payloadUtf8Bytes": 1233},
@@ -390,10 +390,10 @@
       "law": {"title": 25, "description": 661, "inputSchema": 1789, "outputSchema": 1234, "annotations": 103, "payloadUtf8Bytes": 3960}
     },
     "search_legislation": {
-      "advanced": {"title": 18, "description": 783, "inputSchema": 2503, "outputSchema": 1952, "annotations": 96, "payloadUtf8Bytes": 5502},
-      "anonymized": {"title": 18, "description": 783, "inputSchema": 2503, "outputSchema": 1952, "annotations": 96, "payloadUtf8Bytes": 5502},
-      "default": {"title": 18, "description": 783, "inputSchema": 2503, "outputSchema": 1952, "annotations": 96, "payloadUtf8Bytes": 5502},
-      "law": {"title": 18, "description": 783, "inputSchema": 2503, "outputSchema": 1952, "annotations": 96, "payloadUtf8Bytes": 5502}
+      "advanced": {"title": 18, "description": 715, "inputSchema": 2485, "outputSchema": 2046, "annotations": 96, "payloadUtf8Bytes": 5510},
+      "anonymized": {"title": 18, "description": 715, "inputSchema": 2485, "outputSchema": 2046, "annotations": 96, "payloadUtf8Bytes": 5510},
+      "default": {"title": 18, "description": 715, "inputSchema": 2485, "outputSchema": 2046, "annotations": 96, "payloadUtf8Bytes": 5510},
+      "law": {"title": 18, "description": 715, "inputSchema": 2485, "outputSchema": 2046, "annotations": 96, "payloadUtf8Bytes": 5510}
     },
     "set_field_value": {
       "advanced": {"title": 15, "description": 299, "inputSchema": 2837, "outputSchema": 315, "annotations": 116, "payloadUtf8Bytes": 3727},

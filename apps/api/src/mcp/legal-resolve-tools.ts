@@ -113,7 +113,7 @@ const LEGAL_RESOLVE_TOOL_DEFINITIONS = [
   }),
 ] as const;
 
-type ResolveData = v.InferOutput<typeof legalResolveResponseSchema>;
+type ResolveData = v.InferInput<typeof legalResolveResponseSchema>;
 const handleResolveDecision: TypedMcpToolHandler<ResolveData> = async ({
   args,
   context,

@@ -3041,7 +3041,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_legislation",
-    "description": "Search the stella legislation corpus within one country: consolidated statutes, each with its ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` searches text in force on that date; omit it to include historical wording. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
     "inputSchema": {
       "type": "object",
       "required": ["query", "country"],
@@ -3117,7 +3117,7 @@
           "type": "string",
           "format": "date",
           "maxLength": 10,
-          "description": "Search text in force on this ISO date (YYYY-MM-DD); omit it to include historical wording. Use ISO YYYY-MM-DD; a bare year or year-month reads as its first day.",
+          "description": "Select stored wording for YYYY-MM-DD. Undated hits carry date_unchecked. Use ISO YYYY-MM-DD; a bare year or year-month reads as its first day.",
           "x-stella-agent-input": {
             "kind": "date",
             "bound": "start"
@@ -3236,6 +3236,10 @@
               "effectiveDate": {
                 "type": ["string", "null"]
               },
+              "wordingCheck": {
+                "examples": ["dated_wording", "date_unchecked"],
+                "type": "string"
+              },
               "versionValidFrom": {
                 "type": ["string", "null"]
               },
@@ -3274,6 +3278,7 @@
               "documentId",
               "documentType",
               "effectiveDate",
+              "wordingCheck",
               "versionValidFrom",
               "versionValidTo",
               "eli",
@@ -3337,7 +3342,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_statute",
-    "description": "Read one statute by ELI in force on `as_of` (default today): metadata, validity window, `pendingChanges`, `versions`, `outline` (anchors for read_statute_provisions; divisions first, `outlineOmitted` counts the rest) and text; nextCursor pages omit outline and versions. `query` returns `matches` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: `textWithheldReason` replaces text and snippets. `url`: stella reader when served, else publisher; `source_url`: publisher.",
+    "description": "Read one statute by ELI for `as_of` (default today). wordingCheck flags original wording or an unchecked date. Dates, `pendingChanges`, `versions`, `outline` (anchors for read_statute_provisions; divisions first, `outlineOmitted` counts the rest) and text; nextCursor pages omit both. `query` pages `matches`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: `textWithheldReason` replaces text and snippets. `url`: stella reader when served, else publisher; `source_url`: publisher.",
     "inputSchema": {
       "type": "object",
       "required": ["eli"],
@@ -3362,7 +3367,7 @@
           "type": "string",
           "format": "date",
           "maxLength": 10,
-          "description": "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today."
+          "description": "Select stored wording for YYYY-MM-DD (default today). Check wordingCheck for original or undated text."
         },
         "cursor": {
           "type": "string",
@@ -3386,6 +3391,15 @@
         "statute": {
           "type": "object",
           "properties": {
+            "wordingCheck": {
+              "examples": [
+                "dated_wording",
+                "date_unchecked",
+                "original_wording",
+                "historical_record"
+              ],
+              "type": "string"
+            },
             "url": {
               "type": ["string", "null"]
             },
@@ -3514,6 +3528,7 @@
             }
           },
           "required": [
+            "wordingCheck",
             "url",
             "charCount",
             "country",
@@ -3584,7 +3599,7 @@
                 "type": "string",
                 "format": "date",
                 "maxLength": 10,
-                "description": "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today."
+                "description": "Select stored wording for YYYY-MM-DD (default today). Check wordingCheck for original or undated text."
               },
               "consolidation_id": {
                 "type": "string",
@@ -3650,6 +3665,15 @@
                   "provision_not_found",
                   "text_withheld",
                   "invalid"
+                ],
+                "type": "string"
+              },
+              "wordingCheck": {
+                "examples": [
+                  "dated_wording",
+                  "date_unchecked",
+                  "original_wording",
+                  "historical_record"
                 ],
                 "type": "string"
               },
@@ -3739,12 +3763,21 @@
                   }
                 ]
               },
+              "basis": {
+                "type": "object",
+                "additionalProperties": true
+              },
               "message": {
                 "type": "string"
               },
               "reason": {
                 "examples": [
-                  "no_version_in_force",
+                  "before_first_wording",
+                  "wording_gap",
+                  "after_last_wording",
+                  "no_stored_wording",
+                  "repealed",
+                  "never_in_force",
                   "publisher_window_inconsistent"
                 ],
                 "type": "string"
@@ -4511,8 +4544,22 @@
               },
               "required": ["from", "to"]
             },
+            "wordingCheck": {
+              "examples": [
+                "dated_wording",
+                "date_unchecked",
+                "original_wording",
+                "historical_record"
+              ],
+              "type": "string"
+            },
             "versionStatus": {
-              "examples": ["current", "not_yet_in_force", "outdated"],
+              "examples": [
+                "current",
+                "not_yet_in_force",
+                "outdated",
+                "date_unchecked"
+              ],
               "type": "string"
             },
             "blocks": {
@@ -4567,8 +4614,61 @@
         "hint": {
           "type": "string"
         },
+        "basis": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "examples": [
+                "decision_index",
+                "act_identifier",
+                "section_parser",
+                "wordings",
+                "provision",
+                "document",
+                "licence",
+                "request"
+              ],
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "asOf": {
+              "type": ["string", "null"],
+              "maxLength": 32
+            },
+            "completeness": {
+              "examples": ["complete", "partial", "unchecked"],
+              "type": "string"
+            },
+            "previousEnd": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "nextStart": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "sourceDocument": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "required": ["read", "scope", "asOf", "completeness"]
+        },
         "reason": {
           "examples": [
+            "before_first_wording",
+            "wording_gap",
+            "after_last_wording",
+            "no_stored_wording",
+            "repealed",
+            "never_in_force",
+            "publisher_window_inconsistent",
+            "promulgated_only",
+            "unparsed_section",
+            "document_unavailable",
             "unknown_document",
             "unknown_section",
             "no_exact_identity",
@@ -4596,42 +4696,7 @@
                 "type": "string"
               },
               "kind": {
-                "anyOf": [
-                  {
-                    "examples": [
-                      "judgment",
-                      "order",
-                      "finding",
-                      "resolution",
-                      "opinion",
-                      "decision",
-                      "administrative_decision",
-                      "ministry_of_justice_decision",
-                      "penal_order",
-                      "payment_order",
-                      "uniformity_decision",
-                      "principle_decision",
-                      "merits_decision",
-                      "leave_refused",
-                      "court_direction",
-                      "statement_of_reasons",
-                      "minutes_extract",
-                      "signalling_decision",
-                      "individual_tax_ruling",
-                      "general_tax_ruling",
-                      "tax_explanations",
-                      "binding_rate_information",
-                      "binding_excise_information",
-                      "protective_opinion",
-                      "top_up_tax_opinion",
-                      "other"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": ["string", "null"]
               },
               "decisionDate": {
                 "type": ["string", "null"]
@@ -4716,7 +4781,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_law_citation",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; unrecognized or unsupported countries return country_unavailable. Omit as_of for the current expression. Returns the legal resolve API envelope: resolved carries a provision, readerUrl, force dates, versionStatus and blocks; not_found names unknown_document or unknown_section; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for unknown_section search then read_statute_provisions. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; unrecognized or unsupported countries return country_unavailable. Omit as_of for today. Returns the legal resolve API envelope: resolved carries a provision, readerUrl, dates, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "source", "section"],
@@ -4953,8 +5018,22 @@
               },
               "required": ["from", "to"]
             },
+            "wordingCheck": {
+              "examples": [
+                "dated_wording",
+                "date_unchecked",
+                "original_wording",
+                "historical_record"
+              ],
+              "type": "string"
+            },
             "versionStatus": {
-              "examples": ["current", "not_yet_in_force", "outdated"],
+              "examples": [
+                "current",
+                "not_yet_in_force",
+                "outdated",
+                "date_unchecked"
+              ],
               "type": "string"
             },
             "blocks": {
@@ -5009,8 +5088,61 @@
         "hint": {
           "type": "string"
         },
+        "basis": {
+          "type": "object",
+          "properties": {
+            "read": {
+              "examples": [
+                "decision_index",
+                "act_identifier",
+                "section_parser",
+                "wordings",
+                "provision",
+                "document",
+                "licence",
+                "request"
+              ],
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "asOf": {
+              "type": ["string", "null"],
+              "maxLength": 32
+            },
+            "completeness": {
+              "examples": ["complete", "partial", "unchecked"],
+              "type": "string"
+            },
+            "previousEnd": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "nextStart": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "sourceDocument": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "required": ["read", "scope", "asOf", "completeness"]
+        },
         "reason": {
           "examples": [
+            "before_first_wording",
+            "wording_gap",
+            "after_last_wording",
+            "no_stored_wording",
+            "repealed",
+            "never_in_force",
+            "publisher_window_inconsistent",
+            "promulgated_only",
+            "unparsed_section",
+            "document_unavailable",
             "unknown_document",
             "unknown_section",
             "no_exact_identity",
@@ -5038,42 +5170,7 @@
                 "type": "string"
               },
               "kind": {
-                "anyOf": [
-                  {
-                    "examples": [
-                      "judgment",
-                      "order",
-                      "finding",
-                      "resolution",
-                      "opinion",
-                      "decision",
-                      "administrative_decision",
-                      "ministry_of_justice_decision",
-                      "penal_order",
-                      "payment_order",
-                      "uniformity_decision",
-                      "principle_decision",
-                      "merits_decision",
-                      "leave_refused",
-                      "court_direction",
-                      "statement_of_reasons",
-                      "minutes_extract",
-                      "signalling_decision",
-                      "individual_tax_ruling",
-                      "general_tax_ruling",
-                      "tax_explanations",
-                      "binding_rate_information",
-                      "binding_excise_information",
-                      "protective_opinion",
-                      "top_up_tax_opinion",
-                      "other"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "type": ["string", "null"]
               },
               "decisionDate": {
                 "type": ["string", "null"]
