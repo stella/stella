@@ -45,6 +45,7 @@ type TurnCounts = {
   heldBefore: number;
   built: number;
   written: number;
+  deferred: number;
 };
 
 export type ReconciliationTurn = {
@@ -72,6 +73,7 @@ const loggedTurnCounts = (counts: TurnCounts | undefined) => ({
   missing: counts === undefined ? 0 : counts.keyable - counts.heldBefore,
   built: counts?.built ?? 0,
   written: counts?.written ?? 0,
+  deferred: counts?.deferred ?? 0,
 });
 
 type TurnOutcome = { type: string; cause?: { type: string } };

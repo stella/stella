@@ -381,6 +381,7 @@ export type SelectReconciliationWorkUnitInput = {
   hasDueTextlessDetailRechecks?: boolean | undefined;
   /** Tip-window slices, newest first. */
   tipSlices: readonly string[];
+  drainingTip?: string | undefined;
   /** When each tip slice was last walked; absent means never. */
   tipCheckedAt: ReadonlyMap<string, Date>;
   /** The oldest eligible publication retry that requires the wider listing budget. */
@@ -476,6 +477,7 @@ export const selectReconciliationWorkUnit = ({
   sweepSlice,
   tipCheckedAt,
   tipSlices,
+  drainingTip,
   unsettledShortSlices,
   wholeSourceBacklog,
   wideRetrySlice,
@@ -502,6 +504,10 @@ export const selectReconciliationWorkUnit = ({
     }))
     .toSorted(
       (left, right) =>
+        // An expired proof never stamps coverage. Give the other due tips
+        // their ordinary priority before restarting that unfinished listing.
+        (left.slice === drainingTip ? 1 : 0) -
+          (right.slice === drainingTip ? 1 : 0) ||
         left.checkedAtMs - right.checkedAtMs ||
         compareSlicesDescending(left.slice, right.slice),
     )
