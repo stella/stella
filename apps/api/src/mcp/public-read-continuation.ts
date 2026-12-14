@@ -94,9 +94,9 @@ export const PUBLIC_READ_RESPONSE_DEADLINE_MS = 6000;
 /** What a call keeps of its latency budget to shape and write the response. */
 const RESPONSE_RESERVE_MS = 1500;
 /**
- * How long a read waits for one of its caller's slots. Well under the response
- * deadline, so a waited read still answers no later than a continued one would
- * say it is running.
+ * How long a read waits for one of its caller's slots, and never into the last
+ * of the time until the response deadline, so a waited read still answers no
+ * later than a continued one would say it is running.
  */
 const REQUEST_SLOT_WAIT_MS = 2500;
 /**
@@ -507,13 +507,14 @@ type RunContinuablePublicReadOptions<TArgs, TData, P> = {
   ) => Promise<InternalToolResult<TData>>;
 };
 
-/**
- * The slot wait of a read whose request is held open, inside what is left of
- * the request's budget: a wait never spends the time the work needs.
- */
-export const requestSlotWait = (
-  maxMs = REQUEST_SLOT_WAIT_MS,
-): PublicReadSlotWait => ({
+/** What is left until a call that waited has to answer, from its start. */
+const responseTimeLeftMs = (): number => {
+  const now = performance.now();
+  return (requestStartedAtMs() ?? now) + PUBLIC_READ_RESPONSE_DEADLINE_MS - now;
+};
+
+/** Inside the request's budget, less what the work after the wait needs. */
+const slotWaitUpTo = (maxMs: number): PublicReadSlotWait => ({
   type: "bounded",
   maxMs: Math.max(
     0,
@@ -525,6 +526,22 @@ export const requestSlotWait = (
   ),
 });
 
+/** The slot wait of an ordinary read whose request is held open. */
+export const requestSlotWait = (): PublicReadSlotWait =>
+  slotWaitUpTo(
+    Math.min(
+      REQUEST_SLOT_WAIT_MS,
+      responseTimeLeftMs() - WAITED_READ_WORK_RESERVE_MS,
+    ),
+  );
+
+/**
+ * The slot wait of the combined search's matter read: until the response
+ * deadline, since that search has a longer budget than one corpus read.
+ */
+export const combinedSearchSlotWait = (): PublicReadSlotWait =>
+  slotWaitUpTo(responseTimeLeftMs());
+
 /**
  * Run a read that waited for its slot under the deadline a continued read
  * answers by, when its tool's own budget is longer. A read that did not wait
@@ -534,19 +551,12 @@ export const runAfterSlotWait = <T>(
   { label, waitedMs }: { label: string; waitedMs: number },
   run: () => T,
 ): T => {
-  const startedAtMs = requestStartedAtMs();
   const remainingMs = remainingRequestBudgetMs();
-  if (
-    waitedMs === 0 ||
-    startedAtMs === undefined ||
-    remainingMs === undefined
-  ) {
+  if (waitedMs === 0 || remainingMs === undefined) {
     return run();
   }
-  const untilResponseMs =
-    startedAtMs + PUBLIC_READ_RESPONSE_DEADLINE_MS - performance.now();
   return runBeforeRequestDeadline(
-    { label, reserveMs: Math.max(0, remainingMs - untilResponseMs) },
+    { label, reserveMs: Math.max(0, remainingMs - responseTimeLeftMs()) },
     run,
   );
 };

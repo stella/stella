@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import { ADMISSION_COMMAND_TIMEOUT_MS } from "@/api/lib/rate-limit/concurrency-lease";
 import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import {
   createFakePublicReadSlots,
@@ -11,11 +12,16 @@ import {
 
 /**
  * Reads of one caller arriving, finishing and being cancelled in any order,
- * over two slots, on a clock the model moves.
+ * over two slots and a store that stalls, on a clock the model moves.
  */
 const LIMIT = 2;
 const LINE_LENGTH = LIMIT * 4;
 const WAIT_MS = 3000;
+/** A wait that ends while the first attempt is still out, if the store stalls. */
+const BRIEF_WAIT_MS = 100;
+const REPLY_STALL_MS = 300;
+/** Long enough for attempts to be given up, and cleaned up after. */
+const ATTEMPT_STALL_MS = ADMISSION_COMMAND_TIMEOUT_MS + 100;
 /**
  * Two of the longest polls: one for the first waiter to learn of a slot that
  * came free, and one for the next, should the first reach its deadline before
@@ -25,26 +31,45 @@ const OFFER_MS = 2 * 125;
 
 type ReadStatus = "waiting" | "running" | "answered" | "refused" | "failed";
 
+type Wait = "bounded" | "brief" | "until_aborted";
+
+const MAX_WAIT_MS = {
+  bounded: WAIT_MS,
+  brief: BRIEF_WAIT_MS,
+  until_aborted: Number.POSITIVE_INFINITY,
+} as const satisfies Record<Wait, number>;
+
+type ReadView = {
+  status: ReadStatus;
+  wait: Wait;
+  /** Its attempt was given up on, so it runs without a slot. */
+  unleased: boolean;
+  waitedMs: number | null;
+};
+
 type Read = {
   status: ReadStatus;
-  bounded: boolean;
+  wait: Wait;
+  unleased: boolean;
   waitedMs: number | null;
   finish: () => void;
   cancel: () => void;
 };
 
 type Act =
-  | { op: "arrive"; wait: "bounded" | "until_aborted" }
+  | { op: "arrive"; wait: Wait }
   | { op: "finish"; read: number }
   /** A read arrives at the free slot another has just left. */
   | { op: "follow"; read: number }
   | { op: "cancel"; read: number }
+  /** A read arrives while attempts, or the store's replies, are held up. */
+  | { op: "stall"; held: "attempts" | "replies"; wait: Wait }
   | { op: "pass"; ms: number };
 
 type Reply = { op: Act["op"] };
 
 type Snap = {
-  reads: { status: ReadStatus; bounded: boolean; waitedMs: number | null }[];
+  reads: ReadView[];
   mostRunning: number;
   leased: number;
   waiting: number;
@@ -66,14 +91,16 @@ const caller = {
 };
 
 const running = (app: App) =>
-  app.reads.filter(({ status }) => status === "running").length;
+  app.reads.filter(({ status, unleased }) => status === "running" && !unleased)
+    .length;
 
-const arrive = (app: App, wait: "bounded" | "until_aborted") => {
+const arrive = (app: App, wait: Wait) => {
   const finished = Promise.withResolvers<undefined>();
   const controller = new AbortController();
   const read: Read = {
     status: "waiting",
-    bounded: wait === "bounded",
+    wait,
+    unleased: false,
     waitedMs: null,
     finish: () => {
       finished.resolve(undefined);
@@ -91,10 +118,16 @@ const arrive = (app: App, wait: "bounded" | "until_aborted") => {
     random: () => ((app.reads.indexOf(read) + 1) * 0.37) % 1,
     timing: app.clock.timing,
     redis: app.slots.redis,
+    scheduleTimeout: (run, delayMs) =>
+      app.clock.timing.schedule(() => {
+        // Only attempts are ever held up for this long.
+        read.unleased = true;
+        run();
+      }, delayMs),
     wait:
-      wait === "bounded"
-        ? { type: "bounded", maxMs: WAIT_MS }
-        : { type: "until_aborted" },
+      wait === "until_aborted"
+        ? { type: "until_aborted" }
+        : { type: "bounded", maxMs: MAX_WAIT_MS[wait] },
     onWaited: (waitedMs) => {
       read.waitedMs = waitedMs;
     },
@@ -145,6 +178,18 @@ const slotsHost = host<App, Act, Reply, Snap>({
       case "cancel":
         app.reads.at(action.read)?.cancel();
         break;
+      case "stall": {
+        const resume =
+          action.held === "attempts"
+            ? app.slots.holdAttempts()
+            : app.slots.holdReplies();
+        arrive(app, action.wait);
+        await app.clock.advance(
+          action.held === "attempts" ? ATTEMPT_STALL_MS : REPLY_STALL_MS,
+        );
+        resume();
+        break;
+      }
       case "pass":
         await app.clock.advance(action.ms);
         break;
@@ -157,9 +202,10 @@ const slotsHost = host<App, Act, Reply, Snap>({
     return { op: action.op };
   },
   observe: (app) => ({
-    reads: app.reads.map(({ status, bounded, waitedMs }) => ({
+    reads: app.reads.map(({ status, wait, unleased, waitedMs }) => ({
       status,
-      bounded,
+      wait,
+      unleased,
       waitedMs,
     })),
     mostRunning: app.mostRunning,
@@ -182,6 +228,9 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
     return [
       choice<Act>({ op: "arrive", wait: "bounded" }, 9),
       choice<Act>({ op: "arrive", wait: "until_aborted" }, 2),
+      choice<Act>({ op: "stall", held: "attempts", wait: "bounded" }, 1),
+      choice<Act>({ op: "stall", held: "attempts", wait: "brief" }, 1),
+      choice<Act>({ op: "stall", held: "replies", wait: "brief" }, 2),
       choice<Act>({ op: "pass", ms: WAIT_MS }, 1),
       ...indexesOf(reads, "running").map((read) =>
         choice<Act>({ op: "finish", read }, 2),
@@ -200,7 +249,9 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
   check: (w) => {
     const { reads, mostRunning, leased, waiting } = w.snapshots.slots;
     const waitingReads = indexesOf(reads, "waiting");
-    const runningReads = indexesOf(reads, "running");
+    const runningReads = indexesOf(reads, "running").filter(
+      (read) => reads[read]?.unleased === false,
+    );
     assert(
       mostRunning <= LIMIT && leased === runningReads.length,
       "slots-bound",
@@ -212,7 +263,8 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
       "the line holds a place no read waits in, or a read waits without one",
     );
     assert(
-      waitingReads.filter((read) => reads[read]?.bounded).length <= LINE_LENGTH,
+      waitingReads.filter((read) => reads[read]?.wait !== "until_aborted")
+        .length <= LINE_LENGTH,
       "line-bound",
       "more request-held reads wait than the line admits",
     );
@@ -228,9 +280,7 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
       "a later read runs while an earlier one waits",
     );
     assert(
-      reads.every(
-        ({ bounded, waitedMs }) => !bounded || (waitedMs ?? 0) <= WAIT_MS,
-      ),
+      reads.every(({ wait, waitedMs }) => (waitedMs ?? 0) <= MAX_WAIT_MS[wait]),
       "wait-bound",
       "a request-held read waited past its bound",
     );

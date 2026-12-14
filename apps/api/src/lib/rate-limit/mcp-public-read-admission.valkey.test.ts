@@ -1,9 +1,10 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
-import { coordinationKey } from "@stll/redis-config/keys";
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -43,6 +44,21 @@ const atStoreTime = (script: string, storeNowMs: number): string =>
     'redis.call("TIME")',
     () => `{${Math.floor(storeNowMs / 1000)}, ${(storeNowMs % 1000) * 1000}}`,
   );
+
+/** A script whose store refuses every write after the first `writes`. */
+const failingAfter = (script: string, writes: number): string => `
+local store = redis
+local left = ${writes}
+local redis = { call = function(command, ...)
+  if command:sub(1, 4) == "ZREM" or command == "ZADD" or command == "PEXPIRE" then
+    if left == 0 then
+      error("write refused")
+    end
+    left = left - 1
+  end
+  return store.call(command, ...)
+end }
+${script}`;
 
 const withStore = async (
   run: (
@@ -315,6 +331,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 read: fc.nat({ max: 5 }),
                 placeMs: fc.constantFrom(0, 1000, 1000),
                 passMs: fc.constantFrom(0, 0, 1, 300, 1000),
+                // What a failed script or a lost key leaves: no lease key, no
+                // line, no places, or a rank whose place alone is gone.
+                lost: fc.option(
+                  fc.constantFrom("leases", "line", "places", "place"),
+                  { freq: 8 },
+                ),
               }),
               { minLength: 20, maxLength: 40 },
             ),
@@ -340,38 +362,68 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               let now = 1_000_000;
               const fake = createFakePublicReadSlots(() => now);
               // One connection answers in order, so the steps go out together.
-              const replies = steps.map(({ script, read, placeMs, passMs }) => {
-                now += passMs;
-                const id = ids.at(read) ?? panic("Missing read");
-                const command = (() => {
-                  switch (script) {
-                    case QUEUED_ACQUIRE_SCRIPT:
-                      return {
-                        keys: queueKeys,
-                        args: ["5000", "2", id, String(placeMs), "3"],
-                      };
-                    case RENEW_SCRIPT:
-                      return {
-                        keys: [leaseKey, leaseKey],
-                        args: [id, "5000"],
-                      };
+              const lose = async (key: typeof leaseKey, id?: string) => {
+                fake.lose(key, id);
+                const stored = observedCoordinationKey(key);
+                await (id === undefined
+                  ? client.send("DEL", [stored])
+                  : client.send("ZREM", [stored, id]));
+              };
+              const losses: Promise<void>[] = [];
+              const replies = steps.map(
+                ({ script, read, placeMs, passMs, lost }) => {
+                  now += passMs;
+                  const id = ids.at(read) ?? panic("Missing read");
+                  switch (lost) {
+                    case null:
+                      break;
+                    case "leases":
+                      losses.push(lose(leaseKey));
+                      break;
+                    case "line":
+                      losses.push(lose(lineKey));
+                      break;
+                    case "places":
+                      losses.push(lose(placesKey));
+                      break;
+                    case "place":
+                      losses.push(lose(placesKey, id));
+                      break;
                     default:
-                      return { keys: queueKeys, args: [id] };
+                      lost satisfies never;
+                      panic("Unhandled loss");
                   }
-                })();
-                const tail = [
-                  String(command.keys.length),
-                  ...command.keys,
-                  ...command.args,
-                ];
-                return {
-                  real: client.send("EVAL", [
-                    atStoreTime(script, now),
-                    ...tail,
-                  ]),
-                  fake: fake.evaluate([script, ...tail]),
-                };
-              });
+                  const command = (() => {
+                    switch (script) {
+                      case QUEUED_ACQUIRE_SCRIPT:
+                        return {
+                          keys: queueKeys,
+                          args: ["5000", "2", id, String(placeMs), "3"],
+                        };
+                      case RENEW_SCRIPT:
+                        return {
+                          keys: [leaseKey, leaseKey],
+                          args: [id, "5000"],
+                        };
+                      default:
+                        return { keys: queueKeys, args: [id] };
+                    }
+                  })();
+                  const tail = [
+                    String(command.keys.length),
+                    ...command.keys,
+                    ...command.args,
+                  ];
+                  return {
+                    real: client.send("EVAL", [
+                      atStoreTime(script, now),
+                      ...tail,
+                    ]),
+                    fake: fake.evaluate([script, ...tail]),
+                  };
+                },
+              );
+              await Promise.all(losses);
               expect(replies.map((reply) => reply.fake)).toEqual(
                 await Promise.all(replies.map((reply) => reply.real)),
               );
@@ -382,23 +434,108 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       });
     });
 
+    const oneSlotLine = (
+      client: Pick<ReturnType<typeof createRedisClient>, "send">,
+    ) => {
+      const slot = Bun.randomUUIDv7();
+      const keyOf = (suffix: string) =>
+        coordinationKey({ scope: "action-admission", slot, suffix });
+      const line = keyOf("mcp-public-read:waiting");
+      const places = keyOf("mcp-public-read:places");
+      const keys = [keyOf("mcp-public-read"), line, places];
+      const attempt = async (
+        id: string,
+        { slots = 1, script = QUEUED_ACQUIRE_SCRIPT } = {},
+      ): Promise<unknown> =>
+        await client.send("EVAL", [
+          script,
+          String(keys.length),
+          ...keys,
+          ...["30000", String(slots), id, "1000", "4"],
+        ]);
+      return { keys, line, places, attempt };
+    };
+
+    test("a rank without a place does not hold up the line", async () => {
+      await withStore(async (client) => {
+        const { line, attempt } = oneSlotLine(client);
+        // As left by a script that failed between its two writes.
+        await client.send("ZADD", [observedCoordinationKey(line), "1", "gone"]);
+        expect(await attempt("next")).toBe(1);
+        expect(
+          await client.send("ZCARD", [observedCoordinationKey(line)]),
+        ).toBe(0);
+      });
+    });
+
+    test("a script that fails at any write leaves no rank without a place", async () => {
+      await withStore(async (client) => {
+        const members = async (key: CoordinationKey) =>
+          v.parse(
+            v.array(v.string()),
+            await client.send("ZRANGE", [
+              observedCoordinationKey(key),
+              "0",
+              "-1",
+            ]),
+          );
+        let failures = 0;
+        for (let writes = 0; ; writes += 1) {
+          const { line, places, attempt } = oneSlotLine(client);
+          expect(await attempt("holder")).toBe(1);
+          const reply = await Result.tryPromise(
+            async () =>
+              await attempt("waiter", {
+                script: failingAfter(QUEUED_ACQUIRE_SCRIPT, writes),
+              }),
+          );
+          const kept = await members(places);
+          expect(
+            (await members(line)).filter((id) => !kept.includes(id)),
+          ).toEqual([]);
+          if (Result.isOk(reply)) {
+            expect(reply.value).toEqual([2, expect.any(Number)]);
+            break;
+          }
+          failures += 1;
+        }
+        // Two prunes, then the place and its expiry, the rank and its own.
+        expect(failures).toBe(6);
+      });
+    });
+
+    test("a full line whose places are lost does not hold up the next caller", async () => {
+      await withStore(async (client) => {
+        const { keys, line, places, attempt } = oneSlotLine(client);
+        expect(await attempt("holder")).toBe(1);
+        for (const id of ["a", "b", "c", "d"]) {
+          expect(await attempt(id)).toEqual([2, expect.any(Number)]);
+        }
+        expect(await attempt("beyond")).toEqual([0, expect.any(Number)]);
+        await client.send("DEL", [observedCoordinationKey(places)]);
+        await client.send("EVAL", [
+          RELEASE_SCRIPT,
+          String(keys.length),
+          ...keys,
+          "holder",
+        ]);
+        expect(
+          await client.send("ZCARD", [observedCoordinationKey(line)]),
+        ).toBe(4);
+        expect(await attempt("beyond")).toBe(1);
+      });
+    });
+
+    test("an attempt with nothing held and nobody waiting still gets a reply", async () => {
+      await withStore(async (client) => {
+        const { attempt } = oneSlotLine(client);
+        expect(await attempt("only", { slots: 0 })).toEqual([2, 1]);
+      });
+    });
+
     test("the line and its places expire on the store's own clock", async () => {
       await withStore(async (client) => {
-        const slot = Bun.randomUUIDv7();
-        const keys = [
-          "mcp-public-read",
-          "mcp-public-read:waiting",
-          "mcp-public-read:places",
-        ].map((suffix) =>
-          coordinationKey({ scope: "action-admission", slot, suffix }),
-        );
-        const attempt = async (id: string) =>
-          await client.send("EVAL", [
-            QUEUED_ACQUIRE_SCRIPT,
-            String(keys.length),
-            ...keys,
-            ...["30000", "1", id, "1000", "4"],
-          ]);
+        const { keys, attempt } = oneSlotLine(client);
         expect(await attempt("holder")).toBe(1);
         expect(await attempt("waiter")).toEqual([2, expect.any(Number)]);
         const ttls = await Promise.all(
@@ -732,7 +869,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           run: async () => "complete",
         });
         expect(completed).toMatchObject(
-          Result.ok({ status: "degraded", value: "complete" }),
+          Result.ok({ status: "leased", value: "complete" }),
         );
         expectBusy(
           await withMcpPublicReadAdmission({

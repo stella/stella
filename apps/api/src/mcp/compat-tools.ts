@@ -60,8 +60,7 @@ import type { McpRequestResources } from "@/api/mcp/context";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
 import { legalFileReadError } from "@/api/mcp/legal-file-read-error";
 import {
-  PUBLIC_READ_RESPONSE_DEADLINE_MS,
-  requestSlotWait,
+  combinedSearchSlotWait,
   underFleetCallerSlot,
 } from "@/api/mcp/public-read-continuation";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
@@ -467,9 +466,7 @@ const handleCompatSearchTool: McpToolHandler<
         await underFleetCallerSlot({
           context,
           signal: getPublicReadSignal() ?? new AbortController().signal,
-          // As long as a continued read holds its caller: this search has
-          // a longer budget than one corpus read.
-          wait: requestSlotWait(PUBLIC_READ_RESPONSE_DEADLINE_MS),
+          wait: combinedSearchSlotWait(),
           onWaited: reportPublicReadSlotWait,
           run: async () =>
             await searchMatterKnowledge({

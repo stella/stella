@@ -82,13 +82,13 @@ export const createFakePublicReadSlots = (now: () => number) => {
   const acquire = (keys: string[], args: string[]) => {
     const leases = live(argument(keys, 0));
     const line = scores(argument(keys, 1));
-    const places = scores(argument(keys, 2));
+    const places = live(argument(keys, 2));
     const leave = (id: string) => {
       line.delete(id);
       places.delete(id);
     };
-    for (const id of expired(places)) {
-      leave(id);
+    for (const id of [...line.keys()].filter((member) => !places.has(member))) {
+      line.delete(id);
     }
     const leaseMs = Number(argument(args, 0));
     const slots = Number(argument(args, 1));
@@ -106,7 +106,8 @@ export const createFakePublicReadSlots = (now: () => number) => {
       return 1;
     }
     const oldest = leases.size === 0 ? places : leases;
-    const retry = Math.max(1, Math.min(...oldest.values()) - now());
+    const retry =
+      oldest.size === 0 ? 1 : Math.max(1, Math.min(...oldest.values()) - now());
     if (placeMs > 0 && (order !== undefined || line.size < lineLength)) {
       if (order === undefined) {
         line.set(id, Math.max(0, ...line.values()) + 1);
@@ -167,6 +168,14 @@ export const createFakePublicReadSlots = (now: () => number) => {
   return {
     redis: { send },
     evaluate,
+    /** What a failed script or a lost key leaves behind: one entry, or all. */
+    lose: (key: string, id?: string) => {
+      if (id === undefined) {
+        sets.delete(key);
+      } else {
+        scores(key).delete(id);
+      }
+    },
     setAvailable: (next: boolean) => {
       available = next;
     },

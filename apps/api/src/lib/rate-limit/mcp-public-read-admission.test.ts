@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, jest, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -18,6 +18,7 @@ import {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
+  ADMISSION_COMMAND_TIMEOUT_MS,
   QUEUED_ACQUIRE_SCRIPT,
   RELEASE_SCRIPT,
   RENEW_SCRIPT,
@@ -249,10 +250,11 @@ test("acquire cleanup timeout is observed without delaying the read or leaking a
     unhandled.push(reason);
   };
   process.on("unhandledRejection", onUnhandled);
-  jest.useFakeTimers();
+  const { timing, advance } = createManualTiming();
   try {
     const result = await withMcpPublicReadAdmission({
       caller,
+      scheduleTimeout: timing.schedule,
       redis: {
         send: async (_command, args) => {
           if (args.at(0) === QUEUED_ACQUIRE_SCRIPT) {
@@ -281,13 +283,14 @@ test("acquire cleanup timeout is observed without delaying the read or leaking a
       ),
     ).toHaveLength(0);
 
-    jest.advanceTimersByTime(249);
+    // The cleanup has as long as the attempt it cleans up after.
+    await advance(ADMISSION_COMMAND_TIMEOUT_MS - 1);
     expect(
       logs.records.filter(
         ({ message }) => message === "mcp.public_read.acquire_cleanup_failed",
       ),
     ).toHaveLength(0);
-    jest.advanceTimersByTime(1);
+    await advance(1);
     await cleanupObserved.promise;
     expect(
       logs.records.filter(
@@ -302,7 +305,6 @@ test("acquire cleanup timeout is observed without delaying the read or leaking a
     expect(analytics.exceptions()).toHaveLength(2);
 
     cleanupCommand.reject(privateFailure());
-    jest.useRealTimers();
     await setImmediate();
     expect(unhandled).toEqual([]);
     const emitted = JSON.stringify({
@@ -318,7 +320,6 @@ test("acquire cleanup timeout is observed without delaying the read or leaking a
       expect(emitted).not.toContain(secret);
     }
   } finally {
-    jest.useRealTimers();
     process.off("unhandledRejection", onUnhandled);
     analytics.restore();
     logs.restore();
@@ -466,13 +467,11 @@ for (const reason of ["unavailable", "invalid_reply"] as const) {
         },
         run: async () => "complete",
       });
-      expect(result).toMatchObject(
-        Result.ok({
-          status: "degraded",
-          degradation: { phase: "release", reason },
-          value: "complete",
-        }),
+      // The answer does not wait for the release to fail.
+      expect(result).toEqual(
+        Result.ok({ status: "leased", value: "complete" }),
       );
+      await setImmediate();
       expect(
         logs.records.filter(
           ({ message }) => message === "mcp.public_read.admission_degraded",
@@ -554,19 +553,16 @@ for (const reason of ["unavailable", "definite_loss"] as const) {
       renew();
       await renewing.promise;
       finishWork.resolve(undefined);
-      await setImmediate();
+      // Answered while the renewal is still out.
+      expect(await owner).toEqual(
+        Result.ok({ status: "leased", value: "complete" }),
+      );
       if (reason === "unavailable") {
         finishRenewal.reject(privateFailure());
       } else {
         finishRenewal.resolve(0);
       }
-      const result = await owner;
-      expect(result).toMatchObject(
-        Result.ok({
-          status: reason === "unavailable" ? "degraded" : "leased",
-          value: "complete",
-        }),
-      );
+      await setImmediate();
       expect(analytics.exceptions()).toHaveLength(1);
       const event =
         reason === "unavailable"
@@ -625,6 +621,7 @@ describe("a read that finds no free slot", () => {
         // The middle of the spread: every poll comes after `POLL_MS`.
         random: () => 0.5,
         redis: slots.redis,
+        scheduleTimeout: clock.timing.schedule,
         ...(signal === undefined ? {} : { signal }),
         onWaited: (waitedMs) => {
           state.waitedMs = waitedMs;
@@ -933,36 +930,111 @@ describe("a read that finds no free slot", () => {
     expect(started).toEqual([holder.id]);
   });
 
-  test("a first reply past the deadline ends the wait without another attempt", async () => {
+  test.each(["granted", "waiting"] as const)(
+    "a first reply out at the deadline (%s) ends the wait there",
+    async (reply) => {
+      const { read, advance, slots, started } = setup();
+      const holder = reply === "waiting" ? read({ limit: 1 }) : null;
+      await advance(0);
+      const release = slots.holdReplies();
+      const first = read({ limit: 1, wait: { type: "bounded", maxMs: 50 } });
+      await advance(49);
+      expect(first.state).toEqual({});
+      await advance(1);
+      expect(first.state).toEqual({ waitedMs: 50, answeredAfterMs: 50 });
+      const refused = await first.outcome;
+      expect(refused).toMatchObject(busy);
+      expect(
+        Result.isError(refused) ? refused.error : undefined,
+      ).toHaveProperty("retryAfterMs", expect.any(Number));
+      const asked = slots.attempts();
+      expect(slots.leased()).toBe(1);
+      release();
+      await advance(10 * POLL_MS);
+      expect(slots.attempts()).toBe(asked);
+      expect(slots.leased()).toBe(holder === null ? 0 : 1);
+      expect(slots.waiting()).toBe(0);
+      expect(started).toEqual(holder === null ? [] : [holder.id]);
+      holder?.finish();
+      await holder?.outcome;
+    },
+  );
+
+  test("a first attempt ends with its caller", async () => {
+    const { read, advance, slots } = setup();
+    const release = slots.holdReplies();
+    const controller = new AbortController();
+    const work = read({
+      limit: 1,
+      wait: { type: "until_aborted" },
+      signal: controller.signal,
+    });
+    await advance(10);
+    controller.abort();
+    await advance(0);
+    expect(await work.outcome).toMatchObject(busy);
+    release();
+    await advance(0);
+    expect(slots.leased()).toBe(0);
+  });
+
+  test("without a wait the only attempt has the store command's own time", async () => {
+    const { read, advance, slots } = setup();
+    for (const wait of [
+      { type: "none" },
+      { type: "bounded", maxMs: 0 },
+    ] as const) {
+      const release = slots.holdReplies();
+      const only = read({ limit: 1, wait });
+      await advance(ADMISSION_COMMAND_TIMEOUT_MS - 1);
+      release();
+      only.finish();
+      await advance(0);
+      expect(await only.outcome).toEqual(
+        Result.ok({ status: "leased", value: only.id }),
+      );
+      expect(only.state.waitedMs).toBe(0);
+    }
+  });
+
+  test("a slot granted after the cleanup is given back", async () => {
+    const analytics = installRecordingAnalytics();
+    const logs = installRecordingLogger();
+    try {
+      const { read, advance, slots } = setup();
+      const release = slots.holdAttempts();
+      const unleased = read({ limit: 1, wait: { type: "none" } });
+      await advance(ADMISSION_COMMAND_TIMEOUT_MS);
+      // The store has not seen the attempt, so the cleanup found nothing.
+      expect(slots.attempts()).toBe(0);
+      unleased.finish();
+      expect(await unleased.outcome).toMatchObject({
+        value: { status: "degraded" },
+      });
+      release();
+      await advance(0);
+      expect(slots.attempts()).toBe(1);
+      expect(slots.leased()).toBe(0);
+    } finally {
+      analytics.restore();
+      logs.restore();
+    }
+  });
+
+  test("a slow release does not hold the answer", async () => {
     const { read, advance, slots } = setup();
     const holder = read({ limit: 1 });
     await advance(0);
     const release = slots.holdReplies();
-    const waiting = read({ limit: 1, wait: { type: "bounded", maxMs: 50 } });
-    await advance(60);
-    const asked = slots.attempts();
-    release();
-    await advance(10 * POLL_MS);
-    expect(await waiting.outcome).toMatchObject(busy);
-    expect(slots.attempts()).toBe(asked);
-    expect(slots.waiting()).toBe(0);
     holder.finish();
-    await holder.outcome;
-  });
-
-  test("a slot free at the first attempt is used however late its reply", async () => {
-    const { read, advance, slots } = setup();
-    const release = slots.holdReplies();
-    const first = read({ limit: 1, wait: { type: "bounded", maxMs: 50 } });
-    await advance(60);
-    release();
-    first.finish();
     await advance(0);
-    expect(await first.outcome).toMatchObject({
-      status: "ok",
-      value: { status: "leased" },
-    });
-    expect(first.state.waitedMs).toBe(0);
+    expect(holder.state.answeredAfterMs).toBe(0);
+    expect(await holder.outcome).toEqual(
+      Result.ok({ status: "leased", value: holder.id }),
+    );
+    release();
+    await advance(0);
+    expect(slots.leased()).toBe(0);
   });
 
   test("the store, not the caller's clock or id, decides who came first", async () => {

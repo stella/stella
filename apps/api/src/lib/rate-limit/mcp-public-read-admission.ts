@@ -15,6 +15,7 @@ import type { McpRequestContext } from "@/api/mcp/context";
 
 import {
   type AdmissionTiming,
+  concurrencyBusyError,
   concurrencyBusyRefusal,
   concurrencyWaitingRefusal,
   defaultAdmissionTiming,
@@ -26,7 +27,6 @@ import {
 } from "./concurrency-lease";
 
 const PUBLIC_READ_LEASE_MS = 30_000;
-const PUBLIC_READ_ACQUIRE_CLEANUP_TIMEOUT_MS = 250;
 /**
  * How often a waiting read asks the store again. Slots free on any API task, so
  * a waiter learns of one by asking; a freed slot stays idle at most the longer
@@ -81,7 +81,7 @@ const ACQUIRE_CLEANUP_FAILURE = failureSink({
 
 type PlaceCleanupOptions = Pick<
   Parameters<typeof executeAdmissionCommand>[0],
-  "keys" | "redis" | "redisReady"
+  "keys" | "redis" | "redisReady" | "scheduleTimeout"
 > & { leaseId: string };
 
 /** Give up whatever an attempt may have left: a lease, or a place in the line. */
@@ -90,6 +90,7 @@ const releasePlace = async ({
   leaseId,
   redis,
   redisReady,
+  scheduleTimeout,
 }: PlaceCleanupOptions): Promise<void> => {
   const released = await executeAdmissionCommand({
     script: RELEASE_SCRIPT,
@@ -97,7 +98,7 @@ const releasePlace = async ({
     args: [leaseId],
     redis,
     redisReady,
-    commandTimeoutMs: PUBLIC_READ_ACQUIRE_CLEANUP_TIMEOUT_MS,
+    scheduleTimeout,
   });
   if (Result.isOk(released) && released.value === 1) {
     return;
@@ -233,10 +234,11 @@ type AwaitSlotOptions = {
 /**
  * Ask for a slot until one is held, the wait ends, or the store is lost.
  *
- * The first attempt decides as it does without a wait. After it, nothing the
- * store says past the end of the wait counts: the read answers busy at the
- * deadline even while an attempt is under way, and a slot that attempt still
- * gets is given back, since the time left belongs to the work.
+ * The wait is counted from the first attempt, and nothing the store says past
+ * its end counts: the read answers busy at the deadline even while an attempt,
+ * the first included, is under way, and a slot that attempt still gets is given
+ * back, since the time left belongs to the work. Without a wait there is one
+ * attempt and no deadline but the command's own.
  */
 const awaitSlot = async ({
   attempt,
@@ -247,7 +249,6 @@ const awaitSlot = async ({
   signal,
 }: AwaitSlotOptions): Promise<{ slot: SlotAttempt; waitedMs: number }> => {
   const startedAt = timing.now();
-  const placeMs = maxMs > 0 ? LINE_PLACE_MS : 0;
   const readReply = (reply: StoreReply, attemptAt: number) => {
     if (Result.isError(reply)) {
       return { type: "uncertain", reason: "unavailable" } as const;
@@ -265,15 +266,20 @@ const awaitSlot = async ({
       : ({ type: "refused", refusal } as const);
   };
 
-  let last = attempt(placeMs);
-  let state = readReply(await last, startedAt);
-  if (state.type !== "waiting") {
-    // Decided at the first attempt: not waited for.
-    return { slot: state, waitedMs: 0 };
+  if (maxMs <= 0) {
+    const only = readReply(await attempt(0), startedAt);
+    return {
+      slot:
+        only.type === "waiting"
+          ? { type: "refused", refusal: only.refusal }
+          : only,
+      waitedMs: 0,
+    };
   }
   const waitEnd = startWaitEnd(startedAt + maxMs, timing, signal);
-  let { refusal } = state;
-  const gaveUp = () => {
+  // The answer should the store not have said anything by the deadline.
+  let refusal = concurrencyBusyError(LINE_PLACE_MS);
+  const gaveUp = (last: Promise<StoreReply>) => {
     leaveLine(last);
     return {
       slot: { type: "refused", refusal } as const,
@@ -281,10 +287,22 @@ const awaitSlot = async ({
     };
   };
   try {
-    for (;;) {
-      if (waitEnd.isOver()) {
-        return gaveUp();
+    for (let asked = 1; ; asked += 1) {
+      const attemptAt = timing.now();
+      const last = attempt(LINE_PLACE_MS);
+      const reply = await Promise.race([last, waitEnd.reached]);
+      if (reply === "ended" || waitEnd.isOver()) {
+        return gaveUp(last);
       }
+      const state = readReply(reply, attemptAt);
+      if (state.type !== "waiting") {
+        return {
+          slot: state,
+          // Decided at the first attempt: not waited for.
+          waitedMs: asked === 1 ? 0 : timing.now() - startedAt,
+        };
+      }
+      ({ refusal } = state);
       const polled = Promise.withResolvers<undefined>();
       const cancelPoll = timing.schedule(
         () => {
@@ -303,19 +321,8 @@ const awaitSlot = async ({
       await Promise.race([polled.promise, waitEnd.reached]);
       cancelPoll();
       if (waitEnd.isOver()) {
-        return gaveUp();
+        return gaveUp(last);
       }
-      const attemptAt = timing.now();
-      last = attempt(placeMs);
-      const reply = await Promise.race([last, waitEnd.reached]);
-      if (reply === "ended" || waitEnd.isOver()) {
-        return gaveUp();
-      }
-      state = readReply(reply, attemptAt);
-      if (state.type !== "waiting") {
-        return { slot: state, waitedMs: timing.now() - startedAt };
-      }
-      ({ refusal } = state);
     }
   } finally {
     waitEnd.stop();
@@ -336,6 +343,10 @@ type McpPublicReadAdmissionOptions<T> = {
   random?: () => number;
   redis?: Parameters<typeof executeAdmissionCommand>[0]["redis"];
   redisReady?: Parameters<typeof executeAdmissionCommand>[0]["redisReady"];
+  /** The clock of the store commands' own timeout. */
+  scheduleTimeout?: Parameters<
+    typeof executeAdmissionCommand
+  >[0]["scheduleTimeout"];
 };
 
 /**
@@ -354,6 +365,7 @@ export const withMcpPublicReadAdmission = async <T>({
   random = Math.random,
   redis,
   redisReady,
+  scheduleTimeout,
 }: McpPublicReadAdmissionOptions<T>): Promise<
   Result<PublicReadAdmissionOutcome<T>, unknown>
 > => {
@@ -382,8 +394,8 @@ export const withMcpPublicReadAdmission = async <T>({
   /** After `last`, if given, so the store cannot grant it after the release. */
   const releaseLeftover = (last?: Promise<unknown>) => {
     detached(async () => {
-      await last;
-      await releasePlace({ keys, leaseId, redis, redisReady });
+      await Promise.allSettled([last]);
+      await releasePlace({ keys, leaseId, redis, redisReady, scheduleTimeout });
     }, "mcp-public-read.acquire-cleanup");
   };
   const { maxMs, lineLength } = slotWaitBounds(wait, limit);
@@ -401,6 +413,9 @@ export const withMcpPublicReadAdmission = async <T>({
         ],
         redis,
         redisReady,
+        scheduleTimeout,
+        // The store may grant it after the cleanup that follows the timeout.
+        onAbandoned: releaseLeftover,
       }),
     leaveLine: releaseLeftover,
     maxMs,
@@ -500,6 +515,7 @@ export const withMcpPublicReadAdmission = async <T>({
         args,
         redis,
         redisReady,
+        scheduleTimeout,
       }),
     run: async (leaseSignal) => {
       const combined =

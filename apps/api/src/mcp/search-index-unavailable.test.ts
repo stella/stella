@@ -65,6 +65,7 @@ import type { McpMode } from "@/api/mcp/constants";
 import { MCP_ERROR_CODES } from "@/api/mcp/error-codes";
 import { createLegislationContinuation } from "@/api/mcp/legislation-tools";
 import {
+  combinedSearchSlotWait,
   CONTINUABLE_PUBLIC_READ_TOOLS,
   PUBLIC_READ_RESPONSE_DEADLINE_MS,
   runAfterSlotWait,
@@ -1047,6 +1048,9 @@ describe("public corpus statement budgets", () => {
     { spentMs: 400, budgetMs: 2000, waitMs: 600 },
     { spentMs: 1200, budgetMs: 2000, waitMs: 0 },
     { spentMs: 400, budgetMs: 8000, waitMs: 2500 },
+    // A longer budget does not move the answer past the response deadline.
+    { spentMs: 4000, budgetMs: 8000, waitMs: 1000 },
+    { spentMs: 5500, budgetMs: 8000, waitMs: 0 },
   ])(
     "a wait comes out of the call's own budget: $spentMs of $budgetMs ms spent leaves $waitMs",
     async ({ spentMs, budgetMs, waitMs }) => {
@@ -1179,6 +1183,23 @@ describe("public corpus statement budgets", () => {
             ),
         ),
       ).toBe(500);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("the matter read of a combined search waits until the response deadline, from the call's start", () => {
+    const now = spyOn(performance, "now").mockReturnValue(10_000);
+    try {
+      expect(
+        runWithinRequestLatencyBudget(
+          { label: "search", budgetMs: 30_000, startedAtMs: 10_000 - 1500 },
+          combinedSearchSlotWait,
+        ),
+      ).toEqual({
+        type: "bounded",
+        maxMs: PUBLIC_READ_RESPONSE_DEADLINE_MS - 1500,
+      });
     } finally {
       now.mockRestore();
     }
