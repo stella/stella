@@ -53,17 +53,17 @@ const untilCancelled = async (turn: ReconciliationTurn): Promise<never> =>
     turn.signal.addEventListener(
       "abort",
       () => {
-        reject(turn.signal.reason);
+        reject(new Error("The turn cancelled its work"));
       },
       { once: true },
     );
   });
 
-const run = (
+const run = async (
   clock: ReturnType<typeof manualClock>,
   work: (turn: ReconciliationTurn) => Promise<{ type: string }>,
 ) =>
-  runBoundedReconciliationTurn({
+  await runBoundedReconciliationTurn({
     adapterKey: "test-adapter",
     sourceId: SOURCE_ID,
     nowMs: clock.nowMs,

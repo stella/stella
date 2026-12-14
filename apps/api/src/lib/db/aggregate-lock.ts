@@ -1976,7 +1976,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   signal,
   now = () => Temporal.Now.instant().epochMilliseconds,
   sleep = async (milliseconds) => {
-    await sleepFor(milliseconds, { signal });
+    await sleepFor(milliseconds, signal === undefined ? {} : { signal });
   },
   work,
 }: {

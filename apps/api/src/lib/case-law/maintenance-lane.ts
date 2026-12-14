@@ -180,7 +180,8 @@ const waitForMaintenanceLane = async ({
   random,
   onQueued,
 }: LaneWaitOptions): Promise<AdvisoryLockPollOutcome> => {
-  let inLine = false;
+  // Set from inside the tries, so it is a holder, not a narrowed local.
+  const line = { joined: false };
   const outcome = await pollAdvisoryLock({
     waitMs,
     now,
@@ -193,12 +194,12 @@ const waitForMaintenanceLane = async ({
       if (await tryCaseLawMaintenanceLaneBehindLine(connection)) {
         return true;
       }
-      inLine = await joinCaseLawMaintenanceLaneLine(connection);
+      line.joined = await joinCaseLawMaintenanceLaneLine(connection);
       await onQueued?.();
       return false;
     },
   });
-  if (inLine) {
+  if (line.joined) {
     await leaveCaseLawMaintenanceLaneLine(connection);
   }
   return outcome;
@@ -933,9 +934,9 @@ export const createMaintenanceLaneSession = async ({
 };
 
 /**
- * Operator calls wait for the lane. A bounded operator pass waits in the
- * lock queue within its budget; a periodic tick tries once and skips. Both
- * close their session on return.
+ * Operator calls wait for the lane. A bounded operator pass waits in line
+ * within its budget, trying without blocking; a periodic tick tries once and
+ * skips. Both close their session on return.
  */
 export function enterCaseLawMaintenanceLane(): Promise<MaintenanceLaneSession>;
 export function enterCaseLawMaintenanceLane<T>(
