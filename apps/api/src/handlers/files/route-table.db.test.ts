@@ -185,11 +185,10 @@ describe("filesRoute mounted download boundary", () => {
       // the mounted fileContentRoute (stripping the /v1 API prefix).
       const resolvedUrl = new URL(downloadUrl, "http://localhost");
       const mountedPath = resolvedUrl.pathname.replace(/^\/v1(?=\/)/u, "");
-      const contentResponse = mountedPath.startsWith("/file-content/")
-        ? await api.fetch(
-            new Request(`http://localhost${mountedPath}${resolvedUrl.search}`),
-          )
-        : await fetch(resolvedUrl.toString());
+      expect(mountedPath.startsWith("/file-content/")).toBe(true);
+      const contentResponse = await api.fetch(
+        new Request(`http://localhost${mountedPath}${resolvedUrl.search}`),
+      );
       expect(contentResponse.status).toBe(200);
       const deliveredBytes = new Uint8Array(
         await contentResponse.arrayBuffer(),
