@@ -19,7 +19,6 @@ import {
   decisionDocumentState,
   prepareDecisionDocumentRead,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
-import type { DecisionReadCaller } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -126,7 +125,9 @@ const checkDeferredRead = async (
     | "permission withdrawn"
     | "revision changed"
     | "completion read failed",
-  caller: DecisionReadCaller = "attributed",
+  caller: Parameters<
+    typeof completeDecisionDocumentRead
+  >[0]["caller"] = "attributed",
 ) => {
   const client = await createTestPglite();
   try {
