@@ -820,10 +820,10 @@ const createReadDecisionResult = () => ({
   slug: "stable-official-slug",
   source: {
     adapterKey: "cz-ns",
-    allowsDerivedAi: true,
     id: "src_1",
     name: "Nejvyšší soud",
   },
+  aiUse: { text: true, publisherFields: true },
   sourceUrl: "https://example.test/decision",
   sourceAttributionUrl: "https://example.test/decision",
   bodySource: { textSource: DECISION_BODY_TEXT_SOURCE.HOST },
@@ -11053,10 +11053,7 @@ describe("OpenAI-compatible MCP tools", () => {
     test("a decision without readable text is typed on both surfaces, never an empty string", async () => {
       readDecisionHandlerMock.mockResolvedValue({
         ...createReadDecisionResult(),
-        source: {
-          ...createReadDecisionResult().source,
-          allowsDerivedAi: false,
-        },
+        aiUse: { text: false, publisherFields: false },
       });
       const result = await callRead();
       const mcp = parseToolPayload(result);
@@ -11084,7 +11081,7 @@ describe("OpenAI-compatible MCP tools", () => {
         documentAst: null,
         fulltext: null,
         documentUnavailable: true,
-        source: { ...base.source, allowsDerivedAi: false },
+        aiUse: { text: false, publisherFields: false },
       });
       const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
         parseToolPayload(await callRead()),
@@ -11119,11 +11116,9 @@ describe("OpenAI-compatible MCP tools", () => {
       "a text the completion check held back for %s answers that reason, not the body state",
       async (reason) => {
         const base = createReadDecisionResult();
-        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
         readDecisionHandlerMock.mockResolvedValue({
           ...base,
-          ...held,
-          source: { ...base.source, allowsDerivedAi },
+          ...heldDecisionReadState(reason),
         });
         const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
           parseToolPayload(await callRead()),
@@ -11211,6 +11206,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "resourceName",
       "adapterKey",
       "allowsDerivedAi",
+      "aiUse",
       "citationsTo",
       "citationsFrom",
       "documentUrl",
@@ -11275,7 +11271,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      source: { ...base.source, allowsDerivedAi: false },
+      aiUse: { text: false, publisherFields: false },
     });
 
     const withheld = await readOne({ include: ["metadata"] });
@@ -12211,10 +12207,8 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.decision?.text?.length).toBeGreaterThan(0);
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      bodySource: {
-        ...bodySource,
-        source: { ...bodySource.source, allowsDerivedAi: false },
-      },
+      bodySource,
+      aiUse: { text: false, publisherFields: true },
     });
     const denied = await readOne({});
     expect(denied.decision).toHaveProperty("textWithheldReason");
@@ -12226,7 +12220,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const base = createReadDecisionResult();
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      source: { ...base.source, allowsDerivedAi: false },
+      aiUse: { text: false, publisherFields: false },
     });
 
     const entry = await readOne({});
@@ -12246,7 +12240,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const base = createReadDecisionResult();
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      source: { ...base.source, allowsDerivedAi: false },
+      aiUse: { text: false, publisherFields: false },
     });
     const entry = await readOne({ query: "court" });
     expect(entry.decision).not.toHaveProperty("matches");
@@ -12554,11 +12548,8 @@ describe("OpenAI-compatible MCP tools", () => {
       documentPending: true,
       // The completion check names the licence only for a text that is held.
       textWithheldReason: "source_licence",
-      source: {
-        ...base.source,
-        allowsDerivedAi: false,
-        adapterKey: "sk-courts",
-      },
+      source: { ...base.source, adapterKey: "sk-courts" },
+      aiUse: { text: false, publisherFields: false },
     });
 
     const payload = await readBatchIn(false, [DECISION_ID]);

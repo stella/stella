@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { decisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import {
@@ -1214,10 +1215,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
           id: source.id,
           name: source.name,
           adapterKey: source.adapterKey,
-          // Derived licence bit (never the raw descriptor): AI consumers
-          // must not feed the full text to a model when this is false.
-          allowsDerivedAi: allowsDerivedAi(source.descriptor),
         },
+        aiUse: decisionAiUse({
+          source: { allowsDerivedAi: allowsDerivedAi(source.descriptor) },
+          bodySource,
+        }),
         judges,
         citationsFrom: citationsFromPage.items,
         citationsTo: citationsToPage.items,

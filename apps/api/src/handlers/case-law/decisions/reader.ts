@@ -1,7 +1,6 @@
 import { panic, TaggedError } from "better-result";
 import type * as v from "valibot";
 
-import { decisionBodyAllowsDerivedAi } from "@stll/api-contract/case-law-body-source";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
@@ -246,7 +245,7 @@ export const readDecisionReaderSource = defineWindowedRead(
           };
         }
         const hostTextAccess = readerTextAccess({
-          allowsDerivedAi: decisionBodyAllowsDerivedAi(decision),
+          allowsDerivedAi: decision.aiUse.text,
           adapterKey: decision.source.adapterKey,
           audience,
           appReaderTextOf,
@@ -255,7 +254,7 @@ export const readDecisionReaderSource = defineWindowedRead(
           hostTextAccess === "readable" &&
           decision.bodySource.textSource === "collection"
             ? readerTextAccess({
-                allowsDerivedAi: decisionBodyAllowsDerivedAi(decision),
+                allowsDerivedAi: decision.aiUse.text,
                 adapterKey: decision.bodySource.source.adapterKey,
                 audience,
                 appReaderTextOf,

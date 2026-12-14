@@ -51,6 +51,9 @@ const { DECISION_READER_TOOL_SET } =
   await import("@/api/mcp/decision-reader-tools");
 const { caseLawSourceRow } =
   await import("@/api/tests/helpers/case-law-source-row");
+const { readCompatDecision } = await import("@/api/mcp/compat-corpus");
+const { verifyDecisionQuotation } =
+  await import("@/api/handlers/case-law/decisions/quotes/verification");
 const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
 const { mcpToolHandler } = await import("@/api/tests/helpers/mcp-tool-args");
 const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
@@ -278,7 +281,9 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
       },
     })
     .where(eq(caseLawSources.id, collectionSourceId));
-  expect((await readApi()).source.allowsDerivedAi).toBe(true);
+  const barred = await readApi();
+  expect(barred.fulltext).toContain(collectionText);
+  expect(barred.aiUse).toEqual({ text: false, publisherFields: true });
   expect(JSON.stringify(await blocks())).toContain(collectionText);
   const denied = await readDecisionReaderSource({
     caseLawDb,
@@ -293,6 +298,27 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   }
   expect(denied.textAccess).toBe("withheld");
   expect(denied.ast).toBeNull();
+  // Nor does any other answer a model reads carry the text.
+  const quoted = verifyDecisionQuotation({
+    read: barred,
+    quote: collectionText,
+    readSharedCorpus: () => false,
+  });
+  expect(quoted).toMatchObject({
+    status: "cannot_verify",
+    textState: "withheld",
+  });
+  const fetched = await readCompatDecision({
+    decisionId,
+    context: asTestRaw<AuthorizedMcpRequestContext>({
+      testDependencies: {
+        readGatedDecisionWithDocument: async () => barred,
+        readsSharedPublicLawCorpus: () => false,
+      },
+    }),
+  });
+  expect(fetched.type).toBe("withheld");
+  expect(JSON.stringify([quoted, fetched])).not.toContain(collectionText);
 
   const retiredId = createSafeId<"caseLawDecision">();
   const retiredKey = rawDocumentPayloadKey(

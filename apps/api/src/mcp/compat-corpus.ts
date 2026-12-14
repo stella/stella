@@ -790,7 +790,7 @@ export const readCompatDecision = async ({
       fulltext: decision.fulltext,
     });
   const answer = derivedTextAnswer(
-    decision.source.allowsDerivedAi,
+    decision.aiUse.text,
     decisionTextRead(
       decision,
       storedText,

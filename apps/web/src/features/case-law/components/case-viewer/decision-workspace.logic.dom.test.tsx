@@ -253,8 +253,8 @@ const rangeDecision = {
     id: toSafeId<"caseLawSource">("00000000-0000-4000-8000-000000000103"),
     name: "Test publisher",
     adapterKey: "test",
-    allowsDerivedAi: true,
   },
+  aiUse: { text: true, publisherFields: true },
   textFields: {
     abstract: absent,
     headnote: absent,

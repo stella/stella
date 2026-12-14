@@ -8,7 +8,6 @@ import {
   RESOURCE_TYPE,
   resourceRef,
 } from "@stll/api-contract";
-import { decisionBodyAllowsDerivedAi } from "@stll/api-contract/case-law-body-source";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
@@ -2388,17 +2387,17 @@ const decisionStaticFields = ({
           ...(read.ecli === null ? {} : { ecli: read.ecli }),
         }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     Object.keys(metadata).length > 0
       ? { metadata }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     read.publisherMetadataConflicts !== undefined
       ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("textFields") &&
     Object.keys(textFields).length > 0
       ? { textFields }
@@ -2510,7 +2509,7 @@ const decisionTextAbsence = (
     decisionDocumentState(read, readsSharedCorpus) !==
       DECISION_DOCUMENT_STATE.unavailable
   ) {
-    return decisionBodyAllowsDerivedAi(read)
+    return read.aiUse.text
       ? {}
       : {
           textWithheldReason:
@@ -2557,7 +2556,7 @@ const decisionItemResult = ({
   // allowsRedistribution gates whether the decision is publicly
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
-  const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
+  const aiTextAllowed = read.aiUse.text;
   // A text the licence withholds never arrives here, so such a decision is
   // not one to read again later.
   const pending =
@@ -2704,7 +2703,7 @@ const readableDecisionBody = (
     read === null ||
     !isReadCaseLawDecisionSuccess(read) ||
     isDecisionDocumentPending(read, readsSharedCorpus) ||
-    !decisionBodyAllowsDerivedAi(read)
+    !read.aiUse.text
   ) {
     return { blocks: null, text: null, editions: null };
   }

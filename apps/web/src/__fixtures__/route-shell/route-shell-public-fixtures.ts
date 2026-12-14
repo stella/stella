@@ -83,10 +83,10 @@ const decision = {
   slug: "fixture",
   source: {
     adapterKey: "fixture",
-    allowsDerivedAi: true,
     id: toSafeId<"caseLawSource">("00000000-0000-4000-8000-000000000012"),
     name: "Fixture source",
   },
+  aiUse: { text: true, publisherFields: true },
   sourceAttributionUrl: null,
   bodySource: { textSource: "host" },
   sourceLanguages: null,

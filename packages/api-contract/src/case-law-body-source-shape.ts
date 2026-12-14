@@ -217,7 +217,7 @@ export const withoutCollectionLinks = (
 };
 
 /** Host metadata rights never become broader when a collection supplies text. */
-export const decisionBodyAllowsDerivedAi = ({
+const decisionBodyAllowsDerivedAi = ({
   source,
   bodySource,
 }: {
@@ -243,3 +243,25 @@ export const decisionBodyAllowsDerivedAi = ({
       return panic("Unhandled decision body source");
   }
 };
+
+/**
+ * What of a decision's answer may be given to a model. `text` is the body as
+ * served: every source that supplied it has to permit the use.
+ * `publisherFields` are the decision's own metadata and headnotes, which only
+ * its own source supplies.
+ *
+ * A decision answer carries this instead of a source's own permission, so no
+ * reader can ask the decision's source about a text another one supplied.
+ */
+export const decisionAiUseSchema = v.strictObject({
+  text: v.boolean(),
+  publisherFields: v.boolean(),
+});
+export type DecisionAiUse = v.InferOutput<typeof decisionAiUseSchema>;
+
+export const decisionAiUse = (
+  supplied: Parameters<typeof decisionBodyAllowsDerivedAi>[0],
+): DecisionAiUse => ({
+  text: decisionBodyAllowsDerivedAi(supplied),
+  publisherFields: supplied.source.allowsDerivedAi,
+});
