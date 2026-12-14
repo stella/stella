@@ -7,7 +7,7 @@ import type { TransactionOf } from "@/api/db/scoped";
 import type { ExplainPlanDocument } from "@/api/tests/explain-as-stella";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
-import { explainOwnerStatement, metricsFromPlan } from "./measurement";
+import { explainOwnerStatementWork, metricsFromPlan } from "./measurement";
 import { withQueryPerfRollback } from "./rollback";
 import { confirmedExecutionTimes } from "./sampling";
 import {
@@ -170,6 +170,8 @@ export const measureJobStatements = async <T>({
     /** Every sample's plan, `plan` first; confirmation samples follow it. */
     plans: ExplainPlanDocument[];
     executionTimesMs: number[];
+    /** Rows the sample `plan` came from read and changed; 0 for a read. */
+    rowsTouched: number;
   }[] = [];
   const measure = async (
     owner: Pick<GatedTestDb, "transaction">,
@@ -186,12 +188,13 @@ export const measureJobStatements = async <T>({
         await withQueryPerfRollback(
           owner,
           async (savepoint) =>
-            await explainOwnerStatement(
+            await explainOwnerStatementWork(
               savepoint,
               capturedStatementQuery(query),
+              query.text,
             ),
         );
-      const plan = await explain();
+      const { plan, rowsTouched } = await explain();
       const plans = [plan];
       // Every sample rolls back; the job's own execution follows them.
       const executionTimesMs = await confirmedExecutionTimes({
@@ -199,11 +202,11 @@ export const measureJobStatements = async <T>({
         overAllowance: overTimeAllowance,
         resample: async () => {
           const sample = await explain();
-          plans.push(sample);
-          return metricsFromPlan(sample).executionTimeMs;
+          plans.push(sample.plan);
+          return metricsFromPlan(sample.plan).executionTimeMs;
         },
       });
-      statements.push({ query, plan, plans, executionTimesMs });
+      statements.push({ query, plan, plans, executionTimesMs, rowsTouched });
       return () => {
         executed.push(query);
       };

@@ -141,6 +141,28 @@ const snapshot = async (
   };
 };
 
+/**
+ * Rows this transaction has read and changed in user tables so far: the table
+ * counters a snapshot reads (`touched` of every table), summed by the server,
+ * so a single statement can be bracketed at the cost of one catalog read.
+ * Only the difference of two readings is a measurement, and a parallel
+ * worker's reads are not among them (see `measureWork`).
+ */
+export const transactionRowsTouched = async (
+  tx: Pick<TransactionOf<GatedTestDb>, "execute">,
+) => {
+  const [row] = v.parse(
+    v.tuple([v.object({ rows: count })]),
+    executedRows(
+      await tx.execute(sql`SELECT coalesce(sum(counters.seq_tup_read
+          + coalesce(counters.idx_tup_fetch, 0) + counters.n_tup_ins
+          + counters.n_tup_upd + counters.n_tup_del), 0)::float8 AS rows
+        FROM pg_catalog.pg_stat_xact_user_tables counters`),
+    ),
+  );
+  return row.rows;
+};
+
 const tableWork = (
   before: Snapshot["tables"],
   after: Snapshot["tables"],

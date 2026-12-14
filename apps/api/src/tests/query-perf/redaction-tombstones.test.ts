@@ -60,6 +60,7 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
                 ...measured.metrics,
                 reads: measured.readMetrics,
                 writes: measured.writeMetrics,
+                writeRowsTouched: measured.writeRowsTouched,
                 writtenRows: measured.writtenRows,
                 statements: measured.statements,
               }),

@@ -14,6 +14,7 @@ import {
 import { indexedAccessPaths } from "@/api/tests/query-plans/plan-walker";
 import { vacuumUntilAllVisible } from "@/api/tests/query-plans/visibility";
 
+import { explainOwnerStatementWork, writeScaleViolations } from "./measurement";
 import { withQueryPerfRollback } from "./rollback";
 import { measureWork } from "./work-meter";
 
@@ -290,6 +291,82 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
         ),
       ),
     ).toEqual([{ kept: 10 }]);
+  });
+
+  test("counts a write's rows the same whatever dead entries its index holds, and its growth with the table", async () => {
+    // A column beyond the key, so a lookup reads the row, not the index alone:
+    // an index-only scan fetches no row, and the count is of rows.
+    await db.execute(
+      sql`CREATE TEMP TABLE work_meter_source (id integer PRIMARY KEY, label text NOT NULL)`,
+    );
+    await db.execute(
+      sql`CREATE TEMP TABLE work_meter_targets (id integer PRIMARY KEY, label text NOT NULL)`,
+    );
+    // The same 50 keys every time, as the backfill's cursor restarts.
+    const insert = (planted: boolean) =>
+      planted
+        ? sql`INSERT INTO work_meter_targets SELECT id, label FROM work_meter_source
+            WHERE id BETWEEN 1 AND 50
+              AND (SELECT count(label) FROM work_meter_source) > 0
+            ON CONFLICT (id) DO NOTHING`
+        : sql`INSERT INTO work_meter_targets SELECT id, label FROM work_meter_source
+            WHERE id BETWEEN 1 AND 50 ON CONFLICT (id) DO NOTHING`;
+    /** One measured run of the insert, rolled back, as the replay takes it. */
+    const measure = async (planted = false) =>
+      await withQueryPerfRollback(db, async (tx) => {
+        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+        await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
+        const { rowsTouched } = await explainOwnerStatementWork(
+          tx,
+          insert(planted),
+          "INSERT INTO work_meter_targets SELECT",
+        );
+        return { rowsTouched };
+      });
+    const grow = async (rows: number) => {
+      await db.execute(
+        sql`INSERT INTO work_meter_source SELECT n, 'row ' || n FROM generate_series(1, ${rows}) n ON CONFLICT DO NOTHING`,
+      );
+      await db.execute(sql`VACUUM (ANALYZE) work_meter_source`);
+    };
+
+    await grow(1000);
+    await db.execute(sql`VACUUM work_meter_targets`);
+    const clean = await measure();
+    // Rolled-back copies of the same keys leave dead entries behind, as a
+    // measurement's capture and resamples do; the next run checks them all.
+    for (const _round of [1, 2, 3]) {
+      // db-await-in-loop: each copy rolls back before the next is written.
+      await measure();
+    }
+    const debris = await measure();
+    // 50 source rows fetched and 50 rows inserted, each time.
+    expect(clean.rowsTouched).toBe(100);
+    expect(debris.rowsTouched).toBe(clean.rowsTouched);
+    const planted = await measure(true);
+
+    await grow(2000);
+    await db.execute(sql`VACUUM work_meter_targets`);
+    const double = await measure();
+    const plantedDouble = await measure(true);
+    const runOf = (rowsTouched: number) => ({
+      writeRowsTouched: rowsTouched,
+      writtenRows: 50,
+    });
+    expect(
+      writeScaleViolations({
+        size: runOf(clean.rowsTouched),
+        double: runOf(double.rowsTouched),
+      }),
+    ).toEqual([]);
+    // Counting the whole table in every write is work over the table.
+    expect(planted.rowsTouched).toBeGreaterThanOrEqual(1100);
+    expect(
+      writeScaleViolations({
+        size: runOf(planted.rowsTouched),
+        double: runOf(plantedDouble.rowsTouched),
+      }).join("\n"),
+    ).toContain("rows touched per written row grow with the corpus");
   });
 
   test("tells heap-only updates from updates that write index entries", async () => {

@@ -9,6 +9,7 @@ import {
   budgetProblem,
   budgetViolations,
   indexSearchesOf,
+  mayWriteStatement,
   metricsFromPlan,
   scaleViolations,
   scheduledJobBudgetProblems,
@@ -235,9 +236,9 @@ test("scheduled write budgets fail closed and enforce both write limits", () => 
   ).toContain("300001 write pages per run");
 });
 
-test("write pages per written row hold across corpus sizes", () => {
-  const run = (writtenRows: number, sharedBlocks: number) => ({
-    writeMetrics: { sharedBlocks, executionTimeMs: 1 },
+test("rows touched per written row hold across corpus sizes", () => {
+  const run = (writtenRows: number, writeRowsTouched: number) => ({
+    writeRowsTouched,
     writtenRows,
   });
   expect(writeScaleViolations({ size: run(0, 0), double: run(0, 0) })).toEqual(
@@ -253,10 +254,52 @@ test("write pages per written row hold across corpus sizes", () => {
     writeScaleViolations({ size: run(100, 1000), double: run(100, 1165) }).join(
       "\n",
     ),
-  ).toContain("write pages per written row grow with the corpus");
+  ).toContain("rows touched per written row grow with the corpus");
   expect(
     writeScaleViolations({ size: run(0, 0), double: run(5, 50) }).join("\n"),
   ).toContain("writes appear at only one size");
+  // The provision backfill at 20,000 and 40,000 source rows: six rows per
+  // written row at both sizes, whatever its write pages measured.
+  expect(
+    writeScaleViolations({
+      size: run(10_000, 60_000),
+      double: run(10_000, 60_000),
+    }),
+  ).toEqual([]);
+  // Each write also counting the corpus (its 200 calls at 20,000 and at
+  // 40,000 decisions) is work over the corpus.
+  expect(
+    writeScaleViolations({
+      size: run(10_000, 60_000 + 200 * 20_000),
+      double: run(10_000, 60_000 + 200 * 40_000),
+    }).join("\n"),
+  ).toContain("rows touched per written row grow with the corpus");
+});
+
+test("every statement the classifier calls a write may write by its text", () => {
+  expect(mayWriteStatement("SELECT 1")).toBe(false);
+  expect(mayWriteStatement("SELECT lower($1)")).toBe(false);
+  expect(mayWriteStatement("/* job */ INSERT INTO fixture VALUES (1)")).toBe(
+    true,
+  );
+  expect(mayWriteStatement("update fixture set n = 1")).toBe(true);
+  expect(mayWriteStatement("DELETE FROM fixture")).toBe(true);
+  expect(
+    mayWriteStatement("WITH moved AS (DELETE FROM a RETURNING *) SELECT 1"),
+  ).toBe(true);
+  expect(
+    mayWriteStatement(
+      "SELECT ensure_case_law_provision_extraction_state($1, 'seed')",
+    ),
+  ).toBe(true);
+  // A row change in a statement whose text cannot write would go uncounted.
+  expect(() =>
+    classifyMeasuredStatement({
+      statement: "SELECT 1",
+      plan: { "Node Type": "Result" },
+      nestedPlans: [insertPlan(1)],
+    }),
+  ).toThrow("teach mayWriteStatement its form");
 });
 
 test("a sequential scan on a large table fails while a declared small table passes", () => {

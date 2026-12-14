@@ -6,6 +6,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { TransactionOf } from "@/api/db/scoped";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
+  QUERY_PERF_WRITING_FUNCTIONS,
   READ_BUDGETS,
   type ReadBudgetId,
   readBudgetPages,
@@ -32,6 +33,7 @@ import {
   assertPlannerSettings,
   QUERY_PERF_JIT,
 } from "./settings";
+import { transactionRowsTouched } from "./work-meter";
 
 const QUERY_PERF_REPETITIONS = 5;
 /**
@@ -275,14 +277,23 @@ export const statementScaleViolations = ({
     : [];
 
 type ScheduledWriteMeasurement = {
-  writeMetrics: QueryPerfMetrics;
+  /** Rows the run's writes read and changed in user tables, as counted. */
+  writeRowsTouched: number;
   writtenRows: number;
 };
 
+/** The reads' slack, in rows: a few fixed rows a run may touch more. */
+const SCALE_SLACK_ROWS = 64;
+
 /**
- * Write pages per written row may not grow with the corpus either. The twin's
- * write pages are scaled to the first run's written rows, then held to the
- * same tolerance as reads: a b-tree level more, never a share of the extra rows.
+ * The work a run's writes do per written row may not grow with the corpus.
+ * The twin's rows touched are scaled to the first run's written rows and held
+ * to the reads' tolerance. Rows are counted, not pages: identical writes touch
+ * a different number of buffer pages from one run to the next (an index a
+ * level taller, the dead entries earlier rolled-back samples left, whether
+ * autovacuum has run in between), and none of that is work over the corpus,
+ * while a write that reads or changes more rows as the corpus grows counts
+ * every one of them. The write page budgets stay in pages.
  */
 export const writeScaleViolations = ({
   size,
@@ -299,17 +310,15 @@ export const writeScaleViolations = ({
         ];
   }
   const scaled = Math.ceil(
-    (double.writeMetrics.sharedBlocks * size.writtenRows) / double.writtenRows,
+    (double.writeRowsTouched * size.writtenRows) / double.writtenRows,
   );
-  return scaleViolations({
-    size: size.writeMetrics.sharedBlocks,
-    double: scaled,
-  }).map((violation) =>
-    violation.replace(
-      /^reads grow with the corpus/u,
-      "write pages per written row grow with the corpus",
-    ),
-  );
+  const allowed =
+    Math.floor(size.writeRowsTouched * SCALE_TOLERANCE) + SCALE_SLACK_ROWS;
+  return scaled > allowed
+    ? [
+        `rows touched per written row grow with the corpus: ${String(size.writeRowsTouched)} rows at one size, ${String(scaled)} at twice the size for as many written rows (at most ${String(allowed)})`,
+      ]
+    : [];
 };
 
 export const shapeViolations = (
@@ -456,6 +465,66 @@ export const explainOwnerStatement = async (
     return panic("Could not decode EXPLAIN JSON plan");
   }
   return plan.at(0) ?? panic("Could not decode EXPLAIN JSON plan");
+};
+
+/** The statement's leading keyword, after comments and whitespace. */
+export const leadingKeyword = (text: string) =>
+  /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*([a-z]+)/iu
+    .exec(text)
+    ?.at(1)
+    ?.toLowerCase() ?? "";
+
+/** The names a statement calls as functions, lower-cased. */
+export const calledFunctions = (statement: string) =>
+  [...statement.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/giu)].map(
+    (match) => match.at(1)?.toLowerCase() ?? "",
+  );
+
+const ROW_CHANGING_KEYWORDS: ReadonlySet<string> = new Set([
+  "delete",
+  "insert",
+  "merge",
+  "update",
+  // A data-modifying CTE.
+  "with",
+]);
+
+/**
+ * Whether a statement can change rows, from its text alone, before it runs: a
+ * row-changing keyword, or a call to a registered writing routine. What the
+ * read/write classifier calls a write is always among these, so a write is
+ * always counted.
+ */
+export const mayWriteStatement = (statement: string) =>
+  ROW_CHANGING_KEYWORDS.has(leadingKeyword(statement)) ||
+  calledFunctions(statement).some((name) =>
+    QUERY_PERF_WRITING_FUNCTIONS.has(name),
+  );
+
+/**
+ * One statement explained as `explainOwnerStatement` does, with the rows it
+ * read and changed in user tables when it can write (0 when it cannot). The
+ * count comes from the transaction's own counters, so a statement inside a
+ * PL/pgSQL routine counts as one the client sent. Rows only: an index-only
+ * scan fetches none, and a parallel worker's reads reach other counters. The
+ * index entries scans return are left out on purpose, because they include
+ * the dead entries earlier rolled-back samples left, which is the variation
+ * this count exists to avoid.
+ */
+export const explainOwnerStatementWork = async (
+  tx: TransactionOf<GatedTestDb>,
+  query: SQLWrapper,
+  text: string,
+) => {
+  if (!mayWriteStatement(text)) {
+    return { plan: await explainOwnerStatement(tx, query), rowsTouched: 0 };
+  }
+  const before = await transactionRowsTouched(tx);
+  const plan = await explainOwnerStatement(tx, query);
+  return {
+    plan,
+    rowsTouched: (await transactionRowsTouched(tx)) - before,
+  };
 };
 
 /**
