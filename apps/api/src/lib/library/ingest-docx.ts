@@ -70,7 +70,7 @@ export type IngestedLibraryBook = {
  * Keeping the boundary structural lets unit tests construct minimal in-memory
  * Folio documents without stubbing unused package metadata fields.
  */
-type DocxIngestionInput = {
+export type DocxIngestionInput = {
   package: {
     document: { content: readonly BlockContent[] };
     styles?: { styles: readonly Style[] };
@@ -140,6 +140,7 @@ const buildTocTree = (sections: IngestedLibrarySection[]): LibraryTocNode[] => {
 
   for (const section of sections) {
     const node: LibraryTocNode = {
+      sectionId: section.slug,
       sectionIndex: section.sectionIndex,
       slug: section.slug,
       title: section.title,
