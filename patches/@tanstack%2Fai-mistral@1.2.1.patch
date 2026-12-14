@@ -7,18 +7,17 @@ usage propagation; those obsolete hunks are removed. Runtime regression:
 apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
 
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
-index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa12129465b 100644
+index da8dca6..e9e7eba 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
-@@ -6,6 +6,7 @@ import { createToolInputNormalizer } from "../utils/tool-input-normalizer.js";
- import { MISTRAL_MODEL_INPUT_MODALITIES, MISTRAL_MODEL_REASONING } from "../model-meta.js";
- import { CONTEXT_OVERFLOW_CODE, isFileSource, unsupportedFileSourceError } from "@tanstack/ai";
+@@ -1,5 +1,6 @@
+ import { CONTEXT_OVERFLOW_CODE, isFileSource, normalizeSystemPrompts, unsupportedFileSourceError } from "@tanstack/ai";
  import { BaseTextAdapter } from "@tanstack/ai/adapters";
 +import { toRunErrorRawEvent } from "@tanstack/ai/adapter-internals";
  import { undoNullWidening } from "@tanstack/ai-utils";
- import { hashToolCallId, orderedAssistantBlocks, resolveReasoning, transformMessagesForReplay } from "@tanstack/ai/adapter-internals";
- // src/adapters/text.ts
-@@ -150,6 +151,7 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+ import { convertToolsToProviderFormat } from "../tools/tool-converter.js";
+ import { createMistralClient } from "../client/index.js";
+@@ -153,6 +154,7 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  			} : chunk;
  		} catch (error) {
  			const err = error;
@@ -26,7 +25,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  			if (!aguiState.hasEmittedRunStarted) {
  				aguiState.hasEmittedRunStarted = true;
  				yield asChunk({
-@@ -167,16 +169,20 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -170,16 +172,20 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  			}
  			yield asChunk({
  				type: "RUN_ERROR",
@@ -52,7 +51,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  				error: {
  					message: err.message || "Unknown error",
  					code: err.code
-@@ -393,9 +399,9 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -396,9 +402,9 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  					});
  				}
  				const finishReason = choice.finish_reason;
@@ -64,7 +63,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  					if (finishReason === "tool_calls" || toolCallsInProgress.size > 0) for (const [, toolCall] of toolCallsInProgress) {
  						if (!toolCall.started || !toolCall.id || !toolCall.name || toolCall.ended) continue;
  						let parsedInput;
-@@ -446,7 +452,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -449,7 +455,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  					hasEmittedRunFinished = true;
  					finished = {
  						model: chunkModel,
@@ -74,7 +73,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  					};
  				}
  			}
-@@ -458,7 +465,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -461,7 +468,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  				model: finished.model,
  				timestamp,
  				...aguiState.usage && { usage: aguiState.usage },
@@ -84,7 +83,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  			});
  			if (!hasEmittedRunFinished) {
  				if (reasoningMessageId !== null && !hasClosedReasoning) {
-@@ -501,14 +509,14 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -504,14 +512,14 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  				}
  				hasEmittedRunFinished = true;
  				yield asChunk({
@@ -103,7 +102,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  				});
  			}
  		} catch (error) {
-@@ -578,7 +586,13 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -581,7 +589,13 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  		});
  		if (!response.ok) {
  			const errorText = await response.text();
@@ -118,7 +117,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  		}
  		if (!response.body) throw new Error("Mistral API returned a response with no body. This may indicate a proxy or runtime that does not support streaming.");
  		const reader = response.body.getReader();
-@@ -600,10 +614,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
+@@ -603,10 +617,8 @@ var MistralTextAdapter = class extends BaseTextAdapter {
  					try {
  						parsed = JSON.parse(data);
  					} catch (e) {
@@ -132,7 +131,7 @@ index 964f20e026e286a7753e3ba184853d4941508bd1..5be1586ad76ef7ad0f90a3d2d9991fa1
  					}
  					if (parsed && typeof parsed === "object" && "error" in parsed && !("choices" in parsed)) {
 diff --git a/dist/esm/index.d.ts b/dist/esm/index.d.ts
-index a6744083dd3e8c238b8f580b8e9894b7fe0913a9..a69e6b136415ae4812312560042268375d4af97d 100644
+index a674408..a69e6b1 100644
 --- a/dist/esm/index.d.ts
 +++ b/dist/esm/index.d.ts
 @@ -4,6 +4,7 @@
@@ -144,7 +143,7 @@ index a6744083dd3e8c238b8f580b8e9894b7fe0913a9..a69e6b136415ae481231256004226837
  export { MistralEmbeddingAdapter, createMistralEmbedding, mistralEmbedding, type MistralEmbeddingConfig, } from './adapters/embedding.js';
  export type { MistralEmbeddingProviderOptions, MistralEmbedProviderOptions, CodestralEmbedProviderOptions, } from './embedding/embedding-provider-options.js';
 diff --git a/src/index.ts b/src/index.ts
-index 1b993a1ab3c2e4f91a192a1f952c1783e3980f93..d9a2672b71b2f848f6fed92e188100b30bbf4fbd 100644
+index 1b993a1..d9a2672 100644
 --- a/src/index.ts
 +++ b/src/index.ts
 @@ -5,6 +5,8 @@
