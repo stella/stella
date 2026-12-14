@@ -64,6 +64,7 @@ const isDirectFetchCallee = (callee: unknown): boolean => {
     callee.type === "MemberExpression" &&
     isAstNode(callee.object) &&
     callee.object.type === "Identifier" &&
+    typeof callee.object.name === "string" &&
     GLOBAL_FETCH_RECEIVERS.has(callee.object.name) &&
     getPropertyName(callee.property) === "fetch"
   ) {
@@ -106,7 +107,7 @@ export default eslintCompatPlugin({
             ) {
               return;
             }
-            const line = node.loc?.start.line ?? 1;
+            const line = node.loc.start.line;
             if (!guardEnforcesLine({ guard: GUARD_ID, file: filename, line })) {
               return;
             }
@@ -123,7 +124,7 @@ export default eslintCompatPlugin({
             ) {
               return;
             }
-            const line = node.loc?.start.line ?? 1;
+            const line = node.loc.start.line;
             if (!guardEnforcesLine({ guard: GUARD_ID, file: filename, line })) {
               return;
             }
@@ -134,7 +135,7 @@ export default eslintCompatPlugin({
             if (isCliTransportOwner(filename)) {
               return;
             }
-            const line = node.loc?.start.line ?? 1;
+            const line = node.loc.start.line;
             if (!guardEnforcesLine({ guard: GUARD_ID, file: filename, line })) {
               return;
             }
