@@ -589,6 +589,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   [CASE_LAW_DECISION_VIEWS[0]]: {
     ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
     ...DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
+    review_extraction_version: "permitted",
     normalized_s3_key: "required",
     source_observed_at: "required",
   },
