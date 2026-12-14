@@ -962,7 +962,6 @@ export const assembleHuBhgyDecision = async ({
     ...(read === null || read.judges.length === 0
       ? {}
       : { judges: read.judges }),
-    publisherCitedCases: related.map(({ caseNumber: number }) => number),
     metadata: checkedDecisionMetadata({
       caseNumber,
       court,

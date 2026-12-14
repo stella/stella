@@ -269,6 +269,7 @@ const reportCitationRecall = ({
     result.publisherCitedCases.length > 0
   ) {
     const recall = publisherCitationGap({
+      caseNumber: result.caseNumber,
       extracted: citations.map((c) => c.citationText),
       publisherCited: result.publisherCitedCases,
     });

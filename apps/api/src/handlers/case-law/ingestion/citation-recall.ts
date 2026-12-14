@@ -62,12 +62,15 @@ const comparableCitation = (cited: string): string | null => {
 type PublisherCitationGap = { publisherCitedCount: number; missed: string[] };
 
 export const publisherCitationGap = ({
+  caseNumber,
   extracted,
   publisherCited,
 }: {
+  caseNumber: string;
   extracted: readonly string[];
   publisherCited: readonly string[];
 }): PublisherCitationGap => {
+  const ownKey = bareCitationKey(caseNumber);
   const have = new Set(extracted.map(bareCitationKey));
   // Publisher lists repeat the same decision under spelling variants
   // ("U 1/86" vs "U 1 /86"); the canonical key deduplicates them so the
@@ -79,7 +82,7 @@ export const publisherCitationGap = ({
       continue;
     }
     const key = bareCitationKey(trimmed);
-    if (!canonical.has(key)) {
+    if (key !== ownKey && !canonical.has(key)) {
       canonical.set(key, trimmed);
     }
   }

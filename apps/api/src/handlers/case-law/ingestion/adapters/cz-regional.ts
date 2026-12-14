@@ -461,7 +461,7 @@ const isFinaldocStyle = (value: unknown): value is FinaldocStyle =>
  * for decision type mapping). The three keys a row is built from
  * (`solver`, `courtCode`, `affectedDocs`) are `unknown` on the type and read
  * only through {@link solverJudges}, {@link isCourtDocument} and
- * {@link publisherCitedCasesOf}.
+ * {@link relatedCaseNumbersOf}.
  */
 const isCzRegionalMetadata = (
   value: unknown,
@@ -1060,7 +1060,7 @@ const isCourtDocument = (doc: CzRegionalFinaldoc | null): boolean => {
  * holding anything but relation records, or a case number that does not spell
  * a docket, is refused rather than dropped.
  */
-const publisherCitedCasesOf = (affectedDocs: unknown): string[] => {
+const relatedCaseNumbersOf = (affectedDocs: unknown): string[] => {
   if (affectedDocs === undefined || affectedDocs === null) {
     return [];
   }
@@ -1354,11 +1354,7 @@ export const assembleCzRegionalDecision = ({
       : solverJudges(solver);
 
   const affectedDocs = docMetadata?.affectedDocs ?? undefined;
-  // The typed relation (`CANCEL`, `CONFIRM`, …) and the affected court stay
-  // on the metadata entry beside the dockets: `publisherCitedCases` is a list
-  // of case numbers by contract, and dropping the relation would leave the
-  // graph saying only that two decisions are connected.
-  const publisherCitedCases = publisherCitedCasesOf(affectedDocs);
+  const relatedCaseNumbers = relatedCaseNumbersOf(affectedDocs);
 
   const text = documentTextOf(parsedDocument);
   const parsed =
@@ -1403,7 +1399,6 @@ export const assembleCzRegionalDecision = ({
         ? { isListingOnly: true }
         : {}),
       ...(judges.length === 0 ? {} : { judges }),
-      ...(publisherCitedCases.length === 0 ? {} : { publisherCitedCases }),
       sourceDocumentId:
         toOptionalValue(parsedDocument?.uuid) ??
         documentIdFromLink(publishedDocumentUrl),
@@ -1437,6 +1432,9 @@ export const assembleCzRegionalDecision = ({
               caseSubject: toOptionalValue(docMetadata.caseSubject),
               specialType: docMetadata.specialType,
               affectedDocs,
+              ...(relatedCaseNumbers.length === 0
+                ? {}
+                : { relatedCaseNumbers }),
               regulations: docMetadata.regulations,
               flags: docMetadata.flags,
             }),
@@ -2212,12 +2210,10 @@ const CZ_REGIONAL_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "specialType" },
   },
-  // The publisher's own outgoing relation graph. The dockets reach
-  // `publisherCitedCases`; the relation kind and the affected court stay on
-  // the metadata entry, which is the only place they fit.
+  // Procedural links (CONFIRM, CANCEL) do not assert citations in the text.
   "document.metadata.affectedDocs": {
     disposition: "stored",
-    target: { type: "result", key: "publisherCitedCases" },
+    target: { type: "metadata", key: "affectedDocs" },
   },
   "document.metadata.regulations": {
     disposition: "stored",
