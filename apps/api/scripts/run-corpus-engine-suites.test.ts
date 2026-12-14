@@ -16,11 +16,13 @@ import {
   CORPUS_ENGINE_TEST_FILES,
   CORPUS_ENGINE_TEST_SUITES,
   corpusSuiteReportPath,
+  ENGINE_TEST_LANES,
   executeCorpusSuite,
   planCorpusEngineSuites,
   runCorpusEngineSuites,
   waitForCorpusEngineReadiness,
 } from "./run-corpus-engine-suites";
+import { TEST_BATCH_KIND } from "./test-batch-plan";
 
 const apiRoot = path.resolve(import.meta.dir, "..");
 const IMAGES = { v09: "engine-image-v09", v093: "engine-image" } as const;
@@ -264,7 +266,7 @@ test("successful suites return zero and report every suite's elapsed time", asyn
   }
 });
 
-test("all files run with at most three active suites and every failure is named", async () => {
+test("all files run within the lane limit and every failure is named", async () => {
   const planned = suites();
   const started: string[] = [];
   const messages: string[] = [];
@@ -292,11 +294,13 @@ test("all files run with at most three active suites and every failure is named"
       messages.push(message);
     },
   });
-  expect(active).toBe(3);
+  expect(active).toBe(ENGINE_TEST_LANES);
   release();
   const result = await running;
-  expect(peak).toBe(3);
-  expect(started).toEqual(planned.map(({ file }) => file));
+  expect(peak).toBe(ENGINE_TEST_LANES);
+  expect(started.toSorted()).toEqual(
+    planned.map(({ file }) => file).toSorted(),
+  );
   expect(result.exitCode).toBe(1);
   for (const { file } of planned.filter(
     (_, index) => index === 0 || index === planned.length - 1,
@@ -307,6 +311,40 @@ test("all files run with at most three active suites and every failure is named"
       ),
     ).toBe(true);
   }
+});
+
+test("the longest measured run starts first", () => {
+  const seconds = suites().map((suite) => suite.seconds);
+  expect(seconds).toEqual(seconds.toSorted((left, right) => right - left));
+});
+
+test("exactly the suites that build a PGlite schema are heavy", async () => {
+  const testHelper = /from "@\/api\/(?<path>tests\/helpers\/[^"]+)"/gu;
+  const buildsSchema = async (file: string): Promise<boolean> => {
+    const source = await Bun.file(path.join(apiRoot, file)).text();
+    const helpers = await Promise.all(
+      [...source.matchAll(testHelper)].map(
+        async ({ groups }) =>
+          await Bun.file(
+            path.join(apiRoot, "src", `${groups?.["path"] ?? ""}.ts`),
+          ).text(),
+      ),
+    );
+    return [source, ...helpers].some((text) =>
+      text.includes("@/api/tests/pglite-test-db"),
+    );
+  };
+  const planned = suites();
+  const built = await Promise.all(
+    planned.map(async ({ file }) => await buildsSchema(file)),
+  );
+  expect(
+    planned
+      .filter(({ kind }) => kind === TEST_BATCH_KIND.heavyDb)
+      .map(({ label }) => label),
+  ).toEqual(
+    planned.filter((_, index) => built[index]).map(({ label }) => label),
+  );
 });
 
 test("a suite that lists engine builds gets one run of its own per build", () => {
