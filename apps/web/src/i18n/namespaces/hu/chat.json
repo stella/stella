@@ -1195,7 +1195,7 @@
       "toggleOff": "Webes keresés kikapcsolása",
       "toggleOn": "Webes keresés bekapcsolása"
     },
-    "workedFor": "Munkaidő: {duration}"
+    "workedFor": "Feldolgozási idő: {duration}"
   },
   "memory": {
     "addPlaceholder": "Adjon hozzá egy megjegyzést, amelyet az asszisztensnek meg kell jegyeznie…",

@@ -18,17 +18,18 @@ for (const locale of ["en", "ar"] as const) {
     }
     const rail = page.getByTestId("rail");
     await expect(rail).toHaveAttribute("data-slot", "inspector-rail");
+    await expect(rail).toHaveCSS("width", "48px");
     const tabs = rail.getByRole("button");
-    await expect(tabs).toHaveCount(4);
+    await expect(tabs).toHaveCount(5);
     await expect(
       tabs.nth(0).getByText("172/26", { exact: true }),
     ).toBeVisible();
     await expect(
-      tabs.nth(0).getByText("172/2026", { exact: true }),
-    ).toBeHidden();
-    await expect(
       tabs.nth(1).getByText("12345/01", { exact: true }),
     ).toBeVisible();
+    const decision = rail.getByRole("button", { name: "ÚOHS-R0159/2026/VZ" });
+    await expect(decision.getByText("ÚOHS")).toBeVisible();
+    await expect(decision.getByText("R0159/26")).toBeVisible();
     await expect(
       tabs.nth(2).getByText("SCOTUS", { exact: true }),
     ).toBeVisible();
@@ -39,18 +40,18 @@ for (const locale of ["en", "ar"] as const) {
         const mark = button
           .querySelector('[data-slot="document-identity-badge"]')
           ?.getBoundingClientRect();
-        const text =
-          button.querySelector('[data-slot="court-badge"]') ??
-          [...button.querySelectorAll("bdi")].find(
-            (element) => getComputedStyle(element).display !== "none",
-          );
-        const range = document.createRange();
-        if (text !== undefined) {
-          range.selectNodeContents(text);
-        }
-        const glyphs = range.getBoundingClientRect();
+        const glyphs = [
+          ...button.querySelectorAll('bdi, [data-slot="court-badge"]'),
+        ]
+          .filter((element) => element.getClientRects().length > 0)
+          .map((text) => {
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const rect = range.getBoundingClientRect();
+            return { start: rect.left, end: rect.right };
+          });
         return {
-          glyphs: { start: glyphs.left, end: glyphs.right },
+          glyphs,
           slot: { start: slot.left, end: slot.right },
           mark:
             mark === undefined ? null : { start: mark.left, end: mark.right },
@@ -59,8 +60,11 @@ for (const locale of ["en", "ar"] as const) {
       expect(bounds.mark).not.toBeNull();
       expect(bounds.mark?.start).toBeGreaterThanOrEqual(bounds.slot.start);
       expect(bounds.mark?.end).toBeLessThanOrEqual(bounds.slot.end);
-      expect(bounds.glyphs.start).toBeGreaterThanOrEqual(bounds.slot.start);
-      expect(bounds.glyphs.end).toBeLessThanOrEqual(bounds.slot.end);
+      expect(bounds.glyphs.length).toBeGreaterThan(0);
+      for (const glyph of bounds.glyphs) {
+        expect(glyph.start).toBeGreaterThanOrEqual(bounds.slot.start);
+        expect(glyph.end).toBeLessThanOrEqual(bounds.slot.end);
+      }
     }
     await narrow.locator('[data-slot="tooltip-trigger"]').hover();
     const tooltip = page.locator('[data-slot="tooltip-popup"]');

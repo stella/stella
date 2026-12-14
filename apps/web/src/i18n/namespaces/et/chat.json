@@ -1195,7 +1195,7 @@
       "toggleOff": "Lülita veebiotsing välja",
       "toggleOn": "Lülita veebiotsing sisse"
     },
-    "workedFor": "Tööaeg: {duration}"
+    "workedFor": "Töötlusaeg: {duration}"
   },
   "memory": {
     "addPlaceholder": "Lisage märkus, mille assistent peaks meelde jätma…",

@@ -10,7 +10,10 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { ReasoningEffort } from "@stll/ai-catalog";
+import {
+  type ReasoningEffort,
+  RECOMMENDED_CHAT_MODELS,
+} from "@stll/ai-catalog";
 import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunHarness,
@@ -164,6 +167,7 @@ const HARNESS_PROVIDER = {
 type ModelTradeoff = ChatModelBenchmarkOption["tradeoff"];
 
 type ChatModelOptionsMenuProps = {
+  consultItem?: ReactNode;
   enabled: boolean;
   models: ComposerModelsMenuProps;
   open: boolean;
@@ -177,6 +181,7 @@ type ChatModelOptionsMenuProps = {
  * two places can never look or behave apart.
  */
 export const ChatModelOptionsMenu = ({
+  consultItem,
   enabled,
   models,
   open,
@@ -185,6 +190,7 @@ export const ChatModelOptionsMenu = ({
   if (runTarget.type === "choice" && runTarget.selected.kind === "local") {
     return (
       <LocalModelOptions
+        consultItem={consultItem}
         activeOrganizationId={models.activeOrganizationId}
         enabled={enabled}
         onSelect={runTarget.select}
@@ -193,11 +199,19 @@ export const ChatModelOptionsMenu = ({
       />
     );
   }
-  return <CloudModelOptions enabled={enabled} models={models} open={open} />;
+  return (
+    <CloudModelOptions
+      consultItem={consultItem}
+      enabled={enabled}
+      models={models}
+      open={open}
+    />
+  );
 };
 
 /** stella's own models: Auto routing or an explicit model and effort. */
 const CloudModelOptions = ({
+  consultItem,
   enabled,
   models,
   open,
@@ -250,6 +264,7 @@ const CloudModelOptions = ({
 
   return (
     <ModelPicker
+      consultItem={consultItem}
       auto={{
         checked: selectedModel === null,
         onCheckedChange: (checked) => {
@@ -284,6 +299,7 @@ const CloudModelOptions = ({
 };
 
 type LocalModelOptionsProps = {
+  consultItem?: ReactNode;
   activeOrganizationId: string;
   enabled: boolean;
   open: boolean;
@@ -300,6 +316,7 @@ type LocalModelOptionsProps = {
  * listed, marked so, until another is picked.
  */
 const LocalModelOptions = ({
+  consultItem,
   activeOrganizationId,
   enabled,
   open,
@@ -332,12 +349,15 @@ const LocalModelOptions = ({
       reasoningEfforts: model.reasoningEfforts,
       value: model.id,
     })) ?? EMPTY_MODEL_OPTIONS;
-  // An agent that marks no default (an older desktop) gets its models in
-  // its own order, none called recommended.
-  const recommendedId =
+  // Only rank choices the computer advertised. Codex exposes the same
+  // model ids as OpenAI, so catalogue promotions apply to those rows too.
+  const defaultId =
     ready?.models.find(({ isDefault }) => isDefault === true)?.id ?? null;
   const lineageOf = (value: string): ModelLineage => ({
-    recommended: value === recommendedId,
+    recommended:
+      value === defaultId ||
+      (selected.harness === "codex" &&
+        RECOMMENDED_CHAT_MODELS.some((id) => id === value)),
   });
   const unavailable = (() => {
     if (readiness === undefined) {
@@ -371,6 +391,7 @@ const LocalModelOptions = ({
   };
   return (
     <ModelPicker
+      consultItem={consultItem}
       auto={null}
       benchmarks={EMPTY_BENCHMARK_OPTIONS}
       // The where chip says the same of a failed read of the computers.
@@ -398,6 +419,7 @@ const LocalModelOptions = ({
 };
 
 type ModelPickerProps<TData> = {
+  consultItem?: ReactNode;
   /** The read of the place's models; a pending or failed one says so. */
   view: QueryView<TData, Error>;
   options: readonly ModelOption[];
@@ -432,6 +454,7 @@ type ModelPickerProps<TData> = {
  * maker's mark and the reasoning efforts the model offers.
  */
 const ModelPicker = <TData,>({
+  consultItem,
   view: modelsView,
   options,
   benchmarks,
@@ -567,23 +590,22 @@ const ModelPicker = <TData,>({
         value={search}
       />
       {auto !== null && (
-        <>
-          <MenuCheckboxItem
-            checked={auto.checked}
-            closeOnClick={false}
-            onCheckedChange={auto.onCheckedChange}
-            variant="switch"
-          >
-            <span className="flex flex-col py-0.5">
-              <span>{t("chat.modelSelector.autoLabel")}</span>
-              <span className="text-muted-foreground text-2xs text-wrap">
-                {t("chat.modelSelector.autoDescription")}
-              </span>
+        <MenuCheckboxItem
+          checked={auto.checked}
+          closeOnClick={false}
+          onCheckedChange={auto.onCheckedChange}
+          variant="switch"
+        >
+          <span className="flex flex-col py-0.5">
+            <span>{t("chat.modelSelector.autoLabel")}</span>
+            <span className="text-muted-foreground text-2xs text-wrap">
+              {t("chat.modelSelector.autoDescription")}
             </span>
-          </MenuCheckboxItem>
-          <MenuSeparator />
-        </>
+          </span>
+        </MenuCheckboxItem>
       )}
+      {consultItem}
+      {(auto !== null || consultItem !== undefined) && <MenuSeparator />}
       {modelsView.type === "items" && <QueryViewFeedback view={modelsView} />}
       {optionRows}
       {gone !== null && (

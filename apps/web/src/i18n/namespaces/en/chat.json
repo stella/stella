@@ -1195,7 +1195,7 @@
       "toggleOff": "Turn off web search",
       "toggleOn": "Turn on web search"
     },
-    "workedFor": "Worked for {duration}"
+    "workedFor": "Processing time: {duration}"
   },
   "memory": {
     "addPlaceholder": "Add a note for the assistant to remember…",

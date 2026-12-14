@@ -182,6 +182,7 @@ export const ReportLayout = ({
                   onChange({ ...filter, from }, "custom");
                 }
               }}
+              variant="field"
             />
           </ReportControlField>
           <ReportControlField labelId="report-to" label={t(REPORT_LABELS.to)}>
@@ -197,6 +198,7 @@ export const ReportLayout = ({
                   onChange({ ...filter, to }, "custom");
                 }
               }}
+              variant="field"
             />
           </ReportControlField>
           <Button

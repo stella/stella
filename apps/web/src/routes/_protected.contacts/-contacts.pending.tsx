@@ -50,7 +50,6 @@ export type ContactColumn = {
     | "contacts.columns.phone"
     | "common.matters"
     | null;
-  align?: "end";
   skeleton: ContactSkeletonShape;
 };
 
@@ -60,7 +59,7 @@ const CONTACT_COLUMNS: readonly ContactColumn[] = [
   { id: "name", label: "common.name", skeleton: "bar" },
   { id: "email", label: "common.email", skeleton: "bar" },
   { id: "phone", label: "contacts.columns.phone", skeleton: "bar" },
-  { id: "matters", label: "common.matters", align: "end", skeleton: "count" },
+  { id: "matters", label: "common.matters", skeleton: "count" },
   { id: "actions", label: null, skeleton: "action" },
 ];
 
@@ -76,9 +75,23 @@ export const contactColumns = (canSelect: boolean): readonly ContactColumn[] =>
 const SKELETON_ROW_COUNT = 8;
 
 /** The contacts page's frame: a scrolling column of toolbar and table. */
-export const ContactsShell = ({ children }: { children: ReactNode }) => (
-  <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-    {children}
+export const ContactsShell = ({
+  children,
+  selection,
+}: {
+  children: ReactNode;
+  selection?: ReactNode;
+}) => (
+  <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4",
+        Boolean(selection) && "pb-24",
+      )}
+    >
+      {children}
+    </div>
+    {selection}
   </div>
 );
 
@@ -145,8 +158,8 @@ const ContactColumnLabel = ({ column }: { column: ContactColumn }) => {
     return null;
   }
   const label = <PendingText barClassName="w-14" id={column.label} />;
-  return column.align === "end" ? (
-    <div className="text-end">{label}</div>
+  return column.id === "matters" ? (
+    <div className="text-center">{label}</div>
   ) : (
     label
   );
@@ -164,7 +177,10 @@ export const ContactsTableFrame = ({
     <TableHeader>
       <TableRow>
         {columns.map((column) => (
-          <TableHead key={column.id}>
+          <TableHead
+            key={column.id}
+            className={cn(column.id === "matters" && "w-24")}
+          >
             <ContactColumnLabel column={column} />
           </TableHead>
         ))}
@@ -176,7 +192,7 @@ export const ContactsTableFrame = ({
 
 const CONTACT_SKELETON_CELLS = {
   box: <Skeleton className="size-4 rounded-sm" />,
-  count: <Skeleton className="ms-auto h-4 w-6" />,
+  count: <Skeleton className="mx-auto h-4 w-6" />,
   bar: <Skeleton className="h-4 w-3/5" />,
   // The row's actions trigger, which the loaded row keeps hidden until the
   // pointer is over it: its box sets the row's height, so it stays here,
@@ -267,8 +283,8 @@ const ContactsToolbarFace = ({
     })}
     search={
       <InputFace
-        // The box `SearchField` draws: a touch-sized row on a phone.
-        className={cn("min-h-11 sm:min-h-0", CONTACTS_SEARCH_CLASS)}
+        size={CONTACTS_TOOLBAR_BUTTON_SIZE}
+        className={CONTACTS_SEARCH_CLASS}
         fieldClassName="max-sm:h-11"
       >
         <PendingText barClassName="w-32" id="contacts.search" />

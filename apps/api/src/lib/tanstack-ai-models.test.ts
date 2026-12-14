@@ -2085,10 +2085,22 @@ describe("approved structured-output fallback selection", () => {
 });
 
 describe("reviewed reasoning policy reaches the provider wire", () => {
-  for (const provider of TANSTACK_AI_PROVIDERS) {
-    for (const preference of ["default", "none", "high"] as const) {
-      test(`${provider} preserves its ${preference} reasoning request`, async () => {
-        const modelId = BYOK_DEFAULT_MODELS[provider].chat.modelId;
+  const routes = [
+    ...TANSTACK_AI_PROVIDERS.map((provider) => ({
+      provider,
+      modelId: BYOK_DEFAULT_MODELS[provider].chat.modelId,
+      preferences: ["default", "none", "high"] as const,
+    })),
+    { provider: "openai", modelId: "gpt-6.3-astra", preferences: ["max"] },
+    {
+      provider: "openrouter",
+      modelId: "openai/gpt-6.3-astra",
+      preferences: ["max"],
+    },
+  ] as const;
+  for (const { provider, modelId, preferences } of routes) {
+    for (const preference of preferences) {
+      test(`${provider}/${modelId} sends ${preference} reasoning`, async () => {
         const options = tanStackModelOptionsForTask({
           provider,
           modelId,
@@ -2134,7 +2146,9 @@ describe("reviewed reasoning policy reaches the provider wire", () => {
             logger: resolveDebugOption(false),
             model: modelId,
             messages: [{ role: "user", content: "Answer" }],
-            modelOptions: options,
+            ...(preference === "max"
+              ? { reasoning: { level: preference, summary: false } }
+              : { modelOptions: options }),
           })) {
             // The SDK emits its request, then the fixture refuses it.
           }
@@ -2148,6 +2162,9 @@ describe("reviewed reasoning policy reaches the provider wire", () => {
         }
         const expected: Record<string, unknown> = { ...options };
         expect(body["reasoning"]).toEqual(expected["reasoning"]);
+        if (provider === "openai") {
+          expect(body["include"]).toEqual(expected["include"]);
+        }
         expect(body["thinking"]).toEqual(expected["thinking"]);
         expect(body["output_config"]).toEqual(expected["output_config"]);
         const config = body["generationConfig"];

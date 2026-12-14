@@ -2,13 +2,19 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { PlayIcon } from "@stll/ui/icons";
+import {
+  Popover,
+  PopoverClose,
+  PopoverDescription,
+  PopoverPanel,
+  PopoverTrigger,
+} from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
 import type {
   AiColumnRunReveal,
   aiColumnRunScope,
 } from "@/components/workspaces/ai-column-run.logic";
-import { useFormatter } from "@/i18n/formatting-context";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
 // The Play sits in a table column header (`group/table-head`). Opacity, not
@@ -71,42 +77,82 @@ type AiColumnSelectionActionProps = {
   rows: number;
   disabled: boolean;
   onRun: () => void;
-};
+} & (
+  | { placement?: "toolbar" }
+  | { placement: "floating"; answers: number; replacesAnswers: boolean }
+);
 
 export const AiColumnSelectionAction = ({
   columns,
   rows,
   disabled,
   onRun,
+  ...mode
 }: AiColumnSelectionActionProps) => {
   const t = useTranslations();
-  const format = useFormatter();
+  const rerun = mode.placement === "floating" && mode.replacesAnswers;
+  const busy = mode.placement === "floating" && disabled;
+  const runLabel = rerun
+    ? t("aiColumns.rerunSelected")
+    : t("aiColumns.selectedRun", { count: rows });
+  const label = busy ? t("common.running") : runLabel;
+  const estimate =
+    mode.placement === "floating" && mode.answers !== columns * rows
+      ? t("aiColumns.eligibleAnswers", { answers: mode.answers })
+      : t("aiColumns.countSummary", { columns, rows, answers: columns * rows });
+  const disabledReason =
+    rows === 0 && !busy ? t("aiColumns.noRowsToRun") : t("aiColumns.waitToRun");
+  const runButton = (
+    <CapabilityAction action={{ capability: "ai" }} surface="control">
+      {(capabilityProps) => (
+        <Button
+          disabled={disabled}
+          disabledReason={disabledReason}
+          onClick={onRun}
+          size="sm"
+          render={mode.placement === "floating" ? <PopoverClose /> : undefined}
+          variant={mode.placement === "floating" ? "default" : "outline"}
+          {...capabilityProps}
+        >
+          {mode.placement !== "floating" && <PlayIcon />}
+          {label}
+        </Button>
+      )}
+    </CapabilityAction>
+  );
+  if (mode.placement !== "floating") {
+    return (
+      <>
+        {runButton}
+        <span className="text-muted-foreground text-xs tabular-nums">
+          {estimate}
+        </span>
+      </>
+    );
+  }
   return (
-    <>
+    <Popover>
       <CapabilityAction action={{ capability: "ai" }} surface="control">
         {(capabilityProps) => (
           <Button
+            render={<PopoverTrigger />}
             disabled={disabled}
-            disabledReason={
-              rows === 0 ? t("aiColumns.noRowsToRun") : t("aiColumns.waitToRun")
-            }
-            onClick={onRun}
+            disabledReason={disabledReason}
             size="sm"
             variant="outline"
+            tooltip={label}
             {...capabilityProps}
           >
             <PlayIcon />
-            {t("aiColumns.selectedRun", { count: rows })}
+            <span className="@max-xl/selection:sr-only">{label}</span>
           </Button>
         )}
       </CapabilityAction>
-      <span className="text-muted-foreground text-xs tabular-nums">
-        {t("aiColumns.countSummary", {
-          columns: format.number(columns),
-          rows: format.number(rows),
-          answers: columns * rows,
-        })}
-      </span>
-    </>
+      <PopoverPanel side="top" align="end">
+        <PopoverDescription>{estimate}</PopoverDescription>
+        {rerun && <p className="text-sm">{t("aiColumns.replaceAnswers")}</p>}
+        {runButton}
+      </PopoverPanel>
+    </Popover>
   );
 };

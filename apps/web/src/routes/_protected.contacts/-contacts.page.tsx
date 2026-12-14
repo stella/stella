@@ -41,6 +41,7 @@ import { Form } from "@stll/ui/form";
 import {
   BuildingIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   PlusIcon,
   UploadIcon,
   UserIcon,
@@ -59,6 +60,7 @@ import {
 } from "@/components/collection-empty.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
+import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
@@ -124,6 +126,7 @@ const ContactsSearchField = ({
   const t = useTranslations();
   return (
     <SearchField
+      size={CONTACTS_TOOLBAR_BUTTON_SIZE}
       aria-label={t("contacts.search")}
       clearLabel={t("common.clearSearch")}
       // The width the pending face reserves.
@@ -250,6 +253,8 @@ export function ContactsPage() {
         return panic("Unhandled contacts query state");
     }
   })();
+  const singleContactId =
+    selectedIds.length === 1 ? selectedIds.at(0) : undefined;
   const selectedIdSet = new Set(selectedIds);
   const columns = contactColumns(canDeleteContact);
   const columnDefs = contactColumnDefs({
@@ -288,19 +293,43 @@ export function ContactsPage() {
   };
 
   return (
-    <ContactsShell>
-      {canDeleteContact && (
-        <BulkDeleteContacts
-          contactIds={selectedIds}
-          onResolved={(resolvedIds) => {
-            const resolvedSet = new Set(resolvedIds);
-            setSelectedIds((currentIds) =>
-              currentIds.filter((contactId) => !resolvedSet.has(contactId)),
-            );
-          }}
-          organizationId={activeOrganizationId}
-        />
-      )}
+    <ContactsShell
+      selection={
+        canDeleteContact &&
+        selectedIds.length > 0 && (
+          <FloatingSelectionBar
+            count={selectedIds.length}
+            onClear={() => setSelectedIds([])}
+          >
+            {singleContactId !== undefined && (
+              <Button
+                size="sm"
+                variant="ghost"
+                render={
+                  <Link
+                    params={{ contactId: singleContactId }}
+                    to="/contacts/$contactId"
+                  />
+                }
+              >
+                <ExternalLinkIcon />
+                {t("common.open")}
+              </Button>
+            )}
+            <BulkDeleteContacts
+              contactIds={selectedIds}
+              onResolved={(resolvedIds) => {
+                const resolvedSet = new Set(resolvedIds);
+                setSelectedIds((currentIds) =>
+                  currentIds.filter((contactId) => !resolvedSet.has(contactId)),
+                );
+              }}
+              organizationId={activeOrganizationId}
+            />
+          </FloatingSelectionBar>
+        )
+      }
+    >
       <ContactsToolbar
         actions={
           <>
@@ -569,7 +598,9 @@ const ContactCell = ({
 
 const MatterCount = ({ count }: { count: number }) => {
   const formatter = useFormatter();
-  return <div className="text-end tabular-nums">{formatter.number(count)}</div>;
+  return (
+    <div className="text-center tabular-nums">{formatter.number(count)}</div>
+  );
 };
 
 // The TanStack columns follow the pending module's column list, so the loaded

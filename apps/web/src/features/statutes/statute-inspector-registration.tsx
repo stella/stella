@@ -1,6 +1,8 @@
 import { lazy, Suspense } from "react";
 
-import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
+import { useTranslations } from "use-intl";
+
+import { DocumentRailReference } from "@stll/ui/document-identity-badge";
 
 import { registerInspectorView } from "@/components/inspector/view-registry";
 import type {
@@ -25,9 +27,17 @@ const LazyStatuteInspectorView = lazy(async () => {
 
 const StatuteRailIcon = ({
   tab,
-}: InspectorRailIconProps<StatuteViewPayload>) => (
-  <DocumentIdentityBadge identity={statuteDocumentIdentity(tab.payload.eli)} />
-);
+}: InspectorRailIconProps<StatuteViewPayload>) => {
+  const t = useTranslations();
+  return (
+    <DocumentRailReference
+      identity={{
+        ...statuteDocumentIdentity(tab.payload.eli),
+        caption: t("statutes.columns.act"),
+      }}
+    />
+  );
+};
 
 const StatuteView = (props: InspectorViewRenderProps<StatuteViewPayload>) => (
   <Suspense fallback={<div className="bg-background flex-1" />}>

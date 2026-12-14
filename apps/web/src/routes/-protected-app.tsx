@@ -491,7 +491,6 @@ function ProtectedContent() {
           </>
         )}
         <GlobalTimer />
-        {inboxPreviewEnabled && <NotificationBell />}
       </div>
     </ContextMenuSurface>
   );
@@ -506,6 +505,7 @@ function ProtectedContent() {
         {isMobile && (
           <>
             <SidebarTrigger className="-ms-1" />
+            {inboxPreviewEnabled && <NotificationBell />}
             <Separator className="h-4" orientation="vertical" />
           </>
         )}
