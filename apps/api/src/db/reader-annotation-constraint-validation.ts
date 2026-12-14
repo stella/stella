@@ -9,7 +9,7 @@ export const READER_ANNOTATION_CONSTRAINTS = [
   {
     tableName: TABLE_NAME,
     constraintName: "legal_reader_annotations_target_type_values",
-    introducedBy: "20261213222023_reader_annotation_library_editions",
+    introducedBy: "20261214062349_reader_annotation_library_editions",
   },
   {
     tableName: TABLE_NAME,
@@ -29,12 +29,12 @@ export const READER_ANNOTATION_CONSTRAINTS = [
   {
     tableName: TABLE_NAME,
     constraintName: "legal_reader_annotations_library_edition_shape",
-    introducedBy: "20261213222023_reader_annotation_library_editions",
+    introducedBy: "20261214062349_reader_annotation_library_editions",
   },
   {
     tableName: TABLE_NAME,
     constraintName: "legal_reader_annotations_library_section_fk",
-    introducedBy: "20261213222023_reader_annotation_library_editions",
+    introducedBy: "20261214062349_reader_annotation_library_editions",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;
