@@ -6,6 +6,7 @@ import type { DecisionIdentifierIntent } from "@stll/api-contract/decision-query
 import type {
   DecisionAbsenceCoverage,
   DecisionAbsenceSourceVerdict,
+  LegalResolveResponse,
 } from "@stll/api-contract/legal-resolve";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -360,8 +361,31 @@ export const decisionAbsenceCoverage = ({
 const yearsText = ({ from, to }: YearRange) =>
   from === to ? String(from) : `${String(from)}–${String(to)}`;
 
+type DecisionAbsence = Pick<
+  Extract<LegalResolveResponse, { status: "not_found" }>,
+  "basis" | "reason"
+>;
+
+/** What was looked for and not found, as far as the lookup read. */
+const absenceText = ({ basis, reason }: DecisionAbsence): string => {
+  if (basis.completeness !== "complete") {
+    return "The lookup stopped at its limit before it read every stored entry for this identifier.";
+  }
+  switch (reason) {
+    case "not_at_this_court":
+      return "No stored entry at the court named matched this identifier.";
+    case "court_unrecognized":
+      return "The court named was not recognized, so no stored entry could be matched to it.";
+    case "other_kind_held":
+      return "The stored entries for this identifier are of another kind.";
+    default:
+      return "No stored entry matched this identifier.";
+  }
+};
+
 export const decisionAbsenceHint = (
   coverage: DecisionAbsenceCoverage,
+  absence: DecisionAbsence,
 ): string | undefined => {
   if (coverage.status !== "read" || coverage.sources.length === 0) {
     return undefined;
@@ -382,5 +406,5 @@ export const decisionAbsenceHint = (
         return panic("Unhandled listing verdict");
     }
   });
-  return `No stored entry matched this identifier. Publisher listing reconciliation with the corpus as of ${coverage.asOf}: ${listings.join("; ")}. Check the identifier, alternate references and the publisher's records.`;
+  return `${absenceText(absence)} Publisher listing reconciliation with the corpus as of ${coverage.asOf}: ${listings.join("; ")}. Check the identifier, alternate references and the publisher's records.`;
 };

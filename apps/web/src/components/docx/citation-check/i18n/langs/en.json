@@ -13,6 +13,7 @@
     "heldAsOtherKind": "The case-law database holds {citation} only as:",
     "noPassage": "No single passage in the decision carries this reading.",
     "notFound": "No decision matching {citation} in the case-law database",
+    "notFullyChecked": "{citation} was not fully checked against the case-law database.",
     "probability": "{probability, number, percent} likely",
     "showPassage": "Show the passage",
     "supports": "Supports",

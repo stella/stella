@@ -93,6 +93,7 @@ const identity = {
   decisionDate: "2026-01-01",
   language: "cs",
   languageAlternates: [],
+  identityMatch: "only_held",
   readerUrl:
     "https://app.stella.law/case-law/00000000-0000-4000-8000-0000000d0041",
 } satisfies DecisionIdentity;

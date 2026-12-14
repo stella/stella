@@ -4,6 +4,7 @@ import { normalizeCountry } from "@stll/agent-input";
 import {
   DECISION_IDENTITY_READ,
   decisionIdentityAnswer,
+  type DecisionIdentityMatch,
   exactDecisionMatches,
   resolveDecisionIdentity,
 } from "@stll/api-contract/decision-query-intent";
@@ -201,12 +202,14 @@ const candidate = (row: DecisionIdentityRow) => ({
  */
 type DecisionDocumentOptions = {
   row: DecisionIdentityRow;
+  match: DecisionIdentityMatch;
   read: typeof readDecisionReaderSource;
   readReviews: typeof readDecisionReviews;
 };
 
 const decisionDocument = async ({
   row,
+  match,
   read,
   readReviews,
 }: DecisionDocumentOptions): Promise<ResolvedDecisionDocument> => {
@@ -239,6 +242,7 @@ const decisionDocument = async ({
       language,
     })),
     ecli: row.ecli,
+    identityMatch: match,
     readerUrl,
     text: decisionText(content),
     appealReviews:
@@ -367,6 +371,37 @@ const identityCountry = (
     : COUNTRY_UNAVAILABLE;
 };
 
+type StateAbsenceCoverageOptions = {
+  response: DecisionResolveResponse;
+  readCoverage: NonNullable<DecisionResolverDependencies["readCoverage"]>;
+  lookup: Omit<Parameters<typeof decisionAbsenceCoverage>[0], "snapshot">;
+};
+
+/**
+ * Whatever the reason, "not found" speaks for the corpus read here: what the
+ * corpus does not hold is stated beside it.
+ */
+const stateAbsenceCoverage = async ({
+  response,
+  readCoverage,
+  lookup,
+}: StateAbsenceCoverageOptions): Promise<DecisionResolveResponse> => {
+  if (response.status !== "not_found") {
+    return response;
+  }
+  const snapshot = await readCoverage();
+  if (snapshot === null) {
+    return { ...response, coverage: { status: "unavailable" } };
+  }
+  const coverage = decisionAbsenceCoverage({ snapshot, ...lookup });
+  const hint = decisionAbsenceHint(coverage, response);
+  return {
+    ...response,
+    coverage,
+    ...(hint === undefined ? {} : { hint }),
+  };
+};
+
 /**
  * Every answer the resolver gives is typed `DecisionResolveResponse`, whose
  * resolved member only `admitResolvedDecision` can make; the exported entry
@@ -447,6 +482,17 @@ const resolveConstrainedDecision = async ({
     holders,
   });
   const family = exactDecisionMatches(intent, holders, { reporters });
+  const withAbsenceCoverage = async (response: DecisionResolveResponse) =>
+    await stateAbsenceCoverage({
+      response,
+      readCoverage,
+      lookup: {
+        country,
+        intent,
+        grammar,
+        namedCourts: namedCourtsOf(constraints),
+      },
+    });
   const toOtherCourtCandidates = (
     holdersElsewhere: readonly DecisionIdentityRow[],
   ) =>
@@ -459,22 +505,33 @@ const resolveConstrainedDecision = async ({
       (row) => row.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED,
     )
   ) {
-    return answerCutRead({
-      intent,
-      family,
-      constraints,
-      reporters,
-      statedKind,
-      toOtherCourtCandidates,
-    });
+    return await withAbsenceCoverage(
+      answerCutRead({
+        intent,
+        family,
+        constraints,
+        reporters,
+        statedKind,
+        toOtherCourtCandidates,
+      }),
+    );
   }
+  // The bare-docket read that finds the other holders may be cut on its own.
+  const familyBasis = decisionBasis(
+    constraints.country,
+    docketRows.some(
+      (row) => row.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED,
+    )
+      ? "partial"
+      : "complete",
+  );
   if (namesUnrecognizedCourt(constraints) && family.length > 0) {
-    return {
+    return await withAbsenceCoverage({
       status: "not_found",
-      basis: decisionBasis(constraints.country, "complete"),
+      basis: familyBasis,
       reason: "court_unrecognized",
       otherCourtCandidates: toOtherCourtCandidates(family),
-    };
+    });
   }
   const constrained = namesCourt(constraints);
   const atCourt = (row: DecisionIdentityRow) => atNamedCourt(constraints, row);
@@ -483,19 +540,22 @@ const resolveConstrainedDecision = async ({
     : [];
   const scopedRows = constrained ? rows.filter(atCourt) : rows;
   if (constrained && family.length > 0 && !family.some(atCourt)) {
-    return {
+    return await withAbsenceCoverage({
       status: "not_found",
-      basis: decisionBasis(constraints.country, "complete"),
+      basis: familyBasis,
       reason: "not_at_this_court",
       otherCourtCandidates,
-    };
+    });
   }
-  const admit = async (row: DecisionIdentityRow) =>
+  const admit = async (
+    row: DecisionIdentityRow,
+    match: DecisionIdentityMatch,
+  ) =>
     await admitResolvedDecision({
       constraints,
       row,
       document: async (verified) =>
-        await decisionDocument({ row: verified, read, readReviews }),
+        await decisionDocument({ row: verified, match, read, readReviews }),
       candidate,
       otherCourtCandidate,
       otherCourtCandidates,
@@ -516,14 +576,18 @@ const resolveConstrainedDecision = async ({
   const answer = async (): Promise<DecisionResolveResponse> => {
     const answered = decisionIdentityAnswer(resolution, {
       constrained,
-      printedSheet:
-        intent.kind === "docket" && intent.selector.kind === "sheet",
+      identifier: intent,
     });
     switch (answered.type) {
       case "none":
         return withOtherCourts({
           status: "not_found",
-          basis: decisionBasis(constraints.country, "complete"),
+          basis: decisionBasis(
+            constraints.country,
+            answered.read === DECISION_IDENTITY_READ.COMPLETE
+              ? "complete"
+              : "partial",
+          ),
           reason: "no_exact_identity",
         });
       case "candidates":
@@ -540,38 +604,11 @@ const resolveConstrainedDecision = async ({
             .map(heldDecision),
         });
       case "decision":
-        return await admit(answered.decision);
+        return await admit(answered.decision, answered.match);
       default:
         answered satisfies never;
         return panic("Unhandled decision identity answer");
     }
-  };
-  const withAbsenceCoverage = async (
-    response: DecisionResolveResponse,
-  ): Promise<DecisionResolveResponse> => {
-    if (
-      response.status !== "not_found" ||
-      response.reason !== "no_exact_identity"
-    ) {
-      return response;
-    }
-    const snapshot = await readCoverage();
-    if (snapshot === null) {
-      return { ...response, coverage: { status: "unavailable" } };
-    }
-    const coverage = decisionAbsenceCoverage({
-      snapshot,
-      country,
-      intent,
-      grammar,
-      namedCourts: namedCourtsOf(constraints),
-    });
-    const hint = decisionAbsenceHint(coverage);
-    return {
-      ...response,
-      coverage,
-      ...(hint === undefined ? {} : { hint }),
-    };
   };
   return await withAbsenceCoverage(await answer());
 };

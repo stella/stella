@@ -13,6 +13,7 @@
     "heldAsOtherKind": "تتضمن قاعدة بيانات السوابق القضائية {citation} فقط بوصفه:",
     "noPassage": "لا يحمل أي مقطع منفرد من الحكم هذه القراءة.",
     "notFound": "لا يوجد حكم مطابق لـ {citation} في قاعدة بيانات السوابق القضائية",
+    "notFullyChecked": "لم يُتحقَّق من {citation} بالكامل في قاعدة بيانات السوابق القضائية.",
     "probability": "احتمال {probability, number, percent}",
     "showPassage": "عرض المقطع",
     "supports": "يؤيد",
