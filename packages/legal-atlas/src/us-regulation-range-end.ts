@@ -1,4 +1,4 @@
-const DIGITS_AT_END = /\d+$/u;
+const DIGITS_AT_END = /(?<!\d)\d+$/u;
 const DIGITS_AT_START = /^\d+/u;
 
 const compareDigits = (left: string, right: string): number => {

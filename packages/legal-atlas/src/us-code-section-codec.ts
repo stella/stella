@@ -19,7 +19,7 @@ export const UNCOUNTED_SECTIONS = "*";
 
 const TOKEN =
   /^(?!$)(?:(?<gap>\d+)|=(?<number>\d+))?(?:~(?<more>\d+)|(?<rest>[a-zA-Z-].*)?)$/u;
-const SECTION = /^(?<number>\d+)(?<rest>.*)$/u;
+const SECTION = /^(?<number>\d+)(?<rest>(?:[a-zA-Z-].*)?)$/u;
 
 const wholeNumber = (digits: string | undefined): number =>
   digits === undefined
@@ -72,8 +72,7 @@ export const encodeSections = (sections: readonly string[]): string => {
     if (
       gap === 1 &&
       rest === "" &&
-      run !== undefined &&
-      run.rest === "" &&
+      run?.rest === "" &&
       run.opening !== UNCOUNTED_SECTIONS
     ) {
       run.more += 1;
