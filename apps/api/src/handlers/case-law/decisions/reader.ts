@@ -40,7 +40,7 @@ import { readDecisionHandler } from "./get";
  * Who receives the text: `model` results enter model context; `app` results
  * render only in the MCP host's reader UI.
  */
-export type ReaderAudience = "model" | "app";
+type ReaderAudience = "model" | "app";
 
 export type ReaderSourceOptions = {
   caseLawDb?: CaseLawPublicReadDb;
