@@ -1,13 +1,16 @@
 {
   "aiColumns": {
-    "countSummary": "{columns} columnas × {rows} filas = {answers, plural, one {# respuesta} other {# respuestas} many {# respuestas}}. Las respuestas consumen presupuesto.",
+    "countSummary": "{columns, plural, one {# columna} many {# columnas} other {# columnas}} × {rows, plural, one {# fila} many {# filas} other {# filas}} = {answers, plural, one {# respuesta} other {# respuestas} many {# respuestas}}. Las respuestas consumen presupuesto.",
+    "eligibleAnswers": "{answers, plural, one {# respuesta} other {# respuestas} many {# respuestas}}. Las respuestas consumen presupuesto.",
     "modelRefused": "El modelo se negó a responder",
     "noRowsToRun": "No hay filas aptas en esta selección.",
     "nothingFound": "No se encontró nada",
     "nothingFoundInCutDocument": "No se encontró nada en la parte leída",
     "refusedBudget": "No ejecutado: presupuesto de respuestas no disponible",
+    "replaceAnswers": "Esta ejecución reemplazará las respuestas existentes.",
     "rerunAllPage": "Volver a ejecutar todo (esta página)",
     "rerunColumnPage": "Volver a ejecutar columna (esta página)",
+    "rerunSelected": "Volver a ejecutar las columnas de IA",
     "runColumnPage": "Ejecutar columna (esta página)",
     "runPageRows": "Ejecutar para {count, plural, one {# fila de esta página} other {# filas de esta página} many {# filas de esta página}}",
     "runRemainingPage": "Ejecutar lo restante (esta página)",

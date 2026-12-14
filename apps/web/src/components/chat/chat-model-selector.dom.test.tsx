@@ -29,6 +29,7 @@ const benchmarks = await import("@stll/ai-catalog/benchmarks");
 const { useState } = await import("react");
 const { ChatComposerChips } =
   await import("@/components/chat/chat-model-selector");
+const { setChatAnonymized } = await import("@/lib/chat-anonymized-store");
 const desktopBridge = await import("@/lib/desktop-bridge");
 
 afterEach(async () => {
@@ -388,6 +389,45 @@ test("an agent starts on the model it marks as its default, offered first", asyn
   expect(rows()).toEqual(["GPT-5 Codex"]);
 });
 
+test("Codex recommends offered Astra and Sol together without switching the current model", async () => {
+  const { chosen } = renderChips(
+    { ...LOCAL_TARGET, model: "gpt-6.2-sol" },
+    {
+      ...READINESS,
+      runners: READINESS.runners.map((runner) => ({
+        ...runner,
+        harnesses: runner.harnesses.map((harness) => ({
+          ...harness,
+          models: [
+            {
+              id: "gpt-6.3-astra",
+              label: "GPT-6.3 Astra",
+              reasoningEfforts: [],
+            },
+            {
+              id: "gpt-6.2-sol",
+              label: "GPT-6.2 Sol",
+              isDefault: true,
+              reasoningEfforts: [],
+            },
+            {
+              id: "gpt-6.2-astra",
+              label: "GPT-6.2 Astra",
+              reasoningEfforts: [],
+            },
+          ],
+        })),
+      })),
+    },
+  );
+  const menu = await openMenu("GPT-6.2 Sol");
+  expect(within(menu).getAllByRole("menuitemradio").map(modelRowName)).toEqual([
+    "GPT-6.3 Astra",
+    "GPT-6.2 Sol",
+  ]);
+  expect(chosen).toEqual([]);
+});
+
 test("a member who may not run turns on a computer sees the model chip alone", async () => {
   renderChips(
     { kind: "cloud", approvals: "ask" },
@@ -494,4 +534,28 @@ test("an Azure deployment is offered in the cloud picker under its deployment na
   expect(
     within(cloudModels).getByText(AZURE_DEPLOYMENT.displayName),
   ).toBeTruthy();
+});
+
+test("the model menu opens the one-shot picker from the model chip", async () => {
+  renderChips({ kind: "cloud", approvals: "ask" });
+  const name = messages.chat.consult.combineModels;
+  expect(screen.queryByRole("button", { name })).toBeNull();
+  const menu = await openMenu(AUTO_LABEL);
+  const item = within(menu).getByRole("menuitem", { name });
+  await act(async () => {
+    fireEvent.click(item);
+  });
+  const picker = await screen.findByRole("dialog", { name });
+  expect(
+    within(picker).getByText(messages.chat.consult.oneShotHint),
+  ).toBeTruthy();
+  const threadRef = {
+    scope: "global",
+    threadId: toChatThreadId("thread-local-run"),
+  } as const;
+  await act(async () => setChatAnonymized(threadRef, true));
+  expect(screen.queryByRole("dialog", { name }) === null).toBe(true);
+  await act(async () => setChatAnonymized(threadRef, false));
+  expect(screen.queryByRole("dialog", { name }) === null).toBe(true);
+  await waitForMenuClosed();
 });

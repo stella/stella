@@ -54,7 +54,6 @@ import {
   EllipsisVerticalIcon,
   FileTextIcon,
   MessageSquareIcon,
-  PanelLeftIcon,
   PinIcon,
   PinOffIcon,
   PlusIcon,
@@ -63,7 +62,6 @@ import {
 } from "@stll/ui/icons";
 import { IdentityText } from "@stll/ui/identity-text";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
-import { InspectorRailIconButton } from "@stll/ui/inspector";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -98,6 +96,7 @@ import {
   MatterRunMarks,
   useRunCounts,
 } from "@/components/matter-run-marks";
+import { NotificationBell } from "@/components/notification-bell";
 import { PendingApprovalsNavBadge } from "@/components/pending-approvals-nav-badge";
 import {
   SEARCH_DIALOG_STATES,
@@ -121,6 +120,7 @@ import {
   useSidebar,
 } from "@/components/sidebar";
 import { SidebarEntityRow } from "@/components/sidebar-entity-row";
+import { SidebarHeaderToggle } from "@/components/sidebar-header-toggle";
 import { SidebarUserMenu } from "@/components/sidebar-user-menu";
 import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
@@ -262,7 +262,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const canCreateMatter = usePermissions({ workspace: ["create"] });
   const canUseStyleSets = usePermissions({ styleSet: ["use"] });
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
-  const { state, toggleSidebar, isMobile, setOpenMobile } = useSidebar();
+  const { state, isMobile, setOpenMobile } = useSidebar();
   const isCollapsed = state === "collapsed" && !isMobile;
   const sidebarToggleLabel = isCollapsed
     ? t("inspector.showPane")
@@ -718,31 +718,27 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   return (
     <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
       {/* Stella logo header */}
-      <SidebarHeader className="h-12 border-b p-0">
+      <SidebarHeader className="h-12 shrink-0 border-b p-0">
         <div
           className={cn(
-            isCollapsed
-              ? "flex h-full items-center justify-center"
-              : "flex h-full items-center justify-between ps-3 pe-2",
+            "flex h-full items-center",
+            isCollapsed ? "justify-center" : "ps-3 pe-2",
           )}
         >
-          {!isCollapsed && <StellaWordmark className="h-5 w-auto" />}
-          {/* The inspector's toggle primitive, so both pane toggles share
-              one size and ink (a `Button` dims its icon to 80%). */}
-          <Tooltip
-            content={sidebarToggleLabel}
-            render={
-              <InspectorRailIconButton
-                aria-label={sidebarToggleLabel}
-                disabled={!mounted}
-                onClick={toggleSidebar}
-              />
-            }
-          >
-            <PanelLeftIcon className="size-4" />
-          </Tooltip>
+          {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
+          <SidebarHeaderToggle label={sidebarToggleLabel} />
+          {!isMobile && !isCollapsed && inboxPreviewEnabled && (
+            <div className="flex h-11 items-center">
+              <NotificationBell />
+            </div>
+          )}
         </div>
       </SidebarHeader>
+      {isCollapsed && inboxPreviewEnabled && (
+        <div className="flex h-11 shrink-0 items-center justify-center">
+          <NotificationBell />
+        </div>
+      )}
 
       <SidebarContent>
         {/* Top navigation */}

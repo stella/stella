@@ -1195,7 +1195,7 @@
       "toggleOff": "Wyłącz wyszukiwanie w sieci",
       "toggleOn": "Włącz wyszukiwanie w sieci"
     },
-    "workedFor": "Czas pracy: {duration}"
+    "workedFor": "Czas przetwarzania: {duration}"
   },
   "memory": {
     "addPlaceholder": "Dodaj notatkę, którą asystent ma zapamiętać…",

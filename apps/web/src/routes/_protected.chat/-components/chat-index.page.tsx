@@ -22,7 +22,6 @@ import {
   LANDING_SECTION_HEADING_CLASS,
   LandingEmpty,
   LandingItemText,
-  LandingSectionHeadingPending,
 } from "@stll/ui/landing";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -106,6 +105,7 @@ import { workspaceMemberPreviewsOptions } from "@/lib/workspaces/queries/workspa
 import { ChatFileStack } from "@/routes/_protected.chat/-components/chat-file-stack";
 import {
   ChatIndexShell,
+  ChatLandingMattersHeadingPending,
   ChatLandingRecentChatsLabel,
   ChatLandingSkillsLabel,
 } from "@/routes/_protected.chat/-components/chat-index.pending";
@@ -665,12 +665,9 @@ export function ChatIndexPage() {
         </>
       }
       matters={{
-        // Pinned or last accessed is known only once the matters arrive:
-        // until then the heading waits, as in the pending phase, rather than
-        // naming one and switching to the other.
         heading:
           workspacesDataView.type === "pending" ? (
-            <LandingSectionHeadingPending />
+            <ChatLandingMattersHeadingPending />
           ) : (
             <Tooltip
               content={t("chat.landing.openAllMatters")}

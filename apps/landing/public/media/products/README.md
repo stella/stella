@@ -105,7 +105,9 @@ Publication verifies every local file against the manifest and creates only
 content-addressed objects. Existing objects must have the same size and SHA-256
 checksum. Commit `recordings-manifest.json` and
 `apps/landing/product-media-manifest.json`; do not force-add the ignored MP4 or
-poster files.
+poster files. The same manifest pins the changelog media
+(`docs/changelog/README.md`); regenerating it keeps the entries of files that
+are not on your machine.
 
 `capture:product-story` records the six Stella-owned scenes used in the
 homepage story and product pages: Files, Table review, Editor, Agent, the

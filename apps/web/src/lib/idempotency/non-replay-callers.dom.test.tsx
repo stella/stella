@@ -22,7 +22,7 @@ const { cleanup, fireEvent, render, renderHook, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { MessageExportMenu } =
+const { useMessageExport } =
   await import("@/components/chat/message-export-menu");
 const { LoadSampleCaseButton } =
   await import("@/features/avt/load-sample-case-button");
@@ -130,79 +130,99 @@ test("memory creation omits the replay key", async () => {
   expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
 });
 
-test("the real message export callback downloads successfully without a replay key", async () => {
-  const requests: Request[] = [];
-  globalThis.fetch = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request = new Request(input, init);
-      requests.push(request);
-      return new URL(request.url).pathname === "/export.docx"
-        ? new Response("exported document")
-        : Response.json({
-            downloadUrl: "https://download.example.test/export.docx",
-            fileName: "answer.docx",
-          });
-    },
-    { preconnect: originalFetch.preconnect },
-  );
-  const objectUrl = spyOn(URL, "createObjectURL").mockReturnValue(
-    "blob:export",
-  );
-  const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(
-    () => undefined,
-  );
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    () => undefined,
-  );
-  const closed: boolean[] = [];
-  const message = {
-    id: "00000000-0000-4000-8000-000000000001",
-    role: "assistant",
-    parts: [{ type: "text", content: "Reviewed agreement." }],
-  } satisfies PersistedChatMessage;
-  const anchor = document.createElement("button");
-  document.body.append(anchor);
-  try {
-    const view = render(
-      <MessageExportMenu
-        anchor={anchor}
-        open
-        onOpenChange={(open) => {
-          closed.push(open);
-        }}
-        threadRef={{
-          scope: "global",
-          threadId: toSafeId<"chatThread">(
-            "00000000-0000-4000-8000-000000000002",
-          ),
-        }}
-        message={message}
-      />,
-      { wrapper },
+test.each([false, true])(
+  "message export asks only for citation choices and downloads once without a replay key (citations=%s)",
+  async (cited) => {
+    const requests: Request[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const request = new Request(input, init);
+        requests.push(request);
+        return new URL(request.url).pathname === "/export.docx"
+          ? new Response("exported document")
+          : Response.json({
+              downloadUrl: "https://download.example.test/export.docx",
+              fileName: "answer.docx",
+            });
+      },
+      { preconnect: originalFetch.preconnect },
     );
-    fireEvent.click(
-      await waitFor(() =>
-        view.getByRole("button", { name: messages.common.export.title }),
-      ),
+    const objectUrl = spyOn(URL, "createObjectURL").mockReturnValue(
+      "blob:export",
     );
-    await waitFor(() => expect(closed).toContain(false));
-    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
-      "/v1/chat/threads/00000000-0000-4000-8000-000000000002/export",
-      "/export.docx",
-    ]);
-    expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
-    expect(await requests.at(0)?.json()).toMatchObject({
-      messageId: message.id,
-      format: "docx",
-    });
-    expect(click).toHaveBeenCalledTimes(1);
-  } finally {
-    objectUrl.mockRestore();
-    revoke.mockRestore();
-    click.mockRestore();
-    anchor.remove();
-  }
-});
+    const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(
+      () => undefined,
+    );
+    const click = spyOn(
+      HTMLAnchorElement.prototype,
+      "click",
+    ).mockImplementation(() => undefined);
+    const message = {
+      id: "00000000-0000-4000-8000-000000000001",
+      role: "assistant",
+      parts: [
+        {
+          type: "text",
+          content: cited
+            ? "[Agreement](https://example.org/contract)"
+            : "Reviewed agreement.",
+        },
+      ],
+    } satisfies PersistedChatMessage;
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    try {
+      const ExportAction = () => {
+        const { save, menu } = useMessageExport({
+          anchor,
+          message,
+          threadRef: {
+            scope: "global",
+            threadId: toSafeId<"chatThread">(
+              "00000000-0000-4000-8000-000000000002",
+            ),
+          },
+        });
+        return (
+          <>
+            <button onClick={save} type="button">
+              DOCX
+            </button>
+            {menu}
+          </>
+        );
+      };
+      const view = render(<ExportAction />, { wrapper });
+      fireEvent.click(view.getByRole("button", { name: "DOCX" }));
+      if (cited) {
+        const confirm = await view.findByRole("button", {
+          name: messages.common.export.title,
+        });
+        expect(requests).toHaveLength(0);
+        fireEvent.click(confirm);
+      } else {
+        expect(view.queryByRole("dialog")).toBeNull();
+      }
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+        "/v1/chat/threads/00000000-0000-4000-8000-000000000002/export",
+        "/export.docx",
+      ]);
+      expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
+      expect(await requests.at(0)?.json()).toMatchObject({
+        messageId: message.id,
+        format: "docx",
+        citationStyle: cited ? "footnotes" : "none",
+      });
+      expect(click).toHaveBeenCalledTimes(1);
+    } finally {
+      objectUrl.mockRestore();
+      revoke.mockRestore();
+      click.mockRestore();
+      anchor.remove();
+    }
+  },
+);
 
 test("the real sample-case callback creates its sample and opens the list without replay headers", async () => {
   const requests: Request[] = [];

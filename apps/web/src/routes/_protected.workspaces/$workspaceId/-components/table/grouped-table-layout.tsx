@@ -23,6 +23,7 @@ import {
   getKanbanGroups,
   resolveKanbanGroupOptions,
 } from "@stll/ui/kanban";
+import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
 import { CollectionEmpty } from "@/components/collection-empty";
@@ -58,6 +59,8 @@ import {
   useEntityTableFind,
 } from "@/components/workspaces/table/use-entity-table-find";
 import {
+  SELECTION_SCROLL_CLEARANCE,
+  WORKSPACE_TABLE_SCROLL_CLASS,
   WorkspaceGridCell,
   WorkspaceGridRow,
 } from "@/components/workspaces/table/workspace-grid";
@@ -83,7 +86,7 @@ import type { EntitiesFindKey } from "@/lib/workspaces/queries/entities.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { workspaceTableAdapter } from "@/lib/workspaces/table-adapter";
 import { useTableStore } from "@/lib/workspaces/table-store";
-import { BottomRow } from "@/routes/_protected.workspaces/$workspaceId/-components/bottom-row";
+import { TableWithUploadFooter } from "@/routes/_protected.workspaces/$workspaceId/-components/bottom-row";
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
 import { GroupScopeProvider } from "@/routes/_protected.workspaces/$workspaceId/-components/table/group-scope";
 import {
@@ -223,16 +226,6 @@ export const GroupedTableLayout = ({
         : new Map<string, Set<string>>(),
     [classifierPropertyId, properties],
   );
-  // The whole-view "+ new document" row carries the common (ungated) columns: a
-  // freshly created, unclassified document has no document type, so no playbook
-  // column applies to it yet.
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const addRowColumns = useMemo(
-    () =>
-      selectGroupColumns({ columns, gateLabelsByColumnId, groupValue: null }),
-    [columns, gateLabelsByColumnId],
-  );
-
   // Only "kind" and single/multi-select property groupings are supported for a
   // document table. Status grouping is task-only, so on a document table (which
   // excludes tasks) group-counts would report task buckets while the row fetch
@@ -371,50 +364,50 @@ export const GroupedTableLayout = ({
   }
 
   return (
-    // Flex column so empty categories can sink below populated ones via
-    // `order` (set per-section once its count resolves). No own scroll: the
-    // sections flow into the table layout's existing scroller, so the whole
-    // grouped view shares one scroll (nested scroll boxes break the sticky
-    // group headers and let a group's rows paint over the toolbar).
-    // `w-max min-w-full` sizes the column to the widest group's table content
-    // so every section — populated, empty, and the add-row — stretches to the
-    // full table width (their bands then run the whole scroll width).
     <MobileTableOrientationGate
       fit="container"
       view={{ workspaceId, viewId: view.id }}
     >
       <FindHighlightScope highlight={find.highlight}>
-        {groupCountsView.type !== "pending" && (
-          <QueryViewFeedback view={groupCountsView} />
-        )}
-        <div className={GROUPED_TABLE_CLASS} ref={scrollRef}>
-          {groups.map((group) => (
-            <GroupSection
-              columns={columns}
-              count={
-                countsLoaded ? (countByValue.get(group.value) ?? 0) : undefined
-              }
-              eager={eagerGroupValues?.has(group.value) ?? false}
-              fieldIds={fieldIds}
-              find={find.request}
-              gateLabelsByColumnId={gateLabelsByColumnId}
-              group={group}
-              groupByPropertyId={groupByPropertyId}
-              key={groupKeyFor(group.value)}
-              optionValues={optionValues}
-              outerScrollRef={scrollRef}
-              reportGroupTreeData={reportGroupTreeData}
-              tableState={tableState}
-              view={view}
-              workspaceId={workspaceId}
-            />
-          ))}
-          <GroupedAddRow
-            columns={addRowColumns}
-            tableState={tableState}
-            workspaceId={workspaceId}
-          />
-        </div>
+        <TableWithUploadFooter workspaceId={workspaceId}>
+          <div
+            className={cn(
+              WORKSPACE_TABLE_SCROLL_CLASS,
+              Object.values(tableState.state.rowSelection).some(Boolean) &&
+                SELECTION_SCROLL_CLEARANCE,
+            )}
+            {...SIDEWAYS_SCROLLER_PROPS}
+          >
+            {groupCountsView.type !== "pending" && (
+              <QueryViewFeedback view={groupCountsView} />
+            )}
+            <div className={GROUPED_TABLE_CLASS} ref={scrollRef}>
+              {groups.map((group) => (
+                <GroupSection
+                  columns={columns}
+                  count={
+                    countsLoaded
+                      ? (countByValue.get(group.value) ?? 0)
+                      : undefined
+                  }
+                  eager={eagerGroupValues?.has(group.value) ?? false}
+                  fieldIds={fieldIds}
+                  find={find.request}
+                  gateLabelsByColumnId={gateLabelsByColumnId}
+                  group={group}
+                  groupByPropertyId={groupByPropertyId}
+                  key={groupKeyFor(group.value)}
+                  optionValues={optionValues}
+                  outerScrollRef={scrollRef}
+                  reportGroupTreeData={reportGroupTreeData}
+                  tableState={tableState}
+                  view={view}
+                  workspaceId={workspaceId}
+                />
+              ))}
+            </div>
+          </div>
+        </TableWithUploadFooter>
       </FindHighlightScope>
     </MobileTableOrientationGate>
   );
@@ -422,13 +415,19 @@ export const GroupedTableLayout = ({
 
 const NO_ROWS: TableTreeNode[] = [];
 
-// Shared column geometry for the rows that live OUTSIDE a group's own table
-// (the bottom add-row and the loading skeleton): a data-less table supplies the
-// column sizes so they line up with the group tables above.
-const useGroupGridGeometry = (
-  columns: TableColumnDef[],
-  tableState: ReturnType<typeof useViewTableState>,
-) => {
+type GroupSkeletonProps = {
+  columns: TableColumnDef[];
+  tableState: ReturnType<typeof useViewTableState>;
+  totalRows: number | undefined;
+};
+
+// Use a data-less table for the groups still loading. Its columns align with
+// the real table, and the ruled filler reserves the unloaded rows' height.
+const GroupSkeleton = ({
+  columns,
+  tableState,
+  totalRows,
+}: GroupSkeletonProps) => {
   const table = useTable({
     features: workspaceTableFeatures,
     columnResizeMode: "onChange",
@@ -465,57 +464,6 @@ const useGroupGridGeometry = (
     minWidth: tableWidth,
   };
 
-  return { table, renderColumns, addPropertyColumn, gridStyle };
-};
-
-type GroupedAddRowProps = {
-  columns: TableColumnDef[];
-  tableState: ReturnType<typeof useViewTableState>;
-  workspaceId: string;
-};
-
-/**
- * One "+ new document" row for the whole grouped view, reusing the real
- * BottomRow. The wrapper carries the grid-template var and sticks the row to
- * the bottom of the scroll area.
- */
-const GroupedAddRow = ({
-  columns,
-  tableState,
-  workspaceId,
-}: GroupedAddRowProps) => {
-  const { table, gridStyle } = useGroupGridGeometry(columns, tableState);
-
-  return (
-    <div
-      className="bg-background sticky start-0 bottom-0 z-50 order-last"
-      style={gridStyle}
-    >
-      <BottomRow table={table} workspaceId={workspaceId} />
-    </div>
-  );
-};
-
-type GroupSkeletonProps = {
-  columns: TableColumnDef[];
-  tableState: ReturnType<typeof useViewTableState>;
-  totalRows: number | undefined;
-};
-
-// Placeholder rows in the real column grid, shown while a group's count (or its
-// rows) are still loading — so the view never flashes "0 items". Once the
-// authoritative count is known, reserve the first page's exact height while
-// keeping the animated skeleton DOM bounded; the ruled filler represents the
-// remaining rows without mounting hundreds of placeholders per group.
-const GroupSkeleton = ({
-  columns,
-  tableState,
-  totalRows,
-}: GroupSkeletonProps) => {
-  const { renderColumns, addPropertyColumn, gridStyle } = useGroupGridGeometry(
-    columns,
-    tableState,
-  );
   const { fillerRowCount, skeletonRowCount } =
     getGroupSkeletonLayout(totalRows);
 
@@ -715,11 +663,9 @@ const GroupSection = ({
     state: tableState.state,
     ...tableState.listeners,
   });
-  const rowHost = useEntityRowHost({
+  const { rowHost } = useEntityRowHost({
     workspaceId,
-    table,
     viewId: view.id,
-    addRow: false,
   });
 
   // While the up-front counts load, or a populated group is still offscreen /

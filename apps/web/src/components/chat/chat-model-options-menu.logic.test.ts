@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -364,12 +365,13 @@ describe("the real catalogue", () => {
     expect(
       result.type === "split" &&
         result.recommended.map(({ option }) => option.displayName).toSorted(),
-    ).toEqual([
-      "Claude Opus 5.5",
-      "GPT-6 Luna",
-      "GPT-6.2 Sol",
-      "Gemini 4 Hydrogen",
-    ]);
+    ).toEqual(
+      RECOMMENDED_CHAT_MODELS.map(
+        (modelId) =>
+          getModelDisplayMetadata(modelId)?.displayName ??
+          panic(`Missing metadata for ${modelId}`),
+      ).toSorted(),
+    );
   });
 });
 

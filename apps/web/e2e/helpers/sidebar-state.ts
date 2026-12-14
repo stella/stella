@@ -1,8 +1,11 @@
-import type { BrowserContext } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import { SIDEBAR_STATE_VALUES } from "../../src/components/sidebar/sidebar-state-cookie";
 import { setPresentationPrefs } from "./presentation-prefs";
+
+export const sidebarToggle = (page: Page) =>
+  page.locator('[data-slot="sidebar-header"] [data-sidebar="trigger"]');
 
 type SeedSidebarStateOptions = {
   baseURL: string | undefined;
