@@ -248,13 +248,13 @@ export class StellaOpenRouterTextAdapter extends OpenRouterTextAdapter<OpenRoute
     // matches the catalog's (adapter-model-metadata.test.ts).
     if (primaryDeclared === undefined || inCombinedTable(primary)) {
       const open = new Set(undeclared);
+      const models = modelOptions?.models;
       return super.supportsCombinedToolsAndSchema(
-        modelOptions === undefined || undeclared.length === fallbacks.length
+        modelOptions === undefined ||
+          models === undefined ||
+          undeclared.length === fallbacks.length
           ? modelOptions
-          : {
-              ...modelOptions,
-              models: (modelOptions.models ?? []).filter((id) => open.has(id)),
-            },
+          : { ...modelOptions, models: models.filter((id) => open.has(id)) },
       );
     }
     return undeclared.every((id) =>
