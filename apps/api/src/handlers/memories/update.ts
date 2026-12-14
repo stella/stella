@@ -5,7 +5,7 @@ import * as v from "valibot";
 import type { PermissionInput } from "@stll/permissions";
 
 import { aiMemories } from "@/api/db/schema";
-import type { AiMemoryScope } from "@/api/db/schema";
+import type { AiMemoryKind, AiMemoryScope } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { canManageMemory } from "@/api/handlers/memories/authorization";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -104,7 +104,7 @@ const dismissSuggestedMemory = async ({
 };
 
 type MemoryDedupRow = {
-  kind: typeof aiMemories.$inferSelect.kind;
+  kind: AiMemoryKind;
   scope: AiMemoryScope;
   sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
   userId: SafeId<"user"> | null;
@@ -155,7 +155,7 @@ type BuildMemoryUpdatePatchOptions = {
   row: MemoryDedupRow & {
     content: string;
     pinned: boolean;
-    status: typeof aiMemories.$inferSelect.status;
+    status: "suggested" | "active" | "stale" | "archived";
   };
   sanitizedContent: string | undefined;
 };

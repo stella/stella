@@ -11,6 +11,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import {
   AI_MEMORY_FEATURE_ID,
@@ -133,19 +134,23 @@ const sweepLifecyclePhase = async ({
     batchSize: CURATION_BATCH_SIZE,
     maxBatches: MAX_CURATION_BATCHES_PER_RUN,
     signal,
-    selectBatch: async () =>
-      await db
-        .select({ id: aiMemories.id })
-        .from(aiMemories)
-        .where(
-          and(
-            eq(aiMemories.status, fromStatus),
-            eq(aiMemories.pinned, false),
-            lt(cutoffColumn, cutoff),
-          ),
-        )
-        .orderBy(asc(cutoffColumn))
-        .limit(CURATION_BATCH_SIZE),
+    selectBatch: async () => {
+      const page = await readCursorPage(
+        db
+          .select({ id: aiMemories.id })
+          .from(aiMemories)
+          .where(
+            and(
+              eq(aiMemories.status, fromStatus),
+              eq(aiMemories.pinned, false),
+              lt(cutoffColumn, cutoff),
+            ),
+          )
+          .orderBy(asc(cutoffColumn)),
+        { limit: CURATION_BATCH_SIZE, cursorForItem: (row) => row.id },
+      );
+      return page.items;
+    },
     transitionBatch: async (ids) =>
       await withAggregateTransaction(db, async (tx) => {
         const rows = await tx
@@ -186,19 +191,23 @@ const expireUnreviewedSuggestions = async ({
     batchSize: CURATION_BATCH_SIZE,
     maxBatches: MAX_CURATION_BATCHES_PER_RUN,
     signal,
-    selectBatch: async () =>
-      await db
-        .select({ id: aiMemories.id })
-        .from(aiMemories)
-        .where(
-          and(
-            eq(aiMemories.status, "suggested"),
-            eq(aiMemories.pinned, false),
-            lt(cutoffColumn, cutoff),
-          ),
-        )
-        .orderBy(asc(cutoffColumn))
-        .limit(CURATION_BATCH_SIZE),
+    selectBatch: async () => {
+      const page = await readCursorPage(
+        db
+          .select({ id: aiMemories.id })
+          .from(aiMemories)
+          .where(
+            and(
+              eq(aiMemories.status, "suggested"),
+              eq(aiMemories.pinned, false),
+              lt(cutoffColumn, cutoff),
+            ),
+          )
+          .orderBy(asc(cutoffColumn)),
+        { limit: CURATION_BATCH_SIZE, cursorForItem: (row) => row.id },
+      );
+      return page.items;
+    },
     transitionBatch: async (ids) =>
       await withAggregateTransaction(db, async (tx) => {
         const rows = await tx
