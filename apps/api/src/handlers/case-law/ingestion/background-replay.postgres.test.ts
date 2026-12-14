@@ -141,6 +141,7 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
     "unsupported-content": 0,
     "no-document": 0,
     supplement: 0,
+    "unresolved-overlap": 0,
   },
   problems: [],
   omittedProblems: 0,
