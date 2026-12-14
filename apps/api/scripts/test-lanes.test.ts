@@ -307,7 +307,8 @@ describe("orderBatchesForLanes", () => {
       fc.asyncProperty(
         laneWorkload,
         fc.integer({ min: 1, max: 4 }),
-        async ({ batches, durations }, lanes) => {
+        fc.integer({ min: 1, max: 3 }),
+        async ({ batches, durations }, lanes, heavyLimit) => {
           const waiting = new Set(batches);
           const active = new Set<FakeBatch>();
           const settlers = new Map<FakeBatch, () => void>();
@@ -316,18 +317,20 @@ describe("orderBatchesForLanes", () => {
           const done = runInLanes({
             batches: orderBatchesForLanes(batches, durations),
             lanes,
+            heavyLimit,
             runBatch: async (current) => {
-              const heavyRunning = [...active].some(
-                ({ kind }) =>
-                  kind === TEST_BATCH_KIND.heavyLogic ||
-                  kind === TEST_BATCH_KIND.heavyDb,
-              );
+              const heavyLimitReached =
+                [...active].filter(
+                  ({ kind }) =>
+                    kind === TEST_BATCH_KIND.heavyLogic ||
+                    kind === TEST_BATCH_KIND.heavyDb,
+                ).length >= heavyLimit;
               const activeCount = active.size;
               const startedOnce = waiting.delete(current);
               const startable = [...waiting].filter(
                 ({ kind }) =>
                   !(
-                    heavyRunning &&
+                    heavyLimitReached &&
                     (kind === TEST_BATCH_KIND.heavyLogic ||
                       kind === TEST_BATCH_KIND.heavyDb)
                   ),
@@ -336,7 +339,7 @@ describe("orderBatchesForLanes", () => {
               checks.push(() => {
                 expect(activeCount).toBeLessThan(lanes);
                 expect(
-                  heavyRunning &&
+                  heavyLimitReached &&
                     (current.kind === TEST_BATCH_KIND.heavyLogic ||
                       current.kind === TEST_BATCH_KIND.heavyDb),
                 ).toBe(false);

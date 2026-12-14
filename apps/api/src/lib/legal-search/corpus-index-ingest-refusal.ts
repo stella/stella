@@ -8,9 +8,8 @@ import type { CorpusIndexIngestTopology } from "@/api/lib/legal-search/corpus-in
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
- * What the pinned engine (Quickwit at 5f83b0bf, ingest v2) answers when its
- * router ends a request with no persist it saw succeed
- * (`quickwit-ingest/src/error.rs`,
+ * What the engine (Quickwit, ingest v2) answers when its router ends a
+ * request with no persist it saw succeed (`quickwit-ingest/src/error.rs`,
  * `IngestServiceError::Unavailable("no shards available")`): no shard was
  * open, every open shard's rate limiter refused the bytes, or a persist to a
  * remote ingester failed on its transport (`workbench.rs`,
@@ -18,7 +17,8 @@ import { isRecord } from "@/api/lib/type-guards";
  * Only the first two are refusals, and only a single co-located ingester
  * rules the third out (`CorpusIndexIngestTopology`). The refusal suite
  * (`corpus-index-ingest-refusal.contract.test.ts`) binds this text to the
- * engine, so an image that changes it fails CI instead of drifting.
+ * engine on every build it runs, so an image that changes it fails CI instead
+ * of drifting.
  */
 export const CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE =
   "ingest service is unavailable (no shards available)";

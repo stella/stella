@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
-import * as v from "valibot";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
@@ -111,23 +110,6 @@ const uniqueIndexId = (name: string) =>
   `split_pruning_${name}_${Bun.randomUUIDv7().replaceAll("-", "")}`;
 
 describe.skipIf(!runEngineTests)("the United States index", () => {
-  test("is read by the engine build the runner names", async () => {
-    const response = await fetch(
-      `${corpusEngineMutationBase()}/api/v1/version`,
-      {
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      },
-    );
-    const { build } = v.parse(
-      v.object({ build: v.object({ commit_hash: v.string() }) }),
-      await response.json(),
-    );
-    expect(build.commit_hash).toBe(
-      process.env["STELLA_CORPUS_ENGINE_TEST_COMMIT"] ??
-        panic("The suite runner names the engine commit"),
-    );
-  });
-
   describe("split by passage kind", () => {
     const config = usIndexConfig(uniqueIndexId("reads"));
     const indexId = config.index_id;
