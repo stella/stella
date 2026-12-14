@@ -2403,6 +2403,13 @@ const cuedAsAnotherTypeIn = (
 
 // Match in NFC but retain the court's exact spelling for passage anchors.
 // Only sections that change need a map back to printed UTF-16 boundaries.
+// A match edge inside a printed letter (a base and its marks) widens to the
+// whole letter: a start to the letter's start, an end to the letter's end,
+// so the printed citation never loses or splits a letter. A mark NFC leaves
+// alone ("3" and an acute) still extends the letter before it, so a section
+// that carries one is mapped too.
+const GRAPHEME_EXTENDER = /[\p{M}\p{Grapheme_Extend}‍\p{Emoji_Modifier}]/u;
+
 const citationSection = ({
   index,
   text: printed,
@@ -2411,19 +2418,23 @@ const citationSection = ({
   text: string;
 }) => {
   const text = normalizeUnicode(printed, "NFC");
-  if (text === printed) {
+  if (text === printed && !GRAPHEME_EXTENDER.test(printed)) {
     return { index, text, printed, offsets: undefined };
   }
-  const offsets = new Uint32Array(text.length + 1);
+  const starts = new Uint32Array(text.length + 1);
+  const ends = new Uint32Array(text.length + 1);
   let cursor = 0;
   const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
   for (const part of graphemes.segment(printed)) {
     const end = cursor + normalizeUnicode(part.segment, "NFC").length;
-    offsets.fill(part.index, cursor, end);
+    starts.fill(part.index, cursor, end);
+    ends.fill(part.index + part.segment.length, cursor + 1, end);
+    ends[cursor] = part.index;
     cursor = end;
   }
-  offsets[cursor] = printed.length;
-  return { index, text, printed, offsets };
+  starts[cursor] = printed.length;
+  ends[cursor] = printed.length;
+  return { index, text, printed, offsets: { starts, ends } };
 };
 
 const citationsOf = (
@@ -2550,7 +2561,10 @@ const citationsOf = (
           section.offsets === undefined
             ? citationText
             : section.printed
-                .slice(section.offsets[match.index], section.offsets[matchEnd])
+                .slice(
+                  section.offsets.starts[match.index],
+                  section.offsets.ends[matchEnd],
+                )
                 .trim();
         const existing = byKey.get(dedupKey);
         if (!existing) {

@@ -11,7 +11,7 @@ import type {
   DecisionIdentifierType,
 } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
-import { normalizeUnicode } from "@stll/text-normalize";
+import { normalizeUnicode, stripUnicodeMarks } from "@stll/text-normalize";
 
 import { czUohsDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import {
@@ -4276,4 +4276,59 @@ test("decomposing docket letters preserves printed spans and citation keys", () 
     expect(decomposedPrinted).toBe(normalizeUnicode(printed, "NFD"));
     expect(bareCitationKey(decomposedPrinted)).toBe(bareCitationKey(printed));
   }
+});
+
+const withoutMarks = (text: string): string =>
+  stripUnicodeMarks(text, { form: "NFD", markClass: "combining" });
+
+const graphemeEdges = (text: string): Set<number> => {
+  const edges = new Set([text.length]);
+  for (const part of new Intl.Segmenter(undefined, {
+    granularity: "grapheme",
+  }).segment(text)) {
+    edges.add(part.index);
+  }
+  return edges;
+};
+
+test("a printed citation keeps every letter whole when marks are decomposed or trail its last character", () => {
+  const citations = [
+    "sen. zn. 29 NSČR 112/2013",
+    "sp. zn. PK 1 Tš 24/2006",
+    "I. ÚS 1135/17",
+  ];
+  assertProperty(
+    "printed citation spans end on letter boundaries",
+    fc.property(
+      fc.constantFrom(...citations),
+      fc.array(fc.boolean(), { minLength: 32, maxLength: 32 }),
+      fc.array(fc.constantFrom("́", "̣", "̈", "̱"), {
+        maxLength: 2,
+      }),
+      (citation, decompose, trailing) => {
+        const spelled = [...citation]
+          .map((character, position) =>
+            decompose[position % decompose.length] === true
+              ? normalizeUnicode(character, "NFD")
+              : character,
+          )
+          .join("");
+        const text = `Podle rozhodnutí ${spelled}${trailing.join("")} a dále.`;
+        const [clean] = extractCitations([
+          { index: 0, text: `Podle rozhodnutí ${citation} a dále.` },
+        ]);
+        const found = extractCitations([{ index: 0, text }]);
+        expect(found).toHaveLength(1);
+        const printed = found.at(0)?.citationText ?? "";
+        expect(withoutMarks(printed)).toBe(
+          withoutMarks(clean?.citationText ?? "missing"),
+        );
+        const start = text.indexOf(printed);
+        expect(start).toBeGreaterThanOrEqual(0);
+        const edges = graphemeEdges(text);
+        expect(edges.has(start)).toBe(true);
+        expect(edges.has(start + printed.length)).toBe(true);
+      },
+    ),
+  );
 });
