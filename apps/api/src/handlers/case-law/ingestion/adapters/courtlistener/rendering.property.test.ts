@@ -99,6 +99,16 @@ test("primary metadata follows selected opinions and identical versions remain w
             { opinionId: "21", perCuriam: true },
             { opinionId: "22", authorStr: "Marlowe" },
           ],
+          furtherEditionAttribution: [
+            {
+              opinionId: "20",
+              type: "010combined",
+              perCuriam: false,
+              extractedByOcr: true,
+              authorStr: "Other",
+              documentUrl: "https://example.org/slip",
+            },
+          ],
           structure: { opinionTypes: ["020lead", "040dissent"] },
           textSelection: [
             {
@@ -115,6 +125,7 @@ test("primary metadata follows selected opinions and identical versions remain w
           ],
         });
         expect(decision.sourceRaw).toContain("https://example.org/slip");
+        expect(direct.metadata).not.toHaveProperty("furtherEditionAttribution");
       },
     ),
   );

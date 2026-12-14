@@ -38,7 +38,10 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 
-import { planAdmittedCourtListenerRecord } from "./plan";
+import {
+  furtherEditionAttribution,
+  planAdmittedCourtListenerRecord,
+} from "./plan";
 import {
   chooseDecisionDate,
   type ShownDecisionDate,
@@ -195,6 +198,7 @@ export const mapCourtListenerWithReport = (
       .filter((x) => x.rendering.outcome === "shown")
       .map((x) => x.opinionId),
   );
+  const further = opinions.filter((x) => !shown.has(x.row.id));
   const planned = planAdmittedCourtListenerRecord({
     ...admitted.value,
     opinions: opinions.filter((x) => shown.has(x.row.id)),
@@ -245,6 +249,9 @@ export const mapCourtListenerWithReport = (
         scdbPresent: plan.scdbPresent,
       },
       textSelection: composed.opinions,
+      ...(further.length > 0 && {
+        furtherEditionAttribution: furtherEditionAttribution(further),
+      }),
       sourceDefects: composed.sourceDefects,
       diagnostics: plan.diagnostics,
     }),

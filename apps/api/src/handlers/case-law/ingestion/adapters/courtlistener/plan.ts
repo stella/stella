@@ -402,6 +402,32 @@ const stated = (
     Object.entries(values).filter(([, value]) => hasVisibleText(value)),
   );
 
+const opinionAttributionOf = ({
+  extractedByOcr,
+  perCuriam,
+  row,
+  type,
+}: AdmittedOpinion) => ({
+  opinionId: row.id,
+  type,
+  perCuriam,
+  extractedByOcr,
+  ...stated({
+    authorStr: row.author_str,
+    authorId: row.author_id,
+    joinedByStr: row.joined_by_str,
+  }),
+});
+
+/** What the publisher states about the rows kept as further editions. */
+export const furtherEditionAttribution = (
+  opinions: readonly AdmittedOpinion[],
+) =>
+  opinions.toSorted(compareOpinionOrder).map((opinion) => ({
+    ...opinionAttributionOf(opinion),
+    ...stated({ documentUrl: sanitizeUrl(opinion.row.download_url) ?? "" }),
+  }));
+
 const planMetadata = (
   admitted: AdmittedCourtListenerRecord,
   ordered: readonly AdmittedOpinion[],
@@ -465,19 +491,7 @@ const planMetadata = (
       blocked: admitted.blocked,
       dateBlocked: cluster.date_blocked,
     },
-    opinionAttribution: ordered.map(
-      ({ extractedByOcr, perCuriam, row, type }) => ({
-        opinionId: row.id,
-        type,
-        perCuriam,
-        extractedByOcr,
-        ...stated({
-          authorStr: row.author_str,
-          authorId: row.author_id,
-          joinedByStr: row.joined_by_str,
-        }),
-      }),
-    ),
+    opinionAttribution: ordered.map(opinionAttributionOf),
     judgeAttribution: {
       relations: admitted.judgeRelations === null ? "unavailable" : "complete",
       unresolvedCount: unresolved.length,
