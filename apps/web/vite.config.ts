@@ -59,7 +59,6 @@ const DEV_API_PROXY_PATHS = [
   "/.well-known",
   "/health",
   "/dev-public",
-  "/oauth-ui",
 ] as const;
 
 export const rewriteBrowserApiPath = (requestPath: string): string => {

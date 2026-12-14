@@ -23,9 +23,12 @@ on:
       - apps/api/src/api-routes.ts
       - apps/api/src/http/**
       - apps/api/src/mcp/**
+      - apps/api/src/handlers/auth/**
       - apps/api/src/handlers/mcp/**
       - apps/api/src/handlers/smoke/**
+      - apps/api/src/lib/auth.ts
       - apps/api/src/lib/auth/**
+      - apps/api/src/lib/oauth-*.ts
       - apps/api/src/lib/rate-limit/**
       - apps/api/src/lib/load/**
       - apps/api/src/lib/smoke-session/**
