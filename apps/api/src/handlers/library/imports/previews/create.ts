@@ -18,7 +18,9 @@ import {
   planLibraryImport,
 } from "@/api/lib/library/derive-metadata";
 import {
+  type LibrarySourceFormat,
   scanLibrarySourceFile,
+  type ScannedLibrarySource,
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
@@ -67,12 +69,108 @@ const config = {
       mediaTypes: [],
     },
     alternative: {
-      type: "none",
-      reason: "Library import inspection requires uploaded source files.",
+      type: "complete",
+      via: [
+        "library.imports.uploads.create",
+        "library.imports.uploads.previews.create",
+      ],
+      note: "Reserve presigned upload slots with library.imports.uploads.create, PUT each file to its signed URL, then call library.imports.uploads.previews.create with the upload IDs.",
     },
   },
   body: inspectLibraryImportBodySchema,
 } satisfies HandlerConfig;
+
+export type ScannedLibraryImportInput = {
+  readonly format: LibrarySourceFormat;
+  readonly scanned: ScannedLibrarySource;
+};
+
+export const executeInspectLibraryImport = async ({
+  safeDb,
+  organizationId,
+  inputs,
+}: {
+  safeDb: Parameters<Parameters<typeof createSafeRootHandler>[1]>[0]["safeDb"];
+  organizationId: Parameters<
+    Parameters<typeof createSafeRootHandler>[1]
+  >[0]["session"]["activeOrganizationId"];
+  inputs: readonly ScannedLibraryImportInput[];
+}) => {
+  const derivedFiles: DerivedLibraryFileMetadata[] = inputs.map(
+    ({ format, scanned }) =>
+      deriveLibraryFileMetadata({
+        filename: scanned.fileName,
+        format,
+        sha256Hex: scanned.sha256Hex,
+        byteSize: scanned.byteSize,
+        bytes: new Uint8Array(scanned.file.bytes),
+      }),
+  );
+
+  const existingWorks = await safeDb(async (tx) => {
+    const { rows: works } = await readCapped(
+      tx
+        .select({
+          id: libraryWorks.id,
+          title: libraryWorks.title,
+          authors: libraryWorks.authors,
+          primaryActEli: libraryWorks.primaryActEli,
+        })
+        .from(libraryWorks)
+        .where(eq(libraryWorks.organizationId, organizationId))
+        .orderBy(desc(libraryWorks.updatedAt)),
+      500,
+    );
+
+    const { rows: editions } = await readCapped(
+      tx
+        .select({
+          id: libraryEditions.id,
+          workId: libraryEditions.workId,
+          editionLabel: libraryEditions.editionLabel,
+          isbn: libraryEditions.isbn,
+          sourceSha256Hex: libraryEditions.sourceSha256Hex,
+        })
+        .from(libraryEditions)
+        .where(eq(libraryEditions.organizationId, organizationId))
+        .orderBy(desc(libraryEditions.createdAt)),
+      2000,
+    );
+
+    const editionsByWork = new Map<string, ExistingWorkCandidate["editions"]>();
+    for (const edition of editions) {
+      const bucket = arrayOrEmpty(editionsByWork.get(edition.workId));
+      bucket.push({
+        editionId: edition.id,
+        editionLabel: edition.editionLabel,
+        isbn: edition.isbn,
+        sourceSha256Hex: edition.sourceSha256Hex,
+      });
+      editionsByWork.set(edition.workId, bucket);
+    }
+
+    return works.map((work): ExistingWorkCandidate => ({
+      workId: work.id,
+      title: work.title,
+      authors: work.authors,
+      primaryActEli: work.primaryActEli,
+      editions: arrayOrEmpty(editionsByWork.get(work.id)),
+    }));
+  });
+  if (Result.isError(existingWorks)) {
+    return existingWorks;
+  }
+
+  const plan = planLibraryImport({
+    files: derivedFiles,
+    existingWorks: existingWorks.value,
+  });
+
+  return Result.ok({
+    plan,
+    files: derivedFiles,
+  });
+};
 
 const inspectLibraryImport = createSafeRootHandler(
   config,
@@ -90,85 +188,16 @@ const inspectLibraryImport = createSafeRootHandler(
       );
     }
 
-    const derivedFiles: DerivedLibraryFileMetadata[] = [];
+    const inputs: ScannedLibraryImportInput[] = [];
     for (const file of rawFiles) {
       const format = yield* validateLibrarySourceFormat(file);
       const scanned = yield* Result.await(scanLibrarySourceFile(file));
-      const derived = deriveLibraryFileMetadata({
-        filename: scanned.fileName,
-        format,
-        sha256Hex: scanned.sha256Hex,
-        byteSize: scanned.byteSize,
-        bytes: new Uint8Array(scanned.file.bytes),
-      });
-      derivedFiles.push(derived);
+      inputs.push({ format, scanned });
     }
 
-    const existingWorks = yield* Result.await(
-      safeDb(async (tx) => {
-        const { rows: works } = await readCapped(
-          tx
-            .select({
-              id: libraryWorks.id,
-              title: libraryWorks.title,
-              authors: libraryWorks.authors,
-              primaryActEli: libraryWorks.primaryActEli,
-            })
-            .from(libraryWorks)
-            .where(eq(libraryWorks.organizationId, organizationId))
-            .orderBy(desc(libraryWorks.updatedAt)),
-          500,
-        );
-
-        const { rows: editions } = await readCapped(
-          tx
-            .select({
-              id: libraryEditions.id,
-              workId: libraryEditions.workId,
-              editionLabel: libraryEditions.editionLabel,
-              isbn: libraryEditions.isbn,
-              sourceSha256Hex: libraryEditions.sourceSha256Hex,
-            })
-            .from(libraryEditions)
-            .where(eq(libraryEditions.organizationId, organizationId))
-            .orderBy(desc(libraryEditions.createdAt)),
-          2000,
-        );
-
-        const editionsByWork = new Map<
-          string,
-          ExistingWorkCandidate["editions"]
-        >();
-        for (const edition of editions) {
-          const bucket = arrayOrEmpty(editionsByWork.get(edition.workId));
-          bucket.push({
-            editionId: edition.id,
-            editionLabel: edition.editionLabel,
-            isbn: edition.isbn,
-            sourceSha256Hex: edition.sourceSha256Hex,
-          });
-          editionsByWork.set(edition.workId, bucket);
-        }
-
-        return works.map((work): ExistingWorkCandidate => ({
-          workId: work.id,
-          title: work.title,
-          authors: work.authors,
-          primaryActEli: work.primaryActEli,
-          editions: arrayOrEmpty(editionsByWork.get(work.id)),
-        }));
-      }),
+    return yield* Result.await(
+      executeInspectLibraryImport({ safeDb, organizationId, inputs }),
     );
-
-    const plan = planLibraryImport({
-      files: derivedFiles,
-      existingWorks,
-    });
-
-    return Result.ok({
-      plan,
-      files: derivedFiles,
-    });
   },
 );
 
