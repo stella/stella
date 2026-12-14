@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NSS",
   "key": "cz-nss",
-  "parserVersion": 48,
+  "parserVersion": 49,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage."
+    "reason": "Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. Decode complete named HTML references in stripped publisher text."
   }
 }
