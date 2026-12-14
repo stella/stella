@@ -33,6 +33,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   mcpPublicReadCallerKey,
+  reportPublicReadSlotWait,
   withMcpPublicReadAdmission,
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
@@ -69,7 +70,11 @@ import {
 } from "@/api/mcp/input-normalization";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
-import { CONTINUABLE_PUBLIC_READ_TOOLS } from "@/api/mcp/public-read-continuation";
+import {
+  CONTINUABLE_PUBLIC_READ_TOOLS,
+  requestSlotWait,
+  runAfterSlotWait,
+} from "@/api/mcp/public-read-continuation";
 import {
   getStaticMcpToolDefinition,
   getStaticMcpToolHandler,
@@ -1017,6 +1022,7 @@ const runAuthorizedMcpToolCall = async ({
           error: finished.error,
         });
   }
+  let waitedMs = 0;
   const admitted = await (
     dependencies?.admitPublicRead ??
     context.testDependencies?.admitPublicRead ??
@@ -1024,10 +1030,19 @@ const runAuthorizedMcpToolCall = async ({
   )({
     caller: context,
     signal: context.request?.signal,
+    wait: requestSlotWait(),
+    onWaited: (ms) => {
+      waitedMs = ms;
+      reportPublicReadSlotWait(ms);
+    },
     run: async (signal) =>
       await runAsCorpusSearchCaller(
         mcpPublicReadCallerKey(context),
-        async () => await runWithPublicReadScope({ budgetMs, signal }, run),
+        async () =>
+          await runAfterSlotWait(
+            { label: toolName, waitedMs },
+            async () => await runWithPublicReadScope({ budgetMs, signal }, run),
+          ),
       ),
   });
   if (Result.isOk(admitted)) {

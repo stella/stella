@@ -189,7 +189,9 @@ returns a single text content of
 ```
 
 with `isError` set. `hint`, `retryable`, and `retryAfterMs` are omitted when absent;
-`action_concurrency_busy` uses `retryAfterMs` as an advisory delay in milliseconds. A refusal
+`action_concurrency_busy` uses `retryAfterMs` as an advisory delay in milliseconds. A
+public-law read beyond the caller's concurrent reads first waits briefly for one of them
+to finish; the refusal means none did, or that too many reads were already waiting. A refusal
 that needs the caller to pick a file lists the choices in `attachments` as
 `{ attachmentId, fileName }`. Build these
 with `structuredErrorResult` (or the `notFoundResult` shorthand) in

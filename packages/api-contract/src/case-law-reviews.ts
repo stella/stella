@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-reviews] Only the read response distinguishes coverage.
 import * as v from "valibot";
 
 /** Review edges are procedural history, independent of precedential citations. */
@@ -57,6 +58,11 @@ export const decisionReviewsSchema = v.variant("status", [
   v.strictObject({
     status: v.literal("none_found"),
     reason: v.literal("no_link_in_corpus"),
+    ...reviewEvidence,
+  }),
+  v.strictObject({
+    status: v.literal("not_read"),
+    reason: v.literal("reviews_not_extracted_check_court_register"),
     ...reviewEvidence,
   }),
   v.strictObject({

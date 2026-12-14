@@ -10,9 +10,9 @@ describe("legal resolve response", () => {
       document: {
         kind: "decision",
         appealReviews: {
-          status: "none_found",
+          status: "not_read",
           basis: "available_corpus",
-          reason: "no_link_in_corpus",
+          reason: "reviews_not_extracted_check_court_register",
           reviewedBy: [],
           reviews: [],
           reviewedByTruncated: false,

@@ -560,7 +560,7 @@ const parseDetailLabels = (
  * and a backfill, which fetches the page for these rows alone. Naming them
  * once is what keeps the two reading the same keys.
  */
-export type CzNsPublishedSummary = {
+type CzNsPublishedSummary = {
   /** `Právní věta:`, the court's own headnote. */
   legalSentence: string | undefined;
   /** `Anotace:`, the court's own case annotation. */
@@ -580,7 +580,8 @@ const summaryOfLabels = (
 /**
  * The summary rows of a detail page, without the decision text beneath them.
  * The text is the expensive half of the page and a reader after the headnote
- * alone has no use for it.
+ * alone has no use for it. Imported by the headnote backfill, which lives
+ * outside this workspace. @public
  */
 export const parseCzNsDetailSummary = (html: string): CzNsPublishedSummary =>
   summaryOfLabels(parseDetailLabels(html));

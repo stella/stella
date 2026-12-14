@@ -1438,7 +1438,8 @@ test.each(["crawl", "reconciliation", "both", "formex", "isolated"] as const)(
       outcome = await reconcile();
     }
     expect(outcome).toMatchObject({
-      type: "worked",
+      // A pass that still owes an item keeps its walk open and gives way.
+      type: origin === "both" ? "yielded" : "worked",
       summary: { written: 1, parked: 1, deferred: origin === "both" ? 1 : 0 },
     });
     expect(primaryReads).toBe(1);

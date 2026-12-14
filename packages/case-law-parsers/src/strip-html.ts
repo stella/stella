@@ -1,34 +1,32 @@
 import { Result } from "better-result";
+import { decodeHTMLStrict } from "entities";
 
-// parser-output-unchanged: [cz-ns] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [cz-nss] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [cz-us] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [cz-regional] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [sk-courts] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [sk-us] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-courts] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-sn] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-kio] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-tk] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-nsa] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-ncourt] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-courts] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-vfgh] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-vwgh] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-bvwg] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-lvwg] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-asylgh] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-ubas] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-uvs] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-verg] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-umse] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-bks] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [at-findok] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [eu-ecj] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [hu-bhgy] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-kis] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-uodo] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
-// parser-output-unchanged: [pl-uokik] HTML stripping moved unchanged from adapter utilities; output is byte-identical.
+// parser-output-unchanged: [sk-courts] The adapter does not call stripHtml.
+// parser-output-unchanged: [sk-us] The adapter does not call stripHtml.
+// parser-output-unchanged: [pl-sn] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
+// parser-output-unchanged: [pl-ncourt] Only the shared Polish parser's plain-text branch calls stripHtml; this source's renderer tags every block it writes and an empty rendering is never parsed.
+// parser-output-unchanged: [pl-tk] The adapter does not call stripHtml.
+// parser-output-unchanged: [pl-nsa] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-courts] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-vfgh] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-vwgh] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-bvwg] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-lvwg] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-asylgh] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-ubas] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-uvs] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-verg] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-umse] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-bks] The adapter does not call stripHtml.
+// parser-output-unchanged: [at-findok] The adapter does not call stripHtml.
+// parser-output-unchanged: [hu-bhgy] The adapter does not call stripHtml.
+// parser-output-unchanged: [pl-uodo] The adapter does not call stripHtml.
+// parser-output-unchanged: [pl-uokik] Only the shared Polish parser's plain-text branch calls stripHtml, and this source always hands it HTML built from PDF paragraphs.
+// parser-output-unchanged: [br-tst] The adapter does not call stripHtml.
+// parser-output-unchanged: [coe-echr] The adapter does not call stripHtml.
+// parser-output-unchanged: [cz-isir] The adapter does not call stripHtml.
+// parser-output-unchanged: [cz-ns-sbirka] The adapter does not call stripHtml.
+// parser-output-unchanged: [uk-fcl] The adapter does not call stripHtml.
 /**
  * Remove every `<`…`>` span, taking each `<` to the next `>` exactly as
  * `/<[^>]*>/g` does, and leaving a trailing unterminated `<` in place.
@@ -72,7 +70,7 @@ const stripTags = (html: string): string => {
  * back as a bracket. One pass never re-reads what it just wrote.
  */
 const HTML_ENTITY_PATTERN =
-  /&(?<named>nbsp|amp|lt|gt);|&#[xX](?<hex>[0-9a-fA-F]+);|&#(?<dec>\d+);/gu;
+  /&(?<named>[A-Za-z][A-Za-z0-9]*);|&#[xX](?<hex>[0-9a-fA-F]+);|&#(?<dec>\d+);/gu;
 
 /**
  * Replacer for HTML_ENTITY_PATTERN. Takes the captures positionally —
@@ -88,14 +86,8 @@ const decodeEntity = (
   if (named === "nbsp") {
     return " ";
   }
-  if (named === "amp") {
-    return "&";
-  }
-  if (named === "lt") {
-    return "<";
-  }
-  if (named === "gt") {
-    return ">";
+  if (named !== undefined) {
+    return decodeHTMLStrict(entity);
   }
 
   const codePoint =
@@ -108,11 +100,18 @@ const decodeEntity = (
 };
 
 /**
+ * Decode the character references of text a publisher HTML-encoded once and
+ * delivered without markup, in one pass: a court's own `&amp;lt;` comes back
+ * as the `&lt;` it printed, never as a bracket.
+ */
+export const decodeHtmlReferencesOnce = (text: string): string =>
+  text.replace(HTML_ENTITY_PATTERN, decodeEntity);
+
+/**
  * Strip HTML tags, decode common entities (including numeric
  * &#xNN; and &#NNNN; forms), and collapse excessive newlines.
  */
 export const stripHtml = (html: string): string =>
-  stripTags(html.replace(/<br\s*\/?>/giu, "\n"))
-    .replace(HTML_ENTITY_PATTERN, decodeEntity)
+  decodeHtmlReferencesOnce(stripTags(html.replace(/<br\s*\/?>/giu, "\n")))
     .replace(/\n{3,}/gu, "\n\n")
     .trim();

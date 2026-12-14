@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import * as v from "valibot";
 
-import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
+import {
+  type DecisionReviews,
+  noDecisionReviewFound,
+} from "@stll/api-contract/case-law-reviews";
 
 import { projectionPayload } from "../projection-totality";
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
@@ -43,3 +47,16 @@ test.each([
     });
   },
 );
+
+test("chat carries actionable review coverage", () => {
+  const unread = {
+    status: "not_read",
+    reason: "reviews_not_extracted_check_court_register",
+    basis: "available_corpus",
+    reviewedBy: [],
+    reviews: [],
+    reviewedByTruncated: false,
+    reviewsTruncated: false,
+  } satisfies DecisionReviews;
+  expect(v.parse(DECISION_REVIEWS_PROJECTION, unread)).toEqual(unread);
+});

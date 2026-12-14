@@ -310,7 +310,7 @@ const CitingDecisionRow = ({ row }: { row: LeadingCitation }) => {
             {citedDecisionLabel(row.decision)}
           </TruncatedText>
           <TruncatedText
-            className="text-muted-foreground text-[0.7rem]"
+            className="text-muted-foreground text-2xs"
             render={<BidiText as="span" />}
           >
             {year === null
@@ -320,7 +320,7 @@ const CitingDecisionRow = ({ row }: { row: LeadingCitation }) => {
         </span>
         <span
           className={cn(
-            "flex shrink-0 items-center gap-1.5 text-[0.7rem]",
+            "text-2xs flex shrink-0 items-center gap-1.5",
             row.treatment === "negative"
               ? "text-destructive"
               : "text-muted-foreground",

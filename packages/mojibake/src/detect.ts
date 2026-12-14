@@ -369,6 +369,24 @@ const isRestoredPunctuation = (char: string): boolean =>
  * does is evidence against the pair (Slovak "že" rules out anything read as
  * Latin-1).
  */
+/**
+ * Whether the pair reads a word it cannot repair as having gone through it.
+ * A foreign word the pair leaves exactly as it is (a German "Müller" in
+ * Czech text read as windows-1252), or could not have produced at all, says
+ * nothing about the text around it: a name is often typed in after the rest
+ * was mis-read. One the pair rewrites into another foreign word ("Generală"
+ * into "Generalć") is a word the hypothesis claims and fails to explain.
+ */
+const pairRewrites = (
+  word: string,
+  pair: DecodingPair,
+  work: EncodingCheckCounters,
+): boolean => {
+  work.codeUnits += word.length;
+  const undone = undoWord(word, pair);
+  return !undone.failed && undone.text !== word;
+};
+
 const undoWord = (word: string, pair: DecodingPair): UndoneWord => {
   let text = "";
   let run = "";
@@ -719,6 +737,7 @@ const pairEvidence = (
   const lexemes = new Set<string>();
   let garbled = false;
   let unresolvedOccurrences = 0;
+  let unresolvedForeign = 0;
   let doubleLayered = 0;
   const samples: RepairedSpan[] = [];
   const repairs = new Map<string, string>();
@@ -731,6 +750,9 @@ const pairEvidence = (
     });
     if (repair.status === "unrepaired") {
       unresolvedOccurrences += stat.count;
+      if (wordClass === "foreign" && pairRewrites(word, pair, work)) {
+        unresolvedForeign += stat.count;
+      }
       continue;
     }
     fixedOccurrences += stat.count;
@@ -750,6 +772,10 @@ const pairEvidence = (
     }
   }
   if (
+    // A letter-only hypothesis must also explain the other foreign words.
+    // In a translated name one letter may map to a native letter by chance
+    // while the same decoding leaves the surrounding words unexplained.
+    (!garbled && lexicalOccurrences < FIXED_PER_DAMAGED * unresolvedForeign) ||
     lexicalOccurrences < MIN_FIXED_OCCURRENCES ||
     lexemes.size < (garbled ? MIN_FIXED_WORDS : MIN_FOREIGN_WORDS)
   ) {

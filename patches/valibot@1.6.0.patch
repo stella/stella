@@ -1,0 +1,50 @@
+Export two shape interfaces that valibot 1.6.0's public object types refer to
+(OptionalEntryShape, ReadonlyActionShape). Without them a package that exports
+a generic schema factory cannot emit declarations (TS4023), which the API's
+generate:typecheck-declarations step does.
+Remove when upstream exports both interfaces from the package entry.
+
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+index 26d563b400a03630bee6c6217f28ec5714cf5c83..3149eb22f7dda53c875a88a9763886a05c6ad64d 100644
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -3631,7 +3631,7 @@ type InferEntriesOutput<TEntries$1 extends ObjectEntries | ObjectEntriesAsync> =
+ /**
+ * Optional entry shape interface.
+ */
+-interface OptionalEntryShape {
++export interface OptionalEntryShape {
+   readonly type: "exact_optional" | "nullish" | "optional";
+   readonly default: unknown;
+ }
+@@ -3659,7 +3659,7 @@ type OutputWithQuestionMarks<TEntries$1 extends ObjectEntries | ObjectEntriesAsy
+ * instantiations of `ReadonlyAction` forces TypeScript to measure the variance
+ * of `ReadonlyAction`, which is expensive (see issue #1663).
+ */
+-interface ReadonlyActionShape extends BaseTransformation<any, any, never> {
++export interface ReadonlyActionShape extends BaseTransformation<any, any, never> {
+   /**
+   * The action type.
+   */
+diff --git a/dist/index.d.mts b/dist/index.d.mts
+index 26d563b400a03630bee6c6217f28ec5714cf5c83..3149eb22f7dda53c875a88a9763886a05c6ad64d 100644
+--- a/dist/index.d.mts
++++ b/dist/index.d.mts
+@@ -3631,7 +3631,7 @@ type InferEntriesOutput<TEntries$1 extends ObjectEntries | ObjectEntriesAsync> =
+ /**
+ * Optional entry shape interface.
+ */
+-interface OptionalEntryShape {
++export interface OptionalEntryShape {
+   readonly type: "exact_optional" | "nullish" | "optional";
+   readonly default: unknown;
+ }
+@@ -3659,7 +3659,7 @@ type OutputWithQuestionMarks<TEntries$1 extends ObjectEntries | ObjectEntriesAsy
+ * instantiations of `ReadonlyAction` forces TypeScript to measure the variance
+ * of `ReadonlyAction`, which is expensive (see issue #1663).
+ */
+-interface ReadonlyActionShape extends BaseTransformation<any, any, never> {
++export interface ReadonlyActionShape extends BaseTransformation<any, any, never> {
+   /**
+   * The action type.
+   */

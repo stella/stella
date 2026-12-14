@@ -16,6 +16,7 @@ import {
 import {
   SEARCH_CALL_OUTCOME,
   type SearchCallOutcome,
+  type SearchCallSettlement,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { unwrapStatus } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -591,6 +592,40 @@ export const caseLawSearchFailureOutcome = (
   return status !== undefined && status < 500
     ? SEARCH_CALL_OUTCOME.refused
     : SEARCH_CALL_OUTCOME.failed;
+};
+
+/**
+ * How a search tool's call ended, from the result its caller is given: the
+ * tool grades its own answer, and its failures are graded alike.
+ */
+export const searchToolCallOutcome = <TData>(
+  settled: SearchCallSettlement<InternalToolResult<TData>>,
+  answerOutcome: (data: TData) => SearchCallOutcome,
+): SearchCallOutcome => {
+  if (settled.type === "thrown") {
+    return caseLawSearchFailureOutcome(settled.error);
+  }
+  const response = settled.answer;
+  if (response.status === "error") {
+    if (response.error.type !== "structured") {
+      return SEARCH_CALL_OUTCOME.failed;
+    }
+    // Every other code is the caller's to fix.
+    const { code } = response.error;
+    if (code === "public_read_timeout") {
+      return SEARCH_CALL_OUTCOME.timeout;
+    }
+    if (
+      code === SEARCH_INDEX_UNAVAILABLE_CODE ||
+      code === "upstream_unavailable"
+    ) {
+      return SEARCH_CALL_OUTCOME.capacity;
+    }
+    return code === "internal_error"
+      ? SEARCH_CALL_OUTCOME.failed
+      : SEARCH_CALL_OUTCOME.refused;
+  }
+  return answerOutcome(response.data);
 };
 
 export const caseLawSearchTimeoutResult = (

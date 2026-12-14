@@ -104,6 +104,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 39811
+      },
+      {
+        "reason": "@tanstack/ai-anthropic 1.3 keeps additionalProperties: false on tool input schemas",
+        "tokens": 40615
       }
     ],
     "anthropic/extended": [
@@ -210,6 +214,10 @@
       {
         "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
         "tokens": 40300
+      },
+      {
+        "reason": "@tanstack/ai-anthropic 1.3 keeps additionalProperties: false on tool input schemas",
+        "tokens": 41116
       }
     ],
     "bedrock/default": [

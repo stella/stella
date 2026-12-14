@@ -289,6 +289,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/docx-authoring/src/**/*.ts",
   "packages/case-law-ingestion-core/src/**/*.ts",
   "packages/docx-engine/src/**/*.ts",
+  "packages/docx-legal-ast/src/**/*.ts",
   "packages/docx-utils/src/**/*.ts",
   "packages/errors/src/**/*.ts",
   "packages/fetch/src/**/*.ts",

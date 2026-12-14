@@ -23,6 +23,7 @@ import {
   repairContactSearchDocument,
   repairWorkspaceSearchDocument,
 } from "@/api/lib/search/index-global";
+import { lockCurrentSearchProjectionRepair } from "@/api/lib/search/projection-repair-fence";
 
 /**
  * The one path by which an entity, contact, or matter search projection is
@@ -99,7 +100,7 @@ type SearchProjectionRepairClaimOf<Kind extends SearchProjectionKind> = Extract<
   { kind: Kind }
 >;
 
-type ClaimedRepair = SearchProjectionRepairClaim;
+type ClaimedRepair = SearchProjectionRepairClaim & { attempts: number };
 
 export type SearchProjectionRepairDeps = {
   db: SearchProjectionRepairDb;
@@ -111,15 +112,15 @@ export type SearchProjectionRepairDeps = {
 };
 
 /**
- * Marks one keyset page of the matters a contact's text reaches. It reads
- * only matter rows and links, never the contact itself.
+ * Marks one keyset page of related matters without reading the contact
+ * outside its organization scope.
  */
 const markContactWorkspacePage = async (
   tx: Transaction,
-  contact: { id: SafeId<"contact">; organizationId: SafeId<"organization"> },
+  claim: SearchProjectionRepairClaimOf<"contact">,
   after: SafeId<"workspace"> | null,
 ): Promise<SafeId<"workspace">[]> => {
-  const contactId = contact.id;
+  const contactId = toSafeId<"contact">(claim.sourceId);
   const rows = await tx
     .select({ id: workspaces.id })
     .from(workspaces)
@@ -129,7 +130,7 @@ const markContactWorkspacePage = async (
     )
     .where(
       and(
-        eq(workspaces.organizationId, contact.organizationId),
+        eq(workspaces.organizationId, claim.organizationId),
         after ? gt(workspaces.id, after) : undefined,
         or(
           eq(workspaces.clientId, contactId),
@@ -140,13 +141,21 @@ const markContactWorkspacePage = async (
     .groupBy(workspaces.id)
     .orderBy(asc(workspaces.id))
     .limit(RELATED_WORKSPACE_REPAIR_BATCH_SIZE);
+  // Each page commits separately from the contact projection. A worker
+  // superseded between pages must not restart a matter's retry schedule.
+  if (
+    rows.length === 0 ||
+    !(await lockCurrentSearchProjectionRepair(tx, claim))
+  ) {
+    return [];
+  }
   const ids = rows.map(({ id }) => id);
   await enqueueWorkspaceSearchRepairs(tx, ids);
   return ids;
 };
 
 const enqueueAndFlushContactWorkspaces = async (
-  contact: { id: SafeId<"contact">; organizationId: SafeId<"organization"> },
+  claim: SearchProjectionRepairClaimOf<"contact">,
   database: SearchProjectionRepairDatabase,
 ): Promise<void> => {
   let after: SafeId<"workspace"> | null = null;
@@ -156,7 +165,7 @@ const enqueueAndFlushContactWorkspaces = async (
     const workspaceIds = await withAggregateTransaction(
       database,
       async (tx): Promise<SafeId<"workspace">[]> =>
-        await markContactWorkspacePage(tx, contact, pageAfter),
+        await markContactWorkspacePage(tx, claim, pageAfter),
     );
     if (workspaceIds.length === 0) {
       return;
@@ -189,10 +198,7 @@ const repairContactProjection = async (
     organizationId,
     async (tx) => await repairContactSearchDocument(claim, tx),
   );
-  await enqueueAndFlushContactWorkspaces(
-    { id: toSafeId<"contact">(claim.sourceId), organizationId },
-    database,
-  );
+  await enqueueAndFlushContactWorkspaces(claim, database);
 };
 
 /**
@@ -327,42 +333,24 @@ export const enqueueWorkspaceSearchRepairs = async (
 };
 
 const claimedColumns = {
+  attempts: searchProjectionRepairQueue.attempts,
   kind: searchProjectionRepairQueue.kind,
   organizationId: searchProjectionRepairQueue.organizationId,
   revision: searchProjectionRepairQueue.revision,
   sourceId: searchProjectionRepairQueue.sourceId,
 };
 
-type ClaimedRepairRow = {
-  kind: SearchProjectionKind;
-  organizationId: SafeId<"organization">;
-  revision: string;
-  sourceId: string;
-};
+type ClaimedRepairRow = Pick<
+  typeof searchProjectionRepairQueue.$inferSelect,
+  keyof typeof claimedColumns
+>;
 
 const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
   switch (row.kind) {
     case SEARCH_PROJECTION_KIND.contact:
-      return {
-        kind: SEARCH_PROJECTION_KIND.contact,
-        organizationId: row.organizationId,
-        revision: row.revision,
-        sourceId: row.sourceId,
-      };
     case SEARCH_PROJECTION_KIND.entity:
-      return {
-        kind: SEARCH_PROJECTION_KIND.entity,
-        organizationId: row.organizationId,
-        revision: row.revision,
-        sourceId: row.sourceId,
-      };
     case SEARCH_PROJECTION_KIND.workspace:
-      return {
-        kind: SEARCH_PROJECTION_KIND.workspace,
-        organizationId: row.organizationId,
-        revision: row.revision,
-        sourceId: row.sourceId,
-      };
+      return row;
     default:
       return panic(
         "Unexpected search projection repair kind",
@@ -370,6 +358,10 @@ const claimedRepairFromRow = (row: ClaimedRepairRow): ClaimedRepair => {
       );
   }
 };
+
+// A delayed post-commit flush can arrive after a worker already backed off.
+const repairDue = () =>
+  lte(searchProjectionRepairQueue.nextAttemptAt, sql`now()`);
 
 const claimQueuedRepairs = async ({
   db,
@@ -386,6 +378,7 @@ const claimQueuedRepairs = async ({
       .from(searchProjectionRepairQueue)
       .where(
         and(
+          repairDue(),
           eq(searchProjectionRepairQueue.kind, kind),
           inArray(searchProjectionRepairQueue.sourceId, [...sourceIds]),
         ),
@@ -409,7 +402,7 @@ const claimDueRepairs = async ({
     await db
       .select(claimedColumns)
       .from(searchProjectionRepairQueue)
-      .where(lte(searchProjectionRepairQueue.nextAttemptAt, sql`now()`))
+      .where(repairDue())
       .orderBy(
         asc(searchProjectionRepairQueue.enqueuedAt),
         asc(searchProjectionRepairQueue.kind),
@@ -456,7 +449,14 @@ const settleFailed = async (
         ))
       END`,
     })
-    .where(claimedRow(claim))
+    // A flush and a drain can both claim the same retry. Only the first
+    // failure advances its schedule. A concurrent success still clears it.
+    .where(
+      and(
+        claimedRow(claim),
+        eq(searchProjectionRepairQueue.attempts, claim.attempts),
+      ),
+    )
     .returning({ attempts: searchProjectionRepairQueue.attempts });
   const attempts = updated.at(0)?.attempts ?? 0;
   if (attempts >= REPAIR_MAX_ATTEMPTS) {

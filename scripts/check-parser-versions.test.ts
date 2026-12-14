@@ -18,6 +18,7 @@ import {
   NO_STORED_ROW_EFFECT_REASONS,
   PARSER_REPLAY_DECLARATIONS_PATH,
   type ParserReplayDeclaration,
+  patchEditsOnlyDeclarations,
   readGitTree,
   readParserVersionCheck,
   valueImportGraph,
@@ -1263,6 +1264,88 @@ test("a dependency patch change demands a bump of every parser importing the pac
       ),
     ),
   ).toEqual([expect.stringContaining("test-a: parser version 1 must exceed")]);
+});
+
+const declarationPatch = (...files: string[]): string =>
+  files
+    .map((file) =>
+      [
+        `diff --git a/${file} b/${file}`,
+        `--- a/${file}`,
+        `+++ b/${file}`,
+        "@@ -1 +1 @@",
+        "-interface Shape {}",
+        "+export interface Shape {}",
+      ].join("\n"),
+    )
+    .join("\n");
+
+test("a patch editing type declarations only never demands a bump", () => {
+  const unpatched = fixture();
+  const parserA = `${PARSERS}parser-a.ts`;
+  unpatched.set(
+    parserA,
+    [
+      'import { read } from "pdf-reader";',
+      unpatched.get(parserA),
+      "read();",
+    ].join("\n"),
+  );
+
+  expect(
+    changed(
+      unpatched,
+      withPatchedReader(
+        fixture(),
+        declarationPatch("dist/index.d.mts", "dist/index.d.cts", "lib/a.d.ts"),
+      ),
+    ),
+  ).toEqual([]);
+  // Any runtime file in the patch counts, as does a patch without headers.
+  expect(
+    changed(
+      unpatched,
+      withPatchedReader(
+        fixture(),
+        declarationPatch("dist/index.d.mts", "dist/index.mjs"),
+      ),
+    ),
+  ).toEqual([expect.stringContaining("test-a: parser version 1 must exceed")]);
+  expect(
+    changed(unpatched, withPatchedReader(fixture(), "git-blob:new")),
+  ).toEqual([expect.stringContaining("test-a: parser version 1 must exceed")]);
+  // Turning a runtime patch into a declaration-only one drops runtime code.
+  expect(
+    changed(
+      withPatchedReader(fixture(), "git-blob:old"),
+      withPatchedReader(fixture(), declarationPatch("dist/index.d.mts")),
+    ),
+  ).toEqual([expect.stringContaining("test-a: parser version 1 must exceed")]);
+});
+
+test("patchEditsOnlyDeclarations reads every target of the patch", () => {
+  expect(
+    patchEditsOnlyDeclarations(declarationPatch("a.d.ts", "b.d.cts")),
+  ).toBe(true);
+  expect(patchEditsOnlyDeclarations(declarationPatch("a.d.ts", "b.ts"))).toBe(
+    false,
+  );
+  expect(patchEditsOnlyDeclarations("")).toBe(false);
+  const typesOnly = declarationPatch("dist/index.d.mts");
+  // A runtime file behind a header the strict form cannot read still counts.
+  for (const hidden of [
+    "diff --git a/dist/my file.js b/dist/my file.js",
+    'diff --git "a/dist/a\\tb.js" "b/dist/a\\tb.js"',
+    "diff --git a/dist/index.js b/dist/index.js\r",
+    "--- a/dist/index.js\n+++ b/dist/index.js",
+  ]) {
+    expect(patchEditsOnlyDeclarations(`${typesOnly}\n${hidden}`)).toBe(false);
+  }
+  expect(
+    patchEditsOnlyDeclarations(
+      "diff --git a/a.d.ts b/a.d.ts\nnew file mode 100644\n--- /dev/null\n+++ b/a.d.ts",
+    ),
+  ).toBe(true);
 });
 
 test("a patched dependency the tree does not hold fails closed", () => {

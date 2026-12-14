@@ -12,7 +12,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import type { CitationPlan } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import type { decisionSections } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
-import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
 import {

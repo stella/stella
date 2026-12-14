@@ -432,7 +432,10 @@ const describeWalkError = (error: unknown): string => {
  * attempts, not about the corpus, and a restart is entitled to try everything
  * once more.
  */
-export type SliceRetrySchedule = Map<string, number>;
+export type SliceRetrySchedule = Map<string, number> & {
+  /** Preserve priority across a maintenance expiry and intervening due retries. */
+  drainingTip?: string | undefined;
+};
 
 export type ReconciliationWorkUnitOptions = {
   adapterKey: string;
@@ -2350,11 +2353,14 @@ type WalkSliceOptions = {
   publicationTurnStartedAt?: number | undefined;
   publicationListingMs: number;
   turn: ReconciliationTurn;
-  continuation: SliceWalkCheckpoint | undefined;
+  continuation: SliceWalkCheckpoint;
 };
 
 const PUBLICATION_LISTING_CANNOT_FIT = Symbol("publication listing cannot fit");
 const PUBLICATION_LISTING_TIMEOUT = Symbol("publication listing timeout");
+const RECONCILIATION_APPLY_STALLED = Symbol(
+  "reconciliation application stalled",
+);
 const RECONCILIATION_WALK_YIELD = new AdapterFetchError({
   adapterKey: "reconciliation",
   cursor: null,
@@ -2377,7 +2383,9 @@ const RECONCILIATION_READER_REVISIONS = new Map<string, string>(
 );
 
 const readerRevisionOf = (adapterKey: string): string =>
-  RECONCILIATION_READER_REVISIONS.get(adapterKey) ?? adapterKey;
+  // An earlier reader may settle a count-limited application. Each version
+  // discards the other's private proof and verifies a fresh listing instead.
+  `drain:${RECONCILIATION_READER_REVISIONS.get(adapterKey) ?? adapterKey}`;
 
 const continuationLifetimeMs = (
   reason: ReconciliationWalk["reason"],
@@ -2390,6 +2398,7 @@ const continuationLifetimeMs = (
 
 type SliceWalkCheckpoint = {
   checkpoint: SliceListingCheckpoint;
+  savePending: (position: number) => Promise<Result<void, AdapterFetchError>>;
   observe: (at: Date) => void;
   current: () => ReconciliationWalk | undefined;
   observedAt: () => Date | undefined;
@@ -2423,7 +2432,63 @@ const createSliceWalkCheckpoint = ({
   let walk = resumed;
   let observedAt = walk?.observedAt;
   const pageLimit = declaredListingPageLimit(reconciliation, slice);
+  // Keep the two single-page passes in memory until application needs another turn.
+  const pending: Parameters<SliceListingCheckpoint["savePage"]>[0][] = [];
+  const save: SliceListingCheckpoint["savePage"] = async ({
+    pass,
+    page,
+    response,
+  }) => {
+    const observed =
+      observedAt ?? panic("Cannot stage a page without its observation fence");
+    turn.enter("lease-renewal", SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
+    await lease.beforeDatabaseMark();
+    turn.enter("marking", turn.databaseWindowMs);
+    walk ??= await beginReconciliationWalk(lease.fencedDb, {
+      sourceId,
+      slice,
+      reason,
+      readerRevision: readerRevisionOf(adapterKey),
+      observedAt: observed,
+      expiresAt: new Date(observed.getTime() + continuationLifetimeMs(reason)),
+    });
+    if (walk === undefined) {
+      panic("Source lease cannot start a duplicate reconciliation walk");
+    }
+    return await saveReconciliationWalkPage(lease.fencedDb, {
+      adapterKey,
+      walk,
+      pass,
+      page,
+      pageLimit,
+      response,
+    });
+  };
+  const flushPending = async () => {
+    for (const input of pending) {
+      const saved = await save(input);
+      if (saved.isErr()) {
+        return saved;
+      }
+    }
+    pending.length = 0;
+    return Result.ok(undefined);
+  };
   return {
+    savePending: async (position) => {
+      const flushed = await flushPending();
+      if (flushed.isErr()) {
+        return Result.err(flushed.error);
+      }
+      if (walk === undefined) {
+        return panic("Deferred application requires a verified listing");
+      }
+      await updateReconciliationApplyPosition(lease.fencedDb, {
+        walkId: walk.id,
+        appliedThrough: position,
+      });
+      return Result.ok(undefined);
+    },
     current: () => walk,
     observedAt: () => observedAt,
     observe: (at) => {
@@ -2445,39 +2510,20 @@ const createSliceWalkCheckpoint = ({
         now().getTime() + LIST_TIMEOUT_MS > turn.workEndsAtMs
           ? Result.err(RECONCILIATION_WALK_YIELD)
           : Result.ok(undefined),
-      savePage: async ({ pass, page, response }) => {
-        // A one-page listing never needs durable continuation state. A
-        // paginated listing writes the page before asking for the next one.
-        if (walk === undefined && response.totalPages <= 1) {
+      savePage: async (input) => {
+        if (walk === undefined && input.response.totalPages <= 1) {
+          pending.push(input);
           return Result.ok(undefined);
         }
-        const observed =
-          observedAt ??
-          panic("Cannot stage a page without its observation fence");
-        turn.enter("lease-renewal", SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
-        await lease.beforeDatabaseMark();
-        turn.enter("marking", turn.databaseWindowMs);
-        walk ??= await beginReconciliationWalk(lease.fencedDb, {
-          sourceId,
-          slice,
-          reason,
-          readerRevision: readerRevisionOf(adapterKey),
-          observedAt: observed,
-          expiresAt: new Date(
-            observed.getTime() + continuationLifetimeMs(reason),
-          ),
-        });
-        if (walk === undefined) {
-          panic("Source lease cannot start a second reconciliation walk");
+        // Verification can paginate even if the same identities fit on a
+        // single page on the first pass. Preserve the original ordering.
+        if (pending.length > 0) {
+          const flushed = await flushPending();
+          if (flushed.isErr()) {
+            return Result.err(flushed.error);
+          }
         }
-        return await saveReconciliationWalkPage(lease.fencedDb, {
-          adapterKey,
-          walk,
-          pass,
-          page,
-          pageLimit,
-          response,
-        });
+        return await save(input);
       },
     },
   };
@@ -2534,7 +2580,8 @@ const listSliceForReconciliation = async ({
   | "publicationTurnStartedAt"
   | "publicationListingMs"
   | "turn"
-> & { continuation: SliceWalkCheckpoint | undefined }) => {
+  | "continuation"
+>) => {
   const listingEndsAt =
     publicationTurnStartedAt === undefined ||
     publicationListingMs !== PUBLICATION_LISTING_MS
@@ -2551,7 +2598,7 @@ const listSliceForReconciliation = async ({
     cursor: slice,
     cause: PUBLICATION_LISTING_TIMEOUT,
   });
-  let listingObservedAt = continuation?.observedAt();
+  let listingObservedAt = continuation.observedAt();
   let lastPageReadAt: Date | undefined;
   const listingOptions = leasedListingOptions(lease, scopedDb);
   turn.enter("listing", LISTING_PROGRESS_WINDOW_MS);
@@ -2561,7 +2608,7 @@ const listSliceForReconciliation = async ({
         await listReconciliationSlice({
           adapterKey,
           proof: SLICE_LISTING_PROOF.IDENTITIES,
-          checkpoint: continuation?.checkpoint,
+          checkpoint: continuation.checkpoint,
           pageLimit: declaredListingPageLimit(reconciliation, slice),
           useVerifiedPayload:
             reconciliation.storedListingRevisionKey !== undefined,
@@ -2580,7 +2627,7 @@ const listSliceForReconciliation = async ({
             const isProbe =
               listingEndsAt !== undefined && listingObservedAt === undefined;
             listingObservedAt ??= requestAt;
-            continuation?.observe(requestAt);
+            continuation.observe(requestAt);
             const page = await reconciliation.listSlicePage({
               ...options,
               ...listingOptions,
@@ -2723,7 +2770,9 @@ const settleListedSlice = async ({
   if (
     wholeSource !== undefined &&
     reason === SLICE_WALK_REASON.BACKLOG &&
-    summary.written === 0
+    summary.written === 0 &&
+    // A resumed prefix can include durable writes from earlier turns.
+    (walk?.appliedThrough ?? 0) === 0
   ) {
     await lease.beforeDatabaseMark();
     await closeWholeSourceRequestDay(lease.fencedDb, {
@@ -2788,6 +2837,7 @@ const applyListedItem = async ({
   walk: ReconciliationWalk | undefined;
   item: KeyedListingItem & { position: number };
 }) => {
+  const before = options.summary.deferred;
   const fetched = await Result.tryPromise({
     try: async () => await ingestListedWithinRequestDay(options),
     catch: (error) => error,
@@ -2796,6 +2846,7 @@ const applyListedItem = async ({
     fetched.isOk() &&
     fetched.value !== "spent" &&
     fetched.value !== true &&
+    options.summary.deferred === before &&
     walk !== undefined
   ) {
     await updateReconciliationApplyPosition(options.lease.fencedDb, {
@@ -2856,7 +2907,7 @@ const applyVerifiedListingItems = async ({
   summary: ReconciliationUnitSummary;
   walk: ReconciliationWalk | undefined;
   wholeSource: SourceReconciliation["wholeSource"];
-}): Promise<Result<"worked" | "yielded", unknown>> => {
+}): Promise<Result<"worked" | "yielded" | "held" | "spent", unknown>> => {
   const sample = initialReconciliationFailures(
     REPEATED_INTERNAL_FAILURE_SAMPLE_SIZE,
   );
@@ -2876,16 +2927,12 @@ const applyVerifiedListingItems = async ({
     }
     // After the pause, not before it: the pause can itself carry the unit past
     // the budget, and what has to stay inside it is the request, not the
-    // decision to wait. Out of clock rather than out of count, and owed the
-    // same way: what is left stays an untracked miss, so `collected` records
-    // short below and the next unit resumes the walk here.
+    // decision to wait.
     if (now().getTime() >= ingestEndsAtMs || ingestTimeout?.aborted) {
       summary.deferred += fillable.length - index;
-      if (walk !== undefined && now().getTime() >= turn.workEndsAtMs) {
-        return Result.ok("yielded");
-      }
-      break;
+      return Result.ok("yielded");
     }
+    const before = summary.deferred;
     // db-await-in-loop: paced publisher request and its application position under the source lease
     const fetched = await applyListedItem({
       adapterKey,
@@ -2913,13 +2960,17 @@ const applyVerifiedListingItems = async ({
     if (Result.isError(fetched)) {
       if (ingestTimeout?.aborted && !signal.aborted) {
         summary.deferred += fillable.length - index;
-        break;
+        return Result.ok("yielded");
       }
       return Result.err(fetched.error);
     }
     if (fetched.value === "spent" || fetched.value === true) {
       summary.deferred += fillable.length - index;
-      break;
+      return Result.ok(fetched.value === true ? "held" : "spent");
+    }
+    if (summary.deferred > before) {
+      summary.deferred += fillable.length - index - 1;
+      return Result.ok("yielded");
     }
     const stop = sample.completeItem();
     if (stop !== undefined) {
@@ -2927,7 +2978,7 @@ const applyVerifiedListingItems = async ({
     }
     turn.progress("item");
   }
-  return Result.ok("worked");
+  return Result.ok(summary.deferred > 0 ? "yielded" : "worked");
 };
 
 const identifyListedItems = (keyed: ListedSlice["keyed"], slice: string) =>
@@ -2940,28 +2991,9 @@ const identifyListedItems = (keyed: ListedSlice["keyed"], slice: string) =>
   }));
 
 /** Verify the listing, then apply what fits and record the remaining gap. */
-const walkSlice = async ({
-  publisherScope,
-  adapterKey,
-  fetchDelayMs,
-  holdOnRefusal,
-  ingestBudget,
-  lease,
-  now,
-  reason,
-  reconciliation,
-  reparseStoredRaw,
-  scopedDb,
-  resolveSourceContract,
-  slice,
-  sleep,
-  sourceId,
-  signal,
-  publicationTurnStartedAt,
-  publicationListingMs,
-  turn,
-  continuation,
-}: WalkSliceOptions): Promise<
+const walkSlice = async (
+  options: WalkSliceOptions,
+): Promise<
   Result<
     {
       type: "worked" | "yielded";
@@ -2970,6 +3002,24 @@ const walkSlice = async ({
     unknown
   >
 > => {
+  const {
+    publisherScope,
+    adapterKey,
+    fetchDelayMs,
+    ingestBudget,
+    lease,
+    now,
+    reason,
+    reconciliation,
+    scopedDb,
+    slice,
+    sourceId,
+    signal,
+    publicationTurnStartedAt,
+    publicationListingMs,
+    turn,
+    continuation,
+  } = options;
   const summary = emptySummary("slice");
   turn.counts(summary);
   summary.reason = reason;
@@ -2977,27 +3027,14 @@ const walkSlice = async ({
 
   // A listing that throws leaves the slice's previous ledger row standing, and
   // the failure surfaces in the loop's tally.
-  const proof = await listSliceForReconciliation({
-    adapterKey,
-    lease,
-    now,
-    reconciliation,
-    scopedDb,
-    slice,
-    sleep,
-    signal,
-    publicationTurnStartedAt,
-    publicationListingMs,
-    turn,
-    continuation,
-  });
+  const proof = await listSliceForReconciliation(options);
   if (Result.isError(proof)) {
     return proof.error === RECONCILIATION_WALK_YIELD
       ? Result.ok({ type: "yielded", summary })
       : Result.err(proof.error);
   }
   const { listing, listingObservedAt } = proof.value;
-  const walk = continuation?.current();
+  const walk = continuation.current();
   if (walk !== undefined && walk.phase !== "applying") {
     await updateReconciliationApplyPosition(lease.fencedDb, {
       walkId: walk.id,
@@ -3099,34 +3136,40 @@ const walkSlice = async ({
       ? reconciliation.wholeSource
       : undefined;
   const applied = await applyVerifiedListingItems({
-    adapterKey,
+    ...options,
     buildDecision,
-    fetchDelayMs,
     fillable,
-    holdOnRefusal,
     ingestEndsAtMs,
     ingestSignal,
     ingestTimeout,
-    lease,
     listingObservedAt,
-    now,
-    reconciliation,
-    reparseStoredRaw,
-    resolveSourceContract,
-    scopedDb,
-    signal,
-    sleep,
-    slice,
-    sourceId,
     summary,
-    turn,
     walk,
     wholeSource,
   });
   if (applied.isErr()) {
     return Result.err(applied.error);
   }
-  if (applied.value === "yielded") {
+  if (applied.value !== "worked") {
+    const completed = untracked.length - summary.deferred;
+    if (walk === undefined) {
+      const saved = await continuation.savePending(
+        completed === 0
+          ? 0
+          : (untracked.at(completed - 1)?.position ??
+              panic("Application advanced beyond the listing")),
+      );
+      if (saved.isErr()) {
+        return Result.err(saved.error);
+      }
+    }
+    if (
+      applied.value === "yielded" &&
+      walk?.phase === "applying" &&
+      completed === 0
+    ) {
+      return Result.err(RECONCILIATION_APPLY_STALLED);
+    }
     return Result.ok({ type: "yielded", summary });
   }
 
@@ -4156,6 +4199,16 @@ const executeSliceUnit = async (
     "settling",
     settlementBudgetMs(options.publicationTurnStartedAt),
   );
+  if (walked.error === RECONCILIATION_APPLY_STALLED) {
+    // Let the runner back off without replacing a verified proof with a failure.
+    return Result.err(
+      new AdapterFetchError({
+        adapterKey,
+        cursor: slice,
+        message: "Reconciliation application made no progress",
+      }),
+    );
+  }
   if (walked.error === PUBLICATION_LISTING_CANNOT_FIT && !signal.aborted) {
     const split = publicationRange(slice).children.length > 0;
     const failure = split
@@ -4184,7 +4237,7 @@ const executeSliceUnit = async (
   }
   if (!isSignalAborted(signal)) {
     const { error } = walked;
-    const walk = options.continuation?.current();
+    const walk = options.continuation.current();
     if (walk !== undefined) {
       await discardReconciliationWalk(lease.fencedDb, {
         walkId: walk.id,
@@ -4510,22 +4563,18 @@ const executeLeasedReconciliationUnit = async ({
         signal,
         publicationTurnStartedAt,
         publicationListingMs: listingMs,
-        continuation:
-          publicationTurnStartedAt !== undefined &&
-          unit.publicationWideListing !== true
-            ? undefined
-            : createSliceWalkCheckpoint({
-                adapterKey,
-                lease,
-                now,
-                reason: unit.reason,
-                reconciliation,
-                scopedDb,
-                slice: unit.slice,
-                sourceId,
-                turn,
-                resumed,
-              }),
+        continuation: createSliceWalkCheckpoint({
+          adapterKey,
+          lease,
+          now,
+          reason: unit.reason,
+          reconciliation,
+          scopedDb,
+          slice: unit.slice,
+          sourceId,
+          turn,
+          resumed,
+        }),
         sliceRetries,
         turn,
       });
@@ -4879,6 +4928,7 @@ const planLegacyReconciliationUnit = async ({
     hasDueParkedItems: dueParked,
     hasDueTextlessDetailRechecks: dueTextlessHeldRechecks,
     tipSlices,
+    drainingTip: sliceRetries.drainingTip,
     tipCheckedAt: new Map(
       tipCheckedAt.map(({ slice, checkedAt }) => [slice, checkedAt]),
     ),
@@ -4887,7 +4937,11 @@ const planLegacyReconciliationUnit = async ({
     failedCandidate,
     sweepSlice: reconciliation.previousSlice(frontier),
     recheckCandidate,
-    slicesHeldForRetry: new Set(heldSlices),
+    slicesHeldForRetry: new Set(
+      wholeSourceLedger?.documentRequestsLeft === 0
+        ? [...heldSlices, wholeSourceLedger.slice]
+        : heldSlices,
+    ),
     staleAfterMs: RECONCILIATION_SLICE_STALE_MS,
     recheckAfterMs: RECONCILIATION_SETTLED_RECHECK_MS,
     failedRetryAfterMs: RECONCILIATION_FAILED_SLICE_RETRY_MS,
@@ -4940,6 +4994,17 @@ const reconciliationPlanForTurn = async ({
   publicationPilot: boolean;
 }): ReturnType<typeof planLegacyReconciliationUnit> => {
   if (resumed !== undefined) {
+    if (reconciliation.wholeSource?.slice === resumed.slice) {
+      const day = await readWholeSourceDay({
+        reconciliation,
+        scopedDb,
+        sourceId,
+        startedAt,
+      });
+      if (day.wholeSourceLedger?.documentRequestsLeft === 0) {
+        return { unit: { type: "idle" }, spentWholeSourceSlice: resumed.slice };
+      }
+    }
     const unit: ReconciliationWorkUnit =
       resumed.reason === "parked-retries"
         ? { type: "parked-retries" }
@@ -5062,6 +5127,9 @@ const planAndRunReconciliationUnit = async ({
   const heldSlices = [...sliceRetries.keys()];
 
   const pendingWalk = await readReconciliationWalk(scopedDb, sourceId);
+  if (pendingWalk?.reason === SLICE_WALK_REASON.TIP) {
+    sliceRetries.drainingTip = pendingWalk.slice;
+  }
   const resumed =
     pendingWalk !== undefined &&
     leasedWalkDiscardReason({
@@ -5140,6 +5208,13 @@ const planAndRunReconciliationUnit = async ({
     // Work-unit boundary: the runner treats a rejected turn as a failure
     // and applies its per-source backoff.
     throw executed.error;
+  }
+  if (unit.type === "slice" && unit.reason === SLICE_WALK_REASON.TIP) {
+    if (executed.value.type === "yielded") {
+      sliceRetries.drainingTip = unit.slice;
+    } else if (executed.value.type === "worked") {
+      sliceRetries.drainingTip = undefined;
+    }
   }
   return executed.value;
 };

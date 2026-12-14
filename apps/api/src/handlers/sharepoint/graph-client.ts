@@ -843,7 +843,8 @@ export type ConditionalDriveItemRead =
 
 type ConditionalDriveItemRequest = DriveItemRequest & {
   /** The ETag last seen; Graph answers 304 while the item still carries it. */
-  ifNoneMatch: string;
+  ifNoneMatch: string | null;
+  retryAfterMaxMs?: number | undefined;
   signal?: AbortSignal | undefined;
 };
 
@@ -864,7 +865,9 @@ export const getSharepointDriveItemIfChanged = async ({
     accessToken: request.accessToken,
     path: driveItemPathOf(request),
     query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
-    headers: { "If-None-Match": ifNoneMatch },
+    ...(ifNoneMatch === null
+      ? {}
+      : { headers: { "If-None-Match": ifNoneMatch } }),
     signal,
   });
   if (Result.isError(response)) {
@@ -880,7 +883,8 @@ export const getSharepointDriveItemIfChanged = async ({
       graphRefusal({
         status: response.value.status,
         retryAfter: response.value.headers.get("retry-after"),
-        retryAfterMaxMs: BACKGROUND_RETRY_AFTER_MAX_MS,
+        retryAfterMaxMs:
+          request.retryAfterMaxMs ?? BACKGROUND_RETRY_AFTER_MAX_MS,
         cursorSent: false,
       }),
     );
