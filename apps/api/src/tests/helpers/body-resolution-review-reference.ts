@@ -6,7 +6,10 @@ import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-te
 import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { withCurrentAppealReviews } from "./body-resolution-appeal-reviews";
+import {
+  withCurrentAppealReviews,
+  withCurrentMcpAppealReviews,
+} from "./body-resolution-appeal-reviews";
 import {
   canonicalOracleJson,
   oracleComparableSurface,
@@ -205,7 +208,11 @@ const reviewFrameIssues = (
   actual: BodyResolutionOracleRow["result"]["stored"],
   withheldAfterPreparation: boolean,
 ): string[] => {
-  const expected = { ...frame, output: withCurrentAppealReviews(frame.output) };
+  const expected = {
+    ...frame,
+    output: withCurrentAppealReviews(frame.output),
+    mcpWithFields: withCurrentMcpAppealReviews(frame.mcpWithFields),
+  };
   if (expected.scope === "text-parity") {
     return textParityIssues(expected, actual);
   }
