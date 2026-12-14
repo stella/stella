@@ -816,6 +816,7 @@ jobs:
       deployments: write
       statuses: write
       actions: read
+      pull-requests: read
     # Release App key lives in this environment (main and v* tags only).
     environment: release-app
     env:
@@ -887,6 +888,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           STAGING_OWNER_MODE: ${{ inputs.release_ref != '' && 'candidate' || 'ordinary' }}
         run: bash "$STAGING_OWNER_SCRIPT"
+
+      # A repeated attempt keeps the first attempt's candidate, and the owner
+      # wait can outlast it: dispatch only a candidate that is still current.
+      - name: Require the release candidate to be current
+        if: inputs.release_ref != ''
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REF: ${{ inputs.release_ref }}
+          CANDIDATE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          stale() {
+            echo "::error::Release candidate $RELEASE_REF at $CANDIDATE_SHA is no longer current: $1. Staging was not promoted; dispatch the current candidate."
+            exit 1
+          }
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || stale "the candidate commit is not a full SHA"
+          pattern='^(v[0-9]+[.][0-9]+[.][0-9]+)-rc[.][1-9][0-9]*$'
+          [[ "$RELEASE_REF" =~ $pattern ]] || stale "the candidate is not a release candidate tag"
+          final=${BASH_REMATCH[1]}
+          repo="repos/$GITHUB_REPOSITORY"
+          tags=$(bash "$GH_RETRY_SCRIPT" api --paginate "$repo/git/matching-refs/tags/$final-rc." --jq '.[].ref')
+          latest=$(sed -n 's|^refs/tags/||p' <<< "$tags" | grep -E "^${final//./[.]}-rc[.][1-9][0-9]*\$" | sort -V | tail -n 1 || true)
+          [[ "$latest" == "$RELEASE_REF" ]] || stale "the newest candidate tag is ${latest:-absent}"
+          object=$(bash "$GH_RETRY_SCRIPT" api "$repo/git/ref/tags/$RELEASE_REF" --jq '.object.type + " " + .object.sha')
+          case "$object" in
+            "commit "*) target=${object#commit } ;;
+            "tag "*) target=$(bash "$GH_RETRY_SCRIPT" api "$repo/git/tags/${object#tag }" --jq 'select(.object.type == "commit") | .object.sha') ;;
+            *) target="" ;;
+          esac
+          [[ "$target" == "$CANDIDATE_SHA" ]] || stale "tag $RELEASE_REF points at ${target:-no commit}"
+          pulls=$(bash "$GH_RETRY_SCRIPT" api "$repo/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:release/$final")
+          current=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$CANDIDATE_SHA" \
+            'any(.[]; .head.repo.full_name == $repo and .head.sha == $sha)' <<< "$pulls")
+          [[ "$current" == true ]] || stale "the open release/$final pull request no longer heads it"
 
       # Watches the dispatched run to completion: a promote that fails after
       # the dispatch is accepted must fail this job, so verify-staging is
@@ -1345,9 +1381,15 @@ jobs:
           PROOF_MAIN_BASE: ${{ needs.resolve.outputs.main-sha }}
         run: |
           set -euo pipefail
-          verdict="$(bun "$STAGING_PROOF_GATE_DIR/staging-proof-readiness-cli.ts" verdict)"
-          state="$(jq -er '.state' <<< "$verdict")"
-          description="$(jq -er '.description' <<< "$verdict")"
+          if command -v bun >/dev/null; then
+            verdict="$(bun "$STAGING_PROOF_GATE_DIR/staging-proof-readiness-cli.ts" verdict)"
+            state="$(jq -er '.state' <<< "$verdict")"
+            description="$(jq -er '.description' <<< "$verdict")"
+          else
+            # A checkout failed before Bun was set up; the pending status still ends.
+            state=error
+            description="Staging proof tooling failure: Bun was not set up (run $GITHUB_RUN_ID)"
+          fi
           if [[ "$CORPUS_SEARCH_WAIVED" == "true" ]]; then
             {
               echo "### Named staging waiver: corpus-search"

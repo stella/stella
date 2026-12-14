@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -346,12 +347,19 @@ test("preserved workflow tooling contains its complete relative import closure",
   );
 });
 
-const recordProof = (overrides: Record<string, string>, candidate = source) => {
+const recordProofRun = (
+  overrides: Record<string, string>,
+  candidate = source,
+) => {
   const directory = mkdtempSync(
     path.resolve(import.meta.dir, "../.staging-proof-test-"),
   );
   try {
-    writeFileSync(path.join(directory, "status-writer.sh"), ":\n");
+    const written = path.join(directory, "written");
+    writeFileSync(
+      path.join(directory, "status-writer.sh"),
+      `printf '%s|%s\\n' "$1" "$2" >> ${JSON.stringify(written)}\n`,
+    );
     const script = text(
       stepNamed("Record staging verification", candidate),
       "run",
@@ -390,11 +398,59 @@ const recordProof = (overrides: Record<string, string>, candidate = source) => {
       },
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
-    return result.stdout.toString();
+    return {
+      printed: result.stdout.toString(),
+      written: existsSync(written) ? readFileSync(written, "utf-8") : "",
+    };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 };
+const recordProof = (overrides: Record<string, string>, candidate = source) =>
+  recordProofRun(overrides, candidate).printed;
+
+/** A PATH holding the final step's shell tools and gh-retry's, without Bun. */
+const pathWithoutBun = (directory: string) => {
+  for (const tool of [
+    "bash",
+    "jq",
+    "cat",
+    "mktemp",
+    "rm",
+    "sleep",
+    "grep",
+    "sed",
+    "head",
+    "tail",
+    "tr",
+    "date",
+    "dirname",
+    "mkdir",
+    "wc",
+  ]) {
+    const located = Bun.which(tool);
+    if (located === null) {
+      throw new TypeError(`${tool} is required`);
+    }
+    symlinkSync(located, path.join(directory, tool));
+  }
+  return directory;
+};
+
+test("a checkout failure before Bun still ends the pending status with a tooling error", () => {
+  const bin = mkdtempSync(path.resolve(import.meta.dir, "../.staging-no-bun-"));
+  try {
+    const expected =
+      "error|Staging proof tooling failure: Bun was not set up (run 1)";
+    expect(
+      recordProofRun({ PATH: pathWithoutBun(bin), CORPUS_SEARCH_WAIVED: "" }),
+    ).toEqual({ printed: expected, written: `${expected}\n` });
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+  // With Bun the verdict and its status are unchanged.
+  expect(recordProofRun({}).written).toStartWith("success|waived:");
+});
 
 test("environment conclusions remain errors before any named waiver is considered", () => {
   expect(stepNamed("Record staging verification")["env"]).toMatchObject({
@@ -505,7 +561,13 @@ test("mock-model journeys run alongside promotion for the same eligible commit w
   });
 });
 
-const runJourneyBarrier = (responses: readonly string[]) => {
+/** One jobs listing, answered only to a request for that run attempt. */
+type JobsAnswer = { attempt: 1 | 2; body: string };
+
+const runJourneyBarrier = (
+  responses: readonly JobsAnswer[],
+  candidate = source,
+) => {
   const directory = mkdtempSync(
     path.resolve(import.meta.dir, "../.staging-journey-barrier-"),
   );
@@ -515,15 +577,18 @@ const runJourneyBarrier = (responses: readonly string[]) => {
       path.join(directory, "responses.json"),
       JSON.stringify(responses),
     );
+    // The next answer names the attempt it belongs to; a request for any
+    // other address is refused, so an answer never reaches the wrong attempt.
     writeFileSync(
       helper,
       `#!/usr/bin/env bash
 set -euo pipefail
-[[ "$*" == "api --paginate --slurp repos/stella/stella/actions/runs/7/attempts/"[12]"/jobs?per_page=100" ]] || exit 2
 counter_file="$BARRIER_DIRECTORY/counter"
 count=0
 if [[ -f "$counter_file" ]]; then count="$(cat "$counter_file")"; fi
-jq -er --argjson index "$count" '.[$index] // error("No response")' "$BARRIER_DIRECTORY/responses.json"
+attempt="$(jq -er --argjson index "$count" '.[$index].attempt // error("No response")' "$BARRIER_DIRECTORY/responses.json")"
+[[ "$*" == "api --paginate --slurp repos/stella/stella/actions/runs/7/attempts/$attempt/jobs?per_page=100" ]] || { echo "Refused address: $*" >&2; exit 2; }
+jq -er --argjson index "$count" '.[$index].body' "$BARRIER_DIRECTORY/responses.json"
 echo "$((count + 1))" > "$counter_file"
 `,
     );
@@ -532,7 +597,7 @@ echo "$((count + 1))" > "$counter_file"
         "bash",
         "-c",
         `sleep() { :; }; export -f sleep
-${text(stepNamed("Require mock-model journey success"), "run")}`,
+${text(stepNamed("Require mock-model journey success", candidate), "run")}`,
       ],
       {
         env: {
@@ -571,19 +636,35 @@ test("the barrier reuses a successful sibling only when a failed-jobs rerun omit
   const absent = JSON.stringify([{ jobs: [] }]);
   const passed = journeyResponse("completed", "success");
   const failed = journeyResponse("completed", "failure");
-  expect(runJourneyBarrier([absent, passed]).code).toBe(0);
-  expect(runJourneyBarrier([absent, failed]).code).not.toBe(0);
-  expect(runJourneyBarrier([failed, passed]).code).not.toBe(0);
-  expect(
-    runJourneyBarrier([journeyResponse("completed", "success")]).code,
-  ).toBe(0);
+  const current = (body: string): JobsAnswer => ({ attempt: 2, body });
+  const first = (body: string): JobsAnswer => ({ attempt: 1, body });
+  expect(runJourneyBarrier([current(absent), first(passed)]).code).toBe(0);
+  expect(runJourneyBarrier([current(absent), first(failed)]).code).not.toBe(0);
+  expect(runJourneyBarrier([current(failed), first(passed)]).code).not.toBe(0);
+  expect(runJourneyBarrier([current(passed)]).code).toBe(0);
   expect(
     runJourneyBarrier([
-      journeyResponse("queued", null),
-      journeyResponse("in_progress", null),
-      journeyResponse("completed", "success"),
+      current(journeyResponse("queued", null)),
+      current(journeyResponse("in_progress", null)),
+      current(passed),
     ]).code,
   ).toBe(0);
+  // An answer reaches only the attempt it belongs to.
+  const misaddressed = runJourneyBarrier([first(passed)]);
+  expect(misaddressed.code).not.toBe(0);
+  expect(misaddressed.stderr).toContain(
+    "Refused address: api --paginate --slurp repos/stella/stella/actions/runs/7/attempts/2/jobs",
+  );
+  // A barrier that read the omitted sibling from the current attempt again
+  // would find no result, never the first attempt's success.
+  const rereadsCurrent = source.replace(
+    "/attempts/1/jobs?per_page=100",
+    "/attempts/2/jobs?per_page=100",
+  );
+  expect(rereadsCurrent).not.toBe(source);
+  expect(
+    runJourneyBarrier([current(absent), first(passed)], rereadsCurrent).code,
+  ).not.toBe(0);
   for (const conclusion of [
     "failure",
     "cancelled",
@@ -593,7 +674,7 @@ test("the barrier reuses a successful sibling only when a failed-jobs rerun omit
     null,
   ]) {
     const result = runJourneyBarrier([
-      journeyResponse("completed", conclusion),
+      current(journeyResponse("completed", conclusion)),
     ]);
     expect(result.code, JSON.stringify({ conclusion, ...result })).not.toBe(0);
   }
@@ -617,11 +698,185 @@ test("the barrier reuses a successful sibling only when a failed-jobs rerun omit
       },
     ]),
   ]) {
-    expect(runJourneyBarrier([response]).code).not.toBe(0);
+    expect(runJourneyBarrier([current(response)]).code).not.toBe(0);
   }
   for (const outcome of ["failure", "skipped", "cancelled", ""]) {
     expect(recordProof({ MOCK_JOURNEYS: outcome })).toStartWith("failure|");
   }
+});
+
+const CANDIDATE = "c".repeat(40);
+const OTHER_COMMIT = "d".repeat(40);
+const candidateTags = (...names: string[]) => ({
+  "repos/stella/stella/git/matching-refs/tags/v1.2.3-rc.": names.map(
+    (name) => ({ ref: `refs/tags/${name}` }),
+  ),
+});
+const candidateTag = (name: string, type: string, sha: string) => ({
+  [`repos/stella/stella/git/ref/tags/${name}`]: { object: { type, sha } },
+});
+const releasePull = (sha: string, repository = "stella/stella") => ({
+  "repos/stella/stella/pulls?state=open&base=main&head=stella:release/v1.2.3": [
+    { head: { sha, repo: { full_name: repository } } },
+  ],
+});
+const currentCandidate = {
+  ...candidateTags("v1.2.3-rc.1", "v1.2.3-rc.2"),
+  ...candidateTag("v1.2.3-rc.2", "commit", CANDIDATE),
+  ...releasePull(CANDIDATE),
+};
+
+/** Answers only the listed API addresses, applying the step's `--jq` filter. */
+const runCandidateCheck = (
+  answers: Record<string, unknown>,
+  releaseRef = "v1.2.3-rc.2",
+) => {
+  const directory = mkdtempSync(
+    path.resolve(import.meta.dir, "../.staging-candidate-current-"),
+  );
+  try {
+    writeFileSync(
+      path.join(directory, "answers.json"),
+      JSON.stringify(answers),
+    );
+    const helper = path.join(directory, "api.sh");
+    writeFileSync(
+      helper,
+      `#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == api ]] || exit 2
+shift
+filter="" address=""
+while (($#)); do
+  case "$1" in
+    --paginate) shift ;;
+    --jq) filter="$2"; shift 2 ;;
+    -*) echo "Refused flag: $1" >&2; exit 2 ;;
+    *) [[ -z "$address" ]] || exit 2; address="$1"; shift ;;
+  esac
+done
+body="$(jq -ec --arg address "$address" '.[$address] // error("refused")' "$CANDIDATE_DIRECTORY/answers.json")" || { echo "Refused address: $address" >&2; exit 2; }
+if [[ -n "$filter" ]]; then jq -r "$filter" <<< "$body"; else printf '%s\\n' "$body"; fi
+`,
+    );
+    const result = Bun.spawnSync(
+      [
+        "bash",
+        "-c",
+        text(stepNamed("Require the release candidate to be current"), "run"),
+      ],
+      {
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          GH_RETRY_SCRIPT: helper,
+          GITHUB_REPOSITORY: "stella/stella",
+          GITHUB_REPOSITORY_OWNER: "stella",
+          RELEASE_REF: releaseRef,
+          CANDIDATE_SHA: CANDIDATE,
+          CANDIDATE_DIRECTORY: directory,
+        },
+      },
+    );
+    return {
+      code: result.exitCode,
+      output: `${result.stdout.toString()}${result.stderr.toString()}`,
+    };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+
+test("every candidate promotion confirms the candidate is current after the owner wait and before dispatch", () => {
+  const names = promotionSteps().map((step) => step["name"]);
+  const check = names.indexOf("Require the release candidate to be current");
+  expect(check).toBeGreaterThan(
+    names.indexOf("Wait for the current staging owner"),
+  );
+  expect(check).toBeLessThan(names.indexOf("Deploy to staging"));
+  expect(
+    stepNamed("Require the release candidate to be current"),
+  ).toMatchObject({
+    if: "inputs.release_ref != ''",
+    env: {
+      RELEASE_REF: `\${{ inputs.release_ref }}`,
+      CANDIDATE_SHA: `\${{ needs.resolve.outputs.sha }}`,
+    },
+  });
+  expect(workflowJobs()["promote-staging"]).toMatchObject({
+    permissions: { "pull-requests": "read" },
+  });
+});
+
+test("a stale release candidate stops before dispatch with the reason", () => {
+  expect(runCandidateCheck(currentCandidate)).toMatchObject({ code: 0 });
+  // Candidate numbers order numerically, not as text.
+  const tenth = {
+    ...candidateTags("v1.2.3-rc.9", "v1.2.3-rc.10"),
+    ...candidateTag("v1.2.3-rc.10", "commit", CANDIDATE),
+    ...releasePull(CANDIDATE),
+  };
+  expect(runCandidateCheck(tenth, "v1.2.3-rc.10").code).toBe(0);
+  const annotated = {
+    ...currentCandidate,
+    ...candidateTag("v1.2.3-rc.2", "tag", "e".repeat(40)),
+    [`repos/stella/stella/git/tags/${"e".repeat(40)}`]: {
+      object: { type: "commit", sha: CANDIDATE },
+    },
+  };
+  expect(runCandidateCheck(annotated).code).toBe(0);
+  const stale = (reason: string) =>
+    `::error::Release candidate v1.2.3-rc.2 at ${CANDIDATE} is no longer current: ${reason}.`;
+  for (const [answers, reason, releaseRef] of [
+    [
+      { ...currentCandidate, ...candidateTags("v1.2.3-rc.2", "v1.2.3-rc.3") },
+      "the newest candidate tag is v1.2.3-rc.3",
+      "v1.2.3-rc.2",
+    ],
+    [
+      {
+        ...currentCandidate,
+        ...candidateTag("v1.2.3-rc.2", "commit", OTHER_COMMIT),
+      },
+      `tag v1.2.3-rc.2 points at ${OTHER_COMMIT}`,
+      "v1.2.3-rc.2",
+    ],
+    [
+      {
+        ...annotated,
+        [`repos/stella/stella/git/tags/${"e".repeat(40)}`]: {
+          object: { type: "commit", sha: OTHER_COMMIT },
+        },
+      },
+      `tag v1.2.3-rc.2 points at ${OTHER_COMMIT}`,
+      "v1.2.3-rc.2",
+    ],
+    [
+      { ...currentCandidate, ...releasePull(OTHER_COMMIT) },
+      "the open release/v1.2.3 pull request no longer heads it",
+      "v1.2.3-rc.2",
+    ],
+    [
+      { ...currentCandidate, ...releasePull(CANDIDATE, "fork/stella") },
+      "the open release/v1.2.3 pull request no longer heads it",
+      "v1.2.3-rc.2",
+    ],
+  ] as const) {
+    const result = runCandidateCheck(answers, releaseRef);
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain(stale(reason));
+  }
+  const ninth = runCandidateCheck(tenth, "v1.2.3-rc.9");
+  expect(ninth.code).toBe(1);
+  expect(ninth.output).toContain(
+    `v1.2.3-rc.9 at ${CANDIDATE} is no longer current: the newest candidate tag is v1.2.3-rc.10.`,
+  );
+  // An unanswered address fails the check instead of passing it.
+  const noPull = Object.fromEntries(
+    Object.entries(currentCandidate).filter(
+      ([address]) => !address.includes("/pulls?"),
+    ),
+  );
+  expect(runCandidateCheck(noPull).code).not.toBe(0);
 });
 
 test("quarantine tooling survives a deployed checkout without the action", () => {
