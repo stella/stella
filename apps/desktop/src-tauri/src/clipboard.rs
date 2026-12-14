@@ -67,9 +67,10 @@ const MAX_ITEM_TEXT_BYTES: usize = 64 * 1024;
 /// user keeps it, history drops it after `LARGE_TEXT_RETENTION_HOURS`.
 const MAX_LARGE_ITEM_TEXT_BYTES: usize = 8 * 1024 * 1024;
 const LARGE_TEXT_RETENTION_HOURS: i64 = 24;
-/// Long clips in plain history; the oldest leave first. Each counts only its
-/// preview toward `MAX_HISTORY_BYTES`, and at that cap long clips leave before
-/// short ones, so long clips never push short clips out.
+/// Long clips in plain history; the oldest leave first. They sit outside
+/// `MAX_HISTORY_ITEMS`, each counts only its preview toward `MAX_HISTORY_BYTES`,
+/// and at that cap long clips leave before short ones, so long clips never
+/// push short clips out.
 const MAX_HISTORY_LARGE_TEXT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ORGANISED_LARGE_TEXT_BYTES: usize = 16 * 1024 * 1024;
 const ORGANISED_LARGE_TEXT_QUOTA_ERROR: &str =
@@ -3151,10 +3152,11 @@ fn prune_items_preserving(
     |item: &ClipboardItem| Some(item.id()) != preserved_id && !item.is_organised();
 
   // Long clips have their own budget in plain history, so a burst of them
-  // drops older long clips rather than short ones.
+  // drops older long clips rather than short ones. The preserved item counts
+  // toward it (it may have just lost its name) but is never the one dropped.
   let mut large_text_bytes = items
     .iter()
-    .filter(|item| is_plain(item))
+    .filter(|item| !item.is_organised())
     .map(ClipboardItem::large_text_byte_len)
     .sum::<usize>();
   while large_text_bytes > MAX_HISTORY_LARGE_TEXT_BYTES {
@@ -3167,10 +3169,12 @@ fn prune_items_preserving(
     large_text_bytes -= items.remove(index).large_text_byte_len();
   }
 
-  // The count cap bounds plain history; organised items sit outside it.
-  let mut plain_count = items.iter().filter(|item| is_plain(item)).count();
+  // The count cap bounds plain history; organised items sit outside it, and
+  // so do long clips, which their own budget above already bounds.
+  let is_counted = |item: &ClipboardItem| is_plain(item) && !item.is_large_text();
+  let mut plain_count = items.iter().filter(|item| is_counted(item)).count();
   while plain_count > MAX_HISTORY_ITEMS {
-    let Some(index) = items.iter().rposition(is_plain) else {
+    let Some(index) = items.iter().rposition(is_counted) else {
       break;
     };
     items.remove(index);
@@ -8525,6 +8529,58 @@ mod tests {
     assert!(
       items.iter().map(ClipboardItem::byte_len).sum::<usize>() <= MAX_HISTORY_BYTES
     );
+  }
+
+  #[test]
+  fn a_long_clip_never_pushes_short_clips_out_at_the_count_cap() {
+    let now = Utc::now();
+    let mut items = vec![text_item(now, &"x".repeat(MAX_ITEM_TEXT_BYTES + 1))];
+    items.extend((1..=MAX_HISTORY_ITEMS).map(|index| {
+      text_item(
+        now - Duration::seconds(i64::try_from(index).unwrap()),
+        "short",
+      )
+    }));
+
+    assert!(!prune_items(&mut items, ClipboardRetention::Month, now));
+    assert_eq!(items.len(), MAX_HISTORY_ITEMS + 1);
+
+    // A further short clip still drops the oldest short one, not the long clip.
+    let long_id = items[0].id().to_string();
+    let oldest_short = items[MAX_HISTORY_ITEMS].id().to_string();
+    items.insert(0, text_item(now + Duration::seconds(1), "newest"));
+    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    assert!(items.iter().any(|item| item.id() == long_id));
+    assert!(items.iter().all(|item| item.id() != oldest_short));
+  }
+
+  #[test]
+  fn a_preserved_long_clip_counts_toward_the_long_clip_budget() {
+    let now = Utc::now();
+    let per_item = MAX_LARGE_ITEM_TEXT_BYTES;
+    let count = MAX_HISTORY_LARGE_TEXT_BYTES / per_item + 1;
+    let mut items: Vec<_> = (0..count)
+      .map(|index| {
+        text_item(
+          now - Duration::seconds(i64::try_from(index).unwrap()),
+          &"x".repeat(per_item),
+        )
+      })
+      .collect();
+    // The oldest is the one being saved, e.g. its name was just cleared.
+    let preserved = items[count - 1].id().to_string();
+    let next_oldest = items[count - 2].id().to_string();
+
+    assert!(prune_items_preserving(
+      &mut items,
+      ClipboardRetention::Month,
+      now,
+      Some(&preserved),
+    ));
+    assert!(items.iter().any(|item| item.id() == preserved));
+    assert!(items.iter().all(|item| item.id() != next_oldest));
+    let long_bytes: usize = items.iter().map(ClipboardItem::large_text_byte_len).sum();
+    assert!(long_bytes <= MAX_HISTORY_LARGE_TEXT_BYTES);
   }
 
   #[test]

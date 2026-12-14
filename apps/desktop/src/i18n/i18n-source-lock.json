@@ -1504,6 +1504,6 @@
   "tray.transcriptionProgressSoFar": "Transcription in progress: {done} min so far",
   "tray.transcriptionReady": "Transcription ready",
   "tray.updatesManaged": "Updates managed by your organization",
-  "clipboard.longClip": "{size}: pastes whole; leaves history a day after its last copy unless named or grouped",
-  "clipboard.longClipPreview": "This clip is {size}, so only its start is shown and it cannot be edited. It pastes whole and leaves history a day after its last copy, unless it is named or added to a group."
+  "clipboard.longClip": "{size}: pastes whole; leaves history within a day of its last copy unless named, grouped or kept from a deleted group",
+  "clipboard.longClipPreview": "This clip is {size}, so only its start is shown and it cannot be edited. It pastes whole. Unless it is named, in a group or kept from a deleted group, it leaves history within a day of its last copy, or sooner when newer long clips need the space."
 }
