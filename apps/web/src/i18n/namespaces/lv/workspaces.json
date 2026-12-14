@@ -1138,6 +1138,7 @@
           "timeline": "Laika skalas skats"
         }
       },
+      "askAboutMatter": "Jautāt par lietu",
       "matterDetails": "Lietas detaļas",
       "membersCount": "{count, plural, zero {# dalībnieku} one {# dalībnieks} other {# dalībnieki}}",
       "nextDeadline": "Nākamais termiņš",

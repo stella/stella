@@ -1138,6 +1138,7 @@
           "timeline": "Visualização da linha do tempo"
         }
       },
+      "askAboutMatter": "Perguntar sobre o caso",
       "matterDetails": "Detalhes do caso",
       "membersCount": "{count, plural, one {# membro} many {# membros} other {# membros}}",
       "nextDeadline": "Próximo prazo",

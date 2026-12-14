@@ -279,6 +279,7 @@
       "open": "Apri il menu di allegati e strumenti",
       "openMcpSettings": "Apri le impostazioni MCP",
       "openSkills": "Apri le skill",
+      "pinSkill": "Fissa «{name}» in questa pratica",
       "referenceMatter": "Fai riferimento a questa pratica",
       "searchFiles": "Cerca file",
       "searchMatters": "Cerca pratiche",
@@ -291,7 +292,8 @@
         "rawSendMode": "Non disponibile nelle chat anonimizzate",
         "reviewEdits": "Passa alla revisione manuale delle modifiche per usare questa skill",
         "webSearch": "Attiva la ricerca web per usare questa skill"
-      }
+      },
+      "unpinSkill": "Rimuovi «{name}» dai preferiti di questa pratica"
     },
     "connectConnector": {
       "checkAction": "Verifica connessione",

@@ -1138,6 +1138,7 @@
           "timeline": "Časová osa"
         }
       },
+      "askAboutMatter": "Zeptat se na spis",
       "matterDetails": "Podrobnosti spisu",
       "membersCount": "{count, plural, one {# člen} few {# členové} other {# členů} many {# člena}}",
       "nextDeadline": "Další termín",

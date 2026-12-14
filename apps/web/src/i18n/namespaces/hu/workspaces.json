@@ -1138,6 +1138,7 @@
           "timeline": "Idővonalnézet"
         }
       },
+      "askAboutMatter": "Kérdés az ügyről",
       "matterDetails": "Ügy részletei",
       "membersCount": "{count, plural, one {# tag} other {# tag}}",
       "nextDeadline": "Következő határidő",

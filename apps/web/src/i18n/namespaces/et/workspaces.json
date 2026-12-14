@@ -1138,6 +1138,7 @@
           "timeline": "Ajajoone vaade"
         }
       },
+      "askAboutMatter": "Küsi toimiku kohta",
       "matterDetails": "Toimiku detailid",
       "membersCount": "{count, plural, one {# liige} other {# liiget}}",
       "nextDeadline": "Järgmine tähtaeg",

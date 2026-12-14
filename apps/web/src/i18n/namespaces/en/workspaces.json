@@ -1138,6 +1138,7 @@
           "timeline": "Timeline view"
         }
       },
+      "askAboutMatter": "Ask about this matter",
       "matterDetails": "Matter details",
       "membersCount": "{count, plural, one {# member} other {# members}}",
       "nextDeadline": "Next deadline",

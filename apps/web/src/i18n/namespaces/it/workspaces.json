@@ -1138,6 +1138,7 @@
           "timeline": "Vista cronologica"
         }
       },
+      "askAboutMatter": "Chiedi della pratica",
       "matterDetails": "Dettagli della pratica",
       "membersCount": "{count, plural, one {# membro} many {# membri} other {# membri}}",
       "nextDeadline": "Prossima scadenza",

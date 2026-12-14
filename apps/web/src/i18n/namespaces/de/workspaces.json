@@ -1138,6 +1138,7 @@
           "timeline": "Zeitleistenansicht"
         }
       },
+      "askAboutMatter": "Frage zur Akte stellen",
       "matterDetails": "Aktendetails",
       "membersCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
       "nextDeadline": "Nächste Frist",

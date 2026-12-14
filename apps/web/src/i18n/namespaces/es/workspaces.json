@@ -1138,6 +1138,7 @@
           "timeline": "Vista cronológica"
         }
       },
+      "askAboutMatter": "Preguntar sobre el asunto",
       "matterDetails": "Detalles del asunto",
       "membersCount": "{count, plural, one {# miembro} other {# miembros} many {# miembros}}",
       "nextDeadline": "Próximo plazo",

@@ -1138,6 +1138,7 @@
           "timeline": "Widok osi czasu"
         }
       },
+      "askAboutMatter": "Zapytaj o sprawę",
       "matterDetails": "Szczegóły sprawy",
       "membersCount": "{count, plural, one {# członek} few {# członkowie} many {# członków} other {# członków}}",
       "nextDeadline": "Następny termin",

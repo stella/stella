@@ -1138,6 +1138,7 @@
           "timeline": "Vue chronologique"
         }
       },
+      "askAboutMatter": "Poser une question sur le dossier",
       "matterDetails": "Détails du dossier",
       "membersCount": "{count, plural, one {# membre} other {# membres} many {# membres}}",
       "nextDeadline": "Prochain délai",

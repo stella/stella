@@ -1,5 +1,8 @@
 import type { ResolvedPos } from "@tiptap/pm/model";
 
+import type { SlashItem } from "@/components/chat/prompt-slash-extension";
+import { slashItemSkillId } from "@/lib/prompts/chat-skill-availability.logic";
+
 export const COMPOSER_MENU_SHORTCUT = {
   context: "context",
   skills: "skills",
@@ -65,7 +68,30 @@ export const charBeforeCaret = ($from: ResolvedPos): string | null => {
   return nodeBefore?.type.name === "hardBreak" ? "\n" : INLINE_LEAF_CHAR;
 };
 
+/** Rank the live menu only. Saved ids cannot bring back a skill that is
+ * hidden, no longer installed, or excluded by search. Commands stay first. */
+export const prioritizePinnedSkills = (
+  items: SlashItem[],
+  pinnedIds: ReadonlySet<string> | undefined,
+) => {
+  if (pinnedIds === undefined || pinnedIds.size === 0) {
+    return items;
+  }
+  const first: SlashItem[] = [];
+  const rest: SlashItem[] = [];
+  for (const item of items) {
+    const id = slashItemSkillId(item);
+    if (id === null || pinnedIds.has(id)) {
+      first.push(item);
+    } else {
+      rest.push(item);
+    }
+  }
+  return [...first, ...rest];
+};
+
 type ShouldDrainSkillPagesOptions = {
+  missingPin: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   open: boolean;
@@ -73,12 +99,16 @@ type ShouldDrainSkillPagesOptions = {
 };
 
 export const shouldDrainSkillPages = ({
+  missingPin,
   hasNextPage,
   isFetchingNextPage,
   open,
   query,
 }: ShouldDrainSkillPagesOptions): boolean =>
-  open && query.trim() !== "" && hasNextPage && !isFetchingNextPage;
+  open &&
+  (missingPin || query.trim() !== "") &&
+  hasNextPage &&
+  !isFetchingNextPage;
 
 type ResolveComposerMenuShortcutOptions = {
   /** From {@link charBeforeCaret}. */
