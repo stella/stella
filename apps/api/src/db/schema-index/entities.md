@@ -332,48 +332,48 @@ buffer_object_cleanup_intents.next_attempt_at  timestamptz         default,not n
 buffer_object_cleanup_intents.created_at       timestamptz         default,not null  entities.ts:1447
 ```
 
-## fields · `fields` · entities.ts:1579
+## fields · `fields` · entities.ts:1590
 
 ```text
-fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1582
-fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1583
-fields.id                                        pUuid            pk,not null  entities.ts:1584
-fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1585
-fields.property_id                               safeUuid         fk,not null  entities.ts:1586
-fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1587
-fields.file_id                                   safeUuid         null         entities.ts:1590
-fields.content                                   jsonb            not null     entities.ts:1591
-fields.ai_settlement                             jsonb            null         entities.ts:1593  Durable terminal outcome of the latest AI run for this cell.
-fields.owner_run_id                              text             null         entities.ts:1595  Workflow run that currently owns this non-terminal cell.
-fields.owner_batch_id                            text             null         entities.ts:1597  Batch within the workflow run that currently owns this cell.
-fields.deadline_at                               timestamptz      null         entities.ts:1599  Time after which the cell owner may be reconciled.
-fields.attempt                                   smallint         null         entities.ts:1601  Bounded automatic-retry attempt for an owned cell.
+fields.{...entityFeatureGateColumns()}           spread                        entities.ts:1593
+fields.{...entityFeatureWorkspaceGateColumns()}  spread                        entities.ts:1594
+fields.id                                        pUuid            pk,not null  entities.ts:1595
+fields.workspace_id                              safeWorkspaceId  fk,not null  entities.ts:1596
+fields.property_id                               safeUuid         fk,not null  entities.ts:1597
+fields.entity_version_id                         safeUuid         fk,not null  entities.ts:1598
+fields.file_id                                   safeUuid         null         entities.ts:1601
+fields.content                                   jsonb            not null     entities.ts:1602
+fields.ai_settlement                             jsonb            null         entities.ts:1604  Durable terminal outcome of the latest AI run for this cell.
+fields.owner_run_id                              text             null         entities.ts:1606  Workflow run that currently owns this non-terminal cell.
+fields.owner_batch_id                            text             null         entities.ts:1608  Batch within the workflow run that currently owns this cell.
+fields.deadline_at                               timestamptz      null         entities.ts:1610  Time after which the cell owner may be reconciled.
+fields.attempt                                   smallint         null         entities.ts:1612  Bounded automatic-retry attempt for an owned cell.
 ```
 
-## cell_metadata · `cellMetadata` · entities.ts:1705
+## cell_metadata · `cellMetadata` · entities.ts:1716
 
 ```text
-cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1708
-cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1709
-cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1710
-cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1711
-cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1714
-cell_metadata.metadata                                  jsonb            not null          entities.ts:1715
-cell_metadata.created_by                                text             fk,null           entities.ts:1716
-cell_metadata.updated_by                                text             fk,null           entities.ts:1719
-cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1722
-cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1723
+cell_metadata.{...entityFeatureGateColumns()}           spread                             entities.ts:1719
+cell_metadata.{...entityFeatureWorkspaceGateColumns()}  spread                             entities.ts:1720
+cell_metadata.workspace_id                              safeWorkspaceId  fk,not null       entities.ts:1721
+cell_metadata.entity_version_id                         safeUuid         fk,not null       entities.ts:1722
+cell_metadata.property_id                               safeUuid         fk,not null       entities.ts:1725
+cell_metadata.metadata                                  jsonb            not null          entities.ts:1726
+cell_metadata.created_by                                text             fk,null           entities.ts:1727
+cell_metadata.updated_by                                text             fk,null           entities.ts:1730
+cell_metadata.created_at                                timestamptz      default,not null  entities.ts:1733
+cell_metadata.updated_at                                timestamptz      default,not null  entities.ts:1734
 ```
 
-## justifications · `justifications` · entities.ts:1752
+## justifications · `justifications` · entities.ts:1763
 
 ```text
-justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1755
-justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1756
-justifications.id                                        pUuid            pk,not null             entities.ts:1757
-justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1758
-justifications.field_id                                  safeUuid         fk,not null             entities.ts:1759
-justifications.content                                   jsonb            not null                entities.ts:1760
-justifications.bounding_boxes                            jsonb            null                    entities.ts:1761
-justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1762
+justifications.{...entityFeatureGateColumns()}           spread                                   entities.ts:1766
+justifications.{...entityFeatureWorkspaceGateColumns()}  spread                                   entities.ts:1767
+justifications.id                                        pUuid            pk,not null             entities.ts:1768
+justifications.workspace_id                              safeWorkspaceId  fk,not null             entities.ts:1769
+justifications.field_id                                  safeUuid         fk,not null             entities.ts:1770
+justifications.content                                   jsonb            not null                entities.ts:1771
+justifications.bounding_boxes                            jsonb            null                    entities.ts:1772
+justifications.file_field_ids                            safeUuid         array,default,not null  entities.ts:1773
 ```

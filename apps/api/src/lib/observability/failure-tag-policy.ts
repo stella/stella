@@ -728,6 +728,9 @@ export const TAGGED_FAILURE_REASON = {
   upstream_unavailable: "upstream_unavailable",
   AwsRequestError: "upstream_unavailable",
   AwsCredentialEndpointError: "upstream_unavailable",
+  IngestDocxError: "tagged_failure",
+  IngestEpubError: "tagged_failure",
+  IngestPdfError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

@@ -14,6 +14,7 @@ import { LockIcon, SharedWithOrganizationIcon } from "@stll/ui/icons";
 export const SHARED_LABEL_KEY = {
   decision: "legalReader.annotations.visibilityShared",
   statute: "legalReader.annotations.visibilityShared",
+  "library-edition": "legalReader.annotations.visibilityShared",
   "verification-claim": "legalReader.annotations.visibilitySharedWithMatter",
   "matter-document": "legalReader.annotations.visibilitySharedWithMatter",
 } as const satisfies Record<ReaderAnnotationTargetType, string>;

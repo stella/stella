@@ -348,9 +348,9 @@ describe("the library's loading view and loaded page share one layout", () => {
       tabs: tabStrip(loadingRoot),
       menu: phoneMenu(loadingRoot),
     };
-    // All, then each shown kind; templates is the second kind.
+    // All, each shown kind, and the Books tab link; templates is the second kind.
     expect(loaded.tabs).toEqual({
-      count: SHOWN.length + 1,
+      count: SHOWN.length + 2,
       open: SHOWN.indexOf("templates") + 1,
       small: true,
     });

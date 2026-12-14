@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Aktivität: Gestoppt · Gespeicherte Aktivität nicht lesbar",
     "checkForUpdates": "Nach Aktualisierungen suchen",
     "dictate": "Diktieren",
+    "dictateInWindow": "Im Fenster diktieren",
     "dictationCancel": "Diktieren abbrechen",
     "dictationFix": "Letztes Diktat korrigieren…",
     "dictationHint": "Zum Diktieren {key} gedrückt halten",

@@ -12,6 +12,7 @@ import { panic } from "better-result";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import {
   decisionChatKey,
+  libraryEditionChatKey,
   statuteChatKey,
 } from "@/features/chat/legal-document-chat-key";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
@@ -29,6 +30,15 @@ export type ActiveLegalDocument =
       caseNumber: string;
       /** What the send endpoint resolves the decision's text and marks by. */
       decisionId: string;
+    }
+  | {
+      type: "library-edition";
+      /** The internal library edition the send endpoint resolves server-side. */
+      editionId: string;
+      /** Currently open section id in the reader, if any. */
+      sectionId?: string | undefined;
+      /** The section or book title, which the composer labels it with. */
+      title: string;
     }
   | {
       type: "statute";
@@ -82,6 +92,12 @@ export const activeLegalDocumentRef = (
       return {
         key: decisionChatKey(activeLegal.decisionId),
         label: activeLegal.caseNumber,
+      };
+    }
+    case "library-edition": {
+      return {
+        key: libraryEditionChatKey(activeLegal.editionId),
+        label: activeLegal.title,
       };
     }
     case "statute": {

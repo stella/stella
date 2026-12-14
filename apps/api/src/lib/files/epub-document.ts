@@ -95,7 +95,9 @@ const packagePath = (owner: string, reference: string): string | null => {
 };
 
 /** The package document's path, from the container's first root file. */
-const packageDocumentPath = (container: DocumentXmlNode): string | null => {
+export const epubPackageDocumentPath = (
+  container: DocumentXmlNode,
+): string | null => {
   for (const rootFile of descendants(container, CONTAINER_NS, "rootfile")) {
     const path = rootFile.attributes.get("full-path");
     if (path !== undefined && path.trim() !== "") {
@@ -116,7 +118,7 @@ type PackageContents = {
  * The package's manifest and reading order. A linear spine entry that names
  * no manifest item is a broken book, not a chapter to leave out.
  */
-const packageContents = (
+export const epubPackageContents = (
   opf: DocumentXmlNode,
   opfPath: string,
 ): Result<PackageContents, EbookError> => {
@@ -243,12 +245,13 @@ export const ebookToHtml = async (
   };
 
   const container = readXml(CONTAINER_PATH);
-  const opfPath = container === null ? null : packageDocumentPath(container);
+  const opfPath =
+    container === null ? null : epubPackageDocumentPath(container);
   const opf = opfPath === null ? null : readXml(opfPath);
   if (opfPath === null || opf === null) {
     return Result.err(ebookError("The e-book has no readable package"));
   }
-  const contents = packageContents(opf, opfPath);
+  const contents = epubPackageContents(opf, opfPath);
   if (Result.isError(contents)) {
     return contents;
   }

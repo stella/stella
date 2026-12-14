@@ -899,6 +899,13 @@ export const installPgliteTreeParentGuards = async (
     db,
     migrationPath: TREE_PARENT_CYCLE_GUARD_MIGRATION_PATH,
   });
+  await db.execute(
+    sql.raw(
+      `CREATE TRIGGER "library_collections_parent_acyclic"
+       AFTER INSERT OR UPDATE OF "parent_id" ON "library_collections"
+       FOR EACH ROW EXECUTE FUNCTION "guard_tree_parent"('organization_id', 'advisory', '1279411020', 'library_collections_parent_acyclic');`,
+    ),
+  );
 };
 
 const ORGANIZATION_DELETE_OWNER_GUARD_MIGRATION_PATH = nodePath.join(

@@ -2371,6 +2371,41 @@
         "it": "organizzazione",
         "pt-BR": "organização"
       }
+    },
+    {
+      "id": "library",
+      "en": "Library",
+      "note": "Top-level firm knowledge hub (`navigation.knowledge`, route `/knowledge`). Never translate as Analytics or Business Intelligence.",
+      "forbidden": {
+        "ar": ["الذكاء"],
+        "cs": ["Analytika"],
+        "sk": ["Analytika"],
+        "pl": ["Analityka"],
+        "de": ["Analytik"],
+        "et": ["Analüütika"],
+        "hu": ["Analitika"],
+        "lt": ["Analitika"],
+        "lv": ["Analītika"],
+        "es": ["Inteligencia"],
+        "fr": ["Intelligence"],
+        "it": ["Analitica", "Intelligenza"],
+        "pt-BR": ["Inteligência"]
+      },
+      "translations": {
+        "ar": "المكتبة",
+        "cs": "Knihovna",
+        "sk": "Knižnica",
+        "pl": "Biblioteka",
+        "de": "Bibliothek",
+        "et": "Raamatukogu",
+        "hu": "Könyvtár",
+        "lt": "Biblioteka",
+        "lv": "Bibliotēka",
+        "es": "Biblioteca",
+        "fr": "Bibliothèque",
+        "it": "Biblioteca",
+        "pt-BR": "Biblioteca"
+      }
     }
   ]
 }

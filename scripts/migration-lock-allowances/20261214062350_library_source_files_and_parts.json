@@ -1,0 +1,6 @@
+{
+  "add-column": "Adds nullable metadata/provenance columns to newly introduced library_editions and library_sections tables (zero rows in production; instant metadata-only operation in Postgres 11+).",
+  "row-level-security": "Enables tenant RLS on newly created library_source_files and library_revision_parts tables in the same migration (zero existing rows).",
+  "add-foreign-key": "Adds foreign keys on newly created library_source_files, library_revision_parts, and library_sections tables introduced in this PR.",
+  "create-policy": "Creates tenant-isolation RLS policies on newly created library_source_files and library_revision_parts tables in the same migration."
+}

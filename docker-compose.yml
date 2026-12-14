@@ -1,6 +1,7 @@
 x-quickwit09-index-root-uri: &quickwit09-index-root-uri s3://stella-quickwit-09/indexes
-# No service here: the build CI also runs the case_law_v13 engine suites against.
-x-quickwit-v093-image: ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53
+# No service here: the previous engine build, which CI also runs the index
+# handover suites against (QUICKWIT_V09_RUNTIME).
+x-quickwit-v09-image: ghcr.io/stella/quickwit:main-5f83b0bfaf7ed2a67a29de3cd09995ab828e711b@sha256:c87f789f5867360b8958fb38ab74b6dc61afd26c029d5c3b424494091b5917ed
 
 services:
   postgres:
@@ -132,8 +133,8 @@ services:
 
   quickwit09:
     profiles: [quickwit09]
-    # The one engine image (QUICKWIT_V09_RUNTIME); published for arm64 only.
-    image: ghcr.io/stella/quickwit:main-5f83b0bfaf7ed2a67a29de3cd09995ab828e711b@sha256:c87f789f5867360b8958fb38ab74b6dc61afd26c029d5c3b424494091b5917ed
+    # The one engine image (QUICKWIT_V093_RUNTIME); published for arm64 only.
+    image: ghcr.io/stella/quickwit:main-17e0ea767306a9786ab55086ad54f30a9fee5024@sha256:03a3fb61aef6e8e0a58c9a34e935162983de0e18b61b38cc0282d16dea233b53
     platform: linux/arm64
     command: run
     environment:

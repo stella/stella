@@ -1699,6 +1699,7 @@
     "activityStoppedStoreUnreadable": "Activity: Stopped · Saved activity unreadable",
     "checkForUpdates": "Check for updates",
     "dictate": "Dictate",
+    "dictateInWindow": "Dictate in window",
     "dictationCancel": "Cancel dictation",
     "dictationFix": "Fix last dictation…",
     "dictationHint": "Hold {key} to dictate",
