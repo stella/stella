@@ -4,17 +4,12 @@ import { produce } from "immer";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
-import {
-  PdfSignPlacementBar,
-  PdfSignPlacementLayer,
-} from "@/components/inspector/pdf-sign-placement-viewer";
+import { PdfSignPlacementLayer } from "@/components/inspector/pdf-sign-placement-viewer";
 import { DocumentMarkPageLayer } from "@/components/pdf/annotations/document-marks-layer";
 import { CreatingBBoxes } from "@/components/pdf/creating-citations";
 import { PageAnonymization } from "@/components/pdf/page-anonymization";
 import { PageCitation } from "@/components/pdf/page-citation";
 import { PdfSelectionActions } from "@/components/pdf/pdf-selection-actions";
-import { PDF_SELECTION_CHAT } from "@/components/pdf/pdf-selection-toolbar";
 import {
   PDF_VIEWPORT_CLASS,
   PDF_VIEWPORT_CONTENT_CLASS,
@@ -113,48 +108,37 @@ const FullscreenPdfViewer = () => {
   };
 
   return (
-    <FileViewerWithAI
-      activeFile={
-        entityId
-          ? { entityId, fileFieldId: fieldId, fileName: file.fileName }
-          : undefined
-      }
+    <PdfSelectionActions
+      entityId={entityId}
+      file={file}
+      fileFieldId={fieldId}
+      fileName={file.fileName}
       workspaceId={workspaceId}
     >
       <CreatingBBoxes />
-      <PdfSignPlacementBar fieldId={fieldId} key={fieldId} />
-      <PdfSelectionActions
-        chat={entityId ? PDF_SELECTION_CHAT.fileChat : PDF_SELECTION_CHAT.none}
-        entityId={entityId}
-        file={file}
-        fileFieldId={fieldId}
-        fileName={file.fileName}
-        workspaceId={workspaceId}
-      >
-        <PDFViewport
-          pageSource="portfolio"
-          buffer={file.buffer}
-          className={PDF_VIEWPORT_CLASS}
-          contentClassName={PDF_VIEWPORT_CONTENT_CLASS}
-          fileId={fieldId}
-          invertColors={resolvePDFInvertColors({
-            colorMode: pdfColorMode,
-            isImageOrigin,
-          })}
-          onPageChanged={handlePageChanged}
-          onWheelZoom={handleWheelZoom}
-          page={pageNumber}
-          scaleOffset={scaleOffset}
-          renderPage={(props) => (
-            <PDFPage
-              {...props}
-              renderOverlay={renderPageOverlay}
-              timingSurface="full-view"
-            />
-          )}
-        />
-      </PdfSelectionActions>
-    </FileViewerWithAI>
+      <PDFViewport
+        pageSource="portfolio"
+        buffer={file.buffer}
+        className={PDF_VIEWPORT_CLASS}
+        contentClassName={PDF_VIEWPORT_CONTENT_CLASS}
+        fileId={fieldId}
+        invertColors={resolvePDFInvertColors({
+          colorMode: pdfColorMode,
+          isImageOrigin,
+        })}
+        onPageChanged={handlePageChanged}
+        onWheelZoom={handleWheelZoom}
+        page={pageNumber}
+        scaleOffset={scaleOffset}
+        renderPage={(props) => (
+          <PDFPage
+            {...props}
+            renderOverlay={renderPageOverlay}
+            timingSurface="full-view"
+          />
+        )}
+      />
+    </PdfSelectionActions>
   );
 };
 

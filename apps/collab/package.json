@@ -15,8 +15,8 @@
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')"
   },
   "dependencies": {
-    "@hocuspocus/extension-redis": "4.9.0",
-    "@hocuspocus/server": "^4.9.0",
+    "@hocuspocus/extension-redis": "4.10.0",
+    "@hocuspocus/server": "^4.10.0",
     "@stll/api-contract": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/folio-core": "catalog:",
@@ -42,7 +42,7 @@
     "yjs": "catalog:"
   },
   "devDependencies": {
-    "@hocuspocus/provider": "^4.9.0",
+    "@hocuspocus/provider": "^4.10.0",
     "@stll/property-testing": "workspace:*",
     "@stll/test-kit": "0.6.0",
     "@stll/typescript-config": "workspace:*",

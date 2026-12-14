@@ -23,6 +23,7 @@ type SelectionToolbarProps = {
   /** The visible selected lines the bar keeps clear of, when the host has
    *  them (see `SelectionToolbarAnchor.extent`). */
   anchorExtent?: SelectionToolbarExtent | undefined;
+  overlap?: "allow" | "hide";
   /** Names the bar for assistive technology. */
   ariaLabel?: string | undefined;
   children: ReactNode;
@@ -50,6 +51,7 @@ const UNMEASURED_BAR = { width: 0, height: 0 };
 export const SelectionToolbar = ({
   anchorRect,
   anchorExtent,
+  overlap = "allow",
   boundaryRect,
   ariaLabel,
   children,
@@ -91,6 +93,14 @@ export const SelectionToolbar = ({
       role={ariaLabel === undefined ? undefined : "toolbar"}
       style={{
         ...position,
+        visibility:
+          overlap === "hide" &&
+          (barSize.height === 0 ||
+            (anchorExtent !== undefined &&
+              position.top < anchorExtent.bottom &&
+              position.top + barSize.height > anchorExtent.top))
+            ? "hidden"
+            : undefined,
         maxWidth: Math.max(
           0,
           boundaryRect.width - 2 * SELECTION_TOOLBAR_EDGE_MARGIN_PX,
