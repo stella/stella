@@ -7,6 +7,7 @@ import { createTestClock } from "@stll/test-kit";
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   aiMemories,
+  ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
   organizationSettings,
   workspaceMembers,
@@ -256,7 +257,7 @@ if (!databaseUrl || !runPostgresTests) {
         });
         await db.insert(organizationAccessStates).values({
           organizationId,
-          state: "active",
+          state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
         });
         await db.insert(member).values([
           {
