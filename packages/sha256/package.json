@@ -21,7 +21,7 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/sha256"
   },
   "dependencies": {
-    "@noble/hashes": "2.4.0"
+    "@noble/hashes": "2.5.0"
   },
   "devDependencies": {
     "@stll/typescript-config": "workspace:*",
