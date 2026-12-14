@@ -578,7 +578,7 @@ test("metadata projection preserves publisherBlocked even when earlier keys exce
   for (let index = 0; index < 40; index += 1) {
     oversizedMetadata[`extra_${index}`] = { nested: index };
   }
-  oversizedMetadata.publisherBlocked = {
+  oversizedMetadata["publisherBlocked"] = {
     blocked: true,
     dateBlocked: "2020-01-01",
   };
@@ -588,7 +588,7 @@ test("metadata projection preserves publisherBlocked even when earlier keys exce
   };
   const projected = projectDecisionReader(decision);
   expect(schemaIssues(projected)).toEqual([]);
-  expect(projected.metadata.publisherBlocked).toEqual({
+  expect(projected.metadata["publisherBlocked"]).toEqual({
     blocked: true,
     dateBlocked: "2020-01-01",
   });

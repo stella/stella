@@ -533,8 +533,8 @@ const decisionIsPublisherBlocked = (
   if (!isRecord(decision.metadata)) {
     return false;
   }
-  const publisherBlocked = decision.metadata.publisherBlocked;
-  return isRecord(publisherBlocked) && publisherBlocked.blocked === true;
+  const publisherBlocked = decision.metadata["publisherBlocked"];
+  return isRecord(publisherBlocked) && publisherBlocked["blocked"] === true;
 };
 
 export const createPublicCaseLawDecisionHead = async ({
