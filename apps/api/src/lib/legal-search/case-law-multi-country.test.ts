@@ -11,13 +11,16 @@ import { status } from "@/api/http/status";
 import {
   CASE_LAW_COUNTRIES_CURSOR_MAX_LENGTH,
   type CaseLawCountrySearch,
+  type CaseLawSearchHit,
   decodeCaseLawCountriesCursor,
   encodeCaseLawCountriesCursor,
   hasMoreCountryPages,
   practisedCaseLawCountries,
   practisedCorpusCountries,
+  projectCaseLawCountryHit,
   searchCaseLawCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
@@ -36,7 +39,13 @@ const ADMITTED = asTestRaw<readonly PublicCaseLawCountry[]>([
 const country = (code: string) => asTestRaw<PublicCaseLawCountry>(code);
 
 type SearchCall = {
-  body: { country: string; limit: number; cursor?: string; query: string };
+  body: {
+    country: string;
+    limit: number;
+    cursor?: string;
+    query: string;
+    projection: string;
+  };
   signal?: AbortSignal;
 };
 
@@ -101,11 +110,12 @@ describe("which countries the palette asks", () => {
 });
 
 describe("one page across countries", () => {
-  test("each country is asked for its share of the cap, with its own cursor", async () => {
+  test("each country is asked for its share of the cap, with its own cursor and the caller's projection", async () => {
     const { calls, search } = searchMock();
     const controller = new AbortController();
     const outcome = await searchCaseLawCountries({
       query: "náhrada škody",
+      projection: LEGAL_SEARCH_PROJECTION.citation,
       countries: [country("CZE"), country("SVK"), country("POL")],
       cursors: { SVK: "SVK:2" },
       cap: 10,
@@ -121,15 +131,22 @@ describe("one page across countries", () => {
           limit: body.limit,
           cursor: body.cursor,
           query: body.query,
+          projection: body.projection,
         }))
         .toSorted((left, right) =>
           compareCodeUnit(left.country, right.country),
         ),
-    ).toEqual([
-      { country: "CZE", limit: 4, cursor: undefined, query: "náhrada škody" },
-      { country: "POL", limit: 3, cursor: undefined, query: "náhrada škody" },
-      { country: "SVK", limit: 3, cursor: "SVK:2", query: "náhrada škody" },
-    ]);
+    ).toEqual(
+      [
+        { country: "CZE", limit: 4, cursor: undefined },
+        { country: "POL", limit: 3, cursor: undefined },
+        { country: "SVK", limit: 3, cursor: "SVK:2" },
+      ].map((asked) => ({
+        ...asked,
+        query: "náhrada škody",
+        projection: "citation",
+      })),
+    );
     expect(calls.every((call) => call.signal === controller.signal)).toBe(true);
     expect(outcome).toMatchObject({
       type: "page",
@@ -148,6 +165,7 @@ describe("one page across countries", () => {
     const { calls, search } = searchMock();
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [country("CZE"), country("SVK")],
       cursors: { CZE: null },
       cap: 10,
@@ -172,6 +190,7 @@ describe("one page across countries", () => {
     }));
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [country("CZE"), country("SVK")],
       cursors: {},
       cap: 10,
@@ -192,6 +211,7 @@ describe("one page across countries", () => {
     );
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [country("CZE"), country("SVK"), country("POL")],
       cursors: {},
       cap: 10,
@@ -210,6 +230,7 @@ describe("one page across countries", () => {
     const { calls, search } = searchMock();
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [],
       cursors: {},
       cap: 10,
@@ -223,6 +244,51 @@ describe("one page across countries", () => {
       countries: [],
       cursors: {},
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    });
+  });
+});
+
+describe("what a projection answers of each hit", () => {
+  const hit = asTestRaw<CaseLawSearchHit>({
+    decisionId: "decision-CZE",
+    caseNumber: "1 A 1/2020",
+    headline: "<mark>smlouva</mark>",
+    anchorId: "p-3",
+    match: "all_terms",
+    matchedTerms: ["smlouva"],
+    missingTerms: [],
+    matchingPassages: 2,
+  });
+
+  test("reading keeps every field", () => {
+    expect(
+      projectCaseLawCountryHit(LEGAL_SEARCH_PROJECTION.reading, hit),
+    ).toEqual(hit);
+  });
+
+  test("preview takes off the words and the match they decide", () => {
+    expect(
+      asTestRaw<unknown>(
+        projectCaseLawCountryHit(LEGAL_SEARCH_PROJECTION.preview, hit),
+      ),
+    ).toEqual({
+      decisionId: "decision-CZE",
+      caseNumber: "1 A 1/2020",
+      headline: "<mark>smlouva</mark>",
+      anchorId: "p-3",
+      matchingPassages: 2,
+    });
+  });
+
+  test("citation also takes off the excerpt and its anchor", () => {
+    expect(
+      asTestRaw<unknown>(
+        projectCaseLawCountryHit(LEGAL_SEARCH_PROJECTION.citation, hit),
+      ),
+    ).toEqual({
+      decisionId: "decision-CZE",
+      caseNumber: "1 A 1/2020",
+      matchingPassages: 2,
     });
   });
 });

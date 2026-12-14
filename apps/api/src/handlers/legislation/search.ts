@@ -137,6 +137,11 @@ import {
 } from "@/api/lib/legal-search/rerank";
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
 import {
+  type LegalSearchProjection,
+  legalSearchProjectionOf,
+  legalSearchReads,
+} from "@/api/lib/legal-search/search-projection";
+import {
   legislationPublicReadDb,
   type LegislationReadDb,
   type LegislationReadTransaction,
@@ -1250,8 +1255,18 @@ const projectCorpusLegislationHit = ({
   score,
 });
 
+/**
+ * A search as the handler takes it: the public body, and what the caller
+ * shows of each hit (`legalSearchReads`). The public search names none and
+ * answers every field; the order and the cursors are the same under every
+ * projection.
+ */
+export type SearchLegislationRequest = SearchLegislationBody & {
+  projection?: LegalSearchProjection;
+};
+
 type CorpusLegislationSearchOptions = {
-  body: SearchLegislationBody;
+  body: SearchLegislationRequest;
   parsedCursor: CorpusSearchCursor | null;
   legislationDb: LegislationReadDb;
   observer: RegistryRequestObservation;
@@ -1444,7 +1459,9 @@ const corpusIndexSearch = async ({
             maxRounds: 1,
           }
         : {}),
-      snippetFields: ["text"],
+      // No excerpt, no highlight request: the page's order and cursor are
+      // the scan's either way.
+      snippetFields: legalSearchReads(body.projection).excerpts ? ["text"] : [],
       projectionRevisionField: requireCorpusIndexManifest(
         "legislation",
         generation,
@@ -1763,7 +1780,7 @@ const legislationSearchCoalescer =
  * search, no caller identity enters it, because the corpus is public.
  */
 export const legislationSearchCoalescingKey = (
-  body: SearchLegislationBody,
+  { projection, ...body }: SearchLegislationRequest,
   serving: ServingCorpusIndexGeneration,
 ): string =>
   hashSha256Hex(
@@ -1775,12 +1792,15 @@ export const legislationSearchCoalescingKey = (
         limit: normalizeTenantPageLimit(
           body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
         ),
+        // Answers of two projections differ in what they read, so neither is
+        // kept for the other; naming the default is the default.
+        projection: legalSearchProjectionOf(projection),
       },
     }),
   );
 
 export const searchLegislationHandler = async (
-  body: SearchLegislationBody,
+  body: SearchLegislationRequest,
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
   dependencies = defaultSearchLegislationDependencies,
@@ -1821,7 +1841,7 @@ export const searchLegislationHandler = async (
 };
 
 const runSearchLegislation = async (
-  body: SearchLegislationBody,
+  body: SearchLegislationRequest,
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
   dependencies: SearchLegislationDependencies,

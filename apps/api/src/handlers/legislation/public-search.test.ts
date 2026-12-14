@@ -22,6 +22,10 @@ import {
   decodeCorpusSearchCursor,
   encodeCorpusSearchCursor,
 } from "@/api/lib/legal-search/corpus-search-cursor";
+import {
+  LEGAL_SEARCH_PROJECTION,
+  type LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type {
   LegislationReadDb,
@@ -80,10 +84,13 @@ type SelectApplied = Parameters<
 const runTimedSearch = async (
   stageTool?: string,
   failure: TimedSearchFailure = "none",
+  projection?: LegalSearchProjection,
 ) => {
   let clock = 0;
   let databaseReads = 0;
   let rankings = 0;
+  /** The fields each scan asked the engine to highlight. */
+  const snippetFieldReads: string[][] = [];
   /** Every id each candidate-row read asked for, in order. */
   const candidateRowReads: string[][] = [];
   const records: Parameters<
@@ -107,6 +114,7 @@ const runTimedSearch = async (
     ...(stageTool === undefined ? {} : { stageTool }),
     corpusReads: {
       readPage: async (options) => {
+        snippetFieldReads.push([...options.snippetFields]);
         clock += 7;
         await options.rankCandidates(
           timingCandidateIds.map((id, index) => ({
@@ -229,13 +237,40 @@ const runTimedSearch = async (
     return await read(timingTransaction);
   };
   const operation = searchLegislationHandler(
-    { query: "timing", limit: 1 },
+    {
+      query: "timing",
+      limit: 1,
+      ...(projection === undefined ? {} : { projection }),
+    },
     db,
     "unobserved",
     dependencies,
   );
-  return { operation, records, candidateRowReads };
+  return { operation, records, candidateRowReads, snippetFieldReads };
 };
+
+test.each([
+  [undefined, ["text"]],
+  [LEGAL_SEARCH_PROJECTION.reading, ["text"]],
+  [LEGAL_SEARCH_PROJECTION.preview, ["text"]],
+  [LEGAL_SEARCH_PROJECTION.citation, []],
+] as const)(
+  "a %s search highlights %j: a caller that shows no excerpt sends no highlight request",
+  async (projection, fields) => {
+    const { operation, snippetFieldReads } = await runTimedSearch(
+      undefined,
+      "none",
+      projection,
+    );
+    const answer = await operation;
+    expect(snippetFieldReads).toEqual([[...fields]]);
+    // The page itself is the same under every projection.
+    expect(answer).toMatchObject({
+      items: [{ documentId: timingHit.documentId }],
+      nextCursor: null,
+    });
+  },
+);
 
 test("a later scan round reads only the candidates earlier rounds did not", async () => {
   const { operation, candidateRowReads } = await runTimedSearch();

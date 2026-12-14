@@ -22,6 +22,7 @@ import {
   corpusCountryQuotas,
   rankCorpusCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import type { COMPAT_SEARCH_OUTPUT_SCHEMA } from "@/api/mcp/compat-contract";
@@ -569,6 +570,32 @@ describe("the corpus page cap split across countries", () => {
       ).toBe(LIMITS.mcpCompatDecisionPageSizeDefault);
       expect(askedFor(searchLegislationHandlerMock.mock.calls)).toBe(
         LIMITS.mcpCompatStatutePageSizeDefault,
+      );
+    });
+  });
+
+  test("every corpus is asked only for what a result shows: no excerpt, no words", async () => {
+    await withCorpus(async () => {
+      await run({
+        context: createContext(),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+
+      const projections = [
+        ...searchDecisionsHandlerMock.mock.calls.map(
+          ([{ body }]) => asTestRaw<{ projection?: string }>(body).projection,
+        ),
+        ...searchLegislationHandlerMock.mock.calls.map(
+          ([body]) => asTestRaw<{ projection?: string }>(body).projection,
+        ),
+      ];
+      expect(projections.length).toBeGreaterThan(0);
+      expect(new Set(projections)).toEqual(
+        new Set([LEGAL_SEARCH_PROJECTION.citation]),
       );
     });
   });

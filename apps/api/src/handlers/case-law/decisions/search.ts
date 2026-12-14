@@ -18,6 +18,7 @@ import {
 import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decision-reporter-grammar";
 import {
   CASE_LAW_RANKED_HIT_ORDER,
+  caseLawHitGroup,
   type CaseLawHitOrder,
   type CaseLawPagePhases,
   countedSearchTotal,
@@ -350,6 +351,12 @@ import type {
   ScoredCandidate,
 } from "@/api/lib/legal-search/rerank";
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
+import {
+  LEGAL_SEARCH_HIT_WORDS,
+  type LegalSearchProjection,
+  legalSearchProjectionOf,
+  legalSearchReads,
+} from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import {
   runBoundedRequestStep,
@@ -485,6 +492,13 @@ type SearchDecisionsBody = v.InferOutput<typeof searchDecisionsBodySchema> & {
    * draws the hits from one request and the rail from another.
    */
   describeOnly?: true;
+  /**
+   * Internal: what the caller shows of each hit, which decides what the
+   * search reads (`legalSearchReads`). The public search names none and
+   * answers every field. The order, the language versions, the total and the
+   * cursors are the same under every projection.
+   */
+  projection?: LegalSearchProjection;
 };
 
 type PostgresSearchBody = Omit<
@@ -554,6 +568,7 @@ export const caseLawSearchCoalescingKey = (
     provisionDecisionIds: _provisionDecisionIds,
     provisionScope: _provisionScope,
     limit,
+    projection,
     ...request
   }: SearchDecisionsBody,
   serving: ServingCorpusIndexGeneration,
@@ -569,6 +584,9 @@ export const caseLawSearchCoalescingKey = (
         limit: normalizeTenantPageLimit(
           limit ?? LIMITS.caseLawSearchPageSizeDefault,
         ),
+        // Answers of two projections differ in what they read, so neither is
+        // kept for the other; naming the default is the default.
+        projection: legalSearchProjectionOf(projection),
       },
     }),
   );
@@ -3965,6 +3983,19 @@ const LOOKUP_PHASES: CaseLawPagePhases = {
 /** A passage page's partial matches are a second pass, appended. */
 const PASSAGE_HIT_ORDER: CaseLawHitOrder = "all_words_first";
 
+/**
+ * Whether a page's words are read: always for a caller that shows them, and
+ * otherwise only when its order is decided by them (a full match before a
+ * partial one). The score's order is not, so the order is the same either
+ * way, and so is everything the order decides.
+ */
+export const readsCaseLawHitWords = (
+  projection: LegalSearchProjection | undefined,
+  order: CaseLawHitOrder,
+): boolean =>
+  legalSearchReads(projection).hitWords === LEGAL_SEARCH_HIT_WORDS.everyHit ||
+  caseLawHitGroup("all_terms", order) !== caseLawHitGroup("some_terms", order);
+
 const TERM_DECISION_COUNTS_SKIPPED_SINK = failureSink({
   event: "case_law.search_term_decision_counts.skipped",
   expected: [],
@@ -4485,6 +4516,7 @@ export const searchCorpusIndexDecisions = async (
     language: body.language,
   });
   const excerptTokens = tokenizeCorpusFreeText(body.query);
+  const projected = legalSearchReads(body.projection);
   const indexRanking = caseLawIndexRanking({ body, generation, indexId });
   const scopeOf = (scoped: SearchDecisionsBody): string =>
     caseLawCorpusFilterClauses(
@@ -4602,7 +4634,9 @@ export const searchCorpusIndexDecisions = async (
       skip: offset,
       scanTransport: caseLawScanTransport(sort),
       rankingMode,
-      snippetFields: ["text"],
+      // No excerpt, no highlight request: the page's order and cursor are
+      // the scan's either way.
+      snippetFields: projected.excerpts ? ["text"] : [],
       projectionRevisionField: requireCorpusIndexManifest(
         "case_law",
         generation,
@@ -4827,10 +4861,23 @@ export const searchCorpusIndexDecisions = async (
   // Every page reads each decision's words off the copy it shows: a ranked
   // page off the decision field, one aggregation per word over its own
   // decisions; a passage page from the scan, reading again only a decision
-  // refreshed since. Not optional and not on a sub-budget: the page states
-  // every hit's words, so it is answered with them or fails as a whole.
+  // refreshed since. Not on a sub-budget: a page that states every hit's
+  // words is answered with them or fails as a whole. A caller that shows no
+  // words reads them only where they order the page (`readsCaseLawHitWords`).
   const readPageWords = async (wordsSignal: AbortSignal) => {
     const rankedPlan = reads.plan;
+    const pageOrder =
+      rankedPlan === null ? PASSAGE_HIT_ORDER : CASE_LAW_RANKED_HIT_ORDER;
+    if (!readsCaseLawHitWords(body.projection, pageOrder)) {
+      // The caller does not show them and the order does not read them;
+      // `projectCaseLawCountryHit` takes them off before any caller sees them.
+      return Result.ok({
+        termsOf: (_id: string, _shown: CorpusProjectionRevision | null) =>
+          NO_HIT_TERMS,
+        matchOf: rankedMatch,
+        hitOrder: pageOrder,
+      });
+    }
     const revisionField = requireCorpusIndexManifest("case_law", generation)
       .projection.projectionRevisionField;
     const shownRevisionOf = (id: string) =>
@@ -5027,11 +5074,15 @@ export const searchCorpusIndexDecisions = async (
     const relaxedById = await readPageRows(readCaseLawPageDecisionRows, ranked);
     // A decision refreshed between the candidate read and the page read is
     // shown from its newer copy, so its words are read again off that one.
+    // Those words are only stated, never ranked by (the ranking above read
+    // the candidates'), so a caller that does not show them skips the read.
     const reread = await readWords(
-      copiesShownSinceRead(
-        candidateWords.value,
-        (id) => relaxedById.get(id)?.appliedRevision ?? null,
-      ),
+      projected.hitWords === LEGAL_SEARCH_HIT_WORDS.everyHit
+        ? copiesShownSinceRead(
+            candidateWords.value,
+            (id) => relaxedById.get(id)?.appliedRevision ?? null,
+          )
+        : [],
     );
     if (Result.isError(reread)) {
       return Result.err(reread.error);
@@ -5221,23 +5272,26 @@ export const searchCorpusIndexDecisions = async (
     reason: "rehydration_row_dropped",
     count: dispositions.excluded + dispositions.drift,
   });
-  reportMissingSearchSnippets({
-    ranked: searchPage.pageRanked,
-    servedIds,
-    snippetById,
-  });
-  reportCaseLawIncompleteAnswer({
-    surface: "search",
-    reason: "highlight_missing",
-    count: searchPage.pageRanked.filter(({ id }) => {
-      const snippet = snippetById.get(id);
-      return (
-        servedIds.has(id) &&
-        snippet !== undefined &&
-        !snippet.includes("<mark>")
-      );
-    }).length,
-  });
+  // A page that asked for no excerpt has none missing.
+  if (projected.excerpts) {
+    reportMissingSearchSnippets({
+      ranked: searchPage.pageRanked,
+      servedIds,
+      snippetById,
+    });
+    reportCaseLawIncompleteAnswer({
+      surface: "search",
+      reason: "highlight_missing",
+      count: searchPage.pageRanked.filter(({ id }) => {
+        const snippet = snippetById.get(id);
+        return (
+          servedIds.has(id) &&
+          snippet !== undefined &&
+          !snippet.includes("<mark>")
+        );
+      }).length,
+    });
+  }
   reportCaseLawIncompleteAnswer({
     surface: "search",
     reason: "pagination_truncated",

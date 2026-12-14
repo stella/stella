@@ -13,7 +13,7 @@ import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
   CASE_LAW_COUNTRIES_CURSOR_MAX_LENGTH,
   type CaseLawCountrySearch,
-  type CaseLawSearchHit,
+  type CaseLawProjectedHit,
   decodeCaseLawCountriesCursor,
   encodeCaseLawCountriesCursor,
   hasMoreCountryPages,
@@ -21,6 +21,7 @@ import {
   practisedCorpusCountries,
   searchCaseLawCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { globalSearchIdentity } from "@/api/lib/search/resource-search";
@@ -69,7 +70,7 @@ type SearchCaseLawSectionBody = v.InferOutput<
 
 /** A corpus hit in the shape every global-search hit has. */
 const toCaseLawSectionHit = (
-  hit: CaseLawSearchHit,
+  hit: CaseLawProjectedHit<typeof LEGAL_SEARCH_PROJECTION.preview>,
 ): CaseLawGlobalSearchHit => ({
   ...globalSearchIdentity(
     resourceRef({
@@ -129,6 +130,8 @@ export const searchCaseLawSectionHandler = async ({
   );
   const outcome = await searchCaseLawCountries({
     query: body.query,
+    // The palette previews the excerpt, never which words a hit holds.
+    projection: LEGAL_SEARCH_PROJECTION.preview,
     countries,
     cursors,
     // Every asked country gets at least one hit per page, or one whose share

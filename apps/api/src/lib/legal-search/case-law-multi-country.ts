@@ -14,6 +14,7 @@ import { mapWithConcurrency } from "@stll/concurrency";
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { CORPUS_SEARCH_CURSOR_WITH_GROUPS_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
+import type { LegalSearchProjection } from "@/api/lib/legal-search/search-projection";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -235,13 +236,61 @@ type CaseLawCountryAnswer = Awaited<ReturnType<CaseLawCountrySearch>>;
 
 export type CaseLawSearchHit = SearchCaseLawSuccess["hits"][number];
 
-export type CaseLawMultiCountryOutcome =
+/**
+ * The hit fields a projection does not read: the excerpt and its anchor come
+ * from the highlight requests, the words and the match they decide from the
+ * page's word reads. The search fills them with no value there, and they are
+ * taken off here so no caller can read one.
+ */
+type CaseLawUnreadHitFields = {
+  reading: never;
+  preview: "match" | "matchedTerms" | "missingTerms";
+  citation: "headline" | "anchorId" | "match" | "matchedTerms" | "missingTerms";
+};
+
+/** A hit as a caller that named `projection` sees it. */
+export type CaseLawProjectedHit<Projection extends LegalSearchProjection> =
+  Omit<CaseLawSearchHit, CaseLawUnreadHitFields[Projection]>;
+
+const CASE_LAW_HIT_PROJECTIONS: {
+  [Projection in LegalSearchProjection]: (
+    hit: CaseLawSearchHit,
+  ) => CaseLawProjectedHit<Projection>;
+} = {
+  reading: (hit) => hit,
+  preview: ({
+    match: _match,
+    matchedTerms: _matchedTerms,
+    missingTerms: _missingTerms,
+    ...hit
+  }) => hit,
+  citation: ({
+    headline: _headline,
+    anchorId: _anchorId,
+    match: _match,
+    matchedTerms: _matchedTerms,
+    missingTerms: _missingTerms,
+    ...hit
+  }) => hit,
+};
+
+/** A country's hit with the fields `projection` did not read taken off. */
+export const projectCaseLawCountryHit = <
+  Projection extends LegalSearchProjection,
+>(
+  projection: Projection,
+  hit: CaseLawSearchHit,
+): CaseLawProjectedHit<Projection> => CASE_LAW_HIT_PROJECTIONS[projection](hit);
+
+export type CaseLawMultiCountryOutcome<
+  Projection extends LegalSearchProjection = LegalSearchProjection,
+> =
   | {
       type: "page";
       /** Each asked country's hits, in the order the countries were given. */
       countries: readonly {
         country: PublicCaseLawCountry;
-        hits: readonly CaseLawSearchHit[];
+        hits: readonly CaseLawProjectedHit<Projection>[];
       }[];
       cursors: Record<string, string | null>;
       paginationOutcome: CaseLawSearchPaginationOutcome;
@@ -258,8 +307,12 @@ export type CaseLawMultiCountryOutcome =
       answer: Exclude<CaseLawCountryAnswer, SearchCaseLawSuccess>;
     };
 
-export type SearchCaseLawCountriesOptions = {
+export type SearchCaseLawCountriesOptions<
+  Projection extends LegalSearchProjection = LegalSearchProjection,
+> = {
   query: string;
+  /** What the caller shows of each hit; every country reads only that. */
+  projection: Projection;
   /** The countries to ask, in result order. */
   countries: readonly PublicCaseLawCountry[];
   cursors: CorpusSubCursors;
@@ -279,15 +332,20 @@ export type SearchCaseLawCountriesOptions = {
  * the order the countries were given, and are never re-scored across them.
  * Relevance numbers from two countries' searches are not comparable.
  */
-export const searchCaseLawCountries = async ({
+export const searchCaseLawCountries = async <
+  Projection extends LegalSearchProjection,
+>({
   query,
+  projection,
   countries,
   cursors,
   cap,
   observer,
   signal,
   search = defaultSearchDecisionsHandler,
-}: SearchCaseLawCountriesOptions): Promise<CaseLawMultiCountryOutcome> => {
+}: SearchCaseLawCountriesOptions<Projection>): Promise<
+  CaseLawMultiCountryOutcome<Projection>
+> => {
   if (countries.length === 0) {
     return {
       type: "page",
@@ -318,6 +376,7 @@ export const searchCaseLawCountries = async ({
             query,
             limit,
             country,
+            projection,
             ...(position.cursor === undefined
               ? {}
               : { cursor: position.cursor }),
@@ -332,7 +391,7 @@ export const searchCaseLawCountries = async ({
 
   const answered: {
     country: PublicCaseLawCountry;
-    hits: CaseLawSearchHit[];
+    hits: CaseLawProjectedHit<Projection>[];
   }[] = [];
   const nextCursors: [PublicCaseLawCountry, string | null][] = [];
   let paginationOutcome: CaseLawSearchPaginationOutcome =
@@ -358,7 +417,10 @@ export const searchCaseLawCountries = async ({
     if (result.paginationOutcome.type === "truncated") {
       paginationOutcome = result.paginationOutcome;
     }
-    answered.push({ country, hits: result.hits });
+    answered.push({
+      country,
+      hits: result.hits.map((hit) => projectCaseLawCountryHit(projection, hit)),
+    });
   }
   return {
     type: "page",
