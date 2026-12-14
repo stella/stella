@@ -41,8 +41,8 @@ const SEPARATING_DASHES = ["–", "—"] as const;
 const AMBIGUOUS_DASHES = ["‐", "‑", "‒", "―"] as const;
 
 /**
- * Keywords as the Court prints them, some with a hyphen-like character
- * inside a word, which never has a space on both sides.
+ * Keywords as the Court prints them, capitalised, some with a hyphen-like
+ * character inside a word, which never has a space on both sides.
  */
 const keyword = fc.oneof(
   fc.constantFrom(
@@ -56,7 +56,7 @@ const keyword = fc.oneof(
   ),
   fc
     .stringMatching(
-      /^[A-Za-zĂÂÎȘȚăâîșț(][A-Za-zĂÂÎȘȚăâîșț0-9 ,.()/]{0,30}[A-Za-zăâîșț.]$/u,
+      /^[A-ZĂÂÎȘȚ(][A-Za-zĂÂÎȘȚăâîșț0-9 ,.()/]{0,30}[A-Za-zăâîșț.]$/u,
     )
     .map((text) => text.replaceAll(/\s+/gu, " ")),
 );
@@ -101,6 +101,18 @@ test("a Finnish suspended hyphen between spaces stays inside its keyword and is 
   // The Court's own keyword line reads the same.
   expect(chainOf(`(${compound})`, "C71Indicateur")).toEqual({
     keywords: [compound],
+    keptWhole: true,
+  });
+  // Set with a no-break space before the hyphen, the compound has the
+  // separator's spacing; the joining word after it keeps it whole, alone or
+  // in a chain that separates with the same hyphen.
+  const nbspCompound = `Privacy Shield${NBSP}‑ ja Safe Harbour${NBSP}‑järjestely`;
+  expect(chainOf(`(${nbspCompound})`, "C71Indicateur")).toEqual({
+    keywords: [nbspCompound.replaceAll(NBSP, " ")],
+    keptWhole: true,
+  });
+  expect(chainOf(`(Henkilötietojen suoja${NBSP}‑ ${nbspCompound})`)).toEqual({
+    keywords: [`Henkilötietojen suoja ‑ ${nbspCompound.replaceAll(NBSP, " ")}`],
     keptWhole: true,
   });
 });

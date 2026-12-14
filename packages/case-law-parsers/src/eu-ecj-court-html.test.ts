@@ -93,6 +93,9 @@ type CourtDocument = {
   /** The title as the Court prints it, its lines kept apart. */
   title: string;
   keywords: number;
+  /** How many ruling lines the operative part has; an opinion has none. */
+  rulings: number;
+  /** Ruling lines quoted in full, where one is quoted. */
   holdings: readonly string[];
 };
 
@@ -112,6 +115,7 @@ const COURT_DOCUMENTS: readonly CourtDocument[] = [
     title:
       "USNESENÍ SOUDNÍHO DVORA (senátu rozhodujícího o přijatelnosti kasačních opravných prostředků)\n6. října 2026(*)",
     keywords: 6,
+    rulings: 3,
     holdings: [
       "1) Kasační opravný prostředek se uznává přijatelným v rozsahu prvního důvodu, první části druhého důvodu a třetího důvodu, které jako jediné mohou být předmětem kasační odpovědi.",
       "2) Ve zbývající části se kasační opravný prostředek neuznává přijatelným.",
@@ -125,6 +129,7 @@ const COURT_DOCUMENTS: readonly CourtDocument[] = [
     decisionType: "judgment",
     title: "JUDGMENT OF THE GENERAL COURT (Ninth Chamber)\n7 October 2026 (*)",
     keywords: 8,
+    rulings: 2,
     holdings: ["1. Dismisses the action;"],
   },
   {
@@ -134,6 +139,7 @@ const COURT_DOCUMENTS: readonly CourtDocument[] = [
     decisionType: "judgment",
     title: "JUDGMENT OF THE COURT (Fifth Chamber)\n1 October 2026 (*)",
     keywords: 8,
+    rulings: 1,
     holdings: [],
   },
   {
@@ -143,6 +149,7 @@ const COURT_DOCUMENTS: readonly CourtDocument[] = [
     decisionType: "judgment",
     title: "A BÍRÓSÁG ÍTÉLETE (nagytanács)\n2005. november 22.(*)",
     keywords: 6,
+    rulings: 3,
     holdings: [],
   },
   {
@@ -153,6 +160,7 @@ const COURT_DOCUMENTS: readonly CourtDocument[] = [
     title:
       "ĢENERĀLADVOKĀTES LAILAS MEDINAS\nSECINĀJUMI,\nsniegti 2026. gada 1. oktobrī (1)",
     keywords: 16,
+    rulings: 0,
     holdings: [],
   },
   {
@@ -163,6 +171,7 @@ const COURT_DOCUMENTS: readonly CourtDocument[] = [
     title:
       "TUAIRIM AN ABHCÓIDE GHINEARÁLTA\nMEDINA\narna tabhairt an 1 Deireadh Fómhair 2026 (1)",
     keywords: 16,
+    rulings: 0,
     holdings: [],
   },
 ];
@@ -213,7 +222,7 @@ describe.each(COURT_DOCUMENTS)(
       expect(numbered).toHaveLength(points.length);
       for (const block of numbered) {
         expect(block.type === "paragraph" ? block.anchorId : "").toBe(
-          `point${block.type === "paragraph" ? block.number : ""}`,
+          `point${block.type === "paragraph" ? String(block.number) : ""}`,
         );
       }
       expect(new Set(blocks.map((block) => block.anchorId)).size).toBe(
@@ -231,8 +240,10 @@ describe.each(COURT_DOCUMENTS)(
           : [],
       );
       expect(notes).toEqual(noteNames);
-      const calls =
-        JSON.stringify(blocks).match(/"href":"#Footnote[^"]*"/gu) ?? [];
+      const calls = Array.from(
+        JSON.stringify(blocks).matchAll(/"href":"#Footnote[^"]*"/gu),
+        ([call]) => call,
+      );
       expect(calls.length).toBeGreaterThanOrEqual(noteNames.length);
       const anchors = new Set(blocks.map((block) => block.anchorId));
       for (const call of calls) {
@@ -246,23 +257,29 @@ describe.each(COURT_DOCUMENTS)(
           (block) => block.type === "paragraph" && block.role === "holding",
         )
         .map((block) => block.plainText);
+      expect(holdings).toHaveLength(document.rulings);
       for (const holding of document.holdings) {
         expect(holdings).toContain(holding);
       }
-      const introduction = $("p[class$='DispositifIntroduction']")
-        .first()
-        .text();
-      if (introduction !== "") {
-        expect(
-          blocks.some(
-            (block) =>
-              block.type === "heading" &&
-              words(block.plainText).join(" ") ===
-                words(introduction).join(" "),
+      const introductions = $("p")
+        .toArray()
+        .filter((paragraph) =>
+          /^C\d{2}DispositifIntroduction$/u.test(
+            $(paragraph).attr("class") ?? "",
           ),
-        ).toBe(true);
-        expect(holdings.length).toBeGreaterThan(0);
-      }
+        );
+      // An opinion has no operative part; a judgment or order has exactly one,
+      // read as a heading over the rulings.
+      expect(introductions).toHaveLength(document.rulings === 0 ? 0 : 1);
+      const introductionHeadings = introductions.filter((paragraph) =>
+        blocks.some(
+          (block) =>
+            block.type === "heading" &&
+            words(block.plainText).join(" ") ===
+              words($(paragraph).text()).join(" "),
+        ),
+      );
+      expect(introductionHeadings).toHaveLength(introductions.length);
     });
   },
 );

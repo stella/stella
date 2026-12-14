@@ -1608,6 +1608,7 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     "numbered grounds mismatch",
     "unavailable alternate",
     "rate-limited alternate",
+    "heading mismatch",
   ])(
     "retains the complete Court HTML only for a verified manifestation (%s)",
     async (scenario) => {
@@ -1629,7 +1630,9 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
       const points = ["First point of law.", "Second point.", "Third point."];
       const simplified = `<html><head><meta content="html-simplified; charset=utf-8" http-equiv="content-type"></head><body>
       <div class="listNotice"><div class="texte">
+      <p><a href="#MO">Grounds</a><br/><a href="#DI">Operative part</a><br/></p>
       <a name="MO"></a><h2>Grounds</h2>
+      <h3>The questions referred</h3>
       ${points.map((text, index) => `<p>${index + 1}. ${text}</p>`).join("")}
       <a name="DI"></a><h2>Operative part</h2><p>1. Dismisses the action.</p>
       </div></div></body></html>`;
@@ -1647,9 +1650,10 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
       const full = `<html><body>
       <p class="C19Centre">Judgment of the Court</p>
       <p class="C19Centre">18 January 2024 (<a href="#Footnote*" name="Footref*">*</a>)</p>
-      <p class="C71Indicateur">(Subject matter)</p>
+      <p class="C71Indicateur">(Privacy Shield&#160;‑ ja Safe Harbour&#160;‑järjestely)</p>
       <p class="C75Debutdesmotifs">Judgment</p>
       <p class="C04Titre1">Grounds</p>
+      ${scenario === "heading mismatch" ? "" : `<p class="C05Titre2">The questions referred</p>`}
       ${formattedPoints.map((text, index) => `<p class="C01PointnumeroteAltN"><a name="point${index + 1}">${index + 1}</a> ${text}</p>`).join("")}
       <p class="C48DispositifIntroduction">On those grounds,</p>
       <p class="C08Dispositif">1. ${disposition}</p>
@@ -1799,9 +1803,10 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
             }
           : undefined,
       );
-      expect(JSON.stringify(title?.inlines ?? [])).toContain(
-        upgraded ? `"href":"#Footnote*"` : "",
-      );
+      expect(
+        title?.type === "heading" &&
+          JSON.stringify(title.inlines).includes(`"href":"#Footnote*"`),
+      ).toBe(upgraded);
 
       // A complete text fetched and then not taken is counted, with why.
       const refused = warn.mock.calls
@@ -1809,7 +1814,7 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
           ([message]) => message === "case_law.ingestion.court_html_refused",
         )
         .map(([, attributes]) =>
-          typeof attributes === "object" && attributes !== null
+          typeof attributes === "object"
             ? Reflect.get(attributes, "reason")
             : undefined,
         );
@@ -1817,9 +1822,20 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
         "ruling mismatch": "incomplete",
         "numbered grounds mismatch": "incomplete",
         "unavailable alternate": "not-served",
+        "heading mismatch": "incomplete",
       };
       const reason = expectedRefusal[scenario];
       expect(refused).toEqual(reason === undefined ? [] : [reason]);
+
+      // The complete text's keyword chain is kept whole at the suspended
+      // compound: counted once for the document kept, never for a candidate
+      // the read refused.
+      expect(
+        warn.mock.calls.filter(
+          ([message]) =>
+            message === "case_law.ingestion.keyword_chain_kept_whole",
+        ),
+      ).toHaveLength(upgraded ? 1 : 0);
     },
   );
 

@@ -720,6 +720,13 @@ const SPACED_AMBIGUOUS_DASH = new RegExp(
   "gu",
 );
 
+/**
+ * A short lower-case word: what joins the halves of a suspended compound
+ * (`ja`, `tai`, `és`, `und`, `och`, `et`) rather than the start of a keyword,
+ * which the Court capitalises.
+ */
+const CONJUNCTION_FORM = /^\p{Ll}{1,3}(?=\s)/u;
+
 /** A hyphen-like character between spaces, an ordinary one before it. */
 const SPACED_AMBIGUOUS_DASH_AFTER_SPACE = new RegExp(
   `[^\\S\\u00a0]${AMBIGUOUS_KEYWORD_DASH}\\s`,
@@ -754,9 +761,13 @@ const LOOSE_KEYWORD_SEPARATOR = new RegExp(`\\s${KEYWORD_DASH}\\s`, "u");
 const keywordSeparatorOf = (
   inner: string,
 ): { separator: RegExp | null; keptWhole: boolean } => {
-  const spaced = Array.from(
-    inner.matchAll(SPACED_AMBIGUOUS_DASH),
-    ([dash]) => dash,
+  const matches = Array.from(inner.matchAll(SPACED_AMBIGUOUS_DASH));
+  const spaced = matches.map(([dash]) => dash);
+  // A suspended compound reads `Privacy Shield ‑ ja Safe Harbour ‑järjestely`
+  // with the same spacing as a separator; what follows tells them apart only
+  // when it is a keyword's start, not a joining word.
+  const joinsCompound = matches.some(({ 0: dash, index }) =>
+    CONJUNCTION_FORM.test(inner.slice(index + dash.length)),
   );
   if (KEYWORD_SEPARATOR.test(inner)) {
     return { separator: KEYWORD_SEPARATOR, keptWhole: spaced.length > 0 };
@@ -771,7 +782,8 @@ const keywordSeparatorOf = (
   const courtSpacing =
     first.startsWith(NO_BREAK_SPACE) &&
     first.endsWith(" ") &&
-    spaced.every((dash) => dash === first);
+    spaced.every((dash) => dash === first) &&
+    !joinsCompound;
   return courtSpacing
     ? { separator: new RegExp(first, "u"), keptWhole: false }
     : { separator: null, keptWhole: true };

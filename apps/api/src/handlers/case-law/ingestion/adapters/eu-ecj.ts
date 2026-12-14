@@ -147,6 +147,7 @@ import type {
   EcjNoticeManifestation,
 } from "@stll/case-law-parsers/eu-ecj-notice";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
+import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 // parser-output-unchanged: [eu-ecj] the Formex archive reader keeps the same file entries in the same order.
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sanitizeErrorForOutput } from "@stll/errors";
@@ -1300,6 +1301,8 @@ type ParsedManifestation = {
   sections: DecisionSection[] | undefined;
   fulltext: string | undefined;
   keywords: string[];
+  /** Whether the keyword chain was kept whole at a spaced hyphen-like character. */
+  keywordChainKeptWhole: boolean;
 };
 
 /**
@@ -1359,18 +1362,6 @@ const parseManifestation = (
         },
       );
     }
-    // A spaced hyphen-like character that may be a separator or part of a
-    // keyword stays inside it; counted so such chains can be read by hand.
-    if (parsed.keywordChainKeptWhole) {
-      getIngestionDiagnosticsSink().warn(
-        "case_law.ingestion.keyword_chain_kept_whole",
-        {
-          adapterKey: ADAPTER_KEYS.EU_ECJ,
-          celex: input.celex,
-          ...(input.language === undefined ? {} : { language: input.language }),
-        },
-      );
-    }
     // An unmatched layout is not a page: the whole body is the document
     // and its text is the Court's, so rule 10 keeps it exactly as before.
     // Only a page built out of the publisher's chrome is refused, and
@@ -1385,6 +1376,7 @@ const parseManifestation = (
         sections: ecjSections(parsed.documentAst.blocks),
         fulltext: parsed.fulltext,
         keywords: parsed.keywords,
+        keywordChainKeptWhole: parsed.keywordChainKeptWhole,
       };
     }
   } catch (error) {
@@ -1430,6 +1422,7 @@ const parseManifestation = (
       sections: undefined,
       fulltext: undefined,
       keywords: [],
+      keywordChainKeptWhole: false,
     };
   }
 
@@ -1439,6 +1432,7 @@ const parseManifestation = (
     sections: undefined,
     fulltext: text.length > MIN_DOCUMENT_LENGTH ? text : undefined,
     keywords: [],
+    keywordChainKeptWhole: false,
   };
 };
 
@@ -2104,20 +2098,34 @@ const ecjDecisionFromParts = ({
     ...(bibliography === undefined ? [] : bibliography.caseNumber),
     ...(facts === undefined ? [] : facts.caseIdentifier),
   ]);
-  const { documentAst, sections, fulltext, keywords } = parseManifestation({
-    caseNumber,
-    ecli,
-    court: statedCourt,
-    decisionDate,
-    decisionType,
-    sourceUrl,
-    language,
-    celex,
-    html,
-  });
+  const { documentAst, sections, fulltext, keywords, keywordChainKeptWhole } =
+    parseManifestation({
+      caseNumber,
+      ecli,
+      court: statedCourt,
+      decisionDate,
+      decisionType,
+      sourceUrl,
+      language,
+      celex,
+      html,
+    });
 
   if (!fulltext) {
     return undefined;
+  }
+  // Counted for the document this read keeps, once: a spaced hyphen-like
+  // character that may be a separator or part of a keyword stays inside it,
+  // so the chain can be read by hand.
+  if (keywordChainKeptWhole) {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.keyword_chain_kept_whole",
+      {
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        celex,
+        language,
+      },
+    );
   }
 
   const judges = facts === undefined ? [] : noticeJudges(facts);
@@ -3460,6 +3468,7 @@ const completeCourtManifestation = async ({
   return isCompleteCourtManifestation(
     simplified.documentAst.blocks,
     full.documentAst.blocks,
+    sectionLabelsOf(original.html),
   )
     ? { served: candidate.value, selectedBinding: alternate }
     : refuse("incomplete");
@@ -3471,15 +3480,44 @@ const completeCourtManifestation = async ({
 const comparableManifestationText = (text: string): string =>
   text.replaceAll(/\s+/gu, "");
 
+/**
+ * The oldest layout's section codes (`I1` the parties, `MO` the grounds, `CO`
+ * the costs, `VS` the recitals, `DI` the ruling), as its own navigation links
+ * name them: `<a href="#MO">Grounds of the judgment</a>`.
+ */
+const SECTION_LINK = /^#(?:I\d+|MO|CO|VS|DI)$/u;
+
+/**
+ * The section labels a simplified item prints over its sections. They are
+ * the publisher's navigation, listed in the item's own links, and the Court's
+ * text does not carry them.
+ */
+const sectionLabelsOf = (html: string): ReadonlySet<string> => {
+  const $ = load(html);
+  return new Set(
+    $("a[href]")
+      .toArray()
+      .flatMap((link) =>
+        SECTION_LINK.test($(link).attr("href") ?? "")
+          ? [comparableManifestationText(visibleHtmlText($(link)))]
+          : [],
+      ),
+  );
+};
+
 const containsPublishedParagraphs = (
   simplified: readonly Block[],
   full: readonly Block[],
+  sectionLabels: ReadonlySet<string>,
 ): boolean => {
-  const expected = simplified.flatMap((block) =>
-    block.type === "paragraph"
-      ? [comparableManifestationText(block.plainText)]
-      : [],
-  );
+  // Every paragraph and every heading, except the section labels.
+  const expected = simplified.flatMap((block) => {
+    const text = comparableManifestationText(block.plainText);
+    return block.type === "paragraph" ||
+      (block.type === "heading" && !sectionLabels.has(text))
+      ? [text]
+      : [];
+  });
   let index = 0;
   for (const block of full) {
     if (comparableManifestationText(block.plainText) === expected.at(index)) {
@@ -3492,6 +3530,7 @@ const containsPublishedParagraphs = (
 const isCompleteCourtManifestation = (
   simplified: readonly Block[],
   full: readonly Block[],
+  sectionLabels: ReadonlySet<string>,
 ): boolean => {
   const holdings = (blocks: readonly Block[]) =>
     blocks.flatMap((block) =>
@@ -3518,7 +3557,7 @@ const isCompleteCourtManifestation = (
     oldNumbering.length > 0 &&
     oldNumbering.length === newNumbering.length &&
     oldNumbering.every((number, index) => number === newNumbering.at(index)) &&
-    containsPublishedParagraphs(simplified, full) &&
+    containsPublishedParagraphs(simplified, full, sectionLabels) &&
     !simplified.some(
       (block) => block.type === "heading" && block.role === "decision-title",
     ) &&

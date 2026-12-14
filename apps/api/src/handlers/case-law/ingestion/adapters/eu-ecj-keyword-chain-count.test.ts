@@ -16,7 +16,11 @@ const KEPT_WHOLE = "case_law.ingestion.keyword_chain_kept_whole";
 
 const reparseChain = async (chain: string) => {
   const html = `<body><p class="C71Indicateur">${chain}</p><p class="C01PointnumeroteAltN"><a name="point1">1</a> The application is dismissed.</p></body>`;
-  return euEcjAdapter.reparseStoredRaw({
+  const reparse = euEcjAdapter.reparseStoredRaw;
+  if (reparse === undefined) {
+    expect.unreachable("The EU Court source must support stored replay");
+  }
+  return await reparse({
     raw: new TextEncoder().encode(encodeSourceRawEnvelope({ document: html })),
     contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     caseNumber: "C-311/18",
