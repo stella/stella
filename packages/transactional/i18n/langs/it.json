@@ -1,0 +1,122 @@
+{
+  "invitation": {
+    "accept": "Accetta l’invito",
+    "body": "Sei stato invitato a entrare in {organizationName} da {invitedByUsername}. Fai clic qui sotto per accettare.",
+    "expires": "L’invito scadrà tra 48 ore.",
+    "heading": "Invito all’organizzazione",
+    "ignore": "Se non aspettavi questo invito, puoi ignorare questa email.",
+    "subject": "Sei invitato a entrare in {organizationName}"
+  },
+  "invoiceLink": {
+    "action": "{documentType, select, credit_note {Visualizza nota di credito} advance {Visualizza fattura di acconto} other {Visualizza fattura}}",
+    "amountDue": "Importo dovuto: {amount}",
+    "body": "{firmName} ti ha inviato {documentType, select, credit_note {una nota di credito} advance {una fattura di acconto} other {una fattura}}. Aprila per vedere i dettagli e scaricare il PDF.",
+    "dueDate": "Scadenza: {date}",
+    "expires": "Il link è valido fino al {date}.",
+    "heading": "{documentType, select, credit_note {Nota di credito} advance {Fattura di acconto} other {Fattura}} {invoiceNumber}",
+    "ignore": "stella ha recapitato questa email per conto di {firmName}. Se non te l’aspettavi, puoi ignorarla.",
+    "messageFrom": "Messaggio di {firmName}",
+    "preview": "{firmName} ti ha inviato {documentType, select, credit_note {la nota di credito} advance {la fattura di acconto} other {la fattura}} {invoiceNumber}",
+    "reply": "Rispondi a questa email per contattare {firmName}.",
+    "subject": "{documentType, select, credit_note {Nota di credito} advance {Fattura di acconto} other {Fattura}} {invoiceNumber} da {firmName}"
+  },
+  "newDeviceLogin": {
+    "action": "Controlla i dispositivi connessi",
+    "actionNote": "Il pulsante apre Impostazioni › Sicurezza per questo accesso.",
+    "body": "Qualcuno ha appena effettuato l’accesso al tuo account da un nuovo dispositivo o da una nuova posizione.",
+    "device": "Dispositivo",
+    "deviceName": {
+      "browserOnOs": "{browser} su {os}",
+      "unknown": "Dispositivo sconosciuto"
+    },
+    "heading": "Nuovo accesso al tuo account",
+    "ignore": "Se sei stato tu, non devi fare nulla. Se non riconosci questo accesso, disconnetti questo dispositivo.",
+    "ipAddress": "Indirizzo IP",
+    "ipAddressUnknown": "Sconosciuto",
+    "location": "Posizione",
+    "mapAlt": "Mappa con la posizione approssimativa dell’accesso: {location}",
+    "place": {
+      "cityCountry": "{city}, {country}",
+      "cityRegionCountry": "{city}, {region}, {country}",
+      "regionCountry": "{region}, {country}"
+    },
+    "placeApproximate": "{place} (posizione approssimativa)",
+    "preview": "Nuovo accesso da {device}",
+    "previewUnknownDevice": "Nuovo accesso da un dispositivo sconosciuto",
+    "subject": "Nuovo accesso al tuo account stella",
+    "time": "Ora"
+  },
+  "otp": {
+    "changeEmail": "Usa questo codice per verificare il tuo nuovo indirizzo email.",
+    "deleteAccount": "Usa questo codice per confermare l’eliminazione del tuo account.",
+    "emailVerification": "Usa questo codice per verificare il tuo indirizzo email.",
+    "expires": "Il codice scade tra 5 minuti.",
+    "forgetPassword": "Usa questo codice per reimpostare la password.",
+    "heading": "Il tuo codice monouso di stella",
+    "ignore": "Se non hai richiesto questo codice, puoi ignorare questa email.",
+    "preview": "Usa questo codice per verificare la tua identità",
+    "signIn": "Usa questo codice per accedere al tuo account stella.",
+    "subject": "Il tuo codice di verifica stella",
+    "twoFactorDisable": "Usa questo codice per disattivare l’autenticazione a due fattori sul tuo account stella.",
+    "twoFactorEnable": "Usa questo codice per attivare l’autenticazione a due fattori sul tuo account stella.",
+    "twoFactorGenerateBackupCodes": "Usa questo codice per generare nuovi codici di backup per l’autenticazione a due fattori del tuo account stella.",
+    "twoFactorGetTotpUri": "Usa questo codice per visualizzare la chiave di configurazione della tua app di autenticazione.",
+    "unlinkAccount": "Usa questo codice per rimuovere un metodo di accesso dal tuo account stella."
+  },
+  "pushAlert": {
+    "announcement": "La tua organizzazione ha pubblicato un annuncio",
+    "flowRunAwaitingApproval": "Un flusso di lavoro è in attesa della tua approvazione",
+    "flowRunCompleted": "Un flusso di lavoro è terminato",
+    "flowRunFailed": "Un flusso di lavoro non è riuscito",
+    "localRunLimitReset": "L’agente di programmazione sul tuo computer può continuare la tua chat",
+    "mention": "Hai ricevuto una menzione in un commento",
+    "taskAssigned": "Ti è stata assegnata un’attività"
+  },
+  "reportExportStatus": {
+    "action": "Apri stella",
+    "completedBody": "L’esportazione del report è pronta. Apri stella per visualizzarla o scaricarla.",
+    "completedHeading": "Esportazione del report pronta",
+    "completedPreview": "L’esportazione del report è pronta",
+    "completedSubject": "L’esportazione del report è pronta",
+    "failedBody": "Non è stato possibile completare l’esportazione del report. Apri stella per riprovare.",
+    "failedHeading": "Esportazione del report non riuscita",
+    "failedPreview": "Non è stato possibile completare l’esportazione del report",
+    "failedSubject": "Non è stato possibile completare l’esportazione del report",
+    "privacy": "Questa email non contiene contenuti del report né nomi di file."
+  },
+  "securityAlert": {
+    "action": "Controlla le impostazioni di sicurezza",
+    "actionNote": "Il pulsante apre Impostazioni › Sicurezza.",
+    "guidance": "Se hai fatto tu questa modifica, non devi fare nulla. Altrimenti, apri stella e controlla subito le impostazioni di sicurezza.",
+    "organizationRoleElevated": {
+      "body": "Il tuo ruolo in {organizationName} è stato cambiato in {role, select, owner {proprietario} other {amministratore}}.",
+      "heading": "Ruolo nell’organizzazione aggiornato",
+      "preview": "Il tuo ruolo in {organizationName} ora è {role, select, owner {proprietario} other {amministratore}}",
+      "subject": "Il tuo ruolo in {organizationName} è stato aggiornato"
+    },
+    "signInMethodUnlinked": {
+      "body": "Un metodo di accesso è stato rimosso dal tuo account stella.",
+      "heading": "Metodo di accesso rimosso",
+      "preview": "Un metodo di accesso è stato rimosso dal tuo account stella",
+      "subject": "Metodo di accesso rimosso dal tuo account stella"
+    },
+    "twoFactorBackupCodesRegenerated": {
+      "body": "Sono stati generati nuovi codici di backup per l’autenticazione a due fattori del tuo account stella. Gli eventuali codici di backup precedenti non ancora usati non sono più validi.",
+      "heading": "Nuovi codici di backup generati",
+      "preview": "Sono stati generati nuovi codici di backup per l’autenticazione a due fattori del tuo account stella",
+      "subject": "Nuovi codici di backup generati per il tuo account stella"
+    },
+    "twoFactorDisabled": {
+      "body": "L’autenticazione a due fattori è stata disattivata sul tuo account stella.",
+      "heading": "Autenticazione a due fattori disattivata",
+      "preview": "L’autenticazione a due fattori è stata disattivata sul tuo account stella",
+      "subject": "Autenticazione a due fattori disattivata sul tuo account stella"
+    },
+    "twoFactorEnabled": {
+      "body": "L’autenticazione a due fattori è stata configurata o aggiornata sul tuo account stella.",
+      "heading": "Autenticazione a due fattori attivata",
+      "preview": "L’autenticazione a due fattori è stata attivata sul tuo account stella",
+      "subject": "Autenticazione a due fattori attivata sul tuo account stella"
+    }
+  }
+}

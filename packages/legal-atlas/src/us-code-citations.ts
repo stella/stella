@@ -67,7 +67,11 @@ const canonicalSection = (code: UsCode, raw: string): string => {
   return code === "usc" ? dashed.toLowerCase() : dashed;
 };
 
-const USC_SECTION = /^[1-9]\d{0,4}[a-z]{0,4}(?:-\d{1,4}[a-z]{0,3}){0,2}$/u;
+const USC_NUMBER = String.raw`[1-9]\d{0,5}`;
+const USC_SECTION = new RegExp(
+  String.raw`^${USC_NUMBER}[a-z]{0,4}(?:-\d{1,4}[a-z]{0,3}){0,2}$`,
+  "u",
+);
 const CFR_SECTION =
   /^(?:0|[1-9]\d{0,3})[a-zA-Z]?\.\d{1,5}[a-zA-Z0-9]*(?:(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*-\d{1,4}[a-zA-Z]?)?$/u;
 const SECTION_PATTERNS = {
@@ -82,7 +86,13 @@ export const isUsCodeWork = (work: UsCodeWork): boolean =>
   Number.isSafeInteger(work.title) &&
   work.title >= 1 &&
   work.title <= US_CODES[work.code].maxTitle &&
-  SECTION_PATTERNS[work.code].test(work.section);
+  SECTION_PATTERNS[work.code].test(work.section) &&
+  readDesignator(work.code, work.section, 0)?.end === work.section.length &&
+  // Elsewhere six digits can be a section with a footnote call attached.
+  (work.code !== "usc" ||
+    !/^\d{6}/u.test(work.section) ||
+    work.title === 36 ||
+    work.title === 54);
 
 /** `42 U.S.C. 1983`, `12 C.F.R. 1026.18`: the work's canonical identifier. */
 export const usCodeWorkIdentifier = (work: UsCodeWork): string =>
@@ -121,10 +131,114 @@ export const usCodeWorkEli = (work: UsCodeWork): string =>
     ? `/us/usc/t${String(work.title)}/s${work.section}`
     : `https://www.ecfr.gov/current/title-${String(work.title)}/section-${encodeURIComponent(work.section)}`;
 
+export const US_CODE_READER_REVISION = 2;
+
+type UsSectionIdentity =
+  | { type: "section"; work: UsCodeWork; eli: string }
+  | { type: "shared"; work: UsCodeWork; eli: string }
+  | { type: "range" }
+  | { type: "appendix" }
+  | { type: "refused"; reason: "address" | "title" | "section" };
+
+const USLM_ADDRESS = /^\/us\/usc\/t(?<title>[1-9]\d?)(?<tail>.+)$/u;
+const ECFR_ADDRESS =
+  /^https:\/\/www\.ecfr\.gov\/current\/title-(?<title>[1-9]\d?)(?<tail>\/.+)$/u;
+const USLM_APPENDIX = /^a\/pl\/[1-9]\d*\/[1-9]\d*\/s(?<section>[^/]+)$/u;
+const ECFR_APPENDIX = /^\/part-\d+\/appendix-(?:[\w.!'()*~-]|%[\dA-F]{2})+$/u;
+const USLM_SECTION = /^\/s(?<section>[^/]+)(?<other>\/other)?$/u;
+const ECFR_SECTION = /^\/section-(?<section>[^/]+)$/u;
+
+/** Resolve one publisher address at a time, including each alias of a grouped document.
+ * The second page of a concurrent pair carries /other but cites the same work. */
+export const usSectionIdentity = (address: string): UsSectionIdentity => {
+  const uslm = USLM_ADDRESS.exec(address);
+  const code = uslm === null ? "cfr" : "usc";
+  const groups = (uslm ?? ECFR_ADDRESS.exec(address))?.groups;
+  const tail = groups?.["tail"];
+  const title = wholeNumber(groups?.["title"]);
+  if (tail === undefined || title === null) {
+    return { type: "refused", reason: "address" };
+  }
+  if (title > US_CODES[code].maxTitle) {
+    return { type: "refused", reason: "title" };
+  }
+  const appendix = USLM_APPENDIX.exec(tail)?.groups?.["section"];
+  if (
+    code === "usc"
+      ? appendix !== undefined &&
+        USC_SECTION.test(canonicalSection(code, appendix))
+      : ECFR_APPENDIX.test(tail)
+  ) {
+    return { type: "appendix" };
+  }
+  const parts = (code === "usc" ? USLM_SECTION : ECFR_SECTION).exec(
+    tail,
+  )?.groups;
+  const raw = parts?.["section"];
+  if (raw === undefined) {
+    return { type: "refused", reason: "address" };
+  }
+  const section = canonicalSection(code, raw);
+  const other = parts?.["other"] !== undefined;
+  if (code === "usc" && !other && section.includes("...")) {
+    const ends = section.split("...");
+    if (ends.length === 2 && ends.every((end) => USC_SECTION.test(end))) {
+      return { type: "range" };
+    }
+  }
+  const work = { code, title, section } satisfies UsCodeWork;
+  if (!isUsCodeWork(work)) {
+    return { type: "refused", reason: "section" };
+  }
+  return { type: other ? "shared" : "section", work, eli: usCodeWorkEli(work) };
+};
+
 // --- Reading --------------------------------------------------------------
 
-/** Whitespace between the parts of a citation, the no-break kinds included. */
-const GAP = String.raw`[\s\u00a0\u202f]`;
+// Figure spaces keep offsets while counting a blanked margin with its newline
+// as one gap, even in a list or a tightly spaced code token.
+const GAP = String.raw`(?:\n\u2007*(?!\u2007)|[^\S\n])`;
+
+// A page's line numbers stay within two digits; a column of years or of
+// section numbers does not.
+const blankMargins = (text: string): string => {
+  const lines = text.split("\n");
+  const run: [number, string, number][] = [];
+  let previous = 0;
+  let nonblank = 0;
+  for (const [index, line] of lines.entries()) {
+    if (!line.trim()) {
+      continue;
+    }
+    nonblank += 1;
+    const digits = /^[^\S\r\n]*([1-9]\d?)(?=\s|[|}\]§]|$)/u.exec(line)?.[1];
+    if (digits === undefined) {
+      continue;
+    }
+    const number = parseIntegerToken(digits, {
+      sign: "unsigned",
+    }).unwrapOr(Number.NaN);
+    if (number !== previous + 1 && !(number === 1 && previous > 1)) {
+      run.length = 0;
+    }
+    previous = number;
+    run.push([index, line, nonblank]);
+    // Six consecutive numbers with at most three intervening lines of prose.
+    if (run.length < 6) {
+      continue;
+    }
+    const first = run.shift();
+    if (first !== undefined && nonblank - first[2] <= 8) {
+      for (const [row, original] of [first, ...run]) {
+        lines[row] = original.replace(
+          /^[^\S\r\n]*\d+[^\S\r\n]*(?:[|}\]]+[^\S\r\n]*)?/u,
+          (margin) => "\u2007".repeat(margin.length),
+        );
+      }
+    }
+  }
+  return lines.join("\n");
+};
 const DASH = String.raw`[\-\u2010\u2011\u2013]`;
 
 const USC_TOKEN = String.raw`(?:U\.${GAP}{0,2}S\.${GAP}{0,2}C\.(?:${GAP}?[ASU]\.)?(?![\p{L}])|(?<![\p{L}\p{N}])USC[AS]?(?![\p{L}\p{N}])|U\.${GAP}?S\.${GAP}{1,2}Code(?:${GAP}{1,2}(?:Annotated|Service))?|United${GAP}{1,2}States${GAP}{1,2}Code(?:${GAP}{1,2}(?:Annotated|Service))?)`;
@@ -164,7 +278,7 @@ const SECTION_SIGN = String.raw`(?:§${GAP}?§|§|\[§§?\])`;
  * and a word with a sign after it (`Section § 3742`).
  */
 const MARKER = sticky(
-  String.raw`${INTERPOSED},?${GAP}{0,16}(?:${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
+  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:\d{1,6}[^\S\n]{0,16}(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
 );
 /** No marker at all: `28 U.S.C. 1331`, `12 CFR 1026.18`. */
 const MARKER_GAP = sticky(String.raw`${INTERPOSED},?${GAP}{1,3}`);
@@ -175,7 +289,7 @@ const NOT_A_SECTION = sticky(
 
 /** The base of a section number: `2000e`, `1026.18`, `1.401`. */
 const DESIGNATOR_BASES = {
-  usc: sticky(String.raw`[1-9]\d{0,4}[a-zA-Z]{0,4}`),
+  usc: sticky(String.raw`${USC_NUMBER}[a-zA-Z]{0,4}`),
   cfr: sticky(String.raw`\d{1,4}[a-zA-Z]?\.\d{1,5}[a-zA-Z0-9]*`),
 } as const satisfies Record<UsCode, RegExp>;
 /** `-2` in `2000e-2`, `-1` in `78j-1`. */
@@ -233,18 +347,9 @@ const pathLabels = (printed: string): string[] =>
     match[1] === undefined ? [] : [match[1]],
   );
 
-/**
- * A section number at `index`, and where it ends.
- *
- * A dash continues the number only where the Code itself numbers that way:
- * an inserted section's number is shorter than the one it follows
- * (`2000e-2`, `78j-1`, `300gg-11`, typeset with an en dash too), so a dash
- * before an equally long number opens a range (`1981-1983`,
- * `2000e-2000e-17`). A one-digit section with letters has no shorter number
- * to insert, so its one-digit tail continues it (`1a-2`). A CFR number continues only with the short tail a
- * Treasury, FAR or temporary rule carries, never with another section
- * (`1026.18-1026.20`).
- */
+/** A shorter tail usually marks an insertion (`2000e-2`). One-digit bases
+ * with letters (`1a-10`) and descending pairs (`8-1`, `300ff-101`) also
+ * admit insertions. A second full CFR number always starts a range. */
 const readDesignator = (
   code: UsCode,
   text: string,
@@ -264,7 +369,10 @@ const readDesignator = (
       const inserted =
         digits !== undefined &&
         (digits.length < lead ||
-          (lead === 1 && digits.length === 1 && /[a-zA-Z]$/u.test(value)));
+          (digits.length === lead &&
+            (lead === 1 || /[a-zA-Z]$/u.test(value)) &&
+            digits < value.slice(0, lead)) ||
+          (lead === 1 && digits.length <= 2 && /[a-zA-Z]$/u.test(value)));
       if (continuation === null || !inserted) {
         break;
       }
@@ -523,7 +631,7 @@ const codeHitAt = (text: string, match: RegExpExecArray): CodeHit | null => {
 
 /** `section 1983 of title 42, United States Code`: the statutes' own form. */
 const PHRASE = new RegExp(
-  String.raw`(?<![\p{L}])[Ss]ection${GAP}{1,16}(?<section>[1-9]\d{0,4}[a-z]{0,4}(?:${DASH}\d{1,3}[a-z]{0,3}){0,2})(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)${GAP}{1,16}of${GAP}{1,16}(?:(?:[Tt]itle|TITLE)${GAP}{1,16})?(?<title>[1-9]\d?)(?:,|${GAP}{1,16}of${GAP}{1,2}the)?${GAP}{1,16}(?:United${GAP}{1,2}States${GAP}{1,2}Code|U\.${GAP}?S\.${GAP}?C\.)`,
+  String.raw`(?<![\p{L}])[Ss]ection${GAP}{1,16}(?<section>${USC_NUMBER}[a-zA-Z]{0,4}(?:${DASH}\d{1,4}[a-zA-Z]{0,3}){0,2})(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)${GAP}{1,16}of${GAP}{1,16}(?:(?:[Tt]itle|TITLE)${GAP}{1,16})?(?<title>[1-9]\d?)(?:,|${GAP}{1,16}of${GAP}{1,2}the)?${GAP}{1,16}(?:United${GAP}{1,2}States${GAP}{1,2}Code|U\.${GAP}?S\.${GAP}?C\.)`,
   "gu",
 );
 
@@ -550,11 +658,16 @@ const located = (
  * further listed section spans its own number.
  */
 export const locateUsCodeCitations = (
-  text: string,
+  input: string,
 ): LocatedUsCodeCitation[] => {
+  const text = blankMargins(input);
   const citations: LocatedUsCodeCitation[] = [];
   for (const match of text.matchAll(CODE_TOKEN)) {
-    const hit = codeHitAt(text, match);
+    // A wrapped title takes precedence. Otherwise the apparent margin
+    // directly before the code may itself be the printed title.
+    const hit =
+      codeHitAt(text, match) ??
+      (text[match.index - 1] === "\u2007" ? codeHitAt(input, match) : null);
     if (hit === null) {
       continue;
     }

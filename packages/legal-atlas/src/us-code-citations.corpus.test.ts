@@ -9,9 +9,16 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { sha256Hex } from "@stll/sha256/node";
+
 import {
   locateUsCodeCitations,
+  US_CODE_READER_REVISION,
+  usCodeAnchor,
+  usCodeReference,
+  usCodeWorkEli,
   usCodeWorkIdentifier,
+  usSectionIdentity,
 } from "./us-code-citations";
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
@@ -50,6 +57,75 @@ const golden = v.parse(
     ).text(),
   ),
 );
+
+const revisionCases = [
+  "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 See\n28 U.S.C. § 2255",
+  "23 Order\n24 Facts\n25 Background\n26 Analysis\n27 under 42\n28 U.S.C. § 1983",
+  "1 Order\n2 Facts\n3 Background\n4 Analysis\n5 See\n6 CFR § 1.1",
+  "16 U.S.C. § 1a-10",
+  "section 1915A of title 28, United States Code",
+  "42 U.S.C. §§ 1981-1983",
+  "24 Order\n25 Discussion\n26 28 U.S.C. §§ 1331,\n27 1332 and\n28 1391(a)\n1 Conclusion",
+  "3 | Order\n4 | Facts\nA heading\n\n5 | Background\n6 | Analysis\nAnother heading\n7 | See 28 U.S.C. §\n8 | 1391(a)",
+  "42 U.S.C. §§\n1981 (equal rights)\n1982 (property)\n1983 (civil action)\n1984 (omitted)\n1985 (conspiracy)\n1986 (neglect)",
+  "28 U.S.C.\n19 § 1391(a)(1)",
+  "28 U.S.C. §\n19 1391(a)(1)",
+  "28 U.S.C.\n19(a)",
+  "28 U.S.C.\n8 || § 1915A(b)",
+  "28 U.S.C. §\n27\n\n1 The motion was granted.",
+  "9 U.S.C. §\n\n4.",
+  "15 U.S.C. § 168111",
+  "15 U.S.C. § 80a-35(b)",
+  "36 U.S.C. § 100101 and section 100301 of title 54, United States Code",
+  "42 U.S.C. §§ 300ff–101, 300ff–111",
+  "16 U.S.C. § 8–1",
+  "26 C.F.R. § 1.401(k)-1(a)(1) and (2)",
+  "42 U.S.C. § 2000e–2 et seq.",
+];
+
+const revisionFixture = {
+  texts: [...revisionCases, ...snippets.map(({ text }) => text)],
+  addresses: [
+    "/us/usc/t16/s1a–10",
+    "/us/usc/t28/s1915A",
+    "/us/usc/t36/s100101",
+    "/us/usc/t54/s100301",
+    "/us/usc/t5/s3598",
+    "/us/usc/t5/s3598/other",
+    "/us/usc/t5/s4306...4308",
+    "/us/usc/t18a/pl/96/456/s9A",
+    "/us/usc/t42/s1981-1983",
+    "/us/usc/t55/s1",
+    "/us/usc/t5/ch1",
+    "unknown",
+    "https://www.ecfr.gov/current/title-26/section-1.409A-1",
+    "https://www.ecfr.gov/current/title-12/part-14/appendix-Appendix%20A",
+    "https://www.ecfr.gov/current/title-8/section-103.20-103.36",
+  ],
+};
+
+const readerDigests = {
+  2: "8a592238ba59bbc3ec19d5acfbd418b9ffee463ee37785174ebd1a54e09037ce",
+};
+
+test("the revision pins citation spans, targets and publisher identities", () => {
+  const citations = revisionFixture.texts.map((text) =>
+    locateUsCodeCitations(text).map((citation) => {
+      const reference = usCodeReference(citation);
+      return {
+        citation,
+        identifier: usCodeWorkIdentifier(citation.work),
+        eli: usCodeWorkEli(citation.work),
+        reference,
+        anchor: reference === null ? null : usCodeAnchor(reference),
+      };
+    }),
+  );
+  const identities = revisionFixture.addresses.map(usSectionIdentity);
+  expect(sha256Hex(JSON.stringify({ citations, identities }))).toBe(
+    readerDigests[US_CODE_READER_REVISION],
+  );
+});
 
 const readSnippet = (text: string) =>
   locateUsCodeCitations(text).map((citation) => [

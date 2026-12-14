@@ -10,7 +10,7 @@ import { MenuItem } from "@stll/ui/menu";
 import { SelectItem } from "@stll/ui/select";
 
 import { MatterIcon } from "@/components/matter-icon";
-import { MatterOptionLabel } from "@/components/matter-option-label";
+import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 
 const matter = { id: "matter_1", name: "Novák v. Horák", color: null };
 const workspace = matter;

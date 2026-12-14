@@ -1,0 +1,1572 @@
+{
+  "caseLaw": {
+    "analysis": {
+      "abstract": "Sintesi",
+      "aiLayer": "AI {layer}",
+      "backToSection": "Torna all’inizio di questa sezione",
+      "categories": {
+        "facts": "Fatti",
+        "holding": "Decisione",
+        "procedural-history": "Iter processuale",
+        "reasoning": "Motivazione"
+      },
+      "errors": {
+        "analysisDisabled": "La generazione dell’analisi AI è disattivata su questo server. Leggi il testo della decisione o riprova più tardi.",
+        "answerIncomplete": "{source, select, organization {La chiave {provider} della tua organizzazione ha restituito una risposta incompleta.} other {Il modello AI ha restituito una risposta incompleta.}}",
+        "decisionNotFound": "Non è stato possibile trovare questa decisione. Riaprila dalla ricerca.",
+        "documentUnparseable": "Il testo della decisione non è pronto per l’analisi. Leggi la fonte originale.",
+        "languageUnsupported": "L’analisi AI è disponibile solo per le decisioni in {languages}.",
+        "openLanguageVersion": "Apri la versione in {language}",
+        "providerRefused": "{source, select, organization {{provider} ha rifiutato la richiesta effettuata con la chiave della tua organizzazione. Controlla la chiave, la sua quota e la fatturazione nelle impostazioni dell’organizzazione.} other {Il provider AI ha rifiutato la richiesta.}}",
+        "providerUnavailable": "{source, select, organization {{provider} non è al momento disponibile per la chiave della tua organizzazione.} other {Il provider AI non è al momento disponibile.}}",
+        "retryAfter": "Potrai riprovare dopo {time}.",
+        "sourceRestricted": "La fonte non consente l’analisi AI. Leggi il testo della decisione o la fonte originale.",
+        "textWithdrawn": "Il testo di questa decisione è stato ritirato, quindi non ne esiste un’analisi.",
+        "timedOut": "{source, select, organization {{provider} non ha risposto in tempo con la chiave della tua organizzazione.} other {Il modello AI non ha risposto in tempo.}}"
+      },
+      "generate": "Genera massime con l’AI",
+      "invitation": "Con un account gratuito, l’AI prepara note di lavoro su questa decisione.",
+      "noCurrentSection": "Non c’è alcuna sezione corrente a cui spostarsi.",
+      "topics": "Argomenti",
+      "treatment": "Orientamenti successivi"
+    },
+    "analyzing": "Analisi in corso…",
+    "browse": {
+      "courtDescription": "{court} ({country}): decisioni nella banca dati giuridica pubblica di stella, per anno e mese.",
+      "courts": "Autorità giudiziarie",
+      "days": "Giorni",
+      "jurisdictionDescription": "{country}: decisioni giudiziarie nella banca dati giuridica pubblica di stella, per autorità giudiziaria, anno e mese.",
+      "periodDescription": "{court} ({country}), {period}: decisioni nella banca dati giuridica pubblica di stella."
+    },
+    "chat": {
+      "prompts": {
+        "facts": {
+          "body": "Quali sono i fatti e che cosa ha sostenuto ciascuna parte?",
+          "name": "Fatti e posizioni"
+        },
+        "holding": {
+          "body": "Che cosa ha deciso il giudice e perché?",
+          "name": "Principio di diritto e motivazione"
+        },
+        "precedent": {
+          "body": "Su quali decisioni precedenti si basa e le segue?",
+          "name": "Decisioni precedenti"
+        },
+        "provisions": {
+          "body": "Quali disposizioni applica il giudice e come le interpreta?",
+          "name": "Disposizioni applicate"
+        }
+      }
+    },
+    "citation": {
+      "citedAtLeast": "Citata almeno {count, plural, one {# volta} many {# volte} other {# volte}}",
+      "citedSummary": "{count, plural, =0 {Mai citata} one {Citata una volta} many {Citata # volte} other {Citata # volte}}",
+      "dateUnavailable": "Data non disponibile",
+      "decisionCount": "{count, plural, =0 {Nessuna pronuncia} one {# pronuncia} many {# pronunce} other {# pronunce}}",
+      "goToMention": "Vai alla menzione {number}",
+      "goToParagraph": "Vai al paragrafo {paragraph}",
+      "lastNegative": "ultimo orientamento negativo nel {year}",
+      "mentionMark": "menzione {number}",
+      "mentionsInDecision": "{count, plural, one {Citata una volta in questa decisione} many {Citata # volte in questa decisione} other {Citata # volte in questa decisione}}",
+      "negativeCount": "{count, plural, one {# negativo} many {# negativi} other {# negativi}}",
+      "none": "Nessuna citazione registrata finora.",
+      "notInStella": "Non ancora in stella",
+      "openDecision": "Apri la decisione",
+      "paragraphLabel": "Paragrafo {paragraph}",
+      "paragraphMark": "¶ {paragraph}",
+      "paragraphReferenceLabel": "{court}, {caseNumber}, {date}, paragrafo {paragraph}",
+      "partialSummary": "I totali e la cronologia delle citazioni sono parziali.",
+      "passageNotFound": "Il passaggio citante non è stato individuato nel testo",
+      "positiveCount": "{count, plural, one {# conforme} many {# conformi} other {# conformi}}",
+      "referenceLabel": "{court}, {caseNumber}, {date}",
+      "showAll": "{count, plural, one {Mostra # decisione} many {Mostra tutte le # decisioni} other {Mostra tutte le # decisioni}}",
+      "stripLabel": "Citazioni per anno",
+      "treatment": {
+        "mixed": "Mista",
+        "negative": "Negativa",
+        "neutral": "Menzionata",
+        "positive": "Condivisa",
+        "supportive": "Seguita",
+        "unclassified": "Non classificata"
+      },
+      "unresolved": "Non ricondotta a una pronuncia",
+      "whereCited": "Dove cita questa decisione",
+      "yearTitle": "{year}: {count, plural, one {# citazione} many {# citazioni} other {# citazioni}}"
+    },
+    "columns": {
+      "caseNumber": "Numero di causa",
+      "citedBy": "Citata da",
+      "headnote": "Massima",
+      "summary": "Massima / corrispondenza"
+    },
+    "corpusStatus": {
+      "courtCount": "{count, plural, one {# autorità giudiziaria} many {# autorità giudiziarie} other {# autorità giudiziarie}}",
+      "newLast24Hours": "{count} nelle ultime 24 ore",
+      "newLast7Days": "Novità degli ultimi 7 giorni",
+      "otherCourts": "Altre corti"
+    },
+    "courtTiers": {
+      "constitutional": "Corti costituzionali",
+      "other": "Altre corti",
+      "regional": "Corti d’appello e tribunali",
+      "supreme": "Corti supreme"
+    },
+    "coverage": {
+      "allCurrent": "Tutte le fonti sono aggiornate",
+      "censusComparison": "{stored} conservate / {publisher} pubblicate · {withText} con testo",
+      "censusComplete": "Completo",
+      "censusIncomplete": "Incompleto",
+      "censusSliceMemberships": "Conteggi per segmento: una decisione può comparire più di una volta.",
+      "completeness": "Completezza",
+      "completenessHelp": "Decisioni conservate a confronto con il conteggio dell’editore, con il suo elenco o con un totale registrato. Le decisioni elencate dall’editore che la riconciliazione ha trovato mancanti non sono conteggiate.",
+      "councilOfEurope": "Consiglio d’Europa",
+      "countryNavigation": "Sfoglia i paesi",
+      "countsMatch": "Il nostro conteggio del {storedDate} corrisponde al totale dell’editore del {reportedDate}",
+      "courtsHeading": "Per autorità giudiziaria",
+      "decisionYears": "Anni delle decisioni",
+      "decisionsAcross": "decisioni in {count, plural, one {# giurisdizione} many {# giurisdizioni} other {# giurisdizioni}}",
+      "decisionsMissing": "{count, plural, one {# decisione mancante} many {# decisioni mancanti} other {# decisioni mancanti}}",
+      "description": "Quanta giurisprudenza contiene il corpus, per paese e per autorità giudiziaria, e quanto è aggiornata ogni fonte.",
+      "generatedAt": "Dati del {date}",
+      "healthCurrent": "Aggiornata",
+      "healthDelayed": "In ritardo",
+      "healthDisabled": "Disattivata",
+      "healthFailing": "Aggiornamenti non riusciti dal {date}",
+      "healthNotRun": "Non eseguita dal {date}",
+      "healthNotRunYet": "Non ancora eseguita",
+      "healthSnapshot": "Istantanea fissa",
+      "healthStalled": "Aggiornamenti fermi",
+      "healthUnknown": "Non ancora caricata",
+      "inPreparation": "In preparazione",
+      "ingestionNotRunning": "Gli aggiornamenti non sono in esecuzione.",
+      "ingestionNotRunningSince": "Gli aggiornamenti non vengono eseguiti dal {date}.",
+      "lastSync": "Ultima sincronizzazione",
+      "notCountedYet": "Non ancora conteggiato",
+      "notMeasuredYet": "Non ancora misurato",
+      "notVerified": "Non verificato",
+      "reasonHeldCountStale": "Il nostro conteggio risale al {date}",
+      "reasonHeldExceedsPublished": "Più decisioni conservate di quante ne elenchi l’editore",
+      "reasonOperatorStated": "Totale registrato manualmente",
+      "reasonPublishedCountReadNotRecorded": "Non risulta registrata alcuna lettura riuscita del totale dell’editore",
+      "reasonPublishedCountStale": "Il totale dell’editore risale al {date}",
+      "reasonPublishedCountUnreadable": "Il totale dell’editore non è leggibile dal {date}",
+      "reasonRoundFigure": "Il totale è una cifra tonda e potrebbe corrispondere a un limite massimo",
+      "reasonSelfMeasured": "Totale conteggiato dall’elenco dell’editore",
+      "reasonSnapshotTotal": "Totale tratto da una versione fissa",
+      "reasonUnitsDiffer": "L’editore conta con un’unità diversa",
+      "reasonUpdatesNotCurrent": "La fonte non è aggiornata",
+      "searchable": "Ricercabile",
+      "sourceExceptions": "{count, plural, one {# fonte richiede attenzione} many {# fonti richiedono attenzione} other {# fonti richiedono attenzione}}",
+      "sourcesCurrent": "Fonti aggiornate",
+      "syncedAt": "Sincronizzato {time}",
+      "title": "Copertura della giurisprudenza",
+      "totalFrom": "Totale al {date}",
+      "unavailable": "I dati sulla copertura non sono al momento disponibili."
+    },
+    "decisionNotFound": "Decisione non trovata",
+    "decisionTypes": {
+      "administrative_decision": "Decisione amministrativa",
+      "binding_excise_information": "Informazione vincolante in materia di accise",
+      "binding_rate_information": "Informazione vincolante sull’aliquota IVA",
+      "court_direction": "Provvedimento ordinatorio",
+      "decision": "Decisione",
+      "finding": "Accertamento",
+      "general_tax_ruling": "Interpretazione fiscale generale",
+      "individual_tax_ruling": "Interpretazione fiscale individuale",
+      "judgment": "Sentenza",
+      "leave_refused": "Respinto per mancanza di una questione di diritto rilevante",
+      "merits_decision": "Decisione nel merito",
+      "ministry_of_justice_decision": "Decisione del Ministero della Giustizia",
+      "minutes_extract": "Estratto del verbale",
+      "opinion": "Parere",
+      "order": "Ordinanza",
+      "other": "Altro",
+      "payment_order": "Decreto ingiuntivo",
+      "penal_order": "Decreto penale di condanna",
+      "principle_decision": "Decisione di principio",
+      "protective_opinion": "Parere di tutela antielusiva",
+      "resolution": "Delibera",
+      "signalling_decision": "Decisione di segnalazione",
+      "statement_of_reasons": "Motivazione",
+      "tax_explanations": "Chiarimenti fiscali",
+      "top_up_tax_opinion": "Parere sull’imposta minima integrativa",
+      "uniformity_decision": "Decisione di uniformazione"
+    },
+    "emptyState": "Nessuna decisione trovata. Configura una fonte ed esegui una sincronizzazione per importare la giurisprudenza.",
+    "filters": {
+      "countryMismatch": "Filtri rimossi perché non appartengono a {country}: {filters}.",
+      "remove": "Rimuovi il filtro {filter}",
+      "showInCountry": "Mostra {filter} in {country}"
+    },
+    "filtersUnavailable": "Non è stato possibile caricare i filtri.",
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Aggiornamenti della giurisprudenza disattivati",
+      "moreSourcesBehind": "{count, plural, one {e # altra fonte} many {e altre # fonti} other {e altre # fonti}}",
+      "snapshot": "Giurisprudenza da un’istantanea fissa",
+      "sourcesBehind": "Fonti non aggiornate",
+      "unknown": "Data di aggiornamento della giurisprudenza sconosciuta",
+      "updated": "Giurisprudenza aggiornata {time}",
+      "updatedSourcesBehind": "Giurisprudenza aggiornata {time} · {count, plural, one {# fonte non aggiornata} many {# fonti non aggiornate} other {# fonti non aggiornate}}"
+    },
+    "languages": {
+      "count": "{count, plural, one {# lingua} many {# lingue} other {# lingue}}",
+      "matchedIn": "Corrispondenza in {language}"
+    },
+    "linkedPassageGone": "Il passaggio collegato non è più presente in questo testo.",
+    "loadingMore": "Caricamento di altri risultati…",
+    "marginFilter": {
+      "label": "Filtro delle disposizioni citate",
+      "paragraph": "{count, plural, one {# disposizione citata nel ¶{paragraph}} many {# disposizioni citate nel ¶{paragraph}} other {# disposizioni citate nel ¶{paragraph}}}",
+      "selection": "{count, plural, one {# disposizione citata nella selezione} many {# disposizioni citate nella selezione} other {# disposizioni citate nella selezione}}",
+      "unnumberedParagraph": "{count, plural, one {# disposizione citata in questo paragrafo} many {# disposizioni citate in questo paragrafo} other {# disposizioni citate in questo paragrafo}}"
+    },
+    "matterLinks": {
+      "alreadySaved": "{count, plural, one {# decisione era già salvata qui} many {# decisioni erano già salvate qui} other {# decisioni erano già salvate qui}}",
+      "empty": "In questa pratica non è ancora conservata alcuna giurisprudenza.",
+      "emptyAction": "Cerca nella giurisprudenza",
+      "note": "Nota",
+      "notePlaceholder": "Perché queste decisioni sono rilevanti qui…",
+      "rejectedLimit": "{count, plural, one {# decisione non è stata salvata: la pratica è piena} many {# decisioni non sono state salvate: la pratica è piena} other {# decisioni non sono state salvate: la pratica è piena}}",
+      "rejectedMissing": "{count, plural, one {# decisione non è stata trovata} many {# decisioni non sono state trovate} other {# decisioni non sono state trovate}}",
+      "remove": "Rimuovi dalla pratica",
+      "save": "Salva in una pratica",
+      "savePage": "{count, plural, one {Verrà salvata # decisione di questa pagina} many {Verranno salvate # decisioni di questa pagina} other {Verranno salvate # decisioni di questa pagina}}.",
+      "saveSelection": "{count, plural, one {Verrà salvata # decisione selezionata} many {Verranno salvate # decisioni selezionate} other {Verranno salvate # decisioni selezionate}}.",
+      "saveTitle": "Salva in una pratica",
+      "saved": "{count, plural, one {# decisione salvata} many {# decisioni salvate} other {# decisioni salvate}} in {matter}"
+    },
+    "newestDecisions": "Decisioni più recenti",
+    "noResults": {
+      "hint": "Prova con altre parole, migliora la query con l’AI oppure fai la domanda in chat."
+    },
+    "notesFilter": {
+      "ai": "AI",
+      "human": "Persona",
+      "toggleState": "{label}: {state, select, on {attivo} other {disattivato}}"
+    },
+    "oldestDecisions": "Decisioni più antiche",
+    "pagination": {
+      "goToPage": "Vai alla pagina {page}",
+      "label": "Pagine dei risultati",
+      "pageOfCount": "Pagina {page} di {pageCount}",
+      "pageOfEstimatedCount": "Pagina {page} di ~{pageCount}",
+      "pageOfEstimatedCountLabel": "Pagina {page} di circa {pageCount}",
+      "pageWithEstimatedMatchCounts": "Pagina {page} · circa {exactCount, plural, one {# corrispondenza esatta} many {# corrispondenze esatte} other {# corrispondenze esatte}} · {relaxedCount, plural, one {# corrispondenza parziale} many {# corrispondenze parziali} other {# corrispondenze parziali}} in questa pagina",
+      "pageWithEstimatedResultCount": "Pagina {page} · circa {count, plural, one {# risultato} many {# risultati} other {# risultati}}",
+      "pageWithMatchCounts": "Pagina {page} · {exactCount, plural, one {# corrispondenza esatta} many {# corrispondenze esatte} other {# corrispondenze esatte}} · {relaxedCount, plural, one {# corrispondenza parziale} many {# corrispondenze parziali} other {# corrispondenze parziali}} in questa pagina",
+      "pageWithPartialMatchCount": "Pagina {page} · {relaxedCount, plural, one {# corrispondenza parziale} many {# corrispondenze parziali} other {# corrispondenze parziali}} in questa pagina",
+      "pageWithResultCount": "Pagina {page} · {count, plural, one {# risultato} many {# risultati} other {# risultati}}",
+      "perPage": "Per pagina",
+      "refineForMore": "Affina la ricerca per vedere più risultati"
+    },
+    "paragraphRangeNotFound": "{count, plural, one {Paragrafo {range} non trovato in questo testo.} many {Paragrafi {range} non trovati in questo testo.} other {Paragrafi {range} non trovati in questo testo.}}",
+    "paragraphRangeSelected": "{count, plural, one {Paragrafo {range} evidenziato.} many {Paragrafi {range} evidenziati.} other {Paragrafi {range} evidenziati.}}",
+    "provision": {
+      "article": "Art. {value}",
+      "letter": "lett. {value})",
+      "openEnded": "e ss.",
+      "point": "n. {value}",
+      "sentence": "periodo {value}",
+      "subsection": "comma {value}"
+    },
+    "reader": {
+      "documentUpdated": "Il documento è stato aggiornato.",
+      "expandProvisions": "Espandi le disposizioni",
+      "headMatter": "Informazioni sul caso",
+      "sourceAttribution": "I dati di origine sono liberamente disponibili su <link>{source}</link>."
+    },
+    "research": {
+      "answering": "{count, plural, one {Risposta a # cella…} many {Risposta a # celle…} other {Risposta a # celle…}}",
+      "answers": {
+        "failureReasons": {
+          "decisionChanged": "Il testo della decisione è cambiato nel frattempo. Eseguila di nuovo.",
+          "decisionUnavailable": "Decisione non disponibile",
+          "missingAnswer": "Il modello non ha dato risposta",
+          "modelError": "Errore del modello",
+          "noText": "Nessun testo della decisione",
+          "runError": "Esecuzione interrotta",
+          "wrongType": "Risposta in un formato errato"
+        },
+        "no": "No",
+        "notAllowed": "Non consentito dalle condizioni della fonte",
+        "notRun": "Non eseguita",
+        "notStated": "Non indicato nella decisione",
+        "pending": "Risposta in corso…",
+        "showSource": "Mostra la fonte",
+        "yes": "Sì"
+      },
+      "deleteColumnConfirm": "Questa operazione elimina la domanda e tutte le sue risposte per l’intera organizzazione, da ogni ricerca e per ogni membro. Per toglierla solo da questa ricerca, usa «Rimuovi da questa ricerca».",
+      "editQuestionHint": "Cambiare il testo, il tipo di risposta o le relative opzioni elimina le risposte attuali; esegui di nuovo la colonna.",
+      "emptyPage": "Non ci sono decisioni in questa pagina.",
+      "newQuestionColumn": "Nuovi",
+      "nothingToRun": "Ogni cella ha già una risposta",
+      "questionAdded": "Aggiunta «{question}» alla tabella",
+      "questionPlaceholder": "es. Il giudice ha ritenuto valido il recesso?",
+      "removeFromSearch": "Rimuovi da questa ricerca",
+      "runAll": "Rispondi a tutto",
+      "runConfirm": "Rispondi ora",
+      "runEstimate": "{rows, plural, one {# decisione} many {# decisioni} other {# decisioni}} × {columns, plural, one {# domanda} many {# domande} other {# domande}} su questa pagina: {cells, plural, one {verrà prodotta # risposta} many {verranno prodotte # risposte} other {verranno prodotte # risposte}}.",
+      "runInProgress": "Una domanda di ricerca è già in esecuzione.",
+      "runPermissionRequired": "Ti serve il permesso per eseguire le domande di ricerca.",
+      "runTitle": "Rispondi per questa pagina",
+      "savedQuestions": "Domande salvate",
+      "title": "Tabelle di ricerca"
+    },
+    "restFailed": "Il resto della decisione non è stato caricato.",
+    "restLoading": "Caricamento del resto della decisione…",
+    "results": {
+      "excerpt": {
+        "label": "Estratto",
+        "long": "Lungo",
+        "medium": "Media",
+        "short": "Breve"
+      }
+    },
+    "rewritten": {
+      "line": "Nessuna corrispondenza esatta per <bdi>{original}</bdi>; risultati per <bdi>{query}</bdi>",
+      "searchOriginal": "Cerca le mie parole originali"
+    },
+    "sameCaseNumber": "{count, plural, one {# decisione ha} many {# decisioni hanno} other {# decisioni hanno}} questo numero di causa. Scegli l’autorità giudiziaria.",
+    "searchLabel": "Cerca nella giurisprudenza",
+    "searchPlaceholder": "Numero di causa, ECLI o parole, es. 22 Cdo 2653/2012",
+    "searchStillSearching": "Il servizio di ricerca è occupato. Ricerca ancora in corso…",
+    "searchUnavailable": {
+      "description": "Non è stato possibile raggiungere la ricerca di giurisprudenza. La query resta nella barra degli indirizzi: riprova tra un momento.",
+      "title": "La ricerca è temporaneamente non disponibile"
+    },
+    "searchWarnings": {
+      "collectionCitationUnresolved": {
+        "hint": "Se lo conosci, cerca per numero di causa o ECLI della decisione.",
+        "message": "Nessuna decisione esatta trovata per questa citazione di raccolta."
+      },
+      "noHits": {
+        "hint": "Prova con meno parole o con parole diverse: i termini che userebbe una sentenza, non la frase con cui si formula una domanda.",
+        "message": "Nessun risultato contiene le parole richieste da questa ricerca."
+      },
+      "noHitsFiltered": {
+        "hint": "Rimuovi o allarga un filtro e cerca di nuovo.",
+        "message": "Nessun risultato con i filtri che hai applicato."
+      },
+      "partialMatch": "Corrispondenza parziale",
+      "partialMatchMissing": "Parole mancanti: {terms}",
+      "partialMatches": "Corrispondenze parziali per: <bdi>{query}</bdi>",
+      "resultsFor": "Risultati per: <bdi>{query}</bdi>",
+      "searchEveryWord": "Cerca ogni parola"
+    },
+    "seo": {
+      "collectionName": "giurisprudenza di stella",
+      "description": "Banca dati pubblica di giurisprudenza con decisioni indicizzabili e materiali di fonti giuridiche.",
+      "homeDescription": "Banca dati giuridica pubblica: decisioni giudiziarie e norme consolidate, ricercabili per identificativo o per parole.",
+      "scopedDescription": "Banca dati pubblica di giurisprudenza per {scope}, con decisioni indicizzabili e materiali di fonti giuridiche."
+    },
+    "showWholeHeadnote": "Mostra la massima completa",
+    "sort": {
+      "newest": "Più recenti",
+      "oldest": "Più vecchie",
+      "oldestUnavailable": "Una ricerca è ordinata per rilevanza o dalla più recente. Cancella la ricerca per elencare prima le decisioni più antiche.",
+      "relevance": "Più pertinenti"
+    },
+    "viewer": {
+      "abstract": "Sintesi",
+      "appealReviews": {
+        "conflict": "Le prove sull’esito del riesame sono incomplete o in conflitto. L’esito del riesame richiede una verifica.",
+        "overturned": "Riformata",
+        "partly": "Riformata in parte",
+        "reviewedBy": "Decisioni di riesame",
+        "reviews": "Decisioni riesaminate",
+        "sourceHistory": "Storia del caso",
+        "sourceMetadata": "Metadati dell’editore",
+        "sourceOpening": "Paragrafo iniziale",
+        "title": "Riesame in appello",
+        "truncated": "Viene mostrata solo una parte della storia dei riesami.",
+        "underReview": "In riesame",
+        "unknown": "Esito sconosciuto",
+        "upheld": "Confermata"
+      },
+      "appliedVersionNotStated": "Versione applicata non indicata",
+      "appliedVersionNotStatedCompact": "Versione non indicata",
+      "appliedVersionStatedAmendment": "Testo come modificato da <reference>{amendment}</reference>",
+      "appliedVersionStatedAmendmentCompact": "Indicata: <reference>{amendment}</reference>",
+      "appliedVersionStatedDate": "{relation, select, on {Testo in vigore il {date}} until {Testo in vigore fino al {date}} from {Testo in vigore dal {date}} other {Testo in vigore il {date}}}",
+      "appliedVersionStatedDateCompact": "{relation, select, on {Indicata: {date}} until {Indicata: fino al {date}} from {Indicata: dal {date}} other {Indicata: {date}}}",
+      "caseFileDocuments": "Documenti di questo fascicolo della causa",
+      "caseFileMayHoldOthers": "Questo fascicolo della causa potrebbe contenere anche altre decisioni.",
+      "citedBy": "Citata da",
+      "citedDecisionPassage": "Passaggio della decisione",
+      "cites": "Cita",
+      "dissentByline": "Dissenzienti: <bdi>{names}</bdi>",
+      "goToParagraph": "{count, plural, one {Vai al paragrafo} many {Vai ai paragrafi} other {Vai ai paragrafi}}",
+      "judgeRole": {
+        "advocateGeneral": "Avvocato generale",
+        "dissenting": "Opinione dissenziente",
+        "panelMember": "Membro del collegio",
+        "presiding": "Presidente del collegio",
+        "rapporteur": "Giudice relatore"
+      },
+      "judges": "Giudici",
+      "legalArea": "Materia",
+      "legalSentence": "Massima",
+      "paragraphReference": "Paragrafo {number}",
+      "popularName": "Nome comune",
+      "portraitCredit": "Fonte del ritratto: {source}",
+      "provisionMentions": "{count, number}×",
+      "provisionMentionsLabel": "{count, plural, one {# menzione} many {# menzioni} other {# menzioni}}",
+      "provisionsCited": "Disposizioni citate",
+      "provisionsFailed": "Elaborazione delle citazioni non riuscita",
+      "provisionsNoneFound": "Nessuna disposizione citata trovata",
+      "provisionsProcessing": "Citazioni in elaborazione",
+      "provisionsUnavailable": "Le citazioni non sono disponibili",
+      "provisionsUnplaceable": "Le citazioni non possono essere collocate nel testo della decisione",
+      "provisionsUnsupported": "L’elaborazione delle citazioni non è supportata per questa decisione",
+      "provisionsWithheld": "Citazioni non rese disponibili",
+      "sourceFields": {
+        "decisionCategory": "Categoria della decisione",
+        "publishedOnWeb": "Pubblicata sul web"
+      },
+      "statutes": "Norme applicabili",
+      "textNotYetAvailable": "L’autorità giudiziaria non ha pubblicato il testo della decisione, oppure non è ancora disponibile qui.",
+      "textPending": "Il testo della decisione è ancora in corso di recupero",
+      "textReadFailed": "Non è stato possibile caricare il testo della decisione",
+      "textUnavailable": "Nessun testo disponibile per questa decisione",
+      "unnumberedParagraphReference": "Paragrafo senza numero",
+      "versionAtDecisionDateInferred": "Versione alla data della decisione (dedotta)",
+      "versionBasisInferredCompact": "Data della decisione · dedotta",
+      "versionBasisInferredExplanation": "La versione è dedotta dalla data della decisione. La decisione non indica quale testo si applichi."
+    },
+    "withdrawnByPublisher": "Ritirata dall’editore"
+  },
+  "catalogue": {
+    "addCustom": "Aggiungi personalizzato",
+    "addCustomMcp": "Aggiungi integrazione",
+    "addCustomSkill": "Aggiungi skill",
+    "by": "Di {author}",
+    "configuration": "Configurazione",
+    "cost": {
+      "free": "Gratuito",
+      "paid": "A pagamento"
+    },
+    "detailAuthMethod": "Autenticazione",
+    "empty": "Nessuna voce corrisponde al filtro corrente.",
+    "filter": {
+      "mcps": "Integrazioni",
+      "nativeTools": "Sempre disponibili",
+      "skills": "Skill"
+    },
+    "filterHint": "Filtrato per {codes}",
+    "firstParty": "stella",
+    "firstPartyTooltip": "Creato dal team di stella",
+    "installFailed": "Installazione non riuscita",
+    "installPack": "Installa {count, plural, one {# strumento} many {# strumenti} other {# strumenti}}",
+    "installed": "Installato {name}",
+    "installedShort": "Installato",
+    "onboarding": {
+      "packTitle": "Consigliati per la tua giurisdizione"
+    },
+    "openHomepage": "Apri la homepage",
+    "packDescription": "{count, plural, one {# strumento selezionato} many {# strumenti selezionati} other {# strumenti selezionati}} per il tuo studio. Installa con un clic o scegli singolarmente qui sotto.",
+    "packInstalled": "{count, plural, one {# strumento installato} many {# strumenti installati} other {# strumenti installati}}",
+    "packPartial": "Installati {installed}, {failed} non riusciti",
+    "removed": "Questo strumento non è più disponibile.",
+    "sectionOthers": "Altri",
+    "settings": {
+      "packTitle": "Pacchetto consigliato"
+    },
+    "setup": {
+      "account": "Account",
+      "apiKey": "Chiave API",
+      "none": "Nessuna configurazione"
+    },
+    "skillNeedsUnavailableTools": "Non offerta in chat. Richiede uno strumento che lì non è disponibile: {tools}",
+    "toolDescriptions": {
+      "anonymize": "Oscura nomi dei clienti, numeri di conto, indirizzi e altri dati personali prima di condividere i contenuti di una pratica con i provider AI. Reversibile lato client; il testo in chiaro non lascia mai il tuo ambiente.",
+      "ares": "Ricerca nel registro delle imprese ceco per IČO o ragione sociale dal registro pubblico ARES (registro amministrativo dei soggetti economici, equivalente ceco del registro delle imprese).",
+      "boe": "Legislazione consolidata spagnola, gazzetta quotidiana e BORME (gazzetta del registro delle imprese) dall’API di open data ufficiale del Boletín Oficial del Estado.",
+      "brreg": "Ricerca di imprese norvegesi per organisasjonsnummer o ragione sociale dall’API aperta pubblica Brreg Enhetsregisteret.",
+      "companiesHouse": "Ricerca di imprese del Regno Unito per numero di registrazione Companies House o ragione sociale dall’API di dati pubblici di Companies House. Richiede una chiave API gratuita.",
+      "createDocx": "Genera documenti Word dalla chat con formattazione, tabelle, intestazioni e stili incorporati. Il risultato è scaricabile e modificabile in Word, LibreOffice e Pages.",
+      "denue": "Ricerca di stabilimenti e unità economiche messicane per Id dello stabilimento DENUE, nome o ragione sociale dall’API DENUE ufficiale di INEGI. DENUE è un elenco di stabilimenti, non il registro societario Registro Público de Comercio. Richiede un token API INEGI gratuito.",
+      "edgar": "Ricerca di società quotate statunitensi per Central Index Key (CIK) dall’API delle comunicazioni (submissions) di EDGAR della SEC.",
+      "eru": "Ricerca di licenze energetiche ceche per numero di licenza, IČO o nome del titolare, o ubicazione dell’impianto autorizzato, dal registro pubblico delle licenze dell’Ufficio per la regolazione dell’energia (estratto informativo).",
+      "gcis": "Ricerca di imprese di Taiwan per 統一編號 (tongbian / codice fiscale) o ragione sociale dall’API di open data del portale Commerce Industrial Services del Ministero degli Affari economici (MoEA).",
+      "infosoud": "Ricerca di cause presso i tribunali cechi e calendario delle udienze da infosoud.gov.cz. Cerca per numero di causa, autorità giudiziaria o parte per ottenere date delle udienze e stato della causa.",
+      "krs": "Ricerca di imprese polacche per numero KRS dall’API aperta Krajowy Rejestr Sądowy (KRS) del Ministero della Giustizia. Copre sia il Rejestr Przedsiębiorców (società commerciali) sia il Rejestr Stowarzyszeń (associazioni / fondazioni).",
+      "normattiva": "Normativa italiana consolidata dall’API open-data ufficiale di Normattiva: ricerca, testo dell’articolo vigente alla data scelta e tipi di atto.",
+      "orsr": "Ricerca di imprese slovacche per IČO o ragione sociale dall’API JSON dell’Obchodný register Slovenskej republiky gestito dal Ministero della Giustizia.",
+      "prh": "Ricerca di imprese finlandesi per Y-tunnus o ragione sociale dall’API aperta AvoinData v3 del Patentti- ja rekisterihallitus (PRH).",
+      "rechercheEntreprises": "Ricerca di imprese francesi per SIREN, SIRET o ragione sociale dall’API aperta recherche-entreprises.api.gouv.fr (data.gouv.fr / Etalab, Licence Ouverte 2.0).",
+      "rpo": "Ricerca slovacca per IČO o nome nel Register právnických osôb, podnikateľov a orgánov verejnej moci (RPO), gestito dall’Ufficio statistico della Repubblica slovacca. Copre ogni persona giuridica e imprenditore, inclusi ditte individuali, associazioni, fondazioni ed enti pubblici esterni al registro delle imprese.",
+      "vies": "Convalida dei numeri di partita IVA in tutta l’UE tramite l’API REST del sistema VIES (VAT Information Exchange System) della Commissione europea. Conferma se una partita IVA è registrata nello Stato membro del fornitore e restituisce nome e indirizzo dell’operatore registrato, dove lo Stato membro li rende disponibili.",
+      "webSearch": "Cerca nel web pubblico e leggi singole pagine. Se è impostata una giurisdizione, le query interrogano prima le fonti primarie (tribunali, portali legislativi); altrimenti ripiegano sul web aperto. Attivazione per singola conversazione."
+    },
+    "toolNames": {
+      "anonymize": "Anonimizza",
+      "createDocx": "Crea DOCX",
+      "eru": "Registro delle licenze ERÚ",
+      "gcis": "Registro delle imprese GCIS",
+      "vies": "Convalida IVA EU VIES",
+      "webSearch": "Ricerca web"
+    },
+    "unavailable": "Non ancora disponibile"
+  },
+  "guides": {
+    "action": {
+      "replay": "Ricomincia",
+      "skip": "Salta"
+    },
+    "checklist": {
+      "activeTour": "Prima termina o chiudi la guida in corso.",
+      "progress": "{completed} di {total} completati"
+    },
+    "community": {
+      "personalSupport": "Supporto personale"
+    },
+    "help": {
+      "buttonLabel": "Aiuto e feedback",
+      "title": "Aiuto e feedback"
+    },
+    "leave": "Esci dalla guida",
+    "minutes": "{count} min",
+    "nudge": {
+      "action": "Apri le guide",
+      "body": "Sei nuovo? Alcuni brevi percorsi ti mostrano come orientarti."
+    },
+    "status": {
+      "skipped": "Saltata"
+    },
+    "tours": {
+      "chat": {
+        "description": "Aggiungi contesto per l’AI e invia la richiesta in modo sicuro",
+        "examplePrompt": "Riassumi gli obblighi principali di questo contratto",
+        "steps": {
+          "anonymize": {
+            "body": "Nasconde i dati personali prima dell’invio, poi li ripristina nella risposta.",
+            "title": "Invia in forma anonima",
+            "when": "Attivalo quando il testo contiene dati personali e la domanda non dipende da chi sono le parti. Lascialo disattivato quando l’identità è il punto della domanda, come in una verifica dei conflitti, perché i segnaposto eliminano proprio ciò che stai chiedendo."
+          },
+          "attach": {
+            "body": "Carica nella conversazione un file da questo dispositivo. Viene letto solo per questa conversazione e non viene archiviato in una pratica.",
+            "title": "Allega un file",
+            "when": "Ideale per un documento occasionale che non devi conservare: una bozza appena arrivata via email, una scansione, un foglio di calcolo di cui vuoi solo un riassunto."
+          },
+          "composer": {
+            "body": "Scrivi ciò che ti serve in linguaggio naturale: il compito, l’oggetto e il tipo di risposta che ti aspetti. Tutto il resto qui serve solo ad affinare una richiesta già scritta.",
+            "title": "Parti dalla richiesta"
+          },
+          "context": {
+            "body": "Aggiunge come contesto una pratica o un file esistente. Nulla viene caricato o copiato.",
+            "title": "Richiama una pratica o un file",
+            "when": "Usalo al posto dell’allegato ogni volta che il documento è già archiviato. Richiama la pratica per lasciare che l’assistente la esamini nel complesso; richiama un singolo file quando sai esattamente quale leggere. Digitando @ in un compositore vuoto si apre direttamente questo elenco."
+          },
+          "plusMenu": {
+            "body": "Usa + per allegare un file o richiamare una pratica.",
+            "title": "Aggiungi contesto con +",
+            "when": "Quando il contesto che ti serve non è ancora nella chat."
+          },
+          "send": {
+            "body": "Invia il messaggio insieme a tutto ciò che hai allegato, richiamato o attivato sopra. Il compositore resta al suo posto, così un messaggio successivo può aggiungere ciò che la prima risposta ha mostrato mancare.",
+            "title": "Invia",
+            "when": "La prima risposta mostra che cosa manca ancora."
+          }
+        },
+        "title": "Inizia con la chat"
+      },
+      "chatPower": {
+        "description": "Usa le skill o collega altri strumenti utili",
+        "steps": {
+          "mcp": {
+            "body": "Attiva o disattiva per le tue chat gli strumenti di un server collegato: registri delle imprese, sistemi interni, qualsiasi cosa il tuo team abbia collegato.",
+            "title": "Server di strumenti collegati",
+            "when": "Attivane uno quando la risposta richiede dati aggiornati esterni allo spazio di lavoro. Lascia disattivati gli altri: meno strumenti in gioco, più mirata e prevedibile è la risposta."
+          },
+          "models": {
+            "body": "Cambia il modello solo per questa conversazione. Tutte le altre conversazioni mantengono il valore predefinito impostato per il tuo spazio di lavoro.",
+            "title": "Quale modello"
+          },
+          "plusMenu": {
+            "body": "Lo stesso menu contiene anche il cambio di modello, le skill e i server di strumenti collegati. I passaggi successivi lo aprono e illustrano ogni voce in ordine.",
+            "title": "Altro dietro il pulsante +"
+          },
+          "skills": {
+            "body": "Inserisce un prompt salvato o una skill scritta dal tuo team: un insieme di istruzioni verificate che affronta sempre allo stesso modo lo stesso compito.",
+            "title": "Skill e prompt salvati",
+            "when": "Usane una quando il compito si ripete e la formulazione conta, ad esempio una revisione contrattuale standard o un riassunto di intake. Digitando / in un compositore vuoto si apre direttamente questo elenco."
+          }
+        },
+        "title": "Fai di più in chat"
+      },
+      "documents": {
+        "description": "Archivia un documento, poi ritrovalo",
+        "steps": {
+          "browse": {
+            "body": "Questa tabella è l’elenco dei documenti della pratica. I file caricati compaiono qui come righe. Per tornarci in seguito, apri la pratica dalla barra laterale, scegli la sua vista tabella, poi seleziona la riga del documento.",
+            "title": "Ritrova il documento"
+          },
+          "upload": {
+            "body": "Carica apre il selettore di file; puoi anche trascinare i file sulla pratica. Ogni file diventa un documento di questa pratica, dove il tuo team può trovarlo e stella può usarlo nella revisione.",
+            "title": "Archivia un documento nella pratica",
+            "when": "Carica qui quando il file appartiene alla pratica e deve restare disponibile. Allegalo direttamente in chat solo se è un contesto temporaneo per una conversazione."
+          }
+        },
+        "title": "Lavorare con i documenti"
+      },
+      "playbooks": {
+        "description": "Salva un processo di revisione dei documenti per la prossima volta",
+        "steps": {
+          "basics": {
+            "body": "Aggiungi un nome e una descrizione. Se serve, limitalo a un tipo di documento.",
+            "title": "Dai un nome al playbook"
+          },
+          "create": {
+            "body": "Parti da un playbook vuoto.",
+            "title": "Crea un playbook"
+          },
+          "overview": {
+            "body": "Un playbook conserva domande e regole da riutilizzare su altri documenti.",
+            "title": "Salva il processo di revisione"
+          },
+          "positions": {
+            "body": "Per ogni regola, scegli se valutare il testo o estrarre un dato.",
+            "title": "Aggiungi regole di revisione"
+          }
+        },
+        "title": "Crea un playbook"
+      },
+      "tabularReview": {
+        "description": "Estrai risposte da molti file in una sola volta",
+        "steps": {
+          "addColumn": {
+            "body": "Nuova colonna apre l’editor della colonna. Dai alla colonna un nome chiaro, in forma di domanda, e indica a stella esattamente che cosa cercare; la stessa istruzione viene eseguita su ogni riga di documento.",
+            "title": "Fai una domanda a ogni documento",
+            "when": "Crea una colonna separata per ogni risposta che devi confrontare, filtrare, ordinare o esportare. Tieni il contesto correlato nel prompt invece di riunire più risposte in una sola cella."
+          },
+          "answerType": {
+            "body": "Restituisce controlla la forma di ogni risposta. Scegli numero, data, selezione singola o selezione multipla quando il risultato ha una struttura; stella manterrà la colonna coerente invece di restituire testo libero arbitrario.",
+            "title": "Scegli il tipo di risposta",
+            "when": "Usa la selezione per un insieme fisso di esiti, numero o data per ordinare e calcolare, e testo solo quando la risposta richiede davvero dettagli narrativi."
+          },
+          "table": {
+            "body": "Ogni riga è un documento; ogni colonna personalizzata è una domanda posta a tutti i documenti insieme. Così una cartella di file diventa un insieme di risposte confrontabili, senza aprirli uno per uno.",
+            "title": "Rivedi l’insieme, non un solo file",
+            "when": "Usa la tabella quando ti servono gli stessi dati o le stesse decisioni su più documenti. Apri direttamente un documento quando impaginazione, formulazione o contesto circostante contano più del confronto."
+          }
+        },
+        "title": "Revisione in tabella"
+      },
+      "workflows": {
+        "description": "Concatena i passaggi in un flusso di lavoro ripetibile",
+        "steps": {
+          "create": {
+            "body": "Crea apre una bozza di flusso di lavoro non salvata. I passaggi successivi definiscono quando parte, che cosa fa e dove una persona deve decidere se proseguire.",
+            "title": "Avvia una bozza di flusso di lavoro"
+          },
+          "overview": {
+            "body": "Un flusso di lavoro collega un trigger a una sequenza di azioni, così un processo di routine si svolge ogni volta allo stesso modo. Può preparare il lavoro in automatico lasciando il giudizio a un revisore dove serve.",
+            "title": "Automatizza un processo ripetibile",
+            "when": "Automatizza il lavoro con un trigger stabile, passaggi ripetibili e un responsabile chiaro per le eccezioni. Mantieni manuale il lavoro variabile o che richiede molto giudizio finché il processo non si è assestato."
+          },
+          "reviewGate": {
+            "body": "Un punto di revisione mette in pausa l’esecuzione finché una persona non la approva o la rifiuta. Inseriscilo prima della prima azione che non dovrebbe avvenire solo sulla base di un risultato automatico.",
+            "title": "Lascia il giudizio a un revisore",
+            "when": "Usa un passaggio di verifica prima di inviare, depositare, escalare o comunque finalizzare un risultato rilevante. Salta questo passaggio solo quando il passo successivo è facilmente reversibile e non richiede alcun giudizio umano."
+          },
+          "steps": {
+            "body": "I passaggi vengono eseguiti in quest’ordine e si trasmettono il lavoro svolto. Affida a ogni passaggio una sola azione chiara, così gli errori sono comprensibili e la sequenza è facile da modificare.",
+            "title": "Costruisci la sequenza"
+          },
+          "trigger": {
+            "body": "Il trigger decide quando parte un’esecuzione: manualmente, a una data pianificata o quando vengono caricati file corrispondenti. Restringi le condizioni su pratica e file, così attività estranee non avviano mai il flusso di lavoro.",
+            "title": "Scegli cosa avvia il flusso di lavoro",
+            "when": "Usa l’avvio manuale finché il processo è nuovo, la pianificazione per le attività periodiche e il caricamento di file solo quando l’arrivo di un documento è il segnale affidabile per iniziare."
+          }
+        },
+        "title": "Automatizza un flusso di lavoro"
+      }
+    },
+    "unavailable": "Questa guida non è disponibile al momento",
+    "whenLabel": "Quando usarlo:"
+  },
+  "knowledge": {
+    "agentSkills": {
+      "availabilityClient": "Un cliente",
+      "availabilityClientBadgeHelp": "Disponibile solo nelle pratiche di un cliente.",
+      "availabilityClientHelp": "Utilizzabile solo nelle pratiche di questo cliente. Non potrà essere modificato in seguito.",
+      "availabilityFixedHelp": "Impostato alla creazione della skill. Non può essere modificato.",
+      "availabilityLabel": "Disponibile in",
+      "availabilityMatter": "Una pratica",
+      "availabilityMatterBadgeHelp": "Disponibile solo in una pratica.",
+      "availabilityMatterHelp": "Utilizzabile solo in questa pratica. Non potrà essere modificato in seguito.",
+      "availabilityOrganization": "Intera organizzazione",
+      "availabilityTeamNeedsMatter": "Per condividere una skill con il team, scegli la pratica a cui è destinata. Non potrà essere modificato in seguito.",
+      "builtIn": {
+        "playbookBuilder": {
+          "description": "Crea un playbook di revisione contrattuale posizione per posizione, partendo dai tuoi contratti firmati in passato, da una breve intervista e da impostazioni predefinite in linea con gli standard di mercato.",
+          "name": "Costruisci un playbook",
+          "openingPrompts": {
+            "extendExisting": {
+              "body": "Aggiungi posizioni a uno dei miei playbook esistenti.",
+              "name": "Amplia un playbook"
+            },
+            "fromContracts": {
+              "body": "Crea un playbook per gli accordi di riservatezza a partire dai miei accordi firmati in passato.",
+              "name": "Parti dai contratti passati"
+            },
+            "fromMarketStandards": {
+              "body": "Crea un playbook per i contratti di fornitura, partendo dalle posizioni standard di mercato.",
+              "name": "Parti dagli standard di mercato"
+            }
+          }
+        }
+      },
+      "builtInSection": "Skill integrate",
+      "contextEmpty": "Allega documenti di riferimento, checklist o modelli che l’assistente può consultare.",
+      "deleteFile": "Elimina file",
+      "deleteFileConfirm": "Eliminare il file? L’operazione non può essere annullata.",
+      "disableSkill": "Disattiva skill",
+      "discoverSkills": "Trova skill",
+      "discoveredSkills": "{count, plural, one {# skill trovata} many {# skill trovate} other {# skill trovate}}",
+      "discoveryEmpty": "Nessuna skill trovata in questo repository o in questa cartella.",
+      "discoverySkippedInvalid": "{count, plural, one {# skill non valida ignorata} many {# skill non valide ignorate} other {# skill non valide ignorate}}",
+      "dropPack": "Trascina qui un file .zip/.skill o SKILL.md per importare la skill",
+      "editSkill": "Modifica skill",
+      "enableSkill": "Attiva skill",
+      "enterFileName": "Inserisci un nome file.",
+      "exportAsSkill": "Esporta come .skill",
+      "exportAsZip": "Esporta come .zip",
+      "exportFailed": "Impossibile esportare la skill",
+      "exportSkill": "Esporta skill",
+      "fileExists": "Esiste già un file con questo percorso",
+      "howItRuns": "Come funziona",
+      "importFailureFetch": "Non è stato possibile caricare l’origine della skill.",
+      "importFailureIntegrity": "L’origine della skill è cambiata dopo il rilevamento. Esaminala di nuovo.",
+      "importFailureLimit": "È stato raggiunto il limite di skill.",
+      "importFailureNameConflict": "Esiste già una skill con questo nome.",
+      "importHelp": "Incolla un repository GitHub pubblico, una cartella o un URL di SKILL.md. Esamina le skill rilevate prima di installarle.",
+      "importPartial": "{installedCount, plural, one {{installed} importata} many {{installed} importate} other {{installed} importate}}; {failedCount, plural, one {{failed} non riuscita} many {{failed} non riuscite} other {{failed} non riuscite}}.",
+      "importSelected": "Importa le selezionate ({count})",
+      "importSkill": "Importa da URL",
+      "importTitle": "Importa skill",
+      "importedSkills": "{count, plural, one {# skill importata} many {# skill importate} other {# skill importate}}",
+      "invalidPath": "Usa un percorso relativo. I nomi di file e cartelle non possono essere . o .., iniziare o finire con uno spazio, finire con un punto né contenere \\ : * ? \" |, parentesi angolari o caratteri di controllo.",
+      "invocationAuto": "Automaticamente",
+      "invocationAutoHelp": "L’AI può usare questa skill in autonomia quando è adatta alla richiesta.",
+      "invocationManual": "Solo quando richiamata",
+      "invocationManualHelp": "Usata solo quando la esegui con / o la aggiungi al tuo messaggio.",
+      "license": "Licenza: {license}",
+      "monitor": {
+        "activeUsers": "Utenti attivi",
+        "avgDau": "DAU medio",
+        "contextUsage": "Letture di contesto e istruzioni",
+        "emptyActivity": "Nessun utilizzo registrato in questo periodo.",
+        "engagement": "Coinvolgimento",
+        "heading": "Monitoraggio",
+        "instructionsLabel": "Istruzioni (SKILL.md)",
+        "noContextFiles": "Nessun file di contesto è ancora allegato a questa skill.",
+        "readErrors": "{count, plural, one {# errore di lettura} many {# errori di lettura} other {# errori di lettura}}",
+        "readsSplit": "{chatCount} in chat · {mcp} MCP",
+        "seriesRuns": "Esecuzioni",
+        "seriesUsers": "Utenti",
+        "totalReads": "Letture totali",
+        "totalRuns": "Esecuzioni totali",
+        "trendSummary": "{runs} esecuzioni da {users} utenti attivi",
+        "useTrend": "Andamento d’uso",
+        "window90d": "Ultimi 90 giorni",
+        "windowLabel": "Intervallo di date"
+      },
+      "newFile": "Nuovo file",
+      "newFileFilenamePlaceholder": "note.md",
+      "newFilePathPlaceholder": "cartella/note.md",
+      "newFolder": "Nuova cartella",
+      "pdfPreviewSoon": "L’anteprima PDF sarà disponibile quando le risorse binarie delle skill saranno supportate.",
+      "renameFile": "Rinomina",
+      "scopePrivate": "Solo io",
+      "scopeTeam": "Tutti nel team",
+      "selectSkillToImport": "Seleziona almeno una skill.",
+      "selectionLimit": "Seleziona al massimo {count, plural, one {# skill} many {# skill} other {# skill}} alla volta.",
+      "skippedFiles": "{count, plural, one {# file non è stato importato} many {# file non sono stati importati} other {# file non sono stati importati}}",
+      "skippedReasonNotUtf8Text": "Non è testo UTF-8",
+      "skippedReasonOutsideSkillFolder": "Fuori dalla cartella della skill",
+      "skippedReasonUnsupportedExtension": "Tipo di file non supportato",
+      "skippedReasonUnsupportedFolder": "Non in una cartella di risorse",
+      "starter": {
+        "compare": {
+          "body": "Confronta due versioni di questo documento ed elenca ogni modifica sostanziale con la relativa posizione.",
+          "description": "Elenca ogni modifica sostanziale tra due versioni",
+          "name": "Confronta versioni"
+        },
+        "draft": {
+          "body": "Redigi una risposta misurata a questa lettera. Mantieni un tono professionale, rispondi a ogni punto sollevato e segnalami le questioni aperte da confermare.",
+          "description": "Redigi una risposta professionale a una lettera",
+          "name": "Redigi una risposta"
+        },
+        "risks": {
+          "body": "Esamina questo documento alla ricerca di rischi legali, tutele mancanti e clausole ambigue. Cita la clausola specifica per ogni rilievo.",
+          "description": "Individua rischi legali e clausole ambigue",
+          "name": "Trova i rischi"
+        },
+        "summarize": {
+          "body": "Riassumi questo documento. Includi parti, obbligazioni principali, date, condizioni economiche e le disposizioni su risoluzione o responsabilità.",
+          "description": "Ottieni un riepilogo strutturato dei termini principali",
+          "name": "Riassumi un documento"
+        }
+      },
+      "tabMonitor": "Monitoraggio",
+      "uploadHelp": "Usa un file SKILL.md o una cartella .zip/.skill contenente SKILL.md e risorse facoltative in sola lettura.",
+      "uploadPack": "Carica .zip/.skill o SKILL.md",
+      "urlPlaceholder": "https://github.com/org/repo/tree/main/path/to/skill",
+      "version": "Versione: {version}"
+    },
+    "catalogue": {
+      "addToLibrary": "Aggiungi alla libreria",
+      "added": "{name} è nella tua libreria",
+      "confirmAddTitle": "Aggiungere {name} a {organization}?",
+      "confirmDescription": "Una copia di questo modello viene aggiunta alla libreria di {organization}.",
+      "confirmDownloadTitle": "Scaricare {name} per {organization}?",
+      "confirmStarterDescription": "Una copia di questo playbook viene aggiunta alla libreria di {organization}.",
+      "confirmUseTitle": "Usare {name} in {organization}?",
+      "installFailed": "Impossibile aggiungere il modello",
+      "noPreview": "Nessuna anteprima disponibile per questo modello.",
+      "notFound": "Questo modello non è nel catalogo.",
+      "unavailable": "Il catalogo non è disponibile al momento."
+    },
+    "landing": {
+      "accountLine": "Conserva i modelli, le clausole e i playbook della tua organizzazione con un account gratuito.",
+      "withAccount": "Con un account gratuito"
+    },
+    "library": {
+      "draft": "Bozza",
+      "integrations": {
+        "description": "{count, plural, =0 {Nessuna collegata, si gestiscono in Strumenti} one {# collegata, si gestiscono in Strumenti} many {# collegate, si gestiscono in Strumenti} other {# collegate, si gestiscono in Strumenti}}",
+        "title": "Integrazioni"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Formulazioni approvate da riutilizzare nelle bozze",
+          "empty": "Salva una formulazione approvata come tua prima clausola",
+          "item": "Clausola",
+          "loadFailed": "Non è stato possibile caricare le clausole."
+        },
+        "playbooks": {
+          "description": "Le posizioni su cui si basa la revisione di un contratto",
+          "empty": "Scrivi le tue posizioni su un tipo di contratto per creare un playbook",
+          "emptyAction": "Nuovo playbook",
+          "item": "Playbook",
+          "loadFailed": "Non è stato possibile caricare i playbook."
+        },
+        "skills": {
+          "description": "Passaggi che l’assistente segue per un’attività ricorrente",
+          "empty": "Descrivi un’attività una volta per creare la tua prima skill",
+          "emptyAction": "Nuova skill",
+          "item": "Skill",
+          "loadFailed": "Non è stato possibile caricare le skill."
+        },
+        "styles": {
+          "description": "Come vengono formattate bozze ed esportazioni",
+          "empty": "Importa un .docx per copiarne la formattazione in un set di stili",
+          "item": "Set di stili",
+          "loadFailed": "Non è stato possibile caricare i set di stili.",
+          "title": "Set di stili"
+        },
+        "templates": {
+          "description": "Documenti da compilare a partire da una pratica",
+          "empty": "Carica un .docx per creare il tuo primo modello",
+          "emptyAction": "Carica",
+          "item": "Modello",
+          "loadFailed": "Non è stato possibile caricare i modelli."
+        }
+      },
+      "lastChangedBy": "Ultima modifica di {name}",
+      "mostUsed": "Più usati",
+      "new": "Nuovo",
+      "newLabel": "Nuovo elemento",
+      "searchPlaceholder": "Cerca nella libreria",
+      "usage": "{uses, plural, one {# utilizzo} many {# utilizzi} other {# utilizzi}} da parte di {people, plural, one {# persona} many {# persone} other {# persone}} negli ultimi 90 giorni",
+      "usageAllTime": "{uses, plural, one {# utilizzo} many {# utilizzi} other {# utilizzi}} in totale",
+      "usageAllTimeLast": "{uses, plural, one {# utilizzo} many {# utilizzi} other {# utilizzi}} in totale, l’ultimo il {date}",
+      "usageNone": "Nessun utilizzo negli ultimi 90 giorni",
+      "usageWithAllTime": "{recent}; {total}",
+      "viewAll": "Vedi tutti ({count})"
+    },
+    "mcp": {
+      "addAndConnect": "Aggiungi e connetti",
+      "addServer": "Aggiungi server",
+      "addServerCardTitle": "Aggiungi nuova integrazione",
+      "auth": {
+        "bearer": "Token bearer",
+        "none": "Nessuna autenticazione",
+        "oauth2": "OAuth 2.0"
+      },
+      "authorizationReviewDescription": "Controlla il server di autorizzazione e le origini degli endpoint prima di approvare.",
+      "authorizationServer": "Server di autorizzazione",
+      "bearerTokenDescription": "Questo server usa un token bearer. Incolla il token del provider per completare la connessione.",
+      "callbackConnectedDescription": "I suoi strumenti sono pronti per l’uso in chat.",
+      "callbackConnectedTitle": "Integrazione connessa",
+      "callbackFailedDescription": "L’accesso non è stato completato, quindi non è stato connesso nulla.",
+      "callbackFailedTitle": "Integrazione non connessa",
+      "connectedToast": "MCP connesso",
+      "connectedWithLastUsed": "Connesso · ultimo utilizzo {time}",
+      "description": "Gestisci le integrazioni che possono aggiungere strumenti alla chat. I token sono salvati per utente.",
+      "detected": "Rilevato {authType}",
+      "disable": "Disattiva",
+      "disabled": "Connesso · disattivato",
+      "emptyDescription": "Le integrazioni legali selezionate appariranno qui man mano che verranno abilitate per il tuo spazio di lavoro.",
+      "emptyTitle": "Ancora nessuna integrazione",
+      "enable": "Attiva",
+      "endpointOrigins": "Origini degli endpoint",
+      "enterToken": "Inserisci un token di accesso.",
+      "errorDescription": "Impossibile aggiornare l’integrazione.",
+      "errorTitle": "Errore MCP",
+      "mcpExplainer": "Le integrazioni collegano alla chat servizi esterni con cui l’AI può lavorare.",
+      "needsReapproval": "Richiede una nuova approvazione",
+      "needsReauth": "Riconnessione necessaria",
+      "off": "Disattivato",
+      "on": "Attivo",
+      "openTools": "Apri strumenti",
+      "otherTitle": "Altre integrazioni",
+      "probe": "Verifica",
+      "recommendedFor": "Consigliata per {jurisdictions}",
+      "saveToken": "Salva token",
+      "tokenHelp": "Come ottenere un token",
+      "tokenLabel": "Token bearer",
+      "tokenPlaceholder": "Incolla il token",
+      "urlLabel": "URL del server MCP",
+      "urlPlaceholder": "https://example.com/mcp",
+      "useInChat": "Usa in chat",
+      "whatIsAnMcpServer": "Che cos’è un server MCP?"
+    },
+    "playbooks": {
+      "addCheck": "Aggiungi una regola esatta",
+      "addExtractPosition": "Solo estrazione",
+      "addExtractPositionHint": "Acquisisce un valore, senza valutazione",
+      "addGradedPosition": "Posizione valutata",
+      "addGradedPositionHint": "Regole a livelli con un verdetto",
+      "addOption": "Aggiungi opzione",
+      "addPosition": "Aggiungi posizione",
+      "addRule": "Regola",
+      "adoptAsIdeal": "Adotta come formulazione ideale",
+      "all": "Tutti i playbook",
+      "approval": {
+        "approve": "Approva",
+        "approveFailed": "Approvazione del playbook non riuscita",
+        "approvedOn": "Approvato il {date}",
+        "approvedToast": "Playbook approvato",
+        "saveBeforeApprove": "Salva le modifiche prima di approvare questo playbook.",
+        "sourcesNotice": "Prima di approvare, verifica che nessuna posizione citi un documento, una pratica o una controparte: l’intera organizzazione può leggere questo playbook.",
+        "statusApproved": "Approvato",
+        "statusDraft": "Bozza"
+      },
+      "askContentLabel": "Tipo di risposta",
+      "askQuestionLabel": "Domanda",
+      "askQuestionPlaceholder": "Che cosa dobbiamo leggere in ogni documento? Lascia vuoto per l’inserimento manuale.",
+      "autosave": {
+        "failed": "Impossibile salvare",
+        "nameMissing": "Non salvato: aggiungi un nome",
+        "positionsNeedAttention": "Non salvato: {count, plural, one {# posizione richiede} many {# posizioni richiedono} other {# posizioni richiedono}} attenzione"
+      },
+      "buildWithAi": {
+        "description": "Rispondi ad alcune domande in una chat e il playbook viene salvato man mano.",
+        "title": "Crea con l’AI"
+      },
+      "check": "Usa una regola esatta anziché l’AI",
+      "checkHint": "Per condizioni misurabili, ad esempio un termine di pagamento ≤ 30 giorni.",
+      "checkKind": {
+        "constraint": "Verifica la risposta rispetto a una condizione",
+        "presence": "Richiedi o escludi una risposta"
+      },
+      "clausePlaceholder": "Cerca clausole…",
+      "clauseSearchEmpty": "Nessuna clausola trovata",
+      "collapsePosition": "Comprimi posizione",
+      "confirmDelete": "Il playbook verrà eliminato definitivamente.",
+      "contentType": {
+        "int": "Numero",
+        "singleSelect": "Selezione singola",
+        "text": "Testo"
+      },
+      "convertToExtract": "Estrai solo una risposta",
+      "convertToExtractDescription": "Questa operazione rimuove la scala dei livelli e la valutazione per questa posizione. Non può essere annullata.",
+      "convertToExtractTitle": "Convertire in sola estrazione?",
+      "convertToGraded": "Aggiungi regole di valutazione",
+      "convertToRules": "Converti in regole",
+      "createPlaybook": "Nuovo playbook",
+      "created": "Playbook creato",
+      "creatingFromStarter": "Creazione di un playbook dal modello iniziale selezionato…",
+      "customizeAnswer": "Modifica la risposta estratta",
+      "customizeAnswerHint": "Modifica la domanda o il formato della risposta.",
+      "decisionLine": "{runs, plural, one {accettate {accepted, number} · respinte {dismissed, number} · su # revisione} many {accettate {accepted, number} · respinte {dismissed, number} · su # revisioni} other {accettate {accepted, number} · respinte {dismissed, number} · su # revisioni}}",
+      "deleteFailed": "Eliminazione del playbook non riuscita",
+      "deletePlaybook": "Elimina playbook",
+      "deletePosition": "Elimina posizione",
+      "deleted": "Playbook eliminato",
+      "deletedElsewhere": "Questo playbook è stato eliminato.",
+      "derivedAutomatically": "La domanda di estrazione e il formato della risposta vengono generati da questa posizione. Non serve alcuna configurazione.",
+      "derivedQuestion": "Domanda di estrazione",
+      "derivedType": "Formato della risposta",
+      "descriptionPlaceholder": "Che cosa verifica questo playbook?",
+      "disabledBadge": "Off: ignorata nelle esecuzioni",
+      "discardChanges": "Annulla le modifiche",
+      "duplicatePosition": "Duplica posizione",
+      "empty": "Nessun playbook",
+      "emptyDescription": "Crea un playbook per esaminare i documenti rispetto ai tuoi standard.",
+      "enablePosition": "Attiva posizione",
+      "entryLabelPlaceholder": "Etichetta (facoltativa)",
+      "entryPlaceholder": "Formulazione di ripiego accettabile",
+      "entryRank": "#{index}",
+      "expandPosition": "Espandi posizione",
+      "expectation": {
+        "required": "La risposta deve essere presente",
+        "restricted": "La risposta deve essere assente"
+      },
+      "extractOnlyBadge": "Solo estrazione",
+      "extractOnlyDescription": "Nessuna valutazione: acquisisce il valore nella tabella.",
+      "extraction": "Estrazione",
+      "extractionAuto": "Automatica",
+      "extractionManual": "Manuale",
+      "fixErrorsBeforeSaving": "Correggi i campi evidenziati prima di salvare.",
+      "gradedNeedsContent": "Aggiungi almeno una regola, una voce di ripiego o una formulazione ideale.",
+      "guidanceLabel": "Aggiungi istruzioni di revisione",
+      "guidancePlaceholder": "Aggiungi un’eccezione o un’istruzione non coperta dalle regole sopra.",
+      "homeDescription": "Definisci una volta i tuoi standard di revisione, poi applicali in modo coerente a ogni documento.",
+      "idealFromClause": "Dalla libreria di clausole",
+      "idealInline": "Testo in linea",
+      "idealInlinePlaceholder": "Incolla la formulazione ideale…",
+      "idealLanguage": "Formulazione ideale",
+      "issueLabel": "Questione",
+      "issuePlaceholder": "es. Limitazione di responsabilità",
+      "lastUsed": "Ultimo utilizzo {date}",
+      "loadFailed": "Caricamento dei playbook non riuscito",
+      "loading": "Caricamento dei playbook…",
+      "manageTypes": "Gestisci i tipi…",
+      "namePlaceholder": "es. Revisione NDA",
+      "nameRequired": "Aggiungi un nome.",
+      "negotiation": {
+        "addTalkingPoint": "Aggiungi punto di discussione",
+        "escalationLabel": "Escalation",
+        "escalationPlaceholder": "Quando e a chi rivolgersi (facoltativo)",
+        "rationaleLabel": "Motivazione",
+        "rationalePlaceholder": "Perché lo vogliamo (facoltativo)",
+        "talkingPointPlaceholder": "Che cosa dire",
+        "talkingPointsLabel": "Punti di discussione",
+        "title": "Negoziazione"
+      },
+      "noPositions": "Nessuna posizione. Aggiungi la prima.",
+      "noSettledPosition": "Nessuna posizione consolidata",
+      "openInPane": "Apri playbook",
+      "optionPlaceholder": "Valore dell’opzione",
+      "optionsLabel": "Opzioni",
+      "outline": "Struttura",
+      "pendingPane": {
+        "description": "Rispondi alle domande nella chat. Dopo aver approvato il primo salvataggio, il playbook si apre qui e puoi modificarlo accanto alla conversazione.",
+        "title": "Il tuo playbook apparirà qui"
+      },
+      "positionOfTotal": "Posizione {index} di {total}",
+      "positionRemoved": "Posizione rimossa",
+      "positions": "Posizioni",
+      "recent": "Usati di recente",
+      "recommended": "Modelli di partenza consigliati",
+      "redLinePlaceholder": "Formulazione mai accettabile",
+      "referenceStandard": "Dal riferimento",
+      "removeCheck": "Rimuovi controllo",
+      "removeIdeal": "Rimuovi la formulazione ideale",
+      "removeSource": "Rimuovi la fonte {documentName}",
+      "reorderPosition": "Riordina posizione",
+      "review": {
+        "changePlaybook": "Scegli un altro playbook",
+        "extractedLabel": "Trovato:",
+        "facetTitle": "Esamina con un playbook",
+        "failed": "Revisione del documento non riuscita",
+        "fixAccepted": "Accettata",
+        "insertFailed": "Non è stato possibile inserire la clausola preferita",
+        "insertPreferred": "Inserisci la clausola preferita",
+        "launcherDescription": "Verifica questo documento rispetto a un playbook dell’organizzazione e ottieni i rilievi in linea.",
+        "matchedFallback": "Ripiego corrispondente:",
+        "noFindings": "Nessun rilievo",
+        "playbookLabel": "Playbook",
+        "playbookPlaceholder": "Scegli un playbook",
+        "reject": "Respingi",
+        "reviewAgain": "Esamina di nuovo",
+        "reviewedAgainst": "Esaminato con {name}",
+        "reviewing": "Revisione in corso…",
+        "reviewingHint": "Per i playbook di grandi dimensioni può richiedere un paio di minuti.",
+        "run": "Esamina",
+        "scrollToChange": "Vai alla modifica",
+        "viewClause": "Visualizza clausola",
+        "violatedRedLine": "Viola un limite invalicabile:"
+      },
+      "ruleNumber": "Regola {index}",
+      "rulePlaceholder": "es. Il termine di pagamento non deve superare i 30 giorni",
+      "saveFailed": "Salvataggio del playbook non riuscito",
+      "severity": {
+        "blocker": "Bloccante"
+      },
+      "severityLabel": "Gravità",
+      "staleCopy": {
+        "loaded": "È stata caricata una versione più recente di questo playbook. Ricarica prima di modificare.",
+        "unavailable": "Impossibile caricare l’ultima versione di questo playbook. Questa è l’ultima copia caricata e potrebbe non essere aggiornata."
+      },
+      "starters": {
+        "addedToast": "Playbook aggiunto",
+        "browseButton": "Sfoglia i playbook di partenza",
+        "positionCount": "{count, plural, one {# posizione} many {# posizioni} other {# posizioni}}",
+        "title": "Playbook di partenza",
+        "useStarter": "Usa questo modello di partenza"
+      },
+      "switchToAuto": "Genera domanda e formato automaticamente",
+      "switchToManual": "Personalizza domanda e formato della risposta",
+      "termKind": {
+        "enumeration": "Elenco",
+        "language": "Formulazione",
+        "parameter": "Parametro",
+        "presence": "Presenza"
+      },
+      "tier": {
+        "acceptable": "Accettabile",
+        "fallback": "Di ripiego",
+        "notAcceptable": "Non accettabile"
+      },
+      "untitledPosition": "Posizione senza titolo",
+      "updated": "Playbook aggiornato",
+      "updatedAt": "Aggiornato {date}",
+      "verdict": {
+        "additional": "Aggiuntiva",
+        "compliant": "Conforme",
+        "deviation": "Scostamento",
+        "fallback": "Di ripiego",
+        "missing": "Mancante",
+        "notApplicable": "Non applicabile"
+      },
+      "versions": {
+        "confirmRestore": "La tua bozza attuale verrà sostituita con il contenuto di questa versione.",
+        "restoreFailed": "Ripristino della versione non riuscito",
+        "restoredToast": "Versione ripristinata",
+        "versionHistory": "Cronologia delle versioni"
+      }
+    },
+    "sections": {
+      "caseLaw": {
+        "description": "Decisioni delle autorità giudiziarie e banca dati di giurisprudenza"
+      },
+      "clauses": {
+        "description": "Libreria di clausole riutilizzabili"
+      },
+      "mcp": {
+        "description": "Collega stella a strumenti esterni",
+        "title": "MCP"
+      },
+      "playbooks": {
+        "description": "Liste di controllo valutate che esaminano i documenti rispetto ai tuoi standard"
+      },
+      "skills": {
+        "title": "Skill"
+      },
+      "templates": {
+        "description": "Modelli di documento con segnaposto",
+        "title": "Modelli"
+      },
+      "tools": {
+        "description": "Skill, integrazioni e strumenti sempre disponibili che l’AI può usare in chat",
+        "title": "Strumenti"
+      },
+      "workflows": {
+        "description": "Automatizza il lavoro sui documenti con flussi di lavoro riutilizzabili in più passaggi."
+      }
+    },
+    "skills": {
+      "blueprintGallery": {
+        "cards": {
+          "answerFromSources": {
+            "blurb": "Rispondi a una domanda basandoti su fonti autorevoli.",
+            "inside": "una gerarchia di fonti · un prompt di ricerca",
+            "title": "Rispondi dalle fonti"
+          },
+          "checkAgainstRules": {
+            "blurb": "Esamina un documento e segnala ciò che non è conforme, con citazioni.",
+            "inside": "riferimenti per giurisdizione · una checklist · un prompt di revisione",
+            "title": "Verifica rispetto alle regole"
+          },
+          "intakeToDraft": {
+            "blurb": "Raccogli i fatti, poi redigi un documento.",
+            "inside": "un’intervista · documenti modello · un prompt di redazione",
+            "title": "Dall’intervista alla bozza"
+          }
+        },
+        "insideLabel": "Contenuto",
+        "startBlank": "Parti da zero",
+        "startBlankHint": "Una skill vuota, per quando sai esattamente cosa vuoi.",
+        "subtitle": "Scegli una struttura di partenza. Creiamo le cartelle e ti guidiamo nel completarle.",
+        "title": "Come deve funzionare la tua skill?"
+      },
+      "commandConflict": "Esiste già una skill con questo comando /",
+      "commandHelp": "Digitalo in chat per eseguire questa skill.",
+      "commandLabel": "Comando chat (facoltativo)",
+      "commandPlaceholder": "es. riassumi",
+      "errors": {
+        "commandInvalid": "Usa solo lettere minuscole, cifre, trattini e underscore"
+      },
+      "form": {
+        "scope": "Visibilità",
+        "scopePrivate": "Solo io",
+        "scopeTeam": "Tutti nel team"
+      }
+    }
+  },
+  "lawHome": {
+    "clearRecent": "Cancella recenti",
+    "clearRecentConfirmation": "Eliminare tutte le tue ricerche, decisioni e norme recenti in questa organizzazione? Questa azione non può essere annullata.",
+    "importFailed": "Impossibile importare la cronologia locale. È ancora salvata su questo dispositivo.",
+    "inForceFrom": "In vigore dal {date}",
+    "noRecent": "Nessuna attività recente",
+    "noSignals": "Nessuna segnalazione",
+    "prompt": "Che cosa stai cercando?",
+    "recent": "Recenti",
+    "recentCasesFilter": "Decisioni",
+    "recentLoadFailed": "Non è stato possibile caricare le attività recenti.",
+    "recentSearchFilter": "Ricerche",
+    "recentUpdateFailed": "Non è stato possibile aggiornare le attività recenti.",
+    "searchLabel": "Cerca nella banca dati giuridica",
+    "searchPlaceholder": "Numero di causa, numero dell’atto, ECLI o parole chiave",
+    "signals": "Segnalazioni",
+    "topCourts": "Dalle corti superiori"
+  },
+  "legalReader": {
+    "annotations": {
+      "askPassagePrompt": "A proposito di questo passaggio di {citation}:\n\n«{quote}»\n\n",
+      "commentPlaceholder": "Scrivi un commento…",
+      "commentText": "Testo del commento",
+      "commentedPassage": "Passaggio commentato",
+      "editComment": "Modifica commento",
+      "editedAt": "Modificato {time}",
+      "guestAuthor": "Tu",
+      "guestLimitReached": "Questa scheda può contenere fino a {count, plural, one {# evidenziazione o nota} many {# evidenziazioni e note} other {# evidenziazioni e note}}. Crea un account per salvarne altre.",
+      "guestMigrationComplete": "Evidenziazioni e note salvate.",
+      "guestMigrationFailed": "Non è stato possibile salvare alcune evidenziazioni e note. Restano in questa scheda per un altro tentativo.",
+      "guestSavePrompt": "Le tue evidenziazioni e note verranno salvate quando creerai un account gratuito.",
+      "guestStorageUnavailable": "Non è stato possibile salvare evidenziazioni e note in questa scheda.",
+      "highlight": "Evidenzia",
+      "highlightedPassage": "Passaggio evidenziato",
+      "history": {
+        "colorRestored": "Colore ripristinato",
+        "commentRemoved": "Commento rimosso",
+        "commentRestored": "Commento ripristinato",
+        "highlightRemoved": "Evidenziazione rimossa",
+        "highlightRestored": "Evidenziazione ripristinata",
+        "markChanged": "Questa evidenziazione o questo commento è stato modificato altrove, quindi è stato lasciato com’è.",
+        "markGone": "Questa evidenziazione o questo commento non esiste più.",
+        "nothingToRedo": "Niente da ripetere",
+        "nothingToUndo": "Niente da annullare",
+        "redoShortcut": "Ripeti la modifica a evidenziazione o commento",
+        "styleRestored": "Stile ripristinato",
+        "textRestored": "Testo del commento ripristinato",
+        "undoShortcut": "Annulla la modifica a evidenziazione o commento",
+        "visibilityRestored": "Condivisione ripristinata"
+      },
+      "openWithQuote": "{label}: «{quote}»",
+      "orphaned": {
+        "description": "Il testo di questo documento è stato aggiornato da quando sono stati creati: i loro passaggi non sono più stati trovati oppure ora compaiono in più punti. Non vengono mostrati nel testo.",
+        "summary": "{count, plural, one {# evidenziazione o commento non corrisponde più al testo} many {# evidenziazioni e commenti non corrispondono più al testo} other {# evidenziazioni e commenti non corrispondono più al testo}}"
+      },
+      "removeHighlight": "Rimuovi l’evidenziazione",
+      "styleHighlight": "Evidenziazione",
+      "styleSquiggly": "Ondulato",
+      "styleStrikethrough": "Barrato",
+      "visibilityShared": "Condivisa con l’organizzazione",
+      "visibilitySharedWithMatter": "Condiviso con la pratica"
+    },
+    "contents": {
+      "aiSection": "{section} (sezione generata dall’AI)",
+      "headingWithAiSection": "{heading} (sezione generata dall’AI: {section})"
+    },
+    "copyMenu": {
+      "blockQuoteWithCitation": "Citazione in blocco con riferimento",
+      "citationOnly": "Solo riferimento",
+      "citationWithQuote": "Riferimento con citazione",
+      "quoteWithCitation": "Citazione con riferimento",
+      "textOnly": "Solo testo"
+    }
+  },
+  "publicTools": {
+    "addSkill": "Aggiungi una skill",
+    "addToStella": "Aggiungi a stella",
+    "alreadyInstalled": "Questo strumento è già installato.",
+    "content": "Contenuto",
+    "contentUnavailable": "Non è stato possibile caricare il contenuto di questa skill. Visualizzalo su GitHub.",
+    "contribute": {
+      "contributingLink": "Leggi la guida per i contributi",
+      "cta": "Contribuisci",
+      "form": {
+        "authorLabel": "Nome dell’autore",
+        "authorUrlLabel": "URL dell’autore (facoltativo)",
+        "commitError": "Non è stato possibile recuperare l’ultimo commit. Incolla qui sotto lo SHA di 40 caratteri.",
+        "costLabel": "Costo",
+        "directoryLabel": "Percorso nel repository (facoltativo)",
+        "directoryPlaceholder": "skills/my-skill",
+        "inTreeReminder": "Aggiungi SKILL.md accanto al manifest nella stessa pull request.",
+        "intro": "Compila i dettagli per generare un manifest, poi apri una pull request. Non serve un account.",
+        "invalidHint": "Completa i campi obbligatori per abilitare la pull request.",
+        "jurisdictionPlaceholder": "CZ",
+        "jurisdictionsHint": "Aggiungi i codici paese ISO. Lascia vuoto per le skill indipendenti dalla giurisdizione.",
+        "jurisdictionsLabel": "Giurisdizioni",
+        "licenseLabel": "Licenza",
+        "manifestPreview": "manifest.json generato",
+        "name": "Nome della skill",
+        "openPr": "Apri una pull request su GitHub",
+        "practiceAreasLabel": "Aree di attività",
+        "repoLabel": "Repository",
+        "repoPlaceholder": "proprietario/nome o URL GitHub",
+        "resolvingCommit": "Risoluzione in corso…",
+        "revLabel": "Commit fissato",
+        "revPlaceholder": "SHA del commit di 40 caratteri",
+        "setupLabel": "Configurazione",
+        "slugHint": "Identificatore in minuscolo usato nell’URL e nel nome della cartella.",
+        "slugLabel": "Slug",
+        "sourceGithub": "Repository GitHub",
+        "sourceGithubHint": "Per skill più grandi o mantenute in modo indipendente, fissate a un commit.",
+        "sourceInTree": "In questo repository",
+        "sourceInTreeHint": "Per skill di piccole dimensioni il cui contenuto risiede qui.",
+        "sourceLabel": "Dove risiede la skill?",
+        "title": "Aggiungi una skill",
+        "useLatestCommit": "Usa l’ultimo commit"
+      },
+      "githubBody": "Le skill grandi o mantenute in modo indipendente restano nel proprio repository GitHub, fissate a un commit. Un controllo pianificato apre una pull request quando il repository upstream cambia, così la versione fissata resta aggiornata dopo la revisione.",
+      "githubTitle": "Skill fissata su GitHub:",
+      "inTreeBody": "Le skill di piccole dimensioni risiedono in questo repository accanto al proprio manifest, fino a 10 MB per voce. Il loro contenuto è servito e pacchettizzato direttamente dal catalogo.",
+      "inTreeTitle": "Cartella nel repository:",
+      "intro": "Il catalogo elenca skill, integrazioni e strumenti integrati per il lavoro legale. Chiunque può proporre una voce tramite una pull request.",
+      "licenseBody": "Ogni voce dichiara una licenza tra quelle permissive elencate di seguito. Le licenze copyleft non sono accettate, così chi effettua il self-hosting può ridistribuire liberamente.",
+      "licenseTitle": "Elenco delle licenze consentite",
+      "mcpBody": "Le integrazioni sono descritte da un manifest con l’URL del server, il tipo di autenticazione e gli ambiti richiesti. Nel catalogo non sono conservate credenziali; ogni utente fornisce le proprie nel proprio client.",
+      "mcpTitle": "Integrazioni MCP",
+      "recommendedBody": "Il badge «Consigliato» è curato dai manutentori in un file sotto controllo di versione. Non è possibile impostarlo dal sito pubblico né con la sola pull request.",
+      "recommendedTitle": "Stato consigliato",
+      "repoLink": "Sfoglia le voci del catalogo",
+      "title": "Contribuisci con uno strumento"
+    },
+    "discovery": {
+      "allBody": "Esplora flussi di lavoro riutilizzabili, fonti di dati pubbliche affidabili e funzionalità incluse in stella.",
+      "allTitle": "Tutti gli strumenti",
+      "aresBody": "Cerca un’organizzazione ceca per nome o IČO nel registro ufficiale ARES.",
+      "contractReviewBody": "Esamina i contratti commerciali clausola per clausola rispetto a un playbook di negoziazione, con scostamenti e modifiche suggerite messi chiaramente in evidenza.",
+      "editorsPick": "Scelte della redazione",
+      "exampleReview": "Esempio di revisione",
+      "featuredTitle": "Inizia da un flusso di lavoro",
+      "fromCommunity": "Dalla community",
+      "groups": {
+        "dataSources": "Fonti di dati e integrazioni",
+        "dataSourcesBody": "Collega registri ufficiali e servizi specializzati quando una pratica richiede informazioni esterne.",
+        "included": "Incluso in stella",
+        "includedBody": "Funzionalità di base pronte all’uso senza aggiungere una skill o un account separati.",
+        "skillsBody": "Flussi di lavoro legali riutilizzabili con istruzioni che puoi ispezionare prima di aggiungerli."
+      },
+      "heroBody": "Cerca per attività, giurisdizione o fonte. Puoi ispezionare ogni strumento prima di aggiungerlo al tuo spazio di lavoro.",
+      "heroTitle": "A che cosa stai lavorando?",
+      "howBody": "Una skill racchiude un metodo legale in istruzioni ispezionabili. Aggiungila una volta, poi riusa lo stesso approccio ogni volta che il compito si ripresenta.",
+      "howTitle": "Che cos’è una skill?",
+      "includedBadge": "Incluso",
+      "jurisRankBody": "Valuta l’autorevolezza dei precedenti della Corte Suprema argentina attraverso l’influenza delle citazioni e l’evoluzione dottrinale.",
+      "noResults": "Nessuno strumento corrisponde a questa ricerca.",
+      "openSkill": "Scopri come funziona",
+      "review": {
+        "aligned": "Allineato",
+        "governingLaw": "Legge applicabile",
+        "liabilityCap": "Limite di responsabilità",
+        "missing": "Non indicato",
+        "outsidePlaybook": "Fuori playbook",
+        "termination": "Recesso"
+      },
+      "searchPlaceholder": "Che cosa devi fare?",
+      "tasks": {
+        "prepareDocuments": "Preparare documenti",
+        "protectClientData": "Proteggere i dati dei clienti",
+        "researchPrecedents": "Ricercare precedenti",
+        "reviewAgreements": "Esaminare contratti",
+        "verifyOrganizations": "Verificare un’organizzazione"
+      },
+      "tasksTitle": "Oppure scegli un’attività"
+    },
+    "documentation": "Documentazione",
+    "downloadUpstream": "Scarica l’archivio upstream",
+    "installConfirm": {
+      "mcpBody": "Il connettore MCP «{name}» verrà aggiunto al tuo spazio di lavoro. Fornirai le tue credenziali in seguito dalle impostazioni MCP.",
+      "nativeToolBody": "Lo strumento integrato «{name}» verrà abilitato per il tuo spazio di lavoro.",
+      "skillBody": "La skill «{name}» verrà installata per il tuo spazio di lavoro.",
+      "title": "Aggiungere {name} al tuo spazio di lavoro?"
+    },
+    "installUnavailable": "Questo strumento non può essere installato nella tua organizzazione.",
+    "mcpConfigHint": "Dettagli di connessione indipendenti dal client. Incollali in qualsiasi client compatibile con MCP e aggiungi le tue credenziali.",
+    "metaDescription": "Sfoglia il catalogo aperto di skill, integrazioni e strumenti integrati per il lavoro legale.",
+    "missingFromCatalogue": "Questo strumento non è nel catalogo della tua organizzazione.",
+    "nativeToolInfo": "Questa è una funzionalità integrata di stella. Abilitala dal tuo spazio di lavoro per usarla in chat.",
+    "notFound": "Strumento non trovato.",
+    "practiceArea": "Area di attività",
+    "practiceAreas": {
+      "bankingFinance": "Banking e finanza",
+      "capitalMarkets": "Mercati dei capitali",
+      "commercial": "Commerciale",
+      "competition": "Concorrenza",
+      "corporate": "Societario",
+      "criminal": "Penale",
+      "dataProtection": "Protezione dei dati",
+      "disputeResolution": "Risoluzione delle controversie",
+      "employment": "Diritto del lavoro",
+      "energy": "Energia",
+      "environmental": "Ambiente",
+      "family": "Famiglia",
+      "immigration": "Immigrazione",
+      "insolvency": "Insolvenza",
+      "intellectualProperty": "Proprietà intellettuale",
+      "litigation": "Contenzioso",
+      "mergersAcquisitions": "Fusioni e acquisizioni",
+      "privateClient": "Clientela privata",
+      "publicAdministrative": "Diritto pubblico e amministrativo",
+      "realEstate": "Immobiliare",
+      "regulatory": "Regolamentare",
+      "tax": "Fiscale",
+      "technology": "Tecnologia",
+      "whiteCollarCrime": "Reati economici"
+    },
+    "tokenHelp": "Come ottenere un token",
+    "viewOnGithub": "Visualizza su GitHub"
+  },
+  "readerAnswers": {
+    "answerIn": "Rispondi in",
+    "answerInLanguage": "Rispondi in {language}",
+    "answerLanguage": "Lingua della risposta",
+    "budgetError": "Il budget per le risposte è esaurito.",
+    "documentLanguage": "Lingua del documento ({language})",
+    "expand": "Espandi risposta",
+    "explain": "Spiega",
+    "explainTurn": "Spiega il passaggio selezionato.",
+    "followUp": "Fai una domanda di approfondimento",
+    "followUpRequired": "Scrivi una domanda di approfondimento per inviarla.",
+    "invalidCitations": "{count, plural, one {Non è stato possibile verificare # citazione.} many {Non è stato possibile verificare # citazioni.} other {Non è stato possibile verificare # citazioni.}}",
+    "loading": "Generazione della risposta…",
+    "minimise": "Riduci risposta",
+    "modelError": "Il modello non è riuscito a completare questa risposta.",
+    "networkError": "La connessione è stata interrotta. Riprova.",
+    "regenerate": "Rigenera risposta",
+    "selectionError": "Seleziona il testo dalla decisione stessa.",
+    "send": "Invia domanda di approfondimento",
+    "share": "Condividi con il team",
+    "timeoutError": "La risposta è scaduta. Riprova.",
+    "title": "Risposta sul testo selezionato",
+    "waitForCurrentAction": "Attendi il completamento dell’azione in corso su questa risposta."
+  },
+  "statutes": {
+    "amendedTimes": "{count, plural, =0 {Non modificata} one {Modificata una volta} many {Modificata # volte} other {Modificata # volte}}",
+    "asOf": "Testo in vigore al",
+    "backToList": "Tutte le norme",
+    "citingDecisionHideSnippet": "Comprimi passaggio",
+    "citingDecisionMentionCount": "citata {count}×",
+    "citingDecisionOlderVersion": "Versione precedente",
+    "citingDecisionShowSnippet": "Mostra il passaggio completo",
+    "citingDecisionsCourtPlaceholder": "Tutte le autorità giudiziarie",
+    "citingDecisionsFilterPlaceholder": "Filtra le pronunce caricate",
+    "citingDecisionsNone": "Nessuna decisione cita ancora questa disposizione.",
+    "citingDecisionsSnapshotCapped": "{count, plural, one {# decisione mostrata} many {# decisioni mostrate} other {# decisioni mostrate}} (le prime {limit} per numero di menzioni di questa disposizione).",
+    "citingDecisionsSortCitations": "Menzioni di questa disposizione",
+    "citingDecisionsSortDate": "Data della decisione",
+    "citingDecisionsYear": "Anno della decisione",
+    "citingDecisionsYearOutOfRange": "Inserisci un anno compreso tra {min} e {max}.",
+    "citingDecisionsYearPlaceholder": "Tutti gli anni",
+    "columns": {
+      "act": "Atto",
+      "amendments": "Modifiche",
+      "firstVersion": "Prima versione",
+      "lastAmended": "Ultima modifica"
+    },
+    "compareAbsent": "Assente in questa versione",
+    "compareAddedLater": "Questa disposizione non esisteva ancora in questa versione.",
+    "compareClose": "Chiudi confronto",
+    "compareMoved": "Spostata:",
+    "compareMovedFrom": "Spostata qui da {provision}",
+    "compareMovedFromElsewhere": "Spostata qui da un altro punto",
+    "compareMovedTo": "Spostata in {provision}",
+    "compareMovedToElsewhere": "Spostata altrove",
+    "compareNoChanges": "Il testo è identico in entrambe le versioni.",
+    "compareNoLongerPresent": "Questa disposizione non è più presente in questa versione. È stata abrogata o rinumerata.",
+    "compareProvisionNeither": "Nessuna delle due versioni contiene questa disposizione.",
+    "compareProvisionTitle": "Modifiche a {provision} tra le versioni",
+    "compareSameVersion": "Questa è la versione attualmente visualizzata. Scegline un’altra con cui confrontarla.",
+    "compareShowUnchanged": "Mostra le disposizioni invariate",
+    "compareSideBySide": "Confronta affiancando",
+    "compareTitle": "Modifiche tra le versioni",
+    "compareUnavailable": "Non è stato possibile preparare il confronto.",
+    "compareUnstructured": "Una di queste versioni è disponibile solo come testo semplice, quindi le due non possono essere confrontate.",
+    "compareVersionMissing": "La versione con cui confrontare non è nella cronologia di questo atto.",
+    "compareWholeAct": "Confronta l’intero atto",
+    "compareWithPreviousWording": "Confronta con la formulazione precedente",
+    "compareWithVersion": "Confronta con {version}",
+    "currentWording": "Formulazione attuale",
+    "description": "Banca dati pubblica di normativa consolidata, consultabile per atto e versione.",
+    "diffInserted": "Inserito:",
+    "diffRemoved": "Soppresso:",
+    "emptyDocument": "Per questa versione non è disponibile alcun testo.",
+    "emptyState": "Nessuna norma trovata.",
+    "expression": {
+      "invalidWindow": "Date dell’editore incoerenti",
+      "promulgated": "Testo come promulgato",
+      "withdrawn": "Non più elencata dall’editore"
+    },
+    "inForceSince": "In vigore dal {date}",
+    "inForceSinceAtLeast": "In vigore dal {date} o da prima",
+    "ineligibleVersion": "{range} ({label})",
+    "leadingDecision": "Decisione di riferimento",
+    "leadingDecisionsExplanation": "La prima menzione in ciascuna decisione, ordinata per autorevolezza della citazione: citazioni ricevute ponderate, corrette in base al grado dell’autorità giudiziaria, alla polarità della citazione e all’anzianità.",
+    "noVersionInForce": "Alla data selezionata non era in vigore alcuna versione di questo atto.",
+    "openEnded": "oggi",
+    "outline": "Indice",
+    "outlineJumpLabel": "Vai a una disposizione",
+    "outlineJumpPlaceholder": "art. 10 o una rubrica",
+    "pendingChanges": "Modifiche in arrivo",
+    "pendingChangesIncomplete": "I dati dell’editore potrebbero non includere tutte le modifiche in arrivo.",
+    "provisionAbsentVersions": "{count, plural, one {Assente in questa versione dell’atto} many {Assente in queste # versioni dell’atto} other {Assente in queste # versioni dell’atto}}",
+    "provisionAskContextPrompt": "\n\nPassaggi che la applicano nelle decisioni più autorevoli:\n{passages}\n\nUsa gli strumenti di giurisprudenza per leggere integralmente una di queste decisioni o per trovare altre decisioni che citano la disposizione.",
+    "provisionAskSummarize": "Riassumi come i giudici applicano questa disposizione",
+    "provisionAskSummarizePrompt": "Riassumi come i giudici applicano {subject}, citando le pronunce su cui ti basi.",
+    "provisionDetailsFor": "Dettagli di {provision}",
+    "provisionEffectiveFrom": "in vigore dal {date}",
+    "provisionHistoryEmpty": "Non risulta documentata alcuna formulazione di questa disposizione.",
+    "provisionHistoryUnavailable": "Non è stato possibile caricare la cronologia di questa disposizione.",
+    "provisionPartTextUnavailable": "Il testo di {provisionLabel} non è disponibile",
+    "provisionPromptSubject": "{provision} di {statute} ({eli}), nella formulazione in vigore dal {date}",
+    "provisionPromptSubjectUndated": "{provision} di {statute} ({eli})",
+    "provisionRunAlsoFrom": "anche dal {date}",
+    "provisionRunShowVersions": "Mostra le versioni dell’atto per {range}",
+    "provisionRunUnchanged": "{count, plural, one {invariata in # versione dell’atto} many {invariata in # versioni dell’atto} other {invariata in # versioni dell’atto}}",
+    "provisionTextUnavailable": "Testo non disponibile per questa versione",
+    "provisionVersionsAll": "Tutte le versioni dell’atto",
+    "provisionWordingAdded": "Nuova disposizione",
+    "provisionWordingChanged": "Modificata",
+    "provisionWordingEarliest": "La più antica agli atti",
+    "publisherWindowInconsistent": "Nessuna lettura in vigore per questa data: i dati dell’editore sono incoerenti.",
+    "resolvedAlias": "Riconosciuto come {label}",
+    "restFailed": "Non è stato possibile caricare il resto dell’atto.",
+    "restLoading": "Caricamento del resto dell’atto…",
+    "searchLabel": "Cerca nelle norme",
+    "searchPlaceholder": "Numero, nome o titolo, es. 89/2012 Sb.",
+    "showCitedPartOnly": "Mostra solo la parte citata",
+    "showFullProvision": "Mostra la disposizione completa",
+    "showInText": "Mostra nel testo",
+    "sortNeedsYear": "Scegli un anno in Filtri per ordinare in base a questa colonna.",
+    "statedWindow": "Date indicate dall’editore: {range}",
+    "status": {
+      "current": "In vigore",
+      "draft": "In corso di approvazione",
+      "ended": "Non più in vigore",
+      "future": "Futura",
+      "historical": "Sostituita",
+      "neverInForce": "Mai entrata in vigore",
+      "repealed": "Abrogata",
+      "unknown": "Stato non chiaro"
+    },
+    "title": "Normativa",
+    "validity": "In vigore dal {from} al {to}",
+    "versionAlreadySelected": "Stai già visualizzando questa versione.",
+    "versionAppliedInDecision": "Versione applicata in <bdi>{court}</bdi> <bdi>{caseNumber}</bdi> (<bdi>{range}</bdi>) · {status}",
+    "versionChangesAdded": "{count, plural, one {# disposizione aggiunta} many {# disposizioni aggiunte} other {# disposizioni aggiunte}}",
+    "versionChangesChanged": "{count, plural, one {# disposizione modificata} many {# disposizioni modificate} other {# disposizioni modificate}}",
+    "versionChangesNone": "Formulazione invariata",
+    "versionChangesRemoved": "{count, plural, one {# disposizione rimossa} many {# disposizioni rimosse} other {# disposizioni rimosse}}",
+    "versionChangesWords": "{inserted, plural, one {# parola inserita} many {# parole inserite} other {# parole inserite}}, {deleted, plural, one {# parola eliminata} many {# parole eliminate} other {# parole eliminate}}",
+    "wordingVersionUnknown": "Data della versione della formulazione non disponibile"
+  }
+}

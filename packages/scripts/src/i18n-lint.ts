@@ -194,7 +194,7 @@ export const findIcuError = (value: string): string | null => {
 
 // CLDR lists a `many` cardinal that never triggers for the integer counts UI
 // strings show: it is fractional-only in cs/sk/lt (e.g. 1.5) and
-// exact-millions-only in es/fr/pt-BR (1 000 000). The `other` branch covers the
+// exact-millions-only in es/fr/it/pt-BR (1 000 000). The `other` branch covers the
 // realistic range and translators are told to omit it, so don't require it.
 const OMITTED_CARDINAL_PLURALS: Record<string, Set<string>> = {
   cs: new Set(["many"]),
@@ -202,6 +202,7 @@ const OMITTED_CARDINAL_PLURALS: Record<string, Set<string>> = {
   lt: new Set(["many"]),
   es: new Set(["many"]),
   fr: new Set(["many"]),
+  it: new Set(["many"]),
   "pt-BR": new Set(["many"]),
 };
 

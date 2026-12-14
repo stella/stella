@@ -13,6 +13,7 @@ import es from "@stll/folio-react/messages/es";
 import et from "@stll/folio-react/messages/et";
 import fr from "@stll/folio-react/messages/fr";
 import hu from "@stll/folio-react/messages/hu";
+import it from "@stll/folio-react/messages/it";
 import lt from "@stll/folio-react/messages/lt";
 import lv from "@stll/folio-react/messages/lv";
 import pl from "@stll/folio-react/messages/pl";
@@ -43,6 +44,7 @@ const FOLIO_CATALOGS = {
   et,
   fr,
   hu,
+  it,
   lt,
   lv,
   pl,

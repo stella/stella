@@ -52,6 +52,12 @@
             "value": "Diktálás a(z) ${applicationName} appba"
           }
         },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detta a ${applicationName}"
+          }
+        },
         "lt": {
           "stringUnit": {
             "state": "translated",
@@ -133,6 +139,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "${applicationName} diktálás indítása"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvia la dettatura di ${applicationName}"
           }
         },
         "lt": {

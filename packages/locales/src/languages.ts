@@ -341,7 +341,8 @@ export const LANGUAGES = [
     code: "it",
     englishName: "Italian",
     endonym: "Italiano",
-    uiAvailable: false,
+    uiAvailable: true,
+    uiLocale: "it",
   },
   {
     code: "jv",

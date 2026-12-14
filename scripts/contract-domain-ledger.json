@@ -876,10 +876,6 @@
     "reason": "Existing form UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/i18n/i18n-store.ts::supportedLanguages::domain:[\"en\",\"ar\",\"cs\",\"de\",\"es\",\"et\",\"fr\",\"hu\",\"lt\",\"lv\",\"pl\",\"pt-BR\",\"sk\"]::1",
-    "reason": "Existing supportedLanguages domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/lib/analytics/posthog-ingestion.ts::INGESTION_REQUIRED_KEYS::domain:[\"token\",\"distinct_id\",\"$cookieless_mode\"]::1",
     "reason": "Existing INGESTION_REQUIRED_KEYS domain; contract ownership pending migration."
   },

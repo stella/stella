@@ -1,0 +1,875 @@
+{
+  "aiColumns": {
+    "countSummary": "{columns} colonne × {rows} righe = {answers, plural, one {# risposta} many {# risposte} other {# risposte}}. Le risposte consumano budget.",
+    "modelRefused": "Il modello ha rifiutato di rispondere",
+    "noRowsToRun": "In questa selezione non ci sono righe idonee.",
+    "nothingFound": "Nessun risultato trovato",
+    "nothingFoundInCutDocument": "Nessun risultato trovato nella parte letta",
+    "refusedBudget": "Non eseguito: budget per le risposte non disponibile",
+    "rerunAllPage": "Riesegui tutto (questa pagina)",
+    "rerunColumnPage": "Riesegui colonna (questa pagina)",
+    "runColumnPage": "Esegui colonna (questa pagina)",
+    "runPageRows": "Esegui per {count, plural, one {# riga di questa pagina} many {# righe di questa pagina} other {# righe di questa pagina}}",
+    "runRemainingPage": "Esegui le restanti (questa pagina)",
+    "runSelectedRows": "Esegui per {count, plural, one {# riga selezionata} many {# righe selezionate} other {# righe selezionate}}",
+    "selectedRun": "Esegui le colonne AI per {count, plural, one {# riga} many {# righe} other {# righe}}",
+    "translateAnswers": "Traduci le risposte",
+    "translateDone": "{count, plural, =0 {Nessuna risposta da tradurre.} one {Tradotta # risposta.} many {Tradotte # risposte.} other {Tradotte # risposte.}}",
+    "translateFailed": "{failed, plural, one {Non è stato possibile tradurre # risposta} many {Non è stato possibile tradurre # risposte} other {Non è stato possibile tradurre # risposte}} (tradotte: {translated, number}). Riprova.",
+    "translateNoColumns": "Mostra una colonna AI per tradurne le risposte.",
+    "translatePickLanguage": "Scegli prima una lingua.",
+    "translateSelectedRows": "{count, plural, one {Traduci # riga} many {Traduci # righe} other {Traduci # righe}}",
+    "translateTable": "Traduci la tabella",
+    "translateTableScope": "Include tutti i documenti della pratica, comprese le righe nascoste dai filtri. Seleziona delle righe per tradurre solo quelle.",
+    "waitToRun": "Attendi che l’esecuzione in corso termini."
+  },
+  "avt": {
+    "anchorFacts": {
+      "about": "Informazioni sul registro dei fatti di riferimento",
+      "addFact": "Aggiungi un fatto",
+      "addFactPlaceholder": "Indica il fatto così come emerge dalle prove",
+      "addInterpretationNote": "Aggiungi nota interpretativa",
+      "busyLine": "I fatti che accetti compaiono qui.",
+      "confidenceLevels": {
+        "high": "Affidabilità alta",
+        "low": "Affidabilità bassa",
+        "medium": "Affidabilità media"
+      },
+      "description": "Prove concrete (email, messaggi, estratti conto, fatti concordati) estratte nel registro dei fatti di riferimento con cui si confrontano le affermazioni. Rivedi, modifica o aggiungi fatti a mano.",
+      "editInterpretationNote": "Modifica nota interpretativa",
+      "emptyLine": "Estrai i fatti dai documenti della pratica oppure aggiungine uno a mano.",
+      "emptyTitle": "Ancora nessun fatto di riferimento",
+      "heldDescription": "Queste estrazioni hanno un <strong>significato davvero incerto</strong>: il contenuto è provvisorio o non confermato, non semplicemente scritto a mano. Restano escluse dal punteggio finché un revisore non le conferma, modifica o riscrive. Una fonte leggibile non viene mai messa in coda solo per il suo supporto.",
+      "heldFilter": "{count, plural, one {# in attesa di revisione} many {# in attesa di revisione} other {# in attesa di revisione}}",
+      "heldForReview": "In attesa di revisione",
+      "hideSources": "Nascondi fonti",
+      "holdOutOfScoring": "Escludi dal punteggio",
+      "inScoring": "Nel punteggio",
+      "includeInScoring": "Includi nel punteggio",
+      "interpretationNote": "Nota interpretativa",
+      "interpretationNotePlaceholder": "Se il significato di questa prova è controverso, spiega perché. Lascia vuoto se non lo è.",
+      "interpretiveConfidence": "Affidabilità interpretativa",
+      "openList": "Apri elenco",
+      "record": "Registro dei fatti di riferimento",
+      "showSources": "Mostra fonti",
+      "title": "Fatti di riferimento"
+    },
+    "chronology": {
+      "claims": "{count, plural, one {# affermazione si basa su questo fatto} many {# affermazioni si basano su questo fatto} other {# affermazioni si basano su questo fatto}}",
+      "empty": "Questo elenco non contiene ancora fatti.",
+      "moreClaims": "{count, plural, one {# altra affermazione} many {# altre affermazioni} other {# altre affermazioni}}",
+      "undated": "Senza data"
+    },
+    "claimDetail": {
+      "basis": {
+        "anchorFactsDisagree": "I fatti di riferimento non concordano",
+        "conflictCount": "{count, plural, one {# conflitto} many {# conflitti} other {# conflitti}}",
+        "gap": "<strong>Nessun fatto di riferimento copre questa affermazione.</strong> È una lacuna nella documentazione, non un verdetto debole: non c’è ancora nulla con cui confrontare l’affermazione.",
+        "notVerifiable": "<strong>Non è un’affermazione verificabile.</strong> È il tipo di enunciato che nessun documento potrebbe mai dirimere: un’ipotesi controfattuale, una previsione, una dichiarazione d’intenti, una conclusione giuridica o un’affermazione troppo vaga da verificare. Viene accantonata, non valutata.",
+        "supportCount": "{count, plural, one {# sostegno} many {# sostegni} other {# sostegni}}",
+        "verdictWithheld": "Verdetto sospeso"
+      },
+      "escalatedReview": "Segnalato al gruppo che si occupa delle prove: nessun verdetto da confermare o contestare finché il conflitto di fondo non è risolto.",
+      "flagDispute": "Segnala contestazione",
+      "humanReview": "Revisione umana",
+      "interpretationCaveat": "Un fatto rilevante presenta una riserva interpretativa sostanziale: è incerto il significato della prova, non il supporto su cui è arrivata.",
+      "notVerifiable": {
+        "reopen": "Riapri → confronta con la documentazione",
+        "reopenExplanation": "<strong>Accantonata come non verificabile.</strong> Se invece è un’affermazione verificabile, riaprila: AVT mantiene la tua riclassificazione ed esegue solo il confronto con la documentazione che aveva saltato.",
+        "reopenedPending": "Riaperta come affermazione verificabile. Risulta <strong>Nessuna copertura</strong> finché il documento non viene verificato di nuovo."
+      },
+      "note": {
+        "add": "Aggiungi nota / correzione",
+        "heading": "La tua nota · {savedAt}",
+        "headingUndated": "La tua nota",
+        "placeholder": "Registra una correzione o una spiegazione. Il salvataggio associa la nota solo a questa affermazione: non cambia il verdetto né il registro dei fatti di riferimento.",
+        "saveCorrection": "Salva correzione"
+      },
+      "overridden": "Modificato manualmente",
+      "overrideNotice": "Modificato manualmente in <strong>{verdict}</strong>: l’analisi qui sotto è quella dello strumento, mostrata invariata.",
+      "overrideTooltip": "Un revisore ha registrato un verdetto diverso. L’analisi qui sotto è quella dello strumento, invariata.",
+      "overrideVerdict": "Modifica il verdetto",
+      "recordConflict": {
+        "confirmGoverningRecord": "Conferma come prevalente",
+        "description": "Due fatti di riferimento riguardano lo stesso punto (<strong>{subject}</strong>) ma non concordano. Entrambe le fonti sono <strong>ad alta affidabilità</strong>, quindi non è un problema di attendibilità: è la documentazione stessa a essere incoerente. AVT sospende il verdetto invece di assegnare un punteggio, perché scegliere una fonte al posto dell’altra è una valutazione che spetta a te registrare, non una decisione che lo strumento debba prendere in silenzio.",
+        "escalatedNotice": "Segnalato al gruppo che si occupa delle prove. Il conflitto tra fonti resta aperto e conteggiato finché non viene scelta la fonte prevalente.",
+        "flagForEvidenceTeam": "Segnala al gruppo che si occupa delle prove",
+        "governed": "Prevale <strong>{value}</strong>: l’affermazione viene valutata rispetto a questa fonte. L’altra resta agli atti.",
+        "reconcile": "Concilia la documentazione",
+        "suggestedNotice": "Si suggerisce di dare la precedenza alla fonte documentale rispetto alla versione di un testimone. Confermala oppure scegli l’altra fonte.",
+        "title": "Prove in conflitto nella documentazione",
+        "treatAsGoverningRecord": "Considera prevalente"
+      },
+      "relation": {
+        "conflicts": "In conflitto",
+        "supports": "A sostegno"
+      },
+      "reopened": "Riaperta, verifica in attesa",
+      "reopenedTooltip": "Un revisore ha riclassificato questa voce come fatto verificabile; il confronto con la documentazione è ancora in attesa.",
+      "sourceCount": "{count, plural, one {# fonte} many {# fonti} other {# fonti}}",
+      "verdictBy": "Verdetto di {model}",
+      "verdictByGenerativeModel": "Verdetto del modello generativo; il modello decisionale non l’ha risolto",
+      "whyVerdict": "Perché questo verdetto: fatti di riferimento"
+    },
+    "claimTypes": {
+      "fact": {
+        "hint": "Affermazione oggettiva e verificabile, valutata rispetto alla documentazione. Comprende le affermazioni formulate come ammissioni o negazioni: si giudica la proposizione di fondo, non le parole usate."
+      },
+      "opinion": {
+        "hint": "Un giudizio di valore o una qualificazione: nessun documento può confermarlo o smentirlo, quindi viene accantonato e non valutato.",
+        "label": "Opinione"
+      },
+      "setAside": "accantonata",
+      "unverifiable": {
+        "hint": "Un’affermazione che nessun documento potrebbe mai dirimere: un’ipotesi controfattuale, una previsione, una dichiarazione d’intenti o di convinzione, una conclusione giuridica o un’affermazione troppo vaga da verificare. Viene accantonata, non valutata. Diverso da Nessuna copertura, che indica un fatto verificabile su cui la documentazione semplicemente tace.",
+        "label": "Non verificabile"
+      }
+    },
+    "confidence": {
+      "interpretation": "Interpretazione",
+      "tooltip": "Affidabilità interpretativa: quanto è univoco il significato di questa prova. Indipendente dal supporto della fonte (scrittura a mano, scansione e simili)."
+    },
+    "confirm": {
+      "acknowledge": "Segna come preso atto",
+      "recordConflict": "Conferma la risoluzione",
+      "supported": "Conferma: pronta",
+      "verdict": "Conferma il verdetto"
+    },
+    "disposition": {
+      "contested": "Il verdetto è netto, ma l’interpretazione di un fatto rilevante è contestata: conviene controllarlo prima della conferma.",
+      "contradicted": "La documentazione si discosta da questa affermazione. Serve una valutazione umana prima che il verdetto sia definitivo.",
+      "nocover": "Nessun fatto dell’elenco riguarda ancora questo punto.",
+      "notverifiable": "Accantonata come non verificabile: la conferma è facoltativa. Riaprila qui sotto se invece è verificabile.",
+      "recordconflict": "Due documenti probatori non concordano. Scegli qui sopra quale prevale, oppure segnala il gruppo che si occupa delle prove: lo strumento non sceglie al posto tuo.",
+      "restsOnHeld": "Un fatto su cui si basa questo verdetto è in attesa di revisione: conferma che il verdetto regge anche senza di esso, oppure ricontrolla l’affermazione quando il fatto sarà stabilito.",
+      "scopeMismatch": "Un fatto citato ha un ambito diverso da quello dell’affermazione. Valuta se la risolve così com’è formulata prima di confermare il verdetto.",
+      "supported": "La documentazione conferma questa affermazione. La tua conferma attesta che lo strumento l’ha letta correttamente: nessuna valutazione discrezionale richiesta.",
+      "tension": "La documentazione la sostiene solo in parte. Valuta i fatti a sostegno e quelli in conflitto qui sopra prima che il verdetto sia definitivo.",
+      "testimonyOnly": "La documentazione conferma questa affermazione, ma nessun documento la sostiene: si fonda su una testimonianza. La tua conferma attesta che lo strumento l’ha letta correttamente; il verdetto resta contrassegnato come fondato su testimonianza.",
+      "unsourcedOnly": "La documentazione conferma questa affermazione, ma solo tramite fatti ancora privi di fonte. La tua conferma attesta che lo strumento li ha letti correttamente; i fatti restano contrassegnati come privi di fonte."
+    },
+    "documents": {
+      "claimSummary": "Smentite: {contradicted} · In contrasto: {tension} · Conflitti tra fonti: {conflicts}",
+      "empty": "Carica un documento in questa pratica per verificarlo.",
+      "kindsLoadFailed": "Non è stato possibile caricare l’indicazione se questi documenti siano testimonianze.",
+      "notVerified": "Non ancora verificato",
+      "otherList": "Verificato rispetto a un altro elenco",
+      "permissionRequired": "Per verificare i documenti ti serve il permesso di modificare questo elenco.",
+      "sizeConfirmTitle": "Verificare questo documento?",
+      "starting": "Avvio della verifica…",
+      "statusLoadFailed": "Non è stato possibile caricare lo stato di verifica di questi documenti.",
+      "testimony": "Testimonianza",
+      "testimonyAbout": "Informazioni sulla testimonianza",
+      "testimonyLine": "Contrassegna dichiarazioni di testimoni, appunti di colloqui e trascrizioni come testimonianza. I fatti che ne derivano contano come la versione di una persona, non come documentazione.",
+      "verifyAgain": "Verifica di nuovo"
+    },
+    "extraction": {
+      "busy": "Termina prima l’estrazione in corso e la relativa revisione.",
+      "confirmStart": "{units, plural, one {Avvia, # unità} many {Avvia, # unità} other {Avvia, # unità}}",
+      "dialogDescription": "Accetti o rifiuti ogni fatto prima che entri a far parte della documentazione.",
+      "dialogTitle": "Estrai i fatti dai documenti",
+      "documentsChosen": "{count, plural, one {# scelto, fino a {max}} many {# scelti, fino a {max}} other {# scelti, fino a {max}}}",
+      "documentsLabel": "Documenti da leggere",
+      "errors": {
+        "accessRevoked": "L’estrazione dei fatti si è interrotta perché l’accesso non è disponibile.",
+        "aiUnavailable": "Nessun modello AI è disponibile per leggere i documenti. Controlla le impostazioni AI dell’organizzazione.",
+        "documentMissing": "Un documento scelto o l’elenco non esiste più. Ricarica la pagina e scegli di nuovo.",
+        "enqueueFailed": "Non è stato possibile avviare l’estrazione dei fatti. Riprova.",
+        "extractionFailed": "Non è stato possibile estrarre i fatti da questi documenti.",
+        "internal": "L’estrazione dei fatti non è riuscita per un errore imprevisto.",
+        "noText": "Non è stato possibile leggere alcun testo dai documenti scelti.",
+        "sourceUnavailable": "Un documento è cambiato o è stato rimosso dopo l’avvio dell’estrazione. Scegli di nuovo i documenti.",
+        "unsupportedFormat": "Solo i file DOCX, i PDF e i file con una versione PDF possono essere letti per estrarre i fatti."
+      },
+      "extractFromDocuments": "Estrai dai documenti",
+      "failedTitle": "Estrazione dei fatti non riuscita",
+      "instructionLabel": "Cosa cercare (facoltativo)",
+      "instructionPlaceholder": "Ad esempio: pagamenti tra le parti e quando sono stati effettuati",
+      "nothingFound": "Nessun fatto trovato nei documenti scelti.",
+      "proposedTitle": "Fatti proposti",
+      "queued": "In attesa di avvio.",
+      "reviewed": "{accepted} accettati su {proposed, plural, one {# fatto proposto} many {# fatti proposti} other {# fatti proposti}}.",
+      "runSize": "{available, plural, one {Questa esecuzione usa circa {estimated} della tua # unità disponibile.} many {Questa esecuzione usa circa {estimated} delle tue # unità disponibili.} other {Questa esecuzione usa circa {estimated} delle tue # unità disponibili.}}",
+      "running": "Lettura dei documenti in corso. I fatti proposti compariranno qui per la revisione.",
+      "selectDocument": "Seleziona almeno un documento.",
+      "startFailed": "Impossibile avviare l’estrazione dei fatti",
+      "starting": "Avvio dell’estrazione dei fatti…",
+      "submit": "{count, plural, =0 {Estrai fatti} one {Estrai fatti da # documento} many {Estrai fatti da # documenti} other {Estrai fatti da # documenti}}"
+    },
+    "factTier": {
+      "testimony": {
+        "hint": "Ogni fonte non rifiutata di questo fatto è una testimonianza: dichiarazione di un testimone, nota di colloquio o trascrizione.",
+        "label": "Testimonianza"
+      },
+      "unsourced": {
+        "hint": "A questo fatto non è collegato alcun documento di origine non rifiutato; il suo supporto e la sua data descrivono la prova ma non sono una fonte.",
+        "label": "Senza fonte"
+      }
+    },
+    "gap": {
+      "addFact": "Aggiungi un fatto da un documento",
+      "addFactFailed": "Non è stato possibile aggiungere il fatto",
+      "factOffList": "Un fatto non più presente nell’elenco",
+      "linkFact": "Collega un fatto",
+      "linkFailed": "Non è stato possibile collegare il fatto",
+      "linked": "Fatti collegati",
+      "linkedMark": "Collegato",
+      "linksChanged": "I collegamenti sono cambiati dall’ultimo controllo.",
+      "noFacts": "Nessun fatto dell’elenco corrisponde.",
+      "recheck": "Ricontrolla",
+      "recheckFailed": "Non è stato possibile ricontrollare l’affermazione",
+      "searchFacts": "Cerca tra i fatti dell’elenco",
+      "sheet": {
+        "passage": "Passaggio",
+        "passageHint": "Le parole del documento che stabiliscono il fatto.",
+        "statementRequired": "Scrivi il fatto.",
+        "statementTooLong": "Un fatto può contenere al massimo {limit} caratteri.",
+        "submit": "Aggiungi e ricontrolla",
+        "title": "Aggiungi un fatto da un documento"
+      },
+      "showNextSteps": "Mostra i passaggi successivi",
+      "unlink": "Scollega {fact}"
+    },
+    "graph": {
+      "claimCount": "{count, plural, one {# affermazione} many {# affermazioni} other {# affermazioni}}",
+      "claimTitle": "Affermazione",
+      "columns": {
+        "claims": "Affermazioni",
+        "sources": "Documenti di origine",
+        "statements": "Dichiarazioni"
+      },
+      "empty": "Questo elenco non ha ancora fatti né documenti verificati.",
+      "factCount": "{count, plural, one {# fatto} many {# fatti} other {# fatti}}",
+      "factOverflow": "Sono mostrati i primi {count, plural, one {# fatto} many {# fatti} other {# fatti}} di questo elenco.",
+      "filters": {
+        "allSources": "Tutte le fonti",
+        "allVerdicts": "Tutti gli esiti",
+        "conflicts": "In conflitto",
+        "heldFacts": "Fatti sospesi",
+        "source": "Filtra per fonte",
+        "verdict": "Filtra per esito"
+      },
+      "held": "Sospeso",
+      "linkedFacts": "{count, plural, one {# fatto collegato} many {# fatti collegati} other {# fatti collegati}}",
+      "listLabel": "Grafo come elenco",
+      "loadMore": "Carica altri documenti",
+      "noMatch": "Nessun elemento corrisponde a questi filtri.",
+      "noStatements": "Nessun documento è stato ancora verificato rispetto a questo elenco.",
+      "offList": "Non più nell’elenco",
+      "relation": {
+        "conflicts": "In conflitto",
+        "governs": "Prevale",
+        "record": "Agli atti",
+        "recordConflict": "Atti in conflitto",
+        "supports": "A sostegno"
+      },
+      "unlinked": "Fatti su cui non si fonda alcuna affermazione",
+      "verifyInReview": "Verifica un documento"
+    },
+    "guidance": {
+      "escalate": "Segnala",
+      "manualJudgement": "Valutazione manuale",
+      "optional": "Facoltativo",
+      "readyToConfirm": "Pronta per la conferma"
+    },
+    "history": {
+      "actions": {
+        "acceptedRoutine": "Accettata come ordinaria",
+        "conflictReopened": "Ritirata la risoluzione del conflitto",
+        "escalated": "Segnalata al team prove",
+        "factLinked": "Collegato un fatto",
+        "factUnlinked": "Scollegato un fatto",
+        "governed": "Scelti gli atti prevalenti",
+        "noteCleared": "Nota cancellata",
+        "noteSaved": "Nota salvata",
+        "overridden": "Esito sostituito",
+        "overrideWithdrawn": "Sostituzione ritirata",
+        "rechecked": "Affermazione ricontrollata",
+        "reopened": "Riaperta come affermazione verificabile",
+        "statusCleared": "Stato di revisione cancellato",
+        "statusDisputed": "Segnata come controversa",
+        "statusNeedsEvidence": "Segnata come bisognosa di prove",
+        "statusReviewed": "Segnata come esaminata"
+      },
+      "carriedFrom": "Dall’esecuzione del {date}",
+      "carriedFromEarlier": "Da un’esecuzione precedente",
+      "empty": "Nessuna azione di revisione per ora.",
+      "filters": {
+        "allKinds": "Qualsiasi azione",
+        "allReviewers": "Qualsiasi revisore",
+        "kind": "Filtra per azione",
+        "reviewer": "Filtra per revisore"
+      },
+      "formerMember": "Ex membro",
+      "kinds": {
+        "factLink": "Collegamenti ai fatti",
+        "override": "Sostituzioni dell’esito",
+        "recheck": "Ricontrolli",
+        "recordConflict": "Risoluzioni di conflitti tra atti",
+        "reopen": "Riaperture",
+        "status": "Cambi di stato"
+      },
+      "noMatches": "Nessuna azione corrisponde a questi filtri.",
+      "none": "Nessuna azione per ora",
+      "reasonUnrecorded": "Nessuna motivazione registrata: l’azione è precedente all’obbligo di indicarla.",
+      "runButton": "Cronologia delle revisioni",
+      "runTitle": "Cronologia delle revisioni"
+    },
+    "matches": {
+      "count": "{count, plural, one {# corrispondenza} many {# corrispondenze} other {# corrispondenze}}",
+      "noNext": "Questo è l’ultimo risultato.",
+      "noPrevious": "Questo è il primo risultato.",
+      "position": "{current}/{total}"
+    },
+    "mode": {
+      "chronology": "Ordine cronologico",
+      "graph": "Grafo",
+      "label": "Mostra l’elenco come",
+      "review": "Esamina"
+    },
+    "qualifiers": {
+      "heading": "Avvertenze",
+      "recordSilent": {
+        "hint": "Non è previsto che gli atti trattino questo punto, quindi la copertura mancante non è una lacuna.",
+        "label": "Atti silenti"
+      },
+      "restsOnHeld": {
+        "hint": "Un fatto su cui si fonda questo esito è ora escluso dal calcolo del punteggio.",
+        "label": "Si basa su un fatto sospeso"
+      },
+      "scopeMismatch": {
+        "hint": "Un fatto citato riguarda un periodo, una popolazione, un luogo o una misura diversi da quelli dell’affermazione.",
+        "label": "Ambito non corrispondente"
+      },
+      "testimonyOnly": {
+        "hint": "Nessun documento agli atti sostiene i fatti su cui si fonda questo esito, e almeno uno di essi è una testimonianza.",
+        "label": "Solo testimonianze"
+      },
+      "unsourcedOnly": {
+        "hint": "Nessuno dei fatti su cui si fonda questo esito ha ancora una fonte.",
+        "label": "Solo senza fonte"
+      }
+    },
+    "reason": {
+      "escalate": "Perché il team prove ha bisogno di questo?",
+      "govern": "Perché prevalgono questi atti?",
+      "override": "Perché l’esito è «{verdict}»?",
+      "placeholder": "Spiega perché; resta nella cronologia dell’affermazione",
+      "reopen": "Perché questa affermazione può essere verificata?",
+      "required": "Indica una motivazione per registrare l’azione.",
+      "unresolveConflict": "Perché ritirare questa risoluzione?",
+      "withdrawOverride": "Perché tornare all’esito dello strumento?"
+    },
+    "recheck": {
+      "currentVerdict": "L’esito dopo il ricontrollo",
+      "runVerdict": "L’esito dell’esecuzione",
+      "summary": "Ricontrollata {checkedAt} rispetto a {count, plural, one {# fatto} many {# fatti} other {# fatti}}."
+    },
+    "review": {
+      "alreadyReopened": "Questa affermazione è già stata riaperta.",
+      "decided": "{status, select, disputed {Controversa} needsEvidence {Servono prove} other {{origin, select, bulk {Accettata come ordinaria} other {Esaminata}}}} · {decidedAt}",
+      "escalated": "Risolvi l’escalation prima di modificare la decisione di revisione.",
+      "permissionRequired": "Per rivedere le affermazioni serve il permesso di modificare questo elenco.",
+      "status": {
+        "disputed": "Controversa",
+        "needsEvidence": "Servono prove",
+        "reviewed": "Revisionato"
+      },
+      "undo": "Annulla decisione"
+    },
+    "runs": {
+      "back": "Tutti i documenti",
+      "carryOver": {
+        "openSource": "Apri l’esecuzione del {date}",
+        "outcomes": {
+          "ambiguous": "Più corrispondenze possibili",
+          "textChanged": "Formulazione modificata",
+          "unmatched": "Nessuna affermazione corrispondente",
+          "verdictChanged": "Esito modificato"
+        },
+        "summary": {
+          "carried": "{count, number} riportate",
+          "carriedAndMissed": "{carried, number} riportate · {missed, number} no",
+          "label": "Revisioni dell’esecuzione del {date}: {carried, number} riportate, {missed, number} non riportate",
+          "missed": "{count, number} non riportate"
+        }
+      },
+      "errors": {
+        "accessRevoked": "La verifica si è interrotta perché l’accesso non è disponibile.",
+        "aiUnavailable": "Nessun modello AI è disponibile per verificare i documenti. Controlla le impostazioni AI dell’organizzazione.",
+        "enqueueFailed": "Non è stato possibile avviare la verifica. Riprova.",
+        "extractionFailed": "Non è stato possibile estrarre le affermazioni di questo documento.",
+        "gradingFailed": "Non è stato possibile confrontare le affermazioni con i fatti dell’elenco.",
+        "internal": "La verifica non è riuscita per un errore imprevisto.",
+        "noText": "Non è stato possibile leggere alcun testo da questo documento.",
+        "pinContentChanged": "Il documento è cambiato dopo l’avvio della verifica. Verificalo di nuovo.",
+        "pinUnresolved": "Non è più possibile trovare la versione del documento su cui è stata avviata questa verifica.",
+        "unsupportedFormat": "Si possono verificare solo file DOCX, PDF e file con una versione PDF."
+      },
+      "evidencePinned": "Confrontate con {count, plural, one {# fatto} many {# fatti} other {# fatti}} nello stato in cui erano il {checkedAt}. Le modifiche successive all’elenco non alterano questa verifica.",
+      "failedTitle": "Verifica non riuscita",
+      "history": {
+        "label": "Cronologia delle verifiche",
+        "loadFailed": "Non è stato possibile caricare le verifiche precedenti di questo documento."
+      },
+      "inProgress": "Confronto delle affermazioni del documento con i fatti dell’elenco…",
+      "loadFailed": "Non è stato possibile caricare questa verifica.",
+      "noClaims": "Nessuna affermazione trovata in questo documento.",
+      "startFailed": "Impossibile avviare la verifica",
+      "status": {
+        "running": "Verifica in corso"
+      },
+      "unreadParts": "{count, plural, one {# parte del documento non è stata letta, quindi le sue affermazioni non sono state controllate.} many {# parti del documento non sono state lette, quindi le loro affermazioni non sono state controllate.} other {# parti del documento non sono state lette, quindi le loro affermazioni non sono state controllate.}}"
+    },
+    "save": {
+      "failed": "Non salvato",
+      "failedTitle": "La modifica non è stata salvata"
+    },
+    "scope": {
+      "checkedDocument": "Controllati solo i paragrafi <num>{range}</num>.",
+      "checkedOrdinal": "Controllati solo i paragrafi <num>{range}</num>, contati in ordine: questo documento non numera i paragrafi.",
+      "errors": {
+        "empty": "Questi paragrafi non contengono testo da controllare.",
+        "garbage": "Inserisci i numeri dei paragrafi, ad esempio 82–136.",
+        "notFound": "Questi paragrafi non sono presenti in questo documento.",
+        "numberingUnclear": "Non è possibile leggere la numerazione dei paragrafi di questo documento. Verifica l’intero documento.",
+        "required": "Inserisci i paragrafi da verificare.",
+        "reversed": "L’intervallo termina prima di iniziare.",
+        "tooWide": "Puoi verificare al massimo 500 paragrafi alla volta."
+      },
+      "example": "82–136",
+      "mark": "¶ <num>{range}</num>",
+      "noClaims": "Nessuna affermazione trovata in questi paragrafi.",
+      "showBefore": "Mostra il testo prima di ¶ {from}",
+      "verifyParagraphs": "Verifica paragrafi"
+    },
+    "staleness": {
+      "failed": "Non è stato possibile ricontrollare le affermazioni",
+      "finished": "{count, plural, one {# affermazione ricontrollata} many {# affermazioni ricontrollate} other {# affermazioni ricontrollate}}",
+      "partial": "{rechecked, number} ricontrollate, {failed, plural, one {# non riuscita} many {# non riuscite} other {# non riuscite}}",
+      "reasons": {
+        "factChanged": "Fatto modificato",
+        "factHeld": "Fatto sospeso",
+        "factRemoved": "Fatto rimosso",
+        "newFactRelated": "Nuovo fatto correlato"
+      },
+      "recheckAll": "Ricontrolla tutte",
+      "recheckLocked": "Ricontrollo in corso insieme alle altre affermazioni non aggiornate",
+      "runLine": "{count, plural, one {# affermazione potrebbe non essere aggiornata} many {# affermazioni potrebbero non essere aggiornate} other {# affermazioni potrebbero non essere aggiornate}}",
+      "running": "{count, plural, one {Ricontrollo di # affermazione…} many {Ricontrollo di # affermazioni…} other {Ricontrollo di # affermazioni…}}"
+    },
+    "states": {
+      "contradicted": {
+        "chip": "Contraddetta",
+        "label": "Contraddetta dalla documentazione"
+      },
+      "nocover": {
+        "chip": "Nessuna copertura",
+        "label": "Nessun fatto di riferimento copre questa affermazione",
+        "silentChip": "Nessuna copertura · atti silenti"
+      },
+      "notverifiable": {
+        "chip": "Non verificabile",
+        "label": "Non è un’affermazione di fatto verificabile"
+      },
+      "recordconflict": {
+        "chip": "Conflitto nella documentazione",
+        "label": "I fatti di riferimento non concordano tra loro"
+      },
+      "supported": {
+        "chip": "Confermata",
+        "label": "Confermata dalla documentazione"
+      },
+      "tension": {
+        "chip": "In contrasto",
+        "label": "In contrasto con la documentazione"
+      }
+    },
+    "verification": {
+      "acceptRoutine": "Accetta {count, plural, one {# affermazione ordinaria} many {# affermazioni ordinarie} other {# affermazioni ordinarie}}",
+      "attentionComplete": "<strong>Ogni affermazione che richiedeva una valutazione è stata definita.</strong> {count, plural, one {La # determinazione ordinaria non richiede una revisione singola.} many {Le # determinazioni ordinarie non richiedono una revisione singola.} other {Le # determinazioni ordinarie non richiedono una revisione singola.}}",
+      "attentionOpen": "<strong>{count, plural, one {# affermazione richiede} many {# affermazioni richiedono} other {# affermazioni richiedono}} la tua valutazione</strong>: conflitti e interpretazioni contestate. {routineCount, plural, one {L’altra # è ordinaria e non richiede una conferma singola.} many {Le altre # sono ordinarie e non richiedono una conferma singola.} other {Le altre # sono ordinarie e non richiedono una conferma singola.}}",
+      "claimAnnouncement": " ({state}{contested, select, true {, contestata} other {}}{reviewStatus, select, reviewed {, esaminata} disputed {, controversa} needsEvidence {, servono prove} other {}})",
+      "documentView": {
+        "label": "Vista del documento",
+        "original": "Originale",
+        "reading": "Vista di lettura"
+      },
+      "notLocated": "{count, plural, one {# affermazione non è stata individuata nell’originale} many {# affermazioni non sono state individuate nell’originale} other {# affermazioni non sono state individuate nell’originale}}",
+      "pdfTextFailed": "Non è stato possibile leggere il testo del PDF, quindi le affermazioni non sono evidenziate sulle sue pagine.",
+      "selectClaim": "Seleziona un’affermazione per esaminare la documentazione.",
+      "showQueue": "Mostra la coda",
+      "stats": {
+        "claims": "Affermazioni",
+        "needsJudgement": "Richiede valutazione",
+        "progress": "{settled}/{total}"
+      }
+    },
+    "view": {
+      "chooseList": "Scegli un elenco",
+      "createList": "Crea un elenco",
+      "evidenceList": "Fatti da",
+      "loadSample": "Carica pratica di esempio",
+      "loadSampleFailed": "Non è stato possibile caricare la pratica di esempio",
+      "loadingSample": "Caricamento della pratica di esempio…",
+      "noLists": "Questa pratica non ha elenchi",
+      "pickList": "Scegli l’elenco con i cui fatti vengono confrontati i documenti di questa pratica."
+    }
+  },
+  "inspector": {
+    "anonymization": {
+      "addPlaceholder": "Termine da anonimizzare",
+      "contextMenuAddAction": "Anonimizza selezione",
+      "deleteAction": "Elimina termine",
+      "detectedHeading": "Rilevati in questo documento ({count})",
+      "detectingMatches": "Rilevamento delle corrispondenze in questo documento…",
+      "downloadAction": "Scarica PDF anonimizzato",
+      "downloadHint": "Esporta la versione salvata come PDF con testo non selezionabile.",
+      "emptyState": "Ancora nessun termine specifico della pratica. Aggiungine uno qui sopra.",
+      "enterTerm": "Inserisci un termine da anonimizzare.",
+      "ignoreAction": "Ignora in questo documento",
+      "ignoreScopeAlways": "Ignora sempre",
+      "ignoreScopeDocument": "Ignora in questa pratica",
+      "ignoreScopeMenuAriaLabel": "Ambito da ignorare",
+      "labelPickerAriaLabel": "Etichetta della corrispondenza",
+      "labelPickerEmpty": "Nessuna etichetta corrispondente.",
+      "labelPickerPlaceholder": "Etichetta",
+      "matchCount": "{count, plural, one {# corrispondenza evidenziata} many {# corrispondenze evidenziate} other {# corrispondenze evidenziate}} in questo documento.",
+      "matchedWorkspaceTermsHeading": "Termini della pratica corrispondenti ({count})",
+      "noMatchesInDocument": "Nessuno dei termini della pratica compare in questo documento.",
+      "openFullViewHint": "Apri il file nella vista completa per vedere le evidenziazioni di anonimizzazione e il numero di corrispondenze per documento.",
+      "restoreAction": "Ripristina in questo documento",
+      "scanFailed": "La scansione non è riuscita. Riprova per rilevare le corrispondenze.",
+      "termAddedToast": "«{value}» aggiunto ai termini di anonimizzazione della pratica.",
+      "termMatchCountAriaLabel": "Trovato {count, plural, one {# volta} many {# volte} other {# volte}} in questo documento.",
+      "title": "Vocabolario di anonimizzazione",
+      "unsupportedVisualContent": "Questo file contiene immagini o grafica vettoriale che non possono essere controllate alla ricerca di testo sensibile. L’esportazione non è disponibile.",
+      "waitForMatches": "Attendi il termine della scansione di anonimizzazione.",
+      "workspaceTermsHeading": "Termini della pratica ({count})"
+    },
+    "audioUnplayable": "Questa registrazione non può essere riprodotta qui. Scaricala per ascoltarla.",
+    "closeAllTabs": "Chiudi {count, plural, one {# scheda} many {tutte le # schede} other {tutte le # schede}}",
+    "closeOtherTabs": "Chiudi {count, plural, one {# altra scheda} many {# altre schede} other {# altre schede}}",
+    "closeTab": "Chiudi <bdi>{name}</bdi>",
+    "conversionRefusal": {
+      "legacyFormat": "Questo è un file {format} legacy. Salvalo di nuovo come {replacementExtension} per convertirlo.",
+      "noPreviewDecodingOff": "Questo server non genera anteprime delle immagini {format}. Scarica il file per aprirlo.",
+      "noPreviewUnreadable": "Non è possibile leggere questa immagine {format} per creare un’anteprima. Scarica il file per aprirlo.",
+      "unsupportedEncoding": "Questo documento usa la codifica {encoding}, non supportata, quindi non può essere convertito.",
+      "unsupportedField": "Questo documento contiene {fieldType}, che non può essere convertito.",
+      "unsupportedReference": "Questo documento rimanda a una risorsa esterna in {element} {attribute}, quindi non può essere convertito."
+    },
+    "enterGroupName": "Inserisci un nome per il gruppo.",
+    "external": {
+      "confirmDescription": "Stai per visitare un sito web esterno.",
+      "confirmTitle": "Aprire il link esterno?",
+      "openLink": "Apri link",
+      "openOriginal": "Apri originale",
+      "unavailable": "Il sito di riferimento non consente un’anteprima sicura. Se lo strumento ha restituito il testo del documento, appare qui; altrimenti apri l’originale."
+    },
+    "facet": {
+      "anonymization": "Anonimizzazione"
+    },
+    "fileParts": {
+      "archiveUnreadable": "Non è stato possibile leggere questo archivio.",
+      "back": "Torna all’elenco",
+      "download": "Scarica {fileName}",
+      "noFilesInside": "Non ci sono file all’interno.",
+      "noPreview": "Questo tipo di file non ha anteprima. Scaricalo o salvalo in una pratica.",
+      "notConverted": "Non è stato possibile convertire questo file per l’anteprima. Scaricalo o salvalo in una pratica.",
+      "open": "Apri {fileName}",
+      "search": "Trova un file per nome o cartella",
+      "unavailable": {
+        "encrypted": "Protetto da password, non può essere aperto",
+        "link": "Un collegamento a un altro file, non seguito",
+        "tooLarge": "Troppo grande per essere aperto",
+        "unreadable": "Danneggiato, non può essere aperto",
+        "unsupported": "Compresso in un modo che non può essere aperto"
+      }
+    },
+    "firstSourceReached": "Questa è la prima fonte.",
+    "groups": {
+      "addContext": "Aggiungi contesto",
+      "chatMoveDescription": "<bdi>{chatName}</bdi> verrà raggruppata sotto <bdi>{matterName}</bdi>. Aggiungi la pratica al contesto della chat perché possa usarne i file e le informazioni.",
+      "chatMoveTitle": "Aggiungere questa pratica alla chat?",
+      "collapse": "Comprimi {groupName}",
+      "color": "Colore del gruppo",
+      "colorOption": "Colore {number}",
+      "copyIntoMatter": "Copia nella pratica",
+      "expand": "Espandi {groupName}",
+      "fileMoveDescription": "<bdi>{fileName}</bdi> appartiene a <bdi>{sourceMatterName}</bdi>. Copialo in <bdi>{matterName}</bdi>, oppure raggruppa lì la scheda esistente senza copiare il file.",
+      "fileMoveTitle": "Copiare questo file nella pratica?",
+      "groupOnly": "Solo raggruppa",
+      "moveToGroup": "Sposta nel gruppo",
+      "name": "Nome del gruppo",
+      "newGroup": "Nuovo gruppo",
+      "remove": "Separa le schede",
+      "rename": "Rinomina il gruppo",
+      "saveFailed": "Non è stato possibile salvare i gruppi di schede su questo browser.",
+      "tabCount": "{count, plural, one {# scheda} many {# schede} other {# schede}}",
+      "ungroup": "Rimuovi dal gruppo"
+    },
+    "hidePane": "Nascondi pannello",
+    "lastSourceReached": "Questa è l’ultima fonte.",
+    "mailbox": {
+      "messages": "Messaggi",
+      "noMessages": "Questa casella non contiene messaggi.",
+      "search": "Cerca messaggi",
+      "truncated": "Sono elencati solo i primi {count, number} messaggi.",
+      "unreadable": "Non è stato possibile leggere questa casella."
+    },
+    "matterPicker": {
+      "allMatters": "Tutte le pratiche",
+      "description": "Scegli le pratiche da cui questa chat può attingere.",
+      "empty": "Nessuna pratica disponibile.",
+      "noMatter": "Nessuna pratica",
+      "searchPlaceholder": "Cerca pratiche o clienti…",
+      "title": "Contesto della pratica"
+    },
+    "metadata": {
+      "aiExtractedHeading": "Estratto dall’AI",
+      "browserDownload": {
+        "downloaded": "Scaricato",
+        "file": "Indirizzo del file",
+        "page": "Scaricato da"
+      },
+      "documentProperties": {
+        "empty": "Questo file non registra proprietà proprie",
+        "heading": "Proprietà del file",
+        "keys": {
+          "application": "Applicazione",
+          "applicationVersion": "Versione dell’applicazione",
+          "characters": "Caratteri",
+          "company": "Azienda",
+          "contentStatus": "Stato del contenuto",
+          "createdAt": "Creato",
+          "description": "Commenti",
+          "editingMinutes": "Tempo di modifica totale",
+          "keywords": "Parole chiave",
+          "lastModifiedBy": "Ultimo salvataggio di",
+          "lastPrintedAt": "Stampato",
+          "manager": "Responsabile",
+          "modifiedAt": "Modificato",
+          "pages": "Pagine",
+          "paragraphs": "Paragrafi",
+          "producer": "Produttore PDF",
+          "revision": "Numero di revisione",
+          "slides": "Diapositive",
+          "subject": "Oggetto",
+          "template": "Modello",
+          "title": "Titolo",
+          "words": "Parole"
+        },
+        "passwordProtected": "Il file è protetto da password, quindi non è possibile leggerne le proprietà",
+        "saveFailed": "Non è stato possibile salvare questa proprietà.",
+        "tooLarge": "Il file è troppo grande per leggerne le proprietà",
+        "unreadable": "Non è stato possibile leggere le proprietà del file",
+        "unsupportedFormat": "Questo tipo di file non contiene proprietà del documento"
+      },
+      "lastUpdatedBy": "Ultimo aggiornamento di",
+      "matterColumnsHeading": "Informazioni sulla pratica",
+      "noMatterColumns": "Nessuna informazione registrata su questo documento",
+      "similarDocuments": {
+        "heading": "Documenti simili",
+        "similarity": "{percent} simile"
+      },
+      "stellaHeading": "Archiviato in stella",
+      "versionCurrent": "v{version} (corrente)"
+    },
+    "moveToMain": "Sposta nella vista principale",
+    "moveToSide": "Sposta nel pannello laterale",
+    "openChat": "Apri chat",
+    "openTabs": "Schede aperte ({count, number})",
+    "reopenTab": "Riapri {name}",
+    "resizePane": "Ridimensiona il riquadro",
+    "review": {
+      "acceptChange": "Accetta modifica",
+      "acceptFinding": "Accetta rilievo",
+      "addNote": "Aggiungi commento per la controparte",
+      "addNotePlaceholder": "Ciò che la controparte deve vedere",
+      "addNoteSubmit": "Aggiungi commento",
+      "addReference": "Aggiungi {name} come documento di riferimento",
+      "allDecided": "Ogni rilievo qui è stato deciso.",
+      "basisCombined": "{count, plural, one {Revisione rispetto a {name} e confronto con # documento di riferimento} many {Revisione rispetto a {name} e confronto con # documenti di riferimento} other {Revisione rispetto a {name} e confronto con # documenti di riferimento}}",
+      "basisDivider": "e / o",
+      "basisPlaybook": "Revisione rispetto a {name}",
+      "basisReferences": "{count, plural, one {Confronto con # documento di riferimento} many {Confronto con # documenti di riferimento} other {Confronto con # documenti di riferimento}}",
+      "basisToggle": "Che cosa è stato confrontato",
+      "changeBasis": "Cambia base di revisione",
+      "chatDraft": {
+        "finding": "Rilievo:",
+        "impact": "Impatto:",
+        "issue": "Questione:",
+        "question": "Come riscriveresti il documento su questo punto?",
+        "rationale": "Motivazione:"
+      },
+      "checks": "Verifiche:",
+      "commentFailed": "Non è stato possibile aggiungere il commento",
+      "completePositionIssues": "Inserisci una questione per ogni posizione selezionata.",
+      "decidedCount": "{count, number} decise",
+      "decision": "Decisione",
+      "decisionFailed": "Non è stato possibile registrare la tua decisione",
+      "decisions": {
+        "accepted": "Accettato",
+        "dismissed": "Respinto"
+      },
+      "dismissFinding": "Ignora rilievo",
+      "documentChanged": "Questo documento è cambiato dopo questa revisione.",
+      "documentCutNotice": "<strong>{documentName} non è stato letto per intero.</strong> È troppo lungo per questo modello, quindi circa il {percent} del testo è stato escluso. Una posizione senza risposta viene segnalata per la revisione, perché la risposta potrebbe trovarsi nella parte esclusa.",
+      "documentTooLarge": "Questo documento è troppo lungo perché questo modello ne legga una parte sufficiente. Prova un modello con una finestra di contesto più ampia.",
+      "documentsTooLarge": "Questi documenti sono troppo lunghi perché questo modello li legga insieme. Usa meno documenti o documenti più brevi, oppure prova un modello con una finestra di contesto più ampia.",
+      "enterNote": "Scrivi prima un commento.",
+      "export": {
+        "counterparty": "Scarica per la controparte",
+        "counterpartyFailed": "Impossibile esportare il documento",
+        "counterpartyHint": "Il documento salvato con le modifiche tracciate, senza le note interne di revisione",
+        "counterpartyUnavailable": "Apri il documento per esportarlo",
+        "csv": "CSV",
+        "docx": "Word (.docx)",
+        "exporting": "Esportazione in corso",
+        "internal": "Memoria interna",
+        "internalHint": "Rilievi, motivazioni e riferimenti",
+        "xlsx": "Excel (.xlsx)"
+      },
+      "failed": "Revisione del documento non riuscita",
+      "filterCoverage": "Copertura",
+      "filterDeviations": "Scostamenti",
+      "fixesWithheldNotice": "Per questa revisione non sono state create modifiche proposte perché ha usato un documento di riferimento di una pratica non disponibile alla persona che l’ha eseguita. I rilievi non sono interessati.",
+      "flag": "Segnala",
+      "flaggedPositions": "{total, plural, one {{flagged, number} posizione segnalata su #} many {{flagged, number} posizioni segnalate su #} other {{flagged, number} posizioni segnalate su #}}",
+      "fromChat": "Dalla chat",
+      "fromThisMatter": "Da questa pratica",
+      "history": {
+        "backToLatest": "Torna all’ultima",
+        "decided": "{decided, number} decise su {total, number}",
+        "fromTable": "Dalla tabella",
+        "references": "{count, plural, one {# riferimento} many {# riferimenti} other {# riferimenti}}"
+      },
+      "impact": {
+        "favourable": "Favorevole",
+        "neutral": "Nessun effetto",
+        "unfavourable": "Sfavorevole"
+      },
+      "impactForSide": {
+        "favourable": "Migliore per {role}",
+        "neutral": "Nessun effetto per {role}",
+        "unfavourable": "Peggiore per {role}"
+      },
+      "insufficientEvidence": "I documenti forniti non offrono elementi sufficienti per questo argomento.",
+      "marginNotes": {
+        "above": "{count, number} sopra",
+        "below": "{count, number} sotto",
+        "documentNotRead": "Apri il documento nel riquadro principale per affiancare i rilievi al testo.",
+        "label": "Rilievi accanto alle clausole a cui si riferiscono",
+        "unanchored": "Non collegato a una clausola"
+      },
+      "noEditor": "Apri il documento per accettare le modifiche",
+      "noMaterialDifferences": "Nessuna differenza sostanziale rilevata",
+      "noPassage": "Nessun passaggio",
+      "noPlaybooksMatch": "Nessun playbook corrispondente.",
+      "notCompared": "Non confrontata",
+      "notComparedCount": "Non confrontate: {count, number}",
+      "noteAdded": "Commento aggiunto per la controparte",
+      "noteBlockedChecking": "stella sta ancora verificando se questo documento può essere modificato in sicurezza. Il tuo commento è conservato; riprova tra un momento.",
+      "noteBlockedCollaboration": "La sessione di modifica condivisa si sta ancora aprendo. Il tuo commento è conservato; riprova tra un momento.",
+      "noteBlockedOpening": "Il documento si sta ancora aprendo. Il tuo commento è conservato; riprova tra un momento.",
+      "noteBlockedReadOnly": "Questo documento condiviso è aperto in sola lettura. Il tuo commento è conservato; riprova quando potrai modificarlo.",
+      "noteNotAdded": "Commento non aggiunto",
+      "openPlaybooks": "Apri i playbook",
+      "pane": {
+        "document": "Riquadro: rilievi accanto al documento",
+        "margin": "Margine: rilievi accanto alle loro clausole",
+        "review": "Principale: rilievi nel riquadro largo"
+      },
+      "passageUnavailable": "Testo di riferimento non disponibile",
+      "passagesCount": "{count, plural, one {# passaggio} many {# passaggi} other {# passaggi}}",
+      "passagesToggle": "Passaggi",
+      "pendingCount": "{count, plural, one {# in sospeso} many {# in sospeso} other {# in sospeso}}",
+      "perspective": {
+        "neutral": "Non specificato",
+        "other": "Altro…",
+        "otherPlaceholder": "Il ruolo come lo indica il documento",
+        "title": "Assistiamo"
+      },
+      "playbookDeleted": "Questo playbook non esiste più; la revisione è conservata come documentazione.",
+      "playbookOutdated": "Esiste una versione approvata più recente di questo playbook.",
+      "playbookSection": "Playbook",
+      "presence": {
+        "absent": "No",
+        "present": "Sì"
+      },
+      "progressPositions": "{total, plural, one {{completed, number} posizione su #} many {{completed, number} posizioni su #} other {{completed, number} posizioni su #}}",
+      "proposedChange": "Modifica proposta",
+      "proposing": "Proposta di posizioni… {count, number}",
+      "readOnlyRun": "Decise in questa esecuzione",
+      "recommendation": "Raccomandazione:",
+      "referenceDocument": "Documento di riferimento",
+      "referenceLimitReached": "Limite di riferimenti raggiunto",
+      "referencePlaceholder": "Cerca documenti di riferimento",
+      "referencesCount": "{count, number}/{max, number}",
+      "referencesDisagree": "I riferimenti divergono",
+      "referencesSection": "Documenti di riferimento",
+      "removeReference": "Rimuovi il riferimento {name}",
+      "reopen": "Riapri",
+      "results": "Risultati della revisione",
+      "reviewAgain": "Esegui un’altra revisione",
+      "reviewPositionsFirst": "Esamina prima le posizioni",
+      "reviewing": "Revisione in corso…",
+      "reviewingHint": "Per i documenti di grandi dimensioni può richiedere un paio di minuti.",
+      "run": "Avvia la revisione",
+      "saveAsPlaybook": "Salva come playbook",
+      "saveAsPlaybookFailed": "Impossibile salvare questa revisione come playbook",
+      "savedAsPlaybook": "Salvata come playbook",
+      "searchPlaybooks": "Cerca playbook",
+      "selectPositionFirst": "Seleziona almeno una posizione.",
+      "selectReviewBasis": "Scegli un playbook o aggiungi un documento di riferimento.",
+      "selectReviewPositionOrReference": "Scegli un playbook con posizioni attive o aggiungi un documento di riferimento.",
+      "showInDocument": "Mostra nel documento",
+      "sizeConfirmStart": "Avvia la revisione",
+      "sizeConfirmTitle": "Revisione di grandi dimensioni",
+      "skipReason": {
+        "dealSpecificValue": "Valore specifico dell’operazione",
+        "lowerWeight": "Minore rilievo commerciale",
+        "structural": "Differenza strutturale"
+      },
+      "standardColumn": "Standard",
+      "standardColumnFrom": "Standard ({name})",
+      "suggestionSkipped": "Non corrisponde più al documento",
+      "suggestionStaged": "Inserita nel documento come revisione",
+      "summary": {
+        "forParty": "per {role}",
+        "noSide": "nessuna parte",
+        "proposedFromReferences": "posizioni proposte a partire dai riferimenti",
+        "unnamedReferences": "{count, plural, one {# documento di riferimento} many {# documenti di riferimento} other {# documenti di riferimento}}"
+      },
+      "tableRunNotice": {
+        "openFullReview": "<link>Una revisione completa di questa versione</link>, con collegamenti e modifiche proposte, è disponibile nella cronologia delle revisioni.",
+        "origin": "<strong>Da un’esecuzione su tabella.</strong> Questi rilievi sono stati valutati sui valori estratti per la tabella, quindi non rimandano al documento e non includono modifiche proposte.",
+        "runAnotherReview": "Per ottenere collegamenti e modifiche proposte, usa <action>{label}</action>."
+      },
+      "targetAsReference": "Il documento in revisione non può essere riferimento di sé stesso.",
+      "targetColumn": "Questo documento",
+      "targetDocument": "Documento da esaminare",
+      "title": "Esamina il documento",
+      "topicsTitle": "Che cosa deve coprire questa revisione?",
+      "why": "Perché",
+      "whyItMatters": "Perché è rilevante:"
+    },
+    "showPane": "Mostra pannello",
+    "swapViews": "Scambia vista principale e laterale",
+    "title": "Ispettore",
+    "transcribe": {
+      "action": "Trascrivi",
+      "failed": {
+        "changed": "La registrazione è cambiata durante la trascrizione. Riprova.",
+        "generic": "Non è stato possibile trascrivere la registrazione. Riprova.",
+        "noSpeech": "In questa registrazione non è stato rilevato alcun parlato.",
+        "provider": "Nessun modello di trascrizione è disponibile per la tua organizzazione. Chiedi a un amministratore di configurarne uno nelle impostazioni AI.",
+        "tooLong": "Questa registrazione è troppo lunga per essere trascritta.",
+        "unsupported": "Il formato di questa registrazione non può essere trascritto."
+      },
+      "progress": "Trascrizione in corso… {percent, number}%",
+      "saved": "Trascrizione salvata come {fileName}"
+    }
+  }
+}

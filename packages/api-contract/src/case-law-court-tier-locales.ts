@@ -50,6 +50,12 @@ export const COURT_TIER_LOCALIZED_LABELS = {
     regional: "Ítélőtáblák és törvényszékek",
     supreme: "Legfelsőbb bíróságok",
   },
+  it: {
+    constitutional: "Corti costituzionali",
+    other: "Altre corti",
+    regional: "Corti d’appello e tribunali",
+    supreme: "Corti supreme",
+  },
   lt: {
     constitutional: "Konstituciniai teismai",
     other: "Kiti teismai",

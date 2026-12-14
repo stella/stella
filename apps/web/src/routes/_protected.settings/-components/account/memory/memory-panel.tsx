@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Button } from "@stll/ui/button";
 import { Field, FieldLabel } from "@stll/ui/field";
+import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import {
   Select,
   SelectItem,
@@ -16,7 +17,6 @@ import {
 } from "@stll/ui/select";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
-import { MatterOptionLabel } from "@/components/matter-option-label";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";

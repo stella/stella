@@ -74,6 +74,7 @@ export const DESKTOP_DICTATION_TRANSLATION_LANGUAGES = [
   "et",
   "fr",
   "hu",
+  "it",
   "lt",
   "lv",
   "pl",

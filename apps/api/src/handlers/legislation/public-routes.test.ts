@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import nodePath from "node:path";
 
+import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
@@ -15,8 +16,10 @@ import { env } from "@/api/env";
 import { publicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import { createHttpApp } from "@/api/http/app";
+import { mount } from "@/api/http/route";
 import { LIMITS } from "@/api/lib/limits";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { publicCorpusLiveReadAdmission } from "@/api/lib/rate-limit/public-corpus-live-read";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
@@ -24,7 +27,11 @@ const testState = createTestState({ file: import.meta.path, config: env });
 
 const server = serveForTest(
   createHttpApp({
-    routes: publicLegislationRoute,
+    routes: mount([publicLegislationRoute], {
+      prefix: STELLA_API_VERSION_PREFIX,
+      // The shard route asks for its live read's budgets before it answers.
+      middleware: [publicCorpusLiveReadAdmission([])],
+    }),
     middleware: [errorBoundary],
   }),
 );
@@ -58,7 +65,7 @@ describe("public statute routes", () => {
       ];
       for (const url of urls) {
         const response = await server.fetch(
-          new Request(`http://localhost${url}`),
+          new Request(`http://localhost/v1${url}`),
         );
         expect(response.status).toBe(PUBLIC_COUNTRY_UNAVAILABLE_STATUS);
         expect(await response.json()).toMatchObject({
@@ -75,7 +82,9 @@ describe("public statute routes", () => {
       "/law/statutes?country=AUT",
       "/law/statutes/facets?country=AUT",
     ];
-    const requests = urls.map((url) => new Request(`http://localhost${url}`));
+    const requests = urls.map(
+      (url) => new Request(`http://localhost/v1${url}`),
+    );
     const search = await searchLegislationHandler(
       { jurisdiction: "AUT", query: "synthetic" },
       () => panic("Unavailable country must not reach the database"),
@@ -111,17 +120,17 @@ describe("public statute routes", () => {
 
     try {
       const absent = await server.fetch(
-        new Request("http://localhost/law/absent-route"),
+        new Request("http://localhost/v1/law/absent-route"),
       );
       const absentBody = await absent.text();
       const searchRequest = (body: string) =>
-        new Request("http://localhost/law/statutes/search", {
+        new Request("http://localhost/v1/law/statutes/search", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body,
         });
       for (const [label, request] of [
-        ["list", new Request("http://localhost/law/statutes?country=CZE")],
+        ["list", new Request("http://localhost/v1/law/statutes?country=CZE")],
         [
           "search",
           searchRequest(JSON.stringify({ country: "CZE", query: "text" })),
@@ -130,7 +139,7 @@ describe("public statute routes", () => {
         ["malformed search", searchRequest("{}")],
         [
           "malformed by-eli",
-          new Request("http://localhost/law/statutes/by-eli"),
+          new Request("http://localhost/v1/law/statutes/by-eli"),
         ],
       ] as const) {
         const response = await server.fetch(request);
@@ -148,7 +157,7 @@ describe("public statute routes", () => {
 
   test("rejects a document id that is not a UUID before handler execution", async () => {
     const response = await server.fetch(
-      new Request("http://localhost/law/statutes/not-a-uuid"),
+      new Request("http://localhost/v1/law/statutes/not-a-uuid"),
     );
 
     expect(response.status).toBe(422);
@@ -156,7 +165,7 @@ describe("public statute routes", () => {
 
   test("requires the country a statute listing is scoped to", async () => {
     const response = await server.fetch(
-      new Request("http://localhost/law/statutes"),
+      new Request("http://localhost/v1/law/statutes"),
     );
 
     expect(response.status).toBe(422);
@@ -164,7 +173,7 @@ describe("public statute routes", () => {
 
   test("rejects a point-in-time read with no identifier", async () => {
     const response = await server.fetch(
-      new Request("http://localhost/law/statutes/by-eli"),
+      new Request("http://localhost/v1/law/statutes/by-eli"),
     );
 
     expect(response.status).toBe(422);
@@ -173,7 +182,7 @@ describe("public statute routes", () => {
   test("rejects an asOf that is not a calendar date", async () => {
     const response = await server.fetch(
       new Request(
-        "http://localhost/law/statutes/by-eli?eli=CZ%2F2012%2F89&asOf=yesterday",
+        "http://localhost/v1/law/statutes/by-eli?eli=CZ%2F2012%2F89&asOf=yesterday",
       ),
     );
 
@@ -183,7 +192,7 @@ describe("public statute routes", () => {
   test("rejects a resolve batch past its limit before handler execution", async () => {
     const work = { country: "CZE", eli: "CZ/2012/89", asOf: "2021-01-01" };
     const response = await server.fetch(
-      new Request("http://localhost/law/statutes/resolve", {
+      new Request("http://localhost/v1/law/statutes/resolve", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -202,7 +211,7 @@ describe("public statute routes", () => {
     // Without the ordering in the route file, the literal segment lands on
     // `/statutes/:documentId` and the UUID schema answers 422 instead.
     const response = await server.fetch(
-      new Request("http://localhost/law/statutes/by-slug/89-2012-sb"),
+      new Request("http://localhost/v1/law/statutes/by-slug/89-2012-sb"),
     );
 
     // No country: the resolver's own schema rejects it, so the request did
@@ -213,7 +222,7 @@ describe("public statute routes", () => {
   test("rejects a slug read with an asOf that is not a calendar date", async () => {
     const response = await server.fetch(
       new Request(
-        "http://localhost/law/statutes/by-slug/89-2012-sb?country=CZE&asOf=yesterday",
+        "http://localhost/v1/law/statutes/by-slug/89-2012-sb?country=CZE&asOf=yesterday",
       ),
     );
 
@@ -223,7 +232,7 @@ describe("public statute routes", () => {
   test("rejects a slug longer than the column can hold", async () => {
     const response = await server.fetch(
       new Request(
-        `http://localhost/law/statutes/by-slug/${"a".repeat(257)}?country=CZE`,
+        `http://localhost/v1/law/statutes/by-slug/${"a".repeat(257)}?country=CZE`,
       ),
     );
 
@@ -233,7 +242,7 @@ describe("public statute routes", () => {
   test("rejects a provision-history anchor on a non-UUID document", async () => {
     const response = await server.fetch(
       new Request(
-        "http://localhost/law/statutes/not-a-uuid/provisions/p-1/history",
+        "http://localhost/v1/law/statutes/not-a-uuid/provisions/p-1/history",
       ),
     );
 
@@ -243,7 +252,7 @@ describe("public statute routes", () => {
   test("rejects a list cursor that is not a title/id pair", async () => {
     const response = await server.fetch(
       new Request(
-        "http://localhost/law/statutes?country=CZE&cursor=not-a-cursor",
+        "http://localhost/v1/law/statutes?country=CZE&cursor=not-a-cursor",
       ),
     );
 
@@ -258,7 +267,7 @@ describe("public statute routes", () => {
     for (const country of ["CZE", "CZ", "cze", "Česko", "Czech Republic"]) {
       const response = await server.fetch(
         new Request(
-          `http://localhost/law/statutes?country=${encodeURIComponent(country)}&cursor=not-a-cursor`,
+          `http://localhost/v1/law/statutes?country=${encodeURIComponent(country)}&cursor=not-a-cursor`,
         ),
       );
 
@@ -269,9 +278,9 @@ describe("public statute routes", () => {
 
   test("a country nothing spells names the forms that are accepted", async () => {
     const urls = [
-      "http://localhost/law/statutes?country=Freedonia",
-      "http://localhost/law/statutes/shelf?country=Freedonia",
-      "http://localhost/law/statutes/by-slug/89-2012-sb?country=Freedonia",
+      "http://localhost/v1/law/statutes?country=Freedonia",
+      "http://localhost/v1/law/statutes/shelf?country=Freedonia",
+      "http://localhost/v1/law/statutes/by-slug/89-2012-sb?country=Freedonia",
     ];
 
     for (const url of urls) {
@@ -314,7 +323,7 @@ describe("public statute routes", () => {
     expect(source).not.toContain("scopedDb");
     expect(source).not.toContain("loadSearchConfigs:");
     const response = await server.fetch(
-      new Request("http://localhost/law/statutes/search", {
+      new Request("http://localhost/v1/law/statutes/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

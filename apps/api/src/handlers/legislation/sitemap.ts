@@ -1,20 +1,26 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
-import { PUBLIC_LEGISLATION_PAGE_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import {
+  isPublicLegislationPageCountry,
+  PUBLIC_LEGISLATION_PAGE_COUNTRIES,
+} from "@stll/api-contract/legislation-publication";
 import { classifyFailure } from "@stll/errors";
 
 import { legislationDocuments, statuteSitemapShards } from "@/api/db/schema";
 import {
   projectStatuteSitemapShard,
   projectStatuteSitemapStatute,
+  statuteSitemapStatutesSuccessResponseSchema,
 } from "@/api/handlers/legislation/catalog-response";
+import { isHttpStatusResponse, status } from "@/api/http/status";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { publicLawCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
 import {
   SITEMAP_ALL_BUCKET,
   statuteBucketSql,
+  statuteSitemapBodyServableSql,
   statuteWorksQuery,
 } from "@/api/lib/legal-search/statute-sitemap-shard-sql";
 import type {
@@ -23,7 +29,9 @@ import type {
 } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
+import type { AdmitLiveRead } from "@/api/lib/rate-limit/public-corpus-live-read";
 
 const SITEMAP_COUNTRY_PATTERN = "^[a-z]{2,3}$";
 const SITEMAP_BUCKET_PATTERN = "^(?:all|[0-9]{2})$";
@@ -154,7 +162,7 @@ export const statuteSitemapShardQuery = ({
     conditions.push(sql`${statuteBucketSql} = ${bucket}`);
   }
 
-  const works = statuteWorksQuery(tx, conditions).as("works");
+  const works = statuteWorksQuery(conditions).as("works");
 
   return tx
     .select({
@@ -168,9 +176,70 @@ export const statuteSitemapShardQuery = ({
     .limit(LIMITS.statuteSitemapShardUrlLimit + 1);
 };
 
+/**
+ * The listed shard a request names, with its stored body while that may answer
+ * for it (`statuteSitemapBodyServableSql`): one primary-key read. Exported for
+ * the plan contract.
+ */
+export const listedStatuteShardQuery = (
+  tx: LegislationReadTransaction,
+  { bucket, country }: { bucket: string; country: string },
+) =>
+  tx
+    .select({
+      body: sql<
+        string | null
+      >`CASE WHEN ${statuteSitemapBodyServableSql(statuteSitemapShards)} THEN ${statuteSitemapShards.body} END`,
+    })
+    .from(statuteSitemapShards)
+    .where(
+      and(
+        eq(statuteSitemapShards.country, country),
+        eq(statuteSitemapShards.bucket, bucket),
+      ),
+    )
+    .limit(1);
+
+const shardItemsSchema =
+  statuteSitemapStatutesSuccessResponseSchema.entries.items;
+
+/** The stored items, or `null` when the text is not a list of them. */
+const decodeStoredItems = (body: string) => {
+  const parsed = v.safeParse(
+    v.pipe(v.string(), v.parseJson(), shardItemsSchema),
+    body,
+  );
+  return parsed.success ? parsed.output : null;
+};
+
+const shardPage = (items: v.InferOutput<typeof shardItemsSchema>) => ({
+  items,
+  limit: LIMITS.statuteSitemapShardUrlLimit,
+  nextCursor: null,
+});
+
+/**
+ * Which read answered a listed shard: its stored body, a live read, or the
+ * budgets' refusal of the live read it needed.
+ */
+type ShardAnswer = "live" | "refused" | "stored";
+
+const logShardAnswer = (shard: string, answer: ShardAnswer) => {
+  logger.info("legislation.sitemap_shard_answered", {
+    "statuteSitemap.shard": shard,
+    "statuteSitemap.answer": answer,
+  });
+};
+
+type StatuteSitemapShardReadOptions = {
+  /** Admits the read of the shard's statutes; a stored body needs none. */
+  admitLiveRead: AdmitLiveRead;
+};
+
 export const listStatuteSitemapStatutesHandler = async (
   query: SitemapShardStatutesQuery,
   legislationDb: LegislationReadDb,
+  { admitLiveRead }: StatuteSitemapShardReadOptions,
 ) => {
   const unavailable = publicLawCountryUnavailable(query.country, {
     domain: "legislation",
@@ -179,10 +248,41 @@ export const listStatuteSitemapStatutesHandler = async (
   if (unavailable !== null) {
     return unavailable;
   }
+  const country = query.country.toUpperCase();
+  if (!isPublicLegislationPageCountry(country)) {
+    return status(404, { message: "Not Found" });
+  }
 
-  const rows = await legislationDb(
-    async (tx) => await statuteSitemapShardQuery({ query, tx }),
+  const key = { bucket: query.bucket ?? SITEMAP_ALL_BUCKET, country };
+  const shard = `${key.country}/${key.bucket}`;
+  const listed = (
+    await legislationDb(async (tx) => await listedStatuteShardQuery(tx, key))
+  ).at(0);
+  if (listed === undefined) {
+    return status(404, { message: "Not Found" });
+  }
+  if (listed.body !== null) {
+    const items = decodeStoredItems(listed.body);
+    if (items !== null) {
+      logShardAnswer(shard, "stored");
+      return shardPage(items);
+    }
+    logger.error("legislation.sitemap_shard_body_unreadable", {
+      "statuteSitemap.shard": shard,
+    });
+  }
+
+  const rows = await admitLiveRead(
+    async () =>
+      await legislationDb(
+        async (tx) => await statuteSitemapShardQuery({ query, tx }),
+      ),
   );
+  if (isHttpStatusResponse(rows)) {
+    logShardAnswer(shard, "refused");
+    return rows;
+  }
+  logShardAnswer(shard, "live");
 
   if (rows.length > LIMITS.statuteSitemapShardUrlLimit) {
     return capacityExceeded(
@@ -190,9 +290,5 @@ export const listStatuteSitemapStatutesHandler = async (
     );
   }
 
-  return {
-    items: rows.map(projectStatuteSitemapStatute),
-    limit: LIMITS.statuteSitemapShardUrlLimit,
-    nextCursor: null,
-  };
+  return shardPage(rows.map(projectStatuteSitemapStatute));
 };

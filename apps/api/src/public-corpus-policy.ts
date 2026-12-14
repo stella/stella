@@ -92,6 +92,7 @@ type RouteOfClass<TClass extends PublicCorpusClass> = {
  */
 const STORED_BODY_ROUTES: ReadonlySet<string> = new Set([
   "GET /case/sitemap/decisions/shard",
+  "GET /law/sitemap/statutes/shard",
 ] as const satisfies readonly RouteOfClass<"sitemap">[]);
 
 /** A mounted route as the policy table names it: its method and full path pattern. */

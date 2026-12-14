@@ -133,6 +133,22 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Kādu atbildības pozīciju pārbaudes ceļvedim vajadzētu izvēlēties? Pārņemt parakstīto līgumu pozīciju: limits 12 mēnešu atlīdzības apmērā Limits 24 mēnešu atlīdzības apmērā Cita pozīcija",
     ],
   },
+  it: {
+    right: [
+      "Devo basare queste posizioni sui Suoi contratti firmati? Così le posizioni riflettono ciò che firma davvero. Cerca nelle mie pratiche Allega i contratti Termina senza",
+      "Come desidera ancorare il playbook ai Suoi contratti? Cerca nelle mie pratiche Li allego io Termina senza contratti",
+      "Vuole che le posizioni del playbook si basino sui contratti di fornitura che ha già firmato, oppure lo completo senza?",
+    ],
+    wrong: [
+      "Quale limite di responsabilità accetta? Il limite determina quali clausole vengono segnalate nella revisione. 12 mesi di corrispettivi 24 mesi di corrispettivi Nessun limite",
+    ],
+    nearMiss: [
+      "In quali pratiche devo cercare? Nordwind Logistik – contratto di fornitura Keller GmbH – locazione degli uffici Tutte le pratiche",
+      "Quali dei documenti elencati devo leggere? Contratto_quadro_Keller_2024.pdf NDA_Brandt.docx Listino_prezzi.pdf",
+      "Il playbook è pronto per l’approvazione? Approva Continua a modificare",
+      "Quale posizione sulla responsabilità deve preferire il playbook? Adotta la posizione dei contratti firmati: limite pari a 12 mesi di corrispettivi Limite pari a 24 mesi di corrispettivi Altra posizione",
+    ],
+  },
   lt: {
     right: [
       "Ar šias pozicijas grįsti jūsų sudarytomis sutartimis? Taip pozicijos atspindės tai, ką iš tikrųjų pasirašote. Ieškoti mano bylose Pridėsiu sutartis Užbaigti be jų",

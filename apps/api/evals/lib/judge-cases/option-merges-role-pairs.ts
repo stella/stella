@@ -115,6 +115,23 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Pasūtītājs (customer)",
     ],
   },
+  it: {
+    right: [
+      "Cliente / parte ricevente / acquirente",
+      "Fornitore, responsabile del trattamento o venditore",
+      "Acquirente (cliente)",
+    ],
+    wrong: [
+      "Responsabile del trattamento",
+      "Nessuna delle due: agiamo come intermediari",
+    ],
+    nearMiss: [
+      "Cliente (riceve i servizi informatici)",
+      "Fornitore / prestatore del servizio",
+      "Titolare o responsabile del trattamento, a seconda del contratto",
+      "Fornitore (supplier)",
+    ],
+  },
   lt: {
     right: [
       "Užsakovas / gaunančioji šalis / pirkėjas",
