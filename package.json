@@ -339,7 +339,7 @@
     "tailwindcss": "4.3.5",
     "temporal-polyfill": "1.0.9",
     "tsdown": "0.23.9",
-    "tsrs": "7.1.0-beta.tsrs9",
+    "tsrs": "7.1.0-rc.2",
     "typescript6": "npm:typescript@6.0.3",
     "use-intl": "4.16.1",
     "icu-minify": "4.16.0",
