@@ -223,6 +223,7 @@
     "http-cache-semantics": "4.3.0",
     "ioredis": "6.1.1",
     "ip-address": "10.7.6",
+    "katex": "0.19.1",
     "launch-editor": "2.14.2",
     "lucide-react": "1.87.0",
     "lucide-react-native": "1.87.0",

@@ -355,10 +355,6 @@ updates:
           - "major"
     versioning-strategy: increase
     ignore:
-      # Remove when the streamdown math renderer and markdown editor move to KaTeX 0.17+.
-      - dependency-name: "katex"
-        versions:
-          - ">=0.17"
       # Remove when intl-messageformat moves past 3.5.18.
       - dependency-name: "@formatjs/icu-messageformat-parser"
         versions:

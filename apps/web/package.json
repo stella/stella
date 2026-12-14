@@ -119,7 +119,7 @@
     "@stll/user-agent": "workspace:*",
     "@stll/workspace-ui": "workspace:*",
     "@streamdown/cjk": "^1.0.5",
-    "@streamdown/math": "^1.0.4",
+    "@streamdown/math": "^1.1.0",
     "@t3-oss/env-core": "catalog:",
     "@tanstack/ai": "catalog:",
     "@tanstack/ai-client": "catalog:",
