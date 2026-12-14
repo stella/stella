@@ -52,7 +52,7 @@ const LEVELS = {
  * The deepest path a list may build: neither code nests deeper. Without a
  * bound each entry of a list could be longer than the last.
  */
-export const LISTED_PATH_MAX_DEPTH = 8;
+const LISTED_PATH_MAX_DEPTH = 8;
 
 /**
  * The most paths a list is followed over. Court decisions list up to 14; a

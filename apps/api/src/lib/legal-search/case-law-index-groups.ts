@@ -167,7 +167,7 @@ type ProvisionKeysGroup =
  * decision's own text, which needs no stored row. Total over those groups, so
  * a group that gains the field states its source.
  */
-export const CASE_LAW_PROVISION_KEY_SOURCE_OF = {
+const CASE_LAW_PROVISION_KEY_SOURCE_OF = {
   cze: "recorded_links",
   usa: "us_code_reader",
 } as const satisfies Record<
