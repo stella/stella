@@ -259,9 +259,6 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
   const { state, isMobile, setOpenMobile } = useSidebar();
   const isCollapsed = state === "collapsed" && !isMobile;
-  const sidebarToggleLabel = isCollapsed
-    ? t("inspector.showPane")
-    : t("inspector.hidePane");
   const router = useRouter();
   // On compact layouts the sidebar is a sheet over the page, so a navigation
   // started from it would land behind it. Close it once the new location
@@ -722,48 +719,31 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
 
   return (
     <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
-      {/* Stella logo header */}
-      <SidebarHeader className="h-12 shrink-0 border-b p-0">
-        <div
-          className={cn(
-            "flex h-full items-center",
-            isCollapsed ? "justify-center" : "ps-3 pe-2",
-          )}
-        >
-          {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
-          {headerSearch && (
-            <SidebarMenu className="w-auto">
-              <NavContextMenu
-                config={fixedNavTargetsById[headerSearch.id].contextMenu}
+      <MemberSidebarHeader
+        isCollapsed={isCollapsed}
+        inboxPreviewEnabled={inboxPreviewEnabled}
+      >
+        {headerSearch && (
+          <SidebarMenu className="w-auto">
+            <NavContextMenu
+              config={fixedNavTargetsById[headerSearch.id].contextMenu}
+            >
+              <Button
+                aria-label={t(headerSearch.labelKey)}
+                onClick={fixedNavTargetsById[headerSearch.id].action}
+                size="icon"
+                tooltip={searchTooltip}
+                variant="ghost"
               >
-                <Button
-                  aria-label={t(headerSearch.labelKey)}
-                  onClick={fixedNavTargetsById[headerSearch.id].action}
-                  size="icon"
-                  tooltip={searchTooltip}
-                  variant="ghost"
-                >
-                  <headerSearch.icon className="size-4" />
-                </Button>
-                {showNavBadges && (
-                  <NavBadge className="top-1.5" digit={headerSearch.digit} />
-                )}
-              </NavContextMenu>
-            </SidebarMenu>
-          )}
-          {!isMobile && !isCollapsed && inboxPreviewEnabled && (
-            <div className="flex h-11 items-center">
-              <NotificationBell />
-            </div>
-          )}
-          <SidebarHeaderToggle label={sidebarToggleLabel} />
-        </div>
-      </SidebarHeader>
-      {isCollapsed && inboxPreviewEnabled && (
-        <div className="flex h-11 shrink-0 items-center justify-center">
-          <NotificationBell />
-        </div>
-      )}
+                <headerSearch.icon className="size-4" />
+              </Button>
+              {showNavBadges && (
+                <NavBadge className="top-1.5" digit={headerSearch.digit} />
+              )}
+            </NavContextMenu>
+          </SidebarMenu>
+        )}
+      </MemberSidebarHeader>
 
       <SidebarContent>
         {/* Top navigation */}
@@ -999,6 +979,49 @@ type ContextAction = {
 type NavContextMenuConfig = {
   primaryAction?: ContextAction;
   recents?: ContextAction[];
+};
+
+const MemberSidebarHeader = ({
+  isCollapsed,
+  inboxPreviewEnabled,
+  children,
+}: {
+  isCollapsed: boolean;
+  inboxPreviewEnabled: boolean;
+  children: React.ReactNode;
+}) => {
+  const t = useTranslations();
+  const { isMobile } = useSidebar();
+  const sidebarToggleLabel = isCollapsed
+    ? t("inspector.showPane")
+    : t("inspector.hidePane");
+  return (
+    <>
+      {" "}
+      <SidebarHeader className="h-12 shrink-0 border-b p-0">
+        <div
+          className={cn(
+            "flex h-full items-center",
+            isCollapsed ? "justify-center" : "ps-3 pe-2",
+          )}
+        >
+          {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
+          {children}
+          {!isMobile && !isCollapsed && inboxPreviewEnabled && (
+            <div className="flex h-11 items-center">
+              <NotificationBell />
+            </div>
+          )}
+          <SidebarHeaderToggle label={sidebarToggleLabel} />
+        </div>
+      </SidebarHeader>
+      {isCollapsed && inboxPreviewEnabled && (
+        <div className="flex h-11 shrink-0 items-center justify-center">
+          <NotificationBell />
+        </div>
+      )}
+    </>
+  );
 };
 
 const NavContextMenu = ({

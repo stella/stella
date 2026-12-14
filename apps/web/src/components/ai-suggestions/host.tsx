@@ -430,7 +430,6 @@ export const ChatThreadCard = ({
           {persistedThread && (
             <Button
               aria-label={t("inspector.openChat")}
-              className="text-muted-foreground hover:text-foreground rounded-full"
               render={<Link {...chatThreadRoute(persistedThread)} />}
               size="icon-xs"
               tooltip={t("inspector.openChat")}
