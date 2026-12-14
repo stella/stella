@@ -44,6 +44,16 @@ describe.skipIf(!enabled)("expression backfill on PostgreSQL 18", () => {
         ),
       );
     }
+    // The writer runs as the ingestion role. Copies carry no grants, and a role
+    // that cannot use the schema would resolve the names in `public` instead.
+    await db.execute(
+      sql.raw(`GRANT USAGE ON SCHEMA ${testSchema} TO stella_ingestion`),
+    );
+    await db.execute(
+      sql.raw(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${testSchema} TO stella_ingestion`,
+      ),
+    );
     await db.execute(sql.raw(`SET search_path TO ${testSchema}, public`));
     return db;
   };
