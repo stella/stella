@@ -115,5 +115,16 @@ describe("inferImplicitLegalHeadingLevel", () => {
         "المادة ١٢ النطاق",
       ),
     ).toBe(2);
+    expect(
+      inferImplicitLegalHeadingLevel(
+        [
+          {
+            type: "bold",
+            children: [{ type: "text", text: "§ 51 Duty of care;" }],
+          },
+        ],
+        "§ 51 Duty of care;",
+      ),
+    ).toBeNull();
   });
 });

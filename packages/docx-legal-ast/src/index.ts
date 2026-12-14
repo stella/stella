@@ -563,6 +563,7 @@ export const inferImplicitLegalHeadingLevel = (
   if (
     plainText.length < 2 ||
     plainText.length > IMPLICIT_HEADING_MAX_LENGTH ||
+    plainText.endsWith(";") ||
     !isAllBoldInlines(inlines)
   ) {
     return null;
