@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- [#10906](https://github.com/stella/stella/pull/10906) [`9839069`](https://github.com/stella/stella/commit/9839069febbb3a124501889dbab0d19228ff47c5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add internal library CLI capabilities and `search_library` / `read_library_passage` tool metadata.
+- [#10906](https://github.com/stella/stella/pull/10906) [`9839069`](https://github.com/stella/stella/commit/9839069febbb3a124501889dbab0d19228ff47c5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add internal library capabilities.
 
 ## 9.3.8
 
