@@ -1,6 +1,14 @@
 import { Result } from "better-result";
 /* oxlint-disable typescript/promise-function-async -- fetch mock callbacks return Promise.resolve without being async */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
@@ -30,6 +38,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { logger } from "@/api/lib/observability/logger";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -1543,6 +1552,7 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
   afterEach(() => {
     testFetchState.restore();
     Bun.sleep = originalSleep;
+    mock.restore();
   });
 
   test("builds the variant a stored payload names", async () => {
@@ -1636,13 +1646,18 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
       );
       const full = `<html><body>
       <p class="C19Centre">Judgment of the Court</p>
-      <p class="C19Centre">18 January 2024</p>
+      <p class="C19Centre">18 January 2024 (<a href="#Footnote*" name="Footref*">*</a>)</p>
       <p class="C71Indicateur">(Subject matter)</p>
+      <p class="C75Debutdesmotifs">Judgment</p>
+      <p class="C04Titre1">Grounds</p>
       ${formattedPoints.map((text, index) => `<p class="C01PointnumeroteAltN"><a name="point${index + 1}">${index + 1}</a> ${text}</p>`).join("")}
       <p class="C48DispositifIntroduction">On those grounds,</p>
       <p class="C08Dispositif">1. ${disposition}</p>
       <table><tr><td><p class="C77Signatures">Judge A.</p></td></tr></table>
+      <hr>
+      <p class="C42FootnoteLangue"><a href="#Footref*" name="Footnote*">*</a> Language of the case: English.</p>
       </body></html>`;
+      const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
       const noticeXml = `<NOTICE><WORK><URI><IDENTIFIER>work</IDENTIFIER></URI></WORK>
       <EXPRESSION><URI><IDENTIFIER>expression</IDENTIFIER></URI></EXPRESSION>
       <MANIFESTATION manifestation-type="xhtml"><URI><VALUE>${simplifiedBinding.manifestation.value}</VALUE></URI></MANIFESTATION>
@@ -1754,8 +1769,151 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
           )
           .map((block) => block.plainText),
       ).toEqual(["1. Dismisses the action."]);
+
+      // The complete text brings its title on both lines, its headings and
+      // its note, with the call in the title pointing at the note.
+      const title = documentAst.blocks.find(
+        (block) => block.type === "heading" && block.role === "decision-title",
+      );
+      expect(title?.plainText).toBe(
+        upgraded ? "Judgment of the Court\n18 January 2024 (*)" : undefined,
+      );
+      expect(
+        documentAst.blocks.some(
+          (block) => block.type === "heading" && block.plainText === "Grounds",
+        ),
+      ).toBe(true);
+      const note = documentAst.blocks.find(
+        (block) => block.type === "paragraph" && block.note !== undefined,
+      );
+      expect(
+        note?.type === "paragraph"
+          ? { note: note.note, text: note.plainText, anchor: note.anchorId }
+          : undefined,
+      ).toEqual(
+        upgraded
+          ? {
+              note: { type: "footnote", label: "*", noteId: "Footnote*" },
+              text: "* Language of the case: English.",
+              anchor: "Footnote*",
+            }
+          : undefined,
+      );
+      expect(JSON.stringify(title?.inlines ?? [])).toContain(
+        upgraded ? `"href":"#Footnote*"` : "",
+      );
+
+      // A complete text fetched and then not taken is counted, with why.
+      const refused = warn.mock.calls
+        .filter(
+          ([message]) => message === "case_law.ingestion.court_html_refused",
+        )
+        .map(([, attributes]) =>
+          typeof attributes === "object" && attributes !== null
+            ? Reflect.get(attributes, "reason")
+            : undefined,
+        );
+      const expectedRefusal: Partial<Record<string, string>> = {
+        "ruling mismatch": "incomplete",
+        "numbered grounds mismatch": "incomplete",
+        "unavailable alternate": "not-served",
+      };
+      const reason = expectedRefusal[scenario];
+      expect(refused).toEqual(reason === undefined ? [] : [reason]);
     },
   );
+
+  test("a real simplified item gives way to its complete Court HTML", async () => {
+    // The same 2006 judgment as the Office's simplified XHTML and as the
+    // Court's own HTML, both captured from the publisher.
+    const fixture = async (path: string) =>
+      new TextDecoder().decode(
+        Bun.gunzipSync(
+          await Bun.file(
+            new URL(`../parsers/__fixtures__/${path}`, import.meta.url),
+          ).bytes(),
+        ),
+      );
+    const simplified = await fixture("eu-ecj/62004CJ0144.hu.html.gz");
+    const full = await fixture("eu-ecj-court-html/62004CJ0144.hu.html.gz");
+    const simplifiedBinding = {
+      ...enBinding,
+      manifestationType: { type: "literal", value: "xhtml" },
+    };
+    const fullBinding = {
+      ...withManifestation(firstFixtureBinding, {
+        cellarLanguage: "ENG",
+        manifestationId: FR_MANIFESTATION_ID,
+      }),
+      manifestationType: { type: "literal", value: "html" },
+      date: enBinding.date,
+    };
+    const noticeXml = `<NOTICE><WORK><URI><IDENTIFIER>work</IDENTIFIER></URI></WORK>
+      <EXPRESSION><URI><IDENTIFIER>expression</IDENTIFIER></URI></EXPRESSION>
+      <MANIFESTATION manifestation-type="xhtml"><URI><VALUE>${simplifiedBinding.manifestation.value}</VALUE></URI></MANIFESTATION>
+      <MANIFESTATION manifestation-type="html"><URI><VALUE>${fullBinding.manifestation.value}</VALUE></URI></MANIFESTATION>
+      </NOTICE>`;
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    testFetchState.set(
+      asFetchMock(
+        mock((input: string | URL | Request) => {
+          const url = requestUrl(input);
+          if (url.includes("sparql")) {
+            return Promise.resolve(
+              Response.json({
+                results: { bindings: [simplifiedBinding, fullBinding] },
+              }),
+            );
+          }
+          if (isNoticeRequest(url)) {
+            return Promise.resolve(
+              new Response(noticeXml, {
+                headers: { "Content-Type": "application/xml;notice=branch" },
+              }),
+            );
+          }
+          if (url.endsWith(EN_MANIFESTATION_ID)) {
+            return Promise.resolve(
+              new Response(simplified, {
+                headers: { "Content-Type": "application/xhtml+xml" },
+              }),
+            );
+          }
+          if (url.endsWith(FR_MANIFESTATION_ID)) {
+            return Promise.resolve(
+              new Response(full, { headers: { "Content-Type": "text/html" } }),
+            );
+          }
+          return Promise.resolve(new Response(null, { status: 404 }));
+        }),
+      ),
+    );
+
+    const outcome = await reconciliation.buildDecision({
+      celex: enBinding.celex.value,
+      language: "EN",
+    });
+
+    if (
+      outcome.type !== "built" ||
+      !hasUsableAst(outcome.decision.documentAst)
+    ) {
+      throw new TypeError(
+        `Expected a document with an AST, got ${outcome.type}`,
+      );
+    }
+    expect(outcome.decision.documentUrl).toContain(FR_MANIFESTATION_ID);
+    expect(
+      outcome.decision.documentAst.blocks.find(
+        (block) => block.type === "heading" && block.role === "decision-title",
+      )?.plainText,
+    ).toBe("A BÍRÓSÁG ÍTÉLETE (nagytanács)\n2005. november 22.(*)");
+    expect(
+      warn.mock.calls.filter(
+        ([message]) => message === "case_law.ingestion.court_html_refused",
+      ),
+    ).toEqual([]);
+  });
 
   test("reports a variant the publisher lists but does not serve", async () => {
     installSparqlMock({ bindings: [enBinding, frBinding], served: [] });

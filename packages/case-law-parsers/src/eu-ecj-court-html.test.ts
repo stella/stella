@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 /**
  * The Court's own HTML, which the Office publishes for a translation before
  * (and sometimes instead of) the converter's XHTML.
@@ -83,6 +84,188 @@ describe("an order published only as the Court's HTML", () => {
     );
   });
 });
+
+type CourtDocument = {
+  file: string;
+  celex: string;
+  language: string;
+  decisionType: string;
+  /** The title as the Court prints it, its lines kept apart. */
+  title: string;
+  keywords: number;
+  holdings: readonly string[];
+};
+
+/**
+ * Every Court HTML document held: three judgments and an order in their
+ * latest form, the 2006 judgment that opens with its summary, and an
+ * opinion in two languages. The title, the keyword count and the rulings
+ * are read off the documents by hand; numbered points and notes are counted
+ * in the source.
+ */
+const COURT_DOCUMENTS: readonly CourtDocument[] = [
+  {
+    file: "62026CO0122.cs.html.gz",
+    celex: "62026CO0122",
+    language: "cs",
+    decisionType: "order",
+    title:
+      "USNESENÍ SOUDNÍHO DVORA (senátu rozhodujícího o přijatelnosti kasačních opravných prostředků)\n6. října 2026(*)",
+    keywords: 6,
+    holdings: [
+      "1) Kasační opravný prostředek se uznává přijatelným v rozsahu prvního důvodu, první části druhého důvodu a třetího důvodu, které jako jediné mohou být předmětem kasační odpovědi.",
+      "2) Ve zbývající části se kasační opravný prostředek neuznává přijatelným.",
+      "3) O nákladech řízení bude rozhodnuto později.",
+    ],
+  },
+  {
+    file: "62026TJ0086.en.html.gz",
+    celex: "62026TJ0086",
+    language: "en",
+    decisionType: "judgment",
+    title: "JUDGMENT OF THE GENERAL COURT (Ninth Chamber)\n7 October 2026 (*)",
+    keywords: 8,
+    holdings: ["1. Dismisses the action;"],
+  },
+  {
+    file: "62025CJ0131.en.html.gz",
+    celex: "62025CJ0131",
+    language: "en",
+    decisionType: "judgment",
+    title: "JUDGMENT OF THE COURT (Fifth Chamber)\n1 October 2026 (*)",
+    keywords: 8,
+    holdings: [],
+  },
+  {
+    file: "62004CJ0144.hu.html.gz",
+    celex: "62004CJ0144",
+    language: "hu",
+    decisionType: "judgment",
+    title: "A BÍRÓSÁG ÍTÉLETE (nagytanács)\n2005. november 22.(*)",
+    keywords: 6,
+    holdings: [],
+  },
+  {
+    file: "62025CC0012.lv.html.gz",
+    celex: "62025CC0012",
+    language: "lv",
+    decisionType: "opinion",
+    title:
+      "ĢENERĀLADVOKĀTES LAILAS MEDINAS\nSECINĀJUMI,\nsniegti 2026. gada 1. oktobrī (1)",
+    keywords: 16,
+    holdings: [],
+  },
+  {
+    file: "62025CC0012.ga.html.gz",
+    celex: "62025CC0012",
+    language: "ga",
+    decisionType: "opinion",
+    title:
+      "TUAIRIM AN ABHCÓIDE GHINEARÁLTA\nMEDINA\narna tabhairt an 1 Deireadh Fómhair 2026 (1)",
+    keywords: 16,
+    holdings: [],
+  },
+];
+
+describe.each(COURT_DOCUMENTS)(
+  "the Court's HTML of $celex ($language)",
+  (document) => {
+    const source = new TextDecoder().decode(
+      Bun.gunzipSync(
+        readFileSync(
+          new URL(`eu-ecj-court-html/${document.file}`, PARSER_FIXTURES_DIR),
+        ),
+      ),
+    );
+    const parsed = parseEcjDecisionHtml({
+      html: source,
+      language: document.language,
+      celex: document.celex,
+      caseNumber: "C-1/00",
+      court: "Court of Justice",
+      ecli: undefined,
+      decisionDate: undefined,
+      decisionType: document.decisionType,
+      sourceUrl: undefined,
+    });
+    const { blocks } = parsed.documentAst;
+    const $ = load(source);
+
+    test("has its title on every line it is printed on, its keywords and no lost text", () => {
+      const titles = blocks.filter(
+        (block) => block.type === "heading" && block.role === "decision-title",
+      );
+      expect(titles.map((block) => block.plainText)).toEqual([document.title]);
+      expect(parsed.keywords).toHaveLength(document.keywords);
+      expect(parsed.keywordChainKeptWhole).toBe(false);
+      expect(parsed.validationIssues).toEqual([]);
+    });
+
+    test("numbers every point by its printed number, anchored once", () => {
+      const points = $("p")
+        .toArray()
+        .filter((node) =>
+          /^C\d{2}Point(?:numerote)?AltN$/u.test($(node).attr("class") ?? ""),
+        );
+      const numbered = blocks.filter(
+        (block) => block.type === "paragraph" && block.number !== undefined,
+      );
+      expect(numbered).toHaveLength(points.length);
+      for (const block of numbered) {
+        expect(block.type === "paragraph" ? block.anchorId : "").toBe(
+          `point${block.type === "paragraph" ? block.number : ""}`,
+        );
+      }
+      expect(new Set(blocks.map((block) => block.anchorId)).size).toBe(
+        blocks.length,
+      );
+    });
+
+    test("keeps every note, and each call points at its note", () => {
+      const noteNames = $("a[name^='Footnote']")
+        .toArray()
+        .map((node) => $(node).attr("name"));
+      const notes = blocks.flatMap((block) =>
+        block.type === "paragraph" && block.note !== undefined
+          ? [block.note.noteId]
+          : [],
+      );
+      expect(notes).toEqual(noteNames);
+      const calls =
+        JSON.stringify(blocks).match(/"href":"#Footnote[^"]*"/gu) ?? [];
+      expect(calls.length).toBeGreaterThanOrEqual(noteNames.length);
+      const anchors = new Set(blocks.map((block) => block.anchorId));
+      for (const call of calls) {
+        expect(anchors.has(decodeURIComponent(call.slice(9, -1)))).toBe(true);
+      }
+    });
+
+    test("reads the ruling after its introduction, which is no ruling", () => {
+      const holdings = blocks
+        .filter(
+          (block) => block.type === "paragraph" && block.role === "holding",
+        )
+        .map((block) => block.plainText);
+      for (const holding of document.holdings) {
+        expect(holdings).toContain(holding);
+      }
+      const introduction = $("p[class$='DispositifIntroduction']")
+        .first()
+        .text();
+      if (introduction !== "") {
+        expect(
+          blocks.some(
+            (block) =>
+              block.type === "heading" &&
+              words(block.plainText).join(" ") ===
+                words(introduction).join(" "),
+          ),
+        ).toBe(true);
+        expect(holdings.length).toBeGreaterThan(0);
+      }
+    });
+  },
+);
 
 describe("CURIA HTML signature tables and legacy CSS classes", () => {
   test("preserves left-column cells in 3-column signature tables and classifies legacy CURIA blocks", () => {
@@ -179,7 +362,10 @@ for (const language of ["ga", "lv"]) {
     expect(parsed.fulltext).toContain("§");
     expect(
       parsed.documentAst.blocks
-        .filter((block) => block.type === "heading")
+        .filter(
+          (block) =>
+            block.type === "heading" && block.role === "section-heading",
+        )
         .map((block) => words(block.plainText)),
     ).toEqual(headings.map((node) => words($(node).text())));
   });

@@ -1359,6 +1359,18 @@ const parseManifestation = (
         },
       );
     }
+    // A spaced hyphen-like character that may be a separator or part of a
+    // keyword stays inside it; counted so such chains can be read by hand.
+    if (parsed.keywordChainKeptWhole) {
+      getIngestionDiagnosticsSink().warn(
+        "case_law.ingestion.keyword_chain_kept_whole",
+        {
+          adapterKey: ADAPTER_KEYS.EU_ECJ,
+          celex: input.celex,
+          ...(input.language === undefined ? {} : { language: input.language }),
+        },
+      );
+    }
     // An unmatched layout is not a page: the whole body is the document
     // and its text is the Court's, so rule 10 keeps it exactly as before.
     // Only a page built out of the publisher's chrome is refused, and
@@ -3403,11 +3415,26 @@ const completeCourtManifestation = async ({
   if (Result.isError(candidate)) {
     throw candidate.error;
   }
-  if (
-    candidate.value === undefined ||
-    ecjIsSimplifiedHtml(candidate.value.html)
-  ) {
+  // A complete text the publisher lists but this read does not take is
+  // counted, so a reader gap shows up instead of the simplified item
+  // quietly standing in for it.
+  const refuse = (reason: string) => {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.court_html_refused",
+      {
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        celex: alternate.celex.value,
+        language: ecjRowLanguage(lang),
+        reason,
+      },
+    );
     return keep;
+  };
+  if (candidate.value === undefined) {
+    return refuse("not-served");
+  }
+  if (ecjIsSimplifiedHtml(candidate.value.html)) {
+    return refuse("simplified");
   }
   const parseInput = {
     caseNumber: celexToCaseNumber(alternate.celex.value),
@@ -3424,14 +3451,18 @@ const completeCourtManifestation = async ({
     ...parseInput,
     html: candidate.value.html,
   });
-  return hasUsableAst(full.documentAst) &&
-    hasUsableAst(simplified.documentAst) &&
-    isCompleteCourtManifestation(
-      simplified.documentAst.blocks,
-      full.documentAst.blocks,
-    )
+  if (
+    !hasUsableAst(full.documentAst) ||
+    !hasUsableAst(simplified.documentAst)
+  ) {
+    return refuse("unparsed");
+  }
+  return isCompleteCourtManifestation(
+    simplified.documentAst.blocks,
+    full.documentAst.blocks,
+  )
     ? { served: candidate.value, selectedBinding: alternate }
-    : keep;
+    : refuse("incomplete");
 };
 
 // The two layouts can space punctuation and inline emphasis

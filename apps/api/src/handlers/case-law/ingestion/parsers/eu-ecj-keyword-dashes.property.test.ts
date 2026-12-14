@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { gunzipSync } from "node:zlib";
 
-import { parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml } from "@stll/case-law-parsers/eu-ecj";
+import {
+  ecjKeywordSpacingNeedsVerbatim,
+  parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml,
+} from "@stll/case-law-parsers/eu-ecj";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { assertProperty } from "@stll/property-testing";
 
 const parseEcjDecisionHtml = guardParser(uncheckedParseEcjDecisionHtml);
 
-const keywordsOf = (chain: string): string[] =>
+const parse = (html: string) =>
   parseEcjDecisionHtml({
     caseNumber: "T-691/14",
     ecli: undefined,
@@ -16,21 +22,37 @@ const keywordsOf = (chain: string): string[] =>
     decisionType: undefined,
     sourceUrl: undefined,
     celex: "62014TJ0691",
-    html: `<body><p class='coj-sum-title-1'>HOTĂRÂRE</p><p class='coj-index'>${chain}</p><p class='coj-normal'>Body.</p></body>`,
-  }).keywords;
+    html,
+  });
 
-/** Hyphen, non-breaking hyphen, figure dash, en dash, em dash, horizontal bar. */
-const KEYWORD_DASHES = ["‐", "‑", "‒", "–", "—", "―"] as const;
+const chainOf = (chain: string, keywordClass = "coj-index") => {
+  const { keywords, keywordChainKeptWhole } = parse(
+    `<body><p class='coj-sum-title-1'>HOTĂRÂRE</p><p class='${keywordClass}'>${chain}</p><p class='coj-normal'>Body.</p></body>`,
+  );
+  return { keywords, keptWhole: keywordChainKeptWhole };
+};
 
-/** Keywords as the Court prints them: no dash of their own. */
+const NBSP = String.fromCodePoint(0xa0);
+
+/** En dash and em dash: the chain's separators. */
+const SEPARATING_DASHES = ["–", "—"] as const;
+
+/** Hyphen, non-breaking hyphen, figure dash, horizontal bar. */
+const AMBIGUOUS_DASHES = ["‐", "‑", "‒", "―"] as const;
+
+/**
+ * Keywords as the Court prints them, some with a hyphen-like character
+ * inside a word, which never has a space on both sides.
+ */
 const keyword = fc.oneof(
   fc.constantFrom(
     "Concurență",
     "Înțelegeri",
     "Abuz de poziție dominantă",
-    "Decizie prin care se constată o încălcare a articolelor 101 și 102 TFUE",
+    "Trimitere preliminară într‑un stat membru",
+    "Covid‑19‑pandemie",
+    "EU:n ja Yhdysvaltojen välinen Privacy Shield ‑järjestely",
     "Article 7(1)(e)(ii) of Regulation No 40/94",
-    "Principle of impartiality",
   ),
   fc
     .stringMatching(
@@ -39,34 +61,82 @@ const keyword = fc.oneof(
     .map((text) => text.replaceAll(/\s+/gu, " ")),
 );
 
-test("every typographic dash between keywords splits the chain, in either spacing, and a hyphen-minus never does", () => {
-  // T-691/14 in Romanian sets a no-break space, a non-breaking hyphen and a
-  // space between its keywords; the English chain uses an em dash.
-  expect(
-    keywordsOf(
-      "„Concurență ‑ Înțelegeri ‑ Abuz de poziție dominantă ‑ Amenzi”",
+test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", () => {
+  // Captured xhtml item; its C71Indicateur line sets a no-break space, a
+  // non-breaking hyphen and a space between keywords.
+  const html = gunzipSync(
+    readFileSync(
+      path.join(import.meta.dir, "__fixtures__/eu-ecj/62014TJ0691.ro.html.gz"),
     ),
-  ).toEqual([
+  ).toString("utf-8");
+  const { keywords, keywordChainKeptWhole } = parse(html);
+  expect(keywords).toHaveLength(24);
+  expect(keywords.slice(0, 3)).toEqual([
     "Concurență",
     "Înțelegeri",
     "Abuz de poziție dominantă",
-    "Amenzi",
   ]);
+  expect(keywordChainKeptWhole).toBe(false);
+  // Its spacing survived, so a stored copy needs no verbatim bytes; the same
+  // page with its no-break spaces flattened has lost what separates them.
+  expect(ecjKeywordSpacingNeedsVerbatim(html)).toBe(false);
+  expect(ecjKeywordSpacingNeedsVerbatim(html.replaceAll(NBSP, " "))).toBe(true);
+});
+
+test("a Finnish suspended hyphen between spaces stays inside its keyword and is counted", () => {
+  const compound = "Privacy Shield ‑ ja Safe Harbour ‑järjestely";
+  expect(
+    chainOf(
+      `(Henkilötietojen suoja${NBSP}— ${compound}${NBSP}— Riittävä tietosuojan taso)`,
+    ),
+  ).toEqual({
+    keywords: ["Henkilötietojen suoja", compound, "Riittävä tietosuojan taso"],
+    keptWhole: true,
+  });
+  // Alone, the same compound is no chain to split.
+  expect(chainOf(`(${compound})`)).toEqual({
+    keywords: [compound],
+    keptWhole: true,
+  });
+  // The Court's own keyword line reads the same.
+  expect(chainOf(`(${compound})`, "C71Indicateur")).toEqual({
+    keywords: [compound],
+    keptWhole: true,
+  });
+});
+
+test("an en or em dash splits a chain in either spacing, a hyphen-like character only as its one separator in the Court's spacing, and a hyphen-minus never", () => {
   assertProperty(
-    "every typographic dash between keywords splits the chain, in either spacing, and a hyphen-minus never does",
+    "an en or em dash splits a chain in either spacing, a hyphen-like character only as its one separator in the Court's spacing, and a hyphen-minus never",
     fc.property(
       fc.array(keyword, { minLength: 2, maxLength: 6 }),
-      fc.constantFrom(...KEYWORD_DASHES),
-      fc.constantFrom(" ", " "),
+      fc.constantFrom(...SEPARATING_DASHES),
+      fc.constantFrom(...AMBIGUOUS_DASHES),
+      fc.constantFrom(NBSP, " "),
       fc.constantFrom(["„", "”"], ["(", ")"], ["«", "»"]),
-      (keywords, dash, before, [open = "", close = ""]) => {
+      fc.constantFrom("coj-index", "C71Indicateur"),
+      (keywords, dash, ambiguous, before, [open = "", close = ""], line) => {
         const expected = keywords.map((text) => text.trim());
-        expect(
-          keywordsOf(`${open}${keywords.join(`${before}${dash} `)}${close}`),
-        ).toEqual(expected);
-        expect(
-          keywordsOf(`${open}${keywords.join(`${before}- `)}${close}`),
-        ).toEqual([expected.join(" - ")]);
+        const chain = (separator: string) =>
+          chainOf(`${open}${keywords.join(separator)}${close}`, line);
+        const whole = (separator: string) =>
+          expected.join(separator).replaceAll(/\s+/gu, " ");
+
+        expect(chain(`${before}${dash} `).keywords).toEqual(expected);
+        expect(chain(`${NBSP}${ambiguous} `)).toEqual({
+          keywords: expected,
+          keptWhole: false,
+        });
+        // Ordinary spaces on both sides: a separator or a suspended
+        // compound, so not split on a guess.
+        expect(chain(` ${ambiguous} `)).toEqual({
+          keywords: [whole(` ${ambiguous} `)],
+          keptWhole: true,
+        });
+        expect(chain(`${before}- `)).toEqual({
+          keywords: [whole(`${before}- `)],
+          keptWhole: false,
+        });
       },
     ),
   );
