@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -44,6 +46,7 @@ export const SettingsSidebar = ({
   topInset: "titleBar" | "none";
 }) => {
   const t = useTranslations("settings");
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const before = pages.filter((page) => !isAfterDivider(page));
   const after = pages.filter(isAfterDivider);
 
@@ -64,14 +67,21 @@ export const SettingsSidebar = ({
           </>
         ) : null}
       </nav>
-      <div className="border-sidebar-border mt-auto flex shrink-0 items-center gap-1 border-t pt-2.5">
-        <SidebarIdentity
-          accountState={accountState}
-          onOpen={() => {
-            onSelect("general");
-          }}
-        />
-        <DesktopAppearanceMenuButton />
+      <div className="border-sidebar-border mt-auto flex shrink-0 flex-col gap-1 border-t pt-2.5">
+        <div className="flex items-center gap-1">
+          <SidebarIdentity
+            accountState={accountState}
+            onOpen={() => {
+              onSelect("general");
+            }}
+          />
+          <DesktopAppearanceMenuButton onError={setAppearanceError} />
+        </div>
+        {appearanceError === null ? null : (
+          <p className="text-destructive-foreground px-2 text-xs" role="alert">
+            {appearanceError}
+          </p>
+        )}
       </div>
     </aside>
   );
