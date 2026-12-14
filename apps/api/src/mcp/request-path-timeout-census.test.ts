@@ -504,9 +504,9 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Records a reader's request for a missing document; the write starts after the read has answered and no reader waits for it.",
   },
   {
-    site: "apps/api/src/handlers/case-law/decisions/document-demand.ts#DEMAND_STATEMENT_TIMEOUT_MS",
+    site: "apps/api/src/handlers/case-law/decisions/document-demand.ts#Math.min(DEMAND_STATEMENT_TIMEOUT_MS, leftMs)",
     path: "off-request",
-    why: "The database's bound on that request's transaction, under the write's deadline, so the transaction ends before the next write starts; no reader waits for it.",
+    why: "The database's bound on that request's transaction, at most what the write's deadline has left, so the transaction ends before the next write starts; no reader waits for it.",
   },
   {
     site: "apps/api/src/handlers/case-law/decisions/collection-body.ts#requestBoundedTimeoutMs(COLLECTION_READ_TIMEOUT_MS)",
