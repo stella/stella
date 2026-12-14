@@ -164,4 +164,89 @@ describe("dictation preferences sync", () => {
     expect(methods).toEqual(["PUT"]);
     expect(result).toEqual(local);
   });
+
+  test("pending offline push uploads on next pull instead of being clobbered by older remote copy", async () => {
+    const store = memoryStore();
+    const offlineLocal = {
+      ...DEFAULT_DICTATION_PREFERENCES,
+      cleanup: true,
+      style: "notes" as const,
+    };
+    await writeDictationPreferences(store, ACCOUNT, offlineLocal);
+
+    // Offline push fails and marks pendingPush with timestamp 2000.
+    const failingFetch: Fetch = async () =>
+      new Response("Offline", { status: 503 });
+    await pushDictationPreferences({
+      account: ACCOUNT,
+      fetch: failingFetch,
+      local: offlineLocal,
+      now: () => 2000,
+      source: sourceFor(failingFetch),
+      store,
+    });
+
+    // Next pull sees pendingPush and sends PUT with the offline change rather than GET.
+    const sent: { method: string; body: unknown }[] = [];
+    const onlineFetch: Fetch = async (_input, init) => {
+      const parsed: unknown =
+        typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      sent.push({ method: init?.method ?? "GET", body: parsed });
+      return Response.json(parsed);
+    };
+    const synced = await pullDictationPreferences({
+      account: ACCOUNT,
+      fetch: onlineFetch,
+      source: sourceFor(onlineFetch),
+      store,
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.method).toBe("PUT");
+    expect(synced.style).toBe("notes");
+    expect(synced.cleanup).toBe(true);
+  });
+
+  test("mobile edits retain synced cleanupInstructions and cleanupModel from remote", async () => {
+    const store = memoryStore();
+    const pullFetch: Fetch = async () =>
+      Response.json({
+        modelId: null,
+        cleanup: true,
+        style: "polished",
+        translateTo: null,
+        citations: "written",
+        cleanupInstructions: "Use British spelling.",
+        cleanupModel: "anthropic::claude-haiku-4-5",
+        updatedAt: 1000,
+      });
+
+    const pulled = await pullDictationPreferences({
+      account: ACCOUNT,
+      fetch: pullFetch,
+      source: sourceFor(pullFetch),
+      store,
+    });
+
+    let pushedBody: unknown = null;
+    const pushFetch: Fetch = async (_input, init) => {
+      pushedBody =
+        typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      return Response.json(pushedBody);
+    };
+    await pushDictationPreferences({
+      account: ACCOUNT,
+      fetch: pushFetch,
+      local: { ...pulled, style: "casual" },
+      now: () => 2000,
+      source: sourceFor(pushFetch),
+      store,
+    });
+
+    expect(pushedBody).toMatchObject({
+      style: "casual",
+      cleanupInstructions: "Use British spelling.",
+      cleanupModel: "anthropic::claude-haiku-4-5",
+    });
+  });
 });
