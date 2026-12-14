@@ -147,3 +147,40 @@ describe("CURIA HTML signature tables and legacy CSS classes", () => {
     ).toBe(true);
   });
 });
+
+for (const language of ["ga", "lv"]) {
+  test(`Court opinions preserve inline boundaries and numbered headings in ${language}`, async () => {
+    const celex = "62025CC0012";
+    const file = new URL(
+      `eu-ecj-court-html/${celex}.${language}.html.gz`,
+      PARSER_FIXTURES_DIR,
+    );
+    const source = new TextDecoder().decode(
+      Bun.gunzipSync(await Bun.file(file).bytes()),
+    );
+    const parsed = parseEcjDecisionHtml({
+      html: source,
+      language,
+      celex,
+      caseNumber: "C-12/25",
+      court: "Court of Justice",
+      ecli: undefined,
+      decisionDate: "2026-10-01",
+      decisionType: "opinion",
+      sourceUrl: undefined,
+    });
+    const $ = load(source);
+    const headings = $("p[class*='Titrenumerote']").toArray();
+    expect(headings.length).toBeGreaterThan(0);
+    expect(source).toContain("&sect;");
+    expect(parsed.validationIssues).not.toContain("MISSING_WORDS");
+    expect(parsed.validationIssues).not.toContain("NO_HEADINGS");
+    expect(parsed.fulltext).not.toContain("&sect;");
+    expect(parsed.fulltext).toContain("§");
+    expect(
+      parsed.documentAst.blocks
+        .filter((block) => block.type === "heading")
+        .map((block) => words(block.plainText)),
+    ).toEqual(headings.map((node) => words($(node).text())));
+  });
+}

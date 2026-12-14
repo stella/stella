@@ -536,7 +536,10 @@ const walkEcjInlines = (
  * whitespace run to one plain space and trim the paragraph's outer
  * edges; explicit `<br/>` breaks survive as `line-break` inlines.
  */
-const collapseWhitespace = (inlines: readonly Inline[]): Inline[] => {
+const collapseWhitespace = (
+  inlines: readonly Inline[],
+  outer = true,
+): Inline[] => {
   const mapped = inlines.map((node): Inline => {
     if (node.type === "text") {
       return { ...node, text: node.text.replace(/\s+/gu, " ") };
@@ -544,11 +547,14 @@ const collapseWhitespace = (inlines: readonly Inline[]): Inline[] => {
     if (!hasInlineChildren(node)) {
       return node;
     }
-    return { ...node, children: collapseWhitespace(node.children) };
+    return { ...node, children: collapseWhitespace(node.children, false) };
   });
 
-  trimEdge(mapped, "start");
-  trimEdge(mapped, "end");
+  // A wrapper may own the only gap between adjacent words.
+  if (outer) {
+    trimEdge(mapped, "start");
+    trimEdge(mapped, "end");
+  }
   return mapped.filter((node) => node.type !== "text" || node.text !== "");
 };
 
@@ -989,7 +995,7 @@ const visitCuriaClassedParagraph = ({
 }: CuriaParagraphOptions): boolean => {
   const lowerClasses = classes.map((name) => name.toLowerCase());
   const curiaHeadingMatch = lowerClasses
-    .map((name) => /^c04titre(?<depth>\d+)$/u.exec(name))
+    .map((name) => /^c\d{2}titre(?:numerote)?(?<depth>\d+)$/u.exec(name))
     .find((match) => match !== null);
   if (
     curiaHeadingMatch !== undefined ||
