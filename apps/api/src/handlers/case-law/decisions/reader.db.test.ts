@@ -75,6 +75,7 @@ const LARGE_CITATION_COUNT = 40;
 
 const sourceId = createSafeId<"caseLawSource">();
 const withheldSourceId = createSafeId<"caseLawSource">();
+const deferredSourceId = createSafeId<"caseLawSource">();
 const restrictedSourceId = createSafeId<"caseLawSource">();
 const smallId = createSafeId<"caseLawDecision">();
 const largeId = createSafeId<"caseLawDecision">();
@@ -89,6 +90,7 @@ const placeholderFulltextId = createSafeId<"caseLawDecision">();
 const emptyAstFulltextId = createSafeId<"caseLawDecision">();
 const bodylessId = createSafeId<"caseLawDecision">();
 const withheldBodylessId = createSafeId<"caseLawDecision">();
+const pendingId = createSafeId<"caseLawDecision">();
 const astAndFulltextId = createSafeId<"caseLawDecision">();
 const withheldFulltextId = createSafeId<"caseLawDecision">();
 const FULLTEXT = "First paragraph.\n\nReference 40 Cdo 1/2026.";
@@ -224,6 +226,17 @@ beforeAll(
         },
       }),
       caseLawSourceRow({
+        id: deferredSourceId,
+        // A source whose texts are stored after its records.
+        adapterKey: ADAPTER_KEYS.SK_COURTS,
+        descriptor: {
+          license: "public-domain",
+          attribution: null,
+          allowsRedistribution: true,
+          allowsDerivedAi: true,
+        },
+      }),
+      caseLawSourceRow({
         id: withheldSourceId,
         adapterKey: ADAPTER_KEYS.CZ_US,
         descriptor: {
@@ -290,6 +303,12 @@ beforeAll(
         ...row(withheldBodylessId, withheldSourceId),
         fulltext: "",
         documentAst: EMPTY_AST,
+      },
+      {
+        ...row(pendingId, deferredSourceId),
+        country: "SVK",
+        language: "sk",
+        documentUrl: "https://publisher.test/decision.pdf",
       },
       {
         ...row(astAndFulltextId, sourceId),
@@ -607,6 +626,30 @@ describe("public decision reader database boundary", () => {
     expect(result.ast).toBeNull();
     expect(result.textAccess).toBe("unavailable");
   });
+
+  test.each([
+    { readsSharedCorpus: false, expected: "pending" },
+    // Nothing a read-side deployment runs will store the text.
+    { readsSharedCorpus: true, expected: "unavailable" },
+  ] as const)(
+    "a text the queue can still store is $expected when the corpus is shared: $readsSharedCorpus",
+    async ({ readsSharedCorpus, expected }) => {
+      const result = await readDecisionReaderSource({
+        caseLawDb,
+        legislationDb,
+        decisionId: pendingId,
+        phase: "blocks",
+        audience: "model",
+        surface: "search",
+        readsSharedCorpus: () => readsSharedCorpus,
+      });
+      if (result?.status !== "read") {
+        throw new Error("Expected pending reader source");
+      }
+      expect(result.ast).toBeNull();
+      expect(result.textAccess).toBe(expected);
+    },
+  );
 
   test("a decision without a body is unavailable, not withheld, under a licence that keeps text back", async () => {
     const result = await read(withheldBodylessId, "blocks");

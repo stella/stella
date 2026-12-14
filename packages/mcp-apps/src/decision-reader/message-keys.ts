@@ -27,6 +27,7 @@ export const READER_MESSAGE_KEYS = {
 } as const satisfies Record<ReaderMessageKey, ReaderMessageKey>;
 
 export const READER_TEMPLATE_KEYS = [
+  "caseLaw.viewer.textPending",
   "caseLaw.viewer.textUnavailable",
   "caseLaw.reader.documentUpdated",
   "caseLaw.reader.sourceAttribution",

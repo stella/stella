@@ -166,6 +166,14 @@ const bodylessDecision: typeof readDecisionReaderSource = async (options) => {
   return { ...withheld, textAccess: "unavailable" };
 };
 
+const pendingDecision: typeof readDecisionReaderSource = async (options) => {
+  const bodyless = await bodylessDecision(options);
+  if (bodyless?.status !== "read") {
+    return panic("Fixture decision is not readable");
+  }
+  return { ...bodyless, textAccess: "pending" };
+};
+
 /** A coverage snapshot that could not be read. */
 const noCoverage = async () => await Promise.resolve(null);
 
@@ -869,6 +877,20 @@ describe("decision legal resolution", () => {
     expect(result).toMatchObject({
       status: "resolved",
       document: { kind: "decision", text: { status: "unavailable" } },
+    });
+  });
+
+  test("marks a text that is not stored yet as pending, not unavailable", async () => {
+    const result = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "3 Afs 41/2008 - 98",
+      dependencies: { lookup: lookupRows([row()]), read: pendingDecision },
+    });
+    expect(result).toMatchObject({
+      status: "resolved",
+      document: { kind: "decision", text: { status: "pending" } },
     });
   });
 

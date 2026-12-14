@@ -341,7 +341,7 @@ describe("MCP decision reader paging", () => {
       ).toBe("invalid");
     }
   });
-  test("withheld and unavailable results discard previously loaded body text", () => {
+  test("withheld, pending and unavailable results discard previously loaded body text", () => {
     const initial = accept(
       createReaderPager(metadata),
       page({ items: [paragraph(48)], nextCursor: "next" }),
@@ -360,12 +360,11 @@ describe("MCP decision reader paging", () => {
     if (withheld.status === "withheld") {
       expect(withheld.withheldReason).toEqual(withheldReason);
     }
-    const unavailable = accept(initial, {
-      metadata,
-      content: { status: "unavailable" },
-    });
-    expect(unavailable.status).toBe("unavailable");
-    expect(unavailable.blocks).toEqual([]);
+    for (const status of ["pending", "unavailable"] as const) {
+      const missing = accept(initial, { metadata, content: { status } });
+      expect(missing.status).toBe(status);
+      expect(missing.blocks).toEqual([]);
+    }
   });
   test("generated tool schemas validate full producer-shaped payloads", () => {
     const next = page({ items: [paragraph(48)] });

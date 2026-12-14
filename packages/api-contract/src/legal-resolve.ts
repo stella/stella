@@ -108,6 +108,8 @@ const legalResolveDecisionTextSchema = v.variant("status", [
     status: v.literal("withheld"),
     reason: v.literal("licence"),
   }),
+  /** Not stored yet; a later read can hold it. */
+  v.strictObject({ status: v.literal("pending") }),
   v.strictObject({ status: v.literal("unavailable") }),
 ]);
 

@@ -683,6 +683,25 @@ describe("decision reader tool contracts", () => {
     expect(result.data.status).toBe("unavailable");
     expect(result.data.metadata.url).toEndWith("#par=48-49");
   });
+  test.each(["pending", "unavailable"] as const)(
+    "both reader tools answer a %s text under its own name",
+    async (textAccess) => {
+      const context = contextWith({
+        readDecisionReaderSource: async () => ({
+          ...sourceOf(),
+          textAccess,
+          ast: null,
+        }),
+      });
+      const opened = await open({ args: { decision_id: id }, context });
+      const page = await blocks({ args: { decision_id: id }, context });
+      if (opened.status !== "success" || page.status !== "success") {
+        throw new Error("Expected metadata for a decision without text");
+      }
+      expect(opened.data.status).toBe(textAccess);
+      expect(page.data.content).toEqual({ status: textAccess });
+    },
+  );
   test("missing or gated decisions are typed not-found and expose no source data", async () => {
     const context = contextWith({ readDecisionReaderSource: async () => null });
     for (const tool of [open, blocks]) {

@@ -103,6 +103,8 @@ const decisionText = (
     return { status: "unavailable" };
   }
   switch (content.textAccess) {
+    case "pending":
+      return { status: "pending" };
     case "unavailable":
       return { status: "unavailable" };
     case "withheld":

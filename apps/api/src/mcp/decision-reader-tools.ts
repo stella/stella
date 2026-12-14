@@ -186,6 +186,10 @@ const PREVIEW_CITED_PROVISION_TOOL_DEFINITION = defineValibotMcpTool({
   _meta: { ui: { visibility: ["app"] } },
 });
 
+/** A text that is still to be stored is not one that is not held. */
+const missingTextStatus = ({ textAccess }: Pick<ReaderSource, "textAccess">) =>
+  textAccess === "pending" ? "pending" : "unavailable";
+
 const openTool: TypedMcpToolHandler<
   v.InferInput<typeof openDecisionOutput>
 > = async ({ args, context }) => {
@@ -219,7 +223,7 @@ const openTool: TypedMcpToolHandler<
     return toolDataResult({ status: "withheld", metadata, withheldReason });
   }
   if (source.ast === null) {
-    return toolDataResult({ status: "unavailable", metadata });
+    return toolDataResult({ status: missingTextStatus(source), metadata });
   }
   const selected = selectReaderWindow({
     ast: source.ast,
@@ -304,7 +308,10 @@ const blocksTool: TypedMcpToolHandler<
     });
   }
   if (source.ast === null) {
-    return toolDataResult({ metadata, content: { status: "unavailable" } });
+    return toolDataResult({
+      metadata,
+      content: { status: missingTextStatus(source) },
+    });
   }
   const page = packReaderSourcePage({ ast: source.ast, source, position });
   switch (page.status) {
