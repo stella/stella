@@ -84,6 +84,17 @@ export type LegalSearchUnreadFields<
       : Fields["words"]);
 
 /**
+ * Refuses a value that still holds a field `Projection` left unread. Leaving
+ * the field out of the answer's type is not enough: a value with more fields
+ * than its type is assignable to it, so the function that takes the fields
+ * off could return them and compile.
+ */
+export type LegalSearchUnreadAbsent<
+  Projection extends LegalSearchProjection,
+  Fields extends LegalSearchFieldsByRead,
+> = Partial<Record<LegalSearchUnreadFields<Projection, Fields>, never>>;
+
+/**
  * `Answer` as a caller that named `Projection` receives it: every field no
  * read decides, and of the fields a read decides those `Projection` read.
  * Spelled as the two parts, not as one `Omit`, so code generic in the

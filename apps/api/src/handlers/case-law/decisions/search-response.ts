@@ -16,6 +16,7 @@ import type {
   LegalSearchDefaultProjection,
   LegalSearchProjected,
   LegalSearchProjection,
+  LegalSearchUnreadAbsent,
 } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -296,7 +297,10 @@ export type CaseLawSearchResult<
 const CASE_LAW_RESULT_PROJECTIONS: {
   [Projection in LegalSearchProjection]: (
     response: SearchResponse,
-  ) => CaseLawSearchResult<Projection>;
+  ) => CaseLawSearchResult<Projection> &
+    LegalSearchUnreadAbsent<Projection, CaseLawAnswerFieldsByRead> & {
+      hits: LegalSearchUnreadAbsent<Projection, CaseLawHitFieldsByRead>[];
+    };
 } = {
   reading: (response) => response,
   preview: ({

@@ -141,6 +141,7 @@ import {
   type LegalSearchProjection,
   legalSearchProjectionOf,
   legalSearchReads,
+  type LegalSearchUnreadAbsent,
   type LegalSearchUnreadFields,
   namedLegalSearchProjection,
 } from "@/api/lib/legal-search/search-projection";
@@ -1841,7 +1842,9 @@ export type LegislationSearchResult<
 const LEGISLATION_RESULT_PROJECTIONS: {
   [Projection in LegalSearchProjection]: (
     response: SearchLegislationSuccess,
-  ) => LegislationSearchResult<Projection>;
+  ) => LegislationSearchResult<Projection> & {
+    items: LegalSearchUnreadAbsent<Projection, LegislationHitFieldsByRead>[];
+  };
 } = {
   reading: (response) => response,
   preview: (response) => response,
