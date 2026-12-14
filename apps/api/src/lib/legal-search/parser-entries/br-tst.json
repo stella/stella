@@ -2,7 +2,7 @@
   "type": "parser",
   "name": "BR_TST",
   "key": "br-tst",
-  "parserVersion": 2,
+  "parserVersion": 3,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",

@@ -812,7 +812,6 @@ export const isSharedPlaygroundHarness = (file: string): boolean => {
     /^(?:apps\/web\/)?(?:vite|tailwind|postcss)\.config\.[^/]+$/u.test(
       normalized,
     ) ||
-    normalized === "apps/web/index.html" ||
     normalized.startsWith("apps/web/public/") ||
     /^packages\/[^/]+\/package\.json$/u.test(normalized) ||
     normalized === "apps/web/e2e/playwright.ui-playground.config.ts" ||

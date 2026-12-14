@@ -177,7 +177,11 @@ import { isLocalTestRun } from "@/api/runtime-mode";
  * `reconciliation` at the bottom of this file.
  */
 
-/** The publisher's origin; every document URL is rebuilt from it (rule 21). */
+/**
+ * The publisher's origin; every document URL is rebuilt from it (rule 21).
+ * Imported by the headnote backfill, which lives outside this workspace.
+ * @public
+ */
 export const NSS_BASE_URL = "https://vyhledavac.nssoud.cz";
 const BASE_URL = NSS_BASE_URL;
 

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [sk-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -806,7 +807,7 @@ const perKey = <T>(
   };
 };
 
-export const createSkUsPageContext = (): SkUsPageContext => {
+const createSkUsPageContext = (): SkUsPageContext => {
   const codelist = perKey(
     async (_key, signal): Promise<ReadOutcome<SkUsCodelist>> => {
       const read = await readJson(
@@ -3014,7 +3015,7 @@ const SK_US_REPARSABLE_CONTENT_TYPES = new Set([
  * is why a legacy row can carry no listing at all: the pipeline stored
  * whichever of the two the adapter set last, and the file won.
  */
-export const skUsStoredRawParts = (
+const skUsStoredRawParts = (
   raw: string,
   contentType: string | null,
 ): SourceRawParts | null => {

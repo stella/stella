@@ -1330,5 +1330,26 @@
     "parserVersion": 9,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "br-tst",
+    "parserVersion": 3,
+    "type": "no-stored-row-effect",
+    "reason": "unchanged-derived-output",
+    "explanation": "Symbols only the adapter file uses are no longer exported. Parser content and derived fields are unchanged; no stored-row replay is needed."
+  },
+  {
+    "source": "cz-uohs",
+    "parserVersion": 31,
+    "type": "no-stored-row-effect",
+    "reason": "unchanged-derived-output",
+    "explanation": "Symbols only the adapter file uses are no longer exported. Parser content and derived fields are unchanged; no stored-row replay is needed."
+  },
+  {
+    "source": "cz-isir",
+    "parserVersion": 6,
+    "type": "no-stored-row-effect",
+    "reason": "unchanged-derived-output",
+    "explanation": "Symbols only the adapter file uses are no longer exported. Parser content and derived fields are unchanged; no stored-row replay is needed."
   }
 ]
