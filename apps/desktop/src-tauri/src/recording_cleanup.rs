@@ -79,6 +79,10 @@ struct CleanupRequest<'a> {
   languages: &'a [&'a str],
   #[serde(skip_serializing_if = "<[_]>::is_empty")]
   vocabulary: &'a [String],
+  #[serde(skip_serializing_if = "Option::is_none")]
+  style: Option<crate::dictation_cleanup::CleanupStyle>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  translate_to: Option<&'a str>,
   /// What the speaker wrote for cleanup to follow, the same as for a
   /// dictation; absent when there is nothing.
   #[serde(skip_serializing_if = "Option::is_none")]
@@ -160,11 +164,22 @@ pub async fn clean_up(
   recording_account: &str,
   transcript: &str,
   previous_text: Option<&str>,
+  style: Option<crate::dictation_cleanup::CleanupStyle>,
+  translate_to: Option<&str>,
 ) -> Result<CleanedPart, String> {
   let route = contract().ok_or(UNSUPPORTED)?;
   if !valid_part(transcript) {
     return Err("the part is empty or too long to clean up".to_string());
   }
+  let translate_to = match translate_to.map(str::trim).filter(|tag| !tag.is_empty()) {
+    Some(tag) => Some(
+      crate::dictation_cleanup::translation_language(tag)
+        .ok_or_else(|| "this translation language is not supported".to_string())?,
+    ),
+    None => None,
+  };
+  let style =
+    style.filter(|chosen| *chosen != crate::dictation_cleanup::CleanupStyle::Polished);
   let words = crate::dictation_words::stored_for(recording_account);
   let language = crate::dictation::language(app);
   let preferences = crate::dictation::cleanup_preferences(app);
@@ -184,6 +199,8 @@ pub async fn clean_up(
     locale: crate::dictation_cleanup::locale_hint(crate::i18n::active_locale()),
     languages: &language.speaker,
     vocabulary: &words,
+    style,
+    translate_to,
     custom_instructions: preferences.custom_instructions.as_deref(),
   };
   let mut response = crate::dictation_cleanup::send_recording_cleanup(

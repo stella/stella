@@ -2141,6 +2141,8 @@ pub struct CleanUpRequest {
   job: u64,
   transcript: String,
   previous_text: Option<String>,
+  style: Option<crate::dictation_cleanup::CleanupStyle>,
+  translate_to: Option<String>,
 }
 
 /// Cleans up one part of the transcript with the organization's AI model,
@@ -2164,6 +2166,8 @@ pub async fn transcribe_clean_up(
     &account,
     &request.transcript,
     request.previous_text.as_deref(),
+    request.style,
+    request.translate_to.as_deref(),
   )
   .await
 }
