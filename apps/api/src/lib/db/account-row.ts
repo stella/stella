@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
@@ -45,6 +46,27 @@ const ACCOUNT_PROFILE_PROJECTION = {
   createdAt: user.createdAt,
   updatedAt: user.updatedAt,
 } as const;
+
+/**
+ * Whether chat may use this person's memory (`user.memory_in_answers`): read
+ * memories into answers, save new ones and mark what they write for
+ * suggestions. An account the caller cannot see reads as off.
+ */
+export const memoryInAnswersSql = (userId: SafeId<"user">): SQL<boolean> =>
+  sql<boolean>`coalesce((select ${user.memoryInAnswers} from ${user} where ${user.id} = ${userId}), false)`;
+
+/** `memoryInAnswersSql` read on its own. */
+export const readMemoryInAnswers = async (
+  database: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+): Promise<boolean> => {
+  const rows = await database
+    .select({ enabled: user.memoryInAnswers })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  return rows.at(0)?.enabled === true;
+};
 
 /** Reads only one account's profile through the account-row owner. */
 export const readAccountProfileForExport = async (
@@ -273,6 +295,7 @@ const ACCOUNT_ROW_ERASURE = {
   timezoneId: "kept",
   preferredName: "written",
   readerAnswerLanguage: "kept",
+  memoryInAnswers: "kept",
   wordEditShortcut: "written",
   userShortcuts: "written",
   guideProgress: "written",

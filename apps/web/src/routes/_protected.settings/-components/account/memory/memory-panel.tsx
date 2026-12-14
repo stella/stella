@@ -2,12 +2,15 @@ import { useState } from "react";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
+import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
+import { MEMORY_SEARCH_MAX_CHARS } from "@stll/api-contract/memory-search";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Button } from "@stll/ui/button";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
+import { SearchField } from "@stll/ui/search-field";
 import {
   Select,
   SelectItem,
@@ -25,13 +28,17 @@ import { canManageMatterMemory } from "@/routes/_protected.settings/-components/
 import {
   MEMORY_CARDS_CLASS,
   MEMORY_LIST_CLASS,
+  MEMORY_SEARCH_GROUP_CLASS,
   MEMORY_TAB_CONTENT_CLASS,
   MEMORY_TABS,
   MemoryCardsPending,
 } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
-import { memoriesOptions } from "@/routes/_protected.settings/-queries/memories";
+import {
+  keepListWhileSearching,
+  memoriesOptions,
+} from "@/routes/_protected.settings/-queries/memories";
 import type {
   MemoryListItem,
   MemoryScope,
@@ -40,6 +47,9 @@ import { memoryMattersOptions } from "@/routes/_protected.settings/-queries/memo
 
 type MemoryTab = (typeof MEMORY_TABS)[number]["key"];
 type MemoryView = "active" | "stale" | "archived";
+
+/** How long typing rests before the search asks the server. */
+const MEMORY_SEARCH_DEBOUNCE_MS = 250;
 
 const TAB_TO_SCOPE = {
   mine: "user",
@@ -254,28 +264,47 @@ const MemoryList = ({
   const t = useTranslations("memory");
   const commonT = useTranslations("common");
   const [view, setView] = useState<MemoryView>("active");
+  const [searchText, setSearchText] = useState("");
+  const [debouncedSearchText] = useDebounce(
+    searchText.trim(),
+    MEMORY_SEARCH_DEBOUNCE_MS,
+  );
   const { id: userId } = useAuthenticatedUser();
+  const listOptions = memoriesOptions({
+    activeOrganizationId,
+    scope,
+    status: view,
+    userId,
+    ...(debouncedSearchText !== "" && { q: debouncedSearchText }),
+    ...(workspaceId !== undefined && { workspaceId }),
+  });
   const {
     data,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
     isPending,
+    isPlaceholderData,
     isError,
-  } = useInfiniteQuery(
-    memoriesOptions({
-      activeOrganizationId,
-      scope,
-      status: view,
-      userId,
-      ...(workspaceId !== undefined && { workspaceId }),
-    }),
-  );
+  } = useInfiniteQuery({
+    ...listOptions,
+    placeholderData: (previousData, previousQuery) =>
+      keepListWhileSearching(previousData, previousQuery, listOptions.queryKey),
+  });
 
   const items = data ? data.pages.flatMap((page) => page.items) : [];
 
   return (
     <div className={MEMORY_LIST_CLASS}>
+      <SearchField
+        aria-label={t("searchPlaceholder")}
+        clearLabel={commonT("clearSearch")}
+        groupClassName={MEMORY_SEARCH_GROUP_CLASS}
+        maxLength={MEMORY_SEARCH_MAX_CHARS}
+        onValueChange={setSearchText}
+        placeholder={t("searchPlaceholder")}
+        value={searchText}
+      />
       <div className="flex gap-2">
         <Button
           aria-pressed={view === "active"}
@@ -310,7 +339,9 @@ const MemoryList = ({
         isError={isError}
         isFetchingNextPage={isFetchingNextPage}
         isPending={isPending}
+        isPlaceholderData={isPlaceholderData}
         items={items}
+        searchText={debouncedSearchText}
         view={view}
       />
     </div>
@@ -325,7 +356,11 @@ type MemoryListBodyProps = {
   isError: boolean;
   isFetchingNextPage: boolean;
   isPending: boolean;
+  /** The previous search's list, shown while this one loads. */
+  isPlaceholderData: boolean;
   items: MemoryListItem[];
+  /** The search the list answers; empty when it lists everything. */
+  searchText: string;
   view: MemoryView;
 };
 
@@ -337,13 +372,22 @@ const MemoryListBody = ({
   isError,
   isFetchingNextPage,
   isPending,
+  isPlaceholderData,
   items,
+  searchText,
   view,
 }: MemoryListBodyProps) => {
   const t = useTranslations("memory");
   const commonT = useTranslations("common");
+  const emptyMessage = () => {
+    if (searchText !== "") {
+      return t("searchEmpty", { query: searchText });
+    }
+    return view === "archived" ? t("archivedEmpty") : t("empty");
+  };
 
-  if (isPending) {
+  // An empty previous answer is not this search's answer: load until it is.
+  if (isPending || (isPlaceholderData && items.length === 0)) {
     return <MemoryCardsPending />;
   }
   if (isError) {
@@ -356,7 +400,7 @@ const MemoryListBody = ({
   if (items.length === 0) {
     return (
       <p className="text-muted-foreground py-8 text-center text-sm">
-        {view === "archived" ? t("archivedEmpty") : t("empty")}
+        {emptyMessage()}
       </p>
     );
   }

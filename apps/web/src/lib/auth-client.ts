@@ -149,6 +149,7 @@ const authClientPlugins = [
       preferredName: { type: "string", required: false },
       timezoneId: { type: "string" },
       readerAnswerLanguage: { type: "string", required: false },
+      memoryInAnswers: { type: "boolean", required: false },
       wordEditShortcut: { type: "string", required: false },
       userShortcuts: { type: "string", required: false },
       guideProgress: { type: "string", required: false },

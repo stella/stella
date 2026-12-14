@@ -1388,6 +1388,14 @@ const normalizeUserPreferences = <TUser extends Record<string, unknown>>(
         }),
       );
     }
+    const memoryInAnswers = user["memoryInAnswers"];
+    if (memoryInAnswers !== undefined && typeof memoryInAnswers !== "boolean") {
+      return Result.err(
+        new APIError("BAD_REQUEST", {
+          message: "Use memory in answers must be true or false",
+        }),
+      );
+    }
     const preferredName = yield* normalizeOptionalPreference(
       user["preferredName"],
       {
@@ -2297,7 +2305,9 @@ export const createAuth = (
               teardown.error,
               handlerErrorContext(
                 "lib.beforeDeleteOrganization.teardown_error",
-                { organizationId },
+                {
+                  organizationId,
+                },
               ),
             );
           }
@@ -4348,7 +4358,10 @@ export const readActiveOrganizationTwoFactorAccess = async ({
   >
 > => {
   const { sessionResult, memberAuthorizationResult } =
-    await getSessionAndMemberAuthorization({ headers, responseHeaders });
+    await getSessionAndMemberAuthorization({
+      headers,
+      responseHeaders,
+    });
   if (Result.isError(sessionResult)) {
     return Result.err(sessionResult.error);
   }
@@ -5450,7 +5463,9 @@ export const setMemberBillingAccess = async ({
         !isMemberRole(actor.role) ||
         !hasManagementPermission(
           memberSessionAuthority(actor.role, actor.billingAccess),
-          { member: ["update"] },
+          {
+            member: ["update"],
+          },
         )
       ) {
         return Result.err(

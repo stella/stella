@@ -11,10 +11,34 @@ const INITIAL_PAGE_CURSOR = "";
 
 type MemoriesPageKey = {
   activeOrganizationId: string;
+  /** Words the memory contains; omitted lists every memory. */
+  q?: string | undefined;
   scope?: MemoryScope | undefined;
   status?: MemoryStatus | undefined;
   userId: string;
   workspaceId?: string | undefined;
+};
+
+/**
+ * Keeps a list on screen while only its search changes, so typing does not
+ * flash the loading cards; another tab, matter or view shows its own loading
+ * state rather than the previous list.
+ */
+export const keepListWhileSearching = <TData>(
+  previousData: TData | undefined,
+  previousQuery: { queryKey: readonly unknown[] } | undefined,
+  queryKey: readonly unknown[],
+): TData | undefined => {
+  if (previousQuery === undefined) {
+    return undefined;
+  }
+  const withoutSearch = (key: readonly unknown[]) => key.slice(0, -1);
+  const previous = withoutSearch(previousQuery.queryKey);
+  const current = withoutSearch(queryKey);
+  return previous.length === current.length &&
+    previous.every((part, index) => part === current[index])
+    ? previousData
+    : undefined;
 };
 
 export const memoriesKeys = {
@@ -27,6 +51,7 @@ export const memoriesKeys = {
     key.scope ?? "any-scope",
     key.status ?? "any-status",
     key.workspaceId ?? "any-workspace",
+    key.q ?? "any-text",
   ],
 };
 
@@ -34,6 +59,7 @@ type MemoriesOptionsInput = MemoriesPageKey;
 
 export const memoriesOptions = ({
   activeOrganizationId,
+  q,
   scope,
   status,
   userId,
@@ -42,6 +68,7 @@ export const memoriesOptions = ({
   infiniteQueryOptions({
     queryKey: memoriesKeys.list({
       activeOrganizationId,
+      q,
       scope,
       status,
       userId,
@@ -51,6 +78,7 @@ export const memoriesOptions = ({
       await fetchMemoriesPage({
         cursor: pageParam === INITIAL_PAGE_CURSOR ? null : pageParam,
         limit: MEMORIES_PAGE_SIZE,
+        q,
         scope,
         signal,
         status,

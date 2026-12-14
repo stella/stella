@@ -386,12 +386,14 @@ import {
 } from "@/api/lib/chat/thread-names";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
+import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
+import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { FileScanRejectedError } from "@/api/lib/file-scan/scan-upload";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
@@ -3241,6 +3243,21 @@ export const createSendMessage = (
             userId: user.id,
           }),
         );
+        // Read live, not from the cached session: turning memory off holds
+        // from the next message on every device. Only asked where memory is
+        // on at all; without it there is nothing to take away.
+        const memoryInAnswers = isFeatureEnabled(
+          featureAccessSnapshot,
+          AI_MEMORY_FEATURE_ID,
+          {
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+          },
+        )
+          ? yield* Result.await(
+              safeDb(async (tx) => await readMemoryInAnswers(tx, user.id)),
+            )
+          : false;
         const preparedIncomingMessage = yield* Result.await(
           prepareValidatedIncomingMessage({
             dependencies: {
@@ -3676,6 +3693,7 @@ export const createSendMessage = (
         const chatToolContext = {
           calendarTools,
           contextMode: thread.data.writeAccess.contextMode,
+          memoryInAnswers,
           visualTools,
           appTools: { origin: visualOrigin },
           featureAccessSnapshot,

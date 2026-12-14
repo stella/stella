@@ -56,6 +56,8 @@ export const findNoDocumentProcessingRun = async (
 
 type FeatureAccessMockOptions = {
   identity: Pick<typeof user.$inferSelect, "email" | "emailVerified"> | null;
+  /** The person's "Use memory in answers"; on unless a test turns it off. */
+  memoryInAnswers?: boolean;
   enrolments?: Pick<
     typeof featureEnrolments.$inferSelect,
     "featureId" | "organizationId" | "userId"
@@ -143,6 +145,19 @@ const fixtureSelect =
         from: (table: unknown) => {
           if (table !== featureEnrolments) {
             return panic("Enrolment fixture must read feature enrolments");
+          }
+          return query.from();
+        },
+      };
+    }
+    if (columns.includes(user.memoryInAnswers)) {
+      const query = createSelectQueryMock([
+        { enabled: options?.featureAccess?.memoryInAnswers ?? true },
+      ]);
+      return {
+        from: (table: unknown) => {
+          if (table !== user) {
+            return panic("Memory in answers fixture must read the user");
           }
           return query.from();
         },

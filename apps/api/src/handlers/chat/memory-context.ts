@@ -3,7 +3,8 @@ import { Result } from "better-result";
  * Read-only memory retrieval for the chat system prompt.
  *
  * Pulls the session-visible active memories (RLS already scopes them
- * to firm + own-user + accessible-matter rows) and renders a compact
+ * to firm + own-user + accessible-matter rows), none while the sender has
+ * "Use memory in answers" off, and renders a compact
  * reference block. The block is appended to the chat prompt's
  * UNTRUSTED suffix so it crosses the anonymizer before reaching a
  * third-party model.
@@ -18,6 +19,7 @@ import { aiMemories } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
+import { memoryInAnswersSql } from "@/api/lib/db/account-row";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
@@ -125,6 +127,8 @@ export const buildMemoryPromptParts = async ({
             and(
               eq(aiMemories.organizationId, organizationId),
               eq(aiMemories.status, "active"),
+              // The sender's "Use memory in answers": off reads nothing.
+              memoryInAnswersSql(userId),
               sourceMatterScope,
               or(
                 eq(aiMemories.scope, "organization"),

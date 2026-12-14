@@ -1,0 +1,3 @@
+{
+  "add-column": "Adding memory_in_answers to user with a constant default is a catalog-only change on PostgreSQL 11 and later: no table rewrite or row scan; the ACCESS EXCLUSIVE acquisition is bounded by 5s lock_timeout and the statement by 30s."
+}

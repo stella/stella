@@ -34,6 +34,7 @@ beforeEach(() => {
 const memoryId = toSafeId<"aiMemory">(Bun.randomUUIDv7());
 
 type RememberHarnessOptions = {
+  memoryInAnswers?: boolean;
   persisted?: PersistExplicitMemoryResult;
   role?: MemberRole;
   workspaceStatus?: AccessibleWorkspace["status"];
@@ -42,6 +43,7 @@ type RememberHarnessOptions = {
 type PersistMemoryOptions = Parameters<typeof persistExplicitMemory>[0];
 
 const rememberHarness = ({
+  memoryInAnswers = true,
   persisted = { id: memoryId, type: "created" },
   role = "member",
   workspaceStatus = "active",
@@ -52,6 +54,7 @@ const rememberHarness = ({
     {
       featureAccess: {
         identity: { email: "member@example.test", emailVerified: true },
+        memoryInAnswers,
       },
     },
   );
@@ -90,6 +93,15 @@ describe("chat remember tool", () => {
   test("an uninvited account cannot execute a remembered tool", async () => {
     state.setConfig("API_FEATURE_ACCESS_GRANTS", {});
     const harness = rememberHarness({});
+    expect(
+      await rejectionOf(
+        harness.remember({ content: "Use numbered paragraphs" }),
+      ),
+    ).toMatchObject({ kind: "unavailable" });
+    expect(harness.writes).toEqual([]);
+  });
+  test("saves nothing once the person has turned memory in answers off", async () => {
+    const harness = rememberHarness({ memoryInAnswers: false });
     expect(
       await rejectionOf(
         harness.remember({ content: "Use numbered paragraphs" }),

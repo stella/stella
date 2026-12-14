@@ -382,9 +382,9 @@
     "diagramUnavailable": "Šios diagramos nepavyko atvaizduoti. Jos šaltinio kodas pateiktas žemiau.",
     "dictate": "Diktuoti",
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį šiai svetainei savo naršyklėje.",
-    "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationFailed": "Įrašo nepavyko transkribuoti. Bandykite dar kartą.",
     "dictationFinish": "Baigti diktuoti",
+    "dictationNoMicrophone": "Mikrofonas nerastas. Prijunkite mikrofoną ir bandykite dar kartą.",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
     "documentPassageCitation": "Atidaryti dokumentą cituotoje vietoje",
@@ -1224,6 +1224,8 @@
     "pageTitle": "Atmintis",
     "provenance": "{source} · {date}",
     "restoredToast": "Atmintis atkurta",
+    "searchEmpty": "Atmintyje nėra nieko, kas atitiktų „{query}“.",
+    "searchPlaceholder": "Ieškoti atmintyje…",
     "sources": {
       "extracted": "Išgauta",
       "tool": "Įrankis",
@@ -1239,6 +1241,8 @@
       "matter": "Ši byla",
       "mine": "Mano pastabos"
     },
+    "useInAnswers": "Naudoti atmintį atsakymuose",
+    "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų.",
     "views": {
       "archived": "Archyvuoti"
     }
