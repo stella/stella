@@ -14,7 +14,10 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { advanceCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
-import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
+import {
+  corpusProjectionMigrationDdl,
+  replayableProjectionDdl,
+} from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -629,8 +632,11 @@ describe("the restore guard", () => {
       .filter((part) => /CREATE (?:OR REPLACE )?FUNCTION/u.test(part));
     expect(functions.length).toBeGreaterThan(0);
     for (const statement of functions) {
-      // db-await-in-loop: DDL applies in order
-      await db.execute(sql.raw(statement));
+      const replayed = replayableProjectionDdl(statement.trim());
+      if (replayed !== undefined) {
+        // db-await-in-loop: DDL applies in order
+        await db.execute(sql.raw(replayed));
+      }
     }
   };
 
