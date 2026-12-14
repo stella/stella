@@ -357,6 +357,7 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
   ],
   [
     "/v1/desktop/dictation/learned-fixes",
+    "/v1/desktop/dictation/preferences",
     "A desktop member's learned dictation fixes enforce the caller's dictation feature decision on every deployment; nothing reaches a model",
   ],
   [
