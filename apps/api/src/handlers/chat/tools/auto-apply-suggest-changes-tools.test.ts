@@ -119,34 +119,34 @@ const createAutoApplySuggestChangesTools = (
   });
 
 const organizationId = toSafeId<"organization">(
-  "00000000-0000-0000-0000-000000000001",
+  "00000000-0000-4000-8000-000000000001",
 );
 const workspaceId = toSafeId<"workspace">(
-  "00000000-0000-0000-0000-000000000002",
+  "00000000-0000-4000-8000-000000000002",
 );
-const userId = toSafeId<"user">("00000000-0000-0000-0000-000000000003");
-const entityId = toSafeId<"entity">("00000000-0000-0000-0000-000000000004");
+const userId = toSafeId<"user">("00000000-0000-4000-8000-000000000003");
+const entityId = toSafeId<"entity">("00000000-0000-4000-8000-000000000004");
 const access = memberDocumentWriteAccess({
   type: "new_version",
   workspaceId,
   entityId,
 });
-const propertyId = toSafeId<"property">("00000000-0000-0000-0000-000000000005");
-const fileFieldId = toSafeId<"field">("00000000-0000-0000-0000-000000000007");
+const propertyId = toSafeId<"property">("00000000-0000-4000-8000-000000000005");
+const fileFieldId = toSafeId<"field">("00000000-0000-4000-8000-000000000007");
 const otherFileFieldId = toSafeId<"field">(
-  "00000000-0000-0000-0000-000000000008",
+  "00000000-0000-4000-8000-000000000008",
 );
 const otherPropertyId = toSafeId<"property">(
-  "00000000-0000-0000-0000-000000000009",
+  "00000000-0000-4000-8000-000000000009",
 );
 const entityVersionId = toSafeId<"entityVersion">(
-  "00000000-0000-0000-0000-000000000006",
+  "00000000-0000-4000-8000-000000000006",
 );
 /** The file object the active DOCX field names, and its sibling field's. */
-const activeFileId = "00000000-0000-0000-0000-000000000012";
-const otherFileId = "00000000-0000-0000-0000-000000000011";
+const activeFileId = "00000000-0000-4000-8000-000000000012";
+const otherFileId = "00000000-0000-4000-8000-000000000011";
 const newerEntityVersionId = toSafeId<"entityVersion">(
-  "00000000-0000-0000-0000-000000000010",
+  "00000000-0000-4000-8000-000000000010",
 );
 
 const ORIGINAL_TEXT = "The quick brown fox jumps over the lazy dog.";

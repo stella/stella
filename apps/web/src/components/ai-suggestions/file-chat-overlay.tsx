@@ -2694,6 +2694,7 @@ const FileChatOverlayInner = ({
         {panelOpen && hasThreadContent && (
           <ChatThreadCard
             onCollapse={() => setPanelOpen(false)}
+            persistedThread={data.threadExists ? threadRef : null}
             scrollRef={threadScrollRef}
             titleSlot={
               <FileChatTitleSlot
@@ -2712,7 +2713,7 @@ const FileChatOverlayInner = ({
                 data.usedAnonymization ? "anonymized" : "available"
               }
               activeFileName={activeFile?.fileName}
-              assistantTextDensity="compact"
+              textDensity="compact"
               error={error}
               followUps={{
                 analyticsSurface: "document-chat",
@@ -2880,8 +2881,7 @@ const FileChatOverlayInner = ({
                 // The matter control is a real picker on every surface, so
                 // the user can widen or narrow the file chat's context just
                 // like the main chat and inspector. It shows the file's own
-                // matter by default. The opaque composer pill keeps
-                // the input legible without adding chrome behind this row.
+                // matter by default.
                 <ChatMatterPicker
                   matterIds={contextMatterIds}
                   onChange={setContextMatterIds}

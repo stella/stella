@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { dbClock } from "@stll/test-kit/db";
@@ -194,6 +194,13 @@ if (!databaseUrl || !runPostgresTests) {
                 type: "person",
               },
             ]);
+            await currentRepair.db.insert(workspaces).values({
+              id: workspaceId,
+              organizationId,
+              clientId: contactId,
+              name: "Lease review",
+              reference: "FENCE-2",
+            });
             await withOwnerOrganizationScope(
               currentRepair.db,
               organizationId,
@@ -262,6 +269,36 @@ if (!databaseUrl || !runPostgresTests) {
             await currentRepair.db.select().from(searchProjectionRepairQueue),
           ).toEqual([]);
 
+          // A separate matter repair has exhausted its retries since the
+          // winning publication. An old contact worker cannot restart it.
+          const previews = async () =>
+            await currentRepair.db
+              .select({
+                generation: workspaceSearchDocuments.previewGeneration,
+              })
+              .from(workspaceSearchDocuments)
+              .where(eq(workspaceSearchDocuments.workspaceId, workspaceId));
+          const published = await previews();
+          expect(published).toEqual([{ generation: expect.any(String) }]);
+          await withOwnerOrganizationScope(
+            currentRepair.db,
+            organizationId,
+            async (tx) => {
+              await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
+            },
+          );
+          const pending = {
+            attempts: searchProjectionRepairQueue.attempts,
+            revision: searchProjectionRepairQueue.revision,
+            parked: sql<boolean>`${searchProjectionRepairQueue.nextAttemptAt} = 'infinity'::timestamptz`,
+          };
+          const parked = await currentRepair.db
+            .update(searchProjectionRepairQueue)
+            .set({ attempts: 8, nextAttemptAt: sql`'infinity'::timestamptz` })
+            .where(eq(searchProjectionRepairQueue.sourceId, workspaceId))
+            .returning(pending);
+          expect(parked).toHaveLength(1);
+
           releaseOld.resolve(undefined);
           expect(await oldDrain).toEqual({ failed: 0, repaired: 1 });
 
@@ -276,9 +313,12 @@ if (!databaseUrl || !runPostgresTests) {
                   .from(workspaceSearchDocuments)
                   .where(eq(workspaceSearchDocuments.workspaceId, workspaceId));
           expect(titles).toEqual([{ title: currentText }]);
+          expect(await previews()).toEqual(published);
           expect(
-            await currentRepair.db.select().from(searchProjectionRepairQueue),
-          ).toEqual([]);
+            await currentRepair.db
+              .select(pending)
+              .from(searchProjectionRepairQueue),
+          ).toEqual(parked);
         } finally {
           releaseOld.resolve(undefined);
           await Promise.allSettled(oldDrain ? [oldDrain] : []);

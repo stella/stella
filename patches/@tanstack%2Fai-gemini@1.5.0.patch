@@ -19,9 +19,10 @@
 
 
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
+index 7d699bf..f5cc9a7 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
-@@ -431,7 +431,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -442,7 +442,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  				error,
  				source: "gemini.structuredOutput"
  			});
@@ -30,7 +31,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  		}
  	}
  	/**
-@@ -658,6 +658,20 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -669,6 +669,20 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  					parentRunId: options.parentRunId
  				};
  			}
@@ -51,7 +52,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  			if (chunk.candidates?.[0]?.groundingMetadata) groundingMetadata = chunk.candidates[0].groundingMetadata;
  			if (chunk.candidates?.[0]?.content?.parts) {
  				const parts = chunk.candidates[0].content.parts;
-@@ -790,6 +804,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -801,6 +815,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  						timestamp: Date.now(),
  						message: errorMessage,
  						code: errorCode,
@@ -59,7 +60,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  						error: {
  							message: errorMessage,
  							code: errorCode
-@@ -802,7 +817,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -813,7 +828,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  				seen.reported = true;
  				yield {
  					type: EventType.RUN_FINISHED,
@@ -69,6 +70,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  						...reportedModel && { model: reportedModel }
  					} },
 diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
+index 420e7c9..fefc458 100644
 --- a/dist/esm/model-meta.d.ts
 +++ b/dist/esm/model-meta.d.ts
 @@ -347,6 +347,15 @@ declare const GEMINI_3_5_FLASH_LITE: {
@@ -127,9 +129,10 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
  /**
   * Runtime map from chat model name to its supported input modalities, for the
 diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
+index 32275b3..7142185 100644
 --- a/dist/esm/model-meta.js
 +++ b/dist/esm/model-meta.js
-@@ -811,8 +811,23 @@ var GEMINI_4_ARGON = {
+@@ -839,8 +839,23 @@ var GEMINI_4_ARGON = {
  		output: { normal: 10 }
  	}
  };
@@ -153,7 +156,7 @@ diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
  	GEMINI_3_8_FLASH.name,
  	GEMINI_3_7_FLASH.name,
  	GEMINI_3_6_FLASH.name,
-@@ -942,13 +957,20 @@ var GEMINI_MODEL_INPUT_MODALITIES = {
+@@ -971,13 +986,20 @@ var GEMINI_MODEL_INPUT_MODALITIES = {
  	[GEMINI_2_5_PRO.name]: GEMINI_2_5_PRO.supports.input,
  	[GEMINI_2_5_FLASH_LITE.name]: GEMINI_2_5_FLASH_LITE.supports.input,
  	[GEMINI_2_5_FLASH.name]: GEMINI_2_5_FLASH.supports.input,

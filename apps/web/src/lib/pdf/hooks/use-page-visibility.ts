@@ -12,7 +12,11 @@ import { usePDFExternalPageSync } from "@/lib/pdf/hooks/use-pdf-external-page-sy
 import { usePDFStore, usePDFStoreApi } from "@/lib/pdf/pdf-context";
 import type { PDFLayout } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
-import { getPDFPageScrollTop } from "@/lib/pdf/pdf-page-scroll.logic";
+import {
+  getDocumentMarkScrollTop,
+  getPDFPageScrollTop,
+} from "@/lib/pdf/pdf-page-scroll.logic";
+import { readScrollPaddingBlockEnd } from "@/lib/search-match-navigation";
 
 type UsePageVisibilityProps = {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -83,7 +87,7 @@ export const usePageVisibility = ({
             )
             ?.getBoundingClientRect()
         : undefined;
-      viewport.scrollTop =
+      const pageTop =
         mounted && mounted.height > 0
           ? getPDFPageScrollTop({
               currentScrollTop: viewport.scrollTop,
@@ -91,6 +95,20 @@ export const usePageVisibility = ({
               viewportTop: viewport.getBoundingClientRect().top,
             })
           : inset + geometry.top(target);
+      const mark = state.scrollTo?.target;
+      const pageViewport = state.pages.get(
+        getPageIdForNumber(target),
+      )?.viewport;
+      viewport.scrollTop =
+        mark?.kind === "documentMark" && pageViewport
+          ? getDocumentMarkScrollTop({
+              pageTop,
+              boxes: mark.boxes,
+              viewport: pageViewport,
+              containerHeight: viewport.clientHeight,
+              obscuredBlockEnd: readScrollPaddingBlockEnd(viewport),
+            })
+          : pageTop;
     } else if (
       old?.pdf === pdf &&
       (old.layout !== layout || old.scale !== scale) &&
@@ -180,7 +198,9 @@ export const usePageVisibility = ({
       ready &&
       state.scrollTo &&
       scrollTo === state.scrollTo &&
-      (!state.scrollTo.target || !state.pages.has(state.scrollTo.pageId))
+      (!state.scrollTo.target ||
+        state.scrollTo.target.kind === "documentMark" ||
+        !state.pages.has(state.scrollTo.pageId))
     ) {
       state.setScrollTo(null);
     }

@@ -1069,7 +1069,7 @@ const HorizontalActivityMilestone = ({
           variant="plain"
         >
           <span className="hover:bg-muted/40 flex min-h-11 w-full items-start rounded-md px-2 py-1">
-            <ActivityTriplet detail="provenance" group={group} size="compact" />
+            <ActivityTriplet detail="provenance" group={group} />
           </span>
         </Button>
       </HorizontalMilestoneFrame>
@@ -1086,7 +1086,7 @@ const HorizontalActivityMilestone = ({
     resolveVisibleActivityTriggerType(first.trigger.type) !== null;
   return (
     <HorizontalMilestoneFrame activityAt={first.activityAt} dateAt={dateAt}>
-      <div className="flex min-h-5 items-center gap-1.5 text-[13px] leading-5 font-medium">
+      <div className="flex min-h-5 items-center gap-1.5 text-sm leading-5 font-medium">
         <span className="text-muted-foreground">{marker}</span>
         <BidiText as="span">
           {first.performer.name ??
@@ -1098,7 +1098,7 @@ const HorizontalActivityMilestone = ({
         </span>
       </div>
       {showProvenance && (
-        <p className="text-muted-foreground text-2xs mt-0.5 leading-4">
+        <p className="text-muted-foreground mt-0.5 text-xs leading-4">
           <TriggerDetail item={first} />
         </p>
       )}
@@ -1128,7 +1128,7 @@ const HorizontalMilestoneFrame = ({
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
     <article className="animate-in fade-in-0 slide-in-from-right-1 rtl:slide-in-from-left-1 w-64 shrink-0 snap-start duration-300 motion-reduce:animate-none">
-      <div className="text-muted-foreground h-5 pe-8 text-[13px] font-medium tabular-nums">
+      <div className="text-muted-foreground h-5 pe-8 text-xs leading-5 font-medium tabular-nums">
         {dateAt
           ? format.dateTime(Temporal.Instant.from(dateAt).epochMilliseconds, {
               dateStyle: "long",
@@ -1139,7 +1139,7 @@ const HorizontalMilestoneFrame = ({
         content={format.dateTime(timestamp, FULL_DATE_LONG_TIME_FORMAT)}
         render={
           <time
-            className="text-muted-foreground text-2xs mt-1 block h-4 pe-8 tabular-nums"
+            className="text-muted-foreground mt-1 block h-4 pe-8 text-xs tabular-nums"
             dateTime={activityAt}
           >
             {format.dateTime(timestamp, { timeStyle: "short" })}
@@ -1168,7 +1168,7 @@ const HorizontalRunActivityItem = ({
     variant="plain"
   >
     <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md px-2">
-      <ActivityTriplet group={toSingleActivityGroup(item)} size="compact" />
+      <ActivityTriplet group={toSingleActivityGroup(item)} />
     </span>
   </Button>
 );
@@ -1271,7 +1271,7 @@ const TimelineEntry = ({
         content={format.dateTime(timestamp, FULL_DATE_LONG_TIME_FORMAT)}
         render={
           <time
-            className="text-muted-foreground text-2xs flex items-start justify-end pe-1 pt-3 tabular-nums"
+            className="text-muted-foreground flex items-start justify-end pe-1 pt-3 text-xs tabular-nums"
             dateTime={activityAt}
           >
             {format.dateTime(timestamp, { timeStyle: "short" })}
@@ -1305,7 +1305,7 @@ const RunActivityItem = ({
     variant="plain"
   >
     <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md px-2">
-      <ActivityTriplet group={toSingleActivityGroup(item)} size="default" />
+      <ActivityTriplet group={toSingleActivityGroup(item)} />
     </span>
   </Button>
 );
@@ -1333,7 +1333,7 @@ const ActivityItemRow = ({
         variant="plain"
       >
         <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md py-2 ps-3 pe-4">
-          <ActivityTriplet detail="provenance" group={group} size="default" />
+          <ActivityTriplet detail="provenance" group={group} />
         </span>
       </Button>
     </TimelineEntry>
@@ -1608,7 +1608,7 @@ export const ActivityDetailsSheet = ({
             {t("workspaces.overview.activity.details.title")}
           </SheetTitle>
           <SheetDescription className="text-foreground pe-8">
-            <ActivityTriplet group={group} size="default" />
+            <ActivityTriplet group={group} />
           </SheetDescription>
         </SheetHeader>
         <SheetPanel>
@@ -1721,7 +1721,6 @@ const Performer = ({ item }: { item: MatterActivityItem }) => {
 type ActivityTripletProps = {
   detail?: "provenance";
   group: ActivityGroup;
-  size: "compact" | "default";
 };
 
 /**
@@ -1729,19 +1728,13 @@ type ActivityTripletProps = {
  * holds the avatar and the target icon, so the actor's name, the action and
  * the target's name all start at the same inline offset.
  */
-const ActivityTriplet = ({ detail, group, size }: ActivityTripletProps) => {
+const ActivityTriplet = ({ detail, group }: ActivityTripletProps) => {
   const item = group.items[0];
-  const compact = size === "compact";
   const showProvenance =
     detail === "provenance" &&
     resolveVisibleActivityTriggerType(item.trigger.type) !== null;
   return (
-    <span
-      className={cn(
-        "grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-1.5 wrap-anywhere",
-        compact ? "text-[13px] leading-5" : "text-sm leading-5",
-      )}
-    >
+    <span className="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-1.5 text-sm leading-5 wrap-anywhere">
       <PerformerCells item={item} />
       <span className="col-start-2 mt-1">
         <ActivityAction group={group} />
@@ -1757,12 +1750,7 @@ const ActivityTriplet = ({ detail, group, size }: ActivityTripletProps) => {
         group={group}
       />
       {showProvenance && (
-        <span
-          className={cn(
-            "text-muted-foreground col-start-2 mt-0.5",
-            compact ? "text-2xs leading-4" : "text-xs leading-4",
-          )}
-        >
+        <span className="text-muted-foreground col-start-2 mt-0.5 text-xs leading-4">
           <TriggerDetail item={item} />
         </span>
       )}

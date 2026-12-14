@@ -1,0 +1,4 @@
+/* Keep quiet controls legible across both extremes of the tinted backdrop. */
+[data-slot="docked-chat-controls"] {
+  --muted-foreground: var(--foreground-label);
+}
