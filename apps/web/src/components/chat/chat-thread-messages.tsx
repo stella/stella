@@ -560,9 +560,7 @@ type ChatMessageNodeProps = {
   activeFileName: ChatThreadMessagesProps["activeFileName"];
   activeOrganizationId: string;
   askUserEditAndRerun: ChatThreadMessagesProps["onAskUserEditAndRerun"];
-  assistantTextDensity: NonNullable<
-    ChatThreadMessagesProps["assistantTextDensity"]
-  >;
+  textDensity: NonNullable<ChatThreadMessagesProps["textDensity"]>;
   attributionPerson: ChatThreadPerson | null;
   attributionOfEdit: boolean;
   author: ChatThreadPerson | null;
@@ -602,7 +600,7 @@ const ChatMessageNodeImpl = ({
   activeFileName,
   activeOrganizationId,
   askUserEditAndRerun,
-  assistantTextDensity,
+  textDensity,
   attributionPerson,
   attributionOfEdit,
   author,
@@ -658,7 +656,10 @@ const ChatMessageNodeImpl = ({
           threadRef={messageActionsThreadRef(message, threadRef)}
         >
           <MessageContent
-            className={cn(showsFullWidthResource(message) && "w-full")}
+            className={cn(
+              textDensity === "compact" && COMPACT_QUESTION_CLASS,
+              showsFullWidthResource(message) && "w-full",
+            )}
           >
             <MessageBodyRender
               render={() => {
@@ -675,7 +676,7 @@ const ChatMessageNodeImpl = ({
                         <AssistantMessageParts
                           activeFileName={activeFileName}
                           activeOrganizationId={activeOrganizationId}
-                          assistantTextDensity={assistantTextDensity}
+                          textDensity={textDensity}
                           isAwaitingUser={isAwaitingUser}
                           isGenerating={isGenerating}
                           isLatestAssistantMessage={isLatestAssistantMessage}
@@ -695,7 +696,7 @@ const ChatMessageNodeImpl = ({
                           threadRef={threadRef}
                         />
                         <AnswerFooter
-                          density={assistantTextDensity}
+                          density={textDensity}
                           followUps={followUps}
                           message={message}
                           latestMessageId={
@@ -764,7 +765,7 @@ const areAssistantStatePropsEqual = (
 ): boolean =>
   prev.activeFileName === next.activeFileName &&
   prev.activeOrganizationId === next.activeOrganizationId &&
-  prev.assistantTextDensity === next.assistantTextDensity &&
+  prev.textDensity === next.textDensity &&
   prev.attributionOfEdit === next.attributionOfEdit &&
   prev.attributionPerson === next.attributionPerson &&
   prev.canFork === next.canFork &&
@@ -832,7 +833,7 @@ const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
 export const ChatThreadMessages = ({
   activitySession,
   activeFileName,
-  assistantTextDensity = "default",
+  textDensity = "default",
   branchSource,
   error,
   followUps,
@@ -935,7 +936,7 @@ export const ChatThreadMessages = ({
         activeFileName={activeFileName}
         activeOrganizationId={activeOrganizationId}
         askUserEditAndRerun={turnAction(onAskUserEditAndRerun)}
-        assistantTextDensity={assistantTextDensity}
+        textDensity={textDensity}
         attributionOfEdit={attribution?.ofEdit ?? false}
         attributionPerson={attribution?.person ?? null}
         author={author}
@@ -1048,6 +1049,7 @@ export const ChatThreadMessages = ({
           return (
             <ConsultDisclosureScope key={turn.header.id}>
               <StickyUserTurn
+                textDensity={textDensity}
                 authorName={rewrites.othersName(headerAuthor)}
                 headerMessage={turn.header}
                 isGenerating={generationActive}
@@ -1087,7 +1089,10 @@ export const ChatThreadMessages = ({
   );
 };
 
+const COMPACT_QUESTION_CLASS = "group-[.is-user]:text-[0.8125rem]/5";
+
 type StickyUserTurnProps = {
+  textDensity: NonNullable<ChatThreadMessagesProps["textDensity"]>;
   authorName: string | null | undefined;
   headerMessage: PersistedChatMessage;
   isGenerating: boolean;
@@ -1129,6 +1134,7 @@ const publishStickyUserHeaderLayout = (
  * turn's header takes over.
  */
 const StickyUserTurn = ({
+  textDensity,
   authorName,
   headerMessage,
   isGenerating,
@@ -1347,6 +1353,7 @@ const StickyUserTurn = ({
           >
             <MessageContent
               className={cn(
+                textDensity === "compact" && COMPACT_QUESTION_CLASS,
                 messageEdit.editing && "hidden",
                 // Pinned, the bubble floats over the transcript: a soft shadow
                 // lifts it off the answer scrolling beneath.
@@ -2230,7 +2237,7 @@ type ChatThreadMessagesProps = {
    */
   activeFileName?: string | undefined;
   /** Compact prose is reserved for constrained overlays over a document. */
-  assistantTextDensity?: "compact" | "default" | undefined;
+  textDensity?: "compact" | "default" | undefined;
   /**
    * What to ask next, drawn at the end of the answer it follows
    * (`followUps.messageId`), after that answer's actions. The one place
@@ -2687,7 +2694,7 @@ type AssistantMessagePartsProps = Pick<
   activeOrganizationId: string;
   /** See `ChatThreadMessagesProps.readOnly`. */
   readOnly: boolean;
-  assistantTextDensity: "compact" | "default";
+  textDensity: "compact" | "default";
   /** Whether the conversation still waits on this message's cards; see
    *  `getAwaitedAssistantMessageId`. */
   isAwaitingUser: boolean;
@@ -3485,7 +3492,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
   const {
     threadRef,
     activeOrganizationId,
-    assistantTextDensity,
+    textDensity,
     isAwaitingUser,
     isGenerating,
     isLatestAssistantMessage,
@@ -3595,9 +3602,9 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
             className={cn(
               // An answer is read, not scanned: body text one step up from the
               // UI's, with the line height a paragraph of prose needs.
-              assistantTextDensity === "default" && "text-base/6.5",
-              assistantTextDensity === "compact" &&
-                "text-[13px] leading-5 [&_h1]:my-2 [&_h1]:text-[16px] [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-[15px] [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-[14px] [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:text-[13px] [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:text-[13px] [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:text-[13px] [&_h6]:leading-5",
+              textDensity === "default" && "text-base/6.5",
+              textDensity === "compact" &&
+                "text-[0.8125rem] leading-5 [&_h1]:my-2 [&_h1]:text-base [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-sm [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-sm [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:text-[0.8125rem] [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:text-[0.8125rem] [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:text-[0.8125rem] [&_h6]:leading-5",
             )}
             components={streamdownComponents}
             isStreaming={index === streamingEntryIndex}

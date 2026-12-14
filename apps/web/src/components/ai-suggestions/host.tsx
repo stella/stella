@@ -21,6 +21,7 @@ import type {
   RefObject,
 } from "react";
 
+import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -42,6 +43,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  Maximize2Icon,
   MessageSquareIcon,
   UserIcon,
 } from "@stll/ui/icons";
@@ -73,6 +75,8 @@ import { PromptEditorContent } from "@/components/prompt-editor";
 import { usePulse } from "@/hooks/use-pulse";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { chatThreadRoute } from "@/lib/chat-thread-ref";
+import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import type { ComposerSkillChatContext } from "@/lib/prompts/chat-skill-availability.logic";
 import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
@@ -345,11 +349,9 @@ type ChatThreadCardProps = {
   /** Scroll container ref for the transcript inside the card. */
   scrollRef: RefObject<HTMLDivElement | null>;
   onCollapse: () => void;
-  /**
-   * Optional title area at the start of the header row (e.g. the thread's
-   * rename affordance). Optional because Template Studio renders this card
-   * without a header beyond the collapse control.
-   */
+  /** A local thread id can exist before there is a conversation to open. */
+  persistedThread: ChatThreadRef | null;
+  /** Only the file overlay offers a rename affordance. */
   titleSlot?: ReactNode | undefined;
   children: ReactNode;
 };
@@ -366,6 +368,7 @@ type ChatThreadCardProps = {
 export const ChatThreadCard = ({
   scrollRef,
   onCollapse,
+  persistedThread,
   titleSlot,
   children,
 }: ChatThreadCardProps) => {
@@ -423,6 +426,18 @@ export const ChatThreadCard = ({
             <div className="flex min-w-0 flex-1 items-center ps-1.5">
               {titleSlot}
             </div>
+          )}
+          {persistedThread && (
+            <Button
+              aria-label={t("inspector.openChat")}
+              className="text-muted-foreground hover:text-foreground rounded-full"
+              render={<Link {...chatThreadRoute(persistedThread)} />}
+              size="icon-xs"
+              tooltip={t("inspector.openChat")}
+              variant="ghost"
+            >
+              <Maximize2Icon aria-hidden="true" className="size-3.5" />
+            </Button>
           )}
           <ThreadCardCollapseButton
             cue={{ seq: collapseCueSeq, shown: collapseCueShown }}
@@ -809,7 +824,7 @@ export const PromptBar = (props: PromptBarProps) => {
                 >
                   <Button
                     aria-keyshortcuts="Tab"
-                    className="text-foreground h-9 gap-2.5 rounded-full px-3 text-[13px] font-medium"
+                    className="text-foreground h-9 gap-2.5 rounded-full px-3"
                     onClick={() => submitPreset(preset)}
                     size="sm"
                     type="button"
@@ -1118,7 +1133,7 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
 
       {display ? (
         <>
-          <div className="bg-muted text-foreground mt-2 rounded-md px-2.5 py-1.5 text-[13px] leading-snug text-pretty wrap-break-word">
+          <div className="bg-muted text-foreground mt-2 rounded-md px-2.5 py-1.5 text-sm leading-snug text-pretty wrap-break-word">
             <span className="decoration-foreground-ghost line-through">
               {suggestion.originalText}
             </span>
@@ -1129,7 +1144,7 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
         </>
       ) : (
         <>
-          <div className="bg-muted text-muted-foreground mt-2 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-[12.5px] leading-snug text-pretty wrap-break-word">
+          <div className="bg-muted text-muted-foreground mt-2 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-sm leading-snug text-pretty wrap-break-word">
             <div className="flex gap-1.5">
               <span
                 className="text-muted-foreground w-3 shrink-0 text-center tabular-nums"
@@ -1142,7 +1157,7 @@ export const SuggestionCard = (props: SuggestionCardProps) => {
               </span>
             </div>
           </div>
-          <div className="bg-muted text-foreground mt-1 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-[12.5px] leading-snug text-pretty wrap-break-word">
+          <div className="bg-muted text-foreground mt-1 flex flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-sm leading-snug text-pretty wrap-break-word">
             <div className="flex gap-1.5">
               <span
                 className="text-muted-foreground w-3 shrink-0 text-center tabular-nums"

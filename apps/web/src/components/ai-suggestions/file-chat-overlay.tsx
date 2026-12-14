@@ -2694,6 +2694,7 @@ const FileChatOverlayInner = ({
         {panelOpen && hasThreadContent && (
           <ChatThreadCard
             onCollapse={() => setPanelOpen(false)}
+            persistedThread={data.threadExists ? threadRef : null}
             scrollRef={threadScrollRef}
             titleSlot={
               <FileChatTitleSlot
@@ -2712,7 +2713,7 @@ const FileChatOverlayInner = ({
                 data.usedAnonymization ? "anonymized" : "available"
               }
               activeFileName={activeFile?.fileName}
-              assistantTextDensity="compact"
+              textDensity="compact"
               error={error}
               followUps={{
                 analyticsSurface: "document-chat",
