@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/search";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
+import type { PracticeJurisdiction } from "@/api/db/schema";
 import { env } from "@/api/env";
 import * as practiceJurisdictionsOwner from "@/api/handlers/organization-settings/practice-jurisdictions";
 import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
@@ -24,7 +25,10 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -338,17 +342,20 @@ describe("set_practice_jurisdictions MCP tool", () => {
         { countryCode: "CZ", isPrimary: false },
         { countryCode: "SK", isPrimary: false },
       ];
-      const expected = [
+      const expected: PracticeJurisdiction[] = [
         { countryCode: "SK", isPrimary: true },
         { countryCode: "CZ", isPrimary: false },
       ];
       const mcpAudit = createRecordAuditEventMock();
       const mcpResult = await handleMcpToolCall({
         args: {
-          jurisdictions: requested.map(({ countryCode, isPrimary }) => ({
-            country_code: countryCode.toUpperCase(),
-            is_primary: isPrimary,
-          })),
+          // The tool takes country codes in capitals; the settings page
+          // accepts them in any case.
+          jurisdictions: [
+            { country_code: "SK", is_primary: false },
+            { country_code: "CZ", is_primary: false },
+            { country_code: "SK", is_primary: false },
+          ],
         },
         context: createContext({ recordAuditEvent: mcpAudit }),
         toolName: "set_practice_jurisdictions",
@@ -362,6 +369,7 @@ describe("set_practice_jurisdictions MCP tool", () => {
           audit: settingsAudit,
           body: { practiceJurisdictions: requested },
           safeDb: toSafeDbMock(createScopedDb()),
+          scopedDb: NO_DB,
           session: { activeOrganizationId: toSafeId<"organization">("org_1") },
         }),
       );

@@ -406,6 +406,7 @@ export const FAILURE_TAGS = [
   "MissingOrgClaimError",
   "ModelDispatchAdmissionSettledError",
   "ModelRunCapError",
+  "MultiplePrimaryJurisdictionsError",
   "NalusRateLimitedError",
   "NalusResponseError",
   "NativeUpdateError",
