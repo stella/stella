@@ -1,6 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Result } from "better-result";
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { InferOutput } from "valibot";
 
@@ -599,6 +599,8 @@ describe("compat search reaching the public corpus", () => {
   test("one search writes one call record naming the country that held it", async () => {
     const recording = installRecordingLogger();
     const slowCountry = PUBLIC_CASE_LAW_COUNTRIES.at(-1);
+    let nowMs = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
     try {
       await withCorpus(async () => {
         // One country's search writes its phrasing record, as the real one
@@ -618,6 +620,12 @@ describe("compat search reaching the public corpus", () => {
                   }),
                 catch: (cause) => cause,
               });
+              // The others settle before the next macrotask, so only this
+              // country's search spans the clock's one step.
+              await new Promise<void>((resolve) => {
+                setImmediate(resolve);
+              });
+              nowMs += 50;
             }
             return {
               paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -636,6 +644,7 @@ describe("compat search reaching the public corpus", () => {
         });
       });
     } finally {
+      clock.mockRestore();
       recording.restore();
     }
 
@@ -653,6 +662,7 @@ describe("compat search reaching the public corpus", () => {
       outcome: "hit",
       phrasingRecords: 1,
       slowestCountry: slowCountry,
+      slowestPhrasingMs: 50,
       slowestPhrasingIndex: asked.indexOf(slowCountry ?? ""),
       statuteJurisdictions: PUBLIC_LEGISLATION_COUNTRIES.length,
     });
