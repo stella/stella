@@ -1,15 +1,12 @@
-import { panic } from "better-result";
+// parser-output-unchanged: [case-law-reviews] Coverage and persistence use the same jurisdiction dispatch.
 import { sql } from "drizzle-orm";
-
-import { decisionDocketGrammarForJurisdiction } from "@stll/api-contract/decision-docket-grammar";
-import { readDecisionDocketReference } from "@stll/api-contract/decision-docket-reference";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
-import type { DecisionSection } from "@stll/legal-ast/document-types";
 
 import { caseLawDecisionReviews, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import { planCzechAppealReviews } from "@/api/handlers/case-law/ingestion/cz-appeal-reviews";
+import {
+  type planDecisionReviews,
+  readsDecisionReviews,
+} from "@/api/handlers/case-law/ingestion/review-extractors";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -18,63 +15,6 @@ import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
-
-/** Null preserves existing edges when an observation supplies no new evidence. */
-type PlanDecisionReviewsOptions = {
-  country: string;
-  sections: readonly DecisionSection[];
-  metadata: Record<string, unknown>;
-};
-
-export const planDecisionReviews = ({
-  country,
-  sections,
-  metadata,
-}: PlanDecisionReviewsOptions) => {
-  if (country !== "CZE") {
-    return null;
-  }
-  const header = sections
-    .filter((section) => section.type === "header")
-    .map((section) => section.text)
-    .join("\n");
-  const publisherReviews = metadata["publisherReviews"];
-  if (
-    header.length === 0 &&
-    (publisherReviews === undefined ||
-      (Array.isArray(publisherReviews) && publisherReviews.length === 0))
-  ) {
-    return null;
-  }
-  const holding = sections
-    .filter((section) => section.type === "ruling")
-    .map((section) => section.text);
-  return planCzechAppealReviews({ header, holding, metadata }).map((review) => {
-    const reference = readDecisionDocketReference(review.reviewedCaseNumber, {
-      grammar: decisionDocketGrammarForJurisdiction("CZE"),
-    });
-    if (reference === null) {
-      return panic(
-        "Czech appeal extraction produced an invalid reviewed docket",
-      );
-    }
-    // A docket the grammar read always has a key; the bound helper is the
-    // one every citation_key writer uses.
-    const reviewedCitationKey =
-      decisionCitationKeyOf({
-        caseNumber: reference.family.formatted,
-        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      }) ?? panic("A parsed Czech reviewed docket has no citation key");
-    return {
-      ...review,
-      reviewedCitationKey,
-      reviewedDocketFamilyKey: reference.family.canonical,
-      reviewedSheetNumber:
-        reference.selector.kind === "sheet" ? reference.selector.value : null,
-      parserVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
-    };
-  });
-};
 
 type WriteDecisionReviewsOptions = {
   decisionId: SafeId<"caseLawDecision">;
@@ -103,7 +43,10 @@ export const writeDecisionReviews = async (
     reviews,
   }: WriteDecisionReviewsOptions,
 ) => {
-  if (country !== "CZE" && previousIdentity?.country !== "CZE") {
+  if (
+    !readsDecisionReviews(country) &&
+    !readsDecisionReviews(previousIdentity?.country ?? "")
+  ) {
     return;
   }
   // This invocation is one tenantless reconciliation operation, including lazy reparses.
@@ -114,7 +57,7 @@ export const writeDecisionReviews = async (
     resolvedReviews: 0,
     extractionVersions: 0,
   } satisfies SystemAuditCounts<"system:case-law-review-reconcile">;
-  if (country !== "CZE") {
+  if (!readsDecisionReviews(country)) {
     counts.removedReviews += executedRows(
       await tx.execute(sql`DELETE FROM ${caseLawDecisionReviews}
       WHERE reviewing_decision_id = ${decisionId}::uuid
@@ -131,7 +74,7 @@ export const writeDecisionReviews = async (
       }).execute({ kind: "drizzle", connection: tx }),
     ).length;
   }
-  if (country === "CZE" && reviews !== null) {
+  if (readsDecisionReviews(country) && reviews !== null) {
     counts.removedReviews += executedRows(
       await tx.execute(sql`DELETE FROM ${caseLawDecisionReviews} stored
       WHERE reviewing_decision_id = ${decisionId}::uuid
@@ -198,7 +141,7 @@ export const writeDecisionReviews = async (
       await replayRawWrite({
         table: caseLawDecisions,
         values: { reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION },
-        predicate: sql`${caseLawDecisions.id} = ${decisionId}::uuid AND ${caseLawDecisions.country} = 'CZE'`,
+        predicate: sql`${caseLawDecisions.id} = ${decisionId}::uuid AND ${caseLawDecisions.country} = ${country}`,
         operation: { kind: "update" },
         result: { kind: "rows", columns: sql`1` },
       }).execute({ kind: "drizzle", connection: tx }),
@@ -227,11 +170,11 @@ export const writeDecisionReviews = async (
       INNER JOIN ${caseLawDecisions} arrived
         ON review.reviewed_court = arrived.court
         AND review.reviewed_docket_family_key = arrived.docket_family_key
-      WHERE arrived.id = ${decisionId}::uuid AND arrived.country = 'CZE'
+      WHERE arrived.id = ${decisionId}::uuid AND arrived.country = ${country} AND ${readsDecisionReviews(country)}
       UNION
       SELECT review.*
       FROM ${caseLawDecisionReviews} review
-      WHERE ${previousIdentity?.country === "CZE"}::boolean
+      WHERE ${readsDecisionReviews(previousIdentity?.country ?? "")}::boolean
         AND review.reviewed_court = ${previousIdentity?.court ?? null}
         AND review.reviewed_docket_family_key = ${previousIdentity?.docketFamilyKey ?? null}`,
         },
@@ -245,7 +188,8 @@ export const writeDecisionReviews = async (
       LEFT JOIN LATERAL (
         SELECT decision.id
         FROM ${caseLawDecisions} decision
-        WHERE decision.country = 'CZE'
+        WHERE decision.country = (SELECT country FROM ${caseLawDecisions} reviewer
+          WHERE reviewer.id = review.reviewing_decision_id)
           AND decision.court = review.reviewed_court
           AND decision.docket_family_key = review.reviewed_docket_family_key
           AND decision.id <> review.reviewing_decision_id

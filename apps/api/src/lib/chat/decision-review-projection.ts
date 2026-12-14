@@ -24,4 +24,7 @@ export const DECISION_REVIEWS_PROJECTION = v.variant("status", [
   projectionBranch(
     v.strictObject({ ...decisionReviewsSchema.options[1].entries, ...edges }),
   ),
+  projectionBranch(
+    v.strictObject({ ...decisionReviewsSchema.options[2].entries, ...edges }),
+  ),
 ]);

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -14,6 +14,7 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import { readsDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -31,7 +32,7 @@ const lowerSource = alias(caseLawSources, "reviewed_source");
 /** Conflicting proceedings do not establish a partial disposition of one appeal. */
 export const decisionReviewStatus = (
   links: readonly DecisionReviewLink[],
-): DecisionReviews["status"] => {
+): Exclude<DecisionReviews["status"], "not_read"> => {
   if (links.some(({ evidenceStatus }) => evidenceStatus === "conflict")) {
     return "unknown";
   }
@@ -104,6 +105,7 @@ export const readDecisionReviewsWithin = async ({
         return await tx
           .select({
             subjectId: publishedCaseLawDecisions.id,
+            country: publishedCaseLawDecisions.country,
             reviewer: {
               reviewingDecisionId: higher.id,
               reviewingCaseNumber: higher.caseNumber,
@@ -129,7 +131,7 @@ export const readDecisionReviewsWithin = async ({
               redistributableCaseLawSourceFor(caseLawSources.descriptor),
             ),
           )
-          .innerJoinLateral(edges, sql`true`)
+          .leftJoinLateral(edges, isNotNull(edges.reviewedCaseNumber))
           .leftJoin(
             higher,
             and(
@@ -174,27 +176,33 @@ export const readDecisionReviewsWithin = async ({
   const bySubject = new Map<
     SafeId<"caseLawDecision">,
     {
+      /** Whether appeals are extracted for the decision's jurisdiction. */
+      coverage: "not_extracted" | "extracted";
       reviewedBy: DecisionReviewLink[];
       reviews: DecisionReviewLink[];
     }
   >();
   for (const id of decisionIds) {
     bySubject.set(id, {
+      coverage: "not_extracted",
       reviewedBy: [],
       reviews: [],
     });
   }
-  for (const { subjectId, link, reviewer, visible } of incoming.rows) {
+  for (const { subjectId, link, reviewer, visible, country } of incoming.rows) {
     const evidence =
       bySubject.get(subjectId) ?? panic("Unrequested review subject");
-    if (visible && reviewer !== null) {
+    if (readsDecisionReviews(country)) {
+      evidence.coverage = "extracted";
+    }
+    if (visible && reviewer !== null && link !== null) {
       evidence.reviewedBy.push({ ...link, ...reviewer });
     }
   }
   for (const { subjectId, link, reviewer, visible } of outgoing.rows) {
     const evidence =
       bySubject.get(subjectId) ?? panic("Unrequested review subject");
-    if (visible && reviewer !== null) {
+    if (visible && reviewer !== null && link !== null) {
       evidence.reviews.push({ ...link, ...reviewer });
     }
   }
@@ -210,6 +218,14 @@ export const readDecisionReviewsWithin = async ({
       reviewedByTruncated,
       reviewsTruncated: outgoing.overflowed.has(id),
     } as const;
+    if (status === "none_found" && evidence.coverage === "not_extracted") {
+      result.set(id, {
+        status: "not_read",
+        reason: "reviews_not_extracted_check_court_register",
+        ...fields,
+      });
+      continue;
+    }
     result.set(
       id,
       status === "none_found"
