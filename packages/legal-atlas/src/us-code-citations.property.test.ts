@@ -815,7 +815,7 @@ describe("US code citation properties", () => {
       assertProperty(
         "digits past those they would replace are a regulation's section only after a sign for one",
         fc.property(
-          fc.constantFrom(20, 26, 28, 29, 40, 42, 46, 48, 49),
+          fc.constantFrom(17, 20, 26, 28, 29, 40, 42, 46, 48, 49),
           fc.integer({ min: 1, max: 9999 }),
           fc.integer({ min: 1, max: 99 }),
           fc.integer({ min: 0, max: 98 }),
@@ -832,7 +832,7 @@ describe("US code citation properties", () => {
               US_CODE_SECTION_LIST,
             );
             const single =
-              marker !== " §§ " && [26, 29, 40, 46, 48].includes(title);
+              marker !== " §§ " && [17, 26, 29, 40, 46, 48].includes(title);
             expect([
               citations.map(({ work }) => work.section),
               unproven,

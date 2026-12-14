@@ -578,10 +578,13 @@ const readUscDesignator = (
 
 /**
  * Titles that number sections with a dash and more digits than one, at any
- * height: the Treasury's, the labor, environment, shipping and acquisition
- * rules (`1.1502-20`, `2560.503-10`, `86.007-15`, `31.205-41`).
+ * height: the securities, Treasury, labor, environment, shipping and
+ * acquisition rules (`210.4-10`, `1.1502-20`, `2560.503-10`, `86.007-15`,
+ * `31.205-41`).
  */
-const CFR_DASHED_TITLES: ReadonlySet<number> = new Set([26, 29, 40, 46, 48]);
+const CFR_DASHED_TITLES: ReadonlySet<number> = new Set([
+  17, 26, 29, 40, 46, 48,
+]);
 /** `404.1545-46`: a bare number, a dash and at least two digits. */
 const CFR_SHORTENED = sticky(
   String.raw`\d+\.(?<near>\d+)${GAP}{0,2}${DASH}${AFTER_DASH}(?<far>\d{2,4})(?!\d)`,
