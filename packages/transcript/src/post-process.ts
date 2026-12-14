@@ -4,38 +4,119 @@
  *
  * Only unmistakable subtitle/video artifacts are removed, and only when they
  * stand alone as the whole transcript or as a trailing sentence or line.
+ * Implementation scans linearly without backtracking regexes.
  */
 
-const TRAILING_CREDIT_PATTERNS: readonly RegExp[] = [
-  /thanks?(?:\s+you)?\s+for\s+watching[.!]?$/iu,
-  /thank\s+you\s+for\s+watching[.!]?$/iu,
-  /subtitles?\s+(?:by|provided\s+by|created\s+by)\s+[^.!?\n]+[.!]?$/iu,
-  /captions?\s+(?:by|provided\s+by)\s+[^.!?\n]+[.!]?$/iu,
-  /(?:untertitel|subtitles?|titulky|napisy|sous-titres|subtítulos|legendas)\b[^.!?\n]*amara\.org[^.!?\n]*[.!]?$/iu,
-  /titulky\s+(?:vytvořil[ao]?|přeložil[ao]?|by)\b[^.!?\n]*[.!]?$/iu,
-  /untertitel\s+(?:von|der)\b[^.!?\n]*[.!]?$/iu,
-  /napisy\s+(?:stworzone|opracowane)\s+przez\b[^.!?\n]*[.!]?$/iu,
-  /sous-titres\s+réalisés\s+par\b[^.!?\n]*[.!]?$/iu,
-  /subtítulos\s+(?:realizados|por)\b[^.!?\n]*[.!]?$/iu,
-  /legendas\s+(?:pela\s+comunidade|por)\b[^.!?\n]*[.!]?$/iu,
+const EXACT_TRAILING_CREDITS = new Set([
+  "thank you for watching",
+  "thanks for watching",
+]);
+
+const PREFIX_TRAILING_CREDITS: readonly string[] = [
+  "subtitles by ",
+  "subtitles provided by ",
+  "subtitles created by ",
+  "subtitle by ",
+  "captions by ",
+  "captions provided by ",
+  "caption by ",
+  "titulky vytvořil",
+  "titulky přeložil",
+  "titulky by ",
+  "untertitel von ",
+  "untertitel der ",
+  "napisy stworzone przez ",
+  "napisy opracowane przez ",
+  "sous-titres réalisés par ",
+  "subtítulos realizados ",
+  "subtítulos por ",
+  "legendas pela comunidade",
+  "legendas por ",
 ];
 
-const isSentenceBoundaryBefore = (text: string, index: number): boolean => {
-  if (index === 0) {
+const AMARA_PREFIXES: readonly string[] = [
+  "subtitles",
+  "subtitle",
+  "titulky",
+  "untertitel",
+  "napisy",
+  "sous-titres",
+  "subtítulos",
+  "legendas",
+];
+
+const isTrailingPunctuation = (ch: string | undefined): boolean =>
+  ch === "." || ch === "!" || ch === "?" || ch === "…";
+
+const isWhitespace = (ch: string | undefined): boolean =>
+  ch === " " || ch === "\t" || ch === "\r" || ch === "\n";
+
+const collapseSpaces = (value: string): string => {
+  let out = "";
+  let inSpace = false;
+  for (const ch of value) {
+    if (isWhitespace(ch)) {
+      if (!inSpace && out.length > 0) {
+        out += " ";
+        inSpace = true;
+      }
+    } else {
+      out += ch;
+      inSpace = false;
+    }
+  }
+  return out.endsWith(" ") ? out.slice(0, -1) : out;
+};
+
+const isSubtitleCreditSegment = (segment: string): boolean => {
+  let end = segment.length;
+  while (end > 0 && isTrailingPunctuation(segment.at(end - 1))) {
+    end -= 1;
+  }
+  const normalized = collapseSpaces(segment.slice(0, end).toLowerCase());
+  if (normalized === "") {
+    return false;
+  }
+  if (EXACT_TRAILING_CREDITS.has(normalized)) {
     return true;
   }
-  let cursor = index - 1;
-  while (cursor >= 0 && /\s/u.test(text[cursor] ?? "")) {
-    if (text[cursor] === "\n") {
-      return true;
+  if (PREFIX_TRAILING_CREDITS.some((prefix) => normalized.startsWith(prefix))) {
+    return true;
+  }
+  if (
+    normalized.includes("amara.org") &&
+    AMARA_PREFIXES.some((prefix) => normalized.startsWith(prefix))
+  ) {
+    return true;
+  }
+  return false;
+};
+
+/**
+ * Finds the start index of the final sentence or line in `text` (which must
+ * already be trimmed at the end).
+ */
+const lastSegmentStart = (text: string): number => {
+  // Ignore trailing punctuation at the very end of the final segment.
+  let cursor = text.length - 1;
+  while (cursor >= 0 && isTrailingPunctuation(text.at(cursor))) {
+    cursor -= 1;
+  }
+  while (cursor >= 0) {
+    const ch = text.at(cursor);
+    const isSentenceBreak =
+      ch === "\n" ||
+      (isTrailingPunctuation(ch) && isWhitespace(text.at(cursor + 1)));
+    if (isSentenceBreak) {
+      let start = cursor + 1;
+      while (start < text.length && isWhitespace(text.at(start))) {
+        start += 1;
+      }
+      return start;
     }
     cursor -= 1;
   }
-  if (cursor < 0) {
-    return true;
-  }
-  const prev = text[cursor];
-  return prev === "." || prev === "!" || prev === "?" || prev === "…";
+  return 0;
 };
 
 /**
@@ -44,17 +125,13 @@ const isSentenceBoundaryBefore = (text: string, index: number): boolean => {
  */
 export const stripTrailingSubtitleCredits = (text: string): string => {
   let current = text.trimEnd();
-  let changed = true;
-  while (changed && current.length > 0) {
-    changed = false;
-    for (const pattern of TRAILING_CREDIT_PATTERNS) {
-      const match = pattern.exec(current);
-      if (match !== null && isSentenceBoundaryBefore(current, match.index)) {
-        current = current.slice(0, match.index).trimEnd();
-        changed = true;
-        break;
-      }
+  while (current.length > 0) {
+    const start = lastSegmentStart(current);
+    const segment = current.slice(start);
+    if (!isSubtitleCreditSegment(segment)) {
+      break;
     }
+    current = current.slice(0, start).trimEnd();
   }
   return current;
 };

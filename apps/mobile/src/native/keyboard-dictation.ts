@@ -82,7 +82,7 @@ const keyboardDictation = (): KeyboardDictationModule | null => {
     const group =
       Platform.OS === "ios" ? (KEYBOARD_DICTATION?.appGroup ?? "") : "";
     resolved = {
-      module: native !== null && native.configure(group) ? native : null,
+      module: native?.configure(group) ? native : null,
     };
   }
   return resolved.module;

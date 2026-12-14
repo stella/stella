@@ -40,7 +40,7 @@ describe("stripTrailingSubtitleCredits", () => {
 
   test("is idempotent and never lengthens input", () => {
     assertProperty(
-      "transcript.stripTrailingSubtitleCredits.idempotent",
+      "is idempotent and never lengthens input",
       fc.property(fc.string({ maxLength: 200 }), (input) => {
         const once = stripTrailingSubtitleCredits(input);
         const twice = stripTrailingSubtitleCredits(once);
