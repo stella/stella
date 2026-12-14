@@ -75,9 +75,7 @@ const writeDayRequests = async (
 /**
  * Reserve `cost` document requests on the slice's ledger row for `day`,
  * before they are made. One statement, so two walks can never both take the
- * last of the allowance. False when the day's remainder cannot cover it, or
- * when the slice has no ledger row yet: its first walk records the row, and
- * the next one spends.
+ * last of the allowance. False when the day's remainder cannot cover it.
  *
  * An item that alone needs more than the ceiling is charged the whole of an
  * untouched day: refused for good, it would keep its slice owed forever.
@@ -113,12 +111,32 @@ export const reserveWholeSourceDocumentRequests = async (
         return false;
       }
     }
-    const recorded = await writeDayRequests(async (write) => await write(tx), {
-      ...request,
-      requests: sql`${spentToday} + ${charge}`,
-      guard: sql`${spentToday} + ${outstandingRolloverCharge(request.day)} + ${charge} <= ${ceiling}
+    const chargeDay = async () =>
+      await writeDayRequests(async (write) => await write(tx), {
+        ...request,
+        requests: sql`${spentToday} + ${charge}`,
+        guard: sql`${spentToday} + ${outstandingRolloverCharge(request.day)} + ${charge} <= ${ceiling}
         AND (${caseLawCoverageSlices.documentRequestDay} IS NULL OR ${caseLawCoverageSlices.documentRequestDay} <= ${request.day}::date)`,
-    });
+      });
+    let recorded = await chargeDay();
+    if (!recorded) {
+      // The first drain needs a reservation before it can establish coverage.
+      // An interrupted first survey remains immediately eligible for retry.
+      const created = await tx
+        .insert(caseLawCoverageSlices)
+        .values({
+          id: createSafeId<"caseLawCoverageSlice">(),
+          sourceId: request.sourceId,
+          slice: request.slice,
+          checkedAt: new Date(0),
+          walkError: "initial listing pending",
+        })
+        .onConflictDoNothing()
+        .returning({ id: caseLawCoverageSlices.id });
+      if (created.length > 0) {
+        recorded = await chargeDay();
+      }
+    }
     if (!recorded && rollover !== undefined) {
       await tx.delete(rollovers).where(eq(rollovers.id, rollover.id));
     }
