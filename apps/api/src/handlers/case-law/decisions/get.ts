@@ -1045,7 +1045,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       storedConflicts,
     );
     // Both citation streams list the citations of every language version.
-    const work = decisionWorkOf(subject);
+    const work = await decisionWorkOf(subject);
 
     const [
       courtWeights,
@@ -1070,7 +1070,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         : listOutgoingDecisionCitations({
             tx,
             cursor: citationPageCursor(citationCursors.from),
-            work: await work,
+            work,
             countries: subject.countries,
           }),
       citationCursors.to.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
@@ -1078,7 +1078,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         : listIncomingDecisionCitations({
             tx,
             cursor: citationPageCursor(citationCursors.to),
-            work: await work,
+            work,
             countries: subject.countries,
           }),
       listCaseFileDocuments({ tx, decision, cursor: caseFileCursor }),
