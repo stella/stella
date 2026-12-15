@@ -15144,14 +15144,6 @@
         "job": "measure-2"
       }
     },
-    "src/lib/adapter-model-coverage.test.ts": {
-      "peakMb": 232,
-      "baselineMb": 232,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-3"
-      }
-    },
     "src/lib/admission-redis.test.ts": {
       "peakMb": 225,
       "baselineMb": 225,

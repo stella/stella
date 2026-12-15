@@ -2716,6 +2716,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "packages/ai-catalog/package.json",
+      "packages/ai-catalog/src/adapter-model-metadata.ts",
       "packages/ai-catalog/src/benchmark-sources.ts",
       "packages/ai-catalog/src/benchmarks.ts",
       "packages/ai-catalog/src/index.ts",

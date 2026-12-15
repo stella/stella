@@ -160,6 +160,12 @@ const PROBES = {
     read: (reader) => reader(),
     expected: ["first-token", "second-token"],
   },
+  OPENAI_BASE_URL: {
+    writes: ["https://first.invalid/v1", "https://second.invalid/v1"],
+    read: (createClient) =>
+      fieldOf(createClient({ apiKey: "probe" }), "baseURL"),
+    expected: ["https://first.invalid/v1", "https://second.invalid/v1"],
+  },
   OPENROUTER_DEBUG: {
     writes: ["1", ""],
     read: openRouterLogs,

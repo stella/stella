@@ -154,6 +154,7 @@ export const CAPABILITY_RUNTIME_INPUTS = [
 export const MODEL_CATALOG_INPUTS = [
   ".github/workflows/ci.yml",
   "packages/ai-catalog/package.json",
+  "packages/ai-catalog/src/adapter-model-metadata.ts",
   "packages/ai-catalog/src/capabilities-overrides.ts",
   "packages/ai-catalog/src/capabilities.gen.ts",
   "packages/ai-catalog/src/document-input-overrides.ts",
