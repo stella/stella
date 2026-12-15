@@ -578,6 +578,26 @@ export const searchPageEnd = ({
     : SEARCH_PAGE_END.STOPPED;
 };
 
+type ToolPageAnswer = {
+  nextCursor: unknown;
+  paginationOutcome?: { readonly type: string } | undefined;
+};
+
+/**
+ * What follows a page an agent tool answered. A tool states the page's
+ * reach in its outcome and answers no reach of its own; a paged answer
+ * with no outcome is a plain list, which ends at its last cursor.
+ */
+export const toolPageEnd = ({
+  nextCursor,
+  paginationOutcome,
+}: ToolPageAnswer): SearchPageEnd =>
+  searchPageEnd({
+    nextCursor,
+    paginationOutcome: paginationOutcome ?? SEARCH_PAGINATION_COMPLETE,
+    reach: SEARCH_PAGE_REACH.REACHED,
+  });
+
 /**
  * Whether global search ranked all the chat text matching a query. `partial`
  * means long threads ranked on their leading messages, or matching threads

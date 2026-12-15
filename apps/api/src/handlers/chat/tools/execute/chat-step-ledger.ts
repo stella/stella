@@ -12,7 +12,7 @@ import {
   type ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
-import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
+import { SEARCH_PAGE_END, toolPageEnd } from "@stll/api-contract/search";
 
 import {
   type ChatProjectableToolName,
@@ -317,10 +317,7 @@ const pageReading = (
 ): StepReading => {
   const firstPage =
     isAbsent(args["cursor"]) && isAbsent(args["continuation_token"]);
-  const readToTheEnd =
-    page.paginationOutcome === undefined ||
-    page.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type;
-  return firstPage && page.nextCursor === null && readToTheEnd
+  return firstPage && toolPageEnd(page) === SEARCH_PAGE_END.COMPLETE
     ? { type: "complete", items }
     : { type: "part", items };
 };
