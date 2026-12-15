@@ -149,6 +149,7 @@ const seedFixture = async (db: GatedTestDb) => {
         paragraphs: [
           { paragraphId: span.paragraphId, text: "The holding follows." },
         ],
+        openedThrough: null,
       },
       anchor: [span],
       locale: "cs-CZ",

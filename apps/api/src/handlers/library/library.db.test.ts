@@ -1,11 +1,14 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LIBRARY_UNSUPPORTED_FORMAT_CODE } from "@stll/api-contract/library";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 
 import {
+  caseLawDecisions,
+  caseLawSources,
   legalReaderAnnotations,
   libraryCitationOccurrences,
   libraryEditions,
@@ -16,12 +19,17 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { createGetLibraryDecisionBacklinks } from "@/api/handlers/library/backlinks/decisions/list";
+import { createListLibrarySectionCitations } from "@/api/handlers/library/editions/sections/citations/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readCitedDecisions } from "@/api/lib/case-law/cited-decision-reads";
+import { metadataWithDecisionAbsorption } from "@/api/lib/case-law/decision-absorption";
 import {
   provisionAnchorLineage,
   provisionAnchorSubtreeSql,
 } from "@/api/lib/case-law/provision-anchor-lineage";
+import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
 import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
@@ -31,7 +39,14 @@ import {
   findLibraryBacklinksForProvision,
 } from "@/api/lib/library/reverse-lookup";
 import { validateLibrarySourceFormat } from "@/api/lib/library/source-upload";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  createTestCaseLawReader,
+  createTestSavedAddressesReader,
+} from "@/api/tests/helpers/withdrawn-copy-reader";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -42,6 +57,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 let testDb: TestDatabase;
 let ids: TestIds;
 const createdWorkIds: SafeId<"libraryWork">[] = [];
+const readAddresses = createTestSavedAddressesReader(() => testDb);
 
 const scopedDbA = () =>
   createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
@@ -569,7 +585,7 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
 
   test("resolves hierarchical provision and decision backlinks across active revisions with org RLS", async () => {
     const graph = await seedFullWorkGraph();
-    const fakeDecisionId = "22222222-2222-4222-8222-222222222222";
+    const fakeDecisionId = createSafeId<"caseLawDecision">();
 
     // Activate revision and add a case-law decision occurrence in the section.
     await scopedDbA()(async (tx) => {
@@ -649,7 +665,7 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     const decisionHitsA = await findLibraryBacklinksForDecision({
       safeDb: safeDbA,
       organizationId: ids.orgA,
-      decisionId: fakeDecisionId,
+      decision: await readAddresses(fakeDecisionId),
     });
     expect(Result.isOk(decisionHitsA)).toBe(true);
     if (Result.isOk(decisionHitsA)) {
@@ -660,11 +676,154 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     const decisionHitsB = await findLibraryBacklinksForDecision({
       safeDb: safeDbB,
       organizationId: ids.orgB,
-      decisionId: fakeDecisionId,
+      decision: await readAddresses(fakeDecisionId),
     });
     expect(Result.isOk(decisionHitsB)).toBe(true);
     if (Result.isOk(decisionHitsB)) {
       expect(decisionHitsB.value).toHaveLength(0);
     }
+  });
+
+  test("a citation saved under an absorbed row's id opens, groups and links back as the decision it went into", async () => {
+    const graph = await seedFullWorkGraph();
+    const sourceId = createSafeId<"caseLawSource">();
+    const decisionId = createSafeId<"caseLawDecision">();
+    const absorbedId = createSafeId<"caseLawDecision">();
+    const listedId = createSafeId<"caseLawDecision">();
+    const row = (id: SafeId<"caseLawDecision">, caseNumber: string) => ({
+      id,
+      sourceId,
+      caseNumber,
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+    });
+    await testDb.insert(caseLawSources).values(
+      caseLawSourceRow({
+        adapterKey: `library-absorbed-${sourceId}`,
+        descriptor: {
+          allowsDerivedAi: true,
+          allowsRedistribution: true,
+          attribution: null,
+          license: "public-domain",
+        },
+        id: sourceId,
+        name: "Library absorbed fixture",
+      }),
+    );
+    await testDb.insert(caseLawDecisions).values([
+      { ...row(decisionId, "25 Cdo 1234/2020"), fulltext: "Soud rozhodl." },
+      {
+        ...row(absorbedId, "25 Cdo 1234/2020 reasons"),
+        metadata: metadataWithDecisionAbsorption(
+          metadataMarkedListingOnly(sql`'{}'::jsonb`),
+          {
+            decisionId,
+            kind: DECISION_SUPPLEMENT_KIND.REASONS,
+            sourceDocumentId: "syn-reasons",
+          },
+        ),
+      },
+      {
+        ...row(listedId, "Listed 1"),
+        metadata: metadataMarkedListingOnly(sql`'{}'::jsonb`),
+      },
+    ]);
+    await scopedDbA()(async (tx) => {
+      await tx
+        .update(libraryEditions)
+        .set({ activeRevisionId: graph.revisionId })
+        .where(eq(libraryEditions.id, graph.editionId));
+      await tx.insert(libraryCitationOccurrences).values(
+        [absorbedId, decisionId, listedId].map((targetDecisionId, index) => ({
+          id: createSafeId<"libraryCitationOccurrence">(),
+          organizationId: ids.orgA,
+          editionId: graph.editionId,
+          revisionId: graph.revisionId,
+          sectionId: graph.sectionId,
+          blockAnchorId: `d-${index}`,
+          startOffset: index,
+          endOffset: index + 1,
+          rawText: `Mention ${index}`,
+          relation: "cites" as const,
+          evidence: "prose" as const,
+          resolutionStatus: "resolved" as const,
+          targetKind: "case_law_decision" as const,
+          targetJurisdiction: "CZE",
+          targetDecisionId,
+          targetReferenceLabel: `Mention ${index}`,
+          actContextBasis: "none" as const,
+          temporalBasis: "unknown" as const,
+        })),
+      );
+    });
+    const context = {
+      memberRole: sessionMemberRole("owner"),
+      request: new Request("https://example.test/v1/library"),
+      safeDb: createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+    };
+
+    const listCitations = createListLibrarySectionCitations({
+      readDecisions: async (named) =>
+        await readCitedDecisions(
+          named,
+          createTestCaseLawReader(() => testDb),
+        ),
+    });
+    expect(
+      await listCitations.handler(
+        asTestRaw<Parameters<typeof listCitations.handler>[0]>({
+          ...context,
+          route:
+            "/v1/library/editions/:editionId/sections/:sectionId/citations",
+          params: { editionId: graph.editionId, sectionId: graph.sectionId },
+        }),
+      ),
+    ).toMatchObject({
+      decisions: [
+        {
+          targetDecisionId: decisionId,
+          occurrenceCount: 2,
+          blockAnchorIds: ["d-0", "d-1"],
+          decisionTarget: { id: decisionId, caseNumber: "25 Cdo 1234/2020" },
+        },
+        // A row no published decision answers for is named, never opened.
+        {
+          targetDecisionId: listedId,
+          occurrenceCount: 1,
+          decisionTarget: null,
+        },
+      ],
+    });
+
+    const listBacklinks = createGetLibraryDecisionBacklinks({ readAddresses });
+    const sectionsCiting = async (id: SafeId<"caseLawDecision">) =>
+      await listBacklinks.handler(
+        asTestRaw<Parameters<typeof listBacklinks.handler>[0]>({
+          ...context,
+          route: "/v1/library/backlinks/decisions/:decisionId",
+          params: { decisionId: id },
+          query: {},
+        }),
+      );
+    const found = { items: [{ sectionId: graph.sectionId }] };
+    expect(await sectionsCiting(decisionId)).toMatchObject(found);
+    expect(await sectionsCiting(absorbedId)).toMatchObject(found);
+
+    // With the decision's own mention gone, the one saved under the absorbed
+    // row still links back.
+    await scopedDbA()(async (tx) => {
+      await tx
+        .delete(libraryCitationOccurrences)
+        .where(eq(libraryCitationOccurrences.targetDecisionId, decisionId));
+    });
+    expect(await sectionsCiting(decisionId)).toMatchObject(found);
+
+    await testDb
+      .delete(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, [decisionId, absorbedId, listedId]));
+    await testDb.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
   });
 });

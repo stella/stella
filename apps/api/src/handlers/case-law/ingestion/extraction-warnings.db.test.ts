@@ -27,7 +27,10 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 
@@ -136,7 +139,9 @@ if (!databaseUrl || !runPostgresTests) {
         (await ingest({ fulltext: undefined, sequence: 2 })).extractionWarnings,
       ).toEqual(dirty.extractionWarnings);
       const pointer = await caseLawPublicReadDb(async (tx) =>
-        (await decisionRecordQuery(tx, dirty.id)).at(0),
+        (
+          await decisionRecordQuery(tx, resolvedDecisionIdForTesting(dirty.id))
+        ).at(0),
       );
       expect(pointer?.extractionWarnings).toEqual(dirty.extractionWarnings);
       const read = await withRedistributableSubject(

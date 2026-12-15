@@ -20,9 +20,14 @@ import {
 import { status } from "@/api/http/status";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
+  publishedDecisionAt,
+  publishedDecisionIs,
+} from "@/api/lib/case-law/decision-id-read";
+import {
   decisionTextShownSql,
   extractedSentencesShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   paginationCursorSchema,
@@ -259,7 +264,7 @@ const readLegacyProvisionPage = async ({
       ),
     })
     .from(publishedCaseLawDecisions)
-    .where(eq(publishedCaseLawDecisions.id, decisionId));
+    .where(publishedDecisionIs(decisionId));
   if (decisionMetadata === undefined) {
     panic("Authorized decision disappeared");
   }
@@ -268,11 +273,11 @@ const readLegacyProvisionPage = async ({
     .from(caseLawProvisionCitations)
     .innerJoin(
       publishedCaseLawDecisions,
-      eq(publishedCaseLawDecisions.id, caseLawProvisionCitations.decisionId),
+      publishedDecisionAt(caseLawProvisionCitations.decisionId),
     )
     .where(
       and(
-        eq(caseLawProvisionCitations.decisionId, decisionId),
+        eq(caseLawProvisionCitations.decisionId, decisionIdOf(decisionId)),
         extractedSentencesShownSql(publishedCaseLawDecisions),
         cursor === null
           ? undefined
@@ -361,7 +366,7 @@ export const listDecisionProvisionsHandler = async ({
     type: v.parse(v.picklist(PROVISION_LINK_STATUS_TYPES), value),
   }));
   const pageConditions = [
-    eq(caseLawProvisionCitations.decisionId, decisionId),
+    eq(caseLawProvisionCitations.decisionId, decisionIdOf(decisionId)),
     extractedSentencesShownSql(decision),
     ...(cursor === null
       ? []
@@ -383,7 +388,7 @@ export const listDecisionProvisionsHandler = async ({
       item: { ...LEGACY_CITATION_FIELDS, ...SPAN_CITATION_FIELDS },
     })
     .from(decision)
-    .leftJoin(extraction, eq(extraction.decisionId, decision.id))
+    .leftJoin(extraction, publishedDecisionAt(extraction.decisionId))
     .leftJoin(
       revisions,
       eq(revisions.jurisdiction, extraction.publishedJurisdiction),
@@ -396,7 +401,7 @@ export const listDecisionProvisionsHandler = async ({
       ),
     )
     .leftJoin(caseLawProvisionCitations, and(...pageConditions))
-    .where(eq(decision.id, decisionId))
+    .where(publishedDecisionIs(decisionId))
     .orderBy(
       asc(caseLawProvisionCitations.spanStart),
       asc(caseLawProvisionCitations.anchor),

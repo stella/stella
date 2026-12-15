@@ -22,7 +22,11 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readReaderAnswerDecision } from "@/api/lib/case-law/reader-answer-corpus";
-import type { ReaderAnswerDecision } from "@/api/lib/case-law/reader-answer-corpus";
+import type {
+  ReaderAnswerDecision,
+  ReaderAnswerSubject,
+} from "@/api/lib/case-law/reader-answer-corpus";
+import { storedMarkAddress } from "@/api/lib/case-law/saved-decision-addresses";
 import { decisionReferencesIn } from "@/api/lib/case-law/withdrawn-copy-projection";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
@@ -94,6 +98,21 @@ const anchorColumnsFor = ([first, ...rest]: ReaderAnswerSpans) =>
     endOffset: first.endOffset,
     continuationSpans: rest,
   }) satisfies ReturnType<typeof anchorColumnsOf>;
+/** The spans with each paragraph id rewritten. */
+const spansMapped = (
+  [first, ...rest]: ReaderAnswerSpans,
+  paragraphOf: (paragraphId: string) => string,
+): ReaderAnswerSpans => [
+  { ...first, paragraphId: paragraphOf(first.paragraphId) },
+  ...rest.map((span) => ({
+    ...span,
+    paragraphId: paragraphOf(span.paragraphId),
+  })),
+];
+const spansWithPrefix = (spans: ReaderAnswerSpans, prefix: string) =>
+  prefix === ""
+    ? spans
+    : spansMapped(spans, (paragraphId) => `${prefix}${paragraphId}`);
 export const readerAnswerSpansOf = (
   answer: AnswerAnchorColumns,
 ): ReaderAnswerSpans => {
@@ -295,10 +314,19 @@ const readReaderAnswerContext = async ({
         }),
       );
     }
+    // A thread stored under the absorbed row whose address opened the
+    // decision holds its spans in the row's numbering; they read in the
+    // decision under the row's prefix.
+    const storedPrefix =
+      existing !== undefined &&
+      decision.openedThrough?.id === existing.decisionId
+        ? decision.openedThrough.anchorPrefix
+        : "";
     const spans =
       command.type === "create"
         ? command.body.anchor.spans
-        : existing && readerAnswerSpansOf(existing);
+        : existing &&
+          spansWithPrefix(readerAnswerSpansOf(existing), storedPrefix);
     const anchor = spans && selectionIn(decision.paragraphs, spans);
     if (anchor === undefined) {
       return Result.err(
@@ -389,6 +417,27 @@ const projectCheckedReaderHistory = ({
   return messages.map((row) => projection.answerMessage(row, decisionId));
 };
 
+/**
+ * Where a new thread asked of the decision the id opened is stored: under
+ * the id when that is an absorbed row the selection lies in, in the row's
+ * numbering, so it names the row again should the row be released
+ * (`storedMarkAddress`).
+ */
+const newAnswerAddress = (
+  decision: ReaderAnswerSubject,
+  anchor: ReaderAnswerSpans,
+) => {
+  const stored = storedMarkAddress(
+    decision.openedThrough,
+    decision.decisionId,
+    anchor.map(({ paragraphId }) => paragraphId),
+  );
+  return {
+    decisionId: stored.id,
+    ...anchorColumnsFor(spansMapped(anchor, stored.anchorOf)),
+  };
+};
+
 /** Validation and corpus I/O finish before the locked turn transaction. */
 export const prepareReaderAnswer = async (
   options: PrepareReaderAnswerOptions,
@@ -416,10 +465,9 @@ export const prepareReaderAnswer = async (
             id: answerId,
             organizationId: scope.organizationId,
             userId: scope.userId,
-            decisionId,
             kind: command.body.kind,
             visibility: "private",
-            ...anchorColumnsFor(anchor),
+            ...newAnswerAddress(decision, anchor),
           })
           .returning()
       ).at(0);

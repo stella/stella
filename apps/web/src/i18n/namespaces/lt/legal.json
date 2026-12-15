@@ -59,7 +59,6 @@
       }
     },
     "citation": {
-      "citedAtLeast": "Cituota bent {count, plural, one {# kartą} few {# kartus} many {# karto} other {# kartų}}",
       "citedSummary": "{count, plural, =0 {Necituota} one {Cituota kartą} few {Cituota # kartus} many {Cituota # karto} other {Cituota # kartų}}",
       "dateUnavailable": "Data nenurodyta",
       "decisionCount": "{count, plural, =0 {Sprendimų nėra} one {# sprendimas} few {# sprendimai} many {# sprendimo} other {# sprendimų}}",
@@ -70,6 +69,7 @@
       "mentionsInDecision": "{count, plural, one {Šiame sprendime cituojama # kartą} few {Šiame sprendime cituojama # kartus} many {Šiame sprendime cituojama # karto} other {Šiame sprendime cituojama # kartų}}",
       "negativeCount": "{count, plural, one {# neigiama} few {# neigiamos} many {# neigiamos} other {# neigiamų}}",
       "none": "Citavimų dar neužfiksuota.",
+      "notCounted": "Citavimai dar nesuskaičiuoti",
       "notInStella": "Programoje stella dar nėra",
       "openDecision": "Atverti sprendimą",
       "paragraphLabel": "{paragraph} punktas",

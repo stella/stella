@@ -60,6 +60,8 @@ import {
   writesDerivedAnalyses,
 } from "@/api/lib/case-law/analysis-store";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { storedAnalysisState } from "@/api/lib/case-law/stored-analysis";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
@@ -93,6 +95,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import {
   type AnalysisInputResolution,
   analysisTextShownNow,
+  resolveAnalysisDecisionId,
   resolveAnalysisInput,
 } from "./analysis-input";
 import {
@@ -727,7 +730,7 @@ type GenerateAnalysisOptions = {
   admitModelAction: ModelActionAdmitter;
   /** Admits a new generation, held until it settles after the response. */
   startModelAction: DetachedModelActionStarter;
-  decisionId: SafeId<"caseLawDecision">;
+  decisionId: ResolvedDecisionId;
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   orgAIConfig: OrgAIConfig | null;
@@ -805,7 +808,7 @@ const unavailableAnalysisInputResponse = (
 export const generateAnalysis = async ({
   admitModelAction,
   startModelAction,
-  decisionId,
+  decisionId: resolvedId,
   scopedDb,
   organizationId,
   orgAIConfig,
@@ -821,7 +824,11 @@ export const generateAnalysis = async ({
   Result<GenerateAnalysisResponse, ActionAdmissionError | HandlerError>
 > => {
   // audit: skip — background AI analysis output
-  const resolved = await resolveAnalysisInput({ decisionId, scopedDb });
+  const decisionId = decisionIdOf(resolvedId);
+  const resolved = await resolveAnalysisInput({
+    decisionId: resolvedId,
+    scopedDb,
+  });
   if (Result.isError(resolved)) {
     return Result.err(
       new HandlerError({
@@ -858,7 +865,7 @@ export const generateAnalysis = async ({
               analysis: stored.analysis,
               contentHash: decision.contentHash,
               derivedAi,
-              decisionId,
+              decisionId: resolvedId,
               orgAIConfig,
               orgAIConfigStatus,
               organizationId,
@@ -988,7 +995,7 @@ export const generateAnalysis = async ({
         return;
       }
       const sentinel = claimed.value;
-      if (!(await analysisTextShownNow({ decisionId, scopedDb }))) {
+      if (!(await analysisTextShownNow({ decisionId: resolvedId, scopedDb }))) {
         await store.clear({ decisionId, sentinel });
         return;
       }
@@ -1088,6 +1095,8 @@ const generateDecisionAnalysis = createSafeRootHandler(
   }) {
     const { orgAIConfig, orgAIConfigStatus, promptCachingEnabled } =
       await getOrgAISettings();
+    // An absorbed row's id runs the analysis of the decision it went into.
+    const openedId = await resolveAnalysisDecisionId({ decisionId, scopedDb });
     // AI availability is enforced inside generateAnalysis, after its stored
     // and in-flight branches, so finished analyses stay readable when the
     // fast model role is unavailable.
@@ -1109,7 +1118,7 @@ const generateDecisionAnalysis = createSafeRootHandler(
               organizationStateDb: scopedDb,
               actionKind: "case-law.analysis",
             }),
-            decisionId,
+            decisionId: openedId,
             scopedDb,
             organizationId: session.activeOrganizationId,
             orgAIConfig,

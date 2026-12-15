@@ -12,7 +12,6 @@ import { decisionYear, formatYear } from "@/features/case-law/citation-format";
 import {
   citationSummaryIsCapped,
   hasIncomingCitations,
-  totalCitations,
 } from "@/features/case-law/citation-treatment";
 import { CitationTimelinePanel } from "@/features/case-law/components/citation-timeline-panel";
 import { lastNegativeYear } from "@/features/case-law/components/citation-timeline.logic";
@@ -21,6 +20,7 @@ import {
   CitationYearStrip,
 } from "@/features/case-law/components/citation-year-strip";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
+import { useCitationCount } from "@/features/case-law/use-citation-count";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useFormatter } from "@/i18n/formatting-context";
 import { queryView } from "@/lib/query-view.logic";
@@ -76,6 +76,7 @@ export const CitationHeader = ({
   const t = useTranslations();
   const format = useFormatter();
   const now = useNow();
+  const citationCount = useCitationCount();
   const summaryQuery = useQuery(decisionCitationSummaryOptions(decisionId));
   const summaryView = queryView(summaryQuery);
   useQueryViewError(summaryView, "CitationHeader:query");
@@ -90,8 +91,6 @@ export const CitationHeader = ({
   if (!hasIncomingCitations(summary)) {
     return null;
   }
-  const total = totalCitations(summary.incoming);
-
   const currentYear = Temporal.Instant.fromEpochMilliseconds(
     now.getTime(),
   ).toZonedDateTimeISO("UTC").year;
@@ -104,9 +103,7 @@ export const CitationHeader = ({
   const lastNegative = lastNegativeYear(summary.incomingByYear);
 
   const summaryText = [
-    citationSummaryIsCapped(summary, "incoming")
-      ? t("caseLaw.citation.citedAtLeast", { count: total })
-      : t("caseLaw.citation.citedSummary", { count: total }),
+    citationCount.statement(summary.incomingCount),
     !citationSummaryIsCapped(summary, "incoming") && negative > 0
       ? t("caseLaw.citation.negativeCount", { count: negative })
       : null,

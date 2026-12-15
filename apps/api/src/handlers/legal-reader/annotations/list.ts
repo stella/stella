@@ -19,11 +19,12 @@ const config = {
 
 type ReadDependencies = Pick<
   Parameters<typeof listReaderAnnotationsHandler>[0],
-  "readCopies"
+  "readCopies" | "readDecisionAddresses"
 >;
 
 export const createListReaderAnnotations = ({
   readCopies,
+  readDecisionAddresses,
 }: ReadDependencies = {}) =>
   createSafeRootHandler(
     config,
@@ -33,6 +34,7 @@ export const createListReaderAnnotations = ({
         query,
         safeDb,
         readCopies,
+        readDecisionAddresses,
         userId: me.id,
       });
     },

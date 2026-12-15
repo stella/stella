@@ -8,9 +8,10 @@ import type {
 import { declareFingerprintFields } from "@stll/errors";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
-import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { decisionTextWithheldReason } from "@/api/lib/legal-search/corpus-source";
 import type { CorpusSourceDescriptor } from "@/api/lib/legal-search/corpus-source";
@@ -129,7 +130,7 @@ export const checkDecisionTextCompletion = (
 
 type ReadDecisionTextCompletionsOptions = {
   tx: CaseLawPublicReadTransaction;
-  decisionIds: readonly SafeId<"caseLawDecision">[];
+  decisionIds: readonly ResolvedDecisionId[];
   countries: readonly string[];
 };
 
@@ -156,7 +157,7 @@ export const readDecisionTextCompletions = async ({
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, [...decisionIds]),
+        publishedDecisionAmong(decisionIds),
         inArray(publishedCaseLawDecisions.country, [...countries]),
       ),
     )
@@ -170,7 +171,7 @@ type ReadDecisionTextCompletionOptions = Omit<
   ReadDecisionTextCompletionsOptions,
   "decisionIds"
 > & {
-  decisionId: SafeId<"caseLawDecision">;
+  decisionId: ResolvedDecisionId;
 };
 
 /** A single-decision read delegates to the same bounded completion owner. */

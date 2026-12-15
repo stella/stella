@@ -8,65 +8,122 @@
  * value is read as a set, so the order keeps the column and the page index
  * alone serves it; an equality lets the planner drop the column from the
  * order and walk the whole primary key.
- * `pendingIndex` reads the next rows of a partial index whose predicate is
- * the repair's own pending predicate, so it holds only rows still to write;
- * the query-plan registry checks the two predicates are one.
+ * `pendingIndex` reads the next rows of a partial index, in the index's own
+ * order: `id`, or `key` and then `id`. It names the index's predicate
+ * (`indexed`) apart from any further condition a pending row meets
+ * (`extra`), and the pending predicate is the two joined
+ * (`pendingRowsSql`), so every pending row is in the index by construction.
+ * The query-plan registry checks `pageIndex` against `indexed` and `key`.
  *
  * Either way a statement reads at most one window, however few rows are
  * owed: a pick that reads on until it finds a batch of owed rows reads the
- * whole table once few are left.
+ * whole table once few are left. So a window is scoped by the index
+ * predicate alone, and states of each row whether it is owed.
  */
-export type PendingRowPick =
-  | {
-      kind: "window";
-      pageIndex: string;
-      /**
-       * `query` selects the column's one value (at most one row, with no
-       * parameter): the keyset bound is an id, so it orders one range only.
-       */
-      prefix?: { column: string; query: string };
-    }
-  | { kind: "pendingIndex"; pageIndex: string };
+export type PendingRowWindowPick = {
+  kind: "window";
+  pageIndex: string;
+  /**
+   * `query` selects the column's one value (at most one row, with no
+   * parameter): the keyset bound is an id, so it orders one range only.
+   */
+  prefix?: { column: string; query: string };
+};
+export type PendingRowIndexPick = {
+  kind: "pendingIndex";
+  pageIndex: string;
+  /** The index's predicate, over the walked relation. */
+  indexed: string;
+  /** What a row of the index must also meet to be pending. */
+  extra?: string;
+  /**
+   * The text expression the index orders by before `id`; absent for an
+   * index on `id` alone. Rows whose key is null come last, as the index
+   * keeps them.
+   */
+  key?: string;
+};
+export type PendingRowPick = PendingRowWindowPick | PendingRowIndexPick;
 
-/** Where a window starts: the first row, after `$2`, or at `$2`. */
-export type PendingRowWindowBound = "first" | "after" | "from";
+/**
+ * A pick and the rows it walks for. A `window` states its pending predicate;
+ * a `pendingIndex` has none of its own to state, so one its index does not
+ * cover cannot be written.
+ */
+export type PendingRows =
+  | { pick: PendingRowWindowPick; pending: string }
+  | { pick: PendingRowIndexPick; pending?: undefined };
+
+/** The predicate that holds for a row still to write. */
+export const pendingRowsSql = (rows: PendingRows): string => {
+  if (rows.pending !== undefined) {
+    return rows.pending;
+  }
+  const { indexed, extra } = rows.pick;
+  return extra === undefined ? `(${indexed})` : `(${indexed}) AND (${extra})`;
+};
+
+/** The expression a pick orders by before `id` and resumes after, if any. */
+export const pendingRowKeyOf = (pick: PendingRowPick): string | undefined =>
+  pick.kind === "pendingIndex" ? pick.key : undefined;
+
+/**
+ * Where a window starts: the first row, after the bound, or at it. The bound
+ * is `$2`, an id, and `$3`, its key, when the pick has one. `nullKeys` is a
+ * bound among the rows whose key is null, which only `$2` orders; a
+ * comparison with a key never reaches them.
+ */
+export type PendingRowWindowBound = {
+  at: "first" | "after" | "from";
+  nullKeys: boolean;
+};
 
 type PendingRowPickOptions = {
   /** The walked relation, schema-qualified. */
   relation: string;
-  /** The repair's pending predicate over that relation. */
-  pending: string;
-  /** The rows this pass owes: `pending`, narrowed by a watermark. */
+  /** The rows this pass owes: the pending ones, narrowed by a watermark. */
   owed: string;
   pick: PendingRowPick;
   bound: PendingRowWindowBound;
 };
 
+/** The rows past `bound`, in the pick's order. */
+const pendingRowBoundSql = (
+  key: string | undefined,
+  { at, nullKeys }: PendingRowWindowBound,
+): string[] => {
+  const section = nullKeys && key !== undefined ? [`(${key}) IS NULL`] : [];
+  if (at === "first") {
+    return section;
+  }
+  const past = at === "after" ? ">" : ">=";
+  return key === undefined || nullKeys
+    ? [...section, `id ${past} $2::uuid`]
+    : [`(${key}, id) ${past} ($3::text, $2::uuid)`];
+};
+
 /**
- * One window of a pick, unlocked: the next `$1` rows from the bound (`$2`),
- * each with whether this pass owes it.
+ * One window of a pick, unlocked: the next `$1` rows from the bound, each
+ * with whether this pass owes it, and with its key as `walk_key` when the
+ * pick has one.
  */
 export const pendingRowWindowSql = ({
   relation,
-  pending,
   owed,
   pick,
   bound,
 }: PendingRowPickOptions): string => {
+  const key = pendingRowKeyOf(pick);
   const scope: string[] = [];
+  let order = key === undefined ? "id" : `${key}, id`;
   if (pick.kind === "pendingIndex") {
-    scope.push(`(${pending})`);
+    scope.push(`(${pick.indexed})`);
   } else if (pick.prefix !== undefined) {
     scope.push(`${pick.prefix.column} = ANY (ARRAY(${pick.prefix.query}))`);
+    order = `${pick.prefix.column}, id`;
   }
-  if (bound !== "first") {
-    scope.push(`id ${bound === "after" ? ">" : ">="} $2::uuid`);
-  }
-  const order =
-    pick.kind === "window" && pick.prefix !== undefined
-      ? `${pick.prefix.column}, id`
-      : "id";
-  return `SELECT id, (${owed}) AS pending
+  scope.push(...pendingRowBoundSql(key, bound));
+  return `SELECT id, (${owed}) AS pending${key === undefined ? "" : `, ${key} AS walk_key`}
       FROM ${relation}${scope.length === 0 ? "" : `\n     WHERE ${scope.join("\n       AND ")}`}
      ORDER BY ${order}
      LIMIT $1`;
@@ -97,11 +154,11 @@ export const pendingRowPickSql = ({
        FOR NO KEY UPDATE${skipLocked ? " SKIP LOCKED" : ""}
   ),
   pending_passed AS (
-    SELECT id
+    SELECT *
       FROM pending_window
      WHERE pending
        AND id NOT IN (SELECT id FROM pending_picked)
-     ORDER BY id
+     ORDER BY ${pendingRowKeyOf(options.pick) === undefined ? "id" : "walk_key, id"}
      LIMIT 1
   )`;
 

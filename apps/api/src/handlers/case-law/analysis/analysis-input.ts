@@ -1,4 +1,4 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 /**
  * The exact input an analysis of one decision is computed over: the
  * decision row, the text as the reader sees it today, and the resolved
@@ -20,6 +20,7 @@ import {
 } from "@/api/handlers/case-law/decisions/dev-reparse";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
   type AnalysisInput,
   analysisInputOf,
@@ -35,6 +36,11 @@ import {
 } from "@/api/lib/case-law/decision-row-ast-cache";
 import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
+import {
+  decisionIdOf,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 
@@ -75,6 +81,12 @@ type AnalysisInputResult = Result<
 >;
 
 type AnalysisDecisionRead = {
+  decisionId: ResolvedDecisionId;
+  scopedDb: ScopedDb;
+};
+
+type AnalysisDecisionRequest = {
+  /** The id as the request named it. */
   decisionId: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
 };
@@ -88,6 +100,23 @@ const readAnalysisDecision = async ({
     : await caseLawPublicReadDb(
         async (tx) => await readDecisionAnalysis(tx, decisionId),
       );
+
+/**
+ * The decision the requested id opens (`resolveDecisionIds`): an absorbed
+ * row's id names the decision it went into, whose analysis is read, run and
+ * stored. Read on the same connection the analysis read uses.
+ */
+export const resolveAnalysisDecisionId = async ({
+  decisionId,
+  scopedDb,
+}: AnalysisDecisionRequest): Promise<ResolvedDecisionId> => {
+  const resolve = async (tx: Pick<CaseLawPublicReadTransaction, "select">) =>
+    (await resolveDecisionIds(tx, [decisionId])).get(decisionId)?.decisionId ??
+    panic("Every named id resolves");
+  return envBase.PUBLIC_LAW_DATABASE_URL === undefined
+    ? await scopedDb(resolve)
+    : await caseLawPublicReadDb(resolve);
+};
 
 /**
  * Whether the decision's text is shown now. The input was resolved before
@@ -104,16 +133,20 @@ export const analysisTextShownNow = async (
 export const resolveAnalysisInput = defineWindowedRead(
   "analysis-input",
   async ({
-    decisionId,
+    decisionId: resolvedId,
     scopedDb,
   }: {
-    decisionId: SafeId<"caseLawDecision">;
+    decisionId: ResolvedDecisionId;
     scopedDb: ScopedDb;
   }): Promise<AnalysisInputResult> => {
+    const decisionId = decisionIdOf(resolvedId);
     const resolveAttempt = async (
       attempt: number,
     ): Promise<AnalysisInputResult> => {
-      const decision = await readAnalysisDecision({ decisionId, scopedDb });
+      const decision = await readAnalysisDecision({
+        decisionId: resolvedId,
+        scopedDb,
+      });
 
       if (!decision) {
         return Result.ok({ kind: "decision-not-found" });

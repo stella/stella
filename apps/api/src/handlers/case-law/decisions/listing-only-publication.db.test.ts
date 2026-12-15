@@ -20,7 +20,10 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import {
   publishedCaseLawDecisionFor,
   publishedCaseLawDecisionSqlFor,
@@ -405,7 +408,7 @@ test(
         caseLawDb,
         "pages",
         { kind: "id", id: pendingId },
-        async (subject) => subject.id,
+        async (subject) => decisionIdOf(subject.id),
       ),
     ).toBeNull();
     expect(
@@ -413,7 +416,7 @@ test(
         caseLawDb,
         "pages",
         { kind: "id", id: publishedId },
-        async (subject) => subject.id,
+        async (subject) => decisionIdOf(subject.id),
       ),
     ).toBe(publishedId);
   },
@@ -445,7 +448,7 @@ test(
         caseLawDb,
         "pages",
         { kind: "id", id: groupPendingId },
-        async (subject) => subject.id,
+        async (subject) => decisionIdOf(subject.id),
       ),
     ).toBe(groupPendingId);
   },

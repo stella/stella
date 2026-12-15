@@ -2,8 +2,10 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { linkDecisionsToMatter } from "@/api/handlers/case-law/matter-links/link-writes";
+import type { MatterLinkAddressesReader } from "@/api/handlers/case-law/matter-links/link-writes";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
+import { readSavedAddressesOpenedByEach } from "@/api/lib/case-law/saved-decision-address-reads";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -48,16 +50,22 @@ const config = {
   body: createMatterLinksBatchBodySchema,
 } satisfies WorkspaceHandlerConfig;
 
-const createMatterLinksBatch = createSafeHandler(
-  config,
-  async function* ({ body, recordAuditEvent, scopedDb, user, workspaceId }) {
-    // One transaction for the whole selection: the cap is counted, decided and
-    // spent under one per-matter lock, so two callers pinning near the cap
-    // cannot both find room for the same remaining slots.
-    const outcome = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await scopedDb(
+/** The handler, with the read of the public corpus supplied. */
+export const createCreateMatterLinksBatch = ({
+  readAddresses = async (ids) => await readSavedAddressesOpenedByEach(ids),
+}: { readAddresses?: MatterLinkAddressesReader } = {}) =>
+  createSafeHandler(
+    config,
+    async function* ({ body, recordAuditEvent, scopedDb, user, workspaceId }) {
+      // One transaction for the whole selection: the cap is counted, decided
+      // and spent under one per-matter lock, so two callers pinning near the
+      // cap cannot both find room for the same remaining slots.
+      const outcome = yield* Result.await(
+        Result.tryPromise(async () => {
+          const addresses = await readAddresses(
+            body.items.map(({ decisionId }) => decisionId),
+          );
+          return await scopedDb(
             async (tx) =>
               await linkDecisionsToMatter({
                 tx,
@@ -65,13 +73,14 @@ const createMatterLinksBatch = createSafeHandler(
                 userId: user.id,
                 items: body.items,
                 recordAuditEvent,
+                addresses,
               }),
-          ),
-      ),
-    );
+          );
+        }),
+      );
 
-    return Result.ok(outcome);
-  },
-);
+      return Result.ok(outcome);
+    },
+  );
 
-export default createMatterLinksBatch;
+export default createCreateMatterLinksBatch();

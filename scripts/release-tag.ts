@@ -17,6 +17,11 @@ export const readableReleaseTag = (release: string): Result<string, string> => {
     "bash",
     "scripts/retry.sh",
     "git",
+    // Git ends a stalled transfer itself, so every attempt ends.
+    "-c",
+    "http.lowSpeedLimit=1",
+    "-c",
+    "http.lowSpeedTime=20",
     "fetch",
     "--no-tags",
     "origin",

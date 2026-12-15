@@ -8,6 +8,11 @@ import { expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  type PendingRowIndexPick,
+  pendingRowsSql,
+} from "../lib/db/aggregate-lock/pending-row-locks";
+import {
+  pendingRowWalkStatement,
   pendingRowWalkStep,
   type PendingRowWalkTarget,
 } from "./pending-row-backfill";
@@ -17,9 +22,11 @@ const ID = (n: number) =>
 
 type ScriptedRow = {
   last_id: string | null;
+  last_key?: string | null;
   read: number;
   written: number;
   passed: string | null;
+  passed_key?: string | null;
   prefix_values?: number;
 };
 
@@ -53,7 +60,7 @@ const step = async (
     tx,
     size: 10,
     cursor,
-    owed: target.pending,
+    owed: pendingRowsSql(target),
     target,
   });
 
@@ -117,12 +124,148 @@ test("a pass that passed over nothing ends at its first empty window", async () 
   });
 });
 
+const INDEX_PICK = {
+  kind: "pendingIndex",
+  pageIndex: "walked_open_owner_id_idx",
+  indexed: "open OR reopened",
+  extra: "done IS NULL",
+  key: "owner",
+} as const satisfies PendingRowIndexPick;
+const INDEXED = {
+  relation: "public.walked",
+  pick: INDEX_PICK,
+  set: "done = true",
+} as const;
+
+test("an index pick's pending rows are its index's rows, narrowed by its further condition", () => {
+  expect(pendingRowsSql(INDEXED)).toBe("(open OR reopened) AND (done IS NULL)");
+  const { text } = pendingRowWalkStatement({
+    target: INDEXED,
+    owed: pendingRowsSql(INDEXED),
+    size: 10,
+    cursor: null,
+  });
+  // The window is scoped by the index predicate alone, so it ends at its
+  // limit however few of its rows are owed.
+  expect(text).toMatch(
+    /FROM public\.walked\s+WHERE \(open OR reopened\)\s+ORDER BY owner, id\s+LIMIT \$1/u,
+  );
+});
+
+/** Whether `Candidate` can be a walk's target. */
+type IsWalkTarget<Candidate> = Candidate extends PendingRowWalkTarget
+  ? true
+  : false;
+
+test("an index pick cannot walk for rows its index predicate does not cover", () => {
+  // The compiler holds each constant to its type: a walk that stated pending
+  // rows apart from its index predicate, or an index pick with no predicate,
+  // is no target.
+  const accepted: IsWalkTarget<typeof INDEXED> = true;
+  const pendingApart: IsWalkTarget<
+    typeof INDEXED & { pending: "other IS NULL" }
+  > = false;
+  const unstated: IsWalkTarget<{
+    relation: string;
+    set: string;
+    pick: Omit<typeof INDEX_PICK, "indexed">;
+  }> = false;
+  expect({ accepted, pendingApart, unstated }).toEqual({
+    accepted: true,
+    pendingApart: false,
+    unstated: false,
+  });
+});
+
+test("a keyed pass resumes after a key and id, and ends past the rows with no key", async () => {
+  const { tx, statements } = scripted([
+    {
+      last_id: ID(2),
+      last_key: "b",
+      read: 3,
+      written: 2,
+      passed: ID(7),
+      passed_key: "a",
+    },
+    { ...END, last_key: null, passed_key: null },
+    {
+      last_id: ID(4),
+      last_key: null,
+      read: 1,
+      written: 0,
+      passed: ID(4),
+      passed_key: null,
+    },
+    { ...END, last_key: null, passed_key: null },
+    { ...END, last_key: null, passed_key: null },
+    { ...END, last_key: null, passed_key: null },
+  ]);
+  const cursors: unknown[] = [];
+  let cursor: string | null = null;
+  for (let at = 0; at < 6; at += 1) {
+    // db-await-in-loop: each step starts at the cursor of the one before
+    const walked = await step(tx, cursor, INDEXED);
+    cursor = walked.cursor;
+    cursors.push(cursor === null ? null : JSON.parse(cursor));
+    expect(walked.done).toBe(at === 5);
+  }
+  const passed = { key: "a", id: ID(7) };
+  expect(cursors).toEqual([
+    { mode: "pass", bound: { key: "b", id: ID(2) }, from: false, passed },
+    // Nothing is left after the last key: the rows without one come next.
+    { mode: "pass", bound: { key: null, id: null }, from: false, passed },
+    { mode: "pass", bound: { key: null, id: ID(4) }, from: false, passed },
+    // The pass went over a held row: it waits for it, from its place.
+    { mode: "wait", bound: passed, from: true, passed: null },
+    { mode: "wait", bound: { key: null, id: null }, from: false, passed: null },
+    null,
+  ]);
+  expect(statements.map(({ params }) => params)).toEqual([
+    [10],
+    [10, ID(2), "b"],
+    [10],
+    [10, ID(4)],
+    [10, ID(7), "a"],
+    [10],
+  ]);
+  const [, afterKey, nullKeys, afterNullKey, waitFrom] = statements;
+  expect(afterKey?.text).toContain("(owner, id) > ($3::text, $2::uuid)");
+  expect(nullKeys?.text).toContain("(owner) IS NULL");
+  expect(afterNullKey?.text).toMatch(/\(owner\) IS NULL\s+AND id > \$2::uuid/u);
+  expect(waitFrom?.text).toContain("(owner, id) >= ($3::text, $2::uuid)");
+});
+
+test("a saved cursor of the other kind starts the pass over", () => {
+  const statementOf = (target: PendingRowWalkTarget, bound: unknown) =>
+    pendingRowWalkStatement({
+      target,
+      owed: pendingRowsSql(target),
+      size: 10,
+      cursor: JSON.stringify({
+        mode: "pass",
+        bound,
+        from: false,
+        passed: null,
+      }),
+    });
+  const keyed = { key: "b", id: ID(2) };
+  // An id says nothing of where a keyed walk stands, nor a key and id of
+  // where a walk by id does.
+  expect(statementOf(INDEXED, ID(2)).params).toEqual([10]);
+  expect(statementOf(TARGET, keyed).params).toEqual([10]);
+  // Each kind reads its own, an id saved before a pick could have a key too.
+  expect(statementOf(TARGET, ID(2)).params).toEqual([10, ID(2)]);
+  expect(statementOf(INDEXED, keyed).params).toEqual([10, ID(2), "b"]);
+});
+
 test("a prefix that selects more than one value stops the batch", async () => {
   const { tx } = scripted([
     { last_id: ID(1), read: 1, written: 1, passed: null, prefix_values: 2 },
   ]);
   const prefixed: PendingRowWalkTarget = {
-    ...TARGET,
+    relation: "public.walked",
+    pending: "done IS NULL",
+    set: "done = true",
     pick: {
       kind: "window",
       pageIndex: "walked_owner_id_idx",

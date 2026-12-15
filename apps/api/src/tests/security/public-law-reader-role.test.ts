@@ -66,7 +66,11 @@ import {
   readPublicDecisionLanguageAlternatesQuery,
 } from "@/api/lib/case-law/language-alternates";
 import { readNonRedistributableCaseLawSourceIdsQuery } from "@/api/lib/case-law/non-redistributable-sources";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import { readSitemapDecisionAlternates } from "@/api/lib/case-law/sitemap-shard-render";
 import { readServingCorpusIndexGenerationTx } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
@@ -427,7 +431,8 @@ describe("public-law reader role", () => {
           caseLawReaderDb(),
           "pages",
           { kind: "id", id: decisionId },
-          async ({ id, tx }) => await decisionViewsHolding(tx, id),
+          async ({ id, tx }) =>
+            await decisionViewsHolding(tx, decisionIdOf(id)),
         ),
       ).toEqual(bothViews);
       expect(
@@ -1240,10 +1245,11 @@ describe("public-law reader role", () => {
       exercised.add(readDecisionHandler.publicLawSharedQuery);
 
       await caseLawDb(async (tx) => {
-        await readDecisionTextColumnWritten(tx, decisionId);
+        const resolvedId = resolvedDecisionIdForTesting(decisionId);
+        await readDecisionTextColumnWritten(tx, resolvedId);
         exercised.add(readDecisionTextColumnWritten.publicLawSharedQuery);
 
-        await readDecisionAnalysis(tx, decisionId);
+        await readDecisionAnalysis(tx, resolvedId);
         exercised.add(readDecisionAnalysis.publicLawSharedQuery);
 
         await readPgFtsBrowseFacets(tx, { excludedSourceIds: [], limit: 10 });

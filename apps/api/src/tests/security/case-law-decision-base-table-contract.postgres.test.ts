@@ -15,7 +15,10 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import type { GateSurface } from "@/api/lib/case-law/public-subject";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -276,7 +279,7 @@ if (!databaseUrl || !runPostgresTests) {
             expect(byEcli.map(({ id }) => id)).toEqual([fixture.czech]);
 
             const facts = await readCitationGraphFacts({
-              decisionId: fixture.czech,
+              decisionId: resolvedDecisionIdForTesting(fixture.czech),
               tx,
             });
             expect(facts).toMatchObject({

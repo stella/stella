@@ -8,12 +8,19 @@ import { isNonNullObject } from "@stll/template-conditions/path";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
+import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { publishedDecisionIs } from "@/api/lib/case-law/decision-id-read";
 import {
   decisionTextShownSql,
   whileDecisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
+import {
+  decisionIdOf,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { publicCaseLawDecisionJoin } from "@/api/lib/case-law/search-sql";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { decodeRawThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
@@ -633,7 +640,9 @@ export const readCaseLawDecisionText = async (
  * without a search projection row. Same gate as the projection read.
  */
 /** The preview query's decision row, as `d`. */
-export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
+export const buildCaseLawDecisionPreviewQuery = (
+  decisionId: ResolvedDecisionId,
+): SQL => sql`
   SELECT
     d.id,
     d.case_number || ' - ' || d.court AS title,
@@ -646,9 +655,25 @@ export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
     d.text_withdrawn_at::text AS text_withdrawn_at
   FROM case_law_published_decisions d
   ${publicCaseLawDecisionJoin}
-  WHERE d.id = ${resultId}
+  WHERE ${publishedDecisionIs(decisionId, previewDecision)}
   LIMIT 1
 `;
+
+type HitResolver = (
+  scopedDb: ScopedDb,
+  hitId: SafeId<"caseLawDecision">,
+) => Promise<ResolvedDecisionId>;
+
+/**
+ * The decision a hit's id opens. The caller sends the id back from a list it
+ * holds, so the row may have been absorbed since.
+ */
+const resolveHit: HitResolver = async (scopedDb, hitId) => {
+  const resolutions = await scopedDb(
+    async (tx) => await resolveDecisionIds(tx, [hitId]),
+  );
+  return resolutions.get(hitId)?.decisionId ?? panic("Every named id resolves");
+};
 
 const nullableText = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
@@ -660,6 +685,7 @@ type SearchPreviewDependencies = {
   readCaseLawText?: (
     source: CaseLawDecisionTextSource,
   ) => ReturnType<typeof readCaseLawDecisionText>;
+  resolveCaseLawHit?: HitResolver;
 };
 
 /**
@@ -670,15 +696,13 @@ type SearchPreviewDependencies = {
  */
 const readCaseLawDecisionPreview = async (
   input: SearchPreviewQuery,
+  decisionId: ResolvedDecisionId,
   scopedDb: ScopedDb,
   readCaseLawText: NonNullable<SearchPreviewDependencies["readCaseLawText"]>,
 ): Promise<Result<SearchPreview | null, UnhandledException>> => {
   const rows = await scopedDb(
     async (tx) =>
-      await tx.execute(
-        buildCaseLawDecisionPreviewQuery(input.resultId),
-        "objects",
-      ),
+      await tx.execute(buildCaseLawDecisionPreviewQuery(decisionId), "objects"),
   );
   const row = rows.at(0);
   const title = nullableText(row?.["title"]);
@@ -727,11 +751,39 @@ const readCaseLawDecisionPreview = async (
   });
 };
 
+/** The preview the search projection holds of a hit; null when it holds none. */
+const readProjectedPreview = async (
+  input: SearchPreviewQuery,
+  scopedDb: ScopedDb,
+): Promise<SearchPreview | null> => {
+  const rows = await scopedDb(
+    async (tx) => await tx.execute(buildSearchPreviewQuery(input), "objects"),
+  );
+  const preview = rows.at(0)?.["preview"];
+  if (!isSearchPreviewRow(preview)) {
+    return null;
+  }
+  if (preview.sourceContent === null) {
+    return { type: "plain-text", content: preview.content };
+  }
+  const content = restoreOriginalSearchPreview({
+    headline: preview.content,
+    maxLength: LIMITS.searchPreviewResponseCharacterLimit,
+    normalizedSource: preview.normalizedSourceContent,
+    source: preview.sourceContent,
+    useUnaccent: preview.useUnaccent,
+  });
+  return { type: "highlighted-html", content: escapeAndHighlight(content) };
+};
+
 /** Preview of one search hit, read on the request's scoped handle. */
 export const readSearchPreview = async (
   input: SearchPreviewQuery,
   scopedDb: ScopedDb,
-  { readCaseLawText = readCaseLawDecisionText }: SearchPreviewDependencies = {},
+  {
+    readCaseLawText = readCaseLawDecisionText,
+    resolveCaseLawHit = resolveHit,
+  }: SearchPreviewDependencies = {},
 ): Promise<
   Result<
     SearchPreview | null,
@@ -865,28 +917,23 @@ export const readSearchPreview = async (
     });
   }
 
-  const rows = await scopedDb(
-    async (tx) => await tx.execute(buildSearchPreviewQuery(input), "objects"),
+  if (input.type !== "case-law") {
+    return Result.ok(await readProjectedPreview(input, scopedDb));
+  }
+  const decisionId = await resolveCaseLawHit(
+    scopedDb,
+    toSafeId<"caseLawDecision">(input.resultId.toLowerCase()),
   );
-  const preview = rows.at(0)?.["preview"];
-  if (!isSearchPreviewRow(preview)) {
-    return input.type === "case-law"
-      ? await readCaseLawDecisionPreview(input, scopedDb, readCaseLawText)
-      : Result.ok(null);
-  }
-
-  if (preview.sourceContent === null) {
-    return Result.ok({ type: "plain-text", content: preview.content });
-  }
-  const content = restoreOriginalSearchPreview({
-    headline: preview.content,
-    maxLength: LIMITS.searchPreviewResponseCharacterLimit,
-    normalizedSource: preview.normalizedSourceContent,
-    source: preview.sourceContent,
-    useUnaccent: preview.useUnaccent,
-  });
-  return Result.ok({
-    type: "highlighted-html",
-    content: escapeAndHighlight(content),
-  });
+  const projected = await readProjectedPreview(
+    { ...input, resultId: decisionIdOf(decisionId) },
+    scopedDb,
+  );
+  return projected === null
+    ? await readCaseLawDecisionPreview(
+        input,
+        decisionId,
+        scopedDb,
+        readCaseLawText,
+      )
+    : Result.ok(projected);
 };

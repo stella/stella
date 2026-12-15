@@ -100,10 +100,6 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
-import {
-  courtWeightSql,
-  polarityWeightSql,
-} from "@/api/lib/case-law/citation-score";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import {
   decisionCourtStanding,
@@ -116,7 +112,6 @@ import {
   scopedDecisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
-import { rowsAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
 import {
   DECISION_DATE_DIRECTIONS,
   type DecisionDatePosition,
@@ -132,6 +127,11 @@ import {
   corpusExcerpt,
   decisionHeadlineConfig,
 } from "@/api/lib/case-law/decision-excerpt";
+import {
+  publishedDecisionAmong,
+  publishedDecisionAt,
+  publishedDecisionWithin,
+} from "@/api/lib/case-law/decision-id-read";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import {
   decisionPagePlacement,
@@ -199,19 +199,18 @@ import {
   loadPublicCourtWeights,
   loadPublicFtsSearchConfigs,
 } from "@/api/lib/case-law/public-case-law-config";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 import {
   publisherHeadnoteMetadataSql,
   publisherKeywordsMetadataSql,
 } from "@/api/lib/case-law/publisher-summary";
-import {
-  redistributableCaseLawSource,
-  redistributableCaseLawSourceSqlFor,
-} from "@/api/lib/case-law/redistribution";
+import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import {
   bodyPreviewJoin,
   publicCaseLawDecisionJoin,
 } from "@/api/lib/case-law/search-sql";
 import { collectionCitationUnresolvedWarning } from "@/api/lib/case-law/search-warnings";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import { publicRowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 import type { OnlineIndexName } from "@/api/lib/db/online-index-readiness";
@@ -382,6 +381,7 @@ import {
   PUBLIC_LAW_SHARED_QUERY,
 } from "@/api/lib/public-law-shared-query";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   escapeAndHighlight,
   escapeSearchHtml,
@@ -847,25 +847,6 @@ type CaseLawSearchPlanOptions = {
   sort: SearchSort;
 };
 
-/**
- * The citations that still name a row absorbed into the decision
- * `decisionId` names, counted as the citation lateral counts a decision's
- * own: from a published citing decision whose source may be redistributed.
- * They count for the decision the row went into. A page adds them to its
- * hits only, so a search whose matches hold no absorbed row pays one probe
- * of the absorbed-row index per hit and nothing per match.
- */
-export const absorbedCitationCountSql = (decisionId: SQL): SQL => sql`
-  SELECT count(*)::int
-    FROM case_law_citations c
-    JOIN case_law_published_decisions citing_d
-      ON citing_d.id = c.citing_decision_id
-    JOIN case_law_sources citing_src
-      ON citing_src.id = citing_d.source_id
-     AND ${sql.raw(redistributableCaseLawSourceSqlFor("citing_src"))}
-   WHERE c.cited_decision_id IN (${rowsAbsorbedIntoSql(decisionId)})
-`;
-
 /** The statements one Postgres search runs: a page, its total, each facet. */
 type CaseLawSearchPlan = {
   hits: SQL;
@@ -906,7 +887,7 @@ export const caseLawSearchPlan = ({
   const matchPredicate =
     identityIds === undefined
       ? ftsSearch.predicate
-      : inArray(sql`d.id`, [...identityIds]);
+      : publishedDecisionAmong(publishedRowIds(identityIds), shownRow);
   const decisionFrom =
     identityIds === undefined
       ? sql`FROM case_law_search_documents sd JOIN case_law_published_decisions d ON d.id = sd.decision_id`
@@ -945,7 +926,9 @@ export const caseLawSearchPlan = ({
     : sql``;
 
   const scoreExpr = blendedRankSql({
-    authority: sql`cb.authority`,
+    // The stored ranking signal, as every other search path reads it: it
+    // takes in the citations that name a row absorbed into the decision.
+    authority: sql`d.citation_authority`,
     courtStanding: decisionCourtStandingSql({
       countryColumn: "d.country",
       courtColumn: "d.court",
@@ -980,56 +963,18 @@ export const caseLawSearchPlan = ({
     sql` `,
   );
 
-  // The citing court can belong to any jurisdiction — citation graphs cross
-  // borders — so this side of the statement reads the flattened registry
-  // rather than the decision's own country.
-  const courtWeightExpr = courtWeightSql({
-    countryColumn: "citing_d.country",
-    courtColumn: "citing_d.court",
-    courtIdColumn: "citing_d.court_id",
-    instanceColumn: decisionInstanceSql("citing_d"),
-    entries: flattenCourtWeightEntries(courtWeights),
-  });
-
-  const citationAuthorityLateral = sql`
-    LATERAL (
-      SELECT ln(1 + coalesce(
-        sum(
-          (${sql.raw(polarityWeightSql("c.polarity"))})
-          * (${courtWeightExpr})
-          * (1.0 / (1 + COALESCE(extract(epoch FROM (now() - citing_d.decision_date)) / (365.25 * 86400), 1.0)))
-        ),
-        0
-      )) AS authority,
-      count(*)::int AS cnt
-      FROM case_law_citations c
-      JOIN case_law_published_decisions citing_d
-        ON citing_d.id = c.citing_decision_id
-      JOIN case_law_sources citing_src
-        ON citing_src.id = citing_d.source_id
-       AND ${sql.raw(redistributableCaseLawSourceSqlFor("citing_src"))}
-      WHERE c.cited_decision_id = d.id
-    ) cb
-  `;
-
   // Every matched language version, scored once. The page and the total both
   // read this set, so the representative rule below sees exactly what the
-  // page does. `citation_authority` is carried out of the lateral rather than
-  // read from the decision's materialized column, which is refreshed on a
-  // schedule: the blend ranked on this value, so this is the value the hit
-  // reports.
+  // page does.
   const matchedCte = sql`
     matched AS (
       SELECT
         d.id AS decision_id,
         d.language_group_key,
         ${match === "any" ? ftsSearch.coverage : sql`0`} AS term_coverage,
-        ${sortKeyExpr} AS sort_key,
-        cb.cnt AS citation_count,
-        cb.authority AS citation_authority
+        ${sortKeyExpr} AS sort_key
       ${decisionFrom}
       ${publicCaseLawDecisionJoin}
-      LEFT JOIN ${citationAuthorityLateral} ON true
       WHERE ${matchedPredicate}
     )
   `;
@@ -1096,8 +1041,9 @@ export const caseLawSearchPlan = ({
         )
       END AS headline,
       m.sort_key,
-      m.citation_count,
-      m.citation_authority,
+      -- Both stored, as the decision's page and every list show them.
+      d.citation_count,
+      d.citation_authority,
       ${match === "any" ? ftsSearch.termMatches : sql`NULL::boolean[]`} AS term_matches,
       d.created_at
     FROM matched m
@@ -1450,7 +1396,7 @@ const presentPostgresSearchPage = async ({
       // the hit to. Kept on both paths so the response shape does not depend
       // on which provider served it.
       anchorId: null,
-      citationCount: Number(row["citation_count"]) || 0,
+      citationCount: storedCitationCountOf(row["citation_count"]),
       citationAuthority: Number(row["citation_authority"]) || 0,
       // Whole-decision scoring has no passages to count, so the breadth
       // signal is the one match the decision itself is.
@@ -2189,11 +2135,11 @@ const provisionOutcomeForRow = (
   }
   const provedMatches = [...proofs]
     .filter(([, outcome]) => outcome.type === "match")
-    .map(([id]) => sql`${id}::uuid`);
+    .map(([id]) => brandPersistedCaseLawDecisionId(id));
   return provedMatches.length === 0
     ? probe
     : sql<ProvisionLinkReadOutcome>`CASE
-        WHEN ${publishedCaseLawDecisions.id} IN (${sql.join(provedMatches, sql`, `)})
+        WHEN ${publishedDecisionAmong(publishedRowIds(provedMatches))}
           THEN jsonb_build_object('type', 'match')
         ELSE ${probe}
       END`;
@@ -2336,7 +2282,7 @@ export const unresolvedCandidateDecisionRowsStatement = (
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, ids),
+        publishedDecisionAmong(publishedRowIds(ids)),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
@@ -2423,7 +2369,7 @@ export const servableCandidateRevisionsStatement = (
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, [...ids]),
+        publishedDecisionAmong(publishedRowIds(ids)),
         ...caseLawNonProvisionRowFilters(body, generation, "indexed"),
       ),
     )
@@ -2709,7 +2655,7 @@ export const unresolvedPageDecisionRowsStatement = (
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, ids),
+        publishedDecisionAmong(publishedRowIds(ids)),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
@@ -3222,8 +3168,7 @@ export const decisionIdsByIdentityQuery = ({
     .from(publishedCaseLawDecisions)
     .where(
       and(
-        inArray(
-          publishedCaseLawDecisions.id,
+        publishedDecisionWithin(
           decisionIdsNamedBy({
             country,
             familyKey,
@@ -3421,7 +3366,7 @@ export const decisionHitsPage = ({
         // document-granular generation, on unanchored fallback passages, and
         // on a decision the entry named outright.
         anchorId: passageIsCurrent ? (anchorIdById.get(hit.id) ?? null) : null,
-        citationCount: row.citationCount,
+        citationCount: storedCitationCountOf(row.citationCount),
         // The blend's own input, reported beside the result it ranked.
         citationAuthority: hit.citationAuthority,
         matchingPassages: passageCountById.get(hit.id) ?? 1,
@@ -5742,7 +5687,7 @@ const provisionDecisionPageQuery = (
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, decisionIds),
+        publishedDecisionAmong(publishedRowIds(decisionIds)),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
@@ -5846,7 +5791,7 @@ export const provisionDecisionWalkQuery = (
     )
     .where(
       and(
-        sql`${publishedCaseLawDecisions.id} = ${ranked.id}`,
+        publishedDecisionAt(ranked.id),
         ...broadCandidateFilters(body, generation),
       ),
     )
@@ -5938,7 +5883,8 @@ export const provisionDecisionProbeQuery = (
     .where(
       and(
         ...broadCandidateFilters(body, generation),
-        eq(publishedCaseLawDecisions.id, decisionId),
+        // A decision this list's own cursor carries.
+        publishedDecisionAmong(publishedRowIds([decisionId])),
       ),
     )
     .limit(1);

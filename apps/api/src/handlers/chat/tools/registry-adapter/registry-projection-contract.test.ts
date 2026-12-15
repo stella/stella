@@ -55,6 +55,10 @@ import type { readWorkspaceMembersHandler } from "@/api/handlers/workspaces/work
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { RegistryLookupResponse } from "@/api/lib/business-registries/dispatch";
+import {
+  decisionIdOf,
+  resolvedDecisionIdForTesting,
+} from "@/api/lib/case-law/public-subject";
 import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import {
   deriveRefMediationEntry,
@@ -84,6 +88,7 @@ import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
 import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
+import { directAnnotationTarget } from "@/api/tests/helpers/annotation-target";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CASE_LAW_COVERAGE_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
 import {
@@ -315,7 +320,12 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
         readGatedDecisionWithDocument: readGatedDecisionWithDocumentMock,
         readGatedDecisionCitations: readGatedDecisionCitationsMock,
         readDecisionReviews: async ({ decisionIds }) =>
-          new Map(decisionIds.map((id) => [id, noDecisionReviewFound()])),
+          new Map(
+            decisionIds.map((id) => [
+              decisionIdOf(id),
+              noDecisionReviewFound(),
+            ]),
+          ),
         readGatedDecisionCitationDigest: readGatedDecisionCitationDigestMock,
         searchLegislationHandler: searchLegislationHandlerMock,
         searchServedSoftLaw: searchServedSoftLawMock,
@@ -328,9 +338,10 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
         readLegislationProvisionVersions: readLegislationProvisionVersionsMock,
         readVersionBlocks: readVersionBlocksMock,
         // The corpus gate has its own tests; here a document is reachable.
-        resolveAnnotationTarget: async () =>
+        resolveAnnotationTarget: async (target) =>
           await Promise.resolve({
             status: "available" as const,
+            ...directAnnotationTarget(target),
             readBlocks: async () =>
               await Promise.resolve({
                 type: "blocks" as const,
@@ -2217,6 +2228,7 @@ const CONTRACT_CORPUS = {
         readGatedDecisionCitationDigestMock.mockResolvedValue({
           doctrineSummary: { status: "unavailable" },
           summary: {
+            incomingCount: 50,
             incoming: { ...noCitations, positive: 1, unclassified: 49 },
             outgoing: { ...noCitations, neutral: 2 },
             precision: {
@@ -2264,7 +2276,9 @@ const CONTRACT_CORPUS = {
       setup: () => {
         readGatedDecisionCitationsMock.mockResolvedValue({
           type: "page",
-          decisionId: toSafeId<"caseLawDecision">(uid(54)),
+          decisionId: resolvedDecisionIdForTesting(
+            toSafeId<"caseLawDecision">(uid(54)),
+          ),
           page: {
             doctrineAvailability: "available",
             items: [
@@ -2866,6 +2880,8 @@ const CONTRACT_CORPUS = {
             authorImage: null,
             mine: true,
             createdAtCursor: "2026-01-01T00:00:00.000000Z",
+            // Saved on the decision the list was asked for.
+            storedTargetId: uid(60),
           })),
         ]),
       }),
@@ -3343,6 +3359,7 @@ describe("decision text in chat projection", () => {
     readGatedDecisionCitationDigestMock.mockResolvedValue({
       doctrineSummary: { status: "unavailable" },
       summary: {
+        incomingCount: 0,
         incoming: noCitations,
         outgoing: noCitations,
         precision: { status: "exact" },

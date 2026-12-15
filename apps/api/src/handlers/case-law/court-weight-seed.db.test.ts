@@ -60,6 +60,7 @@ import {
   scopedDecisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { requireCourtPartitionIdentity } from "@/api/lib/legal-search/corpus-index-group-contract";
 import { logger } from "@/api/lib/observability/logger";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -633,7 +634,7 @@ test("every accepted United States court ranks by its id alike in every path", a
     relations: { ...relations, ...authRelationsPart },
   });
   const facts = await readCitationGraphFacts({
-    decisionId: subjectId,
+    decisionId: resolvedDecisionIdForTesting(subjectId),
     // SAFETY: the owner handle has the read surface the public reader has.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite owner handle stands in for the public read transaction
     tx: readDb as unknown as CaseLawPublicReadTransaction,

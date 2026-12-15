@@ -124,6 +124,7 @@ const readableDecision: typeof readDecisionReaderSource = async ({
   provisionAnchors: [],
   provisionStatus: null,
   referenceNextCursor: null,
+  openedThrough: null,
 });
 
 const readableDecisionWith =

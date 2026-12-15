@@ -1301,6 +1301,36 @@ describe("projectForChat", () => {
     );
   });
 
+  test("a union of plain values is one value, with no branch to prove", () => {
+    const schema: ChatProjectionSchema = v.strictObject({
+      count: v.union([v.number(), v.literal("not_counted")]),
+      later: v.nullable(v.union([v.number(), v.literal("not_counted")])),
+    });
+
+    expect(() => deriveRefMediationEntry(schema)).not.toThrow();
+    expect(renderProjectionShape(schema)).toBe("{ count, later }");
+    for (const payload of [
+      { count: 3, later: null },
+      { count: "not_counted", later: 0 },
+    ]) {
+      expect(project({ payload, schema }).unwrap()).toEqual(payload);
+    }
+    expect(
+      Result.isError(project({ payload: { count: "3", later: 0 }, schema })),
+    ).toBe(true);
+  });
+
+  test("a union that admits open text or an object still needs its branches", () => {
+    for (const other of [v.string(), v.strictObject({ id: v.string() })]) {
+      const schema: ChatProjectionSchema = v.strictObject({
+        count: v.union([v.number(), other]),
+      });
+      expect(() => deriveRefMediationEntry(schema)).toThrow(
+        "chat projection union option is not wrapped in projectionBranch",
+      );
+    }
+  });
+
   test("a bare unknown leaf cannot bypass the JSON or strip contracts", () => {
     const schema: ChatProjectionSchema = v.strictObject({
       payload: v.unknown(),

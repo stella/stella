@@ -2287,6 +2287,41 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_decisions" },
   },
+  "case-law-absorbed-counts": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-absorbed-counts",
+      `SELECT NOT (buckets @> '[{"kind":"pending-text"}]'::jsonb) AS repaired FROM case_law_population_projections WHERE decision_id = $1`,
+    ),
+    seed: async (client) => {
+      // An upgraded database: two textless listing-only decisions absorbed
+      // into a third before the absorbed counts, each still projected into
+      // the pending-text bucket as the earlier bucket function projected it.
+      const absorbed = (sourceDocumentId: string) =>
+        `'${JSON.stringify({
+          _stellaPartialObservation: { isListingOnly: true },
+          _stellaAbsorbedInto: {
+            decisionId: ENTITY_ID,
+            kind: "reasons",
+            sourceDocumentId,
+          },
+        })}'::jsonb`;
+      await exec(client, [
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'absorbed-counts-source', 'Source')`,
+      ]);
+      await withoutFixtureGuards(
+        client,
+        ["case_law_decisions", "case_law_population_projections"],
+        async () => {
+          await exec(client, [
+            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, metadata) VALUES ('${ID}', '${ID_3}', '1', 'Court', 'POL', 'pl', ${absorbed("reasons-1")}), ('${ID_2}', '${ID_3}', '2', 'Court', 'POL', 'pl', ${absorbed("reasons-2")}), ('${ENTITY_ID}', '${ID_3}', '3', 'Court', 'POL', 'pl', '{}'::jsonb)`,
+            `INSERT INTO case_law_population_projections (decision_id, source_id, country, buckets, court, created_at, updated_at, publication) VALUES ('${ID}', '${ID_3}', 'POL', '[{"kind":"pending-text","value":""}]'::jsonb, 'Court', now(), now(), 'unpublished'), ('${ID_2}', '${ID_3}', 'POL', '[{"kind":"pending-text","value":""}]'::jsonb, 'Court', now(), now(), 'unpublished')`,
+          ]);
+        },
+      );
+    },
+    writerLock: { id: ID, table: "case_law_decisions" },
+  },
   "case-law-citation-rule-state": {
     kind: "row-work",
     ...repairedWhen(

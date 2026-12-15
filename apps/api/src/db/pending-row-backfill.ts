@@ -33,9 +33,14 @@ import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
 import {
+  type PendingRowIndexPick,
+  pendingRowKeyOf,
   type PendingRowPick,
   pendingRowPickSql,
+  type PendingRows,
+  pendingRowsSql,
   type PendingRowWindowBound,
+  type PendingRowWindowPick,
   pendingRowWindowSql,
 } from "../lib/db/aggregate-lock/pending-row-locks";
 import { isRecord } from "../lib/type-guards";
@@ -78,8 +83,8 @@ export type PendingRowBatch = (options: {
  * completes, bounded by the watermark, so it is read through the index that
  * bound seeks (the watermark's `seek`), not the page index.
  */
-type PendingRowPickWalk = {
-  pick: PendingRowPick;
+type PendingRowPickWalk<Pick extends PendingRowPick = PendingRowPick> = {
+  pick: Pick;
   set: string;
   probe: (owed: string) => string;
 };
@@ -136,22 +141,34 @@ type PendingRowWalkPlan = {
 export type PendingRowWalkTarget = {
   /** Schema-qualified. */
   relation: string;
-  pending: string;
-  pick: PendingRowPick;
   set: string;
-};
+} & PendingRows;
+
+/** A row's place in the order of a walk by id. */
+const WalkIdSchema = v.pipe(v.string(), v.uuid());
+/**
+ * A row's place in the order of a walk whose pick has a key. A null `key` is
+ * a place among the rows that have none, which the index keeps last; with a
+ * null `id` as well, the start of them.
+ */
+const WalkKeyedPlaceSchema = v.object({
+  key: v.nullable(v.string()),
+  id: v.nullable(WalkIdSchema),
+});
+type WalkKeyedPlace = v.InferOutput<typeof WalkKeyedPlaceSchema>;
+type WalkPlace = string | WalkKeyedPlace;
 
 /**
  * Where a pick walk stands, as the checkpoint's cursor: `pass` over the rows
- * writers hold, or `wait` for them; the window starts at `bound` (`first`
- * when null; at it when `from`, else after it), and `passed` is the first
+ * writers hold, or `wait` for them; the window starts at `bound` (the first
+ * row when null; at it when `from`, else after it), and `passed` is the first
  * owed row this pass passed over.
  */
 const WalkCursorSchema = v.object({
   mode: v.picklist(["pass", "wait"]),
-  bound: v.nullable(v.pipe(v.string(), v.uuid())),
+  bound: v.nullable(v.union([WalkIdSchema, WalkKeyedPlaceSchema])),
   from: v.boolean(),
-  passed: v.nullable(v.pipe(v.string(), v.uuid())),
+  passed: v.nullable(v.union([WalkIdSchema, WalkKeyedPlaceSchema])),
 });
 type WalkCursor = v.InferOutput<typeof WalkCursorSchema>;
 
@@ -171,31 +188,71 @@ const WALK_START: WalkCursor = {
 export const pendingRowWalkCheckpointName = (name: string) =>
   `${name}-window-v1`;
 
-const readWalkCursor = (cursor: string | null): WalkCursor =>
-  cursor === null
-    ? WALK_START
-    : v.parse(WalkCursorSchema, JSON.parse(cursor), { abortEarly: true });
-
-const boundOf = ({ bound, from }: WalkCursor): PendingRowWindowBound => {
-  if (bound === null) {
-    return "first";
+/**
+ * The cursor as `pick` reads it. A place of the other kind orders nothing in
+ * this pick's walk, as when a repair's pick gains or loses its key between
+ * releases, so the pass starts over.
+ */
+const readWalkCursor = (
+  cursor: string | null,
+  pick: PendingRowPick,
+): WalkCursor => {
+  if (cursor === null) {
+    return WALK_START;
   }
-  return from ? "from" : "after";
+  const walk = v.parse(WalkCursorSchema, JSON.parse(cursor), {
+    abortEarly: true,
+  });
+  const placeType = pendingRowKeyOf(pick) === undefined ? "string" : "object";
+  return [walk.bound, walk.passed].every(
+    (place) => place === null || typeof place === placeType,
+  )
+    ? walk
+    : WALK_START;
 };
 
-/** The earlier of two ids, either possibly absent; uuids order as text. */
-const firstOf = (a: string | null, b: string | null): string | null => {
-  if (a === null) {
-    return b;
+/** The window a cursor starts, and the values its bound takes. */
+const windowStartOf = ({
+  bound,
+  from,
+}: WalkCursor): {
+  bound: PendingRowWindowBound;
+  params: OnlineMigrationParam[];
+} => {
+  const at = from ? "from" : "after";
+  if (bound === null) {
+    return { bound: { at: "first", nullKeys: false }, params: [] };
   }
-  return b === null || a <= b ? a : b;
+  if (typeof bound === "string") {
+    return { bound: { at, nullKeys: false }, params: [bound] };
+  }
+  if (bound.id === null) {
+    return { bound: { at: "first", nullKeys: true }, params: [] };
+  }
+  return bound.key === null
+    ? { bound: { at, nullKeys: true }, params: [bound.id] }
+    : { bound: { at, nullKeys: false }, params: [bound.id, bound.key] };
+};
+
+/**
+ * The earlier of two places, either possibly absent, `a` from an earlier
+ * window than `b`. Ids are uuids, which order as text; keys order by the
+ * index's collation, and windows only move forward, so `a` is the earlier.
+ */
+const firstOf = (a: WalkPlace | null, b: WalkPlace | null) => {
+  if (a === null || b === null) {
+    return a ?? b;
+  }
+  return typeof a === "string" && typeof b === "string" && b < a ? b : a;
 };
 
 const WalkStepRow = v.object({
   last_id: v.nullable(v.string()),
+  last_key: v.optional(v.nullable(v.string()), null),
   read: v.pipe(v.number(), v.integer()),
   written: v.pipe(v.number(), v.integer()),
   passed: v.nullable(v.string()),
+  passed_key: v.optional(v.nullable(v.string()), null),
   prefix_values: v.pipe(v.number(), v.integer()),
 });
 
@@ -208,33 +265,48 @@ const prefixValuesSql = (pick: PendingRowPick) =>
     ? `(SELECT count(*)::int FROM (${pick.prefix.query}) AS prefix_value)`
     : "1";
 
+/**
+ * One step's statement. The update reads the picked ids in a subquery, so
+ * the walked row is the only row in scope: the pending predicate and `set`
+ * may name its columns unqualified, `id` included, as the pick's own
+ * statements read them.
+ */
 const walkStepText = (
-  { relation, pending, pick, set }: PendingRowWalkTarget,
+  target: PendingRowWalkTarget,
   owed: string,
   walk: WalkCursor,
-) =>
-  `
+) => {
+  const { relation, pick, set } = target;
+  const keyed = pendingRowKeyOf(pick) !== undefined;
+  // The window's last row in its own order, whose null keys come last.
+  const last = keyed ? "walk_key DESC NULLS FIRST, id DESC" : "id DESC";
+  return `
   WITH ${pendingRowPickSql({
     relation,
-    pending,
     owed,
     pick,
-    bound: boundOf(walk),
+    bound: windowStartOf(walk).bound,
     skipLocked: walk.mode === "pass",
   })},
   written AS (
     UPDATE ${relation} AS walked
        SET ${set}
-      FROM pending_picked
-     WHERE walked.id = pending_picked.id
-       AND ${pending}
+     WHERE walked.id IN (SELECT id FROM pending_picked)
+       AND ${pendingRowsSql(target)}
     RETURNING walked.id
   )
-  SELECT (SELECT id::text FROM pending_window ORDER BY id DESC LIMIT 1) AS last_id,
+  SELECT (SELECT id::text FROM pending_window ORDER BY ${last} LIMIT 1) AS last_id,
          (SELECT count(*)::int FROM pending_window) AS read,
          (SELECT count(*)::int FROM written) AS written,
-         (SELECT id::text FROM pending_passed) AS passed,
+         (SELECT id::text FROM pending_passed) AS passed,${
+           keyed
+             ? `
+         (SELECT walk_key FROM pending_window ORDER BY ${last} LIMIT 1) AS last_key,
+         (SELECT walk_key FROM pending_passed) AS passed_key,`
+             : ""
+         }
          ${prefixValuesSql(pick)} AS prefix_values`;
+};
 
 /** The statement of one step of a pick walk from `cursor`, and its values. */
 export const pendingRowWalkStatement = ({
@@ -248,18 +320,23 @@ export const pendingRowWalkStatement = ({
   size: number;
   cursor: string | null;
 }): { text: string; params: OnlineMigrationParam[] } => {
-  const walk = readWalkCursor(cursor);
+  const walk = readWalkCursor(cursor, target.pick);
   return {
     text: walkStepText(target, owed, walk),
-    params: walk.bound === null ? [size] : [size, walk.bound],
+    params: [size, ...windowStartOf(walk).params],
   };
 };
 
+/** Where the rows whose key is null start, after every row that has one. */
+const NULL_KEYS_START: WalkKeyedPlace = { key: null, id: null };
+
 /**
  * One step of a pick walk: one window, its owed rows written. A window that
- * read nothing ends the walk: the pass is done when it passed over nothing,
- * or it walks again from the first row it passed over, waiting for each held
- * row under the batch's lock timeout; that second walk passes over none.
+ * read nothing after a key moves a keyed walk on to the rows whose key is
+ * null; any other empty window ends the walk: the pass is done when it
+ * passed over nothing, or it walks again from the first row it passed over,
+ * waiting for each held row under the batch's lock timeout; that second walk
+ * passes over none.
  */
 export const pendingRowWalkStep = async ({
   tx,
@@ -274,7 +351,10 @@ export const pendingRowWalkStep = async ({
   owed: string;
   target: PendingRowWalkTarget;
 }): Promise<{ cursor: string | null; done: boolean; value: number }> => {
-  const walk = readWalkCursor(cursor);
+  const walk = readWalkCursor(cursor, target.pick);
+  const keyed = pendingRowKeyOf(target.pick) !== undefined;
+  const placeOf = (id: string | null, key: string | null): WalkPlace | null =>
+    id === null || !keyed ? id : { key, id };
   const { text, params } = pendingRowWalkStatement({
     target,
     owed,
@@ -290,11 +370,26 @@ export const pendingRowWalkStep = async ({
   if (step.read > 0 && step.last_id !== null) {
     const next: WalkCursor = {
       mode: walk.mode,
-      bound: step.last_id,
+      bound: placeOf(step.last_id, step.last_key),
       from: false,
-      passed: walk.mode === "pass" ? firstOf(walk.passed, step.passed) : null,
+      passed:
+        walk.mode === "pass"
+          ? firstOf(walk.passed, placeOf(step.passed, step.passed_key))
+          : null,
     };
     return { cursor: JSON.stringify(next), done: false, value: step.written };
+  }
+  if (
+    walk.bound !== null &&
+    typeof walk.bound === "object" &&
+    walk.bound.key !== null
+  ) {
+    const nullKeys: WalkCursor = {
+      ...walk,
+      bound: NULL_KEYS_START,
+      from: false,
+    };
+    return { cursor: JSON.stringify(nullKeys), done: false, value: 0 };
   }
   if (walk.mode === "pass" && walk.passed !== null) {
     const again: WalkCursor = {
@@ -321,8 +416,6 @@ type PendingRowBackfill = {
   name: string;
   introducedBy: string;
   tableName: string;
-  /** A predicate over `tableName` that holds for a row still to write. */
-  pending: string;
   /** What the pending rows wait for, as the phase reports it. */
   reason: string;
   batchSize: number;
@@ -343,9 +436,47 @@ type PendingRowBackfill = {
     seek?: { index: string; order: string };
   };
 } & (
-  | { walk: PendingRowPickWalk; batch?: undefined }
-  | { walk: PendingRowWalk; batch: PendingRowBatch }
+  | {
+      /** A predicate over `tableName` that holds for a row still to write. */
+      pending: string;
+      walk: PendingRowPickWalk<PendingRowWindowPick>;
+      batch?: undefined;
+    }
+  | {
+      /** The pick states which rows are pending (`PendingRowIndexPick`). */
+      pending?: undefined;
+      walk: PendingRowPickWalk<PendingRowIndexPick>;
+      batch?: undefined;
+    }
+  | { pending: string; walk: PendingRowWalk; batch: PendingRowBatch }
 );
+
+/** What a pick walk writes, or null for a repair that runs its own batches. */
+const walkTargetOf = (
+  config: PendingRowBackfill,
+): PendingRowWalkTarget | null => {
+  if (config.batch !== undefined) {
+    return null;
+  }
+  const relation = `public.${config.tableName}`;
+  return config.pending === undefined
+    ? { relation, set: config.walk.set, pick: config.walk.pick }
+    : {
+        relation,
+        set: config.walk.set,
+        pick: config.walk.pick,
+        pending: config.pending,
+      };
+};
+
+/** A predicate over the repair's table that holds for a row still to write. */
+const pendingOf = (
+  config: PendingRowBackfill,
+  target: PendingRowWalkTarget | null,
+): string =>
+  target === null
+    ? (config.pending ?? panic(`${config.name} states no pending rows`))
+    : pendingRowsSql(target);
 
 /** The page index a corpus walk reads, or none for a workspace-sized one. */
 const pageIndexOf = (walk: PendingRowPickWalk | PendingRowWalk) => {
@@ -406,7 +537,7 @@ export const runPendingRowWalk = async ({
       tx,
       size,
       cursor,
-      owed: target.pending,
+      owed: pendingRowsSql(target),
       target,
     });
     return step.done ? step.value : step.value + (await walkFrom(step.cursor));
@@ -415,24 +546,20 @@ export const runPendingRowWalk = async ({
 };
 
 /** A pick walk's statements: its batch step and its first page. */
-const pickWalkOf = (
-  { tableName, pending }: Pick<PendingRowBackfill, "tableName" | "pending">,
-  walk: PendingRowPickWalk,
-) => {
-  const target: PendingRowWalkTarget = {
-    relation: `public.${tableName}`,
-    pending,
-    pick: walk.pick,
-    set: walk.set,
-  };
+const pickWalkOf = (target: PendingRowWalkTarget) => {
   const batch: PendingRowBatch = async (options) =>
     await pendingRowWalkStep({ ...options, target });
-  return {
-    batch,
-    firstPage: (owed: string) =>
-      pendingRowWindowSql({ ...target, owed, bound: "first" }),
-  };
+  return { batch, firstPage: firstPageOf(target) };
 };
+
+/** The statement of a pick walk's first window, over every pending row. */
+const firstPageOf = (target: PendingRowWalkTarget): string =>
+  pendingRowWindowSql({
+    relation: target.relation,
+    pick: target.pick,
+    owed: pendingRowsSql(target),
+    bound: windowStartOf(WALK_START).bound,
+  });
 
 /**
  * A pick walk a scheduler task runs, outside the online phase: one pass over
@@ -452,7 +579,7 @@ export const scheduledPendingRowWalk = ({
   name: string;
   tableName: string;
   pending: string;
-  pick: PendingRowPick;
+  pick: PendingRowWindowPick;
   set: string;
   /** The most rows one batch reads; the task's runtime never grows past it. */
   batchSize: number;
@@ -471,11 +598,7 @@ export const scheduledPendingRowWalk = ({
     pageIndex: pick.pageIndex,
     batchSize,
     pick,
-    firstPage: pendingRowWindowSql({
-      ...target,
-      owed: pending,
-      bound: "first",
-    }),
+    firstPage: firstPageOf(target),
     probe: null,
   };
   return {
@@ -499,7 +622,11 @@ const pendingRowBackfillStates = ({
   name,
   pending,
   watermark,
-}: Pick<PendingRowBackfill, "name" | "pending" | "watermark">) => {
+}: {
+  name: string;
+  pending: string;
+  watermark: PendingRowBackfill["watermark"];
+}) => {
   /** The row recording when the repair was last seen complete. */
   const watermarkName = `${name}-observed`;
   /** The row present while a pass has started and not yet walked to its end. */
@@ -619,11 +746,11 @@ export const createPendingRowBackfill = (
   config: PendingRowBackfill,
   { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
 ) => {
-  const { name, introducedBy, tableName, pending, reason, batchSize, walk } =
-    config;
+  const { name, introducedBy, tableName, reason, batchSize, walk } = config;
   const { watermark } = config;
-  const pickWalk =
-    config.batch === undefined ? pickWalkOf(config, config.walk) : null;
+  const target = walkTargetOf(config);
+  const pending = pendingOf(config, target);
+  const pickWalk = target === null ? null : pickWalkOf(target);
   const batch =
     pickWalk?.batch ?? config.batch ?? panic(`${name} has no batch`);
   /** Where the runtime keeps this pass's cursor. */
@@ -643,7 +770,7 @@ export const createPendingRowBackfill = (
     readWatermark,
     owedSince,
     recordWatermark,
-  } = pendingRowBackfillStates(config);
+  } = pendingRowBackfillStates({ name, pending, watermark });
   const resumable = {
     type: "pending",
     reason,
@@ -675,7 +802,7 @@ export const createPendingRowBackfill = (
     batchSize,
     pick: "pick" in walk ? walk.pick : null,
     firstPage:
-      pickWalk?.firstPage(pending) ??
+      pickWalk?.firstPage ??
       (corpusWalk !== null && "firstPage" in corpusWalk
         ? corpusWalk.firstPage(pending)
         : null),

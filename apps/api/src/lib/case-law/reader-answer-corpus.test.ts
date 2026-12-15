@@ -69,6 +69,7 @@ const source = ({ decisionId, texts }: FixtureOptions) =>
     provisionAnchors: [],
     provisionStatus: null,
     referenceNextCursor: null,
+    openedThrough: null,
   }) as const satisfies NonNullable<
     Awaited<ReturnType<typeof readDecisionReaderSource>>
   >;
@@ -97,6 +98,7 @@ describe("private reader answer corpus excerpts", () => {
       court: "Test court",
       language: "cs",
       paragraphs: [{ paragraphId: "paragraph-0", text: "Civil liability" }],
+      openedThrough: null,
     });
   });
 

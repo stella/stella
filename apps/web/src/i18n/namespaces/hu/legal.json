@@ -59,7 +59,6 @@
       }
     },
     "citation": {
-      "citedAtLeast": "Legalább {count, plural, one {# alkalommal} other {# alkalommal}} idézték",
       "citedSummary": "{count, plural, =0 {Nem hivatkozták} one {Egyszer hivatkozták} other {#-szor hivatkozták}}",
       "dateUnavailable": "Dátum nem érhető el",
       "decisionCount": "{count, plural, =0 {Nincs határozat} one {# határozat} other {# határozat}}",
@@ -70,6 +69,7 @@
       "mentionsInDecision": "{count, plural, one {Ebben a határozatban egy hivatkozás} other {Ebben a határozatban # hivatkozás}}",
       "negativeCount": "{count, plural, one {# elutasító} other {# elutasító}}",
       "none": "Még nincs rögzített hivatkozás.",
+      "notCounted": "A hivatkozások még nincsenek megszámolva",
       "notInStella": "Még nincs a stella alkalmazásban",
       "openDecision": "Határozat megnyitása",
       "paragraphLabel": "{paragraph}. pont",

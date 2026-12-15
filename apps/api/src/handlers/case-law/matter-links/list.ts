@@ -14,6 +14,7 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { readMatterLinkDecisions } from "@/api/lib/case-law/matter-link-decisions";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   decisionTextWithheldReason,
@@ -47,6 +48,8 @@ export const listMatterLinksHandler = async ({
       .orderBy(desc(caseLawMatterLinks.createdAt), desc(caseLawMatterLinks.id))
       .limit(LIMITS.caseLawMatterLinksPerWorkspace),
   );
+  // A link saved on an absorbed row shows the decision the row went into,
+  // the one its address opens.
   const [decisions, withdrawal] = await Promise.all([
     readMatterLinkDecisions(
       caseLawDb,
@@ -54,7 +57,9 @@ export const listMatterLinksHandler = async ({
     ),
     readWithdrawnCopyProjection({ values: links, caseLawDb }),
   ]);
-  const decisionsById = new Map(decisions.map((row) => [row.decisionId, row]));
+  const decisionsByLinkedId = new Map(
+    decisions.map(({ linkedId, ...row }) => [linkedId, row]),
+  );
 
   // The versions of each linked decision, through the same helper the search
   // hit uses: a multilingual decision the client cannot tell apart from a
@@ -82,11 +87,11 @@ export const listMatterLinksHandler = async ({
             decision: { status: "withdrawn" as const, marker },
           };
         }
-        const detail = decisionsById.get(link.decisionId);
+        const detail = decisionsByLinkedId.get(link.decisionId);
         if (detail === undefined) {
           return null;
         }
-        const row = { ...detail, ...link };
+        const row = { ...link, ...detail };
         const textWithheldReason =
           !isRedistributable(row.descriptor) ||
           decisionTextWithheldReason(row.descriptor) !== null
@@ -116,7 +121,7 @@ export const listMatterLinksHandler = async ({
             ),
             decisionDate: row.decisionDate,
             decisionType: row.decisionType,
-            citationCount: row.citationCount,
+            citationCount: storedCitationCountOf(row.citationCount),
           },
         };
         if (audience === "human") {

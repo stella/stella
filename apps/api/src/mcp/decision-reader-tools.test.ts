@@ -122,6 +122,7 @@ const sourceOf = (
       },
     ],
     referenceNextCursor: null,
+    openedThrough: null,
   }) satisfies ReaderSource;
 const contextWith = (
   testDependencies: NonNullable<

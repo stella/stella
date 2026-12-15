@@ -18,6 +18,7 @@ import {
 } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { publishedDecisionAt } from "@/api/lib/case-law/decision-id-read";
 import { provisionAnchorLineageSql } from "@/api/lib/case-law/provision-anchor-lineage";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import {
@@ -83,10 +84,7 @@ export const readStatuteCitationCountsHandler = async (
         .from(caseLawProvisionCitations)
         .innerJoin(
           publishedCaseLawDecisions,
-          eq(
-            publishedCaseLawDecisions.id,
-            caseLawProvisionCitations.decisionId,
-          ),
+          publishedDecisionAt(caseLawProvisionCitations.decisionId),
         )
         .innerJoin(
           caseLawSources,

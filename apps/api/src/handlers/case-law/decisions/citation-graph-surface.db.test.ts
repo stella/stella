@@ -25,7 +25,10 @@ import {
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import type {
   CaseLawSurfaceCountries,
   RedistributableDecisionSubject,
@@ -187,13 +190,19 @@ const relatedIds = (
 
 test("the gate admits a pages-public decision on identity and pages but not search", async () => {
   expect(
-    await onSurface("identity", pagesOnlyRelatedId, async ({ id }) => id),
+    await onSurface("identity", pagesOnlyRelatedId, async ({ id }) =>
+      decisionIdOf(id),
+    ),
   ).toBe(pagesOnlyRelatedId);
   expect(
-    await onSurface("pages", pagesOnlyRelatedId, async ({ id }) => id),
+    await onSurface("pages", pagesOnlyRelatedId, async ({ id }) =>
+      decisionIdOf(id),
+    ),
   ).toBe(pagesOnlyRelatedId);
   expect(
-    await onSurface("search", pagesOnlyRelatedId, async ({ id }) => id),
+    await onSurface("search", pagesOnlyRelatedId, async ({ id }) =>
+      decisionIdOf(id),
+    ),
   ).toBeNull();
 });
 

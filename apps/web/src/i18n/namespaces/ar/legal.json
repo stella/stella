@@ -59,7 +59,6 @@
       }
     },
     "citation": {
-      "citedAtLeast": "ذُكر على الأقل {count, plural, zero {# مرة} one {مرة واحدة (#)} two {مرتين (#)} few {# مرات} many {# مرة} other {# مرة}}",
       "citedSummary": "{count, plural, =0 {لم يُستشهد به} zero {لم يُستشهد به} one {استُشهد به مرة واحدة} two {استُشهد به مرتين} few {استُشهد به # مرات} many {استُشهد به # مرة} other {استُشهد به # مرة}}",
       "dateUnavailable": "التاريخ غير متاح",
       "decisionCount": "{count, plural, =0 {لا توجد أحكام} zero {لا توجد أحكام} one {حكم واحد} two {حكمان} few {# أحكام} many {# حكمًا} other {# حكم}}",
@@ -70,6 +69,7 @@
       "mentionsInDecision": "{count, plural, zero {لم يُستشهد به في هذا الحكم} one {استُشهد به مرة واحدة في هذا الحكم} two {استُشهد به مرتين في هذا الحكم} few {استُشهد به # مرات في هذا الحكم} many {استُشهد به # مرة في هذا الحكم} other {استُشهد به # مرة في هذا الحكم}}",
       "negativeCount": "{count, plural, zero {لا سلبية} one {سلبي واحد} two {سلبيان} few {# سلبية} many {# سلبيًا} other {# سلبي}}",
       "none": "لم تُسجَّل أي استشهادات بعد.",
+      "notCounted": "لم تُحصَ الاستشهادات بعد",
       "notInStella": "غير متوفر في stella بعد",
       "openDecision": "فتح الحكم",
       "paragraphLabel": "الفقرة {paragraph}",

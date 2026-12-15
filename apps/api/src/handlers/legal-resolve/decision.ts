@@ -45,7 +45,7 @@ import {
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import {
-  readDecisionReviews,
+  readDecisionReviewsByIds,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
 import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
@@ -57,7 +57,7 @@ import { toPlainCorpusText } from "@/api/mcp/tool-utils";
 type DecisionResolverDependencies = {
   lookup?: typeof lookupDecisionsByIdentity;
   read?: typeof readDecisionReaderSource;
-  readReviews?: typeof readDecisionReviews;
+  readReviews?: typeof readDecisionReviewsByIds;
   readCoverage?: () => Promise<AbsenceCoverageSnapshot | null>;
 };
 
@@ -202,7 +202,7 @@ const candidate = (row: DecisionIdentityRow) => ({
 type DecisionDocumentOptions = {
   row: DecisionIdentityRow;
   read: typeof readDecisionReaderSource;
-  readReviews: typeof readDecisionReviews;
+  readReviews: typeof readDecisionReviewsByIds;
 };
 
 const decisionDocument = async ({
@@ -380,7 +380,7 @@ const resolveConstrainedDecision = async ({
   dependencies: {
     lookup = lookupDecisionsByIdentity,
     read = readDecisionReaderSource,
-    readReviews = readDecisionReviews,
+    readReviews = readDecisionReviewsByIds,
     readCoverage = readStoredCoverage,
   } = {},
 }: ResolveDecisionOptions): Promise<DecisionResolveResponse> => {

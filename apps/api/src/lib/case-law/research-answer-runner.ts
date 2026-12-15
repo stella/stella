@@ -28,10 +28,13 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import {
+  publishedDecisionAmong,
+  publishedDecisionIs,
+} from "@/api/lib/case-law/decision-id-read";
+import {
   decisionTextAvailabilitySelection,
   decisionTextRevisionSql,
   decisionTextShown,
-  readDecisionTextStates,
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
@@ -41,6 +44,11 @@ import {
   readAdmittedCaseLawAst,
   readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
+import {
+  publishedRowIds,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
+import { readPublishedDecisionTextStates } from "@/api/lib/case-law/published-decision-text-states";
 import type {
   ResearchAnswerCell,
   ResearchAnswerClaim,
@@ -646,10 +654,18 @@ const stillClaimedColumnsFor = async (
   return rows.value.map((row) => row.columnId);
 };
 
+/**
+ * The decision an id reads, through the resolver: an answer asked of an
+ * absorbed row is answered from the decision it went into, and stays stored
+ * under the id it was asked of.
+ */
 export const readResearchDecision = async (
   tx: CaseLawPublicReadTransaction,
-  decisionId: SafeId<"caseLawDecision">,
+  requestedId: SafeId<"caseLawDecision">,
 ): Promise<ResearchDecisionRow | null> => {
+  const decisionId =
+    (await resolveDecisionIds(tx, [requestedId])).get(requestedId)
+      ?.decisionId ?? panic("The resolver answers every named id");
   const [row] = await tx
     .select({
       id: publishedCaseLawDecisions.id,
@@ -676,7 +692,7 @@ export const readResearchDecision = async (
       caseLawSources,
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
-    .where(eq(publishedCaseLawDecisions.id, decisionId))
+    .where(publishedDecisionIs(decisionId))
     .limit(1);
   if (row === undefined) {
     return null;
@@ -856,7 +872,7 @@ const readCurrentResearchRevisionTx = async (
     .from(publishedCaseLawDecisions)
     .where(
       and(
-        eq(publishedCaseLawDecisions.id, decisionId),
+        publishedDecisionAmong(publishedRowIds([decisionId])),
         currentCaseLawCorpusProjection(generation),
       ),
     )
@@ -1149,9 +1165,7 @@ const againstCurrentText = async (
     return outcomes;
   }
   const current = (
-    await caseLawDb(
-      async (tx) => await readDecisionTextStates(tx, [decision.id]),
-    )
+    await readPublishedDecisionTextStates([decision.id], caseLawDb)
   ).get(decision.id);
   const failureReason = researchTextFailure(current, decision.revision);
   if (failureReason === null) {

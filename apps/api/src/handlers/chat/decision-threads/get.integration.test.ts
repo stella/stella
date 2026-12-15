@@ -6,6 +6,7 @@ import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createTestSavedAddressesReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -68,6 +69,7 @@ const seedThread = async ({
 const find = async (decisionId: SafeId<"caseLawDecision">) =>
   (
     await findDecisionChatThread({
+      readSavedAddresses: createTestSavedAddressesReader(() => testDb),
       decisionId,
       organizationId: ids.orgA,
       safeDb: toSafeDbMock(

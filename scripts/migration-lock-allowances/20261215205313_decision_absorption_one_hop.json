@@ -1,0 +1,3 @@
+{
+  "create-trigger": "CREATE TRIGGER on case_law_decisions is a catalog-only change that rewrites and reads no rows. It takes SHARE ROW EXCLUSIVE on case_law_decisions, which blocks writes to that table but not reads. The lock waits at most the migration's 1s lock_timeout, so it cannot queue behind a long transaction, and the migration commits right after the two triggers are created, so it is held for milliseconds."
+}

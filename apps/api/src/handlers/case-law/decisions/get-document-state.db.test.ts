@@ -30,7 +30,10 @@ import {
   listPublicDecisionLanguageAlternates,
   readPublicDecisionLanguageAlternatesQuery,
 } from "@/api/lib/case-law/language-alternates";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
   corpusKeys,
@@ -318,7 +321,8 @@ if (!databaseUrl || !runPostgresTests) {
           .from(caseLawDecisions)
           .where(eq(caseLawDecisions.id, id));
         const [publicRow] = await caseLawPublicReadDb(
-          async (tx) => await decisionRecordQuery(tx, id),
+          async (tx) =>
+            await decisionRecordQuery(tx, resolvedDecisionIdForTesting(id)),
         );
         expect(full?.hasDocument, name).toBe(expected);
         expect(publicRow?.hasDocument, name).toBe(full?.hasDocument);

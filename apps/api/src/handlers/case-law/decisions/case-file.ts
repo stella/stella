@@ -12,6 +12,7 @@ import {
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import type { DecisionIdentityLocator } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { publishedDecisionWithin } from "@/api/lib/case-law/decision-id-read";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { LIMITS } from "@/api/lib/limits";
@@ -171,8 +172,7 @@ export const listCaseFileDocuments = async ({
     )
     .where(
       and(
-        inArray(
-          publishedCaseLawDecisions.id,
+        publishedDecisionWithin(
           decisionIdsNamedBy({
             country: decision.country,
             familyKey,

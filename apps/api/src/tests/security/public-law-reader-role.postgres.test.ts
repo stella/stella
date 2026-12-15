@@ -14,7 +14,11 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import { readPendingContractSources } from "@/api/lib/db/pending-contract-migrations/registry";
 import {
   type PublicLawDatabaseRolePermissions,
@@ -380,7 +384,7 @@ if (!databaseUrl || !runPostgresTests) {
               roleDb(READER_ROLE),
               "pages",
               { kind: "id", id: decisionId },
-              async ({ id }) => id,
+              async ({ id }) => decisionIdOf(id),
             ),
           ).toBe(decisionId);
           const asRequestRole = await roleDb(stella.name)(
@@ -456,7 +460,11 @@ if (!databaseUrl || !runPostgresTests) {
 
             resetPublicCaseLawConfigForTesting(readerDb);
             const facts = await readerDb(
-              async (tx) => await readCitationGraphFacts({ decisionId, tx }),
+              async (tx) =>
+                await readCitationGraphFacts({
+                  decisionId: resolvedDecisionIdForTesting(decisionId),
+                  tx,
+                }),
             );
             expect(facts?.countsByCourtTier).toEqual([{ tier: 3, count: 1 }]);
           } finally {

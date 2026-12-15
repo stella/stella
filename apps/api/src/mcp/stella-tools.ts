@@ -84,6 +84,7 @@ import {
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
 import { withPublisherLinkKeys } from "@/api/lib/chat/decision-body-source-projection";
 import {
@@ -3196,7 +3197,7 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
           decisionIds: [read.decisionId],
           caseLawDb: caseLawPublicReadDb,
         }),
-        read.decisionId,
+        decisionIdOf(read.decisionId),
       ),
       doctrineAvailability: read.page.doctrineAvailability,
       ...(doctrine === undefined ? {} : { doctrine }),
@@ -3207,7 +3208,7 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
             passageQuery,
             scannedCitations: read.page.scannedCitations,
           }),
-      decisionId: read.decisionId,
+      decisionId: decisionIdOf(read.decisionId),
       direction,
       nextCursor: read.page.nextCursor,
       citations: read.page.items.map((item) => ({

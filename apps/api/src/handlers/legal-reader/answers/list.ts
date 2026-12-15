@@ -10,6 +10,13 @@ import { readerAnswerSpansOf } from "@/api/handlers/legal-reader/answers/operati
 import { listAnswersQuerySchema } from "@/api/handlers/legal-reader/answers/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
+import { readSavedAddressesOpenedBy } from "@/api/lib/case-law/saved-decision-address-reads";
+import type { SavedAddressesReader } from "@/api/lib/case-law/saved-decision-address-reads";
+import {
+  anchorPrefixFor,
+  savedAddressIds,
+} from "@/api/lib/case-law/saved-decision-addresses";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -112,18 +119,35 @@ true satisfies UnexpectedMessageColumn extends never ? true : never;
 type ListReaderAnswersOptions = Omit<
   AnnotationAuthorScope,
   "recordAuditEvent"
-> & { query: v.InferOutput<typeof listAnswersQuerySchema> };
+> & {
+  query: v.InferOutput<typeof listAnswersQuerySchema>;
+  /** Which ids' answers the decision the requested id opens shows. */
+  readSavedAddresses?: SavedAddressesReader | undefined;
+};
+
+/** A span's paragraph, as the decision the answer is shown on numbers it. */
+const spanInDecision = <T extends { paragraphId: string }>(
+  span: T,
+  anchorPrefix: string,
+): T => ({ ...span, paragraphId: `${anchorPrefix}${span.paragraphId}` });
+
 export const listReaderAnswersHandler = async function* ({
   query,
   organizationId,
   userId,
   safeDb,
   readCopies = readWithdrawnCopyProjection,
+  readSavedAddresses = readSavedAddressesOpenedBy,
 }: ListReaderAnswersOptions) {
   const limit = normalizeTenantPageLimit(query.limit ?? 20);
+  // The answers shown on the decision the id opens, with those asked on the
+  // rows absorbed into it.
+  const addresses = yield* Result.await(
+    Result.tryPromise(async () => await readSavedAddresses(query.decisionId)),
+  );
   const conditions = [
     eq(legalReaderAnswers.organizationId, organizationId),
-    eq(legalReaderAnswers.decisionId, query.decisionId),
+    inArray(legalReaderAnswers.decisionId, savedAddressIds(addresses)),
     isNull(legalReaderAnswers.deletedAt),
     or(
       eq(legalReaderAnswers.userId, userId),
@@ -202,14 +226,21 @@ export const listReaderAnswersHandler = async function* ({
     const answerMessages =
       messagesByAnswerId.get(answer.id) ??
       panic("Missing pre-seeded answer message group");
+    const anchorPrefix = anchorPrefixFor(addresses, answer.decisionId);
+    const [firstSpan, ...continuation] = readerAnswerSpansOf(answer);
     return {
       id: answer.id,
-      decisionId: answer.decisionId,
+      decisionId: decisionIdOf(addresses.decisionId),
       authorId: brandPersistedUserId(answer.userId),
       mine: answer.userId === userId,
       kind: answer.kind,
       visibility: answer.visibility,
-      anchor: { spans: readerAnswerSpansOf(answer) },
+      anchor: {
+        spans: [
+          spanInDecision(firstSpan, anchorPrefix),
+          ...continuation.map((span) => spanInDecision(span, anchorPrefix)),
+        ],
+      },
       createdAt: answer.createdAt.toISOString(),
       updatedAt: answer.updatedAt.toISOString(),
       messages: answerMessages.map((storedMessage) => {
@@ -238,11 +269,12 @@ export const listReaderAnswersHandler = async function* ({
 
 type ReadDependencies = Pick<
   Parameters<typeof listReaderAnswersHandler>[0],
-  "readCopies"
+  "readCopies" | "readSavedAddresses"
 >;
 
 export const createListReaderAnswers = ({
   readCopies,
+  readSavedAddresses,
 }: ReadDependencies = {}) =>
   createSafeRootHandler(
     config,
@@ -251,6 +283,7 @@ export const createListReaderAnswers = ({
         query,
         safeDb,
         readCopies,
+        readSavedAddresses,
         organizationId: session.activeOrganizationId,
         userId: user.id,
       });

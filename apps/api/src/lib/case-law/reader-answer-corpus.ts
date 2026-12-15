@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/case-law/decision-citations";
 import { decisionWorkOf } from "@/api/lib/case-law/decision-work";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import type { SavedDecisionAddress } from "@/api/lib/case-law/saved-decision-addresses";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 
 export const READER_ANSWER_RELATED_LIMITS = {
@@ -46,6 +47,14 @@ export type ReaderAnswerDecision = {
   paragraphs: ReaderAnswerParagraph[];
   decisionDate: string | null;
   court: string | null;
+};
+/**
+ * The decision an answer's id opens, with the absorbed row whose address
+ * opened it (null at the decision's own address): an answer asked through
+ * that address is stored under the row (`storedMarkAddress`).
+ */
+export type ReaderAnswerSubject = ReaderAnswerDecision & {
+  openedThrough: SavedDecisionAddress | null;
 };
 export type ReaderAnswerRelatedDirection = "cited" | "citing" | "both";
 type ReaderAnswerRelatedCandidate = {
@@ -167,7 +176,7 @@ export const readReaderAnswerDecision = async (
   }: ReaderAnswerCorpusDependencies = {},
 ) =>
   Result.tryPromise({
-    try: async (): Promise<ReaderAnswerDecision | null> => {
+    try: async (): Promise<ReaderAnswerSubject | null> => {
       const read = await readDecision({
         decisionId,
         phase: "blocks",
@@ -183,6 +192,7 @@ export const readReaderAnswerDecision = async (
       );
       return {
         decisionId: read.decision.id,
+        openedThrough: read.openedThrough,
         language: read.decision.language,
         court: read.decision.court,
         decisionDate: read.decision.decisionDate,

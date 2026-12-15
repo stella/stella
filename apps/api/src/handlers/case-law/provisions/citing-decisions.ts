@@ -25,6 +25,7 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { courtPresentation } from "@/api/lib/case-law/court-presentation";
 import type { CourtRegistry } from "@/api/lib/case-law/court-presentation";
+import { publishedDecisionAt } from "@/api/lib/case-law/decision-id-read";
 import { extractedSentencesShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import { provisionAnchorSubtreeSql } from "@/api/lib/case-law/provision-anchor-lineage";
@@ -319,12 +320,7 @@ export const citingDecisionsPageQuery = ({
       caseLawSources,
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
-    .where(
-      and(
-        eq(publishedCaseLawDecisions.id, citing.decisionId),
-        ...conditions.decisions,
-      ),
-    )
+    .where(and(publishedDecisionAt(citing.decisionId), ...conditions.decisions))
     // The id is the key, so this is at most one row; the limit also keeps
     // the read a per-group lookup the planner cannot fold into a join.
     .limit(1)

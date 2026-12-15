@@ -37,6 +37,7 @@ import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-aut
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
 import {
   CASE_LAW_SURFACE_COUNTRIES,
+  resolvedDecisionIdForTesting,
   withRedistributableSubject,
 } from "@/api/lib/case-law/public-subject";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
@@ -276,7 +277,8 @@ if (!databaseUrl || !runPostgresTests) {
         const targetHit = searchHits.find(
           (hit) => hit["decision_id"] === decisionId,
         );
-        expect(Number(targetHit?.["citation_count"])).toBe(1);
+        // Ranked on the live citations, counted by the sweep further down.
+        expect(Number(targetHit?.["citation_count"])).toBe(0);
         expect(Number(targetHit?.["citation_authority"])).toBeGreaterThan(0);
         const searchFacets = executedRows(
           await tx.execute(search.facets.court),
@@ -332,7 +334,10 @@ if (!databaseUrl || !runPostgresTests) {
             await listIncomingDecisionCitations({
               tx: readerTx,
               cursor: undefined,
-              work: await readDecisionWork(readerTx, decisionId),
+              work: await readDecisionWork(
+                readerTx,
+                resolvedDecisionIdForTesting(decisionId),
+              ),
               countries: CASE_LAW_SURFACE_COUNTRIES.pages,
             }),
         );
@@ -366,6 +371,12 @@ if (!databaseUrl || !runPostgresTests) {
             .flatMap((group) => group.decisions)
             .find(({ id }) => id === decisionId)?.citationCount,
         ).toBe(1);
+        expect(executedRows(await tx.execute(search.hits))).toContainEqual(
+          expect.objectContaining({
+            decision_id: decisionId,
+            citation_count: 1,
+          }),
+        );
 
         expect(
           await withRedistributableSubject(

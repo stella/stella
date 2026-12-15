@@ -34,6 +34,7 @@ import { decisionPageOffsetSchema } from "@/api/lib/case-law/decision-page-offse
 import { caseLawProvisionFilterSchema } from "@/api/lib/case-law/provision-filter";
 import { searchExcerptSchema } from "@/api/lib/case-law/search-excerpt-schema";
 import { searchSortSchema } from "@/api/lib/case-law/search-sort-schema";
+import { storedCitationCountSchema } from "@/api/lib/case-law/stored-citation-count";
 import {
   paginationCursorSchema,
   paginationLimitSchema,
@@ -317,7 +318,7 @@ export const searchDecisionsSuccessResponseSchema = v.object({
           v.null(),
         ]),
         anchorId: nullableBoundedString(bytes.anchorId),
-        citationCount: v.number(),
+        citationCount: storedCitationCountSchema,
         // The stored `ln(1 + weighted citations)` score search ranks by, so
         // a caller can order or threshold on the same number the blend uses.
         citationAuthority: v.number(),

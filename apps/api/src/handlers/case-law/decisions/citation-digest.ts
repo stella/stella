@@ -11,7 +11,7 @@
  * transaction that approved the subject.
  */
 import { panic } from "better-result";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
@@ -30,7 +30,11 @@ import type {
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
+import {
+  publishedRowIds,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { decisionTextWithheldReason } from "@/api/lib/legal-search/corpus-source";
 import { LIMITS } from "@/api/lib/limits";
@@ -109,7 +113,7 @@ export const readGatedDecisionCitationDigest = async ({
                   caseLawSources,
                   eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
                 )
-                .where(inArray(publishedCaseLawDecisions.id, printingIds)),
+                .where(publishedDecisionAmong(publishedRowIds(printingIds))),
               printingIds.length,
             );
       if (sourceRead.type === "overflow") {

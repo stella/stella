@@ -3,7 +3,9 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 
 export type DecisionPayloadVersion = {
   id: SafeId<"caseLawDecision">;
@@ -82,7 +84,7 @@ export const readDecisionVersionedPayloads = async <
         or(
           ...versions.map((version) =>
             and(
-              eq(publishedCaseLawDecisions.id, version.id),
+              publishedDecisionAmong(publishedRowIds([version.id])),
               eq(
                 publishedCaseLawDecisions.updatedAt,
                 sql`${version.versionTimestamp}::timestamptz`,

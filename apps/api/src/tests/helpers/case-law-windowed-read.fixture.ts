@@ -165,6 +165,7 @@ export const caseLawWindowFixture = async (
               provisionAnchors: [],
               provisionStatus: null,
               referenceNextCursor: null,
+              openedThrough: null,
             }),
         });
         expect(

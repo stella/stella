@@ -793,7 +793,15 @@
                 "type": "string"
               },
               "citationCount": {
-                "type": "number"
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "examples": ["not_counted"],
+                    "type": "string"
+                  }
+                ]
               },
               "citationAuthority": {
                 "type": "number"

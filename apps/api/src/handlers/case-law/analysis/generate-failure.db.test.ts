@@ -46,6 +46,7 @@ import {
   failureClaimGuard,
 } from "@/api/lib/case-law/analysis-failure";
 import { createDbAnalysisStore } from "@/api/lib/case-law/analysis-store-core";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { analysisSentinel } from "@/api/lib/case-law/stored-analysis";
 import { createProviderCallError } from "@/api/lib/errors/provider-call-failure";
 import { registerProviderDiagnosticCredentials } from "@/api/lib/errors/redacted-provider-diagnostic";
@@ -383,7 +384,7 @@ describe("a failed analysis run", () => {
       admitModelAction: async () =>
         panic("No significance refresh is expected here"),
       startModelAction: inlineStarter(organizationId, starts),
-      decisionId,
+      decisionId: resolvedDecisionIdForTesting(decisionId),
       scopedDb: executeRowsScopedDb(
         createScopedDb(db, [], organizationId, USER_ID),
       ),

@@ -370,6 +370,7 @@ export const publicFixtureResponse = (
       return Response.json(statute);
     case `/v1/case/decisions/${decision.id}/citations/summary`:
       return Response.json({
+        incomingCount: 0,
         incoming: emptyTreatments,
         outgoing: emptyTreatments,
         precision: { status: "exact" },

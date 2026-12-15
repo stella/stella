@@ -723,7 +723,7 @@
   },
   {
     "id": "indexes-case-law-decisions-absorbed-into-idx",
-    "lifecycle": "pending",
+    "lifecycle": "finalized",
     "type": "indexes",
     "indexes": [
       {
@@ -2754,6 +2754,11 @@
   {
     "id": "repairs-billing-drafts-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-absorbed-counts",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

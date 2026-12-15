@@ -78,6 +78,11 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import {
+  publishedDecisionAmong,
+  publishedDecisionAt,
+  publishedDecisionWithin,
+} from "@/api/lib/case-law/decision-id-read";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import { authenticLanguageTag } from "@/api/lib/case-law/decision-language";
@@ -87,7 +92,10 @@ import { derivedAiCaseLawSourceFor } from "@/api/lib/case-law/derived-ai-source"
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import type { PublicDecisionLanguageAlternate } from "@/api/lib/case-law/language-alternates";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
-import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
+import {
+  CASE_LAW_SURFACE_COUNTRIES,
+  publishedRowIds,
+} from "@/api/lib/case-law/public-subject";
 import { publisherSummaryMetadataSql } from "@/api/lib/case-law/publisher-summary";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { collapseByLanguageGroup } from "@/api/lib/legal-search/language-group-collapse";
@@ -583,7 +591,7 @@ const legacyUsDocketDecisionIds = ({
     .from(caseLawDecisionIdentifiers)
     .innerJoin(
       publishedCaseLawDecisions,
-      eq(publishedCaseLawDecisions.id, caseLawDecisionIdentifiers.decisionId),
+      publishedDecisionAt(caseLawDecisionIdentifiers.decisionId),
     )
     .where(
       eq(
@@ -707,8 +715,7 @@ export const decisionIdsNamedBy = ({
             .where(
               and(
                 eq(publishedCaseLawDecisions.country, US_REPORTER_JURISDICTION),
-                inArray(
-                  publishedCaseLawDecisions.id,
+                publishedDecisionWithin(
                   identifierRowDecisionIds({
                     rows: [
                       {
@@ -835,7 +842,7 @@ export const readDecisionIdentityHits = async (
       ...publishedSheetColumns,
     })
     .from(publishedCaseLawDecisions)
-    .where(and(inArray(publishedCaseLawDecisions.id, [...decisionIds])));
+    .where(publishedDecisionAmong(publishedRowIds(decisionIds)));
   const byId = new Map(rows.map((row) => [String(row.id), row]));
   const identifiersByDecision = await readIdentifiersByDecision(
     tx,
@@ -947,7 +954,7 @@ export const lookupDecisionsByIdentity = async ({
       return legacy === null ? [canonical] : [unionAll(canonical, legacy)];
     });
     const [firstExactSet, ...otherExactSets] = exactDocketSets.map((ids) =>
-      inArray(publishedCaseLawDecisions.id, ids),
+      publishedDecisionWithin(ids),
     );
     const exactDocketIds = firstExactSet === undefined ? null : exactDocketSets;
     const exactDocketIdentity =
@@ -956,8 +963,7 @@ export const lookupDecisionsByIdentity = async ({
         : sql<boolean>`${anyOf([firstExactSet, ...otherExactSets])}`;
     const readCondition = ({ country, locator }: JurisdictionIdentityRead) =>
       and(
-        inArray(
-          publishedCaseLawDecisions.id,
+        publishedDecisionWithin(
           decisionIdsNamedBy({
             country,
             familyKey: docketFamilyKeyToRead({ country, locator }),

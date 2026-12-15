@@ -70,6 +70,7 @@ import {
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
+import { publishedDecisionIs } from "@/api/lib/case-law/decision-id-read";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import {
   readDecisionReviewsWithin,
@@ -91,9 +92,14 @@ import {
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
-import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
+import type {
+  RedistributableDecisionSubject,
+  ResolvedDecisionId,
+} from "@/api/lib/case-law/public-subject";
 import { publisherHeadnoteOf } from "@/api/lib/case-law/publisher-summary";
 import { decisionSourceAttributionUrl } from "@/api/lib/case-law/source-attribution";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import {
   corpusCarriesDocument,
   publicRowHoldsDocumentFor,
@@ -134,21 +140,21 @@ const corpusReadEnabled = (): boolean => corpusStorageMode() !== "off";
 
 export const decisionTextPresenceQuery = (
   tx: CaseLawPublicReadTransaction,
-  decisionId: SafeId<"caseLawDecision">,
+  decisionId: ResolvedDecisionId,
 ) =>
   tx
     .select({
       written: sql<boolean>`${publishedCaseLawDecisions.fulltext} IS NOT NULL`,
     })
     .from(publishedCaseLawDecisions)
-    .where(eq(publishedCaseLawDecisions.id, decisionId))
+    .where(publishedDecisionIs(decisionId))
     .limit(1);
 
 export const readDecisionTextColumnWritten = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionTextPresence,
   async (
     tx: CaseLawPublicReadTransaction,
-    decisionId: SafeId<"caseLawDecision">,
+    decisionId: ResolvedDecisionId,
   ): Promise<boolean | null> => {
     const [row] = await decisionTextPresenceQuery(tx, decisionId);
     return row?.written ?? null;
@@ -383,7 +389,7 @@ const emptyCitationPage = () => ({
 /** The stored projection read through the transaction that admitted this subject. */
 export const decisionRecordQuery = (
   tx: CaseLawPublicReadTransaction,
-  decisionId: SafeId<"caseLawDecision">,
+  decisionId: ResolvedDecisionId,
 ) =>
   tx
     .select({
@@ -440,7 +446,7 @@ export const decisionRecordQuery = (
       caseLawSources,
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
-    .where(eq(publishedCaseLawDecisions.id, decisionId))
+    .where(publishedDecisionIs(decisionId))
     .limit(1);
 
 const readDecisionRecord = async (subject: RedistributableDecisionSubject) =>
@@ -451,11 +457,18 @@ type DecisionPayloadIdentity = Pick<
   "id" | "versionTimestamp" | "contentHash" | "astS3Key"
 >;
 
+type DecisionPayloadReadersOptions = {
+  tx: CaseLawPublicReadTransaction;
+  decision: DecisionPayloadIdentity;
+  decisionId: ResolvedDecisionId;
+};
+
 /** Lazy payload readers share the live row version and its admitted transaction. */
-const decisionPayloadReaders = (
-  tx: CaseLawPublicReadTransaction,
-  decision: DecisionPayloadIdentity,
-) => ({
+const decisionPayloadReaders = ({
+  tx,
+  decision,
+  decisionId,
+}: DecisionPayloadReadersOptions) => ({
   readAst: async () =>
     await readCachedDecisionRowAst({
       documentId: decision.id,
@@ -464,7 +477,7 @@ const decisionPayloadReaders = (
         const [row] = await tx
           .select({ documentAst: publishedCaseLawDecisions.documentAst })
           .from(publishedCaseLawDecisions)
-          .where(eq(publishedCaseLawDecisions.id, decision.id))
+          .where(publishedDecisionIs(decisionId))
           .limit(1);
         return row?.documentAst ?? null;
       },
@@ -477,7 +490,7 @@ const decisionPayloadReaders = (
         const [row] = await tx
           .select({ sections: publishedCaseLawDecisions.sections })
           .from(publishedCaseLawDecisions)
-          .where(eq(publishedCaseLawDecisions.id, decision.id))
+          .where(publishedDecisionIs(decisionId))
           .limit(1);
         return row?.sections ?? null;
       },
@@ -487,19 +500,19 @@ const decisionPayloadReaders = (
 type ReadOwnReviewsOptions = Omit<
   Parameters<typeof readDecisionReviewsWithin>[0],
   "decisionIds"
-> & { decisionId: SafeId<"caseLawDecision"> };
+> & { decisionId: ResolvedDecisionId };
 
 /** The procedural reviews of the decision being read, and of it alone. */
 const readOwnReviews = async ({ decisionId, ...read }: ReadOwnReviewsOptions) =>
   requireDecisionReviews(
     await readDecisionReviewsWithin({ ...read, decisionIds: [decisionId] }),
-    decisionId,
+    decisionIdOf(decisionId),
   );
 
 type ResolveDecisionBodyOptions = {
   tx: CaseLawPublicReadTransaction;
   decision: NonNullable<Awaited<ReturnType<typeof readDecisionRecord>>>;
-  decisionId: SafeId<"caseLawDecision">;
+  decisionId: ResolvedDecisionId;
   astProjection: "wire" | "internal";
   textFields: ReadDecisionTextFields;
   readTombstones: CorpusTombstoneReader;
@@ -520,7 +533,7 @@ const readHostSections = async ({
     const [row] = await tx
       .select({ sections: publishedCaseLawDecisions.sections })
       .from(publishedCaseLawDecisions)
-      .where(eq(publishedCaseLawDecisions.id, decisionId))
+      .where(publishedDecisionIs(decisionId))
       .limit(1);
     return row?.sections ?? null;
   };
@@ -532,13 +545,13 @@ const readHostSections = async ({
       decision.contentHash !== null
     ) {
       return await readCorpusPayloadOrFallback({
-        documentId: decisionId,
+        documentId: decision.id,
         key: normalizedS3Key,
         step: "readDecision.corpusSections",
         read: async () =>
           await readAdmittedCaseLawPayload(
             caseLawPayloadOwnerFromRow({
-              decisionId,
+              decisionId: decision.id,
               generation: decision.versionTimestamp,
               redactedAt: decision.redactedAt,
               textWithdrawnAt: decision.textWithdrawnAt,
@@ -555,7 +568,7 @@ const readHostSections = async ({
       });
     }
     return await readRowSections();
-  }, decisionId);
+  }, decision.id);
 };
 
 /** The canonical publisher's stored AST, text and normalized sections resolve once. */
@@ -567,7 +580,7 @@ const readHostDecisionBody = async ({
   textFields,
   readTombstones,
 }: ResolveDecisionBodyOptions) => {
-  const payloadReaders = decisionPayloadReaders(tx, decision);
+  const payloadReaders = decisionPayloadReaders({ tx, decision, decisionId });
   const astRead = await resolveAst({
     decision,
     pgAst: null,
@@ -643,7 +656,7 @@ const resolveDecisionBodyBaseline = async ({
 }: ResolveDecisionBodyOptions) => {
   const collectionSelection = await readCollectionPublications({
     tx,
-    decisionId,
+    decisionId: decision.id,
   });
   const collectionContext = canonicalCollectionBodyContextOf({
     selection: collectionSelection,
@@ -695,7 +708,7 @@ const resolveDecisionBodyBaseline = async ({
     collectionAttempted = true;
     const collection = await readCollectionBody({
       tx,
-      decisionId,
+      decisionId: decision.id,
       selection: collectionSelection,
       identity: {
         caseNumber: decision.caseNumber,
@@ -794,10 +807,10 @@ const supplementCollectionBody = async (
   options: ResolveDecisionBodyOptions,
   selection: BaselineDecisionBody["supplement"]["collectionSelection"],
 ) => {
-  const { decision, decisionId, tx, textFields, astProjection } = options;
+  const { decision, tx, textFields, astProjection } = options;
   const collection = await readCollectionBody({
     tx,
-    decisionId,
+    decisionId: decision.id,
     selection,
     identity: {
       caseNumber: decision.caseNumber,
@@ -929,7 +942,7 @@ const resolveDecisionBody = async (
   }
   reportDecisionPayloadReadFailure(
     attempt.error,
-    options.decisionId,
+    options.decision.id,
     "supplement",
   );
   return {
@@ -941,7 +954,7 @@ const resolveDecisionBody = async (
 type ReaderDocumentStateOptions = {
   tx: CaseLawPublicReadTransaction;
   decision: NonNullable<Awaited<ReturnType<typeof readDecisionRecord>>>;
-  decisionId: SafeId<"caseLawDecision">;
+  decisionId: ResolvedDecisionId;
   body: Awaited<ReturnType<typeof resolveDecisionBody>>;
 };
 
@@ -1064,7 +1077,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         languageGroupKey: decision.languageGroupKey,
         countries: subject.countries,
       }),
-      listDecisionJudges(tx, decisionId),
+      listDecisionJudges(tx, decisionIdOf(decisionId)),
       citationCursors.from.status === CITATION_STREAM_CURSOR_STATUS.EXHAUSTED
         ? emptyCitationPage()
         : listOutgoingDecisionCitations({
@@ -1167,7 +1180,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         languageGroupKey: decision.languageGroupKey,
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
-        citationCount: decision.citationCount,
+        citationCount: storedCitationCountOf(decision.citationCount),
         appealReviews: reviews,
         // EmptyAst is an accepted storage placeholder, not a document envelope.
         documentAst: normalizesEmptyAst ? null : documentAst,
@@ -1593,7 +1606,7 @@ type ResolveFulltextInput = {
   generation: string;
   textS3Key: string | null;
   contentHash: string | null;
-  decisionId: SafeId<"caseLawDecision">;
+  decisionId: ResolvedDecisionId;
   tx: CaseLawPublicReadTransaction;
   readTombstones: CorpusTombstoneReader;
   timeoutMs?: number;
@@ -1604,16 +1617,17 @@ const resolveFulltext = async ({
   generation,
   textS3Key,
   contentHash,
-  decisionId,
+  decisionId: resolvedId,
   tx,
   readTombstones,
   timeoutMs,
 }: ResolveFulltextInput): Promise<CorpusReadOutcome<string>> => {
+  const decisionId = decisionIdOf(resolvedId);
   const postgresFulltext = async (): Promise<string | null> => {
     const [fallback] = await tx
       .select({ fulltext: publishedCaseLawDecisions.fulltext })
       .from(publishedCaseLawDecisions)
-      .where(eq(publishedCaseLawDecisions.id, decisionId))
+      .where(publishedDecisionIs(resolvedId))
       .limit(1);
     return fallback?.fulltext ?? null;
   };

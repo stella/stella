@@ -8,6 +8,7 @@ import {
   inArray,
   isNotNull,
   lte,
+  or,
   sql,
 } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
@@ -44,11 +45,18 @@ import type {
 } from "@/api/lib/case-law/citation-vocabulary";
 import { decisionCourtAbbreviation } from "@/api/lib/case-law/court-presentation";
 import {
+  publishedDecisionAmong,
+  publishedDecisionAt,
+  publishedDecisionIs,
+} from "@/api/lib/case-law/decision-id-read";
+import {
+  absorbedFarEndRepeatsSql,
   canonicalRuleApplies,
   citationHostQueuedSql,
   DECISION_WORK_MANIFESTATIONS_MAX,
   decisionWorkOf,
   isSingleManifestationWork,
+  readAbsorbedFarEndRepeats,
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
 import type { DecisionWork } from "@/api/lib/case-law/decision-work";
@@ -57,8 +65,14 @@ import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import type { PublicDecisionLanguageAlternate } from "@/api/lib/case-law/language-alternates";
 import { POLARITIES, POLARITY } from "@/api/lib/case-law/polarity/consts";
+import {
+  absorbedRowLookup,
+  decisionIdOf,
+  readAbsorbedDecisionTargets,
+} from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { LIMITS } from "@/api/lib/limits";
@@ -278,6 +292,24 @@ export type DecisionCitationRow = {
   decision: RankedRelatedDecision | null;
 };
 
+/** What a citation row shows of the decision at its far end. */
+const relatedDecisionColumns = {
+  id: publishedCaseLawDecisions.id,
+  caseNumber: publishedCaseLawDecisions.caseNumber,
+  caseNumberType: publishedCaseLawDecisions.caseNumberType,
+  country: publishedCaseLawDecisions.country,
+  court: publishedCaseLawDecisions.court,
+  courtId: publishedCaseLawDecisions.courtId,
+  sourceUrl: publishedCaseLawDecisions.sourceUrl,
+  decisionDate: publishedCaseLawDecisions.decisionDate,
+  decisionType: publishedCaseLawDecisions.decisionType,
+  ecli: publishedCaseLawDecisions.ecli,
+  language: publishedCaseLawDecisions.language,
+  languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+  slug: publishedCaseLawDecisions.slug,
+  citationAuthority: publishedCaseLawDecisions.citationAuthority,
+};
+
 /** Each capped citation probes one published decision through the view boundary. */
 const relatedDecisionLookup = (
   tx: CaseLawPublicReadTransaction,
@@ -285,24 +317,11 @@ const relatedDecisionLookup = (
 ) =>
   tx
     .select({
-      id: publishedCaseLawDecisions.id,
+      ...relatedDecisionColumns,
       sourceId: publishedCaseLawDecisions.sourceId,
-      caseNumber: publishedCaseLawDecisions.caseNumber,
-      caseNumberType: publishedCaseLawDecisions.caseNumberType,
-      country: publishedCaseLawDecisions.country,
-      court: publishedCaseLawDecisions.court,
-      courtId: publishedCaseLawDecisions.courtId,
-      sourceUrl: publishedCaseLawDecisions.sourceUrl,
-      decisionDate: publishedCaseLawDecisions.decisionDate,
-      decisionType: publishedCaseLawDecisions.decisionType,
-      ecli: publishedCaseLawDecisions.ecli,
-      language: publishedCaseLawDecisions.language,
-      languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
-      slug: publishedCaseLawDecisions.slug,
-      citationAuthority: publishedCaseLawDecisions.citationAuthority,
     })
     .from(publishedCaseLawDecisions)
-    .where(eq(publishedCaseLawDecisions.id, relatedId))
+    .where(publishedDecisionAt(relatedId))
     .limit(1)
     .as("graph_related_decision");
 const relatedSource = alias(caseLawSources, "graph_related_source");
@@ -523,6 +542,88 @@ const visibleFor = ({
  */
 const precedentOnly = eq(caseLawCitations.kind, CITATION_KIND.PRECEDENT);
 
+type CitationPageRow = Awaited<
+  ReturnType<typeof decisionCitationPageQuery>
+>[number];
+
+/**
+ * A far end absorbed into another decision opens that decision
+ * (`readAbsorbedDecisionTargets`), so its row shows and links that decision,
+ * visible as the decision is. An outgoing row that repeats a citation the
+ * work states already is hidden rather than dropped, so the cursor still
+ * advances over it. Only far ends the published lookup missed are followed,
+ * so a page with none reads nothing more.
+ */
+const followAbsorbedFarEnds = async ({
+  tx,
+  countries,
+  direction,
+  work,
+  rows,
+}: {
+  tx: CaseLawPublicReadTransaction;
+  countries: readonly string[];
+  direction: CitationDirection;
+  work: DecisionWork;
+  rows: readonly CitationPageRow[];
+}): Promise<readonly CitationPageRow[]> => {
+  const missed = rows.flatMap(({ farEndId, decision }) =>
+    farEndId !== null && decision === null ? [farEndId] : [],
+  );
+  if (missed.length === 0) {
+    return rows;
+  }
+  const targets = await readAbsorbedDecisionTargets(tx, missed);
+  if (targets.size === 0) {
+    return rows;
+  }
+  const holderIds = [...new Set(targets.values())];
+  const holders = await tx
+    .select({
+      decision: relatedDecisionColumns,
+      visible: visibleFor({
+        countries,
+        direction,
+        related: publishedCaseLawDecisions.id,
+        country: publishedCaseLawDecisions.country,
+      }),
+      readable: inReadableCountry(publishedCaseLawDecisions.country, countries),
+    })
+    .from(publishedCaseLawDecisions)
+    .leftJoin(
+      relatedSource,
+      eq(relatedSource.id, publishedCaseLawDecisions.sourceId),
+    )
+    .where(publishedDecisionAmong(holderIds))
+    .limit(holderIds.length);
+  const holderById = new Map(
+    holders.map((holder) => [holder.decision.id, holder]),
+  );
+  const repeats = await readAbsorbedFarEndRepeats(tx, {
+    work,
+    citationIds:
+      direction === "incoming"
+        ? []
+        : rows.flatMap(({ id, farEndId }) =>
+            farEndId !== null && targets.has(farEndId) ? [id] : [],
+          ),
+  });
+  return rows.map((row) => {
+    const target =
+      row.farEndId === null ? undefined : targets.get(row.farEndId);
+    const holder =
+      target === undefined ? undefined : holderById.get(decisionIdOf(target));
+    return holder === undefined
+      ? row
+      : {
+          ...row,
+          decision: holder.decision,
+          linked: row.relatedId !== null && holder.readable,
+          visible: holder.visible && !repeats.has(row.id),
+        };
+  });
+};
+
 type ListDecisionCitationsOptions = {
   /**
    * Gated upstream, and the only database handle this read gets: its rows
@@ -557,17 +658,23 @@ export const listDecisionCitationsHandler = async ({
     return status(422, { message: "Doctrine filtering is unavailable" });
   }
   const work = await decisionWorkOf(subject);
-  const rows = await decisionCitationPageQuery({
-    doctrineAvailable,
-    cursorId,
-    work,
-    direction: query.direction,
-    ...(query.doctrine === undefined ? {} : { doctrine: query.doctrine }),
-    ...(query.polarity === undefined ? {} : { polarity: query.polarity }),
-    ...(query.kinds === undefined ? {} : { kinds: query.kinds }),
-    limit: pageSize,
-    countries,
+  const rows = await followAbsorbedFarEnds({
     tx,
+    countries,
+    direction: query.direction,
+    work,
+    rows: await decisionCitationPageQuery({
+      doctrineAvailable,
+      cursorId,
+      work,
+      direction: query.direction,
+      ...(query.doctrine === undefined ? {} : { doctrine: query.doctrine }),
+      ...(query.polarity === undefined ? {} : { polarity: query.polarity }),
+      ...(query.kinds === undefined ? {} : { kinds: query.kinds }),
+      limit: pageSize,
+      countries,
+      tx,
+    }),
   });
   const toRelatedDecision = await withLanguageAlternates(
     tx,
@@ -707,6 +814,8 @@ export const decisionCitationPageQuery = ({
       printedBy: candidates.printedBy,
       ordinal: candidates.ordinal,
       canonical: candidates.canonical,
+      farEndId: candidates.farEndId,
+      relatedId: candidates.relatedId,
       linked: sql<boolean>`(${candidates.relatedId} IS NOT NULL AND ${inReadableCountry(relatedDecision.country, countries)})`,
       visible: visibleFor({
         countries,
@@ -848,16 +957,21 @@ export const exactDecisionCitationSummaryQuery = ({
 
 /**
  * How many precedent citations each direction holds, by treatment, and the
- * incoming ones by year.
+ * incoming ones by year, beside the decision's stored citation count.
  *
- * Counts only what the list would show, so the rollup and the rows agree:
+ * `incomingCount` is the one count every surface shows
+ * (`stored-citation-count.ts`); the split explains it and is no second count.
+ * The split counts only what the list would show, so it and the rows agree:
  * a citation whose far end may not be redistributed is absent from both, and
  * so is a language version's copy of a citation another version holds.
  * Exact projections serve totals and the timeline after per-decision backfill,
  * for a decision that is its work's only version: the projection counts one
  * row's edges and cannot tell several versions' copies of one citation apart.
  * A decision whose incoming citations the drain is deciding again reads the
- * edge scan until they settle.
+ * edge scan until they settle. The projection holds no citation of an absorbed
+ * row, which counts for the decision it went into; those are read beside it
+ * (`absorbedOutgoingSummaryQuery`), and the totals are exact while they fit
+ * that read's window.
  * Every other read keeps the bounded edge scan over the work and advertises
  * lower bounds.
  */
@@ -865,31 +979,40 @@ export const summarizeDecisionCitationsHandler = async ({
   subject,
   currentYear = Temporal.Now.plainDateISO("UTC").year,
 }: SummarizeDecisionCitationsOptions) => {
-  const { id: decisionId, countries, tx } = subject;
+  const { countries, tx } = subject;
+  const decisionId = decisionIdOf(subject.id);
   const work = await decisionWorkOf(subject);
+  const stored = await tx
+    .select({ citationCount: publishedCaseLawDecisions.citationCount })
+    .from(publishedCaseLawDecisions)
+    .where(publishedDecisionIs(subject.id))
+    .limit(1);
   const state = isSingleManifestationWork(work)
     ? await decisionCitationStatsStateQuery({ tx, decisionId })
     : [];
   // The projection still counts a queued decision's incoming citations,
   // which the list hides until the drain settles them; the edge scan agrees
   // with the list meanwhile.
-  const isExact =
+  const isProjected =
     state.at(0)?.status === "exact" && state.at(0)?.hostQueued === false;
-  const rows = isExact
-    ? await boundedAll({
-        invariant:
-          "citation direction/year grouping and stored polarity domain",
-        max: EXACT_CITATION_SUMMARY_MAX_ROWS,
-        table: "case_law_decision_citation_stats",
-        query: (limit) =>
-          exactDecisionCitationSummaryQuery({
-            currentYear,
-            decisionId,
-            countries,
-            tx,
-            limit,
-          }),
-      })
+  const rows = isProjected
+    ? [
+        ...(await boundedAll({
+          invariant:
+            "citation direction/year grouping and stored polarity domain",
+          max: EXACT_CITATION_SUMMARY_MAX_ROWS,
+          table: "case_law_decision_citation_stats",
+          query: (limit) =>
+            exactDecisionCitationSummaryQuery({
+              currentYear,
+              decisionId,
+              countries,
+              tx,
+              limit,
+            }),
+        })),
+        ...(await absorbedOutgoingSummaryQuery({ work, countries, tx })),
+      ]
     : await decisionCitationSummaryQuery({
         currentYear,
         work,
@@ -929,13 +1052,16 @@ export const summarizeDecisionCitationsHandler = async ({
   }
 
   const summary = {
+    incomingCount: storedCitationCountOf(stored.at(0)?.citationCount ?? null),
     incoming: totals.incoming,
     outgoing: totals.outgoing,
     incomingByYear: [...byYear.values()].toSorted((a, b) => a.year - b.year),
   };
-  const precision = isExact
-    ? { status: "exact" as const }
-    : { status: "bounded" as const, capped };
+  // The projection has no window; the citations of absorbed rows do.
+  const precision =
+    isProjected && !capped.outgoing
+      ? { status: "exact" as const }
+      : { status: "bounded" as const, capped };
   return {
     ...summary,
     precision,
@@ -945,6 +1071,72 @@ export const summarizeDecisionCitationsHandler = async ({
 export type DecisionCitationSummary = Awaited<
   ReturnType<typeof summarizeDecisionCitationsHandler>
 >;
+
+/**
+ * The work's outgoing citations of rows absorbed into another decision,
+ * counted for the decision each row went into: visible as that decision is,
+ * nothing while it is not published, and a citation the work states already
+ * counts no second time (`absorbedFarEndRepeatsSql`). Neither the stored
+ * projection nor the edge scan counts these, since both read the far end as
+ * it is stored, so the two add this read to theirs. It examines the window
+ * the edge scan does, and `capped` says when the work holds more.
+ */
+export const absorbedOutgoingSummaryQuery = ({
+  doctrineAvailable = false,
+  work,
+  countries,
+  tx,
+}: Omit<DecisionCitationScanOptions, "currentYear">) => {
+  const candidates = workCitationStream({
+    tx,
+    work,
+    direction: "outgoing",
+    fields: {
+      doctrinalTreatment: doctrinalTreatmentField(doctrineAvailable),
+      evidenceQuote: NO_EVIDENCE_QUOTE,
+    },
+    limit: CITATION_SUMMARY_SCAN_LIMIT + 1,
+  });
+  const absorbedRow = absorbedRowLookup(tx, candidates.farEndId);
+  const openedDecision = relatedDecisionLookup(tx, absorbedRow.decisionId);
+  const visible = visibleFor({
+    countries,
+    direction: "outgoing",
+    related: absorbedRow.decisionId,
+    country: openedDecision.country,
+  });
+  const repeats = absorbedFarEndRepeatsSql({
+    work,
+    row: candidates,
+    decisionId: absorbedRow.decisionId,
+  });
+  return tx
+    .select({
+      direction: sql<CitationDirection>`'outgoing'`.as("direction"),
+      year: sql<number | null>`NULL::int`.as("year"),
+      polarity: candidates.polarity,
+      doctrinalTreatment: candidates.doctrinalTreatment,
+      count:
+        sql<number>`count(*) FILTER (WHERE ${candidates.ordinal} <= ${CITATION_SUMMARY_SCAN_LIMIT} AND ${eq(candidates.kind, CITATION_KIND.PRECEDENT)} AND ${visible} AND ${candidates.canonical} AND NOT ${repeats})::int`.as(
+          "count",
+        ),
+      capped:
+        sql<boolean>`bool_or(${candidates.ordinal} > ${CITATION_SUMMARY_SCAN_LIMIT})`.as(
+          "capped",
+        ),
+    })
+    .from(candidates)
+    .leftJoinLateral(absorbedRow, sql`true`)
+    .leftJoinLateral(openedDecision, sql`true`)
+    .leftJoin(relatedSource, eq(relatedSource.id, openedDecision.sourceId))
+    .where(
+      or(
+        isNotNull(absorbedRow.decisionId),
+        gt(candidates.ordinal, CITATION_SUMMARY_SCAN_LIMIT),
+      ),
+    )
+    .groupBy(candidates.polarity, candidates.doctrinalTreatment);
+};
 
 type DecisionCitationScanOptions = {
   currentYear: number;
@@ -1120,10 +1312,15 @@ export const decisionCitationSummaryQuery = ({
   };
 
   return {
-    // One row per (direction, year-or-null, stored polarity): the span and
-    // the polarity check constraint already cap it, this states the cap.
-    summary: unionAll(incoming, outgoing).limit(
-      (CITATION_TIMELINE_MAX_YEARS + 2) *
+    // One row per (direction, year-or-null, stored polarity), and the outgoing
+    // ones once more for absorbed far ends: the span and the polarity check
+    // constraint already cap it, this states the cap.
+    summary: unionAll(
+      incoming,
+      outgoing,
+      absorbedOutgoingSummaryQuery({ doctrineAvailable, work, countries, tx }),
+    ).limit(
+      (CITATION_TIMELINE_MAX_YEARS + 3) *
         (POLARITIES.length + 1) *
         (DOCTRINAL_TREATMENTS.length + 1),
     ),
@@ -1338,7 +1535,10 @@ export const listLeadingCitationsHandler = async ({
       ? undefined
       : CITATION_SUMMARY_SCAN_LIMIT,
   });
-  const relatedDecision = relatedDecisionLookup(tx, window.relatedId);
+  // A citation of an absorbed row leads as one of the decision it went into.
+  const absorbedRow = absorbedRowLookup(tx, window.relatedId);
+  const relatedId = sql`coalesce(${absorbedRow.decisionId}, ${window.relatedId})`;
+  const relatedDecision = relatedDecisionLookup(tx, relatedId);
   const treatment = treatmentSqlFor(window.polarity);
 
   // One row per (treatment, far decision): its first citation in the text.
@@ -1349,14 +1549,15 @@ export const listLeadingCitationsHandler = async ({
       sectionIndex: window.sectionIndex,
       polarity: window.polarity,
       treatment: treatment.as("treatment"),
-      relatedId: sql<string>`${window.relatedId}`.as("leading_related_id"),
+      relatedId: sql<string>`${relatedId}`.as("leading_related_id"),
       authority: relatedDecision.citationAuthority,
       mentionRank: sql<number>`row_number() OVER (
-        PARTITION BY ${treatment}, ${window.relatedId}
+        PARTITION BY ${treatment}, ${relatedId}
         ORDER BY ${window.id}
       )`.as("mention_rank"),
     })
     .from(window)
+    .leftJoinLateral(absorbedRow, sql`true`)
     .innerJoinLateral(relatedDecision, sql`true`)
     .innerJoin(relatedSource, eq(relatedSource.id, relatedDecision.sourceId))
     .where(
@@ -1367,7 +1568,7 @@ export const listLeadingCitationsHandler = async ({
           countries,
           direction: query.direction,
           showsFarEnd: true,
-          related: window.relatedId,
+          related: relatedId,
           country: relatedDecision.country,
         }),
         window.canonical,

@@ -17,6 +17,7 @@ import { DecisionCitationList } from "@/features/case-law/components/case-viewer
 import { ProvisionsCited } from "@/features/case-law/components/case-viewer/provisions-cited";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionProvisionsInfiniteOptions } from "@/features/case-law/queries/provisions";
+import { useCitationCount } from "@/features/case-law/use-citation-count";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useFormatter } from "@/i18n/formatting-context";
 import { optionalArray } from "@/lib/arrays";
@@ -34,16 +35,15 @@ type DecisionCitationBoxProps = {
 const CountLabel = ({
   capped,
   count,
-  format,
   label,
 }: {
   capped: boolean;
-  count: number | null;
-  format: (value: number) => string;
+  /** The count as it reads; null while it loads. */
+  count: string | null;
   label: string;
 }) => (
   <span className="tabular-nums">
-    {label} {count === null ? "…" : format(count)}
+    {label} {count ?? "…"}
     {capped ? "+" : ""}
   </span>
 );
@@ -59,6 +59,7 @@ export const DecisionCitationBox = ({
 }: DecisionCitationBoxProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const citationCount = useCitationCount();
   const [activeTab, setActiveTab] = useState<CitationBoxTab | null>(null);
   const hydrated = useHydrated();
   const {
@@ -129,9 +130,8 @@ export const DecisionCitationBox = ({
               value="incoming"
             >
               <CountLabel
-                capped={citationSummaryIsCapped(summary, "incoming")}
-                count={totalCitations(summary.incoming)}
-                format={format.number}
+                capped={false}
+                count={citationCount.figure(summary.incomingCount)}
                 label={t("caseLaw.viewer.citedBy")}
               />
             </TabsTab>
@@ -141,8 +141,7 @@ export const DecisionCitationBox = ({
             >
               <CountLabel
                 capped={citationSummaryIsCapped(summary, "outgoing")}
-                count={totalCitations(summary.outgoing)}
-                format={format.number}
+                count={format.number(totalCitations(summary.outgoing))}
                 label={t("caseLaw.viewer.cites")}
               />
             </TabsTab>
@@ -152,8 +151,9 @@ export const DecisionCitationBox = ({
             >
               <CountLabel
                 capped={provisionCount !== null && provisionCapped}
-                count={provisionCount}
-                format={format.number}
+                count={
+                  provisionCount === null ? null : format.number(provisionCount)
+                }
                 label={t("caseLaw.viewer.provisionsCited")}
               />
             </TabsTab>

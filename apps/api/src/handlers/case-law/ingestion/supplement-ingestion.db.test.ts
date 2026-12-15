@@ -59,6 +59,7 @@ import {
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
 import {
   absorbStandaloneSupplementRow,
+  DecisionAbsorptionChainError,
   rehomeSupplementRaw,
 } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import { settleAbsorptionHold } from "@/api/handlers/case-law/ingestion/supplement-absorption-retry";
@@ -2874,6 +2875,208 @@ describe("an erasure's retry", () => {
     ]);
     expect((await withdrawalOf(ruling.id)).textWithdrawn).not.toBeNull();
     return undefined;
+  });
+});
+
+describe("a decision that absorbed a row is absorbed itself", () => {
+  const absorbedInto = async (id: SafeId<"caseLawDecision">) =>
+    (
+      await db
+        .select({ metadata: caseLawDecisions.metadata })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id))
+    ).at(0)?.metadata?.[ABSORBED_INTO_METADATA_KEY];
+
+  const absorb = async (
+    fixture: Fixture,
+    sourceDocumentId: string,
+    judgmentId: SafeId<"caseLawDecision">,
+  ) =>
+    await absorbStandaloneSupplementRow({
+      scopedDb,
+      sourceId: fixture.sourceId,
+      kind: "reasons",
+      sourceDocumentId,
+      judgmentId,
+      observationOrder: await fixture.nextObservationOrder(),
+    });
+
+  /** Three standing decisions: A (339001), B (339002) and C, in order. */
+  const standing = async () => {
+    const fixture = await newSource();
+    await ingestStandaloneReasons(fixture);
+    await ingestDecision(fixture, decisionOf(RULING));
+    const a = await decisionBy(fixture.sourceId, "339001");
+    const b = await decisionBy(fixture.sourceId, "339002");
+    const c = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id: c,
+      sourceId: fixture.sourceId,
+      sourceDocumentId: "339003",
+      caseNumber: "I C 3/20",
+      court: "Sąd Testowy",
+      country: "POL",
+      language: "pl",
+      fulltext: "Wyrok.",
+    });
+    await advanceSourceCounter(fixture.sourceId);
+    return { fixture, a: a.id, b: b.id, c };
+  };
+
+  /** Every absorbed row that names an absorbed row. */
+  const chainedRows = async () =>
+    (
+      await db.execute<{ id: string }>(sql`
+        SELECT absorbed.id
+          FROM case_law_decisions absorbed
+          JOIN case_law_decisions target
+            ON target.id::text = (absorbed.metadata -> '_stellaAbsorbedInto' ->> 'decisionId')
+         WHERE (target.metadata -> '_stellaAbsorbedInto' ->> 'decisionId') IS NOT NULL`)
+    ).rows;
+
+  const A_IN_C = {
+    kind: "reasons",
+    sourceDocumentId: "339001",
+    outerAnchorPrefix: "reasons-339002-",
+  };
+
+  test("the rows it absorbed name the last decision, with every prefix on the way", async () => {
+    const { fixture, a, b, c } = await standing();
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
+    expect(await absorbedInto(a)).toEqual({
+      decisionId: b,
+      kind: "reasons",
+      sourceDocumentId: "339001",
+    });
+
+    expect(await absorb(fixture, "339002", c)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: b }),
+    );
+    expect(await absorbedInto(b)).toEqual({
+      decisionId: c,
+      kind: "reasons",
+      sourceDocumentId: "339002",
+    });
+    expect(await absorbedInto(a)).toEqual({ decisionId: c, ...A_IN_C });
+    expect(await chainedRows()).toEqual([]);
+
+    // A's supplement is still placed in B: the same absorption is a fixed
+    // point, not a way back to the chain.
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
+    expect(await absorbedInto(a)).toEqual({ decisionId: c, ...A_IN_C });
+  });
+
+  test("a row absorbed into it afterwards names the last decision too", async () => {
+    const { fixture, a, b, c } = await standing();
+    await absorb(fixture, "339002", c);
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
+    expect(await absorbedInto(a)).toEqual({ decisionId: c, ...A_IN_C });
+    expect(await chainedRows()).toEqual([]);
+  });
+
+  test("a decision is not absorbed into a row that went into it", async () => {
+    const { fixture, a, b } = await standing();
+    await absorb(fixture, "339001", b);
+    expect(await absorb(fixture, "339002", a)).toEqual(
+      Result.ok({ type: "superseded", decisionId: b }),
+    );
+    expect(await absorbedInto(b)).toBeUndefined();
+  });
+
+  test("an absorption the database refuses is a typed failure, and a later one completes", async () => {
+    const { fixture, a, b, c } = await standing();
+    const d = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id: d,
+      sourceId: fixture.sourceId,
+      sourceDocumentId: "339004",
+      caseNumber: "I C 4/20",
+      court: "Sąd Testowy",
+      country: "POL",
+      language: "pl",
+      fulltext: "Wyrok.",
+    });
+    const into = (decisionId: SafeId<"caseLawDecision">) => ({
+      [ABSORBED_INTO_METADATA_KEY]: {
+        decisionId,
+        kind: "reasons",
+        sourceDocumentId: "synthetic",
+      },
+    });
+    // A chain only a writer outside the rule can leave: B in C, C in D.
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .update(caseLawDecisions)
+        .set({ metadata: into(c) })
+        .where(eq(caseLawDecisions.id, b));
+      await tx
+        .update(caseLawDecisions)
+        .set({ metadata: into(d) })
+        .where(eq(caseLawDecisions.id, c));
+    });
+
+    const refused = await absorb(fixture, "339001", b);
+    if (!Result.isError(refused)) {
+      expect.unreachable("An absorption into an absorbed decision is refused");
+    }
+    expect(DecisionAbsorptionChainError.is(refused.error)).toBe(true);
+    expect(refused.error).toMatchObject({ decisionId: a, judgmentId: b });
+    expect(await absorbedInto(a)).toBeUndefined();
+    expect(await holdsOn(a)).toMatchObject([
+      { ownerDecisionId: b, state: "pending" },
+    ]);
+
+    // With the chain gone, the same absorption completes.
+    await db
+      .update(caseLawDecisions)
+      .set({ metadata: null })
+      .where(eq(caseLawDecisions.id, c));
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
+    expect(await absorbedInto(a)).toMatchObject({ decisionId: c });
+  });
+
+  test("the database refuses a record that makes a chain, from either end", async () => {
+    const { fixture, a, b, c } = await standing();
+    await absorb(fixture, "339001", b);
+    const record = (decisionId: SafeId<"caseLawDecision">) => ({
+      [ABSORBED_INTO_METADATA_KEY]: {
+        decisionId,
+        kind: "reasons",
+        sourceDocumentId: "synthetic",
+      },
+    });
+    const write = async (
+      id: SafeId<"caseLawDecision">,
+      into: SafeId<"caseLawDecision">,
+    ): Promise<unknown> => {
+      const written = await Result.tryPromise({
+        try: async () => {
+          await db
+            .update(caseLawDecisions)
+            .set({ metadata: record(into) })
+            .where(eq(caseLawDecisions.id, id));
+        },
+        catch: (cause) =>
+          cause instanceof Error && cause.cause instanceof Error
+            ? cause.cause.message
+            : cause,
+      });
+      return Result.isError(written) ? written.error : "written";
+    };
+    // Into an absorbed row, out of a row another still names, into itself.
+    expect(await write(c, a)).toContain("into absorbed decision");
+    expect(await write(b, c)).toContain("while another row names it");
+    expect(await write(c, c)).toContain("into absorbed decision");
+    expect(await chainedRows()).toEqual([]);
   });
 });
 

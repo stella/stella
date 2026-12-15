@@ -14,13 +14,17 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
-import listLibraryDecisionBacklinks from "@/api/handlers/library/backlinks/decisions/list";
+import listLibraryDecisionBacklinks, {
+  createGetLibraryDecisionBacklinks,
+} from "@/api/handlers/library/backlinks/decisions/list";
 import listLibraryProvisionBacklinks from "@/api/handlers/library/backlinks/provisions/list";
 import listLibraryCollections from "@/api/handlers/library/collections/list";
 import listLibrarySectionAnnotations from "@/api/handlers/library/editions/annotations/list";
 import getLibraryEdition from "@/api/handlers/library/editions/get";
 import searchLibraryEdition from "@/api/handlers/library/editions/search";
-import listLibrarySectionCitations from "@/api/handlers/library/editions/sections/citations/list";
+import listLibrarySectionCitations, {
+  createListLibrarySectionCitations,
+} from "@/api/handlers/library/editions/sections/citations/list";
 import getLibrarySection from "@/api/handlers/library/editions/sections/get";
 import getLibraryWork from "@/api/handlers/library/get";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
@@ -28,6 +32,12 @@ import inspectLibraryImportUploads from "@/api/handlers/library/imports/uploads/
 import listLibraryWorks from "@/api/handlers/library/list";
 import { HttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
+import { readCitedDecisions } from "@/api/lib/case-law/cited-decision-reads";
+import { readSavedAddressesOpenedBy } from "@/api/lib/case-law/saved-decision-address-reads";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { libraryImportUploadKey } from "@/api/lib/library/source-upload";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -279,6 +289,16 @@ export const seedInternalLibraryScaling = async (
     editionId: targetEditionId,
     sectionId: targetSectionId,
     safeDb,
+    // The public corpus stands in this database, in a transaction of its
+    // own, as the public reader takes one.
+    caseLawDb: asTestRaw<CaseLawPublicReadDb>(
+      async <T>(
+        read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+      ): Promise<T> =>
+        await db.transaction(
+          async (tx) => await read(asTestRaw<CaseLawPublicReadTransaction>(tx)),
+        ),
+    ),
     cleanup: async () => {
       await db
         .delete(libraryWorks)
@@ -446,7 +466,10 @@ export const internalLibraryScalingScenarios = [
     measure: async (fixture: LibraryScalingFixture) =>
       await measureResponse(
         async () =>
-          await listLibrarySectionCitations.handler(
+          await createListLibrarySectionCitations({
+            readDecisions: async (ids) =>
+              await readCitedDecisions(ids, fixture.caseLawDb),
+          }).handler(
             asTestRaw<
               Parameters<typeof listLibrarySectionCitations.handler>[0]
             >({
@@ -490,7 +513,10 @@ export const internalLibraryScalingScenarios = [
     measure: async (fixture: LibraryScalingFixture) =>
       await measureResponse(
         async () =>
-          await listLibraryDecisionBacklinks.handler(
+          await createGetLibraryDecisionBacklinks({
+            readAddresses: async (id) =>
+              await readSavedAddressesOpenedBy(id, fixture.caseLawDb),
+          }).handler(
             asTestRaw<
               Parameters<typeof listLibraryDecisionBacklinks.handler>[0]
             >({

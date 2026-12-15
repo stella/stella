@@ -116,6 +116,7 @@ import {
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
 import { deriveRefMediationEntry } from "@/api/lib/chat/projection-schema";
@@ -722,6 +723,7 @@ const createCitationDigest = (
 ): DecisionCitationDigest => ({
   doctrineSummary: { status: "unavailable" },
   summary: {
+    incomingCount: 1,
     incoming: { ...noCitations(), positive: 1 },
     outgoing: { ...noCitations(), unclassified: 1 },
     precision: {
@@ -1424,7 +1426,12 @@ const createContext = ({
       readDecisionReviews:
         testDependencies.readDecisionReviews ??
         (async ({ decisionIds }) =>
-          new Map(decisionIds.map((id) => [id, noDecisionReviewFound()]))),
+          new Map(
+            decisionIds.map((id) => [
+              decisionIdOf(id),
+              noDecisionReviewFound(),
+            ]),
+          )),
       readGatedDecisionCitations: readGatedDecisionCitationsMock,
       readGatedDecisionCitationDigest: readGatedDecisionCitationDigestMock,
       readGatedDecisionWithDocument: readGatedDecisionMock,
@@ -5990,7 +5997,7 @@ describe("OpenAI-compatible MCP tools", () => {
       context: createContext({
         testDependencies: {
           readDecisionReviews: async ({ decisionIds }) =>
-            new Map(decisionIds.map((id) => [id, evidence])),
+            new Map(decisionIds.map((id) => [decisionIdOf(id), evidence])),
         },
       }),
       toolName: "read_case_law_citations",
@@ -6150,7 +6157,9 @@ describe("OpenAI-compatible MCP tools", () => {
     });
     const readReviews = mock(
       async ({ decisionIds }: Parameters<typeof readDecisionReviews>[0]) =>
-        new Map(decisionIds.map((id) => [id, noDecisionReviewFound()])),
+        new Map(
+          decisionIds.map((id) => [decisionIdOf(id), noDecisionReviewFound()]),
+        ),
     );
     const result = await handleMcpToolCall({
       args: { decision_id: DECISION_ID, direction: "cites" },

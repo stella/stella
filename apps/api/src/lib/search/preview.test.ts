@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import {
@@ -300,6 +302,12 @@ describe("case-law preview without a search projection row", () => {
     clearRootDbMocks();
   });
 
+  // `one-resolver.db.test.ts` follows an absorbed hit on a real database.
+  const resolveCaseLawHit = async (
+    _: unknown,
+    hitId: SafeId<"caseLawDecision">,
+  ) => await Promise.resolve(resolvedDecisionIdForTesting(hitId));
+
   const answering = (decision: Record<string, unknown> | null) => {
     rootDbExecuteMock.mockImplementation(async (statement) => {
       const text = dialect.sqlToQuery(statement).sql;
@@ -315,6 +323,7 @@ describe("case-law preview without a search projection row", () => {
     answering(decisionRow);
     const reads: unknown[] = [];
     const preview = await readSearchPreview(query, scopedDb, {
+      resolveCaseLawHit,
       readCaseLawText: async (source) => {
         reads.push(source);
         return Result.ok(
@@ -344,6 +353,7 @@ describe("case-law preview without a search projection row", () => {
   test("shows the title alone when the decision has no text", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
+      resolveCaseLawHit,
       readCaseLawText: async () => Result.ok(null),
     });
 
@@ -362,6 +372,7 @@ describe("case-law preview without a search projection row", () => {
         text_withdrawn_at: "2026-03-02 12:00:00+00",
       });
       const preview = await readSearchPreview(query, scopedDb, {
+        resolveCaseLawHit,
         readCaseLawText: async (source) =>
           await readCaseLawDecisionText(source, {
             storageMode,
@@ -380,6 +391,7 @@ describe("case-law preview without a search projection row", () => {
   test("a stored member the store does not serve previews the title alone", async () => {
     answering({ ...decisionRow, fulltext: "Synthetic row text." });
     const preview = await readSearchPreview(query, scopedDb, {
+      resolveCaseLawHit,
       readCaseLawText: async (source) =>
         await readCaseLawDecisionText(source, {
           storageMode: "dual-write",
@@ -403,6 +415,7 @@ describe("case-law preview without a search projection row", () => {
   test("a storage failure with no fallback returns an error", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
+      resolveCaseLawHit,
       readCaseLawText: async (source) =>
         await readCaseLawDecisionText(source, {
           storageMode: "dual-write",
@@ -417,6 +430,7 @@ describe("case-law preview without a search projection row", () => {
   test("a decision the public may not read has no preview", async () => {
     answering(null);
     const preview = await readSearchPreview(query, scopedDb, {
+      resolveCaseLawHit,
       readCaseLawText: async () => Result.ok("unused"),
     });
 
@@ -425,7 +439,9 @@ describe("case-law preview without a search projection row", () => {
 
   test("the decision read keeps the published and redistributable gate", () => {
     const compiled = dialect.sqlToQuery(
-      buildCaseLawDecisionPreviewQuery(resultId),
+      buildCaseLawDecisionPreviewQuery(
+        resolvedDecisionIdForTesting(toSafeId<"caseLawDecision">(resultId)),
+      ),
     );
     expect(compiled.sql).toContain("FROM case_law_published_decisions d");
     expect(compiled.sql).toContain(

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
+import type { StoredCitationCount } from "@stll/api-contract/case-law-decision-summary";
 import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
@@ -37,6 +38,7 @@ import {
   publisherKeywordsMetadataSql,
 } from "@/api/lib/case-law/publisher-summary";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorTag } from "@/api/lib/errors/utils";
 import { createTtlResultCache } from "@/api/lib/legal-search/browse-facets-cache";
@@ -81,7 +83,7 @@ export type LatestDecision = {
   decisionDate: string | null;
   decisionType: string | null;
   headnote: DecisionHeadnotePreview;
-  citationCount: number;
+  citationCount: StoredCitationCount;
 };
 
 export type LatestDecisionsByCourt = {
@@ -261,7 +263,7 @@ export const readLatestDecisionsByCourt = async ({
         headnote: row["headnote"],
         keywords: row["keywords"],
       }),
-      citationCount: Number(row["citation_count"]) || 0,
+      citationCount: storedCitationCountOf(row["citation_count"]),
     });
   }
 

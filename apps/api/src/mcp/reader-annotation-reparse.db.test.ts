@@ -22,6 +22,7 @@ import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { directAnnotationTarget } from "@/api/tests/helpers/annotation-target";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
@@ -144,9 +145,12 @@ const requestContext = (
         new WithdrawnCopyProjection([], "Withdrawn by publisher"),
       // The corpus gate has its own tests; here the decision is open to the
       // agent, in whichever parse the step reads.
-      resolveAnnotationTarget: async () =>
+      resolveAnnotationTarget: async (
+        target: Parameters<typeof directAnnotationTarget>[0],
+      ) =>
         await Promise.resolve({
           status: "available" as const,
+          ...directAnnotationTarget(target),
           readBlocks: async () =>
             await Promise.resolve({ type: "blocks" as const, blocks }),
           readTextPieces: async () =>
@@ -310,9 +314,12 @@ describe("reader marks across a re-parse of their decision", () => {
       ...context,
       testDependencies: {
         ...context.testDependencies,
-        resolveAnnotationTarget: async () =>
+        resolveAnnotationTarget: async (
+          target: Parameters<typeof directAnnotationTarget>[0],
+        ) =>
           await Promise.resolve({
             status: "available" as const,
+            ...directAnnotationTarget(target),
             readBlocks: async () =>
               await Promise.resolve({ type: "unreadable" as const }),
             readTextPieces: async () =>

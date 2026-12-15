@@ -8,6 +8,7 @@ import {
 import type {
   PendingOnlineUnitBlocked,
   PendingOnlineUnitHeld,
+  PendingOnlineUnitIndexUnready,
   PendingOnlineUnitOutcome,
   PendingOnlineUnitUnread,
 } from "./online-migrations";
@@ -29,14 +30,16 @@ export const PENDING_ONLINE_HELD_RETRY_MS = 60_000;
 
 /**
  * A unit the drain set aside for the rest of the run: blocked until an
- * operator corrects its rows, pending with a completion it could not read,
- * or held by a signal whose owning worker is not running.
+ * operator corrects its rows, pending with a completion it could not read or
+ * an index its walk cannot be served by, or held by a signal whose owning
+ * worker is not running.
  */
 export type PendingOnlineBlockedUnit = {
   step: Extract<PendingOnlineUnitOutcome, { type: "ran" }>["step"];
   outcome:
     | PendingOnlineUnitBlocked
     | PendingOnlineUnitUnread
+    | PendingOnlineUnitIndexUnready
     | PendingOnlineUnitOwnerStopped;
 };
 
@@ -67,11 +70,11 @@ type PendingOnlineDrainOptions = {
  * operator, so trying it again would only repeat its scan. So is a held
  * repair whose holding signal only a stopped worker lowers: waiting on it
  * would only repeat the hold until an outer deadline ends the run without
- * its cause. The next drain tries each of them once more. A repair whose completion could not be read is set
- * aside the same way and named with the blocked ones, so one failing read
- * never hides the units after it. A repair a call read complete is passed
- * over for the rest of the run too, so a slow completion read is not
- * repeated per unit.
+ * its cause. The next drain tries each of them once more. A repair whose
+ * completion could not be read, or whose walk's index is not ready, is set
+ * aside the same way and named with the blocked ones, so it never hides the
+ * units after it. A repair a call read complete is passed over for the rest
+ * of the run too, so a slow completion read is not repeated per unit.
  */
 export const drainPendingOnlineUnits = async ({
   runUnit,
@@ -126,7 +129,11 @@ export const drainPendingOnlineUnits = async ({
             blocked.set(key, { step: outcome.step, outcome: stopped });
           }
         }
-        if (ran.type === "blocked" || ran.type === "unread") {
+        if (
+          ran.type === "blocked" ||
+          ran.type === "unread" ||
+          ran.type === "index_unready"
+        ) {
           blocked.set(key, { step: outcome.step, outcome: ran });
         }
         await sleep(

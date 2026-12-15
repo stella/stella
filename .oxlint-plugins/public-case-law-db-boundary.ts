@@ -98,8 +98,6 @@ const CITATION_READ_OWNER = "apps/api/src/lib/case-law/decision-work.ts";
 export const RAW_CITATION_READ_ALLOWLIST: Readonly<Record<string, string>> = {
   "apps/api/src/handlers/case-law/decisions/citation-passages.ts":
     "Its page comes from the owner (listDecisionCitationsHandler), so a queued host's rows are already gone or unlinked; the direct read only adds polarity evidence by id for those rows and returns no decision id or link.",
-  "apps/api/src/handlers/case-law/decisions/search.ts":
-    "Sums a hit's incoming citations into its citation count and authority score; it returns those numbers only, never a citation row or a link to another decision.",
   "apps/api/src/scripts/polarity-system-one-compare.ts":
     "An operator evaluation run: samples citations to measure a classifier and publishes nothing.",
 };

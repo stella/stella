@@ -65,11 +65,14 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { loadDecisionBlocks } from "@/api/lib/case-law/court-paragraph-numbers";
 import { publicDecisionRowColumns } from "@/api/lib/case-law/decision-row-columns";
-import { readDecisionTextStates } from "@/api/lib/case-law/decision-text-availability";
 import { readMatterLinkDecisions } from "@/api/lib/case-law/matter-link-decisions";
 import { readProvisionCitingSentences } from "@/api/lib/case-law/provision-filter";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
+import { readPublishedDecisionTextStates } from "@/api/lib/case-law/published-decision-text-states";
 import {
   readResearchDecision,
   resolveDecisionText,
@@ -451,9 +454,7 @@ const answeredRevision = async (id: SafeId<"caseLawDecision">) => {
   if (known !== undefined) {
     return known;
   }
-  const states = await readPublic(
-    async (tx) => await readDecisionTextStates(tx, [id]),
-  );
+  const states = await readPublishedDecisionTextStates([id], caseLawDb);
   const revision =
     states.get(id)?.revision ?? panic("The decision has no text revision");
   answeredRevisions.set(id, revision);
@@ -527,7 +528,12 @@ const PROBES = {
     }),
   "citation-passages": async (id) => {
     const pointers = await readPublic(
-      async (tx) => await readPassageSourcePointers(tx, [id], ["CZE"]),
+      async (tx) =>
+        await readPassageSourcePointers(
+          tx,
+          [resolvedDecisionIdForTesting(id)],
+          ["CZE"],
+        ),
     );
     return [
       ...(
@@ -543,7 +549,7 @@ const PROBES = {
   },
   "analysis-input": async (id) =>
     await resolveAnalysisInput({
-      decisionId: id,
+      decisionId: resolvedDecisionIdForTesting(id),
       // The public reader role, as every other surface here reads.
       scopedDb: async (run) =>
         await withPublicLawReaderRole(
@@ -630,7 +636,7 @@ const PROBES = {
           snapshot: "fresh",
         }),
       readTextStates: async (ids) =>
-        await readPublic(async (tx) => await readDecisionTextStates(tx, ids)),
+        await readPublishedDecisionTextStates(ids, caseLawDb),
       organizationId: PROBE_ORGANIZATION,
       decisionIds: [id],
     });
@@ -664,7 +670,10 @@ const PROBES = {
       }),
     ),
     fallback: await readPublic(
-      async (tx) => await tx.execute(buildCaseLawDecisionPreviewQuery(id)),
+      async (tx) =>
+        await tx.execute(
+          buildCaseLawDecisionPreviewQuery(resolvedDecisionIdForTesting(id)),
+        ),
     ),
   }),
   "corpus-passages": async (id) => {

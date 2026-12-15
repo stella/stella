@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] the record of an absorbed row; citation extraction calls nothing here.
 /**
  * The record an absorbed supplement row keeps of the judgment it went into.
  *
@@ -29,7 +30,7 @@ import { isRecord } from "@/api/lib/type-guards";
 /** Pipeline-owned metadata key of the record. */
 export const ABSORBED_INTO_METADATA_KEY = "_stellaAbsorbedInto";
 
-type DecisionAbsorption = {
+export type DecisionAbsorption = {
   /** The judgment the row went into. */
   decisionId: SafeId<"caseLawDecision">;
   kind: DecisionSupplementKind;
@@ -39,6 +40,12 @@ type DecisionAbsorption = {
    * judgment without being granted the row's publisher id column.
    */
   sourceDocumentId: string;
+  /**
+   * The prefix the judgment's anchors take in front of the supplement's own,
+   * when the row went into a decision that was itself absorbed: the record
+   * names the last decision, and this is the way there. Absent otherwise.
+   */
+  outerAnchorPrefix?: string;
 };
 
 const isDecisionSupplementKind = (
@@ -53,14 +60,16 @@ export const readDecisionAbsorption = (
   if (!isRecord(marker)) {
     return null;
   }
-  const { decisionId, kind, sourceDocumentId } = marker;
+  const { decisionId, kind, sourceDocumentId, outerAnchorPrefix } = marker;
   return typeof decisionId === "string" &&
     isDecisionSupplementKind(kind) &&
-    typeof sourceDocumentId === "string"
+    typeof sourceDocumentId === "string" &&
+    (outerAnchorPrefix === undefined || typeof outerAnchorPrefix === "string")
     ? {
         decisionId: brandPersistedCaseLawDecisionId(decisionId),
         kind,
         sourceDocumentId,
+        ...(outerAnchorPrefix === undefined ? {} : { outerAnchorPrefix }),
       }
     : null;
 };
@@ -72,7 +81,8 @@ export const decisionAbsorptionSql = (metadata: Column): SQL =>
 /**
  * The id of the decision the row went into, as text: NULL on every row that
  * was never absorbed. The expression `case_law_decisions_absorbed_into_idx`
- * is built on, so a read of the rows absorbed into a decision seeks it.
+ * is built on, so a read of the rows absorbed into a decision seeks it. A
+ * statement that names the table under an alias passes the aliased column.
  */
 export const decisionAbsorbedIntoSql = (
   metadata: SQLWrapper,
@@ -84,9 +94,10 @@ export const decisionAbsorbedIntoSql = (
 /**
  * The most rows a read of what went into one decision returns. A decision
  * absorbs its supplements, a handful; the bound keeps a malformed record set
- * from turning one read into a scan.
+ * from turning one read into a scan. A read over several decisions takes this
+ * many per decision.
  */
-const DECISION_ABSORBED_ROWS_MAX = 64;
+export const DECISION_ABSORBED_ROWS_MAX = 64;
 
 /**
  * The rows absorbed into the decision `decisionId` names, as a subquery
@@ -105,9 +116,32 @@ export const rowsAbsorbedIntoSql = (decisionId: SQLWrapper): SQL => sql`
 /** The metadata with the record written, as a SQL value. */
 export const metadataWithDecisionAbsorption = (
   metadata: SQL,
-  { decisionId, kind, sourceDocumentId }: DecisionAbsorption,
-): SQL =>
-  sql`jsonb_set(${metadata}, ${sql.raw(`'{${ABSORBED_INTO_METADATA_KEY}}'`)}, jsonb_build_object('decisionId', ${decisionId}::text, 'kind', ${kind}::text, 'sourceDocumentId', ${sourceDocumentId}::text))`;
+  { decisionId, kind, sourceDocumentId, outerAnchorPrefix }: DecisionAbsorption,
+): SQL => {
+  const record = sql`jsonb_build_object('decisionId', ${decisionId}::text, 'kind', ${kind}::text, 'sourceDocumentId', ${sourceDocumentId}::text)`;
+  return sql`jsonb_set(${metadata}, ${sql.raw(`'{${ABSORBED_INTO_METADATA_KEY}}'`)}, ${
+    outerAnchorPrefix === undefined || outerAnchorPrefix === ""
+      ? record
+      : sql`${record} || jsonb_build_object('outerAnchorPrefix', ${outerAnchorPrefix}::text)`
+  })`;
+};
+
+/**
+ * The metadata of a row absorbed into a decision that is itself absorbed
+ * now: the record names where that decision went, and its anchors take that
+ * decision's prefix in front of those they had. Kept to rows that hold a
+ * record (`decisionAbsorbedIntoSql`).
+ */
+export const metadataWithAbsorptionMoved = (
+  metadata: SQLWrapper,
+  {
+    decisionId,
+    anchorPrefix,
+  }: { decisionId: SafeId<"caseLawDecision">; anchorPrefix: string },
+): SQL => {
+  const record = sql`${metadata} -> ${sql.raw(`'${ABSORBED_INTO_METADATA_KEY}'`)}`;
+  return sql`jsonb_set(${metadata}, ${sql.raw(`'{${ABSORBED_INTO_METADATA_KEY}}'`)}, (${record}) || jsonb_build_object('decisionId', ${decisionId}::text, 'outerAnchorPrefix', ${anchorPrefix}::text || coalesce(${record} ->> 'outerAnchorPrefix', '')))`;
+};
 
 type SupplementAnchorPrefixOptions = Pick<
   DecisionAbsorption,
@@ -124,3 +158,10 @@ export const supplementAnchorPrefix = ({
   kind,
   sourceDocumentId,
 }: SupplementAnchorPrefixOptions): string => `${kind}-${sourceDocumentId}-`;
+
+/**
+ * The prefix an absorbed row's anchors take in the decision its record
+ * names: the supplement's own, behind that of any decision between the two.
+ */
+export const absorbedAnchorPrefix = (absorption: DecisionAbsorption): string =>
+  `${absorption.outerAnchorPrefix ?? ""}${supplementAnchorPrefix(absorption)}`;

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 /**
  * Take a supplement's standalone decision row out of the corpus once its
  * judgment holds it.
@@ -17,7 +17,9 @@ import { panic, Result } from "better-result";
  * citations, its identifiers and docket key (so the resolver no longer
  * weighs it as a holder), its judges, and its publication (it carries the
  * unpublished marker every public read excludes). The metadata names the
- * judgment it was absorbed into.
+ * judgment it was absorbed into, or the decision that judgment went into,
+ * and rows that named the row are moved along with it: a record always names
+ * the last decision, which the database holds every writer to.
  *
  * Its raw prefix goes too: the payload is the supplement's, which the
  * judgment now owns (`rehomeSupplementRaw`), and nothing names the row's
@@ -44,6 +46,10 @@ import {
   caseLawDecisionSupplements,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  absorptionTargetOf,
+  lockAbsorptionRowsTx,
+} from "@/api/handlers/case-law/ingestion/absorption-row-locks";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import {
@@ -57,17 +63,20 @@ import {
   runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import {
+  absorbedAnchorPrefix,
+  decisionAbsorbedIntoSql,
   decisionAbsorptionSql,
+  metadataWithAbsorptionMoved,
   metadataWithDecisionAbsorption,
   readDecisionAbsorption,
 } from "@/api/lib/case-law/decision-absorption";
+import type { DecisionAbsorption } from "@/api/lib/case-law/decision-absorption";
 import {
   writeDecisionResolution,
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -100,6 +109,7 @@ import {
   releaseOtherAbsorptionHoldsTx,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
 import type { WithdrawalHoldOwnerRef } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { headS3ObjectWithSignal } from "@/api/lib/s3";
 
 /** Bound on the object-storage calls one supplement's raw move makes. */
@@ -343,6 +353,23 @@ export type AbsorbStandaloneSupplementRowOutcome =
       error: unknown;
     };
 
+/** The name the database refuses a chain of absorptions under. */
+const ABSORPTION_ONE_HOP_CONSTRAINT = "case_law_decision_absorption_one_hop";
+
+/**
+ * The database refused the row's record, because it would name a decision
+ * that went into another one, or leave a row naming this one. Nothing of the
+ * absorption's last transaction is written, and its hold stays pending.
+ */
+export class DecisionAbsorptionChainError extends TaggedError(
+  "DecisionAbsorptionChainError",
+)<{
+  message: string;
+  decisionId: SafeId<"caseLawDecision">;
+  judgmentId: SafeId<"caseLawDecision">;
+  cause: unknown;
+}> {}
+
 type AbsorbStandaloneSupplementRowOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
@@ -471,8 +498,9 @@ const withdrawFromAbsorptionMark = async ({
 };
 
 /**
- * The absorbed row's own writes: it leaves its docket and identities, keeps
- * no judges or publisher hash, and records the judgment it went into.
+ * The absorbed row's writes: the rows that named it are moved along with it,
+ * it leaves its docket and identities, keeps no judges or publisher hash, and
+ * records the decision it went into.
  */
 const absorbDecisionRowTx = async (
   tx: DecisionResolutionWriteTransaction<
@@ -480,19 +508,41 @@ const absorbDecisionRowTx = async (
   >,
   {
     decisionId,
-    judgmentId,
-    kind,
-    sourceDocumentId,
+    absorption,
     observationOrder,
   }: {
     decisionId: SafeId<"caseLawDecision">;
-    judgmentId: SafeId<"caseLawDecision">;
-    kind: DecisionSupplementKind;
-    sourceDocumentId: string;
+    absorption: DecisionAbsorption;
     observationOrder: bigint;
   },
 ): Promise<void> => {
   // audit: skip — background case-law ingestion; public case-law data
+  // The rows absorbed into this one name, from here on, the decision it goes
+  // into, and their anchors take its prefix in front of their own. First,
+  // because the one-hop rule (`case_law_decision_absorption_one_hop`) refuses
+  // a record on a row others still name. Their withdrawal holds stay: a hold
+  // names the judgment its supplement is placed in, which this keeps.
+  const moved = replayWrite(
+    caseLawDecisions,
+    {
+      metadata: metadataWithAbsorptionMoved(caseLawDecisions.metadata, {
+        decisionId: absorption.decisionId,
+        anchorPrefix: absorbedAnchorPrefix(absorption),
+      }),
+    },
+    {
+      modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() },
+    },
+  );
+  await tx
+    .update(caseLawDecisions)
+    .set(moved.set)
+    .where(
+      and(
+        moved.setWhere,
+        eq(decisionAbsorbedIntoSql(caseLawDecisions.metadata), decisionId),
+      ),
+    );
   await tx
     .delete(caseLawDecisionIdentifiers)
     .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId));
@@ -508,7 +558,7 @@ const absorbDecisionRowTx = async (
       sourceRawContentType: null,
       metadata: metadataWithDecisionAbsorption(
         metadataMarkedListingOnly(caseLawDecisions.metadata),
-        { decisionId: judgmentId, kind, sourceDocumentId },
+        absorption,
       ),
     },
     {
@@ -523,6 +573,37 @@ const absorbDecisionRowTx = async (
   await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
 };
 
+/** Run an absorption's last write; a refused chain is its typed failure. */
+const refusingChain = async <T>(
+  ids: Pick<DecisionAbsorptionChainError, "decisionId" | "judgmentId">,
+  write: () => Promise<T>,
+): Promise<Result<T, DecisionAbsorptionChainError>> => {
+  const written = await Result.tryPromise({
+    try: write,
+    catch: (cause) => cause,
+  });
+  if (!Result.isError(written)) {
+    return Result.ok(written.value);
+  }
+  const { error } = written;
+  if (
+    isPgConstraintError(
+      error,
+      PG_ERROR.CHECK_VIOLATION,
+      ABSORPTION_ONE_HOP_CONSTRAINT,
+    )
+  ) {
+    return Result.err(
+      new DecisionAbsorptionChainError({
+        message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: the record would chain two absorptions`,
+        ...ids,
+        cause: error,
+      }),
+    );
+  }
+  throw error;
+};
+
 export const absorbStandaloneSupplementRow = async ({
   scopedDb,
   sourceId,
@@ -533,11 +614,15 @@ export const absorbStandaloneSupplementRow = async ({
   withdraw = withdrawOwnedCaseLawDecisionDocument,
   eraseRaw = eraseRawDocument,
 }: AbsorbStandaloneSupplementRowOptions): Promise<
-  Result<AbsorbStandaloneSupplementRowOutcome, DatabaseError>
+  Result<
+    AbsorbStandaloneSupplementRowOutcome,
+    DatabaseError | DecisionAbsorptionChainError
+  >
 > => {
-  const row = (
-    await scopedDb((tx) =>
-      tx
+  const { row, target } = await scopedDb(async (tx) => ({
+    target: await absorptionTargetOf(tx, judgmentId),
+    row: (
+      await tx
         .select({
           id: caseLawDecisions.id,
           redactedAt: caseLawDecisions.redactedAt,
@@ -555,9 +640,9 @@ export const absorbStandaloneSupplementRow = async ({
             ne(caseLawDecisions.id, judgmentId),
           ),
         )
-        .limit(1),
-    )
-  ).at(0);
+        .limit(1)
+    ).at(0),
+  }));
   if (row === undefined) {
     return Result.ok({ type: "absent" });
   }
@@ -565,14 +650,18 @@ export const absorbStandaloneSupplementRow = async ({
     return Result.ok({ type: "redacted", decisionId: row.id });
   }
   if (
-    readDecisionAbsorption(row.absorption)?.decisionId === judgmentId &&
+    readDecisionAbsorption(row.absorption)?.decisionId === target.decisionId &&
     row.contentHash === null &&
     row.citationKey === null &&
     row.sourceRawS3Key === null
   ) {
     return Result.ok({ type: "absorbed", decisionId: row.id });
   }
-  if (!observationStillOwns(row, observationOrder)) {
+  // A judgment that went into this very row leaves the row the decision.
+  if (
+    target.decisionId === row.id ||
+    !observationStillOwns(row, observationOrder)
+  ) {
     return Result.ok({ type: "superseded", decisionId: row.id });
   }
 
@@ -618,78 +707,80 @@ export const absorbStandaloneSupplementRow = async ({
     });
   }
 
-  const written = await runExclusiveCitationGraphTransaction(
-    scopedDb,
-    async (tx) => {
-      // The row leaves publication: its neighbours are locked with it.
-      await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [row.id] });
-      const locked = (
+  const written = await refusingChain(
+    { decisionId: row.id, judgmentId },
+    async () =>
+      await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
+        const readAt = await lockAbsorptionRowsTx(tx, {
+          rowId: row.id,
+          judgmentId,
+        });
+        // The row is locked above, so this read is the mark the write lands on.
+        const locked = (
+          await tx
+            .select({
+              redactedAt: caseLawDecisions.redactedAt,
+              sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+              withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+            })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, row.id))
+            .limit(1)
+        ).at(0);
+        if (locked === undefined) {
+          return "written";
+        }
+        if (locked.redactedAt !== null) {
+          return "redacted";
+        }
+        // The absorption completes only into a decision that is still there,
+        // and only over the mark its hold names.
+        if (
+          readAt === null ||
+          readAt.decisionId === row.id ||
+          !observationStillOwns(locked, observationOrder) ||
+          locked.withdrawn !== since
+        ) {
+          return "superseded";
+        }
+        // audit: skip — background case-law ingestion; public case-law data
         await tx
-          .select({
-            citationKey: caseLawDecisions.citationKey,
-            sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
-          })
-          .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, row.id))
-          .limit(1)
-      ).at(0);
-      if (locked === undefined) {
+          .delete(caseLawCitations)
+          .where(eq(caseLawCitations.citingDecisionId, row.id));
+        // The row leaves its docket and identities under its resolution write,
+        // which decides again what pointed here and what the docket's other
+        // holders now answer alone; the rest wait, hidden, for the host reopen
+        // drain.
+        await writeDecisionResolution(
+          tx,
+          [row.id],
+          async (rowTx) => {
+            await absorbDecisionRowTx(rowTx, {
+              decisionId: row.id,
+              absorption: { ...readAt, kind, sourceDocumentId },
+              observationOrder,
+            });
+            return { value: undefined, written: writtenDecisions([row]) };
+          },
+          { reopenReason: "supplement-absorbed" },
+        );
+        // The hold is the record the revert reads; an absorption into another
+        // judgment the supplement left holds the row no longer.
+        const hold = {
+          decisionId: row.id,
+          ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+          ownerDecisionId: judgmentId,
+        };
+        await markAbsorptionHoldAbsorbedTx(tx, hold);
+        await releaseOtherAbsorptionHoldsTx(tx, hold);
         return "written";
-      }
-      // The row is locked above, so this read is the mark the write lands on.
-      const mark = (
-        await tx
-          .select({
-            withdrawn: timestampCasToken(caseLawDecisions.textWithdrawnAt),
-          })
-          .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, row.id))
-          .limit(1)
-      ).at(0);
-      // The absorption completes only over the mark its hold names.
-      if (
-        !observationStillOwns(locked, observationOrder) ||
-        mark?.withdrawn !== since
-      ) {
-        return "superseded";
-      }
-      // audit: skip — background case-law ingestion; public case-law data
-      await tx
-        .delete(caseLawCitations)
-        .where(eq(caseLawCitations.citingDecisionId, row.id));
-      // The row leaves its docket and identities under its resolution write,
-      // which decides again what pointed here and what the docket's other
-      // holders now answer alone; the rest wait, hidden, for the host reopen
-      // drain.
-      await writeDecisionResolution(
-        tx,
-        [row.id],
-        async (rowTx) => {
-          await absorbDecisionRowTx(rowTx, {
-            decisionId: row.id,
-            judgmentId,
-            kind,
-            sourceDocumentId,
-            observationOrder,
-          });
-          return { value: undefined, written: writtenDecisions([row]) };
-        },
-        { reopenReason: "supplement-absorbed" },
-      );
-      // The hold is the record the revert reads; an absorption into another
-      // judgment the supplement left holds the row no longer.
-      const hold = {
-        decisionId: row.id,
-        ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
-        ownerDecisionId: judgmentId,
-      };
-      await markAbsorptionHoldAbsorbedTx(tx, hold);
-      await releaseOtherAbsorptionHoldsTx(tx, hold);
-      return "written";
-    },
+      }),
   );
-  if (written === "superseded") {
-    return Result.ok({ type: "superseded", decisionId: row.id });
+  if (Result.isError(written)) {
+    return Result.err(written.error);
   }
-  return Result.ok({ type: "absorbed", decisionId: row.id });
+  return Result.ok({
+    type: written.value === "written" ? "absorbed" : written.value,
+    decisionId: row.id,
+  });
 };

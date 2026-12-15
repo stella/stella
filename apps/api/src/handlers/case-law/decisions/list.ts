@@ -52,6 +52,7 @@ import {
   decodeDecisionDateCursor,
   encodeDecisionDateCursor,
 } from "@/api/lib/case-law/decision-date-order";
+import { publishedDecisionWithinArray } from "@/api/lib/case-law/decision-id-read";
 import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql";
 import {
   decisionPageOffsetSchema,
@@ -76,6 +77,7 @@ import {
   redistributableCaseLawSourceFor,
 } from "@/api/lib/case-law/redistribution";
 import { DECISION_SOURCE_REDISTRIBUTION } from "@/api/lib/case-law/redistribution-sql";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import {
   paginationCursorSchema,
   paginationLimitSchema,
@@ -510,9 +512,7 @@ export const listDecisionsPageQuery = ({
     typed === null
       ? decisionBandWalk(walkOptions)
       : {
-          // The ids as one array the statement computes first: the page is
-          // then read by primary key, never joined against the table.
-          where: sql`${publishedCaseLawDecisions.id} = ANY(ARRAY(${typed}))`,
+          where: publishedDecisionWithinArray(typed),
           orderBy: decisionDateBandOrderBySql(walkOptions.sort, {
             decisionDate: publishedCaseLawDecisions.decisionDate,
             id: publishedCaseLawDecisions.id,
@@ -808,7 +808,7 @@ export const listDecisionsHandler = async (
           headnote: decision.headnote,
           keywords: decision.keywords,
         }),
-        citationCount: decision.citationCount,
+        citationCount: storedCitationCountOf(decision.citationCount),
         createdAt: decision.createdAt,
       };
     }),

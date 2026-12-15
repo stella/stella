@@ -1,6 +1,7 @@
 import type { TransactionOf } from "@/api/db/scoped";
 import { decisionRecordQuery } from "@/api/handlers/case-law/decisions/get";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -14,7 +15,7 @@ const measureQuoteRecord = (seed: CorpusReadBudgetSeed) =>
     build: (tx: TransactionOf<GatedTestDb>) =>
       decisionRecordQuery(
         asTestRaw<CaseLawPublicReadTransaction>(tx),
-        seed.quoteDecisionId,
+        resolvedDecisionIdForTesting(seed.quoteDecisionId),
       ),
     expectedRows: 1,
     ownerDeadlineMs:

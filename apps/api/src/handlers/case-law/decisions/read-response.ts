@@ -41,6 +41,7 @@ import {
   projectReaderTextField,
   readerTextFields,
 } from "@/api/lib/case-law/reader-text-fields";
+import { storedCitationCountSchema } from "@/api/lib/case-law/stored-citation-count";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 import { responseByteBound } from "@/api/lib/search/response-byte-bound";
@@ -248,7 +249,7 @@ const readableDecisionResponseSchema = v.object({
   ),
   decisionDate: nullableBoundedString(DECISION_READER_TEXT_BYTES.decisionDate),
   decisionType: nullableBoundedString(DECISION_READER_TEXT_BYTES.decisionType),
-  citationCount: v.number(),
+  citationCount: storedCitationCountSchema,
   appealReviews: decisionReviewsSchema,
   extractionWarnings: extractionWarningsSchema,
   documentAst: v.unknown(),

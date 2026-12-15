@@ -75,6 +75,7 @@ const source: CorpusPayloadSource = {
 const pointers = [
   {
     documentId: DECISION_ID,
+    anchorPrefix: "",
     owner: caseLawPayloadOwnerFromSelection({
       decisionId: DECISION_ID,
       generation: "fixture",
@@ -165,6 +166,36 @@ describe("readCorpusPassages", () => {
     expect(astReads).toBe(1);
   });
 
+  test("finds a hit on an absorbed row at its place in the decision", async () => {
+    const opening = chunks.at(0);
+    const anchor = opening?.anchorId ?? "";
+    const anchorPrefix = anchor.slice(0, 3);
+    expect(anchorPrefix).toHaveLength(3);
+    const request = {
+      documentId: "absorbed",
+      anchorId: anchor.slice(anchorPrefix.length),
+    };
+
+    const results = await readCorpusPassages({
+      requests: [request],
+      pointers: pointers.map((pointer) => ({
+        ...pointer,
+        documentId: request.documentId,
+        anchorPrefix,
+      })),
+      source,
+    });
+
+    expect(results).toEqual([
+      {
+        status: "found",
+        documentId: request.documentId,
+        seq: opening?.seq ?? -1,
+        text: opening?.text ?? "",
+      },
+    ]);
+  });
+
   test("reads the payloads concurrently, up to the limit", async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -191,6 +222,7 @@ describe("readCorpusPassages", () => {
       })),
       pointers: documentIds.map((documentId) => ({
         documentId,
+        anchorPrefix: "",
         owner: caseLawPayloadOwnerFromSelection({
           decisionId: documentId,
           generation: "fixture",
@@ -235,6 +267,7 @@ describe("readCorpusPassages", () => {
       requests: [{ documentId: DECISION_ID, anchorId: null }],
       pointers: packed.map((pointer) => ({
         ...pointer,
+        anchorPrefix: "",
         owner: caseLawPayloadOwnerFromSelection({
           decisionId: pointer.documentId,
           generation: "fixture",

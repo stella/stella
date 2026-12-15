@@ -15,6 +15,7 @@ import type { Transaction } from "@/api/db/types";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { CITATION_DIGEST_TOP_CITING } from "@/api/handlers/case-law/decisions/citation-digest";
 import {
+  absorbedOutgoingSummaryQuery,
   decisionCitationPageQuery,
   decisionCitationStatsStateQuery,
   decisionCitationSummaryQuery,
@@ -28,7 +29,6 @@ import {
 } from "@/api/handlers/case-law/decisions/get";
 import { listDecisionsPageQuery } from "@/api/handlers/case-law/decisions/list";
 import {
-  absorbedCitationCountSql,
   decisionIdsByIdentityQuery,
   servableCandidateRevisionsStatement,
   unresolvedCandidateDecisionRowsStatement,
@@ -68,7 +68,11 @@ import {
   decisionPageSql,
   ID_PAGE_SIZE,
 } from "@/api/lib/case-law/provision-state-backfill/backfill";
-import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
+import {
+  CASE_LAW_SURFACE_COUNTRIES,
+  decisionsAbsorbedIntoQuery,
+  resolvedDecisionIdForTesting,
+} from "@/api/lib/case-law/public-subject";
 import {
   SITEMAP_RANGE_ROWS,
   SITEMAP_RANGE_ROWS_CEILING,
@@ -226,15 +230,21 @@ const KEY_REOPEN_PLAN_PAGE = {
     }) ?? panic("The query-plan jurisdiction must reach citations"),
   size: citationPageSize,
 } as const;
+const sampleResolvedDecisionId = resolvedDecisionIdForTesting(
+  QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+);
+
 /** The sample decision as its work's only version. */
 const sampleWork: DecisionWork = {
   subjectId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
   manifestationIds: [QUERY_PLAN_SAMPLE.caseLaw.decisionId],
+  absorbedIds: [],
 };
 /** Three versions: the read shape of a judgment held in several languages. */
 const sampleMultilingualWork: DecisionWork = {
   subjectId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
   manifestationIds: QUERY_PLAN_SAMPLE.caseLaw.candidateIds.slice(0, 3),
+  absorbedIds: [],
 };
 /** A raw `$1` statement with its one parameter bound, as a Drizzle query. */
 const withFirstParameter = (text: string, value: string): SQLWrapper => {
@@ -373,19 +383,6 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.live-legacy-raw-probe"],
   },
   {
-    // A search hit counts the citations that name rows absorbed into it:
-    // one seek of their partial index, then the citations of each row.
-    id: "case-law.search-hit-absorbed-citations",
-    class: "point",
-    role: "public-law-reader",
-    build: () =>
-      sql`SELECT (${absorbedCitationCountSql(
-        sql`${QUERY_PLAN_SAMPLE.caseLaw.decisionId}::uuid`,
-      )}) AS absorbed_citations`,
-    seed: "case-law",
-    contract: planContracts["case-law.search-hit-absorbed-citations"],
-  },
-  {
     id: "case-law.ecli-identity",
     class: "point",
     role: "public-law-reader",
@@ -402,6 +399,17 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "case-law",
     contract: planContracts["case-law.ecli-identity"],
+  },
+  {
+    // What users saved on rows absorbed into a decision shows on the
+    // decision: the read of those rows seeks their partial index.
+    id: "case-law.decisions-absorbed-into",
+    class: "point",
+    role: "public-law-reader",
+    build: (tx) =>
+      decisionsAbsorbedIntoQuery(tx, [QUERY_PLAN_SAMPLE.caseLaw.decisionId]),
+    seed: "case-law",
+    contract: planContracts["case-law.decisions-absorbed-into"],
   },
   {
     // A docket reads its whole case file: every stored spelling a member can
@@ -630,8 +638,7 @@ export const QUERY_PLAN_REGISTRY = [
     id: PUBLIC_LAW_SHARED_QUERY.caseLawDecisionTextPresence,
     class: "point",
     role: "public-law-reader",
-    build: (tx) =>
-      decisionTextPresenceQuery(tx, QUERY_PLAN_SAMPLE.caseLaw.decisionId),
+    build: (tx) => decisionTextPresenceQuery(tx, sampleResolvedDecisionId),
     seed: "case-law",
     contract:
       planContracts[PUBLIC_LAW_SHARED_QUERY.caseLawDecisionTextPresence],
@@ -640,8 +647,7 @@ export const QUERY_PLAN_REGISTRY = [
     id: PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
     class: "point",
     role: "public-law-reader",
-    build: (tx) =>
-      decisionRecordQuery(tx, QUERY_PLAN_SAMPLE.caseLaw.decisionId),
+    build: (tx) => decisionRecordQuery(tx, sampleResolvedDecisionId),
     seed: "case-law",
     contract: planContracts[PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead],
   },
@@ -894,6 +900,22 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.citation-summary-exact"],
   },
   {
+    // Read beside the exact projection: the work's outgoing citations of
+    // absorbed rows, each far end by primary key and the rows absorbed into
+    // its decision by their partial index.
+    id: "case-law.citation-summary-absorbed",
+    class: "aggregate",
+    role: "public-law-reader",
+    build: (tx) =>
+      absorbedOutgoingSummaryQuery({
+        work: sampleWork,
+        countries: CASE_LAW_SURFACE_COUNTRIES.search,
+        tx,
+      }),
+    seed: "case-law",
+    contract: planContracts["case-law.citation-summary-absorbed"],
+  },
+  {
     id: "case-law.top-citing-decisions",
     class: "aggregate",
     role: "public-law-reader",
@@ -917,7 +939,7 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "public-law-reader",
     build: (tx) =>
-      decisionWorkQuery(tx, QUERY_PLAN_SAMPLE.caseLaw.decisionId).limit(
+      decisionWorkQuery(tx, sampleResolvedDecisionId).limit(
         boundedReadLimit(DECISION_WORK_MANIFESTATIONS_MAX),
       ),
     seed: "case-law",

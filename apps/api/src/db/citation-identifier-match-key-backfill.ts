@@ -53,10 +53,6 @@ const COLUMNS = {
   citationKey: sql.raw('"citation_key"'),
 };
 
-const CITATION_MATCH_KEY_PENDING = render(
-  citationIdentifierMatchKeyPendingSql(COLUMNS),
-);
-
 const STORED_KEY = render(citationIdentifierMatchKeySql(COLUMNS));
 
 /**
@@ -65,10 +61,10 @@ const STORED_KEY = render(citationIdentifierMatchKeySql(COLUMNS));
  */
 export const CITATION_MATCH_KEY_WALK = {
   relation: "public.case_law_citations",
-  pending: CITATION_MATCH_KEY_PENDING,
   pick: {
     kind: "pendingIndex",
     pageIndex: "case_law_citations_identifier_match_key_pending_idx",
+    indexed: render(citationIdentifierMatchKeyPendingSql(COLUMNS)),
   },
   set: `identifier_match_key = ${STORED_KEY}`,
 } as const satisfies PendingRowWalkTarget;
@@ -82,7 +78,6 @@ const createCitationIdentifierMatchKeyBackfill = ({
       name: "citation-identifier-match-key",
       introducedBy: CITATION_IDENTIFIER_MATCH_KEY_MIGRATION,
       tableName: "case_law_citations",
-      pending: CITATION_MATCH_KEY_PENDING,
       reason: "citations stored before their match key await it",
       batchSize,
       walk: {

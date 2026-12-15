@@ -81,6 +81,7 @@ import {
   publicationCoverageBasisField,
 } from "@/api/lib/case-law/publication-coverage-contract";
 import { DECISION_QUERY_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
+import { storedCitationCountSchema } from "@/api/lib/case-law/stored-citation-count";
 import { MANAGED_AI_RESIDENCIES } from "@/api/lib/chat/ai-data-policy";
 import { publicReadRunningFields } from "@/api/lib/chat/projection-fields";
 import {
@@ -1890,10 +1891,11 @@ const doctrineSummaryProjection = v.variant("status", [
 const caseLawCitationSummaryProjection = v.strictObject({
   citedBy: v.strictObject({
     doctrineCounts: doctrineSummaryProjection,
-    // Citing references: a decision citing this one twice counts twice.
-    count: v.number(),
-    // A lower-bound count. Ranking precision is carried independently by top.
-    capped: v.optional(v.literal(true)),
+    // The decision's stored count, or `not_counted` before its first.
+    count: storedCitationCountSchema,
+    // The polarity counts are lower bounds; the count above never is.
+    // Ranking precision is carried independently by top.
+    polarityCapped: v.optional(v.literal(true)),
     polarity: v.optional(citationTreatmentCountsProjection),
     top: v.variant("precision", [
       projectionBranch(

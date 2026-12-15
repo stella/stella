@@ -66,6 +66,7 @@ import type {
 } from "@/api/lib/case-law/citation-vocabulary";
 import { GRAPH_DIRECTION } from "@/api/lib/case-law/citation-vocabulary";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import {
   DECISION_ROW_AST_VERSION_CHANGED,
   readCachedDecisionRowAst,
@@ -85,8 +86,14 @@ import type {
   DecisionPayloadRead,
 } from "@/api/lib/case-law/decision-versioned-payload";
 import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
-import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import type {
+  RedistributableDecisionSubject,
+  ResolvedDecisionId,
+} from "@/api/lib/case-law/public-subject";
+import {
+  publishedRowIds,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 import {
@@ -162,7 +169,8 @@ type DecisionCitationsPage = {
 export type DecisionCitationsRead =
   | {
       type: "page";
-      decisionId: SafeId<"caseLawDecision">;
+      /** The decision the requested id opened. */
+      decisionId: ResolvedDecisionId;
       page: DecisionCitationsPage;
     }
   | { type: "invalid_cursor" }
@@ -207,7 +215,7 @@ type PassageSourcePointer = {
 
 export const readPassageSourcePointers = async (
   tx: CaseLawPublicReadTransaction,
-  ids: readonly SafeId<"caseLawDecision">[],
+  ids: readonly ResolvedDecisionId[],
   countries: readonly string[],
 ): Promise<PassageSourcePointer[]> => {
   if (ids.length === 0) {
@@ -234,7 +242,7 @@ export const readPassageSourcePointers = async (
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, [...ids]),
+        publishedDecisionAmong(ids),
         inArray(publishedCaseLawDecisions.country, [...countries]),
         decisionTextCompletionGate,
         // A decision whose text is not shown has no passage source at all,
@@ -455,7 +463,7 @@ const readCitationAdmission = async ({
   const { fresh, tombstones } = await caseLawDb(async (tx) => ({
     fresh: await readPassageSourcePointers(
       tx,
-      pointers.map(({ id }) => id),
+      publishedRowIds(pointers.map(({ id }) => id)),
       countries,
     ),
     tombstones: await (readTombstones ?? corpusTombstoneReaderForTx(tx))(
@@ -957,7 +965,7 @@ export const prepareDecisionCitations = async ({
   ];
   const sources = await readPassageSourcePointers(
     subject.tx,
-    citingIds,
+    publishedRowIds(citingIds),
     subject.countries,
   );
   const [permission] = await subject.tx

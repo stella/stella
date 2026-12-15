@@ -15,6 +15,7 @@ import type { PublicHandlerConfig } from "@/api/lib/api-handlers";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readDecisionAnchorRedirects } from "@/api/lib/case-law/decision-anchor-redirects";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 /**
@@ -75,7 +76,7 @@ export const createReadDecisionAnchorRedirectsHandler = (
     locate: ({ params: { decisionId } }) => ({ kind: "id", id: decisionId }),
     read: async ({ id, tx }, { body: { anchors } }) => ({
       items: await readDecisionAnchorRedirects(tx, {
-        decisionId: id,
+        decisionId: decisionIdOf(id),
         anchors,
       }),
     }),

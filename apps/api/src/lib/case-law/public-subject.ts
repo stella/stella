@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] resolves the ids public reads name; citation extraction calls nothing here.
 /**
  * The publication gate for public decision reads, by construction.
  *
@@ -23,8 +24,8 @@
  * the gate's and the handler's — sees that one state.
  */
 import { panic } from "better-result";
-import type { SQL } from "drizzle-orm";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
 
 import {
   DECISION_READ_RESOLUTION,
@@ -44,19 +45,100 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import {
+  absorbedAnchorPrefix,
+  DECISION_ABSORBED_ROWS_MAX,
+  decisionAbsorbedIntoSql,
   decisionAbsorptionSql,
   readDecisionAbsorption,
-  supplementAnchorPrefix,
 } from "@/api/lib/case-law/decision-absorption";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
+import type {
+  SavedDecisionAddress,
+  SavedDecisionAddresses,
+} from "@/api/lib/case-law/saved-decision-addresses";
 import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import { storedObservationIsListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
+import { isLocalTestRun } from "@/api/runtime-mode";
 
 /** Module-private, so the subject type is constructible only below. */
 const REDISTRIBUTABLE: unique symbol = Symbol("redistributableDecisionSubject");
+
+declare const resolvedDecisionIdBrand: unique symbol;
+
+/**
+ * A decision id after the absorption hop: the row a read by the id a
+ * request or saved record named reads. Only this module makes one
+ * (`resolveDecisionIds`, and the gate's subject), and the per-id read
+ * helpers take one, so a read by a bare id does not typecheck.
+ *
+ * The type is opaque: it is no string and no `SafeId`, so `id as
+ * ResolvedDecisionId` does not compile either. Its id, for another table's
+ * key or a response, is `decisionIdOf`.
+ */
+export type ResolvedDecisionId = {
+  readonly [resolvedDecisionIdBrand]: "caseLawDecision";
+};
+
+// Called only where this module followed the hop; the brand records that.
+const markResolved: (
+  id: SafeId<"caseLawDecision"> | ResolvedDecisionId,
+) => asserts id is ResolvedDecisionId = () => {
+  // The hop is the caller's; nothing remains to check at runtime.
+};
+
+const resolvedIdOf = (id: SafeId<"caseLawDecision">): ResolvedDecisionId => {
+  markResolved(id);
+  return id;
+};
+
+// Every resolved id was made from one above, so its value is an id.
+const markDecisionId: (
+  id: SafeId<"caseLawDecision"> | ResolvedDecisionId,
+) => asserts id is SafeId<"caseLawDecision"> = () => {
+  // Nothing to check at runtime: the brand has no representation.
+};
+
+/**
+ * The id itself, for a key of another table, a response or a comparison. It
+ * is a plain id again: a read by it states no condition on a decision table.
+ */
+export const decisionIdOf = (
+  id: ResolvedDecisionId,
+): SafeId<"caseLawDecision"> => {
+  markDecisionId(id);
+  return id;
+};
+
+/**
+ * Ids a read of the corpus returned (a search candidate, a citing decision,
+ * the version that printed a citation, the row an index entry is written
+ * for), as against an address a request, a saved record or a tool call named.
+ * Each names a row that was
+ * published when it was read, so nothing is followed: should the row have
+ * been absorbed since, a published read of it returns nothing and the result
+ * drops out, rather than showing a second time as the decision it went into.
+ * `scripts/decision-id-read-guard.ts` names the modules that hold such ids.
+ */
+export const publishedRowIds = (
+  ids: readonly SafeId<"caseLawDecision">[],
+): ResolvedDecisionId[] => ids.map(resolvedIdOf);
+
+/**
+ * The brand for a stubbed gate result in a test that reads no corpus.
+ * Outside a local test run it panics, so only the resolver hands out the
+ * brand to running code.
+ */
+export const resolvedDecisionIdForTesting = (
+  id: SafeId<"caseLawDecision">,
+): ResolvedDecisionId => {
+  if (!isLocalTestRun()) {
+    panic("resolvedDecisionIdForTesting is only available to local test runs.");
+  }
+  return resolvedIdOf(id);
+};
 
 /** How the requested address reached the subject. */
 type DecisionSubjectResolution = DecisionReadResolution<
@@ -71,7 +153,7 @@ type DecisionSubjectResolution = DecisionReadResolution<
  * snapshot; see the module comment.
  */
 export type RedistributableDecisionSubject = {
-  readonly id: SafeId<"caseLawDecision">;
+  readonly id: ResolvedDecisionId;
   readonly resolution: DecisionSubjectResolution;
   readonly tx: CaseLawPublicReadTransaction;
   /**
@@ -97,7 +179,7 @@ const subjectOf = ({
   tx,
   countries,
 }: SubjectOfOptions): RedistributableDecisionSubject => ({
-  id,
+  id: resolvedIdOf(id),
   resolution,
   tx,
   countries,
@@ -218,6 +300,54 @@ type LocatedRow = NonNullable<Awaited<ReturnType<typeof selectLocatedRow>>>;
 
 const isRetired = (row: LocatedRow): boolean => row.canonicalId !== row.id;
 
+/** One absorbed row and the decision its address opens. */
+export type AbsorbedDecisionHop = {
+  /** The absorbed row a saved record names. */
+  absorbedId: SafeId<"caseLawDecision">;
+  /** The decision it went into, as the record names it. */
+  decisionId: SafeId<"caseLawDecision">;
+  /** The prefix an anchor into the absorbed row takes in that decision. */
+  anchorPrefix: string;
+};
+
+/** The columns the hop is decided on. */
+type AbsorbedRow = Pick<LocatedRow, "id" | "published" | "absorption">;
+
+/**
+ * The one hop rule: a row is absorbed only while unpublished and carrying a
+ * valid record, and its id then reads the decision the record names. One
+ * hop is always the last: the absorption moves the records that named a row
+ * it absorbs, and a trigger refuses a record that names an absorbed row
+ * (`supplement-absorption.ts`).
+ */
+const hopOf = (row: AbsorbedRow): AbsorbedDecisionHop | null => {
+  if (row.published) {
+    return null;
+  }
+  const absorption = readDecisionAbsorption(row.absorption);
+  return absorption === null
+    ? null
+    : {
+        absorbedId: row.id,
+        decisionId: absorption.decisionId,
+        anchorPrefix: absorbedAnchorPrefix(absorption),
+      };
+};
+
+const hopsOf = (rows: readonly AbsorbedRow[]): AbsorbedDecisionHop[] =>
+  rows.flatMap((row) => {
+    const hop = hopOf(row);
+    return hop === null ? [] : [hop];
+  });
+
+const absorbedResolution = (
+  hop: AbsorbedDecisionHop,
+): DecisionSubjectResolution => ({
+  type: DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT,
+  absorbedDecisionId: hop.absorbedId,
+  anchorPrefix: hop.anchorPrefix,
+});
+
 /** Whether the row is public under its own id; a retired copy never is. */
 const isPublic = (row: LocatedRow, countries: readonly string[]): boolean => {
   if (
@@ -304,31 +434,56 @@ const resolveSubjectIn = async (
         })
       : null;
   }
-  const absorption = readDecisionAbsorption(row.absorption);
-  if (absorption === null) {
+  const hop = hopOf(row);
+  if (hop === null) {
     return null;
   }
   return await resolveMoved({
     tx,
-    movedTo: absorption.decisionId,
-    resolution: {
-      type: DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT,
-      absorbedDecisionId: row.id,
-      anchorPrefix: supplementAnchorPrefix(absorption),
-    },
+    movedTo: hop.decisionId,
+    resolution: absorbedResolution(hop),
     countries,
   });
 };
 
 /**
- * Gate many decisions, named by id, in one statement and read them in the
- * same snapshot.
+ * The absorbed row whose address opened a subject, and how an anchor into
+ * the row reads in the subject; null for a subject read at its own address.
+ * What is saved through that address is stored under the row
+ * (`storedMarkAddress`).
+ */
+export const openedThroughOf = ({
+  resolution,
+}: Pick<
+  RedistributableDecisionSubject,
+  "resolution"
+>): SavedDecisionAddress | null =>
+  resolution.type === DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
+    ? {
+        id: resolution.absorbedDecisionId,
+        anchorPrefix: resolution.anchorPrefix,
+      }
+    : null;
+
+/** The id a request named for a subject: the absorbed row's, after a hop. */
+export const requestedIdOf = (
+  subject: RedistributableDecisionSubject,
+): SafeId<"caseLawDecision"> =>
+  subject.resolution.type === DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
+    ? subject.resolution.absorbedDecisionId
+    : decisionIdOf(subject.id);
+
+/**
+ * Gate many decisions, named by id, and read them in the same snapshot.
  *
- * Only a decision published under its own id passes. The id of an absorbed
- * supplement or a retired copy resolves through the decision it moved to, one
- * at a time, which is `withRedistributableSubject`'s job; a batch caller that
- * names one gets no subject for it, the same answer as a missing or
- * restricted decision.
+ * A decision published under its own id passes as itself. An absorbed row's
+ * id follows its record one hop to the canonical copy of the decision it went
+ * into, as `withRedistributableSubject` does, and passes only when that copy
+ * passes the gate: its subject is that copy, with the resolution naming the
+ * requested id (`requestedIdOf`). Several requested ids can share one subject
+ * decision. A retired copy's own id resolves one at a time, which is
+ * `withRedistributableSubject`'s job; a batch caller that names one gets no
+ * subject for it, the same answer as a missing or restricted decision.
  */
 export const withRedistributableDecisions = async <T>(
   caseLawDb: CaseLawPublicReadDb,
@@ -346,18 +501,57 @@ export const withRedistributableDecisions = async <T>(
               tx,
               inArray(unredactedCaseLawDecisions.id, [...ids]),
             );
-      return await read(
-        rows
-          .filter((row) => isPublic(row, countries))
-          .map((row) =>
-            subjectOf({
-              id: row.id,
-              resolution: { type: DECISION_READ_RESOLUTION.DIRECT },
+      const direct = rows
+        .filter((row) => isPublic(row, countries))
+        .map((row) =>
+          subjectOf({
+            id: row.id,
+            resolution: { type: DECISION_READ_RESOLUTION.DIRECT },
+            tx,
+            countries,
+          }),
+        );
+      // A retired row answers through its canonical copy only one at a time.
+      const absorbed = hopsOf(rows.filter((row) => !isRetired(row)));
+      const targetIds = [...new Set(absorbed.map((hop) => hop.decisionId))];
+      // A hop's decision may itself be a retired copy; its canonical copy is
+      // the one gated, as in `resolveMoved`. Aliases are stored flattened, so
+      // one lookup is the end of the chain.
+      const canonicalOf = new Map(
+        (targetIds.length === 0
+          ? []
+          : await selectLocatedRows(
               tx,
-              countries,
-            }),
-          ),
+              inArray(unredactedCaseLawDecisions.id, targetIds),
+            )
+        ).map((target) => [target.id, target.canonicalId]),
       );
+      const canonicalIds = [...new Set(canonicalOf.values())];
+      const publicTargets = new Set<string>(
+        (canonicalIds.length === 0
+          ? []
+          : await selectLocatedRows(
+              tx,
+              inArray(unredactedCaseLawDecisions.id, canonicalIds),
+            )
+        )
+          .filter((target) => isPublic(target, countries))
+          .map((target) => target.id),
+      );
+      const followed = absorbed.flatMap((hop) => {
+        const canonicalId = canonicalOf.get(hop.decisionId);
+        return canonicalId !== undefined && publicTargets.has(canonicalId)
+          ? [
+              subjectOf({
+                id: canonicalId,
+                resolution: absorbedResolution(hop),
+                tx,
+                countries,
+              }),
+            ]
+          : [];
+      });
+      return await read([...direct, ...followed]);
     },
     { isolation: "repeatable-read" },
   );
@@ -393,6 +587,261 @@ export const withRedistributableSubject = async <T>(
     { isolation: "repeatable-read" },
   );
 
+/*
+ * Absorbed rows, both ways. An absorbed row keeps its id, so what users saved
+ * on it still names that id; reads follow the record instead of re-pointing
+ * the saved rows. Forward: an id to the decision its address opens. Reverse:
+ * a decision to the ids absorbed into it. One hop, as the gate above follows
+ * it, and only to a decision that is published.
+ */
+
+/** These reads only select, so any public-read statement scope may run them. */
+type AbsorbedReadTransaction = Pick<CaseLawPublicReadTransaction, "select">;
+
+const absorbedRowColumns = {
+  id: unredactedCaseLawDecisions.id,
+  published: sql<boolean>`${publishedCaseLawDecisionFor(unredactedCaseLawDecisions)}`,
+  absorption: decisionAbsorptionSql(unredactedCaseLawDecisions.metadata),
+};
+
+/** How one id a request or saved record named reads. */
+export type DecisionIdResolution = {
+  /** The id as named. */
+  readonly requestedId: SafeId<"caseLawDecision">;
+  /** The row a read by it reads: the decision an absorbed row went into, else the id itself. */
+  readonly decisionId: ResolvedDecisionId;
+  /** The hop, for an absorbed row; null for an id that reads as itself. */
+  readonly hop: AbsorbedDecisionHop | null;
+};
+
+/**
+ * The resolver: every read by a decision id goes through here. Each named id
+ * maps to the row its reads read, one hop through `hopOf`, in one statement
+ * on the absorbed rows only. Whether that row is published, withdrawn or
+ * public is the reader's question, asked of the resolved id: a withdrawal of
+ * the decision an absorbed row went into reaches the row's saved copies,
+ * and an id whose decision is gone reads as nothing rather than as itself.
+ */
+export const resolveDecisionIds = async (
+  tx: AbsorbedReadTransaction,
+  ids: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlyMap<SafeId<"caseLawDecision">, DecisionIdResolution>> => {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) {
+    return new Map();
+  }
+  const hops = new Map(
+    hopsOf(
+      await tx
+        .select(absorbedRowColumns)
+        .from(unredactedCaseLawDecisions)
+        .where(
+          and(
+            inArray(unredactedCaseLawDecisions.id, unique),
+            isNotNull(
+              decisionAbsorbedIntoSql(unredactedCaseLawDecisions.metadata),
+            ),
+          ),
+        )
+        .limit(unique.length),
+    ).map((hop) => [hop.absorbedId, hop]),
+  );
+  return new Map(
+    unique.map((requestedId) => {
+      const hop = hops.get(requestedId) ?? null;
+      return [
+        requestedId,
+        {
+          requestedId,
+          decisionId: resolvedIdOf(hop?.decisionId ?? requestedId),
+          hop,
+        },
+      ];
+    }),
+  );
+};
+
+/** The distinct rows a set of resolutions reads. */
+export const resolvedDecisionIdsOf = (
+  resolutions: ReadonlyMap<SafeId<"caseLawDecision">, DecisionIdResolution>,
+): ResolvedDecisionId[] => [
+  ...new Set([...resolutions.values()].map(({ decisionId }) => decisionId)),
+];
+
+/** Which of the resolved rows are published decisions. */
+export const readPublishedResolvedIds = async (
+  tx: AbsorbedReadTransaction,
+  ids: readonly ResolvedDecisionId[],
+): Promise<ReadonlySet<ResolvedDecisionId>> => {
+  const unique = [...new Set(ids.map(decisionIdOf))];
+  if (unique.length === 0) {
+    return new Set();
+  }
+  const rows = await tx
+    .select({ id: unredactedCaseLawDecisions.id })
+    .from(unredactedCaseLawDecisions)
+    .where(
+      and(
+        inArray(unredactedCaseLawDecisions.id, unique),
+        publishedCaseLawDecisionFor(unredactedCaseLawDecisions),
+      ),
+    )
+    .limit(unique.length);
+  return new Set(rows.map(({ id }) => resolvedIdOf(id)));
+};
+
+/**
+ * The rows absorbed into the named decisions, as one statement. It filters
+ * and orders on `decisionAbsorbedIntoSql`, the expression of
+ * `case_law_decisions_absorbed_into_idx`, so it seeks that index.
+ */
+export const decisionsAbsorbedIntoQuery = (
+  tx: AbsorbedReadTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): SQLWrapper & PromiseLike<AbsorbedRow[]> => {
+  const absorbedInto = decisionAbsorbedIntoSql(
+    unredactedCaseLawDecisions.metadata,
+  );
+  return tx
+    .select(absorbedRowColumns)
+    .from(unredactedCaseLawDecisions)
+    .where(inArray(absorbedInto, [...decisionIds]))
+    .orderBy(absorbedInto, unredactedCaseLawDecisions.id)
+    .limit(decisionIds.length * DECISION_ABSORBED_ROWS_MAX);
+};
+
+/**
+ * Forward, inside a statement: the decision the row a column names went into,
+ * null for any row that is not absorbed. Joined laterally; whether that
+ * decision is published is the statement's question. The condition does not
+ * state that the row is absorbed: the absorbed-row index would then serve it,
+ * walked whole for one id, in place of the primary key.
+ */
+export const absorbedRowLookup = (
+  tx: AbsorbedReadTransaction,
+  decisionId: SQLWrapper,
+) =>
+  tx
+    .select({
+      decisionId: sql<
+        SafeId<"caseLawDecision">
+      >`${decisionAbsorbedIntoSql(unredactedCaseLawDecisions.metadata)}::uuid`.as(
+        "absorbed_into",
+      ),
+    })
+    .from(unredactedCaseLawDecisions)
+    .where(
+      and(
+        eq(unredactedCaseLawDecisions.id, decisionId),
+        not(publishedCaseLawDecisionFor(unredactedCaseLawDecisions)),
+      ),
+    )
+    .limit(1)
+    .as("absorbed_row");
+
+/**
+ * Forward: each named id that is an absorbed row, to the decision it went
+ * into, keyed by the named id. An id that is not absorbed, or whose decision
+ * is not published, is absent.
+ */
+export const readAbsorbedDecisionTargets = async (
+  tx: AbsorbedReadTransaction,
+  ids: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlyMap<SafeId<"caseLawDecision">, ResolvedDecisionId>> => {
+  const followed = [...(await resolveDecisionIds(tx, ids)).values()].filter(
+    ({ hop }) => hop !== null,
+  );
+  if (followed.length === 0) {
+    return new Map();
+  }
+  const published = await readPublishedResolvedIds(
+    tx,
+    followed.map(({ decisionId }) => decisionId),
+  );
+  return new Map(
+    followed.flatMap(({ requestedId, decisionId }) =>
+      published.has(decisionId) ? [[requestedId, decisionId] as const] : [],
+    ),
+  );
+};
+
+/** Reverse: every row absorbed into the named decisions. */
+export const readDecisionsAbsorbedInto = async (
+  tx: AbsorbedReadTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<readonly AbsorbedDecisionHop[]> => {
+  const unique = [...new Set(decisionIds)];
+  if (unique.length === 0) {
+    return [];
+  }
+  return hopsOf(await decisionsAbsorbedIntoQuery(tx, unique));
+};
+
+/**
+ * The addresses shown on `decisionId`, the decision a reader has open: its
+ * own id and every row absorbed into it.
+ */
+const addressesOf = (
+  decisionId: ResolvedDecisionId,
+  absorbed: readonly AbsorbedDecisionHop[],
+): SavedDecisionAddresses => {
+  const id = decisionIdOf(decisionId);
+  return {
+    decisionId,
+    addresses: [
+      { id, anchorPrefix: "" },
+      ...absorbed
+        .filter((hop) => hop.decisionId === id && hop.absorbedId !== id)
+        .map(({ absorbedId, anchorPrefix }) => ({
+          id: absorbedId,
+          anchorPrefix,
+        })),
+    ],
+  };
+};
+
+export const savedAddressesOfDecision = async (
+  tx: AbsorbedReadTransaction,
+  decisionId: ResolvedDecisionId,
+): Promise<SavedDecisionAddresses> =>
+  addressesOf(
+    decisionId,
+    await readDecisionsAbsorbedInto(tx, [decisionIdOf(decisionId)]),
+  );
+
+/**
+ * For each named id, the addresses shown on the decision it opens: the id
+ * itself when it is not absorbed into a published decision, else that
+ * decision. Two reads for the whole set.
+ */
+export const savedAddressesOpenedByEach = async (
+  tx: AbsorbedReadTransaction,
+  requestedIds: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlyMap<SafeId<"caseLawDecision">, SavedDecisionAddresses>> => {
+  const unique = [...new Set(requestedIds)];
+  const targets = await readAbsorbedDecisionTargets(tx, unique);
+  const opened = (id: SafeId<"caseLawDecision">) =>
+    targets.get(id) ?? resolvedIdOf(id);
+  const absorbed = await readDecisionsAbsorbedInto(
+    tx,
+    unique.map((id) => decisionIdOf(opened(id))),
+  );
+  return new Map(
+    unique.map((id) => [id, addressesOf(opened(id), absorbed)] as const),
+  );
+};
+
+/**
+ * The addresses shown on the decision `requestedId` opens: the requested id
+ * itself when it is not absorbed, else the decision it went into.
+ */
+export const savedAddressesOpenedBy = async (
+  tx: AbsorbedReadTransaction,
+  requestedId: SafeId<"caseLawDecision">,
+): Promise<SavedDecisionAddresses> =>
+  (await savedAddressesOpenedByEach(tx, [requestedId])).get(requestedId) ??
+  panic("Every named id opens a decision");
+
 /** Pending-text aggregates expose counts without publishing listing-only rows. */
 export const readPendingTextCountsBySource = async (
   tx: CaseLawPublicReadTransaction,
@@ -413,6 +862,8 @@ export const readPendingTextCountsBySource = async (
         eq(unredactedCaseLawDecisions.sourceId, caseLawSources.id),
         isNull(unredactedCaseLawDecisions.fulltext),
         storedObservationIsListingOnly(unredactedCaseLawDecisions.metadata),
+        // An absorbed row awaits no text: the decision it went into holds it.
+        isNull(decisionAbsorbedIntoSql(unredactedCaseLawDecisions.metadata)),
       ),
     )
     .where(

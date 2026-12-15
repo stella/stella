@@ -23,16 +23,19 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import { publishedDecisionIs } from "@/api/lib/case-law/decision-id-read";
 import {
   decisionTextAvailabilitySelection,
   decisionTextShown,
 } from "@/api/lib/case-law/decision-text-availability";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   publisherHeadnoteMetadataSql,
   publisherKeywordsMetadataSql,
 } from "@/api/lib/case-law/publisher-summary";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import type {
   UnbackedProjectionKeys,
@@ -186,7 +189,7 @@ export const readDecisionSummary = async (
     subject.tx
       .select(DECISION_SUMMARY_COLUMNS)
       .from(publishedCaseLawDecisions)
-      .where(eq(publishedCaseLawDecisions.id, subject.id))
+      .where(publishedDecisionIs(subject.id))
       .limit(1)
       .then((rows) => rows.at(0)),
     subject.tx
@@ -194,7 +197,7 @@ export const readDecisionSummary = async (
       .from(caseLawDecisionIdentifiers)
       .where(
         and(
-          eq(caseLawDecisionIdentifiers.decisionId, subject.id),
+          eq(caseLawDecisionIdentifiers.decisionId, decisionIdOf(subject.id)),
           eq(
             caseLawDecisionIdentifiers.type,
             DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
@@ -227,7 +230,7 @@ export const readDecisionSummary = async (
         ? { headnote: decision.headnote, keywords: decision.keywords }
         : { headnote: null, keywords: null },
     ),
-    citationCount: decision.citationCount,
+    citationCount: storedCitationCountOf(decision.citationCount),
     publication: publication?.value ?? null,
   });
 };

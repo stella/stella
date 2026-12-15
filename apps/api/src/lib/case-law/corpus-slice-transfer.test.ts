@@ -78,7 +78,7 @@ const snapshotDatabase = (committedIds: Set<string>) => {
               snapshot = new Set(committedIds);
               return [];
             }
-            if (query.includes("FROM case_law_published_decisions t")) {
+            if (query.includes("row_to_json(d)")) {
               const row = decisionRows
                 .filter(({ id }) => visible().has(id))
                 .at(decisionPage);

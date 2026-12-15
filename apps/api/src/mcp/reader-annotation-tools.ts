@@ -32,6 +32,11 @@ import {
   resolveAnnotationTarget,
 } from "@/api/handlers/legal-reader/annotations/document-blocks";
 import { locatePassages } from "@/api/handlers/legal-reader/annotations/locate.logic";
+import { storedMarkAddress } from "@/api/lib/case-law/saved-decision-addresses";
+import type {
+  SavedDecisionAddress,
+  SavedDecisionAddresses,
+} from "@/api/lib/case-law/saved-decision-addresses";
 import {
   CREATE_READER_ANNOTATION_PROJECTION,
   DELETED_TRUE_PROJECTION,
@@ -146,6 +151,12 @@ const unreadableTarget = (targetId: string): InternalToolErrorResult => {
 type TargetAccessResult =
   | {
       status: "available";
+      /** The document the gate opened, whose blocks marks are placed on. */
+      targetId: string;
+      /** The absorbed row whose address opened it; null at its own address. */
+      openedThrough: SavedDecisionAddress | null;
+      /** A decision's addresses whose marks show on it; null for a statute. */
+      savedAddresses: SavedDecisionAddresses | null;
       loadBlocks: () => Promise<VersionStructure>;
       loadTextPieces: () => Promise<AnnotationTextRead>;
       resolveHeldAnchors: (
@@ -188,6 +199,9 @@ const resolveTargetForAgent = async ({
     case "available":
       return {
         status: "available",
+        targetId: access.value.targetId,
+        openedThrough: access.value.openedThrough,
+        savedAddresses: access.value.savedAddresses,
         loadBlocks: access.value.readBlocks,
         loadTextPieces: access.value.readTextPieces,
         resolveHeldAnchors: access.value.resolveHeldAnchors,
@@ -320,17 +334,24 @@ const handleListTool: TypedMcpToolHandler<
     return target.result;
   }
 
+  // The marks of the document the gate opened: an absorbed decision's id
+  // lists the decision it went into, with what was saved on either.
+  const { savedAddresses } = target;
   const listed = await Result.gen(() =>
     listReaderAnnotationsHandler({
       organizationId: context.organizationId,
       query: {
-        targetId: target_id,
+        targetId: target.targetId,
         targetType: target_type,
         ...(cursor === undefined ? {} : { cursor }),
         ...(limit === undefined ? {} : { limit }),
       },
       safeDb: context.safeDb,
       readCopies: context.testDependencies?.readWithdrawnCopies,
+      readDecisionAddresses: async () =>
+        await Promise.resolve(
+          savedAddresses ?? panic("A decision's gate reads its addresses"),
+        ),
       userId: context.userId,
     }),
   );
@@ -606,6 +627,14 @@ const handleCreateTool: TypedMcpToolHandler<
   // and its retry moves the positions and their context, and the retry must
   // still name the mark the first call made.
   const storedVisibility = visibility ?? "private";
+  // Placed on the document the gate opened; stored under the id the agent
+  // named when that is an absorbed row the mark lies in, so it names the
+  // row again should the row be released (`storedMarkAddress`).
+  const stored = storedMarkAddress(
+    target.openedThrough,
+    target.targetId,
+    located.spans.map(({ blockAnchorId }) => blockAnchorId),
+  );
   const shared = {
     requestId: createRequestIdFor({
       organizationId: context.organizationId,
@@ -618,8 +647,11 @@ const handleCreateTool: TypedMcpToolHandler<
       },
       userId: context.userId,
     }),
-    spans: located.spans,
-    targetId: target_id,
+    spans: located.spans.map((span) => ({
+      ...span,
+      blockAnchorId: stored.anchorOf(span.blockAnchorId),
+    })),
+    targetId: stored.id,
     targetType: target_type,
     visibility: storedVisibility,
   } as const;

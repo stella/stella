@@ -3676,9 +3676,15 @@ export const lockFreeCaseLawDecisionRows = async ({
 export const lockCaseLawDecisionRowsForRemoval = async ({
   tx,
   decisionIds,
+  alongside = [],
 }: {
   tx: ExecuteTransaction;
   decisionIds: readonly SafeId<"caseLawDecision">[];
+  /**
+   * Decisions the same transaction also writes, locked `FOR UPDATE` in the
+   * same order, without their own neighbours: they stay as they are counted.
+   */
+  alongside?: readonly SafeId<"caseLawDecision">[];
 }): Promise<void> => {
   if (decisionIds.length === 0) {
     return;
@@ -3723,24 +3729,29 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
           ON version.language_group_key = decision.language_group_key
          AND version.language_group_key IS NOT NULL
     ),
+    written AS MATERIALIZED (
+      SELECT id FROM removed
+      UNION
+      SELECT unnest(string_to_array(${alongside.join(",")}, ',')::uuid[])
+    ),
     ordered AS MATERIALIZED (
-      SELECT touched.id,
-             touched.id IN (SELECT removed.id FROM removed) AS is_removed
-        FROM touched
-       ORDER BY touched.id
+      SELECT locked.id,
+             locked.id IN (SELECT written.id FROM written) AS is_written
+        FROM (SELECT id FROM touched UNION SELECT id FROM written) locked
+       ORDER BY locked.id
     )
     -- One row at a time in id order, each in its own mode: locking the
-    -- removed ones again in the stronger mode would wait with the rest held.
-    SELECT removed_row.id AS removed_id, neighbour_row.id AS neighbour_id
+    -- written ones again in the stronger mode would wait with the rest held.
+    SELECT written_row.id AS written_id, neighbour_row.id AS neighbour_id
       FROM ordered
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
-         WHERE decision.id = ordered.id AND ordered.is_removed
+         WHERE decision.id = ordered.id AND ordered.is_written
            FOR UPDATE
-      ) removed_row ON true
+      ) written_row ON true
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
-         WHERE decision.id = ordered.id AND NOT ordered.is_removed
+         WHERE decision.id = ordered.id AND NOT ordered.is_written
            FOR NO KEY UPDATE
       ) neighbour_row ON true
   `);

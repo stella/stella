@@ -12,6 +12,7 @@ import { databaseRelations } from "@/api/db/database-relations";
 import type { Transaction } from "@/api/db/root";
 import { caseLawDecisions } from "@/api/db/schema";
 import { CITATION_SUMMARY_SCAN_LIMIT } from "@/api/handlers/case-law/decisions/citation-graph";
+import type { PendingRowIndexPick } from "@/api/lib/db/aggregate-lock/pending-row-locks";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   DOCUMENT_OPEN_OUTSTANDING_DATE_INDEX,
@@ -462,48 +463,82 @@ for (const { read, tableName, pageIndex, pageSize, statement } of WALK_READS) {
 }
 
 const PENDING_INDEX_PICKS = PENDING_ROW_WALKS.flatMap(
-  ({ name, tableName, pending, pick }) =>
-    pick?.kind === "pendingIndex"
-      ? [{ name, tableName, pending, index: pick.pageIndex }]
-      : [],
+  ({ name, tableName, pick }) =>
+    pick?.kind === "pendingIndex" ? [{ name, tableName, pick }] : [],
 );
 
 /**
- * A pick that walks a pending index reads only that index's rows, so the
- * index must hold exactly the repair's pending rows: its predicate is the
- * repair's own, as PostgreSQL prints both.
+ * The index a pick declares and one built from the pick's own key and index
+ * predicate, as PostgreSQL prints each from its access method on: the key
+ * columns and the predicate. The walk orders by that key and reads a row
+ * only through that predicate, so the two must be one.
+ */
+const pendingIndexDefinitions = async (
+  tableName: string,
+  { pageIndex, key, indexed }: PendingRowIndexPick,
+): Promise<{ declared: string; walked: string }> => {
+  const scratch = "pending_index_pick_scratch_idx";
+  await db.execute(
+    sql.raw(
+      `CREATE INDEX ${scratch} ON public.${tableName} (${key === undefined ? "id" : `(${key}), id`}) WHERE ${indexed}`,
+    ),
+  );
+  try {
+    const definitionOf = async (name: string) => {
+      const row = executedRows(
+        await db.execute(
+          sql`SELECT pg_get_indexdef(to_regclass(${`public.${name}`})) AS definition`,
+        ),
+      ).at(0);
+      const definition = isRecord(row) ? row["definition"] : null;
+      const at =
+        typeof definition === "string" ? definition.indexOf(" USING ") : -1;
+      return typeof definition === "string" && at !== -1
+        ? definition.slice(at)
+        : panic(`No index ${name}`);
+    };
+    return {
+      declared: await definitionOf(pageIndex),
+      walked: await definitionOf(scratch),
+    };
+  } finally {
+    await db.execute(sql.raw(`DROP INDEX ${scratch}`));
+  }
+};
+
+/**
+ * A pick that walks a pending index reads only that index's rows, in its
+ * order, so the index must hold exactly the rows the pick's index predicate
+ * names, ordered by the pick's own key.
  */
 test("every pending-index pick walks an index of exactly its pending rows", async () => {
   expect(PENDING_INDEX_PICKS.length).toBeGreaterThan(0);
-  const scratch = "pending_index_pick_scratch_idx";
-  for (const { name, tableName, pending, index } of PENDING_INDEX_PICKS) {
+  for (const { name, tableName, pick } of PENDING_INDEX_PICKS) {
     // db-await-in-loop: one scratch index per pick, built and dropped in turn
-    await db.execute(
-      sql.raw(
-        `CREATE INDEX ${scratch} ON public.${tableName} (id) WHERE ${pending}`,
-      ),
-    );
-    try {
-      const printed = new Map(
-        executedRows(
-          // db-await-in-loop: the predicates of this pick's two indexes
-          await db.execute(sql`
-            SELECT built.relname AS name,
-                   pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
-              FROM pg_index
-              JOIN pg_class AS built ON built.oid = pg_index.indexrelid
-             WHERE built.relname IN (${index}, ${scratch})`),
-        ).flatMap((row) =>
-          isRecord(row) && typeof row["name"] === "string"
-            ? [[row["name"], row["predicate"]] as const]
-            : [],
-        ),
+    const { declared, walked } = await pendingIndexDefinitions(tableName, pick);
+    expect(declared, name).toBe(walked);
+  }
+});
+
+test("a pending-index pick of other rows, or in another order, does not match its index", async () => {
+  expect(PENDING_INDEX_PICKS.some(({ pick }) => pick.key !== undefined)).toBe(
+    true,
+  );
+  for (const { name, tableName, pick } of PENDING_INDEX_PICKS) {
+    const { key, ...byId } = pick;
+    const others: PendingRowIndexPick[] = [
+      // Fewer rows than the index holds, and more.
+      { ...pick, indexed: `(${pick.indexed}) AND id IS DISTINCT FROM NULL` },
+      { ...pick, indexed: "id IS DISTINCT FROM NULL" },
+      key === undefined ? { ...pick, key: "id::text" } : byId,
+    ];
+    for (const other of others) {
+      // db-await-in-loop: one scratch index per pick, built and dropped in turn
+      const { declared, walked } = await pendingIndexDefinitions(
+        tableName,
+        other,
       );
-      expect(printed.get(scratch), name).toBeString();
-      expect(printed.get(index), name).toBe(printed.get(scratch));
-    } finally {
-      // db-await-in-loop: the scratch index goes before the next pick's
-      await db.execute(sql.raw(`DROP INDEX ${scratch}`));
+      expect(declared, name).not.toBe(walked);
     }
   }
 });
@@ -545,8 +580,10 @@ const citationScansOf = (scans: readonly ScanOccurrence[]) => {
   const citations = scans.filter(
     ({ relation }) => relation === "case_law_citations",
   );
-  const isAnchor = ({ indexCond }: ScanOccurrence) =>
-    indexCond?.includes("'::uuid") ?? false;
+  // A repeat of a citation the work states is looked up among the work's own
+  // rows, which its ids name as they do an anchor.
+  const isAnchor = ({ alias, indexCond }: ScanOccurrence) =>
+    alias !== "stated_citation" && (indexCond?.includes("'::uuid") ?? false);
   return {
     anchors: citations.filter(isAnchor),
     probes: citations.filter((scan) => !isAnchor(scan)),
@@ -590,7 +627,7 @@ test("each retired-history window starts at its keyset inside the index and stop
   }
 });
 
-test("citation summary caps both indexed citation scans before joining decisions", async () => {
+test("citation summary caps every indexed citation scan before joining decisions", async () => {
   const entry = QUERY_PLAN_REGISTRY.find(
     (candidate) => candidate.id === "case-law.citation-summary",
   );
@@ -600,11 +637,12 @@ test("citation summary caps both indexed citation scans before joining decisions
   const scans = await explainPhysical(entry.role, entry.build, entry.planMode);
   const { anchors: citations, probes } = citationScansOf(scans);
   expectCitingSideProbes(probes);
-  expect(citations).toHaveLength(2);
+  // Incoming, outgoing, and outgoing once more for rows absorbed elsewhere.
   expect(
     citations.map(({ index }) => index ?? "").toSorted(compareCodeUnit),
   ).toEqual([
     "case_law_citations_cited_page_idx",
+    "case_law_citations_citing_page_idx",
     "case_law_citations_citing_page_idx",
   ]);
   for (const { limitAbove, limitRows } of citations) {

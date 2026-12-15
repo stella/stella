@@ -8,6 +8,7 @@ import {
   resolveDecisionAnalysisAst,
 } from "@/api/lib/case-law/decision-analysis-ast";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { publishedDecisionIs } from "@/api/lib/case-law/decision-id-read";
 import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import {
@@ -15,6 +16,7 @@ import {
   type DecisionPayloadVersion,
   readDecisionVersionedPayload,
 } from "@/api/lib/case-law/decision-versioned-payload";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import {
   definePublicLawSharedQuery,
@@ -46,10 +48,7 @@ const decisionAnalysisColumns = {
 
 export const readDecisionAnalysis = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawAnalysis,
-  async (
-    tx: CaseLawPublicReadTransaction,
-    decisionId: SafeId<"caseLawDecision">,
-  ) => {
+  async (tx: CaseLawPublicReadTransaction, decisionId: ResolvedDecisionId) => {
     const [row] = await tx
       .select({
         ...decisionAnalysisColumns,
@@ -66,7 +65,7 @@ export const readDecisionAnalysis = definePublicLawSharedQuery(
         caseLawSources,
         eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
       )
-      .where(eq(publishedCaseLawDecisions.id, decisionId))
+      .where(publishedDecisionIs(decisionId))
       .limit(1);
     return row;
   },

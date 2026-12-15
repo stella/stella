@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] the citation plan takes only languageGroupWorkKeySql from here, which is unchanged; absorbed rows join the reads of a work.
 /**
  * The work a decision row belongs to: one judgment, however many language
  * versions of it the corpus holds.
@@ -40,8 +41,9 @@
  * which are small, never through the cited side.
  */
 import { panic } from "better-result";
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { compareCodeUnit } from "@stll/collation";
 
@@ -53,8 +55,18 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
+import { rowsAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
+import { publishedDecisionAt } from "@/api/lib/case-law/decision-id-read";
 import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
-import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
+import {
+  absorbedRowLookup,
+  decisionIdOf,
+  readDecisionsAbsorbedInto,
+} from "@/api/lib/case-law/public-subject";
+import type {
+  RedistributableDecisionSubject,
+  ResolvedDecisionId,
+} from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
 import { outerColumnReference } from "@/api/lib/db/outer-column-reference";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -97,6 +109,8 @@ export const languageGroupWorkKeySql = ({
 export const DECISION_WORK_MANIFESTATIONS_MAX =
   LIMITS.caseLawLanguageAlternatesPerGroupMax;
 
+const subjectRow = alias(publishedCaseLawDecisions, "subject_row");
+
 /**
  * The ids of every version of the work `decisionId` belongs to, the decision
  * itself included, as a subquery with one `id` column. Correlated use is the
@@ -127,7 +141,7 @@ const decisionWorkMembersSql = (decisionId: SQLWrapper): SQL => sql`
                      subject_row.language,
                      subject_row.language_group_key
                 FROM ${publishedCaseLawDecisions} subject_row
-               WHERE subject_row.id = ${decisionId}
+               WHERE ${publishedDecisionAt(decisionId, subjectRow)}
                LIMIT 1
             ) work_subject
             CROSS JOIN LATERAL (
@@ -149,8 +163,14 @@ const decisionWorkMembersSql = (decisionId: SQLWrapper): SQL => sql`
 /** The versions of one decision's work, read once for a request. */
 export type DecisionWork = {
   readonly subjectId: SafeId<"caseLawDecision">;
-  /** Ascending by id; always holds the subject. */
+  /**
+   * Ascending by id; always holds the subject. Besides the language versions,
+   * the rows absorbed into one of them, whose remaining citations name the
+   * judgment too.
+   */
   readonly manifestationIds: readonly SafeId<"caseLawDecision">[];
+  /** Those of `manifestationIds` that are rows absorbed into a version. */
+  readonly absorbedIds: readonly SafeId<"caseLawDecision">[];
 };
 
 /**
@@ -161,7 +181,11 @@ export type DecisionWork = {
  */
 export const ownTextScope = (
   decisionId: SafeId<"caseLawDecision">,
-): DecisionWork => ({ subjectId: decisionId, manifestationIds: [decisionId] });
+): DecisionWork => ({
+  subjectId: decisionId,
+  manifestationIds: [decisionId],
+  absorbedIds: [],
+});
 
 /** Whether the work is the subject alone, so no other version can hold its edges. */
 export const isSingleManifestationWork = (work: DecisionWork): boolean =>
@@ -182,18 +206,21 @@ export const canonicalRuleApplies = (
 /** The statement `readDecisionWork` runs; the query-plan registry reads it. */
 export const decisionWorkQuery = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
-  subjectId: SafeId<"caseLawDecision">,
+  subjectId: ResolvedDecisionId,
 ) =>
   tx
     .select({ id: sql<string>`decision_work.id` })
-    .from(sql`(${decisionWorkMembersSql(sql`${subjectId}`)}) AS decision_work`);
+    .from(
+      sql`(${decisionWorkMembersSql(sql`${decisionIdOf(subjectId)}`)}) AS decision_work`,
+    );
 
 export const readDecisionWork = async (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
-  subjectId: SafeId<"caseLawDecision">,
+  resolvedId: ResolvedDecisionId,
 ): Promise<DecisionWork> => {
+  const subjectId = decisionIdOf(resolvedId);
   const read = await readBounded(
-    decisionWorkQuery(tx, subjectId),
+    decisionWorkQuery(tx, resolvedId),
     DECISION_WORK_MANIFESTATIONS_MAX,
   );
   if (read.type === "overflow") {
@@ -207,7 +234,17 @@ export const readDecisionWork = async (
   if (!ids.includes(subjectId)) {
     return panic("A decision's work must hold the decision itself");
   }
-  return { subjectId, manifestationIds: ids };
+  // A row absorbed into a version is part of the judgment: citations that
+  // still name it are citations of the work (`readDecisionsAbsorbedInto`).
+  const absorbed = await readDecisionsAbsorbedInto(tx, ids);
+  const absorbedIds = absorbed
+    .map(({ absorbedId }) => absorbedId)
+    .toSorted(compareCodeUnit);
+  return {
+    subjectId,
+    manifestationIds: [...ids, ...absorbedIds].toSorted(compareCodeUnit),
+    absorbedIds,
+  };
 };
 
 const workBySubject = new WeakMap<
@@ -232,12 +269,15 @@ export const decisionWorkOf = async (
   return await read;
 };
 
-/** The work's version ids as a `uuid[]` expression. */
-const decisionWorkIdsSql = (work: DecisionWork): SQL =>
+const uuidArraySql = (ids: readonly SafeId<"caseLawDecision">[]): SQL =>
   sql`ARRAY[${sql.join(
-    work.manifestationIds.map((id) => sql`${id}`),
+    ids.map((id) => sql`${id}`),
     sql`, `,
   )}]::uuid[]`;
+
+/** The work's version ids as a `uuid[]` expression. */
+const decisionWorkIdsSql = (work: DecisionWork): SQL =>
+  uuidArraySql(work.manifestationIds);
 
 /** Which end of a citation row a read anchors on, and which end it shows. */
 const CITATION_WORK_ENDPOINTS = {
@@ -299,8 +339,41 @@ type CanonicalWorkCitationOptions = {
   direction: CitationDirection;
   /** The anchored work's version ids as a `uuid[]` expression. */
   workIds: SQL;
+  /**
+   * Those of `workIds` that are rows absorbed into a version, as a `uuid[]`
+   * expression; null when the work holds none.
+   */
+  absorbedIds: SQL | null;
   row: CitationIdentityColumns;
 };
+
+/**
+ * Whether the row names an absorbed row of the anchored work while its citing
+ * decision also names the decision that row went into, or another row
+ * absorbed there with a lower id: one citation, stated under two ids.
+ */
+const repeatedThroughAbsorbedRowSql = ({
+  absorbedIds,
+  workIds,
+  row,
+}: {
+  absorbedIds: SQL;
+  workIds: SQL;
+  row: CitationIdentityColumns;
+}): SQL => sql`(
+        ${row.citedDecisionId} = ANY (${absorbedIds})
+        AND EXISTS (
+          SELECT 1
+            FROM ${caseLawCitations} stated_citation
+           WHERE stated_citation.citing_decision_id = ${row.citingDecisionId}
+             AND stated_citation.kind = ${row.kind}
+             AND stated_citation.cited_decision_id = ANY (${workIds})
+             AND (
+                  NOT stated_citation.cited_decision_id = ANY (${absorbedIds})
+               OR stated_citation.cited_decision_id < ${row.citedDecisionId}
+             )
+        )
+      )`;
 
 /**
  * Whether a row anchored on the work is the canonical copy of its citation:
@@ -312,10 +385,16 @@ type CanonicalWorkCitationOptions = {
  * citing judgment is the anchored work, and a rival names the same cited work
  * (or, unresolved, prints the same text). Either way the probe walks the
  * earlier citing versions' outgoing rows, at most the work ceiling of them.
+ *
+ * Incoming, a decision that names both a version and a row absorbed into it
+ * cites the work once (`repeatedThroughAbsorbedRowSql`). Outgoing, the cited
+ * row is read as it is stored here; the reads that follow an absorbed far end
+ * apply the same rule with `absorbedFarEndRepeatsSql`.
  */
 export const canonicalWorkCitationSql = ({
   direction,
   workIds,
+  absorbedIds,
   row: inputRow,
 }: CanonicalWorkCitationOptions): SQL<boolean> => {
   const row = {
@@ -326,7 +405,11 @@ export const canonicalWorkCitationSql = ({
   } satisfies CitationIdentityColumns;
   switch (direction) {
     case "incoming":
-      return sql<boolean>`NOT EXISTS (
+      return sql<boolean>`${
+        absorbedIds === null
+          ? sql``
+          : sql`NOT ${repeatedThroughAbsorbedRowSql({ absorbedIds, workIds, row })} AND `
+      }NOT EXISTS (
         SELECT 1
           FROM (${decisionWorkMembersSql(row.citingDecisionId)}) citing_version
           JOIN ${caseLawCitations} canonical_rival
@@ -359,6 +442,83 @@ export const canonicalWorkCitationSql = ({
       return panic(`Unhandled citation direction: ${String(direction)}`);
     }
   }
+};
+
+type AbsorbedFarEndRepeatsOptions = {
+  /** The citing work. */
+  work: DecisionWork;
+  row: Pick<CitationIdentityColumns, "citedDecisionId" | "kind">;
+  /** The decision the cited row went into. */
+  decisionId: SQLWrapper;
+};
+
+/**
+ * Whether an outgoing citation of an absorbed row repeats one the citing work
+ * already states: of the decision the row went into, or of another row
+ * absorbed there with a lower id. The outgoing side of the rule
+ * `canonicalWorkCitationSql` applies to incoming rows. The probe walks the
+ * citing work's own outgoing rows.
+ */
+export const absorbedFarEndRepeatsSql = ({
+  work,
+  row,
+  decisionId,
+}: AbsorbedFarEndRepeatsOptions): SQL<boolean> => {
+  const citedDecisionId = outerColumnReference(row.citedDecisionId);
+  const holderId = outerColumnReference(decisionId);
+  return sql<boolean>`EXISTS (
+    SELECT 1
+      FROM (
+        SELECT array_agg(same_decision.id) AS ids
+          FROM (
+            SELECT (${holderId})::uuid AS id
+            UNION ALL
+            SELECT earlier.id
+              FROM (${rowsAbsorbedIntoSql(holderId)}) earlier
+             WHERE earlier.id < ${citedDecisionId}
+          ) same_decision
+      ) stated
+      JOIN ${caseLawCitations} stated_citation
+        ON stated_citation.citing_decision_id = ANY (${decisionWorkIdsSql(work)})
+     WHERE stated_citation.kind = ${outerColumnReference(row.kind)}
+       AND stated_citation.cited_decision_id = ANY (stated.ids)
+  )`;
+};
+
+/**
+ * Of the named outgoing citations, each of an absorbed row, those that repeat
+ * a citation the work already states (`absorbedFarEndRepeatsSql`).
+ */
+export const readAbsorbedFarEndRepeats = async (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  {
+    work,
+    citationIds,
+  }: {
+    work: DecisionWork;
+    citationIds: readonly SafeId<"caseLawCitation">[];
+  },
+): Promise<ReadonlySet<SafeId<"caseLawCitation">>> => {
+  if (citationIds.length === 0) {
+    return new Set();
+  }
+  const absorbedRow = absorbedRowLookup(tx, caseLawCitations.citedDecisionId);
+  const rows = await tx
+    .select({ id: caseLawCitations.id })
+    .from(caseLawCitations)
+    .innerJoinLateral(absorbedRow, sql`true`)
+    .where(
+      and(
+        inArray(caseLawCitations.id, [...citationIds]),
+        absorbedFarEndRepeatsSql({
+          work,
+          row: caseLawCitations,
+          decisionId: absorbedRow.decisionId,
+        }),
+      ),
+    )
+    .limit(citationIds.length);
+  return new Set(rows.map(({ id }) => id));
 };
 
 /**
@@ -510,6 +670,8 @@ export const workCitationStream = ({
     ? canonicalWorkCitationSql({
         direction,
         workIds: decisionWorkIdsSql(work),
+        absorbedIds:
+          work.absorbedIds.length === 0 ? null : uuidArraySql(work.absorbedIds),
         row: {
           citingDecisionId: rows.citingDecisionId,
           citedDecisionId: rows.citedDecisionId,

@@ -204,6 +204,7 @@ export const FAILURE_TAGS = [
   "DatabaseLoginPostureError",
   "DatabaseRlsError",
   "DeadlineError",
+  "DecisionAbsorptionChainError",
   "DecisionCourtIdentityError",
   "DecisionParagraphRangeError",
   "DecisionTextCompletionReadError",

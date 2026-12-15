@@ -231,8 +231,9 @@ await runScriptWithErrorOutput(async () => {
     emit,
     ownerStopped,
   });
-  // A blocked, unread or owner-stopped unit fails the drain, so its alert
-  // reaches an operator; each line names the unit and why it was set aside.
+  // A blocked, unread, index-unready or owner-stopped unit fails the drain,
+  // so its alert reaches an operator; each line names the unit and why it was
+  // set aside.
   for (const { step, outcome } of blocked) {
     process.stdout.write(
       `${JSON.stringify({ event: "online.pending_unit_blocked", step, ...outcome })}\n`,

@@ -2578,6 +2578,26 @@ export const installPgliteDecisionCitationStats = async (
   }
 };
 
+/** Install the one-hop rule of absorbed rows, omitted by schema push. */
+export const installPgliteDecisionAbsorptionOneHop = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  for (const statement of readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261215205313_decision_absorption_one_hop",
+      "migration.sql",
+    ),
+  ).filter((candidate) => {
+    const text = executableSql(candidate);
+    return (
+      text.startsWith("CREATE FUNCTION") || text.startsWith("CREATE TRIGGER")
+    );
+  })) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Install the migration-owned model run counter function and the triggers
  *  that charge list verifications, fact extractions and capped document
  *  reviews to it; the Prague day function is installed before the push. */
@@ -2821,6 +2841,18 @@ export const installPgliteCaseLawPopulationCounts = async (
     );
   });
   for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+  // The buckets as later migrations restate them, before any row is seeded.
+  for (const statement of readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261215205312_case_law_absorbed_counts",
+      "migration.sql",
+    ),
+  ).filter((candidate) =>
+    executableSql(candidate).startsWith("CREATE OR REPLACE FUNCTION"),
+  )) {
     await db.execute(sql.raw(statement));
   }
   await db.execute(sql`SELECT public.seed_case_law_population_counts(128)`);

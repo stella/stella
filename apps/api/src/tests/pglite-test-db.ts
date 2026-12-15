@@ -84,6 +84,7 @@ import {
   installPgliteCorpusProjectionRevisionFence,
   installPgliteCorpusProjectionWorkGuard,
   installPgliteCorrespondenceSources,
+  installPgliteDecisionAbsorptionOneHop,
   installPgliteDecisionAliases,
   installPgliteDecisionCitationStats,
   installPgliteDecisionDocketFilingYear,
@@ -1108,6 +1109,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteUserFileOrganizationKeyGuard(db);
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);
+  await installPgliteDecisionAbsorptionOneHop(db);
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
   await installPgliteCorpusProjectionWorkGuard(db);

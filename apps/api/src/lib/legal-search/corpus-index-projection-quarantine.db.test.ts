@@ -51,7 +51,10 @@ import {
   type CaseLawRootHandle,
   readOnlyHandles,
 } from "@/api/lib/case-law/maintenance-lane";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import {
   caseLawCorpusAppliedRevision,
   currentCaseLawCorpusProjection,
@@ -2271,7 +2274,7 @@ const publicReads = async (ids: readonly SafeId<"caseLawDecision">[]) => {
       publicReadDb,
       "pages",
       { kind: "id", id },
-      async (subject) => subject.id,
+      async (subject) => decisionIdOf(subject.id),
     );
     if (found !== null) {
       lookup.push(found);

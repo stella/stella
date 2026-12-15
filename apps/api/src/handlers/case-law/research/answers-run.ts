@@ -99,7 +99,10 @@ const runResearchAnswersHandler = createSafeRootHandler(
           }),
       ),
     );
-    const decisionIds = readable.map((decision) => decision.id);
+    // Cells keep the id the caller named: one asked of an absorbed row is
+    // answered from the decision it went into (`readResearchDecision`) and
+    // names the row again should the row be released.
+    const decisionIds = readable.map((decision) => decision.requestedId);
     if (decisionIds.length === 0) {
       return Result.err(
         new HandlerError({ status: 404, message: "Decisions not found" }),

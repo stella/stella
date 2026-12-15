@@ -39,12 +39,17 @@ import { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationTreatment } from "@/api/lib/case-law/citation-vocabulary";
 import { decisionCourtTier } from "@/api/lib/case-law/court-weights";
 import {
+  publishedDecisionAt,
+  publishedDecisionIs,
+} from "@/api/lib/case-law/decision-id-read";
+import {
   isSingleManifestationWork,
   readDecisionWork,
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
 import { POLARITY } from "@/api/lib/case-law/polarity/consts";
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 
 /**
  * Which revision of the significance prompt wrote a stored text. Bump it
@@ -109,7 +114,7 @@ export const readCitationGraphFacts = async ({
   decisionId,
   tx,
 }: {
-  decisionId: SafeId<"caseLawDecision">;
+  decisionId: ResolvedDecisionId;
   tx: CaseLawPublicReadTransaction;
 }): Promise<CitationGraphFacts | null> => {
   const [subject] = await tx
@@ -118,7 +123,7 @@ export const readCitationGraphFacts = async ({
       decisionDate: publishedCaseLawDecisions.decisionDate,
     })
     .from(publishedCaseLawDecisions)
-    .where(eq(publishedCaseLawDecisions.id, decisionId))
+    .where(publishedDecisionIs(decisionId))
     .limit(1);
   if (!subject) {
     return null;
@@ -147,10 +152,7 @@ export const readCitationGraphFacts = async ({
       decisionDate: publishedCaseLawDecisions.decisionDate,
     })
     .from(cited)
-    .innerJoin(
-      publishedCaseLawDecisions,
-      eq(publishedCaseLawDecisions.id, cited.relatedId),
-    )
+    .innerJoin(publishedCaseLawDecisions, publishedDecisionAt(cited.relatedId))
     .where(sql`${cited.canonical}`);
 
   const reporter = await tx
@@ -158,7 +160,7 @@ export const readCitationGraphFacts = async ({
     .from(caseLawDecisionIdentifiers)
     .where(
       and(
-        eq(caseLawDecisionIdentifiers.decisionId, decisionId),
+        eq(caseLawDecisionIdentifiers.decisionId, subject.id),
         eq(
           caseLawDecisionIdentifiers.type,
           DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
@@ -190,7 +192,7 @@ export const readCitationGraphFacts = async ({
   }
 
   return {
-    decisionId,
+    decisionId: subject.id,
     citedByCount: facts.length,
     treatmentCounts,
     countsByCourtTier: [...tierCounts.entries()]

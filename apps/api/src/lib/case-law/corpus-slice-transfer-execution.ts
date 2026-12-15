@@ -94,7 +94,7 @@ const executeCorpusSliceExport = async ({
   const memberHasher = createSha256();
   let memberCount = 0;
   const cells = new Map<string, CorpusSliceManifest["cells"][number]>();
-  const decisionPredicate = slicePredicate(asOf, "t");
+  const decisionPredicate = slicePredicate(asOf, "d");
 
   const openShard = async (name: string) => {
     const sink = await storage.openWriter(
@@ -131,10 +131,10 @@ const executeCorpusSliceExport = async ({
   };
 
   const readDecisionPage = async (lastId: string | null): Promise<void> => {
-    const cursor = lastId === null ? "" : ` AND t.id > ${sqlString(lastId)}`;
+    const cursor = lastId === null ? "" : ` AND d.id > ${sqlString(lastId)}`;
     const page = parseRows(
       await database.execute<{ row: string }>(
-        `SELECT row_to_json(t)::text AS row FROM case_law_published_decisions t WHERE ${decisionPredicate}${cursor} ORDER BY t.id LIMIT ${batchSize}`,
+        `SELECT row_to_json(d)::text AS row FROM case_law_published_decisions d WHERE ${decisionPredicate}${cursor} ORDER BY d.id LIMIT ${batchSize}`,
       ),
     );
     if (page.length === 0) {

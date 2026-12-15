@@ -48,8 +48,12 @@ const decision = {
   languageAlternates: [],
   slug: "decision",
 } satisfies ComponentProps<typeof TopBarCitationsFor>["decision"];
-const summary = (positive: number) =>
+const summary = (
+  positive: number,
+  incomingCount: DecisionCitationSummary["incomingCount"] = positive,
+) =>
   ({
+    incomingCount,
     incoming: {
       positive,
       supportive: 0,
@@ -118,6 +122,24 @@ for (const [locale, catalog] of Object.entries({
     );
     expect(attempts).toBe(2);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+}
+
+for (const { stored, shown } of [
+  { stored: 5, shown: "5" },
+  { stored: "not_counted", shown: messages.caseLaw.coverage.notCountedYet },
+] as const) {
+  test(`the strip shows the stored count (${stored}), not the split's total`, () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { enabled: false, retry: false } },
+    });
+    clients.push(client);
+    client.setQueryData(
+      decisionCitationSummaryOptions(decision.id).queryKey,
+      summary(2, stored),
+    );
+    const screen = mount(client);
+    expect(screen.getByText(shown)).toBeTruthy();
   });
 }
 

@@ -248,6 +248,7 @@
     "scripts/db-await-in-loop.test.ts": ["**"],
     "scripts/db-property-budget-guard.test.ts": ["**"],
     "scripts/db-registry-entries.test.ts": ["**"],
+    "scripts/decision-id-read-guard.test.ts": ["**"],
     "scripts/decision-reader-surfaces.test.ts": ["**"],
     "scripts/dependabot-changeset.test.ts": ["**"],
     "scripts/dependabot-grouping.test.ts": ["**"],

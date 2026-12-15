@@ -26,6 +26,7 @@ import {
   bodyPreviewJoin,
   publicCaseLawDecisionJoin,
 } from "@/api/lib/case-law/search-sql";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
 import { primaryReferenceTypeFromStored } from "@/api/lib/legal-search/decision-primary-reference";
 import type { FtsSearchConfig } from "@/api/lib/legal-search/fts-config";
@@ -327,7 +328,7 @@ const searchResult = async (
     // document, not from an anchored block.
     anchorId: null,
     matchingPassages: 1,
-    citationCount: Number(row["citation_count"]) || 0,
+    citationCount: storedCitationCountOf(row["citation_count"]),
     citationAuthority: Number(row["citation_authority"]) || 0,
     score: Number(row["score"]) || 0,
     createdAt:
