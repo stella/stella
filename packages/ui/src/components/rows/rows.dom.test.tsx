@@ -139,3 +139,39 @@ test("a shortcut row offers its help like every other row", () => {
     view.getByRole("button", { name: "About this shortcut" }),
   ).toBeDefined();
 });
+
+test("a selectable row is picked through its labelled checkbox, and cannot be while it is pending", async () => {
+  const picks: boolean[] = [];
+  const selectableRow = (state: State, checked: boolean) => (
+    <RowsSection>
+      <ItemRow
+        selection={{
+          checked,
+          label: "Select Brief.docx",
+          onChange: (next) => {
+            picks.push(next);
+          },
+        }}
+        state={state}
+        title="Brief.docx"
+      />
+    </RowsSection>
+  );
+  const view = render(selectableRow({ type: "ready" }, false));
+  const box = view.getByRole("checkbox", { name: "Select Brief.docx" });
+  expect(box.getAttribute("aria-checked")).toBe("false");
+  await act(async () => {
+    fireEvent.click(box);
+  });
+  expect(picks).toStrictEqual([true]);
+
+  await act(async () => {
+    view.rerender(selectableRow(PENDING, true));
+  });
+  const pending = view.getByRole("checkbox", { name: "Select Brief.docx" });
+  expect(pending.getAttribute("aria-checked")).toBe("true");
+  await act(async () => {
+    fireEvent.click(pending);
+  });
+  expect(picks).toStrictEqual([true]);
+});

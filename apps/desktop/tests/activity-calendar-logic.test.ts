@@ -12,6 +12,8 @@ import {
   BLOCK_DETAIL_APP_LIMIT,
   blockDetails,
   calendarHours,
+  combinedSuggestion,
+  combinedSuggestionId,
   contiguousRuns,
   draftedBillable,
   draftedBlocks,
@@ -918,6 +920,42 @@ describe("suggestions", () => {
     ).toEqual(["lease"]);
   });
 
+  test("rows combined are one entry holding all their time, on a matter only when they share it", () => {
+    const rows = reviewSuggestions(fixture().groups, new Set());
+    const [unmatched, lease, services] = rows;
+    if (
+      unmatched === undefined ||
+      lease === undefined ||
+      services === undefined
+    ) {
+      return panic("Fixture rows missing");
+    }
+    const combined = combinedSuggestion([lease, unmatched, services]);
+    // The same rows in any order are the same entry.
+    expect(combined.id).toBe(
+      combinedSuggestionId([services.id, lease.id, unmatched.id]),
+    );
+    expect(combined.matter).toBeNull();
+    expect(combined.workedMinutes).toBe(
+      lease.workedMinutes + unmatched.workedMinutes + services.workedMinutes,
+    );
+    expect(combined.durationMs).toBe(
+      lease.durationMs + unmatched.durationMs + services.durationMs,
+    );
+    expect(combined.startMs).toBe(ms(0));
+    expect(combined.endMs).toBe(ms(100));
+    // Every row's recorded time, in day order.
+    expect(instantPairs(combined.ranges)).toEqual(
+      instantPairs([...services.ranges, ...lease.ranges, ...unmatched.ranges]),
+    );
+    expect(combined.segments.map(({ startMs }) => startMs)).toEqual(
+      combined.segments.map(({ startMs }) => startMs).toSorted((a, b) => a - b),
+    );
+    expect(combinedSuggestion([services, services]).matter?.id).toBe(
+      "services",
+    );
+  });
+
   test("the review lists unmatched work too, most recent first, and leaves skipped rows out", () => {
     const { groups } = fixture();
     const rows = reviewSuggestions(groups, new Set());
@@ -1424,6 +1462,11 @@ describe("suggestion pieces", () => {
       startMs: ms(10),
       type: "range",
       workedMinutes: 45,
+    });
+    // Minutes the member set are the entry's, and the header says so.
+    expect(suggestionSummary(suggestion, 60)).toMatchObject({
+      source: "set",
+      workedMinutes: 60,
     });
   });
 

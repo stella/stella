@@ -4355,6 +4355,122 @@ test("with drafts allowed, opening a row sends nothing until Draft is pressed", 
   expect(await draftInvocations(page)).toHaveLength(1);
 });
 
+test("the minutes an entry claims can be set apart from what was recorded, and taken back", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const lease = page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" });
+  await lease.getByRole("button", { name: review.makeEntry }).click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  const worked = editor.getByRole("spinbutton", {
+    name: enMessages.activity.entryWorked,
+  });
+  await expect(worked).toHaveValue("30");
+  await worked.fill("45");
+  await worked.blur();
+  const useRecorded = editor.getByRole("button", {
+    name: enMessages.activity.useRecordedMinutes,
+  });
+  await expect(useRecorded).toBeVisible();
+  await useRecorded.click();
+  await expect(worked).toHaveValue("30");
+  await expect(useRecorded).toHaveCount(0);
+  await worked.fill("45");
+  await worked.blur();
+  await editor.getByRole("button", { name: review.createEntry }).click();
+  await expect
+    .poll(async () => batchRequests(await tauriInvocations(page)))
+    .toEqual([
+      expect.objectContaining({
+        items: [
+          {
+            entry: expect.objectContaining({ durationMinutes: 45 }),
+            // The recorded work stays the evidence.
+            ranges: [
+              { start: "2026-10-07T09:00:00Z", end: "2026-10-07T09:30:00Z" },
+            ],
+          },
+        ],
+      }),
+    ]);
+});
+
+test("rows picked together become one entry on one matter, holding all their time", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const combine = page.getByRole("button", {
+    name: /^Combine 2 \(45 min\) into one entry$/u,
+  });
+  await page
+    .getByRole("checkbox", {
+      name: review.selectRow.replace("{title}", "Lease review.docx"),
+    })
+    .click();
+  // One row alone is not combined.
+  await expect(combine).toHaveCount(0);
+  await page
+    .getByRole("checkbox", {
+      name: review.selectRow.replace("{title}", "Client correspondence"),
+    })
+    .click();
+  await combine.click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  await expect(editor).toHaveCount(1);
+  await expect(page.locator("[data-activity-combined-parts]")).toHaveText(
+    "Lease review.docx and Client correspondence",
+  );
+  // The rows are on different matters, so the member chooses one.
+  await expect(
+    editor.getByRole("button", { name: review.createEntry }),
+  ).toBeDisabled();
+  await editor
+    .getByRole("button", { name: enMessages.activity.chooseMatter })
+    .click();
+  await chooseMatter(page, /Example matter/u);
+  // As for one row, time that started on no matter has no description yet.
+  await editor
+    .getByRole("textbox", { name: enMessages.activity.entryNarrative })
+    .fill("Lease review and client correspondence");
+  await expect(
+    editor.getByRole("spinbutton", { name: enMessages.activity.entryWorked }),
+  ).toHaveValue("45");
+  await editor.getByRole("button", { name: review.createEntry }).click();
+  await expect
+    .poll(async () => batchRequests(await tauriInvocations(page)))
+    .toEqual([
+      expect.objectContaining({
+        items: [
+          {
+            entry: expect.objectContaining({
+              matterId: "matter-1",
+              durationMinutes: 45,
+            }),
+            ranges: [
+              { start: "2026-10-07T09:00:00Z", end: "2026-10-07T09:30:00Z" },
+              { start: "2026-10-07T09:40:00Z", end: "2026-10-07T09:55:00Z" },
+            ],
+          },
+        ],
+      }),
+    ]);
+  // The one entry holds both rows' time, so neither is left to review.
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /^Select /u })).toHaveCount(
+    0,
+  );
+});
+
 test("a matter's billing default sets Billable, and a skipped row can be put back", async ({
   page,
 }) => {
