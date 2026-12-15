@@ -2616,6 +2616,7 @@ const CONTRACT_CORPUS = {
               expressionKind: "consolidation" as const,
               windowDisposition: "effective" as const,
               windowDispositionBasis: null,
+              amendedBy: AMENDMENTS_NOT_TRACKED,
             },
           ],
           nextCursor: null,
