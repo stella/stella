@@ -633,6 +633,13 @@
       "stoppedWorking": "A(z) <name>{server}</name> szolgáltatáshoz való kapcsolódás nem működik.",
       "waitingApproval": "A(z) <name>{server}</name> szolgáltatáshoz való kapcsolódás jóváhagyásra vár."
     },
+    "memoryAttribution": {
+      "forget": "Elfelejtés",
+      "referenced": "Hivatkozva",
+      "title": "A válaszban használt memória",
+      "trigger": "Memória ({count})",
+      "unavailable": "Ez a memória már nem érhető el."
+    },
     "mention": {
       "category": {
         "entities": "Ebben az ügyben",

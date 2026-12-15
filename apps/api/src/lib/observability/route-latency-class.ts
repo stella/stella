@@ -366,6 +366,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/me/two-factor-requirement": "crud",
   "GET /v1/me/role": "crud",
   "GET /v1/memories": "crud",
+  "GET /v1/memories/:memoryId": "crud",
   "GET /v1/mobile/updates/:variant": "crud",
   "GET /v1/my-work": "crud",
   "GET /v1/notifications": "crud",

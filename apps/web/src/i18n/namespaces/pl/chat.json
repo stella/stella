@@ -633,6 +633,13 @@
       "stoppedWorking": "Twoje połączenie z <name>{server}</name> przestało działać.",
       "waitingApproval": "Twoje połączenie z <name>{server}</name> oczekuje na zatwierdzenie."
     },
+    "memoryAttribution": {
+      "forget": "Zapomnij",
+      "referenced": "Użyto",
+      "title": "Pamięć użyta w tej odpowiedzi",
+      "trigger": "Pamięć ({count})",
+      "unavailable": "Ta pamięć nie jest już dostępna."
+    },
     "mention": {
       "category": {
         "entities": "W tej sprawie",

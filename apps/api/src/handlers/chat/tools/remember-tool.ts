@@ -56,6 +56,7 @@ const rememberToolInputSchema = v.strictObject({
 
 const rememberToolOutputSchema = v.strictObject({
   status: v.literal("saved"),
+  memoryId: v.string(),
 });
 
 type RememberToolInput = v.InferOutput<typeof rememberToolInputSchema>;
@@ -142,7 +143,7 @@ export const createRememberTool = ({
     // A plain async function rather than `Result.gen`: the generator would
     // re-raise a rejected await as a `Panic` instead of its own error.
     const saved = await (async (): Promise<
-      Result<{ status: "saved" }, ChatToolError>
+      Result<{ status: "saved"; memoryId: string }, ChatToolError>
     > => {
       const scopeRequest = memoryWriteScopeRequest({
         kind,
@@ -258,7 +259,10 @@ export const createRememberTool = ({
           memoryWriteRefusalChatToolError(insertResult.value.error),
         );
       }
-      return Result.ok({ status: "saved" } as const);
+      return Result.ok({
+        status: "saved",
+        memoryId: insertResult.value.id,
+      } as const);
     })();
     // TanStack AI reports a tool failure by the error its server function
     // throws.

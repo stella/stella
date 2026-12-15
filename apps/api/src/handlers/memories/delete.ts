@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { aiMemories } from "@/api/db/schema";
 import { canManageMemory } from "@/api/handlers/memories/authorization";
+import { MEMORY_RESOURCE_SET_UPDATES } from "@/api/handlers/memories/realtime";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -18,6 +19,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   permissions: { chat: ["update"] },
   mcp: { type: "internal", reason: "assistant_chat" },
+  realtime: MEMORY_RESOURCE_SET_UPDATES,
   params: v.object({ memoryId: resourceIdSchema("aiMemory") }),
   aggregateMutation: {
     type: "independent",

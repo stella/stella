@@ -633,6 +633,13 @@
       "stoppedWorking": "La tua connessione a <name>{server}</name> ha smesso di funzionare.",
       "waitingApproval": "La tua connessione a <name>{server}</name> è in attesa di approvazione."
     },
+    "memoryAttribution": {
+      "forget": "Dimentica",
+      "referenced": "Richiamata",
+      "title": "Memoria utilizzata in questa risposta",
+      "trigger": "Memoria ({count})",
+      "unavailable": "Questa memoria non è più disponibile."
+    },
     "mention": {
       "category": {
         "entities": "In questa pratica",
