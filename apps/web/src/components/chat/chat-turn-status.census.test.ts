@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import ts from "typescript6";
 
 import { sourceFileIndex } from "@stll/scripts/src/source-file-index";
+import {
+  type ParsedSource,
+  parseSource,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 const SOURCE_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const OWNER = "components/chat/chat-turn-status.tsx";
@@ -30,51 +34,51 @@ const ALLOWED_NON_TURN_LOADERS = {
 
 // Computed props cannot prove the absence of a running mark. Require explicit
 // settled literals outside the live owner and independently scoped actions.
-const hasPotentialRunningMark = (source: string) => {
-  const ast = ts.createSourceFile(
-    "status.tsx",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
+const runningMarkIn = ({
+  program,
+  sourceText: source,
+}: Pick<ParsedSource, "program" | "sourceText">) => {
   const names = new Set(["StatusMark"]);
-  const collect = (node: ts.Node) => {
-    if (
-      ts.isImportSpecifier(node) &&
-      (node.propertyName ?? node.name).text === "StatusMark"
-    ) {
-      names.add(node.name.text);
+  walk(program, (node) => {
+    if (node.type !== "ImportSpecifier") {
+      return;
     }
-    ts.forEachChild(node, collect);
-  };
-  collect(ast);
+    const imported =
+      node.imported.type === "Identifier"
+        ? node.imported.name
+        : node.imported.value;
+    if (imported === "StatusMark") {
+      names.add(node.local.name);
+    }
+  });
   let found = false;
-  const visit = (node: ts.Node) => {
+  walk(program, (node) => {
     if (
-      (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
-      names.has(node.tagName.getText(ast))
+      node.type !== "JSXOpeningElement" ||
+      !names.has(source.slice(node.name.start, node.name.end))
     ) {
-      const status = node.attributes.properties.find(
-        (prop) =>
-          ts.isJsxAttribute(prop) && prop.name.getText(ast) === "status",
-      );
-      if (
-        status === undefined ||
-        !ts.isJsxAttribute(status) ||
-        status.initializer === undefined ||
-        !ts.isStringLiteral(status.initializer) ||
-        !["done", "failed", "pending"].includes(status.initializer.text) ||
-        node.attributes.properties.some(ts.isJsxSpreadAttribute)
-      ) {
-        found = true;
-      }
+      return;
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(ast);
+    const status = node.attributes.find(
+      (prop) =>
+        prop.type === "JSXAttribute" &&
+        source.slice(prop.name.start, prop.name.end) === "status",
+    );
+    if (
+      status?.type !== "JSXAttribute" ||
+      status.value?.type !== "Literal" ||
+      typeof status.value.value !== "string" ||
+      !["done", "failed", "pending"].includes(status.value.value) ||
+      node.attributes.some((prop) => prop.type === "JSXSpreadAttribute")
+    ) {
+      found = true;
+    }
+  });
   return found;
 };
+
+const hasPotentialRunningMark = (source: string) =>
+  runningMarkIn(parseSource("status.tsx", source));
 
 test("detects literal, computed, aliased, and spread running marks", () => {
   for (const source of [
@@ -100,13 +104,14 @@ test("the turn status owner is the only turn loader", () => {
   const owner = files.find(({ relativePath }) => relativePath === OWNER);
   expect(owner).toBeDefined();
   const violations: string[] = [];
-  for (const { relativePath, sourceText } of files) {
+  for (const file of files) {
+    const { relativePath, sourceText } = file;
     if (/\.test\.tsx?$/u.test(relativePath)) {
       continue;
     }
     const ownsLiveIndicator =
       sourceText.includes("@stll/ui/loader") ||
-      hasPotentialRunningMark(sourceText) ||
+      runningMarkIn(file.sourceFile()) ||
       sourceText.includes("animate-spin");
     if (
       ownsLiveIndicator &&

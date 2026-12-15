@@ -91,6 +91,26 @@ export const isObjectLiteralProperty = (
   parent?.type === "ObjectExpression" &&
   parent.properties.some((property) => property === node);
 
+/**
+ * A `key: value` entry of an object literal: not a shorthand, a method or an
+ * accessor (TypeScript's `PropertyAssignment`).
+ */
+export const isKeyValueProperty = (
+  node: Node,
+  parent: Node | undefined,
+): node is ObjectProperty =>
+  isObjectLiteralProperty(node, parent) &&
+  node.kind === "init" &&
+  !node.method &&
+  !node.shorthand;
+
+/** The name of a key written as a bare identifier (`name: …`), else none. */
+export const identifierKeyName = ({
+  computed,
+  key,
+}: Pick<ObjectProperty, "computed" | "key">): string | undefined =>
+  !computed && key.type === "Identifier" ? key.name : undefined;
+
 /** Computed identifiers are expressions, while uncomputed identifiers name keys. */
 export const staticPropertyName = ({
   computed,
@@ -151,19 +171,27 @@ export const walk = (
   enter(root);
 };
 
-const lineStarts = (text: string): number[] => {
-  const starts = [0];
-  for (
-    let newline = text.indexOf("\n");
-    newline !== -1;
-    newline = text.indexOf("\n", newline + 1)
-  ) {
-    starts.push(newline + 1);
-  }
-  return starts;
-};
+/** ECMAScript line terminators: LF, CR, CRLF as one, LS and PS. */
+const LINE_TERMINATOR = /\r\n?|[\n\u2028\u2029]/gu;
 
-const locator = (text: string) => {
+const lineStarts = (text: string): number[] => [
+  0,
+  ...Array.from(
+    text.matchAll(LINE_TERMINATOR),
+    ({ 0: terminator, index }) => index + terminator.length,
+  ),
+];
+
+/** The lines of `text` as `locate` numbers them: line N is `lines[N - 1]`. */
+export const sourceLines = (text: string): string[] =>
+  text.split(LINE_TERMINATOR);
+
+/**
+ * 1-based line and UTF-16 column of an offset in `text`, with ECMAScript
+ * line terminators. `ParsedSource.locate` uses it; a reader that parsed
+ * with oxc directly uses it too, so every line number agrees.
+ */
+export const locator = (text: string) => {
   let starts: number[] | undefined;
   return (offset: number): SourceLocation => {
     starts ??= lineStarts(text);

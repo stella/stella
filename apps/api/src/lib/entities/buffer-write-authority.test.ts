@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+
+import {
+  identifierKeyName,
+  isKeyValueProperty,
+  parseSource,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 const apiRoot = path.resolve(import.meta.dir, "../..");
 
@@ -12,35 +18,26 @@ const POST_WRITE_CALLBACKS = new Set(["afterWrite", "afterCreate"]);
 const AUTHORITY_CALL = /Authority|MemberPermission|MemberAccess/u;
 
 const authorityCallsInPostWriteCallbacks = (file: string, source: string) => {
-  const parsed = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const { locate, program } = parseSource(file, source);
   const found: string[] = [];
-  const collectCalls = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      const callee = node.expression.getText(parsed);
-      if (AUTHORITY_CALL.test(callee)) {
-        const { line } = parsed.getLineAndCharacterOfPosition(node.getStart());
-        found.push(`${file}:${line + 1} ${callee}`);
-      }
-    }
-    ts.forEachChild(node, collectCalls);
-  };
-  const visit = (node: ts.Node) => {
+  walk(program, (node, ancestors) => {
     if (
-      ts.isPropertyAssignment(node) &&
-      ts.isIdentifier(node.name) &&
-      POST_WRITE_CALLBACKS.has(node.name.text)
+      !isKeyValueProperty(node, ancestors.at(-1)) ||
+      !POST_WRITE_CALLBACKS.has(identifierKeyName(node) ?? "")
     ) {
-      collectCalls(node.initializer);
-      return;
+      return undefined;
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(parsed);
+    walk(node.value, (inner) => {
+      if (inner.type !== "CallExpression") {
+        return;
+      }
+      const callee = source.slice(inner.callee.start, inner.callee.end);
+      if (AUTHORITY_CALL.test(callee)) {
+        found.push(`${file}:${String(locate(inner.start).line)} ${callee}`);
+      }
+    });
+    return "skip-children";
+  });
   return found;
 };
 

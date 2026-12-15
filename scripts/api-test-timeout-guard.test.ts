@@ -17,6 +17,19 @@ describe("API test timeout guard", () => {
     ).toEqual([]);
   });
 
+  test("reads the marker on the line the timeout sits on after a lone CR", () => {
+    expect(
+      findApiTestTimeoutViolations(
+        "const a = 1;\rrequest({ timeoutMs: 5 }); // timeout under test",
+      ),
+    ).toEqual([]);
+    expect(
+      findApiTestTimeoutViolations(
+        "// timeout under test\u2028request({ timeoutMs: 5 });",
+      ),
+    ).toHaveLength(1);
+  });
+
   test("accepts the shared happy-path deadline", () => {
     expect(
       findApiTestTimeoutViolations(

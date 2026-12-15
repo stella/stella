@@ -1,99 +1,99 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+
+import {
+  type Node,
+  parseSource,
+  type TSTypeAliasDeclaration,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 const fieldMapName =
   /(?:SOURCE_FIELDS|SOURCE_FIELD_DISPOSITIONS|AT_RIS_(?:COMMON|BRANCH|DOCUMENT)_FIELDS|(?:CLUSTER|DOCKET|COURT|OPINION|CITATION|PERSON)_FIELDS)$/u;
 
 const contractIssues = (source: string) => {
-  const file = ts.createSourceFile(
-    "adapter.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const { program } = parseSource("adapter.ts", source);
+  const text = (node: Node) => source.slice(node.start, node.end);
   const issues: string[] = [];
   const maps = new Set<string>();
-  const aliases = new Map<string, ts.TypeAliasDeclaration>();
-  const publisherTypes: ts.TypeAliasDeclaration[] = [];
-  const visit = (node: ts.Node) => {
-    if (ts.isTypeAliasDeclaration(node)) {
-      aliases.set(node.name.text, node);
-      if (node.name.text.endsWith("PublisherRecord")) {
+  const aliases = new Map<string, TSTypeAliasDeclaration>();
+  const publisherTypes: TSTypeAliasDeclaration[] = [];
+  walk(program, (node) => {
+    if (node.type === "TSTypeAliasDeclaration") {
+      aliases.set(node.id.name, node);
+      if (node.id.name.endsWith("PublisherRecord")) {
         publisherTypes.push(node);
       }
     }
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer
+      node.type !== "VariableDeclarator" ||
+      node.id.type !== "Identifier" ||
+      !node.init
     ) {
-      const name = node.name.text;
-      let expression = node.initializer;
-      const constraint = ts.isSatisfiesExpression(expression)
-        ? expression.type
-        : undefined;
-      while (
-        ts.isAsExpression(expression) ||
-        ts.isSatisfiesExpression(expression) ||
-        ts.isParenthesizedExpression(expression)
-      ) {
-        expression = expression.expression;
-      }
-      if (fieldMapName.test(name) && ts.isObjectLiteralExpression(expression)) {
-        maps.add(name);
-        if (
-          !constraint ||
-          !ts.isTypeReferenceNode(constraint) ||
-          constraint.typeName.getText(file) !== "Record" ||
-          constraint.typeArguments?.length !== 2
-        ) {
-          issues.push(
-            `${name}: requires satisfies Record over its publisher record`,
-          );
-        } else {
-          const keys = constraint.typeArguments.at(0);
-          if (
-            !keys ||
-            (!(
-              ts.isTypeOperatorNode(keys) &&
-              keys.operator === ts.SyntaxKind.KeyOfKeyword
-            ) &&
-              !(
-                ts.isTypeReferenceNode(keys) &&
-                keys.typeName.getText(file) === "SourceRecordPaths"
-              ))
-          ) {
-            issues.push(
-              `${name}: mapping keys must derive from the publisher record`,
-            );
-          }
-        }
-      }
+      return;
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+    const name = node.id.name;
+    let expression = node.init;
+    const constraint =
+      expression.type === "TSSatisfiesExpression"
+        ? expression.typeAnnotation
+        : undefined;
+    while (
+      expression.type === "TSAsExpression" ||
+      expression.type === "TSSatisfiesExpression" ||
+      expression.type === "ParenthesizedExpression"
+    ) {
+      expression = expression.expression;
+    }
+    if (!fieldMapName.test(name) || expression.type !== "ObjectExpression") {
+      return;
+    }
+    maps.add(name);
+    if (
+      constraint?.type !== "TSTypeReference" ||
+      text(constraint.typeName) !== "Record" ||
+      constraint.typeArguments?.params.length !== 2
+    ) {
+      issues.push(
+        `${name}: requires satisfies Record over its publisher record`,
+      );
+      return;
+    }
+    const keys = constraint.typeArguments.params.at(0);
+    if (
+      !keys ||
+      (!(keys.type === "TSTypeOperator" && keys.operator === "keyof") &&
+        !(
+          keys.type === "TSTypeReference" &&
+          text(keys.typeName) === "SourceRecordPaths"
+        ))
+    ) {
+      issues.push(
+        `${name}: mapping keys must derive from the publisher record`,
+      );
+    }
+  });
   for (const declaration of publisherTypes) {
     const visited = new Set<string>();
-    const check = (node: ts.Node) => {
-      if (ts.isTypeQueryNode(node) && maps.has(node.exprName.getText(file))) {
-        issues.push(
-          `${declaration.name.text}: publisher schema cannot derive from its disposition map`,
-        );
-      }
-      if (ts.isTypeReferenceNode(node)) {
-        const name = node.typeName.getText(file);
-        const alias = aliases.get(name);
-        if (alias && !visited.has(name)) {
-          visited.add(name);
-          check(alias.type);
+    const check = (root: Node) => {
+      walk(root, (node) => {
+        if (node.type === "TSTypeQuery" && maps.has(text(node.exprName))) {
+          issues.push(
+            `${declaration.id.name}: publisher schema cannot derive from its disposition map`,
+          );
         }
-      }
-      ts.forEachChild(node, check);
+        if (node.type === "TSTypeReference") {
+          const name = text(node.typeName);
+          const alias = aliases.get(name);
+          if (alias && !visited.has(name)) {
+            visited.add(name);
+            check(alias.typeAnnotation);
+          }
+        }
+      });
     };
-    check(declaration.type);
+    check(declaration.typeAnnotation);
   }
   return issues;
 };
