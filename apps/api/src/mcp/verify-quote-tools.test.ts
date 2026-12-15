@@ -221,13 +221,26 @@ test("unreadable text never becomes a negative quote verdict", async () => {
   }
 });
 
+const LICENCE_HINT =
+  "The source's terms keep this text from quote checks. Open the publisher document through read_case_law_decision.";
+const RETRY_HINT =
+  "The text could not be read or checked right now. Retry verify_quote with the same decision_id.";
+
 // Total over the reasons: a new one fails to compile until it has an answer.
-const HELD_TEXT_STATES = {
-  not_published: "unavailable",
-  redistribution_withheld: "withheld",
-  text_changed: "failed",
-  gate_failed: "failed",
-} as const satisfies Record<DecisionTextIncompleteReason, string>;
+// A decision that left the corpus is not pointed back to a read that would
+// not find it.
+const HELD_TEXT_ANSWERS = {
+  not_published: {
+    textState: "unavailable",
+    hint: "This decision is not available from this corpus any more, so no stored text can verify this quote.",
+  },
+  redistribution_withheld: { textState: "withheld", hint: LICENCE_HINT },
+  text_changed: { textState: "failed", hint: RETRY_HINT },
+  gate_failed: { textState: "failed", hint: RETRY_HINT },
+} as const satisfies Record<
+  DecisionTextIncompleteReason,
+  { textState: string; hint: string }
+>;
 
 test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
   "a text the completion check held back for %s answers that reason, not the body state",
@@ -245,7 +258,7 @@ test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
       data: {
         status: "cannot_verify",
         verified: false,
-        textState: HELD_TEXT_STATES[reason],
+        ...HELD_TEXT_ANSWERS[reason],
       },
     });
   },

@@ -36,27 +36,47 @@ export const CANNOT_VERIFY_TEXT_STATES = [
 
 type CannotVerifyTextState = (typeof CANNOT_VERIFY_TEXT_STATES)[number];
 
-/** Why no stored text could check a quote, and what the caller can do next. */
-const CANNOT_VERIFY_HINT = {
-  pending:
-    "The text is not stored yet. Retry verify_quote later, or open the publisher document through read_case_law_decision.",
-  unavailable:
-    "This corpus holds no text for this decision. Open the publisher document through read_case_law_decision.",
-  withheld:
-    "The source's terms keep this text from quote checks. Open the publisher document through read_case_law_decision.",
-  failed:
-    "The text could not be read or checked right now. Retry verify_quote with the same decision_id.",
-  empty:
-    "Use read_case_law_decision to inspect metadata and the publisher URL; no stored text can verify this quote.",
-} satisfies Record<CannotVerifyTextState, string>;
+/**
+ * Why no stored text could check a quote: the text state the caller reads,
+ * and what it can do next. A decision that left the corpus has no text like
+ * one the corpus never held, but no read finds it any more, so its hint does
+ * not send the caller to one.
+ */
+const CANNOT_VERIFY = {
+  pending: {
+    textState: "pending",
+    hint: "The text is not stored yet. Retry verify_quote later, or open the publisher document through read_case_law_decision.",
+  },
+  unavailable: {
+    textState: "unavailable",
+    hint: "This corpus holds no text for this decision. Open the publisher document through read_case_law_decision.",
+  },
+  leftCorpus: {
+    textState: "unavailable",
+    hint: "This decision is not available from this corpus any more, so no stored text can verify this quote.",
+  },
+  withheld: {
+    textState: "withheld",
+    hint: "The source's terms keep this text from quote checks. Open the publisher document through read_case_law_decision.",
+  },
+  failed: {
+    textState: "failed",
+    hint: "The text could not be read or checked right now. Retry verify_quote with the same decision_id.",
+  },
+  empty: {
+    textState: "empty",
+    hint: "Use read_case_law_decision to inspect metadata and the publisher URL; no stored text can verify this quote.",
+  },
+} satisfies Record<string, { textState: CannotVerifyTextState; hint: string }>;
 
-const cannotVerify = (decisionId: string, textState: CannotVerifyTextState) =>
+type CannotVerifyCause = keyof typeof CANNOT_VERIFY;
+
+const cannotVerify = (decisionId: string, cause: CannotVerifyCause) =>
   ({
     status: "cannot_verify",
     verified: false,
     decisionId,
-    textState,
-    hint: CANNOT_VERIFY_HINT[textState],
+    ...CANNOT_VERIFY[cause],
   }) as const;
 
 export const verifyDecisionQuotation = ({
@@ -78,7 +98,7 @@ export const verifyDecisionQuotation = ({
           case DECISION_TEXT_HOLD.keptBack:
             return "withheld" as const;
           case DECISION_TEXT_HOLD.leftCorpus:
-            return "unavailable" as const;
+            return "leftCorpus" as const;
           case DECISION_TEXT_HOLD.changed:
           case DECISION_TEXT_HOLD.checkFailed:
             return "failed" as const;
