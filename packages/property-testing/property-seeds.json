@@ -8,14 +8,6 @@
       "date": "2026-10-11"
     }
   ],
-  "apps/api/src/handlers/case-law/ingestion/adapters/sk-courts-entities.test.ts::Slovak court entity round trips preserve Unicode without residue": [
-    {
-      "seed": 1563200669,
-      "path": "217:1:0:0:0",
-      "note": "Unicode separators at the end of a text",
-      "date": "2026-12-15"
-    }
-  ],
   "apps/api/src/handlers/chat/messages/revisions/span-proposal.test.ts::plain-text edits preserve generated prose containing Markdown punctuation": [
     {
       "seed": 20260901,
