@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { sleep } from "@stll/concurrency/sleep";
@@ -17,6 +18,12 @@ import { createWorkBudget } from "@/api/lib/load/work-budget";
  * all run past it together. Holding the reads beyond `slots` in a queue lets
  * the ones admitted run at full speed, so the burst finishes as a sequence
  * instead of failing as a crowd.
+ *
+ * A request carrying several searches (a multi-search) takes a slot per
+ * search, at most all of them: the engine runs a multi-search's searches side
+ * by side, so admitting it as one read would let a batch crowd out a lone
+ * interactive search inside the engine's thread pool, where nothing is fair.
+ * Holding the batch here keeps that decision in this fair queue.
  *
  * The queue is ordered by start-time fair queueing across callers, then by
  * when the request a read serves began, then by the read's lane (an agent
@@ -99,7 +106,10 @@ export const runWithPatientCorpusReads = <T>(
 
 /** Reads per caller a queue's fairness tracks; only backlogged callers count. */
 type CallerFlow = {
-  /** Virtual time this caller's next read starts at. */
+  /**
+   * Virtual time this caller's next read starts at: each read advances it by
+   * the slots it takes, so a batch costs its caller what its searches would.
+   */
   finish: number;
   queued: number;
 };
@@ -217,25 +227,30 @@ export const createCorpusSearchAdmission = ({
   };
 
   /**
-   * How long a read arriving now would wait for a slot: the reads ahead of it
-   * divided across the slots, each taking the average service time. Zero until
-   * the queue has seen enough reads to say.
+   * How long a read arriving now would wait for a slot: the slots the reads
+   * ahead of it take, divided across the slots, each read taking the average
+   * service time. Zero until the queue has seen enough reads to say.
    */
   const estimatedWaitMs = (): number => {
     if (serviceMsEwma === undefined || serviceSamples < MIN_SERVICE_SAMPLES) {
       return 0;
     }
-    const { queued } = budget.stats();
-    return ((queued + 1) / slots) * serviceMsEwma;
+    return ((budget.queuedSlots() + 1) / slots) * serviceMsEwma;
   };
 
-  const enterFlow = (caller: string | undefined): number => {
+  /** The slots a request carrying `searches` searches takes. */
+  const slotsFor = (searches: number): number =>
+    Number.isSafeInteger(searches) && searches >= 1
+      ? Math.min(searches, slots)
+      : panic(`A corpus read carries at least one search, not ${searches}`);
+
+  const enterFlow = (caller: string | undefined, taken: number): number => {
     if (caller === undefined) {
       return virtualNow;
     }
     const flow = flows.get(caller) ?? { finish: virtualNow, queued: 0 };
     const start = Math.max(virtualNow, flow.finish);
-    flow.finish = start + 1;
+    flow.finish = start + taken;
     flow.queued += 1;
     flows.set(caller, flow);
     return start;
@@ -265,12 +280,16 @@ export const createCorpusSearchAdmission = ({
     waitLimit,
     signal,
     maxWaitMs,
+    searches = 1,
   }: {
     waitLimit: AbortSignal;
     signal?: AbortSignal | undefined;
     /** What `waitLimit` allows, for the estimate; absent skips the estimate. */
     maxWaitMs?: number | undefined;
+    /** The searches the request carries; it takes a slot for each, at most all. */
+    searches?: number | undefined;
   }): Promise<CorpusSearchAdmission> => {
+    const taken = slotsFor(searches);
     const startedAt = now();
     const { inFlight, queued: queuedAhead } = budget.stats();
     const patientCounts = patientReads.getStore();
@@ -290,10 +309,14 @@ export const createCorpusSearchAdmission = ({
       };
     }
     const caller = searchCaller.getStore();
-    const virtualStart = enterFlow(caller);
+    const virtualStart = enterFlow(caller, taken);
     const waitSignal =
       signal === undefined ? waitLimit : AbortSignal.any([signal, waitLimit]);
-    const request = { signal: waitSignal, rank: admissionRank(virtualStart) };
+    const request = {
+      slots: taken,
+      signal: waitSignal,
+      rank: admissionRank(virtualStart),
+    };
     admissionEntrySink.getStore()?.();
     if (patientCounts !== undefined) {
       startWaiting(patientCounts, startedAt);

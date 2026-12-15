@@ -205,6 +205,8 @@ export const createWorkBudget = ({
       queued: waiters.length,
       bytesInFlight: bytesInUse,
     }),
+    /** The slots the queued requests wait for, together. */
+    queuedSlots: () => waiters.reduce((sum, waiter) => sum + waiter.slots, 0),
   };
 };
 

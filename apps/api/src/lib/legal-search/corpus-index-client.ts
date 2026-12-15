@@ -1147,11 +1147,13 @@ type SearchRead = {
   path: string;
   timeoutMs: number;
   signal?: AbortSignal | undefined;
+  /** The searches the request carries: one, or a multi-search's count. */
+  searches: number;
 };
 
 /**
- * A search read waits for one of the process's engine slots first
- * (`corpus-index-admission.ts`). The wait is bounded by the read's own
+ * A search read waits for the process's engine slots first, one per search it
+ * carries (`corpus-index-admission.ts`). The wait is bounded by the read's own
  * timeout and comes out of it: `send` gets what is left, which every corpus
  * request clamps to the request's budget again, so a queued read never holds
  * its caller longer than an unqueued one could. A refusal is the read's
@@ -1175,6 +1177,7 @@ const withSearchAdmission = async <T>(
     waitLimit: AbortSignal.timeout(waiting.timeoutMs),
     maxWaitMs: waiting.timeoutMs,
     signal,
+    searches: read.searches,
   });
   reportCorpusAdmissionWait(admitted.waitedMs);
   if (admitted.type === "refused") {
@@ -1308,12 +1311,11 @@ type SendMultiSearchOptions<
 };
 
 /**
- * One multi-search request, admitted as one read: it takes one engine slot
- * and one round trip however many searches it carries. The engine bounds the
- * CPU its searches use on its own: split searches run on its search thread
- * pool, one thread per core, behind `max_num_concurrent_split_searches`
- * (default 100, which our node config keeps). A slot per search would only
- * move that queue out of the engine. Every aggregation
+ * One multi-search request: one round trip, admitted with a slot per search it
+ * carries, at most all of them. The engine runs its searches side by side, so
+ * as one slot a batch would hold a lone interactive search behind it in the
+ * engine's thread pool, which knows nothing of callers; weighed by its
+ * searches it waits its turn in the fair queue instead. Every aggregation
  * comes back with its own answer. A request that failed as a whole, or whose
  * answer does not hold exactly one response per search, fails every
  * aggregation it carried.
@@ -1333,6 +1335,7 @@ const sendMultiSearch = async <
       path: request.path,
       timeoutMs: request.timeoutMs,
       signal: request.signal,
+      searches: aggregations.length,
     },
     async (remainingAfterWait) =>
       await Result.tryPromise({
@@ -2489,6 +2492,7 @@ const buildClient = (
         path: `/api/v1/${indexId}/search`,
         timeoutMs: Math.min(timeoutMs, CORPUS_INDEX_SEARCH_TIMEOUT_MS),
         signal,
+        searches: 1,
       },
       async (remainingAfterWait) =>
         await Result.tryPromise({
@@ -2576,6 +2580,7 @@ const buildClient = (
           CORPUS_INDEX_SEARCH_TIMEOUT_MS,
         ),
         signal: input.signal,
+        searches: 1,
       },
       async (remainingAfterWait) =>
         await Result.tryPromise({
@@ -2629,6 +2634,7 @@ const buildClient = (
         path,
         timeoutMs: Math.min(timeoutMs, CORPUS_INDEX_AGGREGATION_TIMEOUT_MS),
         signal,
+        searches: 1,
       },
       async (remainingAfterWait) =>
         await Result.tryPromise({
