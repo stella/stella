@@ -33,5 +33,7 @@ export const createMcpSdkLogger = (sink: McpSdkLogSink): SdkLogger => ({
 });
 
 export const mcpSdkLogger: SdkLogger = createMcpSdkLogger({
-  write: (text) => process.stderr.write(text),
+  write: (text) => {
+    process.stderr.write(text);
+  },
 });

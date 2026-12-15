@@ -5,7 +5,11 @@ import { createMcpSdkLogger } from "./mcp-sdk-logger.js";
 describe("MCP SDK logger", () => {
   test("writes one prefixed stderr line per warning", () => {
     const lines: string[] = [];
-    const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
+    const logger = createMcpSdkLogger({
+      write: (text) => {
+        lines.push(text);
+      },
+    });
 
     logger.warn?.("[mcp-sdk] note", new Error("cause"), { code: 1 });
 
@@ -14,7 +18,11 @@ describe("MCP SDK logger", () => {
 
   test("drops debug notes", () => {
     const lines: string[] = [];
-    const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
+    const logger = createMcpSdkLogger({
+      write: (text) => {
+        lines.push(text);
+      },
+    });
 
     expect(logger.debug).toBeUndefined();
     expect(lines).toEqual([]);
@@ -22,7 +30,11 @@ describe("MCP SDK logger", () => {
 
   test("still writes a value with no string form", () => {
     const lines: string[] = [];
-    const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
+    const logger = createMcpSdkLogger({
+      write: (text) => {
+        lines.push(text);
+      },
+    });
     const bare: { self?: unknown } = Object.create(null);
     bare.self = bare;
 
@@ -33,7 +45,11 @@ describe("MCP SDK logger", () => {
 
   test("still writes a value whose every reading throws", () => {
     const lines: string[] = [];
-    const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
+    const logger = createMcpSdkLogger({
+      write: (text) => {
+        lines.push(text);
+      },
+    });
     // Thrown values with no string form of their own, so nothing that
     // describes a failure can name them either.
     const hostile = {
@@ -62,7 +78,11 @@ describe("MCP SDK logger", () => {
 
   test("still writes a value that does not serialize", () => {
     const lines: string[] = [];
-    const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
+    const logger = createMcpSdkLogger({
+      write: (text) => {
+        lines.push(text);
+      },
+    });
     const cyclic: { self?: unknown } = {};
     cyclic.self = cyclic;
 
