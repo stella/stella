@@ -123,9 +123,12 @@ const outputAttributeValue = (
     return undefined;
   }
   return Result.try(() => {
-    const serialized: unknown = JSON.stringify(value, (_key, item: unknown) =>
-      typeof item === "bigint" ? String(item) : item,
-    );
+    const serialized: unknown = JSON.stringify(value, (key, item: unknown) => {
+      if (SENSITIVE_ATTRIBUTE_KEY_PATTERN.test(key)) {
+        return undefined;
+      }
+      return typeof item === "bigint" ? String(item) : item;
+    });
     return typeof serialized === "string"
       ? serialized
       : UNSERIALIZABLE_ATTRIBUTE;

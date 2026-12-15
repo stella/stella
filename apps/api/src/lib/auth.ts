@@ -591,9 +591,6 @@ export const LOCAL_PASSWORD_EMAIL_OTP_PATHS = [
   "/email-otp/reset-password",
 ] as const;
 
-/** Passwordless email-OTP sign-in path (not a better-auth credential path). */
-const SIGN_IN_EMAIL_OTP_PATH = "/sign-in/email-otp";
-
 export const createSocialProvider = <T extends object>(provider: T) => ({
   ...provider,
   disableIdTokenSignIn: true,
@@ -730,14 +727,10 @@ type NewAccountEmailOtpPolicyOptions = {
   rateLimitContext?: Pick<RateLimitContext, "increment">;
 };
 
-export const checkNewAccountEmailAllowedForCreation = ({
-  email,
-  path,
-}: {
-  email: string;
-  path: string | undefined;
-}): Result<void, APIError> => {
-  if (path !== SIGN_IN_EMAIL_OTP_PATH || !isDisposableEmailAddress(email)) {
+export const checkNewAccountEmailAllowedForCreation = (
+  email: string,
+): Result<void, APIError> => {
+  if (!isDisposableEmailAddress(email)) {
     return Result.ok(undefined);
   }
 
@@ -2871,10 +2864,7 @@ export const createAuth = (
             syntheticAuthHooks.userCreateBefore(user);
             await reviewDatabaseHooks.userCreateBefore(user, ctx);
             const data = Result.gen(function* () {
-              yield* checkNewAccountEmailAllowedForCreation({
-                email: user.email,
-                path: ctx?.path,
-              });
+              yield* checkNewAccountEmailAllowedForCreation(user.email);
               yield* validateTimezoneId(user["timezoneId"]);
               yield* validateUserLocale(user["locale"]);
               // Email-OTP and some social providers leave `name` blank.
