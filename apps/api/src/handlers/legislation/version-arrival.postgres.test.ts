@@ -1,20 +1,29 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expression";
 import { assertProperty } from "@stll/property-testing";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import {
+  legislationDocuments,
+  legislationSources,
+  systemAuditRuns,
+} from "@/api/db/schema";
 import { defectiveJunctions } from "@/api/handlers/legislation/version-windows";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import type {
+  GatedTestClientScope,
+  GatedTestDb,
+} from "@/api/tests/gated-test-database";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
@@ -47,90 +56,234 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "versions of one Work written at once (postgres)",
   () => {
     test("concurrent legislation versions settle as sequential ones", async () => {
-      const databaseUrl =
-        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const clients = Array.from({ length: WRITERS }, () => openClient().db);
-        const first = clients.at(0) ?? panic("expected a client");
-        const sourceId = createSafeId<"legislationSource">();
-        await first.insert(legislationSources).values({
-          id: sourceId,
-          adapterKey: `version-arrival-${sourceId}`,
-          name: "Version arrival test",
-          expressionNamespace: NAMESPACE,
-          identityMode: LEGISLATION_IDENTITY_MODES.publisher,
+      await withArrivalSource(async ({ openClient, first, sourceId }) => {
+        const clients = [
+          first,
+          ...Array.from({ length: WRITERS - 1 }, () => openClient().db),
+        ];
+        let act = 0;
+        await assertProperty(
+          "concurrent legislation versions settle as sequential ones",
+          fc.asyncProperty(
+            arrivals,
+            fc.scheduler(),
+            async ({ versions, order }, scheduler) => {
+              act += 1;
+              const documents = historyOf(versions);
+
+              const sequential = `eli/cz/sb/2040/${act}-sequential`;
+              for (const document of documents) {
+                await store(first, document(sourceId, sequential));
+              }
+
+              const concurrent = `eli/cz/sb/2040/${act}-concurrent`;
+              const queue = [...order];
+              // The scheduler picks which writer's next transaction starts;
+              // ones already started overlap in the database.
+              await scheduler.waitFor(
+                Promise.all(
+                  clients.map(async (client) => {
+                    for (
+                      let index = queue.shift();
+                      index !== undefined;
+                      index = queue.shift()
+                    ) {
+                      const document =
+                        documents[index] ??
+                        panic("expected a version to store");
+                      await store(
+                        client,
+                        document(sourceId, concurrent),
+                        async () => await scheduler.schedule(Promise.resolve()),
+                      );
+                    }
+                  }),
+                ),
+              );
+
+              const chain = await chainOf(first, concurrent);
+              expect(chain).toEqual(await chainOf(first, sequential));
+              expect(chain).toHaveLength(versions.length);
+              // Edge to edge: each text ends the day the next one opens.
+              expect(chain.map(({ validTo }) => validTo)).toEqual([
+                ...chain.slice(1).map(({ validFrom }) => validFrom),
+                null,
+              ]);
+              expect(
+                defectiveJunctions(
+                  chain.map(({ validFrom, validTo }) => ({
+                    validFrom: validFrom ?? panic("expected a dated version"),
+                    validTo,
+                  })),
+                ),
+              ).toEqual([]);
+
+              // The audit names every version a successor closed, whichever
+              // write did it, and none whose end its publisher states.
+              const closed = chain
+                .slice(0, -1)
+                .filter((_, index) => versions[index]?.statesEnd === false)
+                .map(({ validFrom }) => validFrom);
+              expect(await closesOf(first, sequential)).toEqual(closed);
+              expect(await closesOf(first, concurrent)).toEqual(closed);
+            },
+          ),
+          { numRuns: 25 },
+        );
+      });
+    });
+
+    test("a writer that lost a first insert locks its rows in id order", async () => {
+      await withArrivalSource(async ({ openClient, first, sourceId }) => {
+        const eli = "eli/cz/sb/2041/1";
+        const [older, newer] = historyOf([
+          { days: 10, statesEnd: false },
+          { days: 10, statesEnd: false },
+        ]).map((document) => document(sourceId, eli));
+        if (older === undefined || newer === undefined) {
+          panic("expected two versions");
+        }
+
+        // The writer looks the version up, finds nothing, and waits to write.
+        const reached = Promise.withResolvers<undefined>();
+        const release = Promise.withResolvers<undefined>();
+        let transactions = 0;
+        const writing = store(openClient().db, newer, async () => {
+          transactions += 1;
+          if (transactions === WRITE_TRANSACTION) {
+            reached.resolve(undefined);
+            await release.promise;
+          }
         });
         try {
-          let act = 0;
-          await assertProperty(
-            "concurrent legislation versions settle as sequential ones",
-            fc.asyncProperty(
-              arrivals,
-              fc.scheduler(),
-              async ({ versions, order }, scheduler) => {
-                act += 1;
-                const documents = historyOf(versions);
+          await Promise.race([reached.promise, writing]);
+          expect(transactions).toBe(WRITE_TRANSACTION);
 
-                const sequential = `eli/cz/sb/2040/${act}-sequential`;
-                for (const document of documents) {
-                  await store(first, document(sourceId, sequential));
-                }
-
-                const concurrent = `eli/cz/sb/2040/${act}-concurrent`;
-                const queue = [...order];
-                // The scheduler picks which writer's next transaction starts;
-                // ones already started overlap in the database.
-                await scheduler.waitFor(
-                  Promise.all(
-                    clients.map(async (client) => {
-                      for (
-                        let index = queue.shift();
-                        index !== undefined;
-                        index = queue.shift()
-                      ) {
-                        const document =
-                          documents[index] ??
-                          panic("expected a version to store");
-                        await store(
-                          client,
-                          document(sourceId, concurrent),
-                          async () =>
-                            await scheduler.schedule(Promise.resolve()),
-                        );
-                      }
-                    }),
-                  ),
-                );
-
-                const chain = await chainOf(first, concurrent);
-                expect(chain).toEqual(await chainOf(first, sequential));
-                expect(chain).toHaveLength(versions.length);
-                // Edge to edge: each text ends the day the next one opens.
-                expect(chain.map(({ validTo }) => validTo)).toEqual([
-                  ...chain.slice(1).map(({ validFrom }) => validFrom),
-                  null,
-                ]);
-                expect(
-                  defectiveJunctions(
-                    chain.map(({ validFrom, validTo }) => ({
-                      validFrom: validFrom ?? panic("expected a dated version"),
-                      validTo,
-                    })),
-                  ),
-                ).toEqual([]);
-              },
-            ),
-            { numRuns: 25 },
-          );
-        } finally {
+          // Another writer stores it first, so its id sorts before the id of
+          // the older text, which is still open and has to close.
+          await store(first, newer);
+          await store(first, older);
+          const stored = await versionsOf(first, eli);
+          const olderId = stored.at(0)?.id ?? panic("expected the older text");
+          const newerId = stored.at(1)?.id ?? panic("expected the newer text");
+          expect(newerId < olderId).toBe(true);
           await first
-            .delete(legislationSources)
-            .where(eq(legislationSources.id, sourceId));
+            .update(legislationDocuments)
+            .set({
+              versionValidTo: null,
+              metadata: sql`${legislationDocuments.metadata} - 'supersededOn'`,
+            })
+            .where(eq(legislationDocuments.id, olderId));
+
+          // Whoever holds the first row finds the second one free.
+          await openClient().db.transaction(async (holder) => {
+            const lockRow = async (id: SafeId<"legislationDocument">) =>
+              await holder
+                .select({ id: legislationDocuments.id })
+                .from(legislationDocuments)
+                .where(eq(legislationDocuments.id, id))
+                .for("update", { skipLocked: true });
+            expect(await lockRow(newerId)).toEqual([{ id: newerId }]);
+            release.resolve(undefined);
+            await waitForExternalState({
+              description: "the writer waits for the row with the first id",
+              read: async () =>
+                (await countHeldLockWaiters(
+                  async (text) => await holder.execute(sql.raw(text)),
+                  { locktypes: ["transactionid", "tuple"] },
+                )) > 0,
+            });
+            expect(await lockRow(olderId)).toEqual([{ id: olderId }]);
+          });
+        } finally {
+          release.resolve(undefined);
+          await writing;
         }
       });
     });
   },
 );
+
+/** The observation, the lookup, then the write. */
+const WRITE_TRANSACTION = 3;
+
+type ArrivalScope = GatedTestClientScope & {
+  first: GatedTestDb;
+  sourceId: SafeId<"legislationSource">;
+};
+
+const withArrivalSource = async (
+  run: (scope: ArrivalScope) => Promise<void>,
+): Promise<void> => {
+  const databaseUrl =
+    process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+  await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+    const first = openClient().db;
+    const sourceId = createSafeId<"legislationSource">();
+    await first.insert(legislationSources).values({
+      id: sourceId,
+      adapterKey: `version-arrival-${sourceId}`,
+      name: "Version arrival test",
+      expressionNamespace: NAMESPACE,
+      identityMode: LEGISLATION_IDENTITY_MODES.publisher,
+    });
+    try {
+      await run({ openClient, first, sourceId });
+    } finally {
+      await first
+        .delete(legislationSources)
+        .where(eq(legislationSources.id, sourceId));
+    }
+  });
+};
+
+const versionsOf = async (client: GatedTestDb, eli: string) =>
+  await client
+    .select({
+      id: legislationDocuments.id,
+      validFrom: legislationDocuments.versionValidFrom,
+    })
+    .from(legislationDocuments)
+    .where(eq(legislationDocuments.eli, eli))
+    .orderBy(asc(legislationDocuments.versionValidFrom));
+
+/**
+ * The starts of the versions the act's window-close runs name. Each run counts
+ * what it names, and no transaction records two.
+ */
+const closesOf = async (client: GatedTestDb, eli: string) => {
+  const versions = await versionsOf(client, eli);
+  const runs = await client
+    .select({
+      counts: systemAuditRuns.counts,
+      changedIds: systemAuditRuns.changedIds,
+      transaction: sql<string>`${systemAuditRuns}.xmin::text`,
+    })
+    .from(systemAuditRuns)
+    .where(
+      and(
+        sql`${systemAuditRuns.actor} = 'system:legislation-window-close'`,
+        sql`${systemAuditRuns.changedIds} && ARRAY(${client
+          .select({ id: legislationDocuments.id })
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.eli, eli))})`,
+      ),
+    );
+  expect(new Set(runs.map(({ transaction }) => transaction)).size).toBe(
+    runs.length,
+  );
+  const named = new Set<string>();
+  for (const { counts, changedIds } of runs) {
+    const ids = changedIds ?? panic("expected the run to name its records");
+    expect(counts).toEqual({ closedVersions: ids.length });
+    for (const id of ids) {
+      named.add(id);
+    }
+  }
+  return versions
+    .filter(({ id }) => named.has(id))
+    .map(({ validFrom }) => validFrom);
+};
 
 const historyOf = (
   versions: readonly { days: number; statesEnd: boolean }[],

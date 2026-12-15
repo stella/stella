@@ -168,7 +168,7 @@ type WorkWindowsOutcome = {
 
 const UNTOUCHED_WINDOWS: WorkWindowsOutcome = { closed: [], defects: [] };
 
-type SettleWorkWindowsOptions = {
+type WorkWindowsOptions = {
   /** The Work's versions as stored, without the one being written. */
   others: readonly StoredWorkWindow[];
   /** The version being written, or null where it is none a read could meet. */
@@ -176,7 +176,7 @@ type SettleWorkWindowsOptions = {
 };
 
 /** The Work's windows with the written version among them, and what moves. */
-const settleWorkWindows = ({ others, own }: SettleWorkWindowsOptions) => {
+const planWorkWindows = ({ others, own }: WorkWindowsOptions) => {
   const stored = own === null ? others : [...others, own];
   const settled = settleWindows(stored);
   return {
@@ -220,55 +220,86 @@ const synchronizeProjectionTx = async (
 };
 
 /**
- * Store the windows a write closed, with one audit row that names the closed
- * versions, and their projections. The source hash stays: it fingerprints
- * what the publisher stated, and the close is not the publisher's statement.
- * The caller holds the rows' locks.
+ * A Work's windows once the closes a write makes are recorded. Only
+ * `closeWorkWindowsTx` makes one, and the version's own row is written from
+ * one, so no window closes without the audit row that names it.
  */
-const closeReplacedVersionsTx = async (
-  tx: Transaction,
-  lock: ActiveCorpusProjectionSourceLock | null,
-  closes: readonly StoredWorkWindow[],
-): Promise<void> => {
-  if (closes.length === 0) {
-    return;
+class ClosedWorkWindows {
+  readonly #plan: ReturnType<typeof planWorkWindows>;
+
+  constructor(plan: ReturnType<typeof planWorkWindows>) {
+    this.#plan = plan;
   }
-  const rows = JSON.stringify(
-    closes.map(({ id, validTo }) => ({ id, valid_to: validTo })),
-  );
-  await tx
-    .update(legislationDocuments)
-    .set({
-      versionValidTo: sql`closes.valid_to::date`,
-      metadata: storedWithSuccessorClose(sql`closes.valid_to`),
-    })
-    .from(
-      sql`jsonb_to_recordset(${rows}::text::jsonb) AS closes(id uuid, valid_to text)`,
-    )
-    .where(eq(legislationDocuments.id, sql`closes.id`));
+
+  /** The written version's window, or null where no read could meet it. */
+  get own() {
+    return this.#plan.own;
+  }
+
+  /** What a write that changed `written`, or no row of its own, leaves. */
+  outcome(written: SafeId<"legislationDocument"> | null): WorkWindowsOutcome {
+    const closed = this.#plan.closes.map(({ id }) => id);
+    const changed = new Set(written === null ? closed : [written, ...closed]);
+    return {
+      closed,
+      defects: defectiveJunctions(this.#plan.settled).filter(
+        ({ earlier, later }) =>
+          changed.has(earlier.id) || changed.has(later.id),
+      ),
+    };
+  }
+}
+
+type CloseWorkWindowsOptions = WorkWindowsOptions & {
+  lock: ActiveCorpusProjectionSourceLock | null;
+  /** The written version's row as it stands, where it has one. */
+  row: StoredVersion | undefined;
+};
+
+/**
+ * Close every window a write ends: the other versions' rows here, with their
+ * projections, and the written version's own where it already has a successor,
+ * which its row write then stores. One audit row names all of them. The source
+ * hash stays: it fingerprints what the publisher stated, and the close is not
+ * the publisher's statement. The caller holds the rows' locks.
+ */
+const closeWorkWindowsTx = async (
+  tx: Transaction,
+  { others, own, lock, row }: CloseWorkWindowsOptions,
+): Promise<ClosedWorkWindows> => {
+  const plan = planWorkWindows({ others, own });
+  if (plan.closes.length > 0) {
+    const rows = JSON.stringify(
+      plan.closes.map(({ id, validTo }) => ({ id, valid_to: validTo })),
+    );
+    await tx
+      .update(legislationDocuments)
+      .set({
+        versionValidTo: sql`closes.valid_to::date`,
+        metadata: storedWithSuccessorClose(sql`closes.valid_to`),
+      })
+      .from(
+        sql`jsonb_to_recordset(${rows}::text::jsonb) AS closes(id uuid, valid_to text)`,
+      )
+      .where(eq(legislationDocuments.id, sql`closes.id`));
+  }
+  const ownCloses =
+    plan.own !== null &&
+    plan.own.closedBySuccessor &&
+    plan.own.validTo !== (row?.versionValidTo ?? null)
+      ? [plan.own]
+      : [];
+  const closed = [...plan.closes, ...ownCloses];
   await recordSystemAudit(tx, "system:legislation-window-close", {
     subject: createSafeId<"systemScriptRun">(),
-    counts: { closedVersions: closes.length },
-    changedIds: closes.map(({ id }) => id),
+    counts: { closedVersions: closed.length },
+    changedIds: closed.map(({ id }) => id),
   });
-  for (const { id } of closes) {
+  for (const { id } of plan.closes) {
     // db-await-in-loop: the one version this write replaces, or those a Work stored open before its windows were settled
     await synchronizeProjectionTx(tx, lock, id);
   }
-};
-
-const workWindowsOutcome = (
-  { settled, closes }: ReturnType<typeof settleWorkWindows>,
-  written: SafeId<"legislationDocument"> | null,
-): WorkWindowsOutcome => {
-  const closed = closes.map(({ id }) => id);
-  const changed = new Set(written === null ? closed : [written, ...closed]);
-  return {
-    closed,
-    defects: defectiveJunctions(settled).filter(
-      ({ earlier, later }) => changed.has(earlier.id) || changed.has(later.id),
-    ),
-  };
+  return new ClosedWorkWindows(plan);
 };
 
 /**
@@ -744,12 +775,27 @@ const storedVersionQuery = (tx: Transaction, where: SQL | undefined) =>
     .orderBy(asc(legislationDocuments.id))
     .limit(1);
 
-/** The row, locked for the write that decides from it. */
-const lockStoredVersionTx = async (
+/**
+ * Lock every version row a write can change, and read the written version's
+ * own as it then stands. The one place this writer locks version rows: a
+ * single statement takes them in the id order every writer of several
+ * versions uses. The caller finds `stored` first, under the Work's lock, which
+ * keeps it the row of this version.
+ */
+const lockVersionRowsTx = async (
   tx: Transaction,
-  where: SQL | undefined,
-): Promise<StoredVersion | undefined> =>
-  (await storedVersionQuery(tx, where).for("update")).at(0);
+  stored: StoredVersion | undefined,
+  alongside: readonly SafeId<"legislationDocument">[],
+): Promise<StoredVersion | undefined> => {
+  if (stored === undefined) {
+    await lockLegislationVersionRows(tx, alongside);
+    return undefined;
+  }
+  await lockLegislationVersionRows(tx, [stored.id, ...alongside]);
+  return (
+    await storedVersionQuery(tx, eq(legislationDocuments.id, stored.id))
+  ).at(0);
+};
 
 /** `objectKey` is the object a removal holds: the pack, or the address itself. */
 type KeptAddress = { address: string; objectKey: string };
@@ -854,6 +900,16 @@ const samePointers = (
   Object.is(row.normalizedS3Key, pointers.normalizedS3Key) &&
   Object.is(row.astS3Key, pointers.astS3Key);
 
+/**
+ * Whether the row already closes where its window has to. The source hash
+ * covers only the window the publisher stated, and a successor can have moved
+ * the close since.
+ */
+const hasStoredClose = (
+  row: StoredVersion,
+  { own }: ClosedWorkWindows,
+): boolean => own === null || row.versionValidTo === own.validTo;
+
 type CompleteVersion = ReturnType<LegislationRevision["values"]> &
   LegislationExpressionClassification &
   LegislationRevisionProjection["pointers"] & {
@@ -862,12 +918,26 @@ type CompleteVersion = ReturnType<LegislationRevision["values"]> &
     publisherExpressionId: string | null;
   };
 
+type WriteDecidedVersionOptions = {
+  id: SafeId<"legislationDocument">;
+  /** The version as stated; its stored close comes from `windows`. */
+  stated: CompleteVersion;
+  windows: ClosedWorkWindows;
+  insert: boolean;
+};
+
 const writeDecidedVersionTx = async (
   tx: Transaction,
-  id: SafeId<"legislationDocument">,
-  values: CompleteVersion,
-  insert: boolean,
+  { id, stated, windows, insert }: WriteDecidedVersionOptions,
 ) => {
+  const values =
+    windows.own === null
+      ? stated
+      : {
+          ...stated,
+          versionValidTo: windows.own.validTo,
+          metadata: withSuccessorClose(stated.metadata, windows.own),
+        };
   // audit: skip — background legislation ingestion of public documents
   if (insert) {
     await tx.insert(legislationDocuments).values({ id, ...values });
@@ -993,20 +1063,22 @@ const commitLegislationVersion = async ({
     if (publisherId !== undefined) {
       await lockExpressionIdentity(tx, input, publisherId);
     }
+    const stored = await findStoredVersionTx(tx, revision);
+    const versionId = stored?.id ?? documentId;
     const others = (await readWorkWindowsTx(tx, input)).filter(
-      ({ id }) => id !== documentId,
+      ({ id }) => id !== versionId,
     );
-    const ownWindow = statedWorkWindow(documentId, revision);
-    // Every row this write can change, in the id order the other writers of
-    // several versions take them. Counting this version as one that applies
-    // only adds rows: its classification is decided under the lock.
-    await lockLegislationVersionRows(tx, [
-      documentId,
-      ...settleWorkWindows({ others, own: ownWindow }).closes.map(
-        ({ id }) => id,
-      ),
-    ]);
-    const row = await findStoredVersionTx(tx, revision, true);
+    // Counting this version as one that applies only adds rows to lock: its
+    // classification is decided under the lock.
+    const planned = planWorkWindows({
+      others,
+      own: statedWorkWindow(versionId, revision),
+    });
+    const row = await lockVersionRowsTx(
+      tx,
+      stored,
+      planned.closes.map(({ id }) => id),
+    );
     // Documents of one page share its order and are written in page order.
     if (row !== undefined && row.sourceObservationOrder > order) {
       return {
@@ -1040,18 +1112,19 @@ const commitLegislationVersion = async ({
     });
     const decided = storedClassification(input, stated, row);
     const sourceHash = revision.sourceHash(decided);
-    const work = settleWorkWindows({
+    const windows = await closeWorkWindowsTx(tx, {
       others,
-      own: isEligibleLegislationExpression(decided) ? ownWindow : null,
+      own: isEligibleLegislationExpression(decided)
+        ? statedWorkWindow(documentId, revision)
+        : null,
+      lock: projectionLock,
+      row,
     });
-    await closeReplacedVersionsTx(tx, projectionLock, work.closes);
     if (
       row?.sourceHash === sourceHash &&
       canSkipStoredVersion(row, decided) &&
       samePointers(row, pointers) &&
-      // The hash covers the window the publisher stated; a successor can have
-      // moved where that window has to close since.
-      (work.own === null || row.versionValidTo === work.own.validTo)
+      hasStoredClose(row, windows)
     ) {
       await confirmLegislationObservationTx(tx, {
         documentId,
@@ -1063,14 +1136,14 @@ const commitLegislationVersion = async ({
       return {
         type: "skipped",
         id: documentId,
-        windows: workWindowsOutcome(work, null),
+        windows: windows.outcome(null),
       } as const;
     }
     const revisionValues = revision.values(
       input.sourceRaw === undefined && row !== undefined ? row : sourceRaw,
     );
     const metadata = withStoredCountryDisagreement(
-      withSuccessorClose({ ...revisionValues.metadata }, work.own),
+      { ...revisionValues.metadata },
       row,
     );
     const country =
@@ -1092,7 +1165,6 @@ const commitLegislationVersion = async ({
     }
     const decidedValues = {
       ...revisionValues,
-      ...(work.own === null ? {} : { versionValidTo: work.own.validTo }),
       metadata,
       country,
       // Preserve published expression addresses while new expressions inherit
@@ -1104,12 +1176,12 @@ const commitLegislationVersion = async ({
       sourceObservationOrder: order,
       sourceHash,
     };
-    await writeDecidedVersionTx(
-      tx,
-      documentId,
-      decidedValues,
-      row === undefined,
-    );
+    await writeDecidedVersionTx(tx, {
+      id: documentId,
+      stated: decidedValues,
+      windows,
+      insert: row === undefined,
+    });
     await syncLegislationWorkIdentifiersTx(tx, input);
     await synchronizeProjectionTx(tx, projectionLock, documentId);
     return {
@@ -1117,7 +1189,7 @@ const commitLegislationVersion = async ({
       id: documentId,
       inserted: row === undefined,
       classification: decided,
-      windows: workWindowsOutcome(work, documentId),
+      windows: windows.outcome(documentId),
     } as const;
   });
 };
@@ -1176,17 +1248,18 @@ const legacyIdentityMatch = (
   };
 };
 
-/** Probe without mutation before upload, then repeat under the Work lock. */
+/**
+ * Probe without mutation before upload, then repeat under the Work lock. It
+ * takes no row lock: which rows a write locks is known only once this one is
+ * (`lockVersionRowsTx`).
+ */
 const findStoredVersionTx = async (
   tx: Transaction,
   revision: LegislationRevision,
-  lock: boolean,
-) => {
+): Promise<StoredVersion | undefined> => {
   const { input, window } = revision;
   const read = async (where: SQL | undefined) =>
-    lock
-      ? await lockStoredVersionTx(tx, where)
-      : (await storedVersionQuery(tx, where)).at(0);
+    (await storedVersionQuery(tx, where)).at(0);
   if (input.expression === undefined) {
     return await read(
       and(
@@ -1391,7 +1464,7 @@ export const processLegislationDocument = async (
   reportRejectedAmendments(revision);
   const stated = statedClassification(revisionInput);
   const found = await scopedDb(
-    async (tx) => await findStoredVersionTx(tx, revision, false),
+    async (tx) => await findStoredVersionTx(tx, revision),
   );
   if (found !== undefined && countryDiffers(found, revisionInput)) {
     const refusal = await scopedDb(async (tx) => {
@@ -1401,7 +1474,11 @@ export const processLegislationDocument = async (
         id: revisionInput,
         tx,
       });
-      const row = await findStoredVersionTx(tx, revision, true);
+      const row = await lockVersionRowsTx(
+        tx,
+        await findStoredVersionTx(tx, revision),
+        [],
+      );
       return await observeStoredCountryTx(tx, row, revisionInput);
     });
     if (refusal !== undefined) {
