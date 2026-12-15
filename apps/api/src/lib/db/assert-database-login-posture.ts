@@ -22,7 +22,50 @@ type DatabaseLoginPostureDatabase = {
 /** Inspect the authenticated login, independently of transaction-local role changes. */
 export const readDatabaseLoginPosture = async (
   database: DatabaseLoginPostureDatabase,
+  expectedLogin?: string,
 ): Promise<DatabaseLoginPosture | undefined> => {
+  // Check all memberships, including roles available only through SET ROLE.
+  const runtimeChecks =
+    expectedLogin === undefined
+      ? sql``
+      : sql`
+    , NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_database db
+      WHERE db.datname = current_database()
+        AND pg_catalog.pg_has_role(login.oid, db.datdba, 'MEMBER')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_namespace ns
+      WHERE ns.nspname IN ('public', 'drizzle')
+        AND pg_catalog.pg_has_role(login.oid, ns.nspowner, 'MEMBER')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_roles candidate
+      WHERE pg_catalog.pg_has_role(login.oid, candidate.oid, 'MEMBER')
+        AND (candidate.rolsuper OR candidate.rolbypassrls OR candidate.rolcreaterole
+          OR candidate.rolcreatedb OR candidate.rolreplication
+          OR pg_catalog.has_database_privilege(candidate.oid, current_database(), 'CREATE'))
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_roles candidate
+      CROSS JOIN pg_catalog.pg_namespace ns
+      WHERE ns.nspname IN ('public', 'drizzle')
+        AND pg_catalog.pg_has_role(login.oid, candidate.oid, 'MEMBER')
+        AND pg_catalog.has_schema_privilege(candidate.oid, ns.oid, 'CREATE')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class relation
+      JOIN pg_catalog.pg_namespace ns ON ns.oid = relation.relnamespace
+      WHERE ns.nspname IN ('public', 'drizzle')
+        AND pg_catalog.pg_has_role(login.oid, relation.relowner, 'MEMBER')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_proc routine
+      JOIN pg_catalog.pg_namespace ns ON ns.oid = routine.pronamespace
+      WHERE ns.nspname IN ('public', 'drizzle')
+        AND pg_catalog.pg_has_role(login.oid, routine.proowner, 'MEMBER')
+    ) AS "runtimePrivilegesOk"
+  `;
   const rows = await database.execute<DatabaseLoginPosture>(sql`
     SELECT login.rolname AS "loginName",
       login.rolbypassrls AS "bypassesRls",
@@ -31,6 +74,7 @@ export const readDatabaseLoginPosture = async (
         WHERE relation.relowner = login.oid
           AND relation.relkind IN ('r', 'p')
           AND relation.relrowsecurity) AS "ownedPolicyTables"
+    ${runtimeChecks}
     FROM pg_catalog.pg_roles login
     WHERE login.rolname = SESSION_USER
   `);
@@ -43,7 +87,10 @@ export const assertDatabaseLoginPosture = async (
 ): Promise<void> => {
   const { logger } = await import("@/api/lib/observability/logger");
   const { envBase } = await import("@/api/env-base");
-  const posture = await readDatabaseLoginPosture(database);
+  const posture = await readDatabaseLoginPosture(
+    database,
+    envBase.DATABASE_RUNTIME_LOGIN,
+  );
   if (posture !== undefined) {
     const notes = databaseLoginPostureNotes(posture);
     if (notes.length > 0) {
@@ -57,6 +104,7 @@ export const assertDatabaseLoginPosture = async (
   }
   const outcome = databaseLoginPostureResult({
     posture,
+    expectedLogin: envBase.DATABASE_RUNTIME_LOGIN,
     runtimeMode: runtimeMode(),
     unsafeLocalDevOptIn: envBase.STELLA_ALLOW_PRIVILEGED_DB_LOGIN_FOR_LOCAL_DEV,
   });
