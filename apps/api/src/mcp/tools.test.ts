@@ -1489,6 +1489,9 @@ const withKind = <
     .description,
 });
 
+const STRING_LIST_KIND = {
+  kind: AGENT_INPUT_NORMALIZATION_KIND.stringList,
+} as const;
 const FILTER_KIND = { kind: AGENT_INPUT_NORMALIZATION_KIND.filter } as const;
 const PAGE_SIZE_KIND = {
   kind: AGENT_INPUT_NORMALIZATION_KIND.number,
@@ -1638,14 +1641,17 @@ describe("OpenAI-compatible MCP tools", () => {
           description: "Opt-in facet names; first phrasing, page one only.",
           default: [],
         },
-        queries: {
-          type: "array",
-          description:
-            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
-          items: { type: "string", minLength: 1, maxLength: 500 },
-          minItems: 1,
-          maxItems: 5,
-        },
+        queries: withKind(
+          {
+            type: "array",
+            description:
+              "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
+            items: { type: "string", minLength: 1, maxLength: 500 },
+            minItems: 1,
+            maxItems: 5,
+          },
+          STRING_LIST_KIND,
+        ),
         limit: withKind(
           {
             type: "integer",
@@ -1808,8 +1814,9 @@ describe("OpenAI-compatible MCP tools", () => {
         },
         strict: {
           type: "boolean",
+          default: false,
           description:
-            "Require every query word, including function words. Default off: questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+            "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
         },
       },
       required: ["country"],
@@ -1862,7 +1869,8 @@ describe("OpenAI-compatible MCP tools", () => {
         limit: withKind(
           {
             type: "integer",
-            description: "Citations per page; defaults to 20, at most 50.",
+            default: 20,
+            description: "Citations per page, at most 50.",
             minimum: 1,
             maximum: LIMITS.caseLawDecisionCitationPageSize,
           },
@@ -3306,6 +3314,8 @@ describe("OpenAI-compatible MCP tools", () => {
           termDecisionCounts: true,
           sort: "newest",
           sourceId: "11111111-1111-4111-8111-111111111111",
+          // The schema's declared default, not a value the caller sent.
+          strict: false,
         },
         caseLawDb: caseLawPublicReadDb,
         observer,
@@ -6448,7 +6458,8 @@ describe("OpenAI-compatible MCP tools", () => {
           type: "integer",
           minimum: 1,
           maximum: LIMITS.caseLawSearchPageSizeMax,
-          description: "Max results to return; defaults to 10.",
+          default: 10,
+          description: "Max results to return.",
         },
         PAGE_SIZE_KIND,
       ),
@@ -6576,7 +6587,8 @@ describe("OpenAI-compatible MCP tools", () => {
           type: "integer",
           minimum: 1,
           maximum: LIMITS.legislationProvisionHistoryPageSizeMax,
-          description: `Versions per page; defaults to ${LIMITS.legislationProvisionHistoryPageSizeDefault}, at most ${LIMITS.legislationProvisionHistoryPageSizeMax}.`,
+          default: LIMITS.legislationProvisionHistoryPageSizeDefault,
+          description: `Versions per page, at most ${LIMITS.legislationProvisionHistoryPageSizeMax}.`,
         },
         PAGE_SIZE_KIND,
       ),
@@ -7743,7 +7755,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     const result = await handleMcpToolCall({
       args: { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI },

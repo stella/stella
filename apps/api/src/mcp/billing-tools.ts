@@ -3,6 +3,7 @@ import { and, asc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 import * as v from "valibot";
 
+import { AGENT_INPUT_ABSENCE } from "@stll/agent-input";
 import {
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_STATUSES,
@@ -1778,6 +1779,11 @@ const BILLING_TOOL_DEFINITIONS = [
       "reviewers, or own_entries when the caller can see only their own time; " +
       "own_entries is not a matter total.",
     inputSchema: listTimeEntriesArgsSchema,
+    inputAbsence: {
+      document_id: AGENT_INPUT_ABSENCE.noFilter,
+      status: AGENT_INPUT_ABSENCE.noFilter,
+      user_id: AGENT_INPUT_ABSENCE.noFilter,
+    },
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
       reason:
@@ -1904,6 +1910,9 @@ const BILLING_TOOL_DEFINITIONS = [
       "supply date, seller profile id, buyer, and attached time entries and " +
       "expenses; a client invoice needs access to every matter it bills.",
     inputSchema: listInvoicesArgsSchema,
+    inputAbsence: {
+      document_type: AGENT_INPUT_ABSENCE.noFilter,
+    },
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
       reason:

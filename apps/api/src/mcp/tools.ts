@@ -75,7 +75,7 @@ import {
 } from "@/api/mcp/input-normalization";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
-import { withOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
+import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
 import {
   CONTINUABLE_PUBLIC_READ_TOOLS,
   requestSlotWait,
@@ -528,16 +528,15 @@ type ToolArgumentsReading =
  * and each value goes through its agent-input reader.
  */
 const readToolArguments = ({
-  access,
   args,
-  inputSchema,
+  tool,
   toolName,
 }: {
-  access: McpToolAccess;
   args: Record<string, unknown>;
-  inputSchema: McpToolInputSchema;
+  tool: BoundaryTool & { access: McpToolAccess };
   toolName: string;
 }): ToolArgumentsReading => {
+  const { access, inputSchema } = tool;
   const flatEntry = readFlatEntryAsBatch({ schema: inputSchema, value: args });
   if (flatEntry.type === "ask") {
     return {
@@ -560,7 +559,7 @@ const readToolArguments = ({
   const normalized = normalizeObjectInputAtBoundary({
     access,
     exactProperties: ["confirm", "validate_only"],
-    schema: inputSchema,
+    tool,
     value: callArgs,
   });
   if (!normalized.ok) {
@@ -712,18 +711,7 @@ const dispatchCurrentMcpToolCall = async ({
   if (argumentRefusal !== undefined) {
     return serializeForSurface(argumentRefusal);
   }
-  const read = readToolArguments({
-    access: staticTool.access,
-    args,
-    // With its cursor markers, so the reader knows which keys are cursors.
-    inputSchema: withOpaqueCursorMarkers(
-      "inputSchemaSource" in staticTool
-        ? staticTool.inputSchemaSource
-        : undefined,
-      staticTool.inputSchema,
-    ),
-    toolName,
-  });
+  const read = readToolArguments({ args, tool: staticTool, toolName });
   if (read.type === "refused") {
     return serializeForSurface(read.result);
   }

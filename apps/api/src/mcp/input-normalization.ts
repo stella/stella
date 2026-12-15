@@ -15,6 +15,10 @@ import { MCP_AGENT_INPUT_READERS } from "@stll/legal-atlas/agent-input-readers";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import type { McpValidationIssue } from "@/api/mcp/error-codes";
+import {
+  boundaryInputSchema,
+  type BoundaryTool,
+} from "@/api/mcp/opaque-cursor-markers";
 import { MCP_NOTE_AUDIENCE } from "@/api/mcp/tool-note-audience";
 import type { InternalToolErrorResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult } from "@/api/mcp/tool-utils";
@@ -158,18 +162,21 @@ export const normalizeInputAtBoundary = ({
 export const normalizeObjectInputAtBoundary = ({
   access,
   exactProperties = [],
-  schema,
+  tool,
   value,
 }: {
   access: BoundaryAccess;
   /** Boundary-control booleans must retain literal JSON semantics. */
   exactProperties?: readonly string[];
-  schema: unknown;
+  /** The tool rather than its listed schema, which leaves out what the
+   *  boundary reads: the cursors, and what leaving a property out means. */
+  tool: BoundaryTool;
   value: Record<string, unknown>;
 }): BoundaryNormalizationResult<Record<string, unknown>> => {
-  const properties = isRecord(schema) ? schema["properties"] : undefined;
+  const schema = boundaryInputSchema(tool);
+  const { properties } = schema;
   const normalizationSchema =
-    isRecord(schema) && isRecord(properties) && exactProperties.length > 0
+    properties !== undefined && exactProperties.length > 0
       ? {
           ...schema,
           properties: Object.fromEntries(

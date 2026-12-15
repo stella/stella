@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
-  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_ABSENCE,
   AGENT_INPUT_REFUSAL_REASON,
 } from "@stll/agent-input";
 import { DOCUMENT_VERSION_UPLOAD_TRANSPORT } from "@stll/api-contract";
@@ -2528,11 +2528,8 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       "document's metadata, fields, or versions with read_document.",
     inputSchema: listDocumentsArgsSchema,
     // Left out, mode follows parent_id, so it means no single value.
-    inputNormalization: {
-      mode: {
-        kind: AGENT_INPUT_NORMALIZATION_KIND.enum,
-        absence: "derived",
-      },
+    inputAbsence: {
+      mode: AGENT_INPUT_ABSENCE.derived,
     },
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],

@@ -73,9 +73,10 @@ export const readCaseLawCitationsArgsSchema = nullAsAbsent(
         v.minValue(LIMITS.mcpPageSizeMin),
         v.maxValue(LIMITS.caseLawDecisionCitationPageSize),
         v.description(
-          `Citations per page; defaults to ${LIMITS.caseLawAgentCitationPageSizeDefault}, at most ${LIMITS.caseLawDecisionCitationPageSize}.`,
+          `Citations per page, at most ${LIMITS.caseLawDecisionCitationPageSize}.`,
         ),
       ),
+      LIMITS.caseLawAgentCitationPageSizeDefault,
     ),
     cursor: cursorInput({
       description: "nextCursor from the previous page",

@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { AGENT_INPUT_ABSENCE } from "@stll/agent-input";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import {
@@ -65,6 +66,16 @@ export const SEARCH_CASE_LAW_INPUT_NORMALIZATION = {
   language: FILTER_NORMALIZATION,
   preferred_language: FILTER_NORMALIZATION,
   decision_type: FILTER_NORMALIZATION,
+  queries: { kind: "string-list" },
+} as const;
+
+/** Filters whose kind does not already say that leaving them out filters nothing. */
+export const SEARCH_CASE_LAW_INPUT_ABSENCE = {
+  courts: AGENT_INPUT_ABSENCE.noFilter,
+  docket_registers: AGENT_INPUT_ABSENCE.noFilter,
+  has_legal_sentence: AGENT_INPUT_ABSENCE.noFilter,
+  senate: AGENT_INPUT_ABSENCE.noFilter,
+  source_id: AGENT_INPUT_ABSENCE.noFilter,
 } as const;
 
 export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
@@ -241,9 +252,10 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
         v.pipe(
           v.boolean(),
           v.description(
-            "Require every query word, including function words. Default off: questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+            "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
           ),
         ),
+        false,
       ),
     }),
   );

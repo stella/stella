@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import type { AgentInputRefusalReason } from "@stll/agent-input";
 import {
+  AGENT_INPUT_ABSENCE,
   AGENT_INPUT_NORMALIZATION_KIND,
   AGENT_INPUT_REFUSAL_REASON,
 } from "@stll/agent-input";
@@ -175,6 +176,7 @@ import type {
 import { caseLawAgentSearchTotal } from "@/api/mcp/case-law-search-guidance";
 import {
   ADMITTED_CASE_LAW_COUNTRIES,
+  SEARCH_CASE_LAW_INPUT_ABSENCE,
   SEARCH_CASE_LAW_INPUT_NORMALIZATION,
   SEARCH_CASE_LAW_TOOL,
 } from "@/api/mcp/case-law-search-input";
@@ -571,6 +573,10 @@ export const STELLA_TOOL_DEFINITIONS = [
       "adds the matter's overview: counts, recent entities, linked " +
       "contacts, and members.",
     inputSchema: listMattersArgsSchema,
+    // Left out, status is active, or every status beside ids.
+    inputAbsence: {
+      status: AGENT_INPUT_ABSENCE.derived,
+    },
     access: "read",
     permissions: openMcpRead(
       "reads only matters admitted by the caller scoped database",
@@ -621,6 +627,7 @@ export const STELLA_TOOL_DEFINITIONS = [
     description: `${SEARCH_CASE_LAW_TEXTS.description} Reader: \`url\`; publisher: \`source_url\`.`,
     inputSchema: searchCaseLawArgs,
     inputNormalization: SEARCH_CASE_LAW_INPUT_NORMALIZATION,
+    inputAbsence: SEARCH_CASE_LAW_INPUT_ABSENCE,
     access: "read",
     permissions: openMcpRead("public case-law corpus"),
     readClass: "public",
@@ -654,6 +661,9 @@ export const STELLA_TOOL_DEFINITIONS = [
         admitted: CASE_LAW_JURISDICTIONS,
         tool: CASE_LAW_COVERAGE_TOOL,
       }),
+    },
+    inputAbsence: {
+      country: AGENT_INPUT_ABSENCE.noFilter,
     },
     access: "read",
     permissions: openMcpRead("public case-law coverage metadata"),
@@ -720,6 +730,12 @@ export const STELLA_TOOL_DEFINITIONS = [
       include: { kind: "string-list" },
       preferred_language: { kind: AGENT_INPUT_NORMALIZATION_KIND.filter },
     },
+    // Each depends on the batch, the page or the query it is left out of.
+    inputAbsence: {
+      max_chars: AGENT_INPUT_ABSENCE.derived,
+      page: AGENT_INPUT_ABSENCE.derived,
+      include: AGENT_INPUT_ABSENCE.derived,
+    },
     access: "read",
     permissions: openMcpRead("public case-law corpus"),
     readClass: "public",
@@ -757,6 +773,10 @@ export const STELLA_TOOL_DEFINITIONS = [
       "replies. nextCursor as cursor. " +
       "Reader `url`, publisher `source_url`.",
     inputSchema: readCaseLawCitationsArgsSchema,
+    inputAbsence: {
+      doctrine: AGENT_INPUT_ABSENCE.noFilter,
+      polarity: AGENT_INPUT_ABSENCE.noFilter,
+    },
     access: "read",
     permissions: openMcpRead("public case-law corpus"),
     readClass: "public",
@@ -3170,9 +3190,7 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
     passage_query: passageQuery,
     polarity,
   } = parsed.output;
-  const limit = normalizePage(
-    parsed.output.limit ?? LIMITS.caseLawAgentCitationPageSizeDefault,
-  );
+  const limit = normalizePage(parsed.output.limit);
   const passageFilter =
     passageQuery === undefined
       ? undefined

@@ -3,6 +3,7 @@ import { deepEquals } from "bun";
 import * as v from "valibot";
 
 import {
+  AGENT_INPUT_ABSENCE,
   AGENT_INPUT_NORMALIZATION_KIND,
   AGENT_INPUT_REFUSAL_REASON,
 } from "@stll/agent-input";
@@ -1873,6 +1874,9 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
       "variants, and version history; add version_id to read one version's " +
       "body instead.",
     inputSchema: listClausesArgsSchema,
+    inputAbsence: {
+      category_id: AGENT_INPUT_ABSENCE.noFilter,
+    },
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
     readClass: "tenant",

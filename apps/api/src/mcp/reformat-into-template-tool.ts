@@ -149,9 +149,10 @@ const reformatIntoTemplateInput = {
     v.pipe(
       v.boolean(),
       v.description(
-        "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text",
+        "Link a cross-reference whose target the rules clearly prefer; otherwise an uncertain one stays text",
       ),
     ),
+    false,
   ),
   ask_role_questions: v.optional(
     v.pipe(
@@ -731,7 +732,7 @@ const renderReformat = async ({
             source: source.bytes,
             template: new Uint8Array(template.value.file.bytes),
             numbering,
-            acceptSuggestedDecisions: input.accept_suggested_decisions ?? false,
+            acceptSuggestedDecisions: input.accept_suggested_decisions,
             askRoleQuestions: input.ask_role_questions ?? false,
             ...(input.role_decisions === undefined
               ? {}

@@ -591,7 +591,7 @@ export const caseLawSearchRequestFilters = ({
   ...(dateFrom === undefined ? {} : { dateFrom }),
   ...(dateTo === undefined ? {} : { dateTo }),
   sort,
-  ...(strict === undefined ? {} : { strict }),
+  strict,
 });
 
 export const validateSearchQueryPage = (limit: number, queryCount: number) => {

@@ -450,7 +450,10 @@
           },
           "minItems": 1,
           "maxItems": 5,
-          "description": "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total."
+          "description": "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total. Use a JSON array of strings; a single string is read as a one-item list.",
+          "x-stella-agent-input": {
+            "kind": "string-list"
+          }
         },
         "limit": {
           "type": "integer",
@@ -609,7 +612,8 @@
         },
         "strict": {
           "type": "boolean",
-          "description": "Require every query word, including function words. Default off: questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters."
+          "description": "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+          "default": false
         }
       }
     },
@@ -1475,7 +1479,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Citations per page; defaults to 20, at most 50. Use a JSON number; one outside the range is clamped.",
+          "description": "Citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
+          "default": 20,
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -2998,7 +3003,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Courts per page; defaults to and at most 100. Use a JSON number; one outside the range is clamped.",
+          "description": "Courts per page, at most 100. Use a JSON number; one outside the range is clamped.",
+          "default": 100,
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -3145,7 +3151,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max results to return; defaults to 10. Use a JSON number; one outside the range is clamped.",
+          "description": "Max results to return. Use a JSON number; one outside the range is clamped.",
+          "default": 10,
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -3877,7 +3884,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 20,
-          "description": "Versions per page; defaults to 5, at most 20. Use a JSON number; one outside the range is clamped.",
+          "description": "Versions per page, at most 20. Use a JSON number; one outside the range is clamped.",
+          "default": 5,
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -4102,7 +4110,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Max results to return; defaults to 10. Use a JSON number; one outside the range is clamped.",
+          "description": "Max results to return. Use a JSON number; one outside the range is clamped.",
+          "default": 10,
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -7068,7 +7077,8 @@
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+          "description": "Link a cross-reference whose target the rules clearly prefer; otherwise an uncertain one stays text",
+          "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
@@ -7387,7 +7397,8 @@
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+          "description": "Link a cross-reference whose target the rules clearly prefer; otherwise an uncertain one stays text",
+          "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
@@ -7716,11 +7727,7 @@
         "mode": {
           "enum": ["flat", "children"],
           "type": "string",
-          "description": "Defaults to 'children' with parent_id, else 'flat'; 'flat' with parent_id is rejected. Use an advertised value; case and surrounding whitespace are normalized.",
-          "x-stella-agent-input": {
-            "kind": "enum",
-            "absence": "derived"
-          }
+          "description": "Defaults to 'children' with parent_id, else 'flat'; 'flat' with parent_id is rejected."
         },
         "parent_id": {
           "type": "string",
@@ -11184,7 +11191,8 @@
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ, SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "default": "CZ",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -11810,7 +11818,8 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max tasks to return (default 50). Use a JSON number; one outside the range is clamped.",
+          "description": "Max tasks to return. Use a JSON number; one outside the range is clamped.",
+          "default": 50,
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"

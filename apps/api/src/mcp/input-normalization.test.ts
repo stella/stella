@@ -31,12 +31,14 @@ describe("agent input dispatch normalization", () => {
       normalizeObjectInputAtBoundary({
         access: "write",
         exactProperties: ["confirm", "validate_only"],
-        schema: {
-          type: "object",
-          properties: {
-            confirm: { type: "boolean" },
-            enabled: { type: "boolean" },
-            validate_only: { type: "boolean" },
+        tool: {
+          inputSchema: {
+            type: "object",
+            properties: {
+              confirm: { type: "boolean" },
+              enabled: { type: "boolean" },
+              validate_only: { type: "boolean" },
+            },
           },
         },
         value: {

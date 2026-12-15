@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import type { AgentInputRefusalReason } from "@stll/agent-input";
 import {
+  AGENT_INPUT_ABSENCE,
   AGENT_INPUT_NORMALIZATION_KIND,
   AGENT_INPUT_REFUSAL_REASON,
 } from "@stll/agent-input";
@@ -278,10 +279,9 @@ const searchLegislationArgsSchema = nullAsAbsent(
     limit: v.optional(
       v.pipe(
         positiveIntegerSchema(LIMITS.caseLawSearchPageSizeMax),
-        v.description(
-          `Max results to return; defaults to ${DEFAULT_SEARCH_LIMIT}.`,
-        ),
+        v.description("Max results to return."),
       ),
+      DEFAULT_SEARCH_LIMIT,
     ),
     cursor: cursorInput({
       description: "Opaque cursor from a previous search_legislation call",
@@ -430,6 +430,9 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteArgsSchema,
     inputNormalization: { eli: ELI_NORMALIZATION },
+    inputAbsence: {
+      as_of: AGENT_INPUT_ABSENCE.derived,
+    },
     access: "read",
     permissions: openMcpRead("public legislation corpus"),
     readClass: "public",
@@ -467,6 +470,9 @@ const LEGISLATION_TOOL_DEFINITIONS = [
         ...ELI_NORMALIZATION,
         invalidValueDisposition: "handler-owned",
       },
+    },
+    inputAbsence: {
+      "items[].as_of": AGENT_INPUT_ABSENCE.derived,
     },
     access: "read",
     permissions: openMcpRead("public legislation corpus"),
@@ -683,9 +689,7 @@ const searchLegislationWork = async (
     query,
     status,
   } = searchArgs;
-  const limit = normalizeTenantPageLimit(
-    searchArgs.limit ?? DEFAULT_SEARCH_LIMIT,
-  );
+  const limit = normalizeTenantPageLimit(searchArgs.limit);
 
   const unavailable = publicCountryUnavailable(country, {
     domain: "legislation",
@@ -1685,9 +1689,7 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
     language,
     text_cursor: textCursor,
   } = parsed.output;
-  const limit = normalizeTenantPageLimit(
-    parsed.output.limit ?? LIMITS.legislationProvisionHistoryPageSizeDefault,
-  );
+  const limit = normalizeTenantPageLimit(parsed.output.limit);
 
   // The history walks the whole Work, so it resolves the Work rather than a
   // consolidation applicable today: a repealed, expired or not-yet-effective
