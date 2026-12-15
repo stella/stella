@@ -174,6 +174,36 @@ if (!runPostgresTests) {
       });
     }, 30_000);
 
+    // timeout: initialize and dispose a separate PostgreSQL cluster for role changes.
+    test("checks the configured application login before accepting work", async () => {
+      await withElevatedApplicationRole(async (db, admin) => {
+        testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_owner");
+        try {
+          await admin.unsafe("ALTER DATABASE stella OWNER TO fixture_admin");
+          await admin.unsafe("ALTER ROLE stella NOBYPASSRLS");
+          await assertDatabaseLoginPosture(db);
+          testState.setConfig("DATABASE_RUNTIME_LOGIN", "another_login");
+          expect(
+            await rejectionOf(assertDatabaseLoginPosture(db)),
+          ).toBeInstanceOf(DatabaseLoginPostureError);
+          testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_owner");
+          await admin.unsafe("ALTER ROLE stella CREATEDB");
+          expect(
+            await rejectionOf(assertDatabaseLoginPosture(db)),
+          ).toBeInstanceOf(DatabaseLoginPostureError);
+          await admin.unsafe("ALTER ROLE stella NOCREATEDB");
+          await admin.unsafe(
+            "CREATE TABLE public.fixture_owned(id integer); ALTER TABLE public.fixture_owned OWNER TO stella",
+          );
+          expect(
+            await rejectionOf(assertDatabaseLoginPosture(db)),
+          ).toBeInstanceOf(DatabaseLoginPostureError);
+        } finally {
+          testState.setConfig("DATABASE_RUNTIME_LOGIN", undefined);
+        }
+      });
+    }, 30_000);
+
     test("reports the connecting login's attributes", async () => {
       const [current] = await rootDb.execute<{ name: string }>(
         sql`SELECT CURRENT_USER AS name`,
