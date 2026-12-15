@@ -238,21 +238,29 @@ export const declaredBaseRules = ({
   return declared;
 };
 
-/** The base rules `oxlint --print-config` reports, keyed by canonical id. */
+/**
+ * The base rules `oxlint --print-config` reports, keyed by canonical id. The
+ * printed config also lists JS plugin rules; those are not base rules, so they
+ * are left out, as they are from the declared side.
+ */
 export const effectiveBaseRules = (
   printed: unknown,
-  canonical: (key: string) => string,
+  { builtins, canonical }: Omit<DeclareOptions, "layers">,
 ): Map<string, Severity> | undefined => {
   if (!isRecord(printed) || !isRecord(printed["rules"])) {
     return undefined;
   }
+  const builtinIds = new Set(builtins.map(builtinId));
   const rules = new Map<string, Severity>();
   for (const [key, value] of Object.entries(printed["rules"])) {
     const severity = severityOf(value);
     if (severity === undefined) {
       return undefined;
     }
-    rules.set(canonical(key), severity);
+    const id = canonical(key);
+    if (builtinIds.has(id)) {
+      rules.set(id, severity);
+    }
   }
   return rules;
 };

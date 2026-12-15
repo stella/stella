@@ -217,7 +217,7 @@ describe("declaredBaseRules", () => {
 });
 
 describe("effectiveBaseRules", () => {
-  test("reads print-config severities under canonical ids", () => {
+  test("reads print-config base-rule severities under canonical ids", () => {
     const effective = effectiveBaseRules(
       {
         plugins: ["oxc"],
@@ -225,9 +225,10 @@ describe("effectiveBaseRules", () => {
           complexity: ["deny", [{ max: 30 }]],
           "oxc/no-map-spread": "deny",
           "react_perf/jsx-no-new-object-as-prop": "warn",
+          "local-plugin/local-rule": "deny",
         },
       },
-      canonical,
+      { builtins: BUILTINS, canonical },
     );
     expect(effective).toEqual(
       new Map([
@@ -239,9 +240,10 @@ describe("effectiveBaseRules", () => {
   });
 
   test("rejects output without a rules object or with an unknown severity", () => {
-    expect(effectiveBaseRules({ plugins: [] }, canonical)).toBeUndefined();
+    const options = { builtins: BUILTINS, canonical };
+    expect(effectiveBaseRules({ plugins: [] }, options)).toBeUndefined();
     expect(
-      effectiveBaseRules({ rules: { complexity: "loud" } }, canonical),
+      effectiveBaseRules({ rules: { complexity: "loud" } }, options),
     ).toBeUndefined();
   });
 });
