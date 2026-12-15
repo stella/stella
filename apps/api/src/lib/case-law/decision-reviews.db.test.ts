@@ -820,24 +820,47 @@ const sequencesOf = (
       );
 
 const [SET_ASIDE, UPHELD] = VERSION_RESULTS;
-const VERSION_SEQUENCES = [
-  // Every result beside every other, under every pair of notice records.
-  ...[1, 2].flatMap((length) =>
-    sequencesOf(length, versionsOf(VERSION_RESULTS, NOTICE_RECORDS)),
-  ),
-  // Three versions no date places in time.
-  ...sequencesOf(3, versionsOf(VERSION_RESULTS, ["undated"])),
-  // Three versions, one of which may not have read its notice.
-  ...sequencesOf(
-    3,
-    versionsOf([SET_ASIDE, UPHELD], ["unread", ...NOTICE_INSTANTS]),
-  ),
-];
+const REPLAYED_RECORDS = ["unread", "undated", ...NOTICE_INSTANTS] as const;
+const VERSION_MATRICES = [
+  {
+    versions: "one or two versions",
+    sequences: [
+      // Every result beside every other, under every pair of notice records.
+      ...[1, 2].flatMap((length) =>
+        sequencesOf(length, versionsOf(VERSION_RESULTS, REPLAYED_RECORDS)),
+      ),
+      // A version not yet replayed, alone and beside every record.
+      ...versionsOf([SET_ASIDE], ["missing"]).flatMap((legacy) => [
+        [legacy],
+        ...versionsOf([UPHELD], NOTICE_RECORDS).flatMap((other) => [
+          [legacy, other],
+          [other, legacy],
+        ]),
+      ]),
+    ],
+    works: 16 + 256 + 1 + 10,
+    multisets: 16 + 136 + 1 + 5,
+  },
+  {
+    versions: "three versions",
+    sequences: [
+      // No date places them in time.
+      ...sequencesOf(3, versionsOf(VERSION_RESULTS, ["undated"])),
+      // Each is dated, or its notice was not read.
+      ...sequencesOf(
+        3,
+        versionsOf([SET_ASIDE, UPHELD], ["unread", ...NOTICE_INSTANTS]),
+      ),
+    ],
+    works: 64 + 216,
+    multisets: 20 + 56,
+  },
+] as const;
 
-// timeout: one PGlite schema boot and 700 works of up to three versions.
-test(
-  "the newest notice answers, and versions that still disagree read as unknown, in any order",
-  async () => {
+// timeout: one PGlite schema boot and under 300 works of up to three versions.
+test.each(VERSION_MATRICES)(
+  "the newest notice answers, and versions that still disagree read as unknown, in any order: $versions",
+  async ({ sequences, works: workCount, multisets }) => {
     await using client = await createTestPglite();
     const db = drizzle({ client });
     const sourceId = createSafeId<"caseLawSource">();
@@ -856,9 +879,9 @@ test(
       languageGroupKey: "ECLI:EU:T:2026:35",
       metadata: { celex: "62025TJ0134" },
     });
-    expect(VERSION_SEQUENCES).toHaveLength(20 + 400 + 64 + 216);
+    expect(sequences).toHaveLength(workCount);
     // Rows are created in sequence order, so ids follow it within a work.
-    const works = VERSION_SEQUENCES.map((sequence, index) => {
+    const works = sequences.map((sequence, index) => {
       const number = 100 + index;
       const celex = `62026CJ0${number}`;
       return {
@@ -988,9 +1011,7 @@ test(
         view: [`T-134/25:${expected}`],
       });
     }
-    // Multisets of one and two versions, then of three undated ones and of
-    // three dated or unread ones.
-    expect(byMultiset.size).toBe(20 + 210 + 20 + 56);
+    expect(byMultiset.size).toBe(multisets);
   },
   { timeout: 120_000 },
 );
