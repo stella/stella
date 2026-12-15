@@ -1160,12 +1160,10 @@ export const streamChat = async ({
 
   const connectorToolSource = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
-    source:
-      consultPlan === undefined &&
-      localRun === undefined &&
-      sandboxRun === undefined
-        ? externalMcpToolSource
-        : undefined,
+    consultPlan,
+    localRun,
+    sandboxRun,
+    source: externalMcpToolSource,
   });
   if (Result.isError(connectorToolSource)) {
     return {
@@ -1969,17 +1967,33 @@ const projectServerToolsForProvider = ({
   return projectedTools;
 };
 
+type PrepareConnectorToolSourceOptions = Pick<
+  StreamChatProps,
+  "localRun" | "sandboxRun"
+> & {
+  boundary: ChatThirdPartyBoundary;
+  consultPlan: ChatConsultPlan | undefined;
+  source: StellaMcpToolSource | undefined;
+};
+
+/**
+ * The connectors' tools a turn offers, prepared for its boundary. A consult,
+ * a sandbox run and a run on the member's computer offer none, so a tool they
+ * never use cannot refuse them.
+ */
 const prepareConnectorToolSource = async ({
   boundary,
+  consultPlan,
+  localRun,
+  sandboxRun,
   source,
-}: {
-  boundary: ChatThirdPartyBoundary;
-  /** Absent for a turn that offers no connector tools. */
-  source: StellaMcpToolSource | undefined;
-}): Promise<
+}: PrepareConnectorToolSourceOptions): Promise<
   Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
 > =>
-  source === undefined
+  source === undefined ||
+  consultPlan !== undefined ||
+  localRun !== undefined ||
+  sandboxRun !== undefined
     ? Result.ok(undefined)
     : await prepareMcpToolSourceForThirdParty({ boundary, source });
 

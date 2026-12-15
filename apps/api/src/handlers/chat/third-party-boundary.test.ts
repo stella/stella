@@ -110,6 +110,8 @@ const {
   reserveThirdPartyBoundarySourcePlaceholders,
   storedRestorationsOf,
 } = await import("@/api/handlers/chat/third-party-boundary");
+const { createStellaMcpToolSource } =
+  await import("@/api/handlers/chat/tools/external-mcp-tools");
 
 const createBoundary = () => {
   const { scopedDb } = createScopedDbMock({});
@@ -1305,6 +1307,35 @@ describe("chat third-party anonymization boundary", () => {
       participants: ["[PERSON_1]", "[CUSTOM_1]"],
       text: "[CUSTOM_1] notes for [PERSON_1]",
     });
+  });
+
+  test.each([
+    { asks: "by default", listing: undefined, lazy: true },
+    { asks: "lazily", listing: { lazy: true }, lazy: true },
+    { asks: "in full", listing: { lazy: false }, lazy: undefined },
+  ])("lists prepared connector tools $asks", async ({ listing, lazy }) => {
+    const source = (
+      await prepareMcpToolSourceForThirdParty({
+        boundary: createBoundary(),
+        source: createStellaMcpToolSource({
+          closeClients: async () => {},
+          sourceTools: {
+            mcp__test__read: {
+              ...toolDefinition({
+                name: "mcp__test__read",
+                description: "Read notes about Jan Novák.",
+              }).server(async () => undefined),
+              lazy: true,
+            },
+          },
+        }),
+      })
+    ).unwrap();
+
+    const tools = await source.tools(listing);
+    expect(tools).toHaveLength(1);
+    expect(tools.at(0)?.lazy).toBe(lazy);
+    expect(tools.at(0)?.description).toBe("Read notes about [PERSON_1].");
   });
 
   test("reserves static tool metadata in the initial source prepass", async () => {

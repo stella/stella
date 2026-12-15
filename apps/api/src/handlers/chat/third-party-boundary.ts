@@ -31,6 +31,7 @@ import {
   isChatAttachmentPart,
   isProviderVisibleChatPart,
 } from "@/api/handlers/chat/chat-message-parts";
+import { stripLazyToolFlag } from "@/api/handlers/chat/tools/lazy-tool-flag";
 import { isRawModeOnlyChatTool } from "@/api/handlers/chat/tools/raw-mode-only-tools";
 import {
   CHAT_TOOL_POLICY_KIND,

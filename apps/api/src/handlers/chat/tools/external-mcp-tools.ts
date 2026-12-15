@@ -17,6 +17,7 @@ import {
   selectAllowedExternalMcpToolDefinitions,
 } from "@/api/handlers/chat/tools/external-mcp-tool-definitions";
 import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/external-mcp-tools-normalization";
+import { stripLazyToolFlag } from "@/api/handlers/chat/tools/lazy-tool-flag";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -252,11 +253,6 @@ export const createStellaMcpToolSource = ({
     return await Promise.resolve(discoveredTools.map(stripLazyToolFlag));
   },
 });
-
-export const stripLazyToolFlag = (tool: AnyServerTool): AnyServerTool => {
-  const { lazy: _lazy, ...eagerTool } = tool;
-  return eagerTool;
-};
 
 const copyServerTools = ({
   sourceTools,
