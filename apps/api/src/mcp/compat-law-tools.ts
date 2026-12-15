@@ -29,6 +29,7 @@ import {
   LAW_COMPAT_SEARCH_CURSOR_MAX_LENGTH,
 } from "@/api/mcp/compat-shared";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
+import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
 import type { McpToolDefinition, McpToolHandler } from "@/api/mcp/tool-types";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import { validationErrorResult } from "@/api/mcp/tool-utils";
@@ -116,7 +117,7 @@ const LAW_COMPAT_TOOL_DEFINITIONS = [
     description:
       "Fetch one public-corpus document by id using the OpenAI-compatible fetch " +
       `tool shape. ${COMPAT_CORPUS_ID_VOCABULARY} A decision answers with its text, a ` +
-      "statute with the text in force today, and `metadata.kind` says which. Long text " +
+      "statute with stored wording for today, and `metadata.kind` says which. Long text " +
       "is returned in windows; pass the returned nextCursor back as cursor to read more. " +
       "Use `url` for the reader and `source_url` for the publisher.",
     feature: "FEATURE_PUBLIC_LAW",
@@ -157,8 +158,9 @@ const handleLawCompatSearchTool: McpToolHandler<
     return corpus.result;
   }
   if (corpus.type === "deadline") {
-    // The cursor retries the same page after the deadline.
-    return {
+    // No hits yet and a cursor that retries the same page: an answer to ask
+    // again, logged as still running rather than as a result.
+    return markMcpToolCallStillRunning({
       egress: "compatSearch",
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
       nextCursor: encodeCompatSearchCursor({
@@ -167,7 +169,7 @@ const handleLawCompatSearchTool: McpToolHandler<
         retryNonce: corpus.retryNonce,
       }),
       results: [],
-    };
+    });
   }
 
   // The corpus results are public law, so the egress pipeline passes them

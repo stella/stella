@@ -70,10 +70,11 @@ import {
   validateMessage,
   validateToolCallParts,
 } from "@/api/handlers/chat/chat-schema";
-import { cutShortAssistantMessage } from "@/api/handlers/chat/chat-turn-persistence";
+import { stoppedAssistantMessage } from "@/api/handlers/chat/chat-turn-persistence";
 import { CHAT_TURN_OWNER_LOST_REASON } from "@/api/handlers/chat/chat-turn-run-cut";
 import {
   findUnsettledStoredToolCalls,
+  isStoppedOutcome,
   NO_UNSTARTED_APPROVALS,
   settleHistoryForRun,
 } from "@/api/handlers/chat/chat-turn-settlement";
@@ -147,7 +148,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { richChatParts } from "./__fixtures__/rich-chat-parts";
 import { buildGlobalPromptParts } from "./chat-prompt";
-import type { GuardedChatSurfaces } from "./stream-chat";
+import type { GuardedChatSurfaces, StreamChatFinishEvent } from "./stream-chat";
 import {
   chatMessageUsageFromTokenUsage,
   chatTurnRejectsStreamingTools,
@@ -1633,14 +1634,13 @@ describe("transient visual preview fault persistence", () => {
         expect(finish.outcome.type).toBe(
           fault === "abort" ? "interrupted" : "failed",
         );
-        const storedMessage =
-          finish.outcome.type === "interrupted"
-            ? cutShortAssistantMessage({
-                message: toPersistableChatMessage(finish.responseMessage),
-                outcome: finish.outcome,
-                unstarted: NO_UNSTARTED_APPROVALS,
-              })
-            : toPersistableChatMessage(finish.responseMessage);
+        const storedMessage = isStoppedOutcome(finish.outcome)
+          ? stoppedAssistantMessage({
+              message: toPersistableChatMessage(finish.responseMessage),
+              outcome: finish.outcome,
+              unstarted: NO_UNSTARTED_APPROVALS,
+            })
+          : toPersistableChatMessage(finish.responseMessage);
         const persisted = toPersistedChatMessageContentV3({
           data: storedMessage.parts,
         });
@@ -5452,6 +5452,80 @@ describe("chat stream client-disconnect persistence", () => {
       },
     ]);
   });
+
+  for (const failure of ["run-error", "source-error"] as const) {
+    test(`preserves unfinished tool arguments when the run fails: ${failure}`, async () => {
+      let responseMessage: ChatMessage | null = null;
+      const processor = new StreamProcessor({
+        events: {
+          onStreamEnd: (message) => {
+            responseMessage = toChatMessage(message);
+          },
+        },
+      });
+      let finished: StreamChatFinishEvent | undefined;
+      const source = async function* (): AsyncIterable<PublicStreamChunk> {
+        yield* streamChunks([
+          { type: EventType.RUN_STARTED, runId: "run-1", threadId: "thread-1" },
+          {
+            type: EventType.TEXT_MESSAGE_START,
+            messageId: "provider-message",
+            role: "assistant",
+          },
+          {
+            type: EventType.TEXT_MESSAGE_CONTENT,
+            delta: "The answer so far.",
+            messageId: "provider-message",
+          },
+          {
+            type: EventType.TOOL_CALL_START,
+            parentMessageId: "provider-message",
+            toolCallId: "search-call",
+            toolCallName: "ask-user",
+          },
+          {
+            type: EventType.TOOL_CALL_ARGS,
+            // Valid JSON once repaired, and not what the model was sending.
+            delta: '{"question":"Which cou',
+            toolCallId: "search-call",
+          },
+        ]);
+        if (failure === "source-error") {
+          throw new TypeError("The source failed");
+        }
+        yield {
+          type: EventType.RUN_ERROR,
+          message: "provider_unavailable",
+          code: "provider_unavailable",
+        };
+      };
+      const stream = processServerChatStream({
+        abortSignal: new AbortController().signal,
+        deadlineSignal: new AbortController().signal,
+        getResponseMessage: () => responseMessage,
+        initialMessages: [],
+        mapMessageId: createChatMessageIdMapper(() => messageId),
+        onFinish: (event) => {
+          finished = event;
+        },
+        processor,
+        source: source(),
+      });
+      await Array.fromAsync(stream);
+
+      expect(finished?.outcome.type).toBe("failed");
+      expect(finished?.responseMessage.parts).toEqual([
+        { content: "The answer so far.", type: "text" },
+        {
+          arguments: '{"question":"Which cou',
+          id: "search-call",
+          name: "ask-user",
+          state: "input-streaming",
+          type: "tool-call",
+        },
+      ]);
+    });
+  }
 
   test("runs the finish callback exactly once on natural completion", async () => {
     const { getResponseMessage, processor } = accumulatingProcessor();

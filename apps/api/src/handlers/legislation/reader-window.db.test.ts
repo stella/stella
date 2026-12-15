@@ -189,12 +189,9 @@ const headWindowOf = (window: DocumentWindow): DocumentHeadWindow =>
 describe("a head read", () => {
   test("of a long act stays within the window, cut at a block, with its later headings", async () => {
     const read = statuteOf(
-      await readPublicLegislationHandler(
-        longAct,
-        legislationDb,
-        "pages",
-        "head",
-      ),
+      await readPublicLegislationHandler(longAct, legislationDb, "pages", {
+        window: "head",
+      }),
     );
     // The fixture is far over the window, or the bound proves nothing.
     expect(serializedBytes(LONG_AST)).toBeGreaterThan(4 * WINDOW_BYTES);
@@ -220,12 +217,9 @@ describe("a head read", () => {
 
   test("of a plain-text act carries an opening of its text, cut at a line", async () => {
     const read = statuteOf(
-      await readPublicLegislationHandler(
-        plainAct,
-        legislationDb,
-        "pages",
-        "head",
-      ),
+      await readPublicLegislationHandler(plainAct, legislationDb, "pages", {
+        window: "head",
+      }),
     );
     expect(read.fulltext).not.toBeNull();
     const text = read.fulltext ?? "";
@@ -241,8 +235,12 @@ describe("a head read", () => {
 
   test("of an act within the window reads exactly as a whole read", async () => {
     const [head, whole] = await Promise.all([
-      readPublicLegislationHandler(shortAct, legislationDb, "pages", "head"),
-      readPublicLegislationHandler(shortAct, legislationDb, "pages", "whole"),
+      readPublicLegislationHandler(shortAct, legislationDb, "pages", {
+        window: "head",
+      }),
+      readPublicLegislationHandler(shortAct, legislationDb, "pages", {
+        window: "whole",
+      }),
     ]);
     expect(statuteOf(head).documentWindow).toEqual({
       kind: DOCUMENT_WINDOW_KIND.whole,

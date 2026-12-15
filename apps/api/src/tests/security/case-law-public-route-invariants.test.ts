@@ -542,15 +542,17 @@ describe("public case-law route boundary", () => {
     );
   });
 
-  test("shared-corpus reads cannot start document ingestion", async () => {
+  test("shared-corpus and anonymous reads leave no request with the ingestion queue", async () => {
     const source = await readDeferredDocumentSource();
-    const guard = source.indexOf(
-      "envBase.PUBLIC_LAW_DATABASE_URL !== undefined",
-    );
-    const ingestionCall = source.indexOf("readThroughDeferredDocument({");
+    const condition =
+      'caller === "attributed" &&\n    !readsSharedPublicLawCorpus() &&';
 
-    expect(guard).toBeGreaterThanOrEqual(0);
-    expect(ingestionCall).toBeGreaterThan(guard);
+    expect(source).toContain("envBase.PUBLIC_LAW_DATABASE_URL !== undefined");
+    expect(source.match(/\brequestDocument\(\{/gu)).toHaveLength(1);
+    expect(source.indexOf(condition)).toBeGreaterThan(0);
+    expect(source.indexOf("requestDocument({")).toBeGreaterThan(
+      source.indexOf(condition),
+    );
   });
 
   test("public read transactions have no base-table relational query surface", () => {

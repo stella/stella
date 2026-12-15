@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_REGIONAL",
   "key": "cz-regional",
-  "parserVersion": 33,
+  "parserVersion": 34,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. A section's text field, read only when the section has no structured spans, is read as the HTML fragment it is: its tags leave and its references are decoded once; the AST has no separate feature storage."
+    "reason": "Recognize multiword, hyphenated, and numbered-district Czech cities in the shared closing-line grammar; signature roles are recomputed from stored raw and have no separate feature storage. A section's text field, read only when the section has no structured spans, is read as the HTML fragment it is: its tags leave and its references are decoded once; the AST has no separate feature storage. Retain procedural relationships in metadata outside publisher citation recall."
   }
 }

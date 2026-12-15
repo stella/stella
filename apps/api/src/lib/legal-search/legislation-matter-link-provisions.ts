@@ -55,7 +55,12 @@ type MatterLinkProvisionResolution =
   | {
       status: "rejected";
       item: MatterLinkProvisionRequest;
-      reason: "not_found" | "out_of_jurisdiction" | "ambiguous_version";
+      reason:
+        | "not_found"
+        | "out_of_jurisdiction"
+        | "ambiguous_version"
+        /** The version is held, but gave no structure to look in. */
+        | "structure_unavailable";
     };
 
 const versionKey = (
@@ -180,9 +185,10 @@ export const resolveMatterLinkProvisions = async ({
   const uniqueDocuments = [...documentGroups.values()].flatMap((rows) =>
     rows.length === 1 ? rows : [],
   );
-  const anchorsByDocument = new Map(
-    documents.map((row) => [row.id, new Set<string>()]),
-  );
+  const anchorsByDocument = new Map<
+    SafeId<"legislationDocument">,
+    ReadonlySet<string> | null
+  >();
   const requestedAnchorSet = new Set(requestedAnchors);
   if (uniqueDocuments.length > 0) {
     const read = await legislationDb(
@@ -226,12 +232,14 @@ export const resolveMatterLinkProvisions = async ({
       legislationDb,
       step: "matterLinkProvision.corpusAst",
       surface: "search",
-      select: (blocks) =>
-        new Set(
-          blocks.flatMap(({ anchorId }) =>
-            requestedAnchorSet.has(anchorId) ? [anchorId] : [],
-          ),
-        ),
+      select: (structure) =>
+        structure.type === "blocks"
+          ? new Set(
+              structure.blocks.flatMap(({ anchorId }) =>
+                requestedAnchorSet.has(anchorId) ? [anchorId] : [],
+              ),
+            )
+          : null,
     });
     for (const { id, value } of versionsWithBlocks) {
       anchorsByDocument.set(id, value);
@@ -250,9 +258,14 @@ export const resolveMatterLinkProvisions = async ({
       return { status: "rejected", item, reason: "ambiguous_version" };
     }
     const document = rows.at(0) ?? panic("A version group cannot be empty");
-    const availableAnchors =
-      anchorsByDocument.get(document.id) ??
-      panic("A resolved version has no anchor classification");
+    const availableAnchors = anchorsByDocument.get(document.id);
+    // The gated content read no longer serves a version its source withdrew.
+    if (availableAnchors === undefined) {
+      return { status: "rejected", item, reason: "not_found" };
+    }
+    if (availableAnchors === null) {
+      return { status: "rejected", item, reason: "structure_unavailable" };
+    }
     return availableAnchors.has(item.provisionId)
       ? { status: "available", item, documentId: document.id }
       : { status: "rejected", item, reason: "not_found" };

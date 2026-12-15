@@ -498,6 +498,7 @@
       "search-across-matters": "Keresés az ügyek között",
       "search-all-past-chats": "Keresés az összes csevegésben",
       "search-chat-history": "Keresés a csevegési előzményekben",
+      "search-memory": "Keresés a memóriában",
       "search-past-chats": "Keresés a korábbi csevegésekben",
       "set_field_value": "Mezőérték beállítása",
       "set_practice_jurisdictions": "Joghatóságok beállítása",
@@ -763,9 +764,11 @@
     "openSource": "Eredeti forrás megnyitása",
     "retry": "Próbálja újra",
     "share": "Megosztás",
+    "textLeftCorpus": "Ez a határozat itt már nem érhető el",
     "textPending": "A határozat szövege még betöltés alatt áll",
     "textReadFailed": "A határozat szövegét nem sikerült betölteni",
     "textUnavailable": "Ehhez a határozathoz nem érhető el szöveg",
+    "textWithheld": "A forrás feltételei nem engedik, hogy ez a szöveg itt megjelenjen",
     "title": "Ítélkezési gyakorlat"
   },
   "link": {

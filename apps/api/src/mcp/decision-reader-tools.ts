@@ -39,7 +39,7 @@ import {
   buildCaseLawDecisionAppUrl,
   internalFailureResult,
   invalidCursorResult,
-  notFoundResult,
+  legalNotFound,
   structuredErrorResult,
   toolDataResult,
   validationErrorResult,
@@ -122,11 +122,20 @@ const tooLarge = () =>
     message: "This reader selection exceeds the page limit.",
     hint: "Open the decision using url in stella, or call open_case_law_decision with a smaller paragraph range.",
   });
-const missing = () =>
-  notFoundResult(
-    "Decision not found",
-    "Pass decisionId from search_case_law results or document.decisionId from resolve_case_law_decision.",
-  );
+const missing = (scope: string) =>
+  legalNotFound({
+    message: "Decision not found",
+    hint: "Pass decisionId from search_case_law results or document.decisionId from resolve_case_law_decision.",
+    legalAnswer: {
+      reason: "document_unavailable",
+      basis: {
+        read: "document",
+        scope,
+        asOf: null,
+        completeness: "unchecked",
+      },
+    },
+  });
 
 const common = {
   consumesServices: false,
@@ -197,7 +206,7 @@ const openTool: TypedMcpToolHandler<
     return internalFailureResult(read.error, "mcp.openTool.read_error");
   }
   if (read.value === null) {
-    return missing();
+    return missing(parsed.output.decision_id);
   }
   if (read.value.status === "conflict") {
     return conflict();
@@ -218,10 +227,19 @@ const openTool: TypedMcpToolHandler<
   });
   switch (selected.status) {
     case "not_found":
-      return notFoundResult(
-        "Court paragraph range not found",
-        "Read the decision in stella and use its printed court paragraph numbers.",
-      );
+      return legalNotFound({
+        message: "Court paragraph range not found",
+        hint: "Read the decision in stella and use its printed court paragraph numbers.",
+        legalAnswer: {
+          reason: "unknown_section",
+          basis: {
+            read: "document",
+            scope: parsed.output.decision_id,
+            asOf: null,
+            completeness: "complete",
+          },
+        },
+      });
     case "too_large":
       return tooLarge();
     case "selected":
@@ -272,7 +290,7 @@ const blocksTool: TypedMcpToolHandler<
     return internalFailureResult(read.error, "mcp.blocksTool.read_error");
   }
   if (read.value === null) {
-    return missing();
+    return missing(parsed.output.decision_id);
   }
   if (read.value.status === "conflict") {
     return conflict();
@@ -358,10 +376,13 @@ const previewTool: TypedMcpToolHandler<
     );
   }
   if (!("blocks" in preview.value)) {
-    return notFoundResult(
-      "Cited provision not found",
-      "Use the provision reference returned by read_case_law_decision_blocks.",
-    );
+    const { basis, message, reason } = preview.value.response;
+    return legalNotFound({
+      message:
+        reason === "unknown_section" ? "Cited provision not found" : message,
+      hint: "Use the provision reference returned by read_case_law_decision_blocks.",
+      legalAnswer: { reason, basis },
+    });
   }
   if (JSON.stringify(preview.value).length > READER_PAGE_MAX_CHARS) {
     return tooLarge();

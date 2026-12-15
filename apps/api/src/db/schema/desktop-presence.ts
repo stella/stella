@@ -1,7 +1,8 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { reviewResetOwnerPolicies } from "../review-reset-policies";
 import {
   organization,
-  p,
   safeOrganizationId,
   sql,
   timestamptz,

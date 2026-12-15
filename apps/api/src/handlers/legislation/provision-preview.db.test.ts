@@ -11,6 +11,7 @@ import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -23,6 +24,14 @@ const openSourceId = createSafeId<"legislationSource">();
 const closedSourceId = createSafeId<"legislationSource">();
 const civilCode = createSafeId<"legislationDocument">();
 const withheldAct = createSafeId<"legislationDocument">();
+const unreadableAct = createSafeId<"legislationDocument">();
+const flatTextAct = createSafeId<"legislationDocument">();
+
+/** Structure no reader can read: the block lacks its inlines. */
+const UNREADABLE_AST = {
+  version: 1,
+  blocks: [{ id: "p", anchorId: "p", type: "paragraph" }],
+};
 
 const heading = (id: string, anchorId: string, level: 1 | 2 | 3): Block => ({
   anchorId,
@@ -117,6 +126,30 @@ beforeAll(
         language: "cs",
         documentAst: statuteAst(),
         versionValidFrom: "2020-01-01",
+        versionValidTo: null,
+      },
+      {
+        id: unreadableAct,
+        sourceId: openSourceId,
+        eli: "CZ/2021/1",
+        title: "Unreadable Act",
+        country: "CZE",
+        language: "cs",
+        documentAst: asTestRaw<DocumentAst>(UNREADABLE_AST),
+        fulltext: "§ 898",
+        versionValidFrom: "2021-01-01",
+        versionValidTo: null,
+      },
+      {
+        id: flatTextAct,
+        sourceId: openSourceId,
+        eli: "CZ/2021/2",
+        title: "Flat Text Act",
+        country: "CZE",
+        language: "cs",
+        documentAst: null,
+        fulltext: "§ 898",
+        versionValidFrom: "2021-01-01",
         versionValidTo: null,
       },
       {
@@ -231,9 +264,38 @@ describe("reading one provision preview", () => {
     expect(preview).not.toHaveProperty("blocks");
     expect(preview).toMatchObject({
       code: 404,
-      response: { message: "Provision not found" },
+      response: { message: "Provision not found", reason: "unknown_section" },
     });
   });
+
+  test.each([
+    {
+      state: "unreadable",
+      documentId: unreadableAct,
+      completeness: "partial",
+    },
+    {
+      state: "held as flat text",
+      documentId: flatTextAct,
+      completeness: "unchecked",
+    },
+  ])(
+    "a consolidation whose structure is $state says the provision was not checked",
+    async ({ documentId, completeness }) => {
+      expect(await readPreview(documentId, "par_898")).toMatchObject({
+        code: 404,
+        response: {
+          message: expect.stringContaining("was not checked"),
+          reason: "document_unavailable",
+          basis: {
+            read: "document",
+            sourceDocument: documentId,
+            completeness,
+          },
+        },
+      });
+    },
+  );
 
   test("a source not cleared for redistribution reads as not found", async () => {
     const preview = await readPreview(withheldAct, "par_898");

@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   DEFAULT_RUN_CAPS,
   MODEL_RUN_CAP_BOUNDS,
@@ -7,7 +9,6 @@ import {
 import {
   organization,
   orgPolicies,
-  p,
   safeOrganizationId,
   sql,
   stella,

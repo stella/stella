@@ -241,8 +241,8 @@ by the RC run.
    so a rerun after a partial publish resumes with what is left.
    Stable CLI publication accepts the release commit only once the release
    pull request has merged into `main` from its release branch, with a head
-   that is that commit or descends from it. When that publication refused at
-   its source check because the pull request had not merged yet,
+   that is that commit or descends from it. While that pull request is
+   open the publication ends without publishing, and
    `release-npm-catch-up.yml` dispatches the CLI publication for the final tag
    once the pull request lands, if npm does not serve the tag's CLI version
    yet. It decides on the merge and on each publication's completion, and

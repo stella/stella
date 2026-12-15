@@ -1,5 +1,6 @@
 import type { StreamChunk } from "@tanstack/ai";
 import type { SQL } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { REASONING_EFFORTS } from "@stll/ai-catalog";
 import type { ChatSendRequest } from "@stll/api-contract/chat";
@@ -62,7 +63,6 @@ import {
   jsonb,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,
@@ -261,9 +261,9 @@ export const chatThreads = p.pgTable(
       >(),
     title: p.varchar({ length: CHAT_THREAD_TITLE_MAX_LENGTH }).notNull(),
     /** Per-value generated or authored origin; null and missing slots are legacy. */
-    generationProvenance: p
-      .jsonb("generation_provenance")
-      .$type<StoredArtefactProvenance>(),
+    generationProvenance: jsonb(
+      "generation_provenance",
+    ).$type<StoredArtefactProvenance>(),
     // Provenance of `title`; gates whether background AI titling may replace it.
     // See ChatTitleSource in ./common. New threads start "default"; a rename
     // stamps "user"; the generator only replaces "default" and stamps "ai".
@@ -342,9 +342,9 @@ export const chatThreads = p.pgTable(
      * computer, its model and permission mode, shaped and read back by the
      * contract's `chatLocalRunTargetSchema`. Null keeps stella's own models.
      */
-    chatLocalRunTarget: p
-      .jsonb("chat_local_run_target")
-      .$type<ChatLocalRunTarget>(),
+    chatLocalRunTarget: jsonb(
+      "chat_local_run_target",
+    ).$type<ChatLocalRunTarget>(),
     /**
      * The permission level of the thread's turns on stella's own models
      * (`ChatCloudRunTarget.approvals`): what chat may do in the member's
@@ -1726,7 +1726,7 @@ export const chatThreadCompactions = p.pgTable(
 );
 
 /** Whose memory a row is: the firm, one lawyer, or one matter. */
-const AI_MEMORY_SCOPES = ["organization", "user", "workspace"] as const;
+export const AI_MEMORY_SCOPES = ["organization", "user", "workspace"] as const;
 
 export type AiMemoryScope = (typeof AI_MEMORY_SCOPES)[number];
 

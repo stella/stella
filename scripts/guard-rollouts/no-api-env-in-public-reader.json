@@ -1,8 +1,7 @@
 {
   "id": "no-api-env-in-public-reader",
   "rules": ["no-api-env-in-public-reader/no-api-env-in-public-reader"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-29T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

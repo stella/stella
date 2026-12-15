@@ -10,6 +10,8 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { resolveFeatureAccess } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatDurableRefText } from "@/api/lib/chat/ref-registry";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
   AI_MEMORY_FEATURE_ID,
@@ -51,10 +53,17 @@ const rememberToolInputSchema = v.strictObject({
       ),
     ),
   ),
+  replaces: v.optional(
+    resourceIdSchema("aiMemory", {
+      description:
+        "Optional memoryId of an existing active or stale memory in the same scope that this memory replaces. When valid, the superseded memory is archived and linked to this replacement.",
+    }),
+  ),
 });
 
 const rememberToolOutputSchema = v.strictObject({
   status: v.literal("saved"),
+  memoryId: v.string(),
 });
 
 type RememberToolInput = v.InferOutput<typeof rememberToolInputSchema>;
@@ -137,11 +146,11 @@ export const createRememberTool = ({
       'Persist a durable memory about the user or this matter so future chats can apply it. Use sparingly for genuinely reusable facts (a stated drafting preference, a recurring instruction, a settled decision about this matter), not for one-off task details. Defaults to a `user` memory; pass `scope: "workspace"` (the stored value for the matter scope) only when the chat is connected to a matter and the memory is matter-specific.',
     inputSchema: toTanStackToolSchema(rememberToolInputSchema),
     outputSchema: toTanStackToolSchema(rememberToolOutputSchema),
-  }).server(async ({ content, kind, scope }) => {
+  }).server(async ({ content, kind, replaces, scope }) => {
     // A plain async function rather than `Result.gen`: the generator would
     // re-raise a rejected await as a `Panic` instead of its own error.
     const saved = await (async (): Promise<
-      Result<{ status: "saved" }, ChatToolError>
+      Result<{ status: "saved"; memoryId: string }, ChatToolError>
     > => {
       const scopeRequest = memoryWriteScopeRequest({
         kind,
@@ -188,14 +197,17 @@ export const createRememberTool = ({
         return Result.err(sanitizedContentResult.error);
       }
 
-      const decision = await safeDb(async (tx) =>
-        resolveFeatureAccess({
+      // Asked again when the call runs: the person may have turned "Use
+      // memory in answers" off on another device since the turn began.
+      const decision = await safeDb(async (tx) => ({
+        access: await resolveFeatureAccess({
           tx,
           organizationId,
           userId,
           featureId: AI_MEMORY_FEATURE_ID,
         }),
-      );
+        memoryInAnswers: await readMemoryInAnswers(tx, userId),
+      }));
       if (Result.isError(decision)) {
         return Result.err(
           new ChatToolError({
@@ -205,7 +217,7 @@ export const createRememberTool = ({
           }),
         );
       }
-      if (decision.value.status !== "enabled") {
+      if (decision.value.access.status !== "enabled") {
         return Result.err(
           new ChatToolError({
             kind: "unavailable",
@@ -213,13 +225,30 @@ export const createRememberTool = ({
           }),
         );
       }
+      if (!decision.value.memoryInAnswers) {
+        return Result.err(
+          new ChatToolError({
+            kind: "unavailable",
+            message:
+              "The person has turned memory off, so nothing was saved. Do not offer to remember things in this chat.",
+          }),
+        );
+      }
 
+      const parsedReplaces =
+        replaces === undefined
+          ? undefined
+          : v.safeParse(resourceIdSchema("aiMemory"), replaces);
+      const replacesMemoryId = parsedReplaces?.success
+        ? parsedReplaces.output
+        : undefined;
       const sourceDataWorkspaceIds = resolveSourceDataWorkspaceIds();
       const insertResult = await safeDb(
         async (tx) =>
           await persistMemory({
             tx,
             recordAuditEvent,
+            ...(replacesMemoryId !== undefined ? { replacesMemoryId } : {}),
             scope: authorizedScope.value,
             memory: {
               content: sanitizedContentResult.value,
@@ -245,7 +274,10 @@ export const createRememberTool = ({
           memoryWriteRefusalChatToolError(insertResult.value.error),
         );
       }
-      return Result.ok({ status: "saved" } as const);
+      return Result.ok({
+        status: "saved",
+        memoryId: insertResult.value.id,
+      } as const);
     })();
     // TanStack AI reports a tool failure by the error its server function
     // throws.

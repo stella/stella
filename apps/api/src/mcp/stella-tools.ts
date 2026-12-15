@@ -52,12 +52,12 @@ import {
 } from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
 import {
   DECISION_DOCUMENT_STATE,
-  type DecisionDocumentHydration,
+  DECISION_TEXT_HOLD,
   decisionDocumentState,
-  documentHydrationFor,
+  type DecisionTextHold,
+  decisionTextHold,
   type readGatedDecisionWithDocument,
   readsSharedPublicLawCorpus,
-  STORED_ONLY_DOCUMENT_HYDRATION,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
 import { searchCallCountry } from "@/api/handlers/case-law/decisions/search-call-shape";
@@ -67,11 +67,8 @@ import {
   SEARCH_CALL_SURFACE,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { dateOfBirthFromColumns } from "@/api/handlers/contacts/person-details";
-import {
-  identifyOrganizationJurisdictions,
-  normalizePracticeJurisdictions,
-  upsertPracticeJurisdictions,
-} from "@/api/handlers/organization-settings/practice-jurisdictions";
+import { savePracticeJurisdictions } from "@/api/handlers/organization-settings/practice-jurisdictions";
+import type { RawJurisdictionInput } from "@/api/handlers/organization-settings/practice-jurisdictions";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -112,6 +109,10 @@ import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { externalRefFromColumns } from "@/api/lib/imports/external-ref";
 import { storedCorpusValidationFailure } from "@/api/lib/legal-search/corpus-storage";
+import type {
+  LegalSearchDefaultProjection,
+  LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -132,6 +133,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { decodeCursor } from "@/api/lib/search/cursor";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { getSearchReader } from "@/api/lib/search/provider";
 import {
   ACTION_COST_CALL_KIND,
@@ -539,9 +541,7 @@ const setPracticeJurisdictionsArgsSchema = nullAsAbsent(
 
 // MCP tool inputs are snake_case; the persisted jurisdiction shape is
 // camelCase.
-type PracticeJurisdictionHandlerInput = Parameters<
-  typeof normalizePracticeJurisdictions
->[0][number];
+type PracticeJurisdictionHandlerInput = RawJurisdictionInput;
 
 const toPracticeJurisdiction = (
   jurisdiction: v.InferOutput<typeof practiceJurisdictionInputSchema>,
@@ -1801,8 +1801,11 @@ const caseLawSearchHandlerFor = (context: AuthorizedMcpRequestContext) => {
   const { caseLawVisibilityRevision } = context;
   return caseLawVisibilityRevision === undefined
     ? search
-    : async (options: Parameters<typeof search>[0]) =>
-        await search({ ...options, caseLawVisibilityRevision });
+    : async <
+        Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+      >(
+        options: Parameters<typeof search<Projection>>[0],
+      ) => await search<Projection>({ ...options, caseLawVisibilityRevision });
 };
 
 /**
@@ -1990,7 +1993,7 @@ const searchCaseLawWork = async ({
       return {
         query,
         queryUsed: outcome.page.queryUsed,
-        paginationOutcome: outcome.page.paginationOutcome,
+        paginationOutcome: toolSearchOutcome(outcome.page.paginationOutcome),
         ...(outcome.page.termDecisionCounts === null
           ? {}
           : { termDecisionCounts: outcome.page.termDecisionCounts }),
@@ -2028,7 +2031,7 @@ const searchCaseLawWork = async ({
       single === undefined || partialMatchesUnread(single.paginationOutcome)
         ? mergedCursor
         : single.nextCursor,
-    paginationOutcome: mergedCaseLawPaginationOutcome(pages),
+    paginationOutcome: toolSearchOutcome(mergedCaseLawPaginationOutcome(pages)),
     results: await caseLawSearchResults(merged, searchArgs, context),
     total: caseLawAgentSearchTotal(single?.total ?? SEARCH_TOTAL_NOT_COUNTED),
   });
@@ -2050,11 +2053,8 @@ type DecisionItemResult = v.InferInput<
 type DecisionReadInclude = (typeof DECISION_READ_INCLUDE)[number];
 
 /**
- * Whether a later fetch can still land this decision's document. A
- * stored-only read reports a pending document instead of crawling for it, so
- * the batch decides how many crawls one call is worth; a document no fetch
- * could ever land is not one of those decisions, and `decisionDocumentState`
- * is what tells the two apart.
+ * Whether the ingestion queue can still land this decision's document, as
+ * opposed to a document no fetch will ever land; see `decisionDocumentState`.
  */
 const isDecisionDocumentPending = (
   read: GatedDecisionRead,
@@ -2128,8 +2128,6 @@ type DecisionItemOptions = {
   decisionId: string;
   /** See `decisionDocumentState`: the deployment's half of the answer. */
   readsSharedCorpus: boolean;
-  /** Whether this call could fetch a pending document at all. */
-  documentHydration: DecisionDocumentHydration["type"];
   /** This entry's page size, which is also its text budget. */
   windowChars: number;
   outline: "include" | "omit";
@@ -2142,23 +2140,8 @@ type DecisionItemOptions = {
   seenTextVersion: string | undefined;
 };
 
-/** What a caller does about a document this call left pending. */
-const pendingDocumentMessage = (
-  documentHydration: DecisionDocumentHydration["type"],
-): string => {
-  switch (documentHydration) {
-    case "on-demand": {
-      return `The publisher document for this decision is not stored yet. Read this decision id on its own to fetch it; this call's fetch budget is ${String(LIMITS.caseLawDecisionBatchHydrationsMax)} documents.`;
-    }
-    case "stored-only": {
-      return "The publisher document for this decision is not stored yet. The ingestion queue fetches it; read this decision again later.";
-    }
-    default: {
-      documentHydration satisfies never;
-      return panic("Unhandled document hydration");
-    }
-  }
-};
+const PENDING_DOCUMENT_MESSAGE =
+  "The text of this decision is not stored yet. Its metadata is here, and decision.source_url opens it at the publisher; read this decision id again later for the text.";
 
 /**
  * The optional fields an entry carries: what `include` names, or by default
@@ -2446,7 +2429,24 @@ const DECISION_BODY_ABSENCE_TEXT = {
     "The judgment body is pending and this deployment cannot fetch it; metadata and citations remain available.",
   unavailable:
     "The publisher's judgment body is not available from this corpus; metadata and citations remain available.",
+  withheld:
+    "The source's terms keep the judgment body back; metadata and citations remain available.",
+  leftCorpus:
+    "This decision is not available from this corpus any more, so its text is not returned.",
 } satisfies Record<DecisionBodyUnavailableReason, string>;
+
+/** A text the completion check did not hand out, and what to do next. */
+const DECISION_TEXT_HOLD_TEXT = {
+  "left-corpus":
+    "This decision is not available from this corpus any more, so its text is not returned.",
+  changed:
+    "The decision's text changed while it was read. Read it again; metadata and citations remain available.",
+  "check-failed":
+    "The decision's text could not be checked right now. Retry this decision later; metadata and citations remain available.",
+} satisfies Record<
+  Extract<DecisionTextHold, "left-corpus" | "changed" | "check-failed">,
+  string
+>;
 
 /** Keep AST text behavior while including the reader's plaintext fallback. */
 const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
@@ -2497,19 +2497,33 @@ const decisionTextAbsence = (
   read: ReadCaseLawDecisionSuccess,
   readsSharedCorpus: boolean,
 ) => {
-  if (!decisionBodyAllowsDerivedAi(read)) {
-    return {
-      textWithheldReason:
-        "The source licence does not permit AI use of the full text.",
-    };
-  }
   // The licence and the missing document are different answers, and a
-  // caller that conflated them would retry one that will never change.
+  // caller that conflated them would retry one that will never change. A text
+  // that is not there is never answered as one its licence keeps back.
+  const hold = decisionTextHold(read);
+  switch (hold) {
+    case DECISION_TEXT_HOLD.leftCorpus:
+    case DECISION_TEXT_HOLD.changed:
+    case DECISION_TEXT_HOLD.checkFailed:
+      return { textUnavailableReason: DECISION_TEXT_HOLD_TEXT[hold] };
+    case DECISION_TEXT_HOLD.keptBack:
+    case DECISION_TEXT_HOLD.none:
+      break;
+    default:
+      hold satisfies never;
+      return panic("Unhandled decision text hold");
+  }
   if (
+    hold === DECISION_TEXT_HOLD.keptBack ||
     decisionDocumentState(read, readsSharedCorpus) !==
-    DECISION_DOCUMENT_STATE.unavailable
+      DECISION_DOCUMENT_STATE.unavailable
   ) {
-    return {};
+    return decisionBodyAllowsDerivedAi(read)
+      ? {}
+      : {
+          textWithheldReason:
+            "The source licence does not permit AI use of the full text.",
+        };
   }
   const reason = read.bodyUnavailableReason;
   return {
@@ -2523,6 +2537,16 @@ const decisionTextAbsence = (
   };
 };
 
+/**
+ * The publisher link is where a pending text can be read, so a pending entry
+ * carries it whatever `include` asked for.
+ */
+const decisionEntryFields = (
+  includedFields: ReadonlySet<DecisionReadInclude>,
+  pending: boolean,
+): ReadonlySet<DecisionReadInclude> =>
+  pending ? new Set([...includedFields, "details"]) : includedFields;
+
 const decisionItemResult = ({
   decisionId,
   windowChars,
@@ -2531,7 +2555,6 @@ const decisionItemResult = ({
   body,
   digest,
   readsSharedCorpus,
-  documentHydration,
   position,
   includedFields,
   seenTextVersion,
@@ -2539,24 +2562,14 @@ const decisionItemResult = ({
   if (read === null || !isReadCaseLawDecisionSuccess(read)) {
     return decisionNotFoundItem(decisionId);
   }
-  // Still pending after everything this call was willing to do, AND a later
-  // fetch could still land it: either the budget did not reach this entry, or
-  // the fetch it got ran out of time. Both leave the document queued, and the
-  // caller's next move is the same, so neither is a `found` with nothing in
-  // it. A document no fetch can land is the other answer entirely, and falls
-  // through to `found` below so its metadata and citations stay readable.
-  if (isDecisionDocumentPending(read, readsSharedCorpus)) {
-    return {
-      decisionId,
-      message: pendingDocumentMessage(documentHydration),
-      status: DECISION_READ_STATUS.pending,
-    };
-  }
-
   // allowsRedistribution gates whether the decision is publicly
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
   const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
+  // A text the licence withholds never arrives here, so such a decision is
+  // not one to read again later.
+  const pending =
+    aiTextAllowed && isDecisionDocumentPending(read, readsSharedCorpus);
   const selected = aiTextAllowed
     ? body
     : { blocks: null, text: null, editions: null };
@@ -2614,42 +2627,56 @@ const decisionItemResult = ({
         })
       : null;
 
+  const decision: FoundDecision = {
+    extractionWarnings: read.extractionWarnings,
+    ...(read.bodySource.textSource === "collection"
+      ? { bodySource: withPublisherLinkKeys(read.bodySource) }
+      : {}),
+    decisionId: read.id,
+    caseNumber: read.caseNumber,
+    ...decisionReferences(read),
+    ...decisionStaticFields({
+      url,
+      digest,
+      includedFields: decisionEntryFields(includedFields, pending),
+      read,
+    }),
+    ...textPart,
+    ...(text === null
+      ? {}
+      : {
+          textSource:
+            blocks === null
+              ? DECISION_TEXT_SOURCE.FULLTEXT
+              : DECISION_TEXT_SOURCE.AST,
+        }),
+    ...(navigation !== null && starts !== null
+      ? {
+          outline: navigation.entries.map((entry) => ({
+            title: entry.title,
+            page: pageOfOffset(starts, entry.start),
+            ...decisionBlockDeepLink({ url, ...entry }),
+          })),
+          ...(navigation.numberedEntriesTruncated
+            ? { outlineNumberedEntriesTruncated: true as const }
+            : {}),
+        }
+      : {}),
+    ...decisionTextAbsence(read, readsSharedCorpus),
+  };
+  if (pending) {
+    return {
+      decisionId,
+      message: [PENDING_DOCUMENT_MESSAGE, ...messages].join(" "),
+      status: DECISION_READ_STATUS.pending,
+      decision,
+    };
+  }
   return {
     decisionId,
     ...(messages.length === 0 ? {} : { message: messages.join(" ") }),
     status: DECISION_READ_STATUS.found,
-    decision: {
-      extractionWarnings: read.extractionWarnings,
-      ...(read.bodySource.textSource === "collection"
-        ? { bodySource: withPublisherLinkKeys(read.bodySource) }
-        : {}),
-      decisionId: read.id,
-      caseNumber: read.caseNumber,
-      ...decisionReferences(read),
-      ...decisionStaticFields({ url, digest, includedFields, read }),
-      ...textPart,
-      ...(text === null
-        ? {}
-        : {
-            textSource:
-              blocks === null
-                ? DECISION_TEXT_SOURCE.FULLTEXT
-                : DECISION_TEXT_SOURCE.AST,
-          }),
-      ...(navigation !== null && starts !== null
-        ? {
-            outline: navigation.entries.map((entry) => ({
-              title: entry.title,
-              page: pageOfOffset(starts, entry.start),
-              ...decisionBlockDeepLink({ url, ...entry }),
-            })),
-            ...(navigation.numberedEntriesTruncated
-              ? { outlineNumberedEntriesTruncated: true as const }
-              : {}),
-          }
-        : {}),
-      ...decisionTextAbsence(read, readsSharedCorpus),
-    },
+    decision,
   };
 };
 
@@ -2852,12 +2879,25 @@ const preferredDecisionVersions = async (
 const withRequestedDecisionId = (
   requestedDecisionId: string | undefined,
   item: DecisionItemResult,
-): DecisionItemResult =>
-  item.status === DECISION_READ_STATUS.found &&
-  requestedDecisionId !== undefined &&
-  requestedDecisionId !== item.decisionId
-    ? { ...item, decision: { ...item.decision, requestedDecisionId } }
-    : item;
+): DecisionItemResult => {
+  if (
+    requestedDecisionId === undefined ||
+    requestedDecisionId === item.decisionId
+  ) {
+    return item;
+  }
+  switch (item.status) {
+    case DECISION_READ_STATUS.found:
+    case DECISION_READ_STATUS.pending:
+      return { ...item, decision: { ...item.decision, requestedDecisionId } };
+    case DECISION_READ_STATUS.notFound:
+    case DECISION_READ_STATUS.readFailed:
+      return item;
+    default:
+      item satisfies never;
+      return panic("Unknown decision read status");
+  }
+};
 
 const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_CASE_LAW_DECISION_PROJECTION>
@@ -2892,17 +2932,13 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
 
   // The same gate the public route applies, in the same shape: a
   // restricted decision does not exist for any caller, and the read that
-  // answers shares the transaction that approved it. Documents are NOT
-  // hydrated here: a batch decides below how many publisher fetches it is
-  // worth. The raw citation pages are skipped (a null cursor reads both as
-  // finished): the answer summarizes citations from their own read.
+  // answers shares the transaction that approved it. The raw citation pages
+  // are skipped (a null cursor reads both as finished): the answer summarizes
+  // citations from their own read.
   const read =
     context.testDependencies?.readGatedDecisionWithDocument ??
     defaultReadGatedDecisionWithDocument;
-  const readDecision = async (
-    decisionId: string,
-    documentHydration: DecisionDocumentHydration,
-  ): Promise<GatedDecisionRead> =>
+  const readDecision = async (decisionId: string): Promise<GatedDecisionRead> =>
     await read({
       caseLawDb: caseLawPublicReadDb,
       locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
@@ -2910,7 +2946,6 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
       // An agent holding a token is a reader we can attribute, so its
       // interest counts as demand.
       caller: "attributed",
-      documentHydration,
       surface: "identity",
     });
 
@@ -2955,8 +2990,7 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
         const stored = await isolated(
           decisionId,
           "readCaseLawDecision.storedRead",
-          async () =>
-            await readDecision(decisionId, STORED_ONLY_DOCUMENT_HYDRATION),
+          async () => await readDecision(decisionId),
         );
         return [
           decisionId,
@@ -2989,39 +3023,6 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     return reads.get(decisionId) ?? null;
   };
 
-  // The pending entries this call fetches, in input order. Anything past the
-  // budget, and anything whose fetch does not finish, stays pending and is
-  // reported as such. A caller without a third-party outbound permit (a chat
-  // script) fetches none.
-  const onDemand = documentHydrationFor(context.thirdPartyOutboundPermit);
-  const fetchedIds =
-    onDemand.type === "stored-only"
-      ? []
-      : uniqueIds
-          .filter((decisionId) =>
-            isDecisionDocumentPending(readOf(decisionId), readsSharedCorpus),
-          )
-          .slice(0, LIMITS.caseLawDecisionBatchHydrationsMax);
-  // The re-read runs the gate again rather than hydrating the row it already
-  // holds: a publisher fetch must not run inside the read transaction, and
-  // the content that answers has to come from a state the gate approved.
-  for (const [index, hydrated] of (
-    await mapWithConcurrency({
-      items: fetchedIds,
-      limit: LIMITS.caseLawDecisionBatchHydrationsMax,
-      operation: async (decisionId) =>
-        await isolated(
-          decisionId,
-          "readCaseLawDecision.hydratedRead",
-          async () => await readDecision(decisionId, onDemand),
-        ),
-    })
-  ).entries()) {
-    const decisionId =
-      fetchedIds[index] ?? panic("Lost a hydrated case-law decision id");
-    reads.set(decisionId, hydrated.type === "read" ? hydrated.value : null);
-  }
-
   // Citation data requires search admission even when the decision itself
   // is readable by identity. Closed countries receive a typed disposition.
   const readDigest =
@@ -3033,8 +3034,7 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
         return (
           value !== null &&
           isReadCaseLawDecisionSuccess(value) &&
-          publicCountryUnavailable(value.country, SEARCH_ADMISSION) === null &&
-          !isDecisionDocumentPending(value, readsSharedCorpus)
+          publicCountryUnavailable(value.country, SEARCH_ADMISSION) === null
         );
       })
     : [];
@@ -3088,7 +3088,6 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
                 body: bodyOf(decisionId),
                 digest: digests.get(decisionId),
                 readsSharedCorpus,
-                documentHydration: onDemand.type,
                 position,
                 includedFields,
                 seenTextVersion: seenVersion,
@@ -3330,34 +3329,22 @@ const handleSetPracticeJurisdictionsTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
 
-  const primaryCount = parsed.output.jurisdictions.filter(
-    (jurisdiction) => jurisdiction.is_primary,
-  ).length;
-  if (primaryCount > 1) {
+  const saved = await context.scopedDb(
+    async (tx) =>
+      await savePracticeJurisdictions({
+        organizationId: context.organizationId,
+        requested: parsed.output.jurisdictions.map(toPracticeJurisdiction),
+        recordAuditEvent: context.recordAuditEvent,
+        tx,
+      }),
+  );
+  if (Result.isError(saved)) {
     return errorResult("Only one jurisdiction can be primary");
   }
 
-  const practiceJurisdictions = normalizePracticeJurisdictions(
-    parsed.output.jurisdictions.map(toPracticeJurisdiction),
-  );
-
-  await context.scopedDb(async (tx) => {
-    await upsertPracticeJurisdictions({
-      organizationId: context.organizationId,
-      practiceJurisdictions,
-      recordAuditEvent: context.recordAuditEvent,
-      tx,
-    });
-  });
-
-  identifyOrganizationJurisdictions(
-    context.organizationId,
-    practiceJurisdictions,
-  );
-
   return toolDataResult(
     projectionPayload(SET_PRACTICE_JURISDICTIONS_PROJECTION, {
-      practiceJurisdictions,
+      practiceJurisdictions: saved.value,
     }),
   );
 };

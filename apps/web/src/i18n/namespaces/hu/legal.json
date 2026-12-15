@@ -426,10 +426,12 @@
         "publishedOnWeb": "Weben közzétéve"
       },
       "statutes": "Alkalmazandó jogszabályok",
+      "textLeftCorpus": "Ez a határozat itt már nem érhető el",
       "textNotYetAvailable": "A bíróság nem tette közzé a határozat szövegét, vagy az itt még nem érhető el.",
       "textPending": "A határozat szövege még betöltés alatt áll",
       "textReadFailed": "A határozat szövegét nem sikerült betölteni",
       "textUnavailable": "Ehhez a határozathoz nem érhető el szöveg",
+      "textWithheld": "A forrás feltételei nem engedik, hogy ez a szöveg itt megjelenjen",
       "unnumberedParagraphReference": "Számozatlan bekezdés",
       "versionAtDecisionDateInferred": "A határozat napján hatályos változat (következtetett)",
       "versionBasisInferredCompact": "Határozat dátuma · következtetett",

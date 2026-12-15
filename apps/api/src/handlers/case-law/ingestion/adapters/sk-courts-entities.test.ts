@@ -71,7 +71,8 @@ const decisionFor = (judge: string) =>
     detail: null,
   }) ?? panic("entity fixture is unkeyable");
 
-// Judicial Unicode text, without literal entity syntax or HTML-invalid scalars.
+// Judicial Unicode text in its stored spacing, without literal entity or markup
+// syntax or HTML-invalid scalars.
 const judicialText = fc
   .array(
     fc
@@ -79,12 +80,17 @@ const judicialText = fc
       .filter(
         (codePoint) =>
           codePoint !== 0x26 &&
+          codePoint !== 0x3c &&
           !(codePoint >= 0x7f && codePoint < 0xa0) &&
           !(codePoint >= 0xd8_00 && codePoint <= 0xdf_ff),
       ),
     { maxLength: 100 },
   )
-  .map((codePoints) => String.fromCodePoint(...codePoints));
+  .map((codePoints) =>
+    String.fromCodePoint(...codePoints)
+      .replace(/ +/gu, " ")
+      .trim(),
+  );
 
 describe("Slovak court display text decodes publisher entities to stable text", () => {
   test("decodes named, decimal and hexadecimal references across display fields", () => {
@@ -412,6 +418,7 @@ describe("Slovak court display text decodes publisher entities to stable text", 
       fc.property(judicialText, (text) => {
         const encodings = [
           encodeHTML(text),
+          encodeHTML(` \u00a0${text}  `),
           Array.from(text)
             .map((character) => `&#${codePointOf(character)};`)
             .join(""),

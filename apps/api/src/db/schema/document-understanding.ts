@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { DOCUMENT_STRUCTURE_SOURCES } from "@/api/lib/document-understanding/layers";
 import type { DocumentStructureSource } from "@/api/lib/document-understanding/layers";
@@ -11,7 +12,6 @@ import {
 import {
   bytea,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

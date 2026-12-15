@@ -498,6 +498,7 @@
       "search-across-matters": "Ricerca tra le pratiche",
       "search-all-past-chats": "Cerca in tutte le chat",
       "search-chat-history": "Ricerca nella cronologia chat",
+      "search-memory": "Ricerca nella memoria",
       "search-past-chats": "Ricerca nelle chat passate",
       "set_field_value": "Imposta il valore del campo",
       "set_practice_jurisdictions": "Imposta le giurisdizioni dello studio",
@@ -763,9 +764,11 @@
     "openSource": "Apri la fonte originale",
     "retry": "Riprova",
     "share": "Condividi",
+    "textLeftCorpus": "Questa decisione non è più disponibile qui",
     "textPending": "Il testo della decisione è ancora in fase di recupero",
     "textReadFailed": "Non è stato possibile caricare il testo della decisione",
     "textUnavailable": "Nessun testo disponibile per questa decisione",
+    "textWithheld": "Le condizioni della fonte non consentono di mostrare qui questo testo",
     "title": "Giurisprudenza"
   },
   "link": {

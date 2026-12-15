@@ -1,9 +1,10 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   isNotNull,
   jsonb,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

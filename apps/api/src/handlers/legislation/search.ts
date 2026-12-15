@@ -5,6 +5,7 @@ import type * as v from "valibot";
 
 import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
 import {
+  isRepeatableSearchOutcome,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
   type SearchPaginationOutcome,
@@ -105,6 +106,7 @@ import {
   eligibleExpression,
   inForceOn,
   inForceToday,
+  legalDayAt,
   legislationStatusToday,
   type LegislationVersionRef,
   legislationVersionRef,
@@ -137,6 +139,15 @@ import {
 } from "@/api/lib/legal-search/rerank";
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
 import {
+  type LegalSearchDefaultProjection,
+  type LegalSearchProjection,
+  legalSearchProjectionOf,
+  legalSearchReads,
+  type LegalSearchUnreadAbsent,
+  type LegalSearchUnreadFields,
+  namedLegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
+import {
   legislationPublicReadDb,
   type LegislationReadDb,
   type LegislationReadTransaction,
@@ -158,9 +169,7 @@ import {
 } from "@/api/lib/search/highlight";
 import { isRecord } from "@/api/lib/type-guards";
 
-type LegislationHit = v.InferOutput<
-  typeof searchLegislationSuccessResponseSchema
->["items"][number];
+type LegislationHit = Parameters<typeof projectLegislationSearchHit>[0];
 
 type RawRow = Record<string, unknown>;
 
@@ -299,7 +308,7 @@ const legislationSearchWindow = (
   asOf: string | undefined,
 ): SQL =>
   asOf === undefined
-    ? openedBy(ref, sql`CURRENT_DATE`)
+    ? openedBy(ref, legalDayAt(ref.country))
     : inForceOn(ref, sql`${asOf}::date`);
 
 /** The request filters a stored version must satisfy to stand for a hit. */
@@ -1250,8 +1259,18 @@ const projectCorpusLegislationHit = ({
   score,
 });
 
+/**
+ * A search as the handler takes it: the public body, and what the caller
+ * shows of each hit (`legalSearchReads`). The public search names none and
+ * answers every field; the order and the cursors are the same under every
+ * projection.
+ */
+export type SearchLegislationRequest = SearchLegislationBody & {
+  projection?: LegalSearchProjection;
+};
+
 type CorpusLegislationSearchOptions = {
-  body: SearchLegislationBody;
+  body: SearchLegislationRequest;
   parsedCursor: CorpusSearchCursor | null;
   legislationDb: LegislationReadDb;
   observer: RegistryRequestObservation;
@@ -1444,7 +1463,9 @@ const corpusIndexSearch = async ({
             maxRounds: 1,
           }
         : {}),
-      snippetFields: ["text"],
+      // No excerpt, no highlight request: the page's order and cursor are
+      // the scan's either way.
+      snippetFields: legalSearchReads(body.projection).excerpts ? ["text"] : [],
       projectionRevisionField: requireCorpusIndexManifest(
         "legislation",
         generation,
@@ -1601,7 +1622,11 @@ const corpusLegislationReadsOf = (
 const projectSearchHits = (
   hits: LegislationHit[],
   dependencies: SearchLegislationDependencies,
-) => hits.map(dependencies.projectHit ?? projectLegislationSearchHit);
+  asOf: string | undefined,
+) =>
+  hits.map((hit) =>
+    (dependencies.projectHit ?? projectLegislationSearchHit)(hit, asOf ?? null),
+  );
 
 /**
  * The serving legislation generation, or null under the pg-fts provider. No
@@ -1763,7 +1788,7 @@ const legislationSearchCoalescer =
  * search, no caller identity enters it, because the corpus is public.
  */
 export const legislationSearchCoalescingKey = (
-  body: SearchLegislationBody,
+  { projection, ...body }: SearchLegislationRequest,
   serving: ServingCorpusIndexGeneration,
 ): string =>
   hashSha256Hex(
@@ -1775,15 +1800,108 @@ export const legislationSearchCoalescingKey = (
         limit: normalizeTenantPageLimit(
           body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
         ),
+        // Answers of two projections differ in what they read, so neither is
+        // kept for the other; naming the default is the default.
+        projection: legalSearchProjectionOf(projection),
       },
     }),
   );
 
-export const searchLegislationHandler = async (
-  body: SearchLegislationBody,
+type SearchLegislationSuccess = v.InferOutput<
+  typeof searchLegislationSuccessResponseSchema
+>;
+
+/** A statute hit's fields by the read that fills them; it states no words. */
+type LegislationHitFieldsByRead = { excerpt: "headline"; words: never };
+
+/** A statute search hit as a caller that named `Projection` receives it. */
+export type LegislationSearchItem<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = {
+  // One mapped object, not an intersection: the default projection's item is
+  // then exactly the schema's.
+  [
+    Key in keyof SearchLegislationSuccess["items"][number] as Key extends LegalSearchUnreadFields<
+      Projection,
+      LegislationHitFieldsByRead
+    >
+      ? never
+      : Key
+  ]: SearchLegislationSuccess["items"][number][Key];
+};
+
+/**
+ * A statute search's answer as a caller that named `Projection` receives it:
+ * a field that projection did not read is absent, never a null that would
+ * read as no excerpt found.
+ */
+export type LegislationSearchResult<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = {
+  [Key in keyof SearchLegislationSuccess]: Key extends "items"
+    ? LegislationSearchItem<Projection>[]
+    : SearchLegislationSuccess[Key];
+};
+
+const LEGISLATION_RESULT_PROJECTIONS: {
+  [Projection in LegalSearchProjection]: (
+    response: SearchLegislationSuccess,
+  ) => LegislationSearchResult<Projection> & {
+    items: LegalSearchUnreadAbsent<Projection, LegislationHitFieldsByRead>[];
+  };
+} = {
+  reading: (response) => response,
+  preview: (response) => response,
+  citation: ({ items, ...response }) => ({
+    ...response,
+    items: items.map(({ headline: _headline, ...item }) => item),
+  }),
+};
+
+/**
+ * A statute search, answered with what the caller's projection reads
+ * (`body.projection`; the public search names none and receives every field).
+ * The fields a projection did not read are absent from its answer and from
+ * its type, so a caller that would read one does not compile.
+ */
+export const searchLegislationHandler = async <
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+>(
+  body: SearchLegislationRequest & { projection?: Projection },
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
   dependencies = defaultSearchLegislationDependencies,
+): Promise<LegislationSearchHandlerAnswer<Projection>> => {
+  const answer = await answerLegislationSearch(
+    body,
+    legislationDb,
+    observer,
+    dependencies,
+  );
+  return "items" in answer
+    ? LEGISLATION_RESULT_PROJECTIONS[
+        namedLegalSearchProjection(body.projection)
+      ](answer)
+    : answer;
+};
+
+/** Every answer a statute search gives before its projection. */
+type UnprojectedLegislationSearchAnswer = Awaited<
+  ReturnType<typeof answerLegislationSearch>
+>;
+
+/** What a caller that named `Projection` receives: its page, or a status. */
+export type LegislationSearchHandlerAnswer<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> =
+  | Exclude<UnprojectedLegislationSearchAnswer, { items: unknown }>
+  | LegislationSearchResult<Projection>;
+
+const answerLegislationSearch = async (
+  body: SearchLegislationRequest,
+  legislationDb: LegislationReadDb,
+  observer: RegistryRequestObservation,
+  dependencies: SearchLegislationDependencies,
 ) => {
   // A continuation page is validated before any read, and an injected engine
   // or generation is a test's or script's own corpus: neither has an answer
@@ -1815,13 +1933,13 @@ export const searchLegislationHandler = async (
   return await legislationSearchCoalescer.search({
     key: legislationSearchCoalescingKey(body, servingRead.value),
     cacheable: (answer) =>
-      "items" in answer && answer.paginationOutcome.type === "complete",
+      "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
     run,
   });
 };
 
 const runSearchLegislation = async (
-  body: SearchLegislationBody,
+  body: SearchLegislationRequest,
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
   dependencies: SearchLegislationDependencies,
@@ -2000,7 +2118,7 @@ const runSearchLegislation = async (
     const response: v.InferOutput<
       typeof searchLegislationSuccessResponseSchema
     > = {
-      items: projectSearchHits(items, dependencies),
+      items: projectSearchHits(items, dependencies, body.asOf),
       nextCursor,
       paginationOutcome,
       total: SEARCH_TOTAL_NOT_COUNTED,
@@ -2023,7 +2141,7 @@ const config = {
     "Full-text search the stella legislation corpus, returning ranked results " +
     "with strict or relaxed match metadata, a highlighted snippet and each document's ELI, title, country, " +
     "language, type, status, effective date, and the matched version's validity window. " +
-    "Use asOf to search the consolidation in force on an ISO date; omit it to include historical wording. Filter by jurisdiction, " +
+    "Use asOf to select stored wording by ISO date. Undated hits carry date_unchecked. Filter by jurisdiction, " +
     "document type, status, source, language, and effective-date range; " +
     `paginate with limit and cursor. ${PUBLIC_JURISDICTIONS_DESCRIPTION} Only admitted jurisdictions and sources cleared for redistribution ` +
     "are searched. Read a hit in full with legislation.read; use " +

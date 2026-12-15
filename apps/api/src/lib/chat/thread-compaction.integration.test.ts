@@ -250,7 +250,7 @@ const withTestStoredContentEgress = async <T>({
   signal: AbortSignal;
   threadId: SafeId<"chatThread">;
   work: () => Promise<T>;
-}): Promise<T> => await work();
+}): Promise<Result<T, never>> => Result.ok(await work());
 
 /**
  * Run the compactor with the model replaced by a recording stub, capturing

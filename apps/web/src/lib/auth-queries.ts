@@ -65,6 +65,16 @@ export const fetchSession = async ({
   );
 };
 
+/**
+ * The session read by a settings row that shows an account preference. The
+ * session is refreshed by its own owners (account updates invalidate it,
+ * session signals refetch it), not by resource fan-out.
+ */
+export const accountSessionOptions = resourceQueryOptions(
+  { ...sessionOptions },
+  { type: "independent" },
+);
+
 export const roleOptions = resourceQueryOptions(
   queryOptions({
     retry: BOOT_QUERY_RETRY,

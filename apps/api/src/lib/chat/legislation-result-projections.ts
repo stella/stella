@@ -1,6 +1,10 @@
 import * as v from "valibot";
 
 import {
+  legalAnswerBasisSchema,
+  wordingCheckSchema,
+} from "@stll/api-contract/legal-resolve";
+import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASES,
   LEGISLATION_WINDOW_DISPOSITIONS,
@@ -22,6 +26,11 @@ import {
   projectionBranch,
   publicUrl,
 } from "./projection-fields";
+
+export const legalAnswerBasisProjection = v.strictObject({
+  ...legalAnswerBasisSchema.entries,
+  sourceDocument: v.optional(passthroughId()),
+});
 
 /**
  * What a version's dates mean: its kind, and whether its window is one the
@@ -148,6 +157,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           documentId: passthroughId(),
           resourceName: passthroughId(),
           status: v.literal(PROVISION_STATUS.found),
+          wordingCheck: wordingCheckSchema,
           text: v.string(),
           ...governingText,
           ...provisionHeadingPath,
@@ -164,6 +174,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           ? projectionBranch(
               v.strictObject({
                 ...provisionEntrySubject,
+                basis: legalAnswerBasisProjection,
                 url: v.optional(v.nullable(publicUrl())),
                 source_url: v.optional(publicUrl()),
                 ...provisionCitation,
@@ -177,6 +188,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           : projectionBranch(
               v.strictObject({
                 ...provisionEntrySubject,
+                basis: legalAnswerBasisProjection,
                 url: v.optional(v.nullable(publicUrl())),
                 source_url: v.optional(publicUrl()),
                 ...provisionCitation,
@@ -196,6 +208,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           ),
           message: v.string(),
           status: v.literal(PROVISION_STATUS.invalid),
+          basis: legalAnswerBasisProjection,
         }),
       ),
     ]),
@@ -216,9 +229,9 @@ const statuteProvisionVersion = {
 /**
  * read_provision_history. Source of truth: `handleReadProvisionHistoryTool`
  * (`legislation-tools.ts`) over `readProvisionHistoryHandler`. A version in
- * which the anchor is absent is dropped by that handler, and one whose
- * structure could not be read by the tool, so every item here has an
- * occurrence; whether its wording travels is a separate publisher
+ * which the anchor is absent is dropped by that handler; one whose structure
+ * gave nothing to look in stays, as `unavailable`, because its absence would
+ * read as the provision's. Whether a wording travels is a separate publisher
  * permission, so the items are discriminated on the same `status` vocabulary
  * the batch provision read answers in.
  */
@@ -241,6 +254,13 @@ export const READ_PROVISION_HISTORY_PROJECTION = v.strictObject({
           ...statuteProvisionVersion,
           message: v.string(),
           status: v.literal(PROVISION_STATUS.textWithheld),
+        }),
+      ),
+      projectionBranch(
+        v.strictObject({
+          ...statuteProvisionVersion,
+          message: v.string(),
+          status: v.literal(PROVISION_STATUS.unavailable),
         }),
       ),
     ]),

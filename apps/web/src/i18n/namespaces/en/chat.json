@@ -382,9 +382,9 @@
     "diagramUnavailable": "This diagram could not be rendered. Its source is shown below.",
     "dictate": "Dictate",
     "dictationDenied": "Dictation needs the microphone. Allow it for this site in your browser.",
-    "dictationNoMicrophone": "No microphone was found. Connect a microphone and try again.",
     "dictationFailed": "The recording could not be transcribed. Try again.",
     "dictationFinish": "Done dictating",
+    "dictationNoMicrophone": "No microphone was found. Connect a microphone and try again.",
     "dictationSilent": "No speech was heard.",
     "dictationTranscribing": "Transcribing…",
     "documentPassageCitation": "Open the document at the quoted passage",
@@ -632,6 +632,13 @@
       "dismiss": "Dismiss connection notice",
       "stoppedWorking": "Your connection to <name>{server}</name> stopped working.",
       "waitingApproval": "Your connection to <name>{server}</name> is waiting for approval."
+    },
+    "memoryAttribution": {
+      "forget": "Forget",
+      "referenced": "Referenced",
+      "title": "Memory used in this answer",
+      "trigger": "Memory ({count})",
+      "unavailable": "This memory is no longer available."
     },
     "mention": {
       "category": {
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Searching across matters",
       "search-all-past-chats": "Search all chats",
       "search-chat-history": "Searching chat history",
+      "search-memory": "Searching memory",
       "search-past-chats": "Searching past chats",
       "set_field_value": "Set field value",
       "set_practice_jurisdictions": "Set practice jurisdictions",
@@ -1224,6 +1232,8 @@
     "pageTitle": "Memory",
     "provenance": "{source} · {date}",
     "restoredToast": "Memory restored",
+    "searchEmpty": "No memory matches “{query}”.",
+    "searchPlaceholder": "Search memory…",
     "sources": {
       "extracted": "Extracted",
       "tool": "Tool",
@@ -1239,6 +1249,8 @@
       "matter": "This matter",
       "mine": "My notes"
     },
+    "useInAnswers": "Use memory in answers",
+    "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. Off, it does neither.",
     "views": {
       "archived": "Archived"
     }

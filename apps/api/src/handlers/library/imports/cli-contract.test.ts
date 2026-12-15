@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { apiRoutes } from "@/api/api-routes";
 import commitLibraryImport from "@/api/handlers/library/imports/create";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
 import { admitApiAccessTokenRoute } from "@/api/lib/auth/api-access-token";
@@ -12,14 +13,6 @@ if (capabilityCatalog === null) {
   throw new TypeError("Invalid capability catalog");
 }
 
-const LIBRARY_IMPORT_REST_ROUTES = [
-  "/v1/library/imports/preview",
-  "/v1/library/imports/commit",
-  "/v1/library/imports/uploads",
-  "/v1/library/imports/uploads/previews",
-  "/v1/library/imports/uploads/commit",
-] as const;
-
 const EXPECTED_PRESIGNED_CAPABILITIES = [
   "library.imports.uploads.create",
   "library.imports.uploads.previews.create",
@@ -28,13 +21,18 @@ const EXPECTED_PRESIGNED_CAPABILITIES = [
 ] as const;
 
 describe("library import CLI and OAuth boundary contract", () => {
-  test("admitApiAccessTokenRoute rejects all REST library import routes", () => {
+  test("admitApiAccessTokenRoute rejects every mounted REST library import route", () => {
+    const mountedImportRoutes = apiRoutes.filter(({ path }) =>
+      path.startsWith("/v1/library/imports"),
+    );
+    expect(mountedImportRoutes.length).toBeGreaterThanOrEqual(5);
+
     const scopes = ["stella:knowledge_write", "stella:read", "stella:write"];
-    for (const route of LIBRARY_IMPORT_REST_ROUTES) {
+    for (const { method, path } of mountedImportRoutes) {
       expect(
         admitApiAccessTokenRoute({
-          method: "POST",
-          route,
+          method,
+          route: path,
           scopes,
         }),
       ).toEqual({ admitted: false, reason: "route" });

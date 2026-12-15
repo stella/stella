@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
+
 import { DECISION_REFERENCE } from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 
@@ -28,13 +30,29 @@ const DOCUMENT_FETCH_METADATA = v.strictObject({
   workspaceId: v.string(),
 });
 
+/** Why a decision's `text` is empty, when it is. */
+export const COMPAT_DECISION_TEXT_STATES = [
+  "pending",
+  "retry",
+  "unavailable",
+] as const;
+
 const DECISION_FETCH_METADATA = v.strictObject({
   kind: v.literal("decision"),
+  textState: v.optional(
+    v.pipe(
+      v.picklist(COMPAT_DECISION_TEXT_STATES),
+      v.description(
+        "Why text is empty. pending: not stored yet, fetch again later; retry: it changed or could not be checked during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher.",
+      ),
+    ),
+  ),
   ...fetchMetadataCommonEntries,
 });
 
 const STATUTE_FETCH_METADATA = v.strictObject({
   kind: v.literal("statute"),
+  wordingCheck: wordingCheckSchema,
   ...fetchMetadataCommonEntries,
 });
 

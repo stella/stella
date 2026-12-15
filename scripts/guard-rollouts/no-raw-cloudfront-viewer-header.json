@@ -1,8 +1,7 @@
 {
   "id": "no-raw-cloudfront-viewer-header",
   "rules": ["no-raw-cloudfront-viewer-header/no-raw-cloudfront-viewer-header"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-27T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

@@ -26,21 +26,21 @@ document_processing_runs.requested_by                              text         
 document_processing_runs.status                                    text                default,not null  document-processing.ts:239
 document_processing_runs.deadline_scout_status                     text                default,not null  document-processing.ts:243
 document_processing_runs.deadline_scout_attempt_count              integer             default,not null  document-processing.ts:249
-document_processing_runs.deadline_scout_claimed_at                 timestamp           null              document-processing.ts:253
-document_processing_runs.deadline_scout_error_code                 varchar             null              document-processing.ts:256
-document_processing_runs.deadline_scout_skipped_until              timestamp           null              document-processing.ts:263  A pending scan refused for an exhausted action period waits for the period's end; dispatch and claim skip it until then.
-document_processing_runs.attempt_count                             integer             default,not null  document-processing.ts:266
-document_processing_runs.progress_completed                        integer             default,not null  document-processing.ts:267
-document_processing_runs.progress_total                            integer             null              document-processing.ts:268
-document_processing_runs.error_code                                varchar             null              document-processing.ts:269
-document_processing_runs.error_message                             text                null              document-processing.ts:271  Sanitized last failure retained on a terminal run.
-document_processing_runs.error_at                                  timestamp           null              document-processing.ts:272
-document_processing_runs.claimed_at                                timestamp           null              document-processing.ts:273
-document_processing_runs.claimed_by                                varchar             null              document-processing.ts:274
-document_processing_runs.next_attempt_at                           timestamp           null              document-processing.ts:275
-document_processing_runs.next_delivery_at                          timestamptz         null              document-processing.ts:277  Queue visibility deadline, independent of the processing retry fence.
-document_processing_runs.started_at                                timestamp           null              document-processing.ts:278
-document_processing_runs.finished_at                               timestamp           null              document-processing.ts:279
-document_processing_runs.created_at                                timestamp           default,not null  document-processing.ts:280
-document_processing_runs.updated_at                                timestamp           default,not null  document-processing.ts:284
+document_processing_runs.deadline_scout_claimed_at                 timestamptz         null              document-processing.ts:253
+document_processing_runs.deadline_scout_error_code                 varchar             null              document-processing.ts:254
+document_processing_runs.deadline_scout_skipped_until              timestamptz         null              document-processing.ts:261  A pending scan refused for an exhausted action period waits for the period's end; dispatch and claim skip it until then.
+document_processing_runs.attempt_count                             integer             default,not null  document-processing.ts:262
+document_processing_runs.progress_completed                        integer             default,not null  document-processing.ts:263
+document_processing_runs.progress_total                            integer             null              document-processing.ts:264
+document_processing_runs.error_code                                varchar             null              document-processing.ts:265
+document_processing_runs.error_message                             text                null              document-processing.ts:267  Sanitized last failure retained on a terminal run.
+document_processing_runs.error_at                                  timestamptz         null              document-processing.ts:268
+document_processing_runs.claimed_at                                timestamptz         null              document-processing.ts:269
+document_processing_runs.claimed_by                                varchar             null              document-processing.ts:270
+document_processing_runs.next_attempt_at                           timestamptz         null              document-processing.ts:271
+document_processing_runs.next_delivery_at                          timestamptz         null              document-processing.ts:273  Queue visibility deadline, independent of the processing retry fence.
+document_processing_runs.started_at                                timestamptz         null              document-processing.ts:274
+document_processing_runs.finished_at                               timestamptz         null              document-processing.ts:275
+document_processing_runs.created_at                                timestamptz         default,not null  document-processing.ts:276
+document_processing_runs.updated_at                                timestamptz         default,not null  document-processing.ts:277
 ```

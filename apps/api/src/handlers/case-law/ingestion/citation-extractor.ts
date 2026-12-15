@@ -567,7 +567,7 @@ export const hungarianCitationForm = (
 // 123/20"). Every gap is a bounded whitespace run (not unbounded `\s*`),
 // so an OCR whitespace run after "sygn." fails to match rather than
 // being swallowed into a phantom Tribunal citation.
-const PL_SYGN_PREFIX = String.raw`[Ss]ygn\.\s{0,3}(?::\s{0,3})?(?:[Aa]kt\.?:?\s{0,3})?`;
+const PL_SYGN_PREFIX = String.raw`[Ss]ygn\.\s{0,4}(?::\s{0,4})?(?:[Aa]kt\.?:?\s{0,4})?`;
 
 // Polish prefixed pattern: "sygn. akt II CSK 123/20". The chamber roman
 // numeral and division code are frequently glued with no space ("IC
@@ -635,7 +635,7 @@ const PL_THREE_TOKEN_PATTERN =
 // Roman-numeral-prefixed citation's tail. The prefix lists live in the
 // shared docket grammar.
 const PL_TK_PATTERN = new RegExp(
-  String.raw`${PL_SYGN_PREFIX}(?<!\b[IVX]+\s{1,3})\b(?<caseNumber>${PL_TK_DOCKET_SOURCE})(?!\d)`,
+  String.raw`${PL_SYGN_PREFIX}(?<!\b[IVX]+\s+)\b(?<caseNumber>${PL_TK_DOCKET_SOURCE})(?!\d)`,
   "gu",
 );
 
@@ -1037,10 +1037,10 @@ const CITATION_PATTERNS: RegExp[] = [
   /sp\.\s*zn\.?:?\s*(?<caseNumber>\d{1,3}\s{0,3}(?:M\s+\p{L}{1,6}(?:\s+(?:V|Pr))?|\p{L}{1,6}\s+(?:V|Pr))[\s/]{1,3}\d{1,6}\/\d{2,4})(?!\d)/gu,
 
   // Slovak Special Court (Špeciálny súd v Pezinku, 2004-2009) case numbers
-  // carry a "PK" panel prefix before the ordinary senate/registry/number
+  // carry a "PK" or "BB" branch prefix before the ordinary senate/registry/number
   // shape: "sp. zn. PK 1 Tš 24/2006". The period after "zn" is optional,
   // matching the general sp. zn. pattern above.
-  /sp\.\s*zn\.?:?\s*(?<caseNumber>PK\s+\d{1,3}\s+\p{L}{1,6}\s+\d{1,6}\/\d{2,4})(?!\d)/gu,
+  /sp\.\s*zn\.?:?\s*(?<caseNumber>(?:PK|BB)\s+\d{1,3}\s+\p{L}{1,6}\s+\d{1,6}\/\d{2,4})(?!\d)/gu,
 
   // Slovak Najvyšší súd hyphenated administrative registry code: "sp. zn.
   // 5 Sž-o-KS 94/2005" (appellate senates chain short letter groups with

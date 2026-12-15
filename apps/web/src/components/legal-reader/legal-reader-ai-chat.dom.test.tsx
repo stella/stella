@@ -3,6 +3,11 @@ import { panic } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunReadiness,
+  type ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { aiAvailableResponse } from "@/__fixtures__/ai-availability";
@@ -22,16 +27,67 @@ plugin({
 });
 
 const originalFetch = globalThis.fetch;
+const ORGANIZATION_ID = "org-1";
+const LOCAL_TARGET = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-6.3-astra",
+  approvals: "ask",
+  reasoningEffort: null,
+} as const satisfies ChatLocalRunTarget;
+const CODEX_READY = {
+  status: "enabled",
+  maxApprovals: "ask",
+  runners: [
+    {
+      desktopId: "desktop-1",
+      appVersion: "0.9.123",
+      connected: true,
+      lastSeenAt: "2026-12-15T10:00:00.000Z",
+      linkedFolders: [],
+      harnesses: [
+        {
+          id: "codex",
+          state: "ready",
+          version: "0.50.0",
+          capabilities: ["approvals"],
+          approvalModes: ["ask"],
+          models: [
+            {
+              id: LOCAL_TARGET.model,
+              label: "GPT-6.3 Astra",
+              reasoningEfforts: [],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+} as const satisfies ChatLocalRunReadiness;
 let availabilityReads = 0;
+let readinessGate: Promise<void> | undefined;
+const submittedTurns: unknown[] = [];
 globalThis.fetch = Object.assign(
-  async (input: RequestInfo | URL) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
     if (url.pathname.startsWith("/api/auth/")) {
       return Response.json(null);
     }
     if (url.pathname.endsWith("/organization-settings/ai-availability")) {
       availabilityReads += 1;
       return Response.json(aiAvailableResponse());
+    }
+    if (url.pathname.endsWith("/chat/local-runners")) {
+      await readinessGate;
+      return Response.json(CODEX_READY);
+    }
+    if (url.pathname.endsWith("/chat") && request.method === "POST") {
+      submittedTurns.push(await request.json());
+      return Response.json(
+        { message: "Turn stopped at the test boundary" },
+        { status: 400 },
+      );
     }
     // A reader opening its chat for the first time has no thread yet.
     if (/\/chat\/threads\/[^/]+\/messages$/u.test(url.pathname)) {
@@ -52,7 +108,7 @@ globalThis.fetch = Object.assign(
 );
 
 const { Editor } = await import("@tiptap/core");
-const { act, cleanup, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -65,6 +121,8 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { useLegalDocumentChatThreads } =
   await import("@/features/chat/legal-document-chat-threads");
+const { rememberRunTarget } =
+  await import("@/features/chat/run-on-preference-store");
 const { LegalReaderAIChat } = await import("./legal-reader-ai-chat");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
 const { askAboutReaderPassage } =
@@ -78,6 +136,8 @@ const READER_CONTENT = "Reader content";
 
 afterEach(() => {
   cleanup();
+  submittedTurns.length = 0;
+  rememberRunTarget(ORGANIZATION_ID, CHAT_CLOUD_RUN_TARGET);
   useLegalDocumentChatThreads.setState({ threadIdByDocumentKey: {} });
 });
 
@@ -112,7 +172,7 @@ const mountReader = async (activeLegal: ActiveLegal) => {
     <QueryClientProvider client={queryClient}>
       <AuthenticatedUserProvider
         user={{
-          activeOrganizationId: "org-1",
+          activeOrganizationId: ORGANIZATION_ID,
           email: "member@example.test",
           id: "user-1",
           image: null,
@@ -189,6 +249,69 @@ test.each([
     expect(editor.getHTML()).not.toContain("data-chat-composer-link");
     expect(editor.getHTML()).toContain("www.stll.app");
     queryClient.clear();
+  },
+);
+
+test.each([
+  {
+    activeLegal: {
+      type: "decision",
+      decisionId: "decision-1",
+      caseNumber: "7 Azs 172/2025",
+    },
+    prompt: "Explain the operative part.",
+    context: { activeDecision: { decisionId: "decision-1" } },
+  },
+  {
+    activeLegal: {
+      type: "statute",
+      documentId: "statute-89-2012",
+      title: "Civil Code",
+    },
+    prompt: "/new Explain the remedies.",
+    context: { activeStatute: { documentId: "statute-89-2012" } },
+  },
+] as const)(
+  "a $activeLegal.type reader posts its first turn to the ready computer with the open legal text",
+  async ({ activeLegal, prompt, context }) => {
+    rememberRunTarget(ORGANIZATION_ID, LOCAL_TARGET);
+    const readiness = Promise.withResolvers<undefined>();
+    readinessGate = readiness.promise;
+    const queryClient = await mountReader(activeLegal);
+    try {
+      const composer = await screen.findByRole("textbox");
+      if (!("editor" in composer) || !(composer.editor instanceof Editor)) {
+        panic("Expected the reader overlay's mounted TipTap composer");
+      }
+      const editor = composer.editor;
+      await act(async () => {
+        editor.commands.insertContent(prompt);
+      });
+      expect(
+        screen
+          .getByRole("button", { name: messages.chat.sendPrompt })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      readiness.resolve(undefined);
+      expect(
+        await screen.findByRole("button", {
+          name: "Runs on: Your computer, Codex",
+        }),
+      ).toBeTruthy();
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: messages.chat.sendPrompt }),
+        );
+      });
+      await waitFor(() => expect(submittedTurns).toHaveLength(1));
+      expect(submittedTurns.at(0)).toMatchObject({
+        forwardedProps: { ...context, runTarget: LOCAL_TARGET },
+      });
+    } finally {
+      readinessGate = undefined;
+      readiness.resolve(undefined);
+      queryClient.clear();
+    }
   },
 );
 

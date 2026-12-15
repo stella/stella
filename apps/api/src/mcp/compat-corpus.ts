@@ -12,14 +12,16 @@ import {
 } from "@stll/api-contract/legislation-publication";
 import {
   type CaseLawSearchPaginationOutcome,
+  mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
-  type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
-import { documentHydrationFor } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import {
+  decisionTextRead,
+  readsSharedPublicLawCorpus,
+} from "@/api/handlers/case-law/decisions/get-deferred-document";
 import {
   SEARCH_INPUT_ROLE,
   type SearchCallProfile,
@@ -52,7 +54,10 @@ import {
   searchCaseLawCountries,
   subCursorArgument,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
@@ -81,9 +86,14 @@ import {
   runContinuablePublicRead,
 } from "@/api/mcp/public-read-continuation";
 import {
+  MCP_TOOL_CALL_PHASE,
+  timeMcpToolCallPhase,
+} from "@/api/mcp/tool-call-phases";
+import {
   type InternalToolErrorResult,
   type InternalToolResult,
   isMcpEgressPlan,
+  type McpCompatFetchSubject,
   type McpCompatSearchResult,
 } from "@/api/mcp/tool-types";
 import {
@@ -267,6 +277,9 @@ const searchDecisions = async ({
     });
   const outcome = await searchCaseLawCountries({
     query,
+    // A result is an id, a heading, a reference and the links: no excerpt and
+    // no words.
+    projection: LEGAL_SEARCH_PROJECTION.citation,
     countries,
     cursors,
     cap: LIMITS.mcpCompatDecisionPageSizeDefault,
@@ -378,6 +391,8 @@ const searchStatutes = async ({
               query,
               limit,
               jurisdiction,
+              // A result is an id, a title and the links: no excerpt.
+              projection: LEGAL_SEARCH_PROJECTION.citation,
               ...(position.cursor === undefined
                 ? {}
                 : { cursor: position.cursor }),
@@ -419,9 +434,10 @@ const searchStatutes = async ({
       };
     }
     cursorEntries.set(jurisdiction, result.nextCursor);
-    if (result.paginationOutcome.type === "truncated") {
-      page.paginationOutcome = result.paginationOutcome;
-    }
+    page.paginationOutcome = mergedScanOutcome([
+      page.paginationOutcome,
+      result.paginationOutcome,
+    ]);
     for (const hit of result.items) {
       // With the public-law surface off there is no address in the app; the
       // publisher's own is then the one address there is, and a hit with
@@ -459,7 +475,7 @@ export type CompatCorpusSearchOutcome =
       type: "page";
       results: readonly McpCompatSearchResult[];
       cursors: CompatCorpusCursors;
-      paginationOutcome: SearchPaginationOutcome;
+      paginationOutcome: CaseLawSearchPaginationOutcome;
     }
   | { type: "failed"; result: InternalToolErrorResult };
 
@@ -485,19 +501,27 @@ const searchCompatCorpus = async ({
   readingLanguages: readonly string[];
 }): Promise<CompatCorpusSearchOutcome> => {
   const [decisions, statutes] = await Promise.all([
-    searchDecisions({
-      context,
-      countries: countries.caseLaw,
-      cursors: cursors.decisions,
-      query,
-      readingLanguages,
-    }),
-    searchStatutes({
-      context,
-      countries: countries.legislation,
-      cursors: cursors.statutes,
-      query,
-    }),
+    timeMcpToolCallPhase(
+      MCP_TOOL_CALL_PHASE.decisions,
+      async () =>
+        await searchDecisions({
+          context,
+          countries: countries.caseLaw,
+          cursors: cursors.decisions,
+          query,
+          readingLanguages,
+        }),
+    ),
+    timeMcpToolCallPhase(
+      MCP_TOOL_CALL_PHASE.statutes,
+      async () =>
+        await searchStatutes({
+          context,
+          countries: countries.legislation,
+          cursors: cursors.statutes,
+          query,
+        }),
+    ),
   ]);
   if (decisions.type === "failed") {
     return decisions;
@@ -509,11 +533,10 @@ const searchCompatCorpus = async ({
   return {
     type: "page",
     results: [...decisions.page.results, ...statutes.page.results],
-    paginationOutcome:
-      decisions.page.paginationOutcome.type === "truncated" ||
-      statutes.page.paginationOutcome.type === "truncated"
-        ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-        : SEARCH_PAGINATION_COMPLETE,
+    paginationOutcome: mergedScanOutcome([
+      decisions.page.paginationOutcome,
+      statutes.page.paginationOutcome,
+    ]),
     cursors: {
       decisions: decisions.page.cursors,
       statutes: statutes.page.cursors,
@@ -693,13 +716,14 @@ export const hasMoreCorpusPages = (cursors: CompatCorpusCursors): boolean =>
 export type CompatCorpusRead =
   | {
       type: "read";
+      subject: Exclude<McpCompatFetchSubject, { kind: "document" }>;
       text: string;
       title: string;
       reference?: DecisionReference;
       url: string;
       source_url?: string;
     }
-  | { type: "not_found" }
+  | { type: "not_found"; legalAnswer: LegalMiss }
   | { type: "withheld"; url: string; source_url?: string };
 
 /**
@@ -717,6 +741,18 @@ export const readCompatDecision = async ({
   const read =
     context.testDependencies?.readGatedDecisionWithDocument ??
     defaultReadGatedDecisionWithDocument;
+  const unavailable = {
+    type: "not_found",
+    legalAnswer: {
+      reason: "document_unavailable",
+      basis: {
+        read: "document",
+        scope: decisionId,
+        asOf: null,
+        completeness: "unchecked",
+      },
+    },
+  } as const satisfies CompatCorpusRead;
   const decision = await read({
     caseLawDb: caseLawPublicReadDb,
     locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
@@ -724,11 +760,10 @@ export const readCompatDecision = async ({
     // An agent holding a token is a reader we can attribute, so its interest
     // counts as demand for the publisher document.
     caller: "attributed",
-    documentHydration: documentHydrationFor(context.thirdPartyOutboundPermit),
     surface: "search",
   });
   if (decision === null || !isReadCaseLawDecisionSuccess(decision)) {
-    return { type: "not_found" };
+    return unavailable;
   }
 
   const links = legalCitationLinkFields({
@@ -745,31 +780,54 @@ export const readCompatDecision = async ({
   });
   const { url, source_url } = links;
   if (url === null) {
-    return { type: "not_found" };
+    return unavailable;
   }
-  if (!decision.source.allowsDerivedAi) {
-    return {
-      type: "withheld",
-      url,
-      ...(source_url === undefined ? {} : { source_url }),
-    };
-  }
-
   const ast = parseCachedDecisionAst(decision.documentAst);
-  return {
+  const storedText =
+    (ast && decisionEditions(ast)?.text) ??
+    toPlainCorpusText({
+      blocks: ast?.blocks ?? null,
+      fulltext: decision.fulltext,
+    });
+  const answer = derivedTextAnswer(
+    decision.source.allowsDerivedAi,
+    decisionTextRead(
+      decision,
+      storedText,
+      (
+        context.testDependencies?.readsSharedPublicLawCorpus ??
+        readsSharedPublicLawCorpus
+      )(),
+    ),
+  );
+  const found = {
     type: "read",
-    text:
-      (ast && decisionEditions(ast)?.text) ??
-      toPlainCorpusText({
-        blocks: ast?.blocks ?? null,
-        fulltext: decision.fulltext,
-      }) ??
-      "",
     title: caseLawDecisionHeading(decision),
     reference: projectDecisionReference(decision),
     url,
     ...(source_url === undefined ? {} : { source_url }),
-  };
+  } as const;
+  switch (answer.type) {
+    case "pending":
+    case "retry":
+    case "unavailable":
+      return {
+        ...found,
+        subject: { kind: "decision", textState: answer.type },
+        text: "",
+      };
+    case "withheld":
+      return {
+        type: "withheld",
+        url,
+        ...(source_url === undefined ? {} : { source_url }),
+      };
+    case "text":
+      return { ...found, subject: { kind: "decision" }, text: answer.text };
+    default:
+      answer satisfies never;
+      return panic("Unhandled decision text answer");
+  }
 };
 
 /**
@@ -787,16 +845,32 @@ export const readCompatStatute = async ({
     context.testDependencies?.resolveStatuteExpression ??
     defaultResolveStatuteExpression
   )({ eli }, legislationPublicReadDb, "search");
-  if (resolved.type !== "expression") {
-    return { type: "not_found" };
+  if (resolved.type !== "expression" && resolved.type !== "promulgated-only") {
+    const { statuteRefusal } =
+      await import("@/api/handlers/legislation/by-eli");
+    const { reason, basis } = statuteRefusal(resolved);
+    return { type: "not_found", legalAnswer: { reason, basis } };
   }
+  const unavailable = {
+    type: "not_found",
+    legalAnswer: {
+      reason: "document_unavailable",
+      basis: {
+        read: "document",
+        scope: eli,
+        sourceDocument: resolved.id,
+        asOf: resolved.asOf,
+        completeness: "unchecked",
+      },
+    },
+  } as const satisfies CompatCorpusRead;
 
   const document = await (
     context.testDependencies?.readPublicLegislationHandler ??
     defaultReadPublicLegislationHandler
-  )(resolved.id, legislationPublicReadDb, "search");
+  )(resolved.id, legislationPublicReadDb, "search", { asOf: resolved.asOf });
   if (!isStatuteDocument(document)) {
-    return { type: "not_found" };
+    return unavailable;
   }
 
   const links = legalCitationLinkFields({
@@ -810,25 +884,41 @@ export const readCompatStatute = async ({
   });
   const { url, source_url } = links;
   if (url === null) {
-    return { type: "not_found" };
+    return unavailable;
   }
-  if (!document.allowsDerivedAi) {
-    return {
-      type: "withheld",
-      url,
-      ...(source_url === undefined ? {} : { source_url }),
-    };
+  const storedText = toPlainCorpusText({
+    blocks: hasUsableAst(document.documentAst)
+      ? document.documentAst.blocks
+      : null,
+    fulltext: document.fulltext,
+  });
+  // Neither structure nor text was there to read: not an act without words.
+  const answer = derivedTextAnswer(
+    document.allowsDerivedAi,
+    storedText === null || storedText === ""
+      ? { type: "unavailable" }
+      : { type: "read", text: storedText },
+  );
+  switch (answer.type) {
+    case "unavailable":
+      return unavailable;
+    case "withheld":
+      return {
+        type: "withheld",
+        url,
+        ...(source_url === undefined ? {} : { source_url }),
+      };
+    case "text":
+      break;
+    default:
+      answer satisfies never;
+      return panic("Unhandled statute text answer");
   }
 
   return {
     type: "read",
-    text:
-      toPlainCorpusText({
-        blocks: hasUsableAst(document.documentAst)
-          ? document.documentAst.blocks
-          : null,
-        fulltext: document.fulltext,
-      }) ?? "",
+    subject: { kind: "statute", wordingCheck: document.wordingCheck },
+    text: answer.text,
     title: document.title,
     url,
     ...(source_url === undefined ? {} : { source_url }),

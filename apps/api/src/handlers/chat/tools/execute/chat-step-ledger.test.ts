@@ -183,7 +183,7 @@ describe("every answer a recorded read can give", () => {
       .filter((shape) => !("status" in answerOf(shape)))
       .map(pageKind);
     expect(new Set(pages)).toEqual(
-      new Set(["whole", "cut", "later", "collected"]),
+      new Set<(typeof pages)[number]>(["whole", "cut", "later", "collected"]),
     );
   });
 

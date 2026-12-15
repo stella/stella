@@ -27,6 +27,14 @@ test("reports a hand-minted positional block anchor", async () => {
   ).toEqual([4]);
 });
 
+test("accepts a block id, which ingestion keeps, but not an anchor beside it", async () => {
+  expect(
+    await lint(
+      `${DECLARATIONS}export const a = {\n  id: \`\${prefix}t\${index}\`,\n  anchorId: \`\${prefix}p-\${index}\`,\n};`,
+    ),
+  ).toEqual([6]);
+});
+
 test("accepts publisher spellings and prefixing an existing anchor", async () => {
   expect(
     await lint(`${DECLARATIONS}export const a = \`point\${index}\`;`),

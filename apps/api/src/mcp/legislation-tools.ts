@@ -13,7 +13,7 @@ import {
 } from "@stll/api-contract/domain-schemas";
 import {
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
-  LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE,
+  LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationInconsistentVersion } from "@stll/api-contract/legislation-expression";
 import {
@@ -46,7 +46,10 @@ import { anchorProvisionCitation } from "@stll/legal-atlas/provision-citation-re
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { STATUTE_TIMELINE_RESOURCE_URI } from "@stll/mcp-apps/resource-uri";
 
-import type { StatuteExpressionResolution } from "@/api/handlers/legislation/by-eli";
+import {
+  type StatuteExpressionResolution,
+  statuteRefusal,
+} from "@/api/handlers/legislation/by-eli";
 import type { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
 import { readProvision } from "@/api/handlers/legislation/provision-text";
 import type { LegislationProvisionVersion } from "@/api/handlers/legislation/provision-versions";
@@ -60,17 +63,24 @@ import {
   SEARCH_LEGISLATION_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
+import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import {
-  PROVISION_STATUS,
-  PROVISION_UNCOVERED_DATE_REASON,
-} from "@/api/lib/legal-search/legislation-provision-vocabulary";
-import { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
+  requestBasis,
+  structureMiss,
+  wordingCheck,
+} from "@/api/lib/legal-search/legal-answer-basis";
+import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
+import {
+  readVersionBlocks,
+  type VersionStructure,
+} from "@/api/lib/legal-search/legislation-version-blocks";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -136,9 +146,9 @@ import {
   invalidCursorResult,
   isToolErrorResult,
   legalCitationLinkFields,
+  legalNotFound,
   mapValibotIssues,
   MCP_CONTENT_MAX_CHARS,
-  notFoundResult,
   searchRefusalResult,
   structuredErrorResult,
   toolDataResult,
@@ -196,11 +206,16 @@ const PICK_AN_ANCHOR_HINT =
 const WITHHELD_WORDING_MESSAGE =
   "The source licence does not permit AI use of this wording. Read it at the statute's url instead.";
 
+const READ_THE_TEXT_HINT = "Read the statute's text with read_statute.";
+
+/** A version the history lists although its structure gave nothing to read. */
+const UNCHECKED_VERSION_MESSAGE =
+  "This version has no readable structure, so it was not checked for the provision. Read its text with read_statute.";
+
 const asOfInputSchema = v.pipe(
   boundedApiDateSchema,
   v.description(
-    "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it " +
-      "for the text in force today.",
+    "Select stored wording for YYYY-MM-DD (default today). Check wordingCheck for original or undated text.",
   ),
 );
 
@@ -252,7 +267,7 @@ const searchLegislationArgsSchema = nullAsAbsent(
       v.pipe(
         asOfInputSchema,
         v.description(
-          "Search text in force on this ISO date (YYYY-MM-DD); omit it to include historical wording.",
+          "Select stored wording for YYYY-MM-DD. Undated hits carry date_unchecked.",
         ),
       ),
     ),
@@ -359,11 +374,11 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Search the stella legislation corpus within one country: consolidated " +
-      "statutes, each with its ELI, title, language, document type, " +
+      "Search legislation in one country: " +
+      "ELI, title, language, document type, " +
       "publication status, effective date and a matched snippet. Filters: " +
       "document type, status, language, and an effective-date range (ISO " +
-      "YYYY-MM-DD). `as_of` searches text in force on that date; omit it to include historical wording. " +
+      "YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. " +
       "No facets are returned; `total` is not counted, so page with nextCursor. " +
       "A hit is metadata only: pass its `eli` to read_statute for the " +
       "text, the outline of anchors and the consolidated versions. " +
@@ -400,13 +415,13 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Read one statute by ELI in force on `as_of` (default today): " +
-      "metadata, validity window, `pendingChanges`, `versions`, `outline` " +
+      "Read one statute by ELI for `as_of` (default today). wordingCheck flags original wording or an unchecked date. " +
+      "Dates, `pendingChanges`, `versions`, `outline` " +
       "(anchors for read_statute_provisions; divisions first, " +
       "`outlineOmitted` counts the rest) and text; nextCursor pages omit " +
-      "outline and versions. `query` returns `matches` instead: each " +
+      "both. `query` pages `matches`: each " +
       "provision holding the phrase, with anchor, headingPath, snippet; " +
-      "its nextCursor pages them. " +
+      "nextCursor continues. " +
       "Barred AI use: `textWithheldReason` replaces text and snippets. " +
       "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteArgsSchema,
@@ -435,10 +450,11 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "Entries return in input order: found carries text and governingText " +
       "(enclosing units' lead-in and closing wording; governingTextTruncated " +
       "if cut); invalid, not_found, " +
-      "uncovered_date (no applicable consolidation, including inconsistent publisher dates), " +
-      "provision_not_found and text_withheld (AI use barred) carry messages. " +
-      "Continue long text with nextTextCursor as text_cursor on the same entry until null. " +
-      "url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+      "uncovered_date (no applicable consolidation or inconsistent publisher dates), " +
+      "provision_not_found, text_withheld (AI use barred) and unavailable " +
+      "(provision not checked) carry messages. " +
+      "Continue long text with nextTextCursor as text_cursor on that entry until null. " +
+      "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteProvisionsArgsSchema,
     // Each entry is answered on its own, so an ELI no spelling rescues is that
     // entry's `not_found`, not a refusal of the whole batch.
@@ -466,15 +482,15 @@ const LEGISLATION_TOOL_DEFINITIONS = [
     },
     description:
       "Read one provision's wording in each consolidation " +
-      "of the work, newest validity window first, so two wordings can be " +
-      "compared without downloading whole statutes. Takes the work's `eli` and " +
+      "of the work, newest validity window first, to compare wordings " +
+      "without downloading whole statutes. Takes the work's `eli` and " +
       "an `anchor` from read_statute's outline. A consolidation that does " +
-      "not carry the anchor is left out of `items`. Pass the returned " +
-      "nextCursor back as cursor for older versions. Long wording returns " +
+      "not carry the anchor is left out of `items`; an unavailable one was " +
+      "not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns " +
       "nextTextCursor on its item; pass it back as text_cursor with the same " +
       "eli, anchor, and version-page cursor until it is null. Items carry " +
       "governingText as read_statute_provisions does. " +
-      "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+      "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readProvisionHistoryArgsSchema,
     inputNormalization: READ_PROVISION_HISTORY_INPUT_NORMALIZATION,
     access: "read",
@@ -527,9 +543,37 @@ const describeInconsistentVersions = (
   `Versions with inconsistent publisher dates: ${versions
     .map(
       (version) =>
-        `${legislationResourceName(version.id)} (${version.language}, stated window ${version.versionValidFrom ?? "no start"} to ${version.versionValidTo ?? "no end"}, ${version.basis ?? "no basis"})`,
+        `${legislationResourceName(version.id)} (${version.language}, stated start ${version.versionValidFrom ?? "unknown"}, exclusive end ${version.versionValidTo ?? "unknown"}, ${version.basis ?? "no basis"})`,
     )
     .join("; ")}.`;
+
+const missingText = ({
+  scope,
+  sourceDocument,
+  asOf,
+  read,
+}: {
+  scope: string;
+  sourceDocument: string;
+  asOf: string | null;
+  /** `provision`: every structure the answer speaks for was read. */
+  read: "document" | "provision";
+}) =>
+  legalNotFound({
+    message:
+      read === "document" ? "Legislation not found" : "Provision not found",
+    hint: read === "document" ? FIND_THE_ELI_HINT : PICK_AN_ANCHOR_HINT,
+    legalAnswer: {
+      reason: read === "document" ? "document_unavailable" : "unknown_section",
+      basis: {
+        scope,
+        sourceDocument,
+        asOf,
+        read,
+        completeness: read === "document" ? "unchecked" : "complete",
+      },
+    },
+  });
 
 /**
  * The one place a resolver refusal becomes an agent-facing next step. The two
@@ -538,27 +582,28 @@ const describeInconsistentVersions = (
  */
 const statuteResolutionError = (
   refusal: StatuteResolutionRefusal,
-  { asOf, uncoveredHint }: { asOf: string | undefined; uncoveredHint: string },
+  { uncoveredHint }: { uncoveredHint: string },
 ): InternalToolErrorResult => {
+  const { reason, basis, message } = statuteRefusal(refusal);
+  let hint = uncoveredHint;
   switch (refusal.type) {
     case "unknown-work":
-      return notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
-    case "uncovered-date":
-      return notFoundResult(
-        asOf === undefined
-          ? "No version of this legislation is in force today"
-          : `No version of this legislation was in force on ${asOf}`,
-        uncoveredHint,
-      );
+      hint = FIND_THE_ELI_HINT;
+      break;
     case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT:
-      return notFoundResult(
-        LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE,
-        `${describeInconsistentVersions(refusal.versions)} ${uncoveredHint}`,
-      );
+      hint = `${describeInconsistentVersions(refusal.versions)} ${uncoveredHint}`;
+      break;
+    case "uncovered-date":
+      break;
     default:
       refusal satisfies never;
-      return panic("Unhandled statute expression resolution");
+      return panic("Unhandled statute refusal");
   }
+  return legalNotFound({
+    message,
+    hint,
+    legalAnswer: { reason, basis },
+  });
 };
 
 const invalidCursorError = (toolName: LegislationToolName, cursor: string) =>
@@ -647,10 +692,19 @@ const searchLegislationWork = async (
   }
   const jurisdiction = publicLegislationCountry(country);
   if (jurisdiction === null) {
-    return notFoundResult(
-      "Legislation country not found",
-      `Pass one of the admitted country codes: ${ADMITTED_COUNTRIES}.`,
-    );
+    return legalNotFound({
+      message: "Legislation country not found",
+      hint: `Pass one of the admitted country codes: ${ADMITTED_COUNTRIES}.`,
+      legalAnswer: {
+        reason: "unknown_country",
+        basis: {
+          read: "request",
+          scope: country,
+          asOf: null,
+          completeness: "unchecked",
+        },
+      },
+    });
   }
 
   const observer = actionRequestObserver(
@@ -690,7 +744,7 @@ const searchLegislationWork = async (
   return toolDataResult(
     projectionPayload(SEARCH_LEGISLATION_PROJECTION, {
       nextCursor: result.nextCursor,
-      paginationOutcome: result.paginationOutcome,
+      paginationOutcome: toolSearchOutcome(result.paginationOutcome),
       results: result.items.map((hit) => ({
         ...legalCitationLinkFields({
           url: buildLegislationDocumentAppUrl({
@@ -705,6 +759,7 @@ const searchLegislationWork = async (
         documentId: hit.documentId,
         documentType: hit.documentType,
         effectiveDate: hit.effectiveDate,
+        wordingCheck: hit.wordingCheck,
         versionValidFrom: hit.versionValidFrom,
         versionValidTo: hit.versionValidTo,
         eli: hit.eli,
@@ -744,6 +799,7 @@ const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
       };
 
 type ReadStatutePageContextOptions = {
+  asOf: string | null;
   cursor: string | undefined;
   document: StatuteDocument;
   context: McpRequestContext;
@@ -752,6 +808,7 @@ type ReadStatutePageContextOptions = {
 // Versions and navigation describe the whole consolidation; only its first
 // text page reads and emits them.
 const readStatutePageContext = async ({
+  asOf,
   cursor,
   document,
   context,
@@ -773,18 +830,30 @@ const readStatutePageContext = async ({
     surface: "search",
   });
   if (!isStatuteVersionsPage(versionsPage)) {
-    return notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
+    return missingText({
+      read: "document",
+      scope: document.eli,
+      sourceDocument: document.id,
+      asOf,
+    });
   }
-  const navigation = hasUsableAst(document.documentAst)
+  const outlineRead = hasUsableAst(document.documentAst)
     ? buildStatuteOutline(
         document.documentAst.blocks,
         statuteAnchorSchemeFor(document.country),
         LIMITS.legislationOutlineHeadingsMax,
       )
-    : { outline: [], outlineOmitted: null };
+    : null;
+  const navigation =
+    outlineRead === null
+      ? // No readable structure leaves the outline unread, not empty.
+        { outline: [], outlineOmitted: null, outlineTruncated: true }
+      : {
+          ...outlineRead,
+          outlineTruncated: outlineRead.outlineOmitted !== null,
+        };
   return {
     ...navigation,
-    outlineTruncated: navigation.outlineOmitted !== null,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,
@@ -824,6 +893,7 @@ const statuteMetadataFields = (
   title: document.title,
   versionValidFrom: document.versionValidFrom,
   versionValidTo: document.versionValidTo,
+  wordingCheck: document.wordingCheck,
   expressionKind: document.expressionKind,
   windowDisposition: document.windowDisposition,
   windowDispositionBasis: document.windowDispositionBasis,
@@ -873,7 +943,7 @@ const readStatuteQuery = ({
 > => {
   if (!hasUsableAst(document.documentAst)) {
     return errorResult(
-      "This consolidation carries no provision structure to search. Drop query and read its text instead.",
+      "This consolidation has no readable provision structure to search. Drop query and read its text instead.",
     );
   }
   const scope = { documentId: document.id, query };
@@ -947,18 +1017,54 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   );
   if (!namesStatuteText(resolved)) {
     return statuteResolutionError(resolved, {
-      asOf,
       uncoveredHint:
-        "Omit as_of for the current text, or call read_provision_history to see the version windows.",
+        "Check stored dates with read_provision_history or consult the publisher.",
     });
   }
 
   const document = await (
     context.testDependencies?.readPublicLegislationHandler ??
     defaultReadPublicLegislationHandler
-  )(resolved.id, legislationPublicReadDb, "search");
+  )(resolved.id, legislationPublicReadDb, "search", { asOf: resolved.asOf });
   if (!isStatuteDocument(document)) {
-    return notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
+    return missingText({
+      read: "document",
+      scope: eli,
+      sourceDocument: resolved.id,
+      asOf: resolved.asOf,
+    });
+  }
+
+  const storedText = toPlainCorpusText({
+    blocks: hasUsableAst(document.documentAst)
+      ? document.documentAst.blocks
+      : null,
+    fulltext: document.fulltext,
+  });
+  // Displaying the wording and feeding it to a model are separate
+  // permissions: a source cleared only for display answers with everything
+  // except the text.
+  const answer = derivedTextAnswer(
+    document.allowsDerivedAi,
+    storedText === null || storedText === ""
+      ? { type: "unavailable" }
+      : { type: "read", text: storedText },
+  );
+  if (answer.type === "unavailable") {
+    return legalNotFound({
+      message: "The text of this wording is not available.",
+      hint: "Read another wording with as_of, or consult the publisher.",
+      legalAnswer: {
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: eli,
+          sourceDocument: resolved.id,
+          asOf: resolved.asOf,
+          completeness: "unchecked",
+        },
+      },
+    });
   }
 
   if (query !== undefined) {
@@ -966,6 +1072,7 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   }
 
   const pageContext = await readStatutePageContext({
+    asOf: resolved.asOf,
     cursor,
     document,
     context,
@@ -974,24 +1081,13 @@ const handleReadStatuteTool: TypedMcpToolHandler<
     return pageContext;
   }
 
-  // Displaying the wording and feeding it to a model are separate
-  // permissions: a source cleared only for display answers with everything
-  // except the text.
-  const plainText = document.allowsDerivedAi
-    ? toPlainCorpusText({
-        blocks: hasUsableAst(document.documentAst)
-          ? document.documentAst.blocks
-          : null,
-        fulltext: document.fulltext,
-      })
-    : null;
   const window =
-    plainText === null
+    answer.type === "withheld"
       ? null
       : windowTextByCursor({
           cursor,
           maxChars: MCP_CONTENT_MAX_CHARS,
-          text: plainText,
+          text: answer.text,
         });
   if (isToolErrorResult(window)) {
     return window;
@@ -1090,68 +1186,69 @@ const provisionHeadingPathFields = (
 };
 
 const provisionItemResult = ({
-  blocksByDocumentId,
   item,
   resolution,
+  structureByDocumentId,
   versionsByDocumentId,
 }: {
-  blocksByDocumentId: ReadonlyMap<string, readonly Block[]>;
+  structureByDocumentId: ReadonlyMap<string, VersionStructure>;
   item: ProvisionRequest;
   resolution: StatuteExpressionResolution;
   versionsByDocumentId: ReadonlyMap<string, LegislationProvisionVersion>;
 }): ProvisionItemBuildResult => {
   const subject = { anchor: item.anchor, eli: item.eli };
-  const unknownWork = {
-    ...subject,
-    message: `No legislation with this ELI is in the corpus. ${FIND_THE_ELI_HINT}`,
-    status: PROVISION_STATUS.notFound,
-  } as const;
-
   switch (resolution.type) {
     case "unknown-work":
-      return { type: "item", item: unknownWork };
+      return {
+        type: "item",
+        item: {
+          ...subject,
+          basis: resolution.basis,
+          message: `No stored work matched this ELI. ${FIND_THE_ELI_HINT}`,
+          status: PROVISION_STATUS.notFound,
+        },
+      };
     case "uncovered-date":
+    case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT: {
+      const { basis, message } = statuteRefusal(resolution);
       return {
         type: "item",
         item: {
           ...subject,
+          basis,
           message:
-            item.as_of === undefined
-              ? "No version of this legislation is in force today."
-              : `No version of this legislation was in force on ${item.as_of}.`,
-          reason: PROVISION_UNCOVERED_DATE_REASON.noVersionInForce,
+            resolution.type === LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT
+              ? `${message}. ${describeInconsistentVersions(resolution.versions)}`
+              : message,
+          reason:
+            resolution.type === "uncovered-date"
+              ? resolution.reason
+              : LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
           status: PROVISION_STATUS.uncoveredDate,
         },
       };
-    // The same next step as an uncovered date (another date, or the
-    // history), so the same status; the reason says it could not tell.
-    case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT:
-      return {
-        type: "item",
-        item: {
-          ...subject,
-          message: `${LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE}. ${describeInconsistentVersions(resolution.versions)}`,
-          reason: PROVISION_UNCOVERED_DATE_REASON.publisherWindowInconsistent,
-          status: PROVISION_STATUS.uncoveredDate,
-        },
-      };
+    }
     case "expression":
     case "promulgated-only": {
-      // Absent where the source was withdrawn between the resolution and
-      // this read, which is the same answer as no such work.
       const version = versionsByDocumentId.get(String(resolution.id));
+      const basis = {
+        scope: item.eli,
+        sourceDocument: resolution.id,
+        asOf: resolution.asOf,
+        completeness: "unchecked",
+      } as const;
       if (version === undefined || version.eli !== item.eli) {
         return {
           type: "item",
-          item:
-            item.consolidation_id === undefined
-              ? unknownWork
-              : {
-                  ...subject,
-                  message:
-                    "This consolidation_id does not belong to the requested eli.",
-                  status: PROVISION_STATUS.notFound,
-                },
+          item: {
+            ...subject,
+            basis: { ...basis, read: "document" },
+            message:
+              version === undefined
+                ? "This wording is unavailable. Retry with read_statute."
+                : "This consolidation_id does not belong to the requested eli.",
+            status: PROVISION_STATUS.notFound,
+          },
         };
       }
       const links = legalCitationLinkFields({
@@ -1173,23 +1270,42 @@ const provisionItemResult = ({
           eli: item.eli,
         }),
       };
-      if (!version.allowsDerivedAi) {
+      // A structure is read only where the licence permits it, so a
+      // consolidation without one answers for its licence alone.
+      const structureRead = structureByDocumentId.get(String(version.id));
+      const answer = derivedTextAnswer(
+        version.allowsDerivedAi,
+        structureRead === undefined
+          ? { type: "not-read" }
+          : { type: "read", text: structureRead },
+      );
+      if (answer.type !== "text") {
         return {
           type: "item",
           item: {
             ...subject,
             ...cited,
             message: WITHHELD_WORDING_MESSAGE,
+            basis: { ...basis, read: "licence" },
             status: PROVISION_STATUS.textWithheld,
           },
         };
       }
-
-      // Every readable consolidation was read above; a miss is a programming
-      // error, never an empty statute.
-      const blocks =
-        blocksByDocumentId.get(String(version.id)) ??
-        panic(`No block list was read for consolidation ${version.id}`);
+      const structure = answer.text;
+      if (structure.type !== "blocks") {
+        const miss = structureMiss(String(version.id), structure.type);
+        return {
+          type: "item",
+          item: {
+            ...subject,
+            ...cited,
+            message: `${miss.message} ${READ_THE_TEXT_HINT}`,
+            basis: { ...miss.basis, scope: item.eli, asOf: resolution.asOf },
+            status: PROVISION_STATUS.unavailable,
+          },
+        };
+      }
+      const { blocks } = structure;
       const statute = {
         blocks,
         scheme: statuteAnchorSchemeFor(version.country),
@@ -1204,6 +1320,7 @@ const provisionItemResult = ({
               statute,
               item.anchor,
             )}${PICK_AN_ANCHOR_HINT}`,
+            basis: { ...basis, read: "provision", completeness: "complete" },
             status: PROVISION_STATUS.provisionNotFound,
           },
         };
@@ -1248,6 +1365,7 @@ const provisionItemResult = ({
           status: PROVISION_STATUS.found,
           versionValidFrom: version.versionValidFrom,
           versionValidTo: version.versionValidTo,
+          wordingCheck: wordingCheck(version, resolution.asOf),
           expressionKind: version.expressionKind,
           windowDisposition: version.windowDisposition,
           windowDispositionBasis: version.windowDispositionBasis,
@@ -1317,6 +1435,7 @@ const parseProvisionEntries = (
             ],
             message: "Pass consolidation_id or as_of, not both",
             status: PROVISION_STATUS.invalid,
+            basis: requestBasis(index),
           },
         };
       }
@@ -1334,6 +1453,7 @@ const parseProvisionEntries = (
           issues: [{ message, path: `items[].${conflict.old}` }],
           message,
           status: PROVISION_STATUS.invalid,
+          basis: requestBasis(index),
         },
       };
     }
@@ -1346,6 +1466,7 @@ const parseProvisionEntries = (
         message:
           issues.at(0)?.message ?? "This entry does not match items[]'s shape",
         status: PROVISION_STATUS.invalid,
+        basis: requestBasis(index),
       },
     };
   });
@@ -1388,6 +1509,7 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
         return {
           type: "expression",
           id: brandPersistedLegislationDocumentId(request.consolidation_id),
+          asOf: null,
         } as const;
       }
       return await resolve(
@@ -1453,7 +1575,7 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
   );
   const readBlocks =
     context.testDependencies?.readVersionBlocks ?? readVersionBlocks;
-  const blocksByDocumentId = new Map(
+  const structureByDocumentId = new Map(
     await mapWithConcurrency({
       items: readable,
       limit: LIMITS.legislationProvisionReadConcurrency,
@@ -1475,8 +1597,8 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
     entry.type === "invalid"
       ? ({ type: "item", item: entry.result } as const)
       : provisionItemResult({
-          blocksByDocumentId,
           item: entry.request,
+          structureByDocumentId,
           resolution:
             resolutionsByKey.get(provisionRequestKey(entry.request)) ??
             panic("Lost a provision resolution"),
@@ -1497,6 +1619,7 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
               issues: [{ message, path: "items[].text_cursor" }],
               message,
               status: PROVISION_STATUS.invalid,
+              basis: requestBasis(index),
             } satisfies ProvisionItemResult;
           }
           default:
@@ -1552,7 +1675,6 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
   );
   if (resolved.type !== "expression") {
     return statuteResolutionError(resolved, {
-      asOf: undefined,
       uncoveredHint:
         "Read a dated consolidation with read_statute (as_of) and work from the eli it returns.",
     });
@@ -1574,41 +1696,59 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
       return invalidCursorError("read_provision_history", cursor ?? "");
     }
     return failure?.message === "Provision not found"
-      ? notFoundResult("Provision not found", PICK_AN_ANCHOR_HINT)
-      : notFoundResult("Legislation not found", FIND_THE_ELI_HINT);
+      ? missingText({
+          read: "provision",
+          scope: anchor,
+          sourceDocument: resolved.id,
+          asOf: null,
+        })
+      : missingText({
+          read: "document",
+          scope: eli,
+          sourceDocument: resolved.id,
+          asOf: resolved.asOf,
+        });
   }
 
-  // A consolidation whose structure could not be read carries no wording to
-  // hand over and no claim about it, so the agent-facing history leaves it
-  // out, as it always has; the reader shows it as a version without text.
-  const items = page.items
-    .filter(
-      (item): item is Extract<typeof item, { status: "found" }> =>
-        item.status === "found",
-    )
-    .map((item) => {
-      const version = {
-        ...legalCitationLinkFields({
-          url: buildLegislationDocumentAppUrl({
-            country: item.country,
-            documentId: item.documentId,
-            eli,
-            slug: item.slug,
-            version: item.versionValidFrom,
-            anchor,
-          }),
-          sourceUrl: item.sourceUrl,
+  const items = page.items.map((item) => {
+    const version = {
+      ...legalCitationLinkFields({
+        url: buildLegislationDocumentAppUrl({
+          country: item.country,
+          documentId: item.documentId,
+          eli,
+          slug: item.slug,
+          version: item.versionValidFrom,
+          anchor,
         }),
-        ...provisionCitationField({ anchor, country: item.country, eli }),
-        documentId: item.documentId,
-        resourceName: legislationResourceName(item.documentId),
-        versionValidFrom: item.versionValidFrom,
-        versionValidTo: item.versionValidTo,
-        expressionKind: item.expressionKind,
-        windowDisposition: item.windowDisposition,
-        windowDispositionBasis: item.windowDispositionBasis,
-      };
-      if (!item.allowsDerivedAi) {
+        sourceUrl: item.sourceUrl,
+      }),
+      ...provisionCitationField({ anchor, country: item.country, eli }),
+      documentId: item.documentId,
+      resourceName: legislationResourceName(item.documentId),
+      versionValidFrom: item.versionValidFrom,
+      versionValidTo: item.versionValidTo,
+      expressionKind: item.expressionKind,
+      windowDisposition: item.windowDisposition,
+      windowDispositionBasis: item.windowDispositionBasis,
+    };
+    const answer = derivedTextAnswer(
+      item.allowsDerivedAi,
+      item.status === "unavailable"
+        ? { type: "unavailable" }
+        : { type: "read", text: item },
+    );
+    switch (answer.type) {
+      case "unavailable":
+        return {
+          type: "item" as const,
+          item: {
+            ...version,
+            message: UNCHECKED_VERSION_MESSAGE,
+            status: PROVISION_STATUS.unavailable,
+          },
+        };
+      case "withheld":
         return {
           type: "item" as const,
           item: {
@@ -1617,31 +1757,38 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
             status: PROVISION_STATUS.textWithheld,
           },
         };
-      }
-      const window = windowBoundText({
-        ...(textCursor === undefined ? {} : { cursor: textCursor }),
-        limit: LIMITS.legislationProvisionTextChars,
-        subject: JSON.stringify([eli, anchor, String(item.documentId)]),
-        text: item.text,
-      });
-      return window.type === "invalid-cursor"
-        ? { type: "invalid-cursor" as const }
-        : {
-            type: "item" as const,
-            item: {
-              ...version,
-              text: window.text,
-              governingText: textCursor === undefined ? item.governingText : [],
-              ...(textCursor === undefined &&
-              item.governingTextTruncated === true
-                ? { governingTextTruncated: true as const }
-                : {}),
-              truncated: window.truncated,
-              nextTextCursor: window.nextTextCursor,
-              status: PROVISION_STATUS.found,
-            },
-          };
+      case "text":
+        break;
+      default:
+        answer satisfies never;
+        return panic("Unhandled provision wording answer");
+    }
+    const wording = answer.text;
+    const window = windowBoundText({
+      ...(textCursor === undefined ? {} : { cursor: textCursor }),
+      limit: LIMITS.legislationProvisionTextChars,
+      subject: JSON.stringify([eli, anchor, String(item.documentId)]),
+      text: wording.text,
     });
+    return window.type === "invalid-cursor"
+      ? { type: "invalid-cursor" as const }
+      : {
+          type: "item" as const,
+          item: {
+            ...version,
+            text: window.text,
+            governingText:
+              textCursor === undefined ? wording.governingText : [],
+            ...(textCursor === undefined &&
+            wording.governingTextTruncated === true
+              ? { governingTextTruncated: true as const }
+              : {}),
+            truncated: window.truncated,
+            nextTextCursor: window.nextTextCursor,
+            status: PROVISION_STATUS.found,
+          },
+        };
+  });
   const readableItems = items.filter(
     (item) => item.type === "item" && "text" in item.item,
   );

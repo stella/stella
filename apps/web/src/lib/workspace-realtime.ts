@@ -314,6 +314,15 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberAiClientAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  bulkMutateMemories: {
+    resources: [RESOURCE_TYPE.AI_MEMORY],
+  },
+  updateMemory: {
+    resources: [RESOURCE_TYPE.AI_MEMORY],
+  },
+  deleteMemory: {
+    resources: [RESOURCE_TYPE.AI_MEMORY],
+  },
   // The team's billing codes, offered in every matter beside its own.
   createTeamBillingCode: {
     resources: [RESOURCE_TYPE.BILLING_CODE],

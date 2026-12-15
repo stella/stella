@@ -382,9 +382,9 @@
     "diagramUnavailable": "Šo diagrammu neizdevās attēlot. Tās pirmkods ir redzams zemāk.",
     "dictate": "Diktēt",
     "dictationDenied": "Diktēšanai vajag mikrofonu. Atļaujiet to šai vietnei savā pārlūkprogrammā.",
-    "dictationNoMicrophone": "Mikrofons netika atrasts. Pievienojiet mikrofonu un mēģiniet vēlreiz.",
     "dictationFailed": "Ierakstu neizdevās transkribēt. Mēģiniet vēlreiz.",
     "dictationFinish": "Pabeigt diktēšanu",
+    "dictationNoMicrophone": "Mikrofons netika atrasts. Pievienojiet mikrofonu un mēģiniet vēlreiz.",
     "dictationSilent": "Runa netika sadzirdēta.",
     "dictationTranscribing": "Transkribē…",
     "documentPassageCitation": "Atvērt dokumentu citētajā vietā",
@@ -632,6 +632,13 @@
       "dismiss": "Paslēpt paziņojumu par savienojumu",
       "stoppedWorking": "Jūsu savienojums ar <name>{server}</name> vairs nedarbojas.",
       "waitingApproval": "Jūsu savienojums ar <name>{server}</name> gaida apstiprinājumu."
+    },
+    "memoryAttribution": {
+      "forget": "Aizmirst",
+      "referenced": "Izmantota",
+      "title": "Šajā atbildē izmantotā atmiņa",
+      "trigger": "Atmiņa ({count})",
+      "unavailable": "Šī atmiņa vairs nav pieejama."
     },
     "mention": {
       "category": {
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Meklēšana vairākās lietās",
       "search-all-past-chats": "Meklēt visās tērzēšanās",
       "search-chat-history": "Meklē tērzēšanas vēsturē",
+      "search-memory": "Meklē atmiņā",
       "search-past-chats": "Meklē iepriekšējās tērzēšanās",
       "set_field_value": "Iestatīt lauka vērtību",
       "set_practice_jurisdictions": "Iestatīt prakses jurisdikcijas",
@@ -1224,6 +1232,8 @@
     "pageTitle": "Atmiņa",
     "provenance": "{source} · {date}",
     "restoredToast": "Atmiņa atjaunota",
+    "searchEmpty": "Atmiņā nekas neatbilst vaicājumam “{query}”.",
+    "searchPlaceholder": "Meklēt atmiņā…",
     "sources": {
       "extracted": "Iegūts",
       "tool": "Rīks",
@@ -1239,6 +1249,8 @@
       "matter": "Šī lieta",
       "mine": "Manas piezīmes"
     },
+    "useInAnswers": "Izmantot atmiņu atbildēs",
+    "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru.",
     "views": {
       "archived": "Arhivēta"
     }

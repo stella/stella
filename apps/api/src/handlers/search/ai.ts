@@ -49,11 +49,13 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
+import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
+import { resolveOrganizationMemoryExtractionConsent } from "@/api/lib/memory/memory-access";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
@@ -854,12 +856,21 @@ export const createSearchSummaryChatThread = async ({
       createdAt: now,
       updatedAt: now,
     });
-    const memoryEnabled =
+    const memoryFeatureEnabled =
       featureAccessSnapshot !== undefined &&
       isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {
         organizationId,
         userId,
-      });
+      }) &&
+      (await readMemoryInAnswers(tx, userId));
+    const memoryEnabled =
+      memoryFeatureEnabled &&
+      (
+        await resolveOrganizationMemoryExtractionConsent({
+          tx,
+          organizationId,
+        })
+      ).enabled;
     await tx.insert(chatMessages).values([
       {
         id: userMessageId,

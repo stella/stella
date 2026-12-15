@@ -1,4 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
+import type { ReservedSQL } from "bun";
 import {
   and,
   asc,
@@ -29,8 +30,11 @@ import * as v from "valibot";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
+import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
+import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
 import type {
@@ -84,11 +88,17 @@ import {
   setSharedLockTimeout,
   withSharedTransactionTimeoutRestoration,
 } from "@/api/db/shared-pool-timeouts";
+import { terminateReserved } from "@/api/db/sql-close";
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
+import { pollAdvisoryLockInLine } from "@/api/lib/db/advisory-lock-poll";
 import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
+import {
+  CASE_LAW_MAINTENANCE_LANE,
+  CASE_LAW_MAINTENANCE_LANE_LINE,
+} from "@/api/lib/db/case-law-maintenance-lane-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -132,6 +142,130 @@ export const tryShareCorpusSchemaLaneForMaintenance = async (
       )
     ).at(0),
   ).granted;
+
+/** A reserved session's parameterized statements (Bun SQL `unsafe`). */
+export type CaseLawMaintenanceLaneSession = {
+  unsafe: (
+    statement: string,
+    values: string[],
+  ) => PromiseLike<readonly Record<string, unknown>[]>;
+};
+
+const MAINTENANCE_LANE_KEY = [
+  CASE_LAW_MAINTENANCE_LANE.domain,
+  CASE_LAW_MAINTENANCE_LANE.lane,
+];
+
+const MAINTENANCE_LANE_LINE_KEY = [
+  CASE_LAW_MAINTENANCE_LANE_LINE.domain,
+  CASE_LAW_MAINTENANCE_LANE_LINE.lane,
+];
+
+const grantedOn = async (
+  session: CaseLawMaintenanceLaneSession,
+  statement: string,
+  values: string[],
+) =>
+  v.parse(grantedLock, (await session.unsafe(statement, values)).at(0)).granted;
+
+/**
+ * The maintenance lane, without waiting, from a waiter already in line.
+ * Session-level: the session keeps it until `releaseCaseLawMaintenanceLane`
+ * or until it ends. Nobody waits inside Postgres for this key, so a waiting
+ * session stays idle and the load brakes never count it.
+ */
+export const tryCaseLawMaintenanceLane = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  await grantedOn(
+    session,
+    "SELECT pg_try_advisory_lock(hashtext($1), hashtext($2)) AS granted",
+    MAINTENANCE_LANE_KEY,
+  );
+
+/**
+ * An entry's first try at the maintenance lane: refused while another
+ * session is in line, so a pass that comes straight back never overtakes a
+ * waiter. CASE evaluates the line check first and the volatile try only when
+ * the line is empty. The `(int, int)` form stores its halves in classid and
+ * objid, with objsubid 2.
+ */
+export const tryCaseLawMaintenanceLaneBehindLine = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  await grantedOn(
+    session,
+    `SELECT CASE WHEN EXISTS (
+         SELECT 1 FROM pg_catalog.pg_locks l
+          WHERE l.locktype = 'advisory'
+            AND l.granted
+            AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+            AND l.classid = hashtext($3)::oid
+            AND l.objid = hashtext($4)::oid
+            AND l.objsubid = 2
+            AND l.pid <> pg_backend_pid())
+       THEN false
+       ELSE pg_try_advisory_lock(hashtext($1), hashtext($2))
+       END AS granted`,
+    [...MAINTENANCE_LANE_KEY, ...MAINTENANCE_LANE_LINE_KEY],
+  );
+
+/** Joins the line of waiters. Nobody takes the line key exclusive, so it is
+ * always granted. */
+export const joinCaseLawMaintenanceLaneLine = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  await grantedOn(
+    session,
+    "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+    MAINTENANCE_LANE_LINE_KEY,
+  );
+
+/** Leaves the line of waiters this session joined. */
+export const leaveCaseLawMaintenanceLaneLine = async (
+  session: CaseLawMaintenanceLaneSession,
+) => {
+  await session.unsafe(
+    "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
+    MAINTENANCE_LANE_LINE_KEY,
+  );
+};
+
+/** Where a release of the maintenance lane is announced to its line. */
+export const CASE_LAW_MAINTENANCE_LANE_CHANNEL = advisoryLineChannel(
+  "case_law",
+  `${CASE_LAW_MAINTENANCE_LANE.domain}:${CASE_LAW_MAINTENANCE_LANE.lane}`,
+);
+
+/**
+ * Releases the maintenance lane; false when this session did not hold it.
+ * A waiter in line hears of the release at once: the statement announces it
+ * on the lane's channel, only while somebody stands in line.
+ */
+export const releaseCaseLawMaintenanceLane = async (
+  session: CaseLawMaintenanceLaneSession,
+) =>
+  v.parse(
+    v.object({ released: v.boolean() }),
+    (
+      await session.unsafe(
+        `SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released,
+                (SELECT count(pg_notify($5, ''))
+                   FROM pg_catalog.pg_locks l
+                  WHERE l.locktype = 'advisory'
+                    AND l.granted
+                    AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+                    AND l.classid = hashtext($3)::oid
+                    AND l.objid = hashtext($4)::oid
+                    AND l.objsubid = 2) AS announced`,
+        [
+          ...MAINTENANCE_LANE_KEY,
+          ...MAINTENANCE_LANE_LINE_KEY,
+          CASE_LAW_MAINTENANCE_LANE_CHANNEL,
+        ],
+      )
+    ).at(0),
+  ).released;
 
 /** Releases every session-level advisory lock the borrower left behind. */
 export const RELEASE_SESSION_ADVISORY_LOCKS_SQL =
@@ -368,6 +502,11 @@ const modeCovers = (
 // scripts/check-aggregate-locks.ts holds it to the base revision.
 const CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE = 0x0f_10_cc_b3;
 const CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE = 0x0f_10_cc_b4;
+// The lines of session waiters beside the two egress fences, same second key
+// as the fence they queue for. Only the session fence takes them, so they are
+// not aggregates and have no row in the namespace ledger.
+const CHAT_STORED_CONTENT_EGRESS_LINE_NAMESPACE = 0x0f_10_cd_b3;
+const CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE = 0x0f_10_cd_b4;
 const ORGANIZATION_OBJECT_INTENT_LOCK_NAMESPACE = 0x0f_10_cc_b0;
 const READER_ANNOTATION_LOCK_NAMESPACE = 0x0f_10_cc_af;
 // Legal-hold organization fences: a plain two-key namespace taken outside the
@@ -441,11 +580,14 @@ type HeldLock = {
   mode: RowLockMode | `advisory ${AdvisoryLockMode}`;
 };
 type OrderingReservation = Pick<HeldLock, "rank" | "key" | "orderKey">;
+/** Stands for matter keys a query chose, whose matters the caller never names. */
+const QUERIED_MATTERS: unique symbol = Symbol("stella.queriedMatters");
 type LockHistory = {
   status: "idle" | "acquiring" | "closed";
   reservations: Map<string, OrderingReservation>;
   held: Map<string, HeldLock>;
   aliases: Map<string, string>;
+  matterKeys: Set<string | typeof QUERIED_MATTERS>;
   parent: LockHistory | undefined;
   children: Set<LockHistory>;
 };
@@ -463,6 +605,7 @@ const lockHistory = (tx: object): LockHistory => {
     reservations: new Map(),
     held: new Map(),
     aliases: new Map(),
+    matterKeys: new Set(),
     parent: undefined,
     children: new Set(),
   };
@@ -617,6 +760,83 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
             : lock.mode,
         },
   );
+};
+
+/** Postgres prints a uuid in lower case; the key hashes that text. */
+const matterKeyId = (workspaceId: SafeId<"workspace">): string =>
+  workspaceId.toLowerCase();
+
+/**
+ * A matter's key comes before its row: a holder of both waits for neither.
+ * Waiting for the key while holding the row deadlocks with every transaction
+ * that takes them in that order.
+ */
+const assertMatterKeysBeforeRows = (
+  tx: object,
+  workspaceIds: readonly SafeId<"workspace">[],
+): void => {
+  const history = histories.get(tx);
+  if (history === undefined) {
+    return;
+  }
+  const keyed = new Set<string | typeof QUERIED_MATTERS>();
+  for (
+    let level: LockHistory | undefined = history;
+    level !== undefined;
+    level = level.parent
+  ) {
+    for (const matter of level.matterKeys) {
+      keyed.add(matter);
+    }
+  }
+  if (keyed.has(QUERIED_MATTERS)) {
+    return;
+  }
+  const heldRows = new Set(
+    allHeldLocks(history).map(({ key }) => key.toLowerCase()),
+  );
+  const inverted = workspaceIds.map(matterKeyId).some(
+    (id) =>
+      !keyed.has(id) &&
+      heldRows.has(
+        physicalRowLock({
+          aggregate: "workspace",
+          table: getTableName(workspaces),
+          values: [id],
+          mode: "update",
+        }).key,
+      ),
+  );
+  if (inverted) {
+    panic("Take the matter key before the matter row");
+  }
+};
+const retainMatterKeys = (
+  tx: object,
+  matters: readonly (SafeId<"workspace"> | typeof QUERIED_MATTERS)[],
+): void => {
+  const { matterKeys } = lockHistory(tx);
+  for (const matter of matters) {
+    matterKeys.add(
+      matter === QUERIED_MATTERS ? QUERIED_MATTERS : matterKeyId(matter),
+    );
+  }
+};
+
+/**
+ * The matter's key: one fence for its deletion, archive, property writes,
+ * timers and billing. Take it before the matter row, and the keys of several
+ * matters together through `lockWorkspaceLifecycles`.
+ */
+export const lockWorkspaceLifecycle = async (
+  tx: ExecuteTransaction,
+  workspaceId: SafeId<"workspace">,
+): Promise<void> => {
+  assertMatterKeysBeforeRows(tx, [workspaceId]);
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${matterKeyId(workspaceId)}))`,
+  );
+  retainMatterKeys(tx, [workspaceId]);
 };
 
 const AGGREGATE_SAVEPOINT_PARENT: unique symbol = Symbol(
@@ -836,6 +1056,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     reservations: new Map(),
     held: new Map(),
     aliases: new Map(),
+    matterKeys: new Set(),
     parent,
     children: new Set(),
   };
@@ -853,6 +1074,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           reservations: history.reservations,
           held: history.held,
           aliases: history.aliases,
+          matterKeys: history.matterKeys,
         };
       } finally {
         history.status = "closed";
@@ -866,6 +1088,9 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const [logical, physical] of committed.aliases) {
       parent.aliases.set(logical, physical);
+    }
+    for (const matter of committed.matterKeys) {
+      parent.matterKeys.add(matter);
     }
     return committed.value;
   } finally {
@@ -1838,42 +2063,159 @@ type AggregateSessionConnection = {
   unsafe: (query: string, params?: unknown[]) => PromiseLike<unknown>;
 };
 
+const firstSessionRow = (rows: unknown): unknown => {
+  if (!Array.isArray(rows)) {
+    return undefined;
+  }
+  const values: unknown[] = rows;
+  return values.at(0);
+};
+
 /**
  * Hold the thread's stored-content egress fence on one physical session.
  * Transaction writers use the same key through `withAggregateLock`; holding
  * this session lock across provider I/O linearizes raw egress with a thread's
  * irreversible switch to anonymized mode without keeping a transaction open.
+ *
+ * The holder keeps the fence across a provider call, so a second egress may
+ * wait for a while. It waits with non-blocking tries and sleeps in the
+ * process between them, so its session stays idle. Owner key first, then the
+ * thread's, as every holder takes them; each key gets its own `waitMs`, as
+ * the blocking form's `lock_timeout` gave each statement, and past it the
+ * wait returns `AggregateLockBusy` without running `work`.
+ *
+ * Polling gives up the server's arrival order, so each key keeps a line of
+ * session waiters: a later egress's first try is refused while one waits, and
+ * cannot overtake it by arriving between two of its tries. Transaction
+ * writers still block in `withAggregateLock`; they queue inside the server
+ * and hold the key only for their transaction.
  */
 export const withChatStoredContentEgressSessionLock = async <T>({
   connection,
   organizationId,
   threadId,
   userId,
+  waitMs,
+  signal,
+  now = () => Temporal.Now.instant().epochMilliseconds,
+  sleep = async (milliseconds) => {
+    await sleepFor(milliseconds, signal === undefined ? {} : { signal });
+  },
+  captureLineFailure,
   work,
 }: {
-  connection: AggregateSessionConnection;
+  /** A reserved session: one that cannot leave a line is closed, never released. */
+  connection: AggregateSessionConnection &
+    Pick<ReservedSQL, "close" | "release">;
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
+  /** How long each key may take to come free. */
+  waitMs: number;
+  /** Ends the wait between tries. */
+  signal?: AbortSignal | undefined;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  /** See `AdvisoryLockLinePollOptions.captureLineFailure`. */
+  captureLineFailure: (error: unknown) => Promise<void>;
   work: () => Promise<T>;
-}): Promise<T> => {
+}): Promise<Result<T, AggregateLockBusy>> => {
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
+  // Once retired, the session holds no key, and nothing is unlocked on it.
+  const session = { retired: false };
+  const granted = async (statement: string, params: unknown[]) =>
+    v.parse(
+      grantedLock,
+      firstSessionRow(await connection.unsafe(statement, params)),
+    ).granted;
+  const hold = async (
+    aggregate: "chatOwnerStoredContentEgress" | "chatStoredContentEgress",
+    namespace: number,
+    lineNamespace: number,
+    key: string,
+  ) => {
+    const outcome = await pollAdvisoryLockInLine({
+      waitMs,
+      now,
+      sleep,
+      captureLineFailure,
+      line: {
+        // The `(int, int)` form stores its halves in classid and objid, with
+        // objsubid 2. CASE reads the line first and tries only when it is empty.
+        tryBehindLine: async () =>
+          await granted(
+            `SELECT CASE WHEN EXISTS (
+                 SELECT 1 FROM pg_catalog.pg_locks l
+                  WHERE l.locktype = 'advisory'
+                    AND l.granted
+                    AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+                    AND l.classid = $3::integer::oid
+                    AND l.objid = hashtext($2::text)::oid
+                    AND l.objsubid = 2
+                    AND l.pid <> pg_backend_pid())
+               THEN false
+               ELSE pg_try_advisory_lock($1::integer, hashtext($2::text))
+               END AS granted`,
+            [namespace, key, lineNamespace],
+          ),
+        tryInLine: async () =>
+          await granted(
+            "SELECT pg_try_advisory_lock($1::integer, hashtext($2::text)) AS granted",
+            [namespace, key],
+          ),
+        // Nobody takes a line key exclusive, so joining is always granted.
+        enter: async () =>
+          await granted(
+            "SELECT pg_try_advisory_lock_shared($1::integer, hashtext($2::text)) AS granted",
+            [lineNamespace, key],
+          ),
+        leave: async () => {
+          await connection.unsafe(
+            "SELECT pg_advisory_unlock_shared($1::integer, hashtext($2::text))",
+            [lineNamespace, key],
+          );
+        },
+        retire: async () => {
+          session.retired = true;
+          await terminateReserved(connection);
+        },
+      },
+    });
+    return outcome.status === "timed-out"
+      ? Result.err(
+          new AggregateLockBusy({
+            aggregate,
+            message: `Chat stored-content egress fence stayed held for ${String(outcome.waitedMs)} ms`,
+          }),
+        )
+      : Result.ok(undefined);
+  };
   let ownerAcquired = false;
   let threadAcquired = false;
   try {
-    await connection.unsafe(
-      "SELECT pg_advisory_lock($1::integer, hashtext($2::text))",
-      [CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, ownerKey],
+    const owner = await hold(
+      "chatOwnerStoredContentEgress",
+      CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+      CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
+      ownerKey,
     );
+    if (owner.isErr()) {
+      return Result.err(owner.error);
+    }
     ownerAcquired = true;
-    await connection.unsafe(
-      "SELECT pg_advisory_lock($1::integer, hashtext($2::text))",
-      [CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, threadId],
+    const thread = await hold(
+      "chatStoredContentEgress",
+      CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
+      CHAT_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
+      threadId,
     );
+    if (thread.isErr()) {
+      return Result.err(thread.error);
+    }
     threadAcquired = true;
-    return await work();
+    return Result.ok(await work());
   } finally {
-    if (threadAcquired) {
+    if (threadAcquired && !session.retired) {
       const rows = await connection.unsafe(
         "SELECT pg_advisory_unlock($1::integer, hashtext($2::text)) AS released",
         [CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, threadId],
@@ -1887,7 +2229,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
         panic("Chat stored-content egress lock was not held at release");
       }
     }
-    if (ownerAcquired) {
+    if (ownerAcquired && !session.retired) {
       const rows = await connection.unsafe(
         "SELECT pg_advisory_unlock($1::integer, hashtext($2::text)) AS released",
         [CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, ownerKey],
@@ -3798,7 +4140,7 @@ export const lockBillingArrangement = async (
   workspaceId: SafeId<"workspace">,
 ) => {
   // Same matter lock as timer/invoice guards; it also serializes first-row creation.
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const rows = await tx
     .select()
     .from(billingArrangements)
@@ -3809,16 +4151,21 @@ export const lockBillingArrangement = async (
 };
 
 /** One statement, in key order, so holders of several matter locks cannot deadlock. */
-const lockMattersInKeyOrder = async (
+export const lockWorkspaceLifecycles = async (
   tx: ExecuteTransaction,
   workspaceIds: readonly SafeId<"workspace">[],
-) => {
+): Promise<void> => {
+  if (workspaceIds.length === 0) {
+    return;
+  }
+  assertMatterKeysBeforeRows(tx, workspaceIds);
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(keys.key) FROM (SELECT DISTINCT hashtext(matter_id::text) AS key FROM unnest(ARRAY[${sql.join(
       workspaceIds.map((id) => sql`${id}::uuid`),
       sql`, `,
     )}]) AS matter_id ORDER BY key) keys ORDER BY keys.key`,
   );
+  retainMatterKeys(tx, workspaceIds);
 };
 
 /** Timer guards use the same advisory key order before any matter row lock. */
@@ -3830,7 +4177,7 @@ export const withInvoiceMatterLocks = async (
   if (ids.length === 0) {
     panic("Invoice matter locks require at least one matter");
   }
-  await lockMattersInKeyOrder(tx, ids);
+  await lockWorkspaceLifecycles(tx, ids);
   await withAggregateParentBatch({
     tx,
     organizationIds: [],
@@ -4032,6 +4379,7 @@ export const withBillingMatterAdvisoryLocks = async (
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(matter_locks.lock_key) FROM (${keys} ORDER BY lock_key) matter_locks ORDER BY matter_locks.lock_key`,
   );
+  retainMatterKeys(tx, [QUERIED_MATTERS]);
 };
 
 type LockOriginalInvoiceOptions = {
@@ -4464,14 +4812,6 @@ export const lockMatterAccessWorkspaceRows = async ({
     .for(mode);
 };
 
-/** Shares the lifecycle fence used by matter deletion and timer writes. */
-export const lockWorkspaceLifecycle = async (
-  tx: ExecuteTransaction,
-  workspaceId: SafeId<"workspace">,
-): Promise<void> => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
-};
-
 type HoldLiveSourceWorkspacesOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
@@ -4492,7 +4832,7 @@ export const holdLiveSourceWorkspaces = async ({
   if (workspaceIds.length === 0) {
     return true;
   }
-  await lockMattersInKeyOrder(tx, workspaceIds);
+  await lockWorkspaceLifecycles(tx, workspaceIds);
   const live = await tx
     .select({ id: workspaces.id })
     .from(workspaces)
@@ -4603,7 +4943,7 @@ export const lockRateTableWorkspace = async (
   tx: ExecuteTransaction,
   workspaceId: SafeId<"workspace">,
 ): Promise<void> => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const result = await withAggregateLock({
     aggregate: "rateTableWorkspace",
     id: { workspaceId },

@@ -1,4 +1,4 @@
-import { MonitorIcon } from "@stll/ui/icons";
+import { AppWindowIcon } from "@stll/ui/icons";
 
 import type { ClipboardSourceAppVisual } from "../clipboard/clipboard-types";
 import { ClipboardSourceIcon } from "../clipboard/ClipboardSourceIcon";
@@ -21,7 +21,7 @@ export const ActivitySourceIcon = ({
     );
   }
   return (
-    <MonitorIcon
+    <AppWindowIcon
       aria-hidden="true"
       className={
         size === "card"

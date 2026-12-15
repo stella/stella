@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, type Result } from "better-result";
 import { eq } from "drizzle-orm";
 
 import { member } from "@/api/db/auth-schema";
@@ -7,9 +7,11 @@ import { chatThreads, workspaceMembers, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  type AggregateLockBusy,
   withAggregateLock,
   withChatStoredContentEgressSessionLock,
 } from "@/api/lib/db/aggregate-lock";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 
 const CHAT_STORED_CONTENT_EGRESS_TIMEOUT_MS = 60_000;
@@ -22,9 +24,10 @@ type ThreadStoredContentEgressOptions<T> = {
   work: () => Promise<T>;
 };
 
+/** `work`'s value, or the fence that stayed held past its wait; `work` then never ran. */
 export type WithThreadStoredContentEgress = <T>(
   options: ThreadStoredContentEgressOptions<T>,
-) => Promise<T>;
+) => Promise<Result<T, AggregateLockBusy>>;
 
 /**
  * Run provider-bound stored-content work under a per-thread session fence.
@@ -38,7 +41,9 @@ export const withThreadStoredContentEgress: WithThreadStoredContentEgress =
     threadId,
     userId,
     work,
-  }: ThreadStoredContentEgressOptions<T>): Promise<T> =>
+  }: ThreadStoredContentEgressOptions<T>): Promise<
+    Result<T, AggregateLockBusy>
+  > =>
     await withLongRunningConnection(
       {
         lockTimeout: CHAT_STORED_CONTENT_EGRESS_TIMEOUT_MS,
@@ -51,6 +56,19 @@ export const withThreadStoredContentEgress: WithThreadStoredContentEgress =
           organizationId,
           threadId,
           userId,
+          waitMs: CHAT_STORED_CONTENT_EGRESS_TIMEOUT_MS,
+          signal,
+          captureLineFailure: async (error) => {
+            const { captureError } =
+              await import("@/api/lib/analytics/capture");
+            captureError(
+              error,
+              handlerErrorContext("chat.stored_content_egress.line_failed", {
+                feature: "chat.thread_compactor",
+                threadId,
+              }),
+            );
+          },
           work,
         }),
     );

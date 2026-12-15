@@ -103,6 +103,7 @@ afterAll(async () => {
 const versionRows = sql`jsonb_to_recordset(${JSON.stringify(
   VERSIONS.map((version, position) => ({
     position,
+    country: "CZE",
     version_valid_from: version.versionValidFrom,
     version_valid_to: version.versionValidTo,
     window_disposition: version.windowDisposition,
@@ -110,6 +111,7 @@ const versionRows = sql`jsonb_to_recordset(${JSON.stringify(
   })),
 )}::text::jsonb) AS d(
   position integer,
+  country text,
   version_valid_from date,
   version_valid_to date,
   window_disposition text,

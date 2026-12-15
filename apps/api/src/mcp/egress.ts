@@ -9,6 +9,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { emitAnonymizationRefusalMetric } from "@/api/lib/observability/request-metrics";
 import { projectionPayload } from "@/api/lib/projection-totality";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { AnonymizedTextFields } from "@/api/mcp/anonymization-core";
 import {
@@ -18,6 +19,10 @@ import {
 import type { McpMode } from "@/api/mcp/constants";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import type { AnonymizedFieldBoundaryError } from "@/api/mcp/field-markers";
+import {
+  markMcpToolCallStillRunning,
+  MCP_TOOL_CALL_STILL_RUNNING,
+} from "@/api/mcp/tool-call-outcome";
 import type {
   InternalToolResult,
   McpCompatFetchSubject,
@@ -456,15 +461,18 @@ const finalizeCompatSearch = async ({
     }
   }
 
-  return untypedToolDataResult(
+  const answered = untypedToolDataResult(
     projectionPayload(COMPAT_SEARCH_OUTPUT_SCHEMA, {
       nextCursor: plan.nextCursor,
       ...(plan.paginationOutcome === undefined
         ? {}
-        : { paginationOutcome: plan.paginationOutcome }),
+        : { paginationOutcome: toolSearchOutcome(plan.paginationOutcome) }),
       results,
     }),
   );
+  return plan[MCP_TOOL_CALL_STILL_RUNNING] === true
+    ? markMcpToolCallStillRunning(answered)
+    : answered;
 };
 
 const finalizeCompatFetch = async ({
@@ -570,8 +578,14 @@ const compatFetchSubjectMetadata = (subject: McpCompatFetchSubject) => {
     case "document":
       return { kind: subject.kind, workspaceId: subject.workspaceId };
     case "decision":
+      return {
+        kind: subject.kind,
+        ...(subject.textState === undefined
+          ? {}
+          : { textState: subject.textState }),
+      };
     case "statute":
-      return { kind: subject.kind };
+      return subject;
     default:
       subject satisfies never;
       return panic("Unhandled compat fetch subject");

@@ -102,6 +102,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "AGENT_SANDBOX_IMAGE",
   "AGENT_SANDBOX_MCP_URL",
   "AGENT_SANDBOX_RUNS_ENABLED",
+  "AI_CONFIG_WRITE_KEY",
   "AI_MODEL_CHAT",
   "AI_MODEL_FAST",
   "AI_MODEL_PDF",
@@ -147,6 +148,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DATABASE_POOL_MAX_LIFETIME_S",
   "DATABASE_STATEMENT_TIMEOUT_MS",
   "DATABASE_RLS_POOL_MAX",
+  "DATABASE_RUNTIME_LOGIN",
   "DATABASE_ROOT_POOL_MAX",
   "DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER",
   "DB_LOAD_GATE_EBS_SIGNAL",
@@ -428,6 +430,10 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Issuer URL Better Auth uses to mint and verify session tokens.",
   COMPANIES_HOUSE_API_KEY:
     "UK Companies House API key. Unset disables the adapter.",
+  AI_CONFIG_ENCRYPTION_KEY:
+    "Independent random 64-character hex key for organization provider settings. Install on all readers before changing AI_CONFIG_WRITE_KEY. Retain for reads and restores. After a provider write, roll back only to versions that read both formats.",
+  AI_CONFIG_WRITE_KEY:
+    "Key for new organization provider settings. Use content during reader rollout, then provider with AI_CONFIG_ENCRYPTION_KEY set. Existing settings migrate on save.",
   CONTENT_ENCRYPTION_KEY:
     "64-character hex AES key for extracted file text at rest. Local development may omit it.",
   DATABASE_POOL_IDLE_TIMEOUT_S:
@@ -438,6 +444,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Statement timeout in milliseconds set on each root and RLS pool connection; zero keeps the server default.",
   DATABASE_RLS_POOL_MAX:
     "Maximum RLS pool size. Keep its sum with DATABASE_ROOT_POOL_MAX, plus one connection for the periodic login check outside local development, within the process connection budget.",
+  DATABASE_RUNTIME_LOGIN:
+    "Expected non-owner login for application connections. Leave unset for migration and administration tasks.",
   DATABASE_ROOT_POOL_MAX:
     "Maximum root pool size. Keep its sum with DATABASE_RLS_POOL_MAX, plus one connection for the periodic login check outside local development, within the process connection budget.",
   PUBLIC_CORPUS_RESERVED_CONNECTIONS:
@@ -860,6 +868,8 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   AGENT_SANDBOX_IMAGE: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_SANDBOX_MCP_URL: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_SANDBOX_RUNS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
+  AI_CONFIG_ENCRYPTION_KEY: ENV_CREDENTIAL_KIND.credential,
+  AI_CONFIG_WRITE_KEY: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_CHAT: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_FAST: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_PDF: ENV_CREDENTIAL_KIND.notCredential,
@@ -899,6 +909,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DATABASE_POOL_IDLE_TIMEOUT_S: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_POOL_MAX_LIFETIME_S: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_RLS_POOL_MAX: ENV_CREDENTIAL_KIND.notCredential,
+  DATABASE_RUNTIME_LOGIN: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_ROOT_POOL_MAX: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_STATEMENT_TIMEOUT_MS: ENV_CREDENTIAL_KIND.notCredential,
   DATA_INVARIANT_CASE_LAW_CANARIES: ENV_CREDENTIAL_KIND.notCredential,

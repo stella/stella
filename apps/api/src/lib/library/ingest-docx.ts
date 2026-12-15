@@ -16,6 +16,7 @@ import {
   flattenDocxBlockContent,
   inferImplicitLegalHeadingLevel,
   isAllBoldInlines,
+  isLegalProvisionHeadingText,
 } from "@stll/docx-legal-ast";
 import {
   type Block,
@@ -384,6 +385,7 @@ export const ingestDocxDocument = (
           const existing = rawSections.at(-1);
           const target =
             headingLevel <= 2 ||
+            isLegalProvisionHeadingText(text) ||
             existing === undefined ||
             existing.blocks.length >= maxBlocksPerShard ||
             existing.byteSize + headingBytes > maxBytesPerShard

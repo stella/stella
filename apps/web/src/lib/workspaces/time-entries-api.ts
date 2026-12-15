@@ -20,6 +20,7 @@ import type { WebApiRoutes } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import type { ApiResponse } from "@/lib/errors/api";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
 const timeEntryResponseParsers = {
   approve: parseTimeApprovalBatch,
@@ -151,15 +152,27 @@ type TimeEntryWrite<
   NonNullable<ReturnType<(typeof timeEntryResponseParsers)[TOperation]>>
 >;
 
+/** A create the API replays: the caller's submission owns the replay key. */
+type ReplayableTimeEntryWrite<
+  TBody,
+  TOperation extends keyof typeof timeEntryResponseParsers,
+> = <TActual extends TBody>(
+  workspaceId: string,
+  body: ExactRequestBody<TBody, TActual>,
+  request: IdempotentRequest,
+) => Promise<
+  NonNullable<ReturnType<(typeof timeEntryResponseParsers)[TOperation]>>
+>;
+
 export type CreateTimeEntryBody = TimeEntryRoutes["put"]["body"];
 
-export const createTimeEntry: TimeEntryWrite<
+export const createTimeEntry: ReplayableTimeEntryWrite<
   CreateTimeEntryBody,
   "create"
-> = async (workspaceId, body) => {
+> = async (workspaceId, body, request: IdempotentRequest) => {
   const requestBody: CreateTimeEntryBody = body;
   return parseTimeEntryResponse(
-    await timeEntriesRoute(workspaceId).put(requestBody),
+    await timeEntriesRoute(workspaceId).put(requestBody, request),
     timeEntryResponseParsers.create,
   );
 };
@@ -186,13 +199,16 @@ export const deleteTimeEntry = async (workspaceId: string, id: string) =>
 export type TimeSuggestionDecisionBody =
   TimeEntryRoutes["suggestions"]["decisions"]["post"]["body"];
 
-export const decideTimeSuggestion: TimeEntryWrite<
+export const decideTimeSuggestion: ReplayableTimeEntryWrite<
   TimeSuggestionDecisionBody,
   "decideSuggestion"
-> = async (workspaceId, body) => {
+> = async (workspaceId, body, request: IdempotentRequest) => {
   const requestBody: TimeSuggestionDecisionBody = body;
   return parseTimeEntryResponse(
-    await timeEntriesRoute(workspaceId).suggestions.decisions.post(requestBody),
+    await timeEntriesRoute(workspaceId).suggestions.decisions.post(
+      requestBody,
+      request,
+    ),
     timeEntryResponseParsers.decideSuggestion,
   );
 };

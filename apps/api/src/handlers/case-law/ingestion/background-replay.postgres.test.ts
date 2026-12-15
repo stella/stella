@@ -64,6 +64,8 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { CASE_LAW_MAINTENANCE_LANE_LINE } from "@/api/lib/db/case-law-maintenance-lane-key";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   acquireCaseLawSourceIngestionLease,
   type CaseLawSourceIngestionLease,
@@ -73,6 +75,7 @@ import {
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { isUsableStaticCredential } from "@/api/lib/s3/credentials";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
@@ -82,10 +85,7 @@ import {
   insertProjectedFixtureDecisions,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import {
-  countHeldLockWaiters,
-  type HolderQuery,
-} from "@/api/tests/helpers/held-lock-waiters";
+import type { HolderQuery } from "@/api/tests/helpers/held-lock-waiters";
 import { OFF_REPLAY_ENROLMENT_FIXTURE } from "@/api/tests/helpers/replay-enrolment";
 import { runReplayTickFixture } from "@/api/tests/helpers/replay-tick";
 
@@ -98,6 +98,31 @@ const replayedKeyOf = (key: string | null) =>
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const healthy = () => ({ kind: "normal", signals: [] }) satisfies Verdict;
+
+/**
+ * Sessions other than the holder's that stand in the maintenance lane's line,
+ * read on the holder's own session. The key halves are fixed identifiers, so
+ * the text needs no parameters and runs on every holder shape.
+ */
+const othersInLaneLine = async (onHolder: HolderQuery): Promise<number> => {
+  const row = executedRows(
+    await onHolder(
+      `SELECT count(DISTINCT l.pid)::integer AS waiters
+         FROM pg_catalog.pg_locks l
+        WHERE l.locktype = 'advisory'
+          AND l.granted
+          AND l.pid <> pg_catalog.pg_backend_pid()
+          AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+          AND l.classid = hashtext('${CASE_LAW_MAINTENANCE_LANE_LINE.domain}')::oid
+          AND l.objid = hashtext('${CASE_LAW_MAINTENANCE_LANE_LINE.lane}')::oid
+          AND l.objsubid = 2`,
+    ),
+  ).at(0);
+  const waiters = isRecord(row) ? row["waiters"] : undefined;
+  return typeof waiters === "number"
+    ? waiters
+    : panic(`pg_locks returned a malformed line count: ${String(waiters)}`);
+};
 
 const startReplayFixtureStorage = () => {
   expect(isUsableStaticCredential(envBase.S3_ACCESS_KEY_ID)).toBe(true);
@@ -1774,14 +1799,13 @@ if (!databaseUrl || !enabled) {
           const signal = AbortSignal.timeout(10_000);
           const chunkStop = new AbortController();
           const order: string[] = [];
-          // Neither writer yields until PostgreSQL sees its peer queued.
+          // Neither writer yields until its peer stands in the lane's line.
+          // A waiter polls without blocking, so Postgres never shows it as
+          // waiting; it shows as a session holding the line key shared.
           const waitForQueue = async (onHolder: HolderQuery) =>
             await waitForExternalState({
               description: "the next writer queues on the maintenance lane",
-              read: async () =>
-                (await countHeldLockWaiters(onHolder, {
-                  locktypes: ["advisory"],
-                })) > 0,
+              read: async () => (await othersInLaneLine(onHolder)) > 0,
             });
           let awaitingChunk = false;
           const loadChunks = async () => {
@@ -1865,7 +1889,11 @@ if (!databaseUrl || !enabled) {
           }
           const result = replayed.value;
           if (readerMode === "interleaved") {
-            expect(loaded?.isOk()).toBe(true);
+            expect(
+              loaded === undefined || loaded.isOk()
+                ? loaded?.status
+                : String(loaded.error),
+            ).toBe("ok");
             expect(order).toEqual(["row", "chunk", "row", "chunk", "row"]);
           }
           expect(result).toMatchObject({

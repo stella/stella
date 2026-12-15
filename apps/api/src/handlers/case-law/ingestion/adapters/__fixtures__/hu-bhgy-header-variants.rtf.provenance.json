@@ -1,0 +1,5 @@
+{
+  "capture": "synthetic",
+  "sha256": "caee5a8c177b294136603e5e147b6102df5495942fb448bc0e0e85c836361d5b",
+  "note": "An RTF decision header with the labels the parser reads for applicant, respondent, accused, subject and third-instance court. Written for this test; every party value is a [...] placeholder and no person is named."
+}

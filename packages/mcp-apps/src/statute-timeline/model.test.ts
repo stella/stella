@@ -148,6 +148,29 @@ describe("statute timeline model", () => {
     });
   });
 
+  test("a version that was not checked shows its message, never a wording", () => {
+    const base = version({ documentId: "version-3" });
+    const unchecked = {
+      url: base.url,
+      documentId: base.documentId,
+      resourceName: base.resourceName,
+      versionValidFrom: base.versionValidFrom,
+      versionValidTo: base.versionValidTo,
+      expressionKind: base.expressionKind,
+      windowDisposition: base.windowDisposition,
+      windowDispositionBasis: base.windowDispositionBasis,
+      status: "unavailable",
+      message: "Not checked",
+    } as const satisfies Extract<ProvisionVersion, { status: "unavailable" }>;
+    const payload = { ...history([version()]), items: [unchecked] };
+
+    expect(parseStatuteTimelineHistory(payload)).toEqual(payload);
+    expect(versionWording(unchecked)).toEqual({
+      type: "unavailable",
+      message: "Not checked",
+    });
+  });
+
   test("merges pages by document id and replaces history when its subject changes", () => {
     const original = history([
       version(),
@@ -217,7 +240,10 @@ describe("statute timeline model", () => {
     expect(comparison?.truncated).toBe(true);
     expect(
       comparison?.segments.map(({ type, text }) => ({ type, text })),
-    ).toContainEqual({ type: "insert", text: "changed" });
+    ).toContainEqual({
+      type: "insert",
+      text: "changed",
+    });
 
     expect(
       compareAdjacentVersions(

@@ -1,6 +1,20 @@
+import type { QueryClient } from "@tanstack/react-query";
+
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+
+export const memoriesRootKey = (activeOrganizationId: string) =>
+  ["memories", activeOrganizationId] as const;
+
+export const invalidateMemories = async (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+) =>
+  await queryClient.invalidateQueries({
+    queryKey: memoriesRootKey(activeOrganizationId),
+  });
 
 export const WORKSPACE_NAVIGATION_STATUS_SCOPE = {
   ACTIVE: "active",
@@ -18,6 +32,8 @@ type MemoryKind =
 type FetchMemoriesPageOptions = {
   cursor: string | null;
   limit: number;
+  /** Words the memory contains; omitted lists every memory. */
+  query?: string | undefined;
   scope?: MemoryScope | undefined;
   signal?: AbortSignal | undefined;
   status?: MemoryStatus | undefined;
@@ -27,6 +43,7 @@ type FetchMemoriesPageOptions = {
 export const fetchMemoriesPage = async ({
   cursor,
   limit,
+  query,
   scope,
   signal,
   status,
@@ -37,6 +54,7 @@ export const fetchMemoriesPage = async ({
     query: {
       limit,
       ...(cursor !== null ? { cursor } : {}),
+      ...(query !== undefined ? { query } : {}),
       ...(scope !== undefined ? { scope } : {}),
       ...(status !== undefined ? { status } : {}),
       ...(workspaceId !== undefined
@@ -108,6 +126,18 @@ export const updateMemory = async ({ body, memoryId }: UpdateMemoryOptions) => {
   return unwrapApiResponse(response);
 };
 
+export const fetchMemoryById = async (
+  memoryId: string,
+  options?: { signal?: AbortSignal | undefined },
+) => {
+  const response = await api
+    .memories({
+      memoryId: toSafeId<"aiMemory">(memoryId),
+    })
+    .get(options?.signal ? { fetch: { signal: options.signal } } : undefined);
+  return unwrapApiResponse(response);
+};
+
 export const deleteMemory = async (memoryId: string) => {
   const response = await api
     .memories({
@@ -116,6 +146,25 @@ export const deleteMemory = async (memoryId: string) => {
     .delete();
   return unwrapApiResponse(response);
 };
+
+export type BulkMemoryAction = "archive" | "delete";
+
+type BulkMutateMemoriesOptions = {
+  action: BulkMemoryAction;
+  ids: readonly string[];
+};
+
+export const bulkMutateMemories = async ({
+  action,
+  ids,
+}: BulkMutateMemoriesOptions) =>
+  await invokeAppOnlyWrite("memories.bulk", async () => {
+    const response = await api.memories.bulk.post({
+      action,
+      ids: ids.map((id) => toSafeId<"aiMemory">(id)),
+    });
+    return unwrapApiResponse(response);
+  });
 
 type FetchWorkspaceNavigationPageArgs = {
   cursor?: string | undefined;

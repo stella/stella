@@ -26,6 +26,7 @@ import {
   paginationLimitSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
+import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   LEGISLATION_AMENDMENT_PAGE_MAX,
   readLegislationAmendments,
@@ -273,7 +274,7 @@ export const listStatuteVersionsHandler = async ({
   });
 
   if (rows.type === "missing") {
-    return status(404, { message: "Legislation document not found" });
+    return status(404, documentMiss(documentId));
   }
 
   return createCursorPage({

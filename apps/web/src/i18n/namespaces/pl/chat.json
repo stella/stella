@@ -382,9 +382,9 @@
     "diagramUnavailable": "Nie udało się wyświetlić tego diagramu. Poniżej znajduje się jego kod źródłowy.",
     "dictate": "Dyktuj",
     "dictationDenied": "Dyktowanie wymaga mikrofonu. Zezwól na nie dla tej witryny w przeglądarce.",
-    "dictationNoMicrophone": "Nie znaleziono mikrofonu. Podłącz mikrofon i spróbuj ponownie.",
     "dictationFailed": "Nie udało się przepisać nagrania. Spróbuj ponownie.",
     "dictationFinish": "Zakończ dyktowanie",
+    "dictationNoMicrophone": "Nie znaleziono mikrofonu. Podłącz mikrofon i spróbuj ponownie.",
     "dictationSilent": "Nie usłyszano mowy.",
     "dictationTranscribing": "Transkrypcja…",
     "documentPassageCitation": "Otwórz dokument w cytowanym miejscu",
@@ -632,6 +632,13 @@
       "dismiss": "Ukryj powiadomienie o połączeniu",
       "stoppedWorking": "Twoje połączenie z <name>{server}</name> przestało działać.",
       "waitingApproval": "Twoje połączenie z <name>{server}</name> oczekuje na zatwierdzenie."
+    },
+    "memoryAttribution": {
+      "forget": "Zapomnij",
+      "referenced": "Użyto",
+      "title": "Pamięć użyta w tej odpowiedzi",
+      "trigger": "Pamięć ({count})",
+      "unavailable": "Ta pamięć nie jest już dostępna."
     },
     "mention": {
       "category": {
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Wyszukiwanie w różnych sprawach",
       "search-all-past-chats": "Przeszukaj wszystkie czaty",
       "search-chat-history": "Przeszukiwanie historii czatu",
+      "search-memory": "Przeszukiwanie pamięci",
       "search-past-chats": "Przeszukiwanie poprzednich czatów",
       "set_field_value": "Ustaw wartość pola",
       "set_practice_jurisdictions": "Ustaw jurysdykcje praktyki",
@@ -1224,6 +1232,8 @@
     "pageTitle": "Pamięć",
     "provenance": "{source} · {date}",
     "restoredToast": "Pamięć przywrócona",
+    "searchEmpty": "Nic w pamięci nie pasuje do „{query}”.",
+    "searchPlaceholder": "Szukaj w pamięci…",
     "sources": {
       "extracted": "Wyodrębnione",
       "tool": "Narzędzie",
@@ -1239,6 +1249,8 @@
       "matter": "Ta sprawa",
       "mine": "Moje notatki"
     },
+    "useInAnswers": "Używaj pamięci w odpowiedziach",
+    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego.",
     "views": {
       "archived": "Zarchiwizowane"
     }

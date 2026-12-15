@@ -2,8 +2,9 @@ import { EventType } from "@tanstack/ai";
 import type { AdapterYieldChunk } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
-import { MOCK_AI_STREAM_KIND_MARKERS } from "@/api/dev/mock-ai-stream-kind-markers";
-import type { MockAiStreamKind } from "@/api/dev/mock-ai-stream-kind-markers";
+import { MOCK_AI_STREAM_KIND_MARKERS } from "@stll/api-contract/chat-mock-prompts";
+import type { MockAiStreamKind } from "@stll/api-contract/chat-mock-prompts";
+
 import {
   mockAiStreamKindChunks,
   mockAiStreamKindOf,

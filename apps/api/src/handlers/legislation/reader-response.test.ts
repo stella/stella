@@ -29,6 +29,7 @@ import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
+import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
 import type { LegislationAmendmentRelation } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { effectOpensVersion } from "@/api/lib/legal-search/legislation-validity-window";
@@ -156,6 +157,23 @@ test("version pages serialize within the bound derived from every metadata field
       );
     }),
   );
+});
+
+test("a version list row states its kind and never a tested date", () => {
+  for (const expressionKind of LEGISLATION_EXPRESSION_KINDS) {
+    for (const windowDisposition of LEGISLATION_WINDOW_DISPOSITIONS) {
+      const row = {
+        ...version("2024-01-01"),
+        versionValidTo: null,
+        expressionKind,
+        windowDisposition,
+      };
+      expect(projectStatuteVersion(row).wordingCheck).toBe(
+        wordingCheck(row, null),
+      );
+      expect(projectStatuteVersion(row).wordingCheck).not.toBe("dated_wording");
+    }
+  }
 });
 
 test("provision history pages keep each preview wording inside its byte budget", () => {

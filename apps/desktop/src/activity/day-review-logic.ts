@@ -83,9 +83,61 @@ export type AppEvidence = {
     matter: DesktopTimeEntryMatterCandidate | null;
   }[];
 };
+/** What a piece of work no matter claimed is gathered by: a call, a
+ * document, a window or a site, else the app. */
+export type WorkSessionKind = "call" | "document" | "window" | "site" | "app";
+
+/** The recognizable piece of work a group of unmatched time is: what it is
+ * gathered by and the name a person knows it by. */
+export type WorkSession = { kind: WorkSessionKind; title: string };
+
+/** The piece of work a segment belongs to, and the key its stretches share. */
+const workSession = (segment: TimedSegment): WorkSession & { key: string } => {
+  if (segment.call) {
+    return {
+      key: `call:${segment.appIdentifier}`,
+      kind: "call",
+      title: segment.appName,
+    };
+  }
+  // Named by its file name, keyed by its whole path: two documents of one
+  // name in different folders are different work.
+  const document =
+    segment.document === null ? "" : documentName(segment.document);
+  if (segment.document !== null && document !== "") {
+    return {
+      key: `document:${segment.document}`,
+      kind: "document",
+      title: document,
+    };
+  }
+  if (segment.windowTitle !== null && segment.windowTitle.trim() !== "") {
+    return {
+      key: `window:${segment.appIdentifier}:${segment.windowTitle}`,
+      kind: "window",
+      title: segment.windowTitle,
+    };
+  }
+  if (segment.browserHost !== null && segment.browserHost !== "") {
+    return {
+      key: `site:${segment.browserHost}`,
+      kind: "site",
+      title: segment.browserHost,
+    };
+  }
+  return {
+    key: `app:${segment.appIdentifier}`,
+    kind: "app",
+    title: segment.appName,
+  };
+};
+
 export type DayReviewGroup = {
   id: string;
   matter: DesktopTimeEntryMatterCandidate | null;
+  /** For time no matter claimed, the piece of work it is; `null` for a
+   * matter's group, which gathers the matter's time over the day. */
+  session: WorkSession | null;
   confidence: MatchConfidence;
   /** The reason of the group's strongest match that holds the most time. */
   reason: MatchReason;
@@ -682,38 +734,47 @@ export const matchDay = ({
   }
   const grouped = new Map<string, MatchedSegment[]>();
   for (const segment of matchedSegments) {
-    if (segment.drafted) {
+    if (segment.drafted || segment.matter === null) {
       continue;
     }
-    const id = segment.matter?.id ?? "unmatched";
-    const group = grouped.get(id);
+    const group = grouped.get(segment.matter.id);
     if (group) {
       group.push(segment);
     } else {
-      grouped.set(id, [segment]);
+      grouped.set(segment.matter.id, [segment]);
     }
   }
-  const groups: Omit<DayReviewGroup, "workedMinutes" | "slivers">[] = [];
-  for (const [id, group] of grouped) {
+  const toGroup = (
+    id: string,
+    group: MatchedSegment[],
+    session: WorkSession | null,
+  ): Omit<DayReviewGroup, "workedMinutes" | "slivers"> | null => {
     const first = group.at(0);
     if (!first) {
-      continue;
+      return null;
     }
-    const durationMs = totalDurationMs(group);
-    const evidence = appEvidence(group);
     const { confidence, reason } = groupMatch(group);
-    groups.push({
+    return {
       id,
       matter: first.matter,
+      session,
       confidence,
       reason,
-      evidence,
+      evidence: appEvidence(group),
       apps: appTotals(group),
       segments: group,
       ranges: segmentRanges(group),
-      durationMs,
-    });
-  }
+      durationMs: totalDurationMs(group),
+    };
+  };
+  const groups = [
+    ...[...grouped].map(([id, group]) => toGroup(id, group, null)),
+    ...unmatchedSessions(
+      matchedSegments.filter(
+        (segment) => !segment.drafted && segment.matter === null,
+      ),
+    ).map(({ id, segments: session, work }) => toGroup(id, session, work)),
+  ].filter((group) => group !== null);
   // A member's own assignment is never a brief touch, however short.
   const briefTouches = groups.filter(
     (group) =>
@@ -733,13 +794,16 @@ export const matchDay = ({
       ? offered
       : [];
   };
-  const unmatched = groups
+  const sessions = groups
     .filter((group) => group.matter === null)
     .map((group) => ({
       ...group,
       workedMinutes: Math.floor(group.durationMs / MINUTE_MS),
       slivers: [],
     }));
+  // Work no matter claimed is never a brief touch of a matter: a session too
+  // short to review alone waits in the day's short activities.
+  const unmatched = sessions.filter(({ durationMs }) => durationMs >= BRIEF_MS);
   return {
     /** Every matter this read can open, by id. */
     openMatters: access.open,
@@ -757,6 +821,19 @@ export const matchDay = ({
         right.durationMs - left.durationMs ||
         left.id.localeCompare(right.id),
     ),
+    /** Work no matter claimed, recorded too briefly to review alone,
+     * longest first. Under a minute it claims one, as a brief touch does,
+     * so an entry can still be made of it. */
+    briefSessions: sessions
+      .filter(({ durationMs }) => durationMs < BRIEF_MS)
+      .map((session) => ({
+        ...session,
+        workedMinutes: Math.max(BRIEF_TOUCH_MINUTES, session.workedMinutes),
+      }))
+      .sort(
+        (left, right) =>
+          right.durationMs - left.durationMs || left.id.localeCompare(right.id),
+      ),
     /** Matters recorded too briefly to suggest, longest first. A matter
      * part of whose time an entry already holds adds its rest rounded down,
      * and is no brief touch when that is no whole minute. */
@@ -775,6 +852,48 @@ export const matchDay = ({
           right.durationMs - left.durationMs || left.id.localeCompare(right.id),
       ),
   };
+};
+
+/**
+ * Time no matter claimed, as pieces of work: each recognizable document,
+ * window, call, site or app, its stretches no more than
+ * {@link SUGGESTION_RUN_GAP_MS} apart. A session is named by its piece of
+ * work and its first start, so it keeps its identity while recording adds to
+ * it.
+ */
+const unmatchedSessions = (segments: readonly MatchedSegment[]) => {
+  const open = new Map<
+    string,
+    { id: string; endMs: number; segments: MatchedSegment[]; work: WorkSession }
+  >();
+  const sessions: {
+    id: string;
+    segments: MatchedSegment[];
+    work: WorkSession;
+  }[] = [];
+  for (const segment of [...segments].sort(
+    (left, right) => left.startMs - right.startMs,
+  )) {
+    const { key, ...work } = workSession(segment);
+    const current = open.get(key);
+    if (
+      current !== undefined &&
+      segment.startMs - current.endMs <= SUGGESTION_RUN_GAP_MS
+    ) {
+      current.segments.push(segment);
+      current.endMs = Math.max(current.endMs, segment.endMs);
+      continue;
+    }
+    const session = {
+      id: `unmatched:${key}@${segment.startMs}`,
+      endMs: segment.endMs,
+      segments: [segment],
+      work,
+    };
+    open.set(key, session);
+    sessions.push(session);
+  }
+  return sessions;
 };
 
 /** A matter's time over the whole day: all of it, the part entries already

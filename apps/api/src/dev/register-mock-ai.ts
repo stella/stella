@@ -10,6 +10,7 @@ import type {
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 import {
   REQUEST_SECRET_TOOL_NAME,
   requestSecretInputSchema,
@@ -19,8 +20,6 @@ import { Temporal } from "@stll/time";
 
 import { isMockAI } from "@/api/consts";
 import {
-  MOCK_AI_CANCELLATION_MARKER,
-  MOCK_AI_CONTINUOUS_MARKER,
   mockAiCancellationChunks,
   mockAiCancellationSignal,
   mockAiContinuousChunks,
@@ -71,12 +70,6 @@ const MOCK_REPLY =
   "law, and liability caps are the provisions that differ most. Ask a " +
   "follow-up to open any of them at the cited passage.";
 
-// A user message containing this marker exercises multi-model consult partial
-// failure in E2E: the first consulted worker streams a paced live preview and
-// finishes, the second returns an empty completion (`empty_response`), and the
-// synthesizer produces the final answer.
-const E2E_CONSULT_PARTIAL_FAILURE_MARKER =
-  "Combine models with one worker failing please";
 const CONSULT_WORKER_SYSTEM_MARKER =
   "You are one independent reviewer in a multi-model consultation.";
 const CONSULT_SYNTHESIS_SYSTEM_MARKER =
@@ -213,21 +206,7 @@ async function* consultPartialFailureChunks({
   return false;
 }
 
-// A user message containing this marker makes the mock adapter finish the run
-// with zero output — the shape of a real provider empty completion — so specs
-// can exercise the server's ChatEmptyCompletionError path (stream-chat.ts) and
-// the client's run-error handling deterministically.
-const E2E_EMPTY_COMPLETION_MARKER = "Return an empty completion please";
-
 const EMPTY_COMPLETION_DELAY_MS = 1500;
-
-// A user message containing this marker makes the mock adapter ask the user a
-// question (the `ask-user` client tool) and then, once the answer is posted
-// back, stop with an empty text message while still reporting completion
-// tokens: the shape of a model that goes silent after a card is answered. The
-// continuation already holds the question, so this exercises the server's
-// empty-answer check on a message that is not itself empty.
-const E2E_EMPTY_CONTINUATION_MARKER = "Ask me, then answer with nothing please";
 
 // The mock pauses on the same private request card used in a normal turn.
 const E2E_REQUEST_SECRET_MARKER =
@@ -241,19 +220,11 @@ const E2E_PRIVATE_INPUT_REQUEST = v.parse(requestSecretInputSchema, {
   },
 }) satisfies RequestSecretInput;
 
+const FOLLOW_UP_CALL_ID = "mock-follow-up";
 const E2E_ASK_USER_ARGUMENTS = {
   analysis: "The answer depends on the side the user represents.",
   questions: [{ question: "Which side?", reason: "It decides the draft." }],
 };
-
-// A user message containing this marker makes the mock adapter answer with a
-// `create-document` tool call (a client-executed tool), the shape of a real
-// drafting turn: the run pauses at TanStack's native interrupt boundary, the
-// chat client compiles the draft and posts the result back, and only the
-// continuation run answers with text. This exercises the whole client-tool
-// round trip (server persistence of the paused turn, the durable-turn claim,
-// the resume continuation, and the inspector draft) deterministically.
-const E2E_CREATE_DOCUMENT_MARKER = "Draft it as a document please";
 
 const E2E_CREATE_DOCUMENT_TOOL_NAME = "create-document";
 const E2E_CREATE_DOCUMENT_NAME = "Mutual NDA";
@@ -273,7 +244,6 @@ const E2E_CREATE_DOCUMENT_REPLY =
 // shape of a real provider writing a large tool input, and the densest update
 // rate the chat client sees. A page that commits once per delta trips the web
 // app's render-storm canary.
-const E2E_STREAMED_TOOL_ARGS_MARKER = "streaming the arguments";
 const STREAMED_TOOL_ARGS_CLAUSE_COUNT = 40;
 const STREAMED_TOOL_ARGS_DELTA_LENGTH = 12;
 const STREAMED_TOOL_ARGS_DELTA_DELAY_MS = 5;
@@ -335,15 +305,14 @@ const resolveCreateDocumentPhase = ({
   latestUserText: string;
   messages: ModelMessage[];
 }): MockCreateDocumentPhase => {
-  if (!latestUserText.includes(E2E_CREATE_DOCUMENT_MARKER)) {
+  if (!latestUserText.includes(MOCK_CHAT_PROMPT.createDocument)) {
     return null;
   }
   return messages.at(-1)?.role === "tool" ? "reply" : "call";
 };
 
-type EmptyContinuationChunksOptions = {
-  /** Whether the user has answered the question the first run asked. */
-  answered: boolean;
+type QuestionChunksOptions = {
+  phase: "ask" | "askWithMatter" | "followUp" | "empty" | "done";
   messageId: string;
   model: string;
   runId: string;
@@ -351,20 +320,30 @@ type EmptyContinuationChunksOptions = {
   timestamp: number;
 };
 
-/**
- * The run `E2E_EMPTY_CONTINUATION_MARKER` asks for: the question, then, once
- * it is answered, an empty text message.
- *
- * @yields Each provider event of the run, after its `RUN_STARTED`.
- */
-function* emptyContinuationChunks({
-  answered,
+const questionPhase = (
+  prompt: string,
+  last: ModelMessage | undefined,
+): QuestionChunksOptions["phase"] | null => {
+  if (prompt.includes(MOCK_CHAT_PROMPT.twoQuestions)) {
+    if (last?.role !== "tool") {
+      return "askWithMatter";
+    }
+    return last.toolCallId === FOLLOW_UP_CALL_ID ? "done" : "followUp";
+  }
+  if (prompt.includes(MOCK_CHAT_PROMPT.emptyContinuation)) {
+    return last?.role === "tool" ? "empty" : "ask";
+  }
+  return null;
+};
+
+function* questionChunks({
+  phase,
   messageId,
   model,
   runId,
   threadId,
   timestamp,
-}: EmptyContinuationChunksOptions): Generator<AdapterYieldChunk> {
+}: QuestionChunksOptions): Generator<AdapterYieldChunk> {
   yield {
     type: EventType.TEXT_MESSAGE_START,
     messageId,
@@ -372,11 +351,11 @@ function* emptyContinuationChunks({
     model,
     timestamp,
   };
-  if (answered) {
+  if (phase === "empty" || phase === "done") {
     yield {
       type: EventType.TEXT_MESSAGE_CONTENT,
       messageId,
-      delta: "",
+      delta: phase === "done" ? "Done." : "",
       model,
       timestamp,
     };
@@ -392,7 +371,20 @@ function* emptyContinuationChunks({
     };
     return;
   }
-  const toolCallId = "mock-ask-user-call";
+  if (phase === "askWithMatter") {
+    // The stored answer resolves this turn-local reference to the matter ID.
+    // Replaying the stored prefix over a continuation would hide its next card.
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId,
+      delta: "I’ll look in [Nordwind](#stella-workspace-ref=mat_1).",
+      model,
+      timestamp,
+    };
+    yield { type: EventType.TEXT_MESSAGE_END, messageId, model, timestamp };
+  }
+  const toolCallId =
+    phase === "followUp" ? FOLLOW_UP_CALL_ID : "mock-ask-user-call";
   yield {
     type: EventType.TOOL_CALL_START,
     toolCallId,
@@ -403,7 +395,16 @@ function* emptyContinuationChunks({
   yield {
     type: EventType.TOOL_CALL_ARGS,
     toolCallId,
-    delta: JSON.stringify(E2E_ASK_USER_ARGUMENTS),
+    delta: JSON.stringify(
+      phase === "followUp"
+        ? {
+            analysis: "The draft needs a governing law.",
+            questions: [
+              { question: "Which law?", reason: "It governs the agreement." },
+            ],
+          }
+        : E2E_ASK_USER_ARGUMENTS,
+    ),
     model,
     timestamp,
   };
@@ -494,7 +495,7 @@ type CreateDocumentCallChunksOptions = {
 };
 
 /**
- * The run `E2E_CREATE_DOCUMENT_MARKER` asks for first: the `create-document`
+ * The run `MOCK_CHAT_PROMPT.createDocument` asks for first: the `create-document`
  * call the client answers.
  *
  * @yields Each provider event of the run, after its `RUN_STARTED`.
@@ -618,7 +619,9 @@ async function* mockTextChatStream(
       messageId,
       model,
       runId: resolvedRunId,
-      streamedArguments: latestUserText.includes(E2E_STREAMED_TOOL_ARGS_MARKER),
+      streamedArguments: latestUserText.includes(
+        MOCK_CHAT_PROMPT.streamToolArguments,
+      ),
       threadId: resolvedThreadId,
       timestamp,
     });
@@ -669,7 +672,7 @@ async function* mockTextChatStream(
     return;
   }
 
-  if (latestUserText.includes(E2E_CONSULT_PARTIAL_FAILURE_MARKER)) {
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.consultPartialFailure)) {
     const handled = yield* consultPartialFailureChunks({
       latestUserText,
       systemText: extractSystemText(options.systemPrompts),
@@ -684,9 +687,10 @@ async function* mockTextChatStream(
     }
   }
 
-  if (latestUserText.includes(E2E_EMPTY_CONTINUATION_MARKER)) {
-    yield* emptyContinuationChunks({
-      answered: messages.at(-1)?.role === "tool",
+  const phase = questionPhase(latestUserText, messages.at(-1));
+  if (phase !== null) {
+    yield* questionChunks({
+      phase,
       messageId,
       model,
       runId: resolvedRunId,
@@ -696,7 +700,7 @@ async function* mockTextChatStream(
     return;
   }
 
-  if (latestUserText.includes(E2E_EMPTY_COMPLETION_MARKER)) {
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.emptyCompletion)) {
     // Real providers return an empty completion only after a round-trip;
     // holding the run open briefly lets the destination surface mount and
     // render the streaming state before the terminal event arrives, which
@@ -722,7 +726,7 @@ async function* mockTextChatStream(
     timestamp,
   } satisfies AdapterYieldChunk;
 
-  if (latestUserText.includes(MOCK_AI_CANCELLATION_MARKER)) {
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.cancel)) {
     for await (const delta of mockAiCancellationChunks(
       mockAiCancellationSignal(options),
     )) {
@@ -734,7 +738,7 @@ async function* mockTextChatStream(
         timestamp,
       } satisfies AdapterYieldChunk;
     }
-  } else if (latestUserText.includes(MOCK_AI_CONTINUOUS_MARKER)) {
+  } else if (latestUserText.includes(MOCK_CHAT_PROMPT.continuous)) {
     for await (const delta of mockAiContinuousChunks(
       mockAiCancellationSignal(options),
     )) {

@@ -27,6 +27,8 @@ import {
   legalResolveResponseSchema,
 } from "@stll/api-contract/legal-resolve";
 
+import { decisionBasis } from "@/api/lib/legal-search/legal-answer-basis";
+
 /**
  * A decision citation read into the constraints it carries, and the one
  * place a `resolved` answer is made.
@@ -409,12 +411,17 @@ export const admitResolvedDecision = async <TRow extends ConstrainedDecision>({
     case "docket":
     case "sheet":
       return withCandidates(
-        { status: "not_found", reason: "no_exact_identity" },
+        {
+          status: "not_found",
+          basis: decisionBasis(constraints.country, "complete"),
+          reason: "no_exact_identity",
+        },
         others,
       );
     case "court":
       return {
         status: "not_found",
+        basis: decisionBasis(constraints.country, "complete"),
         reason: namesUnrecognizedCourt(constraints)
           ? "court_unrecognized"
           : "not_at_this_court",
@@ -435,7 +442,11 @@ export const admitResolvedDecision = async <TRow extends ConstrainedDecision>({
   const built = await document(row);
   if (built.decisionId !== row.id || built.court !== row.court) {
     return withCandidates(
-      { status: "not_found", reason: "no_exact_identity" },
+      {
+        status: "not_found",
+        basis: decisionBasis(constraints.country, "complete"),
+        reason: "no_exact_identity",
+      },
       others,
     );
   }

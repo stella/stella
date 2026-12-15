@@ -13,15 +13,23 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createPublicStatuteSearch } from "@/api/handlers/legislation/public-search";
 import type { readLegislationCandidateRows } from "@/api/handlers/legislation/search";
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
+import { projectLegislationSearchHit } from "@/api/handlers/legislation/search-response";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { isSafePublicHandler } from "@/api/lib/api-handlers";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { readCorpusIndexSearchPage } from "@/api/lib/legal-search/corpus-index-pagination";
+import {
+  type readCorpusIndexSearchPage,
+  scanPageEnd,
+} from "@/api/lib/legal-search/corpus-index-pagination";
 import {
   decodeCorpusSearchCursor,
   encodeCorpusSearchCursor,
 } from "@/api/lib/legal-search/corpus-search-cursor";
+import {
+  LEGAL_SEARCH_PROJECTION,
+  type LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import type {
   LegislationReadDb,
@@ -80,10 +88,13 @@ type SelectApplied = Parameters<
 const runTimedSearch = async (
   stageTool?: string,
   failure: TimedSearchFailure = "none",
+  projection?: LegalSearchProjection,
 ) => {
   let clock = 0;
   let databaseReads = 0;
   let rankings = 0;
+  /** The fields each scan asked the engine to highlight. */
+  const snippetFieldReads: string[][] = [];
   /** Every id each candidate-row read asked for, in order. */
   const candidateRowReads: string[][] = [];
   const records: Parameters<
@@ -107,6 +118,7 @@ const runTimedSearch = async (
     ...(stageTool === undefined ? {} : { stageTool }),
     corpusReads: {
       readPage: async (options) => {
+        snippetFieldReads.push([...options.snippetFields]);
         clock += 7;
         await options.rankCandidates(
           timingCandidateIds.map((id, index) => ({
@@ -214,7 +226,7 @@ const runTimedSearch = async (
     },
     projectHit: (hit) => {
       clock += 17;
-      return hit;
+      return projectLegislationSearchHit(hit);
     },
   } satisfies NonNullable<Parameters<typeof searchLegislationHandler>[3]>;
   const db: LegislationReadDb = async (read) => {
@@ -229,13 +241,109 @@ const runTimedSearch = async (
     return await read(timingTransaction);
   };
   const operation = searchLegislationHandler(
-    { query: "timing", limit: 1 },
+    {
+      query: "timing",
+      limit: 1,
+      ...(projection === undefined ? {} : { projection }),
+    },
     db,
     "unobserved",
     dependencies,
   );
-  return { operation, records, candidateRowReads };
+  return { operation, records, candidateRowReads, snippetFieldReads };
 };
+
+test.each([
+  [undefined, ["text"]],
+  [LEGAL_SEARCH_PROJECTION.reading, ["text"]],
+  [LEGAL_SEARCH_PROJECTION.preview, ["text"]],
+  [LEGAL_SEARCH_PROJECTION.citation, []],
+] as const)(
+  "a %s search highlights %j: a caller that shows no excerpt sends no highlight request",
+  async (projection, fields) => {
+    const { operation, snippetFieldReads } = await runTimedSearch(
+      undefined,
+      "none",
+      projection,
+    );
+    const answer = await operation;
+    expect(snippetFieldReads).toEqual([[...fields]]);
+    // The page itself is the same under every projection.
+    expect(answer).toMatchObject({
+      items: [{ documentId: timingHit.documentId }],
+      nextCursor: null,
+      paginationOutcome: { type: "complete" },
+    });
+    // An excerpt that was not read is absent, never a null that would read
+    // as none found.
+    const items = asTestRaw<{ items: Record<string, unknown>[] }>(answer).items;
+    expect(items.map((item) => "headline" in item)).toEqual([
+      fields.length > 0,
+    ]);
+  },
+);
+
+test("a full-match scan that spent its budget is not followed by partial matches", async () => {
+  const end = scanPageEnd({ type: "budget", budget: "passage" });
+  const reads: string[] = [];
+  const answer = await searchLegislationHandler(
+    { query: "timing", limit: 5 },
+    async (read) => await read(timingTransaction),
+    "unobserved",
+    {
+      provider: "corpus-index",
+      loadSearchConfigs: async () => [],
+      readServingGeneration: async () =>
+        Result.ok({
+          family: "legislation",
+          generation: "legislation_v2",
+          cluster: "q09",
+        }),
+      corpusReads: {
+        readPage: async (options) => {
+          reads.push(options.query);
+          const ranked = await options.rankCandidates([], {
+            excludedGroups: new Set(),
+            appliedProjections: () => new Map(),
+            scannedUpperScores: () => new Map(),
+            selectAppliedCandidates: () =>
+              asTestRaw<ReturnType<SelectApplied>>([]),
+          });
+          return {
+            pageRanked: [],
+            context: ranked.context,
+            snippetById: new Map(),
+            anchorIdById: new Map(),
+            passageCountById: new Map(),
+            revisionById: ranked.revisionById,
+            passageClauseById: new Map(),
+            copyDayById: new Map(),
+            stop: { type: "budget", budget: "passage" },
+            scan: {
+              rounds: 1,
+              passagesScanned: 1,
+              indexMs: 1,
+              earlyStopped: false,
+              roundCapHit: false,
+              highlightRounds: 0,
+            },
+            lexicalScores: null,
+            ...end,
+          };
+        },
+        readCandidateRows: async () => ({ rows: [], dispositions: [] }),
+        readNamedWorks: async () => [],
+      },
+    },
+  );
+
+  expect(reads).toHaveLength(1);
+  expect(answer).toMatchObject({
+    items: [],
+    nextCursor: null,
+    paginationOutcome: end.paginationOutcome,
+  });
+});
 
 test("a later scan round reads only the candidates earlier rounds did not", async () => {
   const { operation, candidateRowReads } = await runTimedSearch();

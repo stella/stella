@@ -3,9 +3,14 @@ import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisio
 import type { readCaseLawCoverageHandler } from "@/api/handlers/case-law/decisions/coverage";
 import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import type {
+  CaseLawSearchHandlerAnswer,
   listCaseLawProvisionDecisions,
   searchDecisionsHandler,
 } from "@/api/handlers/case-law/decisions/search";
+import type {
+  CaseLawSearchHit,
+  CaseLawSearchResult,
+} from "@/api/handlers/case-law/decisions/search-response";
 import type {
   resolveStatuteExpression,
   resolveStatuteWorkVersion,
@@ -13,8 +18,16 @@ import type {
 import type { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import type { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
 import type { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
-import type { searchLegislationHandler } from "@/api/handlers/legislation/search";
+import type {
+  LegislationSearchHandlerAnswer,
+  LegislationSearchResult,
+  searchLegislationHandler,
+} from "@/api/handlers/legislation/search";
 import type { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
+import type {
+  LegalSearchDefaultProjection,
+  LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 
 /**
  * The public-law read seams, in one place.
@@ -88,10 +101,10 @@ export const defaultResolveStatuteWorkVersion: typeof resolveStatuteWorkVersion 
     ).resolveStatuteWorkVersion(query, legislationDb, surface);
 
 export const defaultReadPublicLegislationHandler: typeof readPublicLegislationHandler =
-  async (documentId, legislationDb, surface) =>
+  async (documentId, legislationDb, surface, options) =>
     await (
       await import("@/api/handlers/legislation/get")
-    ).readPublicLegislationHandler(documentId, legislationDb, surface);
+    ).readPublicLegislationHandler(documentId, legislationDb, surface, options);
 
 export const defaultListStatuteVersionsHandler: typeof listStatuteVersionsHandler =
   async (options) =>
@@ -119,14 +132,31 @@ export const defaultReadLegislationProvisionVersions: typeof readLegislationProv
  * so the compat pair and the named tools cannot disagree about what a success
  * looks like.
  */
-export type SearchCaseLawSuccess = Extract<
-  Awaited<ReturnType<typeof searchDecisionsHandler>>,
-  { hits: unknown[] }
+export type SearchCaseLawSuccess<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = CaseLawSearchResult<Projection>;
+
+/** A case-law search hit as a caller that named `Projection` receives it. */
+export type SearchCaseLawHit<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = CaseLawSearchHit<Projection>;
+
+/** A case-law search's answer as a caller that named `Projection` receives it. */
+export type SearchCaseLawAnswer<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = CaseLawSearchHandlerAnswer<Projection>;
+
+/** A case-law search's answer that is not a page: a status. */
+export type SearchCaseLawRefusal = Exclude<
+  CaseLawSearchHandlerAnswer,
+  { hits: unknown }
 >;
 
-export const isSearchCaseLawSuccess = (
-  value: Awaited<ReturnType<typeof searchDecisionsHandler>>,
-): value is SearchCaseLawSuccess =>
+export const isSearchCaseLawSuccess = <
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+>(
+  value: CaseLawSearchHandlerAnswer<Projection>,
+): value is SearchCaseLawSuccess<Projection> =>
   typeof value === "object" && "hits" in value && Array.isArray(value.hits);
 
 export type ReadCaseLawDecisionSuccess = Extract<
@@ -145,14 +175,15 @@ export const isReadCaseLawDecisionSuccess = (
   "citationsTo" in value &&
   Array.isArray(value.citationsTo);
 
-export type LegislationSearchSuccess = Extract<
-  Awaited<ReturnType<typeof searchLegislationHandler>>,
-  { items: unknown[] }
->;
+export type LegislationSearchSuccess<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = LegislationSearchResult<Projection>;
 
-export const isLegislationSearchSuccess = (
-  value: Awaited<ReturnType<typeof searchLegislationHandler>>,
-): value is LegislationSearchSuccess =>
+export const isLegislationSearchSuccess = <
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+>(
+  value: LegislationSearchHandlerAnswer<Projection>,
+): value is LegislationSearchSuccess<Projection> =>
   typeof value === "object" && "items" in value && Array.isArray(value.items);
 
 export type StatuteDocument = Extract<

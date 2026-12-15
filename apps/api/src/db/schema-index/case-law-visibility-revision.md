@@ -4,11 +4,11 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## case_law_visibility_revision · `caseLawVisibilityRevision` · case-law-visibility-revision.ts:6 · rls
+## case_law_visibility_revision · `caseLawVisibilityRevision` · case-law-visibility-revision.ts:8 · rls
 
 Global fence for case-law payload reads after a decision stops being visible.
 
 ```text
-case_law_visibility_revision.id        smallint  pk,not null       case-law-visibility-revision.ts:9
-case_law_visibility_revision.revision  bigint    default,not null  case-law-visibility-revision.ts:10
+case_law_visibility_revision.id        smallint  pk,not null       case-law-visibility-revision.ts:11
+case_law_visibility_revision.revision  bigint    default,not null  case-law-visibility-revision.ts:12
 ```

@@ -93,7 +93,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
   expect(unsupported).toMatchInlineSnapshot(`
     [
       {
-        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun run test:tear && bun scripts/run-tests.ts",
+        "command": "bun run generate:runtime && bun run test:tear && bun scripts/run-tests.ts",
         "reason": "shell-syntax",
         "script": "apps/api/package.json:test",
       },

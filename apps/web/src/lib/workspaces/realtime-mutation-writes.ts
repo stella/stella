@@ -393,6 +393,15 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/ai-clients/members/:memberId",
     },
   ],
+  bulkMutateMemories: [
+    { type: "handler-route", method: "POST", route: "/memories/bulk" },
+  ],
+  updateMemory: [
+    { type: "handler-route", method: "PATCH", route: "/memories/:memoryId" },
+  ],
+  deleteMemory: [
+    { type: "handler-route", method: "DELETE", route: "/memories/:memoryId" },
+  ],
   createTeamBillingCode: [
     { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
   ],

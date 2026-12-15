@@ -6,10 +6,15 @@ import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
+import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } from "@stll/api-contract/search";
 import { assertProperty } from "@stll/property-testing";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
@@ -22,8 +27,10 @@ import {
   corpusCountryQuotas,
   rankCorpusCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import type { COMPAT_SEARCH_OUTPUT_SCHEMA } from "@/api/mcp/compat-contract";
 import {
   createCompatCorpusContinuation,
@@ -40,7 +47,9 @@ import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
+import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -253,7 +262,7 @@ type CompatPayload = {
   text?: string;
   url?: string;
   source_url?: string;
-  metadata?: { kind: string; workspaceId?: string };
+  metadata?: { kind: string; textState?: string; workspaceId?: string };
   error?: { code: string; hint: string; issues?: { path: string }[] };
 };
 
@@ -366,15 +375,19 @@ beforeEach(() => {
     documentAst: null,
     fulltext: "Rozsudek Nejvyššího soudu ze dne 1. 1. 2020.",
     source: { allowsDerivedAi: true },
+    textIncompleteReason: null,
+    textWithheldReason: null,
   });
   resolveStatuteExpressionMock.mockReset();
   resolveStatuteExpressionMock.mockResolvedValue({
     type: "expression",
+    asOf: "2020-01-01",
     id: "00000000-0000-4000-8000-0000000f0001",
   });
   readPublicLegislationHandlerMock.mockReset();
   readPublicLegislationHandlerMock.mockResolvedValue({
     ...statuteHit,
+    wordingCheck: "dated_wording",
     id: "00000000-0000-4000-8000-0000000f0001",
     slug: "89-2012-obcansky-zakonik",
     documentAst: null,
@@ -572,6 +585,35 @@ describe("the corpus page cap split across countries", () => {
       );
     });
   });
+
+  test("every corpus is asked only for what a result shows: no excerpt, no words", async () => {
+    await withCorpus(async () => {
+      await run({
+        context: createContext(),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+
+      const decisions = searchDecisionsHandlerMock.mock.calls.map(
+        ([{ body }]) => asTestRaw<{ projection?: string }>(body).projection,
+      );
+      const statutes = searchLegislationHandlerMock.mock.calls.map(
+        ([body]) => asTestRaw<{ projection?: string }>(body).projection,
+      );
+      // Both corpora were asked, each for citations only.
+      expect(decisions.length).toBeGreaterThan(0);
+      expect(statutes.length).toBeGreaterThan(0);
+      expect(new Set(decisions)).toEqual(
+        new Set([LEGAL_SEARCH_PROJECTION.citation]),
+      );
+      expect(new Set(statutes)).toEqual(
+        new Set([LEGAL_SEARCH_PROJECTION.citation]),
+      );
+    });
+  });
 });
 
 describe("compat search reaching the public corpus", () => {
@@ -595,6 +637,84 @@ describe("compat search reaching the public corpus", () => {
       });
     });
   });
+
+  test.each(
+    CORPUS_SCAN_ENDS.flatMap((scan) =>
+      (["decisions", "statutes"] as const).map((corpus) => ({
+        ...scan,
+        corpus,
+      })),
+    ),
+  )(
+    "compat search over $corpus reports $name",
+    async ({ corpus, end, stopped }) => {
+      await withCorpus(async () => {
+        const answer = (source: typeof corpus) =>
+          source === corpus
+            ? { paginationOutcome: end.paginationOutcome, pageReach: end.reach }
+            : {
+                paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+                pageReach: SEARCH_PAGE_REACH.REACHED,
+              };
+        searchDecisionsHandlerMock.mockResolvedValue({
+          hits: [],
+          nextCursor: null,
+          ...answer("decisions"),
+        });
+        searchLegislationHandlerMock.mockResolvedValue({
+          items: [],
+          nextCursor: null,
+          ...answer("statutes"),
+        });
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "contract" }, context: callContext }),
+        });
+        const outcome = toolSearchOutcome(end.paginationOutcome);
+        expect(outcome.type).toBe(stopped ? "truncated" : "complete");
+        expect(payload).toMatchObject({ paginationOutcome: outcome });
+      });
+    },
+  );
+
+  test.each([
+    SEARCH_PAGINATION_COMPLETE,
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  ])(
+    "unread partial matches beside statutes that ended as %j still ask for another call",
+    async (statuteEnd) => {
+      await withCorpus(async () => {
+        searchDecisionsHandlerMock.mockResolvedValue({
+          hits: [],
+          nextCursor: null,
+          paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+        });
+        searchLegislationHandlerMock.mockResolvedValue({
+          items: [],
+          nextCursor: null,
+          paginationOutcome: statuteEnd,
+        });
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "contract" }, context: callContext }),
+        });
+        // The reason the continuation store reads as load-shaped, no
+        // narrowing hint, and a cursor that runs the first page again.
+        expect(payload).toMatchObject({
+          paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+          nextCursor: expect.any(String),
+        });
+      });
+    },
+  );
 
   test("one search writes one call record naming the country that held it", async () => {
     const recording = installRecordingLogger();
@@ -1128,10 +1248,122 @@ describe("compat fetch reaching the public corpus", () => {
       );
       expect(payload.source_url).toBe("https://example.test/decision");
       expect(payload.metadata?.kind).toBe("decision");
+      expect(payload.metadata?.textState).toBeUndefined();
       // `workspaceId` exists only on the branch that has one.
       expect(payload.metadata?.workspaceId).toBeUndefined();
     });
   });
+
+  // Whether the text is there comes before its licence: a pending or missing
+  // text is never withheld, and a pending one is never missing.
+  test.each(
+    [
+      { textState: "pending", adapterKey: "sk-courts" },
+      { textState: "unavailable", adapterKey: "cz-ns" },
+    ].flatMap((stored) =>
+      [true, false].flatMap((allowsDerivedAi) =>
+        (["default", "anonymized"] as const).map((mode) => ({
+          ...stored,
+          allowsDerivedAi,
+          mode,
+        })),
+      ),
+    ),
+  )(
+    "a decision without stored text says it is $textState ($adapterKey, $mode, AI use permitted: $allowsDerivedAi)",
+    async ({ textState, adapterKey, allowsDerivedAi, mode }) => {
+      await withCorpus(async () => {
+        readGatedDecisionMock.mockResolvedValue({
+          ...decisionHit,
+          id: DECISION_ID,
+          citationsFrom: [],
+          citationsTo: [],
+          citationsNextCursor: null,
+          documentAst: null,
+          documentPending: true,
+          documentReadFailed: false,
+          documentUnavailable: false,
+          documentUrl: "https://example.test/decision.pdf",
+          fulltext: null,
+          source: { allowsDerivedAi, adapterKey },
+          textIncompleteReason: null,
+          textWithheldReason: null,
+        });
+
+        const payload = await run({
+          context: createContext(),
+          mode,
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({
+              args: { id: `decision:${DECISION_ID}` },
+              context: callContext,
+            }),
+        });
+
+        expect(payload.error).toBeUndefined();
+        expect(payload.text).toBe("");
+        expect(payload.metadata?.textState).toBe(textState);
+        expect(payload.source_url).toBe("https://example.test/decision");
+      });
+    },
+  );
+
+  // Total over the reasons: a new one fails to compile until it has an answer.
+  const HELD_FETCH_ANSWERS = {
+    not_published: { type: "read", textState: "unavailable" },
+    redistribution_withheld: { type: "withheld" },
+    text_changed: { type: "read", textState: "retry" },
+    gate_failed: { type: "read", textState: "retry" },
+  } as const satisfies Record<
+    DecisionTextIncompleteReason,
+    { type: "withheld" } | { type: "read"; textState: string }
+  >;
+
+  test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
+    "a decision the completion check held back for %s answers that reason, not the body state",
+    async (reason) => {
+      await withCorpus(async () => {
+        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
+        readGatedDecisionMock.mockResolvedValue({
+          ...decisionHit,
+          id: DECISION_ID,
+          citationsFrom: [],
+          citationsTo: [],
+          citationsNextCursor: null,
+          ...held,
+          source: { allowsDerivedAi, adapterKey: "cz-ns" },
+        });
+
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({
+              args: { id: `decision:${DECISION_ID}` },
+              context: callContext,
+            }),
+        });
+
+        const answer = HELD_FETCH_ANSWERS[reason];
+        switch (answer.type) {
+          case "withheld":
+            expect(payload.error?.code).toBe("permission_denied");
+            break;
+          case "read":
+            expect(payload.error).toBeUndefined();
+            expect(payload.metadata?.textState).toBe(answer.textState);
+            break;
+          default:
+            answer satisfies never;
+        }
+      });
+    },
+  );
 
   test("a statute answers with its name and current text", async () => {
     await withCorpus(async () => {
@@ -1147,6 +1379,7 @@ describe("compat fetch reaching the public corpus", () => {
       expect(payload.source_url).toBe(statuteHit.sourceUrl);
       expect(payload.title).toBe("Občanský zákoník");
       expect(payload.metadata?.kind).toBe("statute");
+      expect(payload.metadata).toMatchObject({ wordingCheck: "dated_wording" });
       expect(payload.url).toBe(
         `${APP_BASE_URL}/law/cze/statutes/89-2012-obcansky-zakonik`,
       );
@@ -1203,6 +1436,8 @@ describe("compat fetch reaching the public corpus", () => {
         documentAst: null,
         fulltext: "Rozsudek",
         source: { allowsDerivedAi: false },
+        textIncompleteReason: null,
+        textWithheldReason: "source_licence",
       });
 
       const payload = await run({
@@ -1218,6 +1453,37 @@ describe("compat fetch reaching the public corpus", () => {
       expect(payload.error?.hint).toContain("/law/cze/cases/");
     });
   });
+});
+
+describe("a wording that is not there", () => {
+  test.each([
+    [`statute:${STATUTE_ELI}`, true],
+    [`statute:${STATUTE_ELI}`, false],
+  ])(
+    "%s is unavailable, not withheld (AI use permitted: %p)",
+    async (id, allowsDerivedAi) => {
+      await withCorpus(async () => {
+        const statute = await readPublicLegislationHandlerMock();
+        readPublicLegislationHandlerMock.mockResolvedValue({
+          ...statute,
+          documentAst: null,
+          fulltext: null,
+          allowsDerivedAi,
+        });
+
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({ args: { id }, context: callContext }),
+        });
+
+        expect(payload.error?.code).toBe("not_found");
+      });
+    },
+  );
 });
 
 describe("the law audience reaches no matter data", () => {
@@ -1286,6 +1552,8 @@ describe("the law audience reaches no matter data", () => {
         citationsNextCursor: null,
         fulltext: texts.join("\n\n"),
         source: { allowsDerivedAi: true },
+        textIncompleteReason: null,
+        textWithheldReason: null,
         documentAst: {
           version: 1,
           source: {
@@ -1396,6 +1664,29 @@ describe("the anonymized audience", () => {
   });
 });
 
+test("compat statute read answers unavailable when neither structure nor text could be read", async () => {
+  await withPublicLaw(
+    { featurePublicLaw: true, localDevOpen: false },
+    async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...statuteHit,
+        id: statuteHit.documentId,
+        documentAst: null,
+        fulltext: null,
+        allowsDerivedAi: true,
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
+      });
+      expect(
+        await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
+      ).toMatchObject({
+        type: "not_found",
+        legalAnswer: { reason: "document_unavailable" },
+      });
+    },
+  );
+});
+
 test("compat statute read never fabricates an empty citation when no deployment or publisher URL exists", async () => {
   await withPublicLaw(
     { featurePublicLaw: false, localDevOpen: false },
@@ -1412,7 +1703,19 @@ test("compat statute read never fabricates an empty citation when no deployment 
       });
       expect(
         await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
-      ).toEqual({ type: "not_found" });
+      ).toEqual({
+        type: "not_found",
+        legalAnswer: {
+          reason: "document_unavailable",
+          basis: {
+            read: "document",
+            scope: STATUTE_ELI,
+            sourceDocument: "00000000-0000-4000-8000-0000000f0001",
+            asOf: "2020-01-01",
+            completeness: "unchecked",
+          },
+        },
+      });
     },
   );
 });

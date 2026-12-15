@@ -1,0 +1,1068 @@
+import { useState } from "react";
+import type { ComponentProps } from "react";
+
+import { useFormatter, useLocale, useTranslations } from "use-intl";
+
+import { DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/desktop-time-entries";
+import { Temporal } from "@stll/time";
+import { Button } from "@stll/ui/button";
+import { Checkbox } from "@stll/ui/checkbox";
+import {
+  AppWindowIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  GlobeIcon,
+  PlusIcon,
+  ShieldAlertIcon,
+} from "@stll/ui/icons";
+import type { LucideIcon } from "@stll/ui/icons";
+import { Label } from "@stll/ui/label";
+import { ListItemStatus } from "@stll/ui/list";
+import {
+  Popover,
+  PopoverDescription,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@stll/ui/popover";
+import { ItemRow, RowsEmpty, RowsPanel, RowsSection } from "@stll/ui/rows";
+import type { RowMedia } from "@stll/ui/rows";
+import { SearchField } from "@stll/ui/search-field";
+import { Skeleton } from "@stll/ui/skeleton";
+import { Textarea } from "@stll/ui/textarea";
+import { TimeField, TimeFieldGroup } from "@stll/ui/time-field";
+import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
+
+import {
+  manualSuggestion,
+  wallClockTime,
+  withMovedEdge,
+} from "./activity-calendar-logic";
+import type { ActivitySuggestion, RangeEdge } from "./activity-calendar-logic";
+import { calendarDate, MINUTE_MS, shiftDate } from "./activity-logic";
+import { STOP_REASON_KEYS } from "./activity-outages";
+import { useActivityTime } from "./activity-time";
+import type { ActivityDaySnapshot } from "./activity-types";
+import type { ActivityWindowView } from "./activity-view";
+import {
+  MatterLearningNotice,
+  SubmissionFeedback,
+} from "./ActivityDayCalendar";
+import type { ActivityDaySession } from "./ActivityDayCalendar";
+import { ActivitySentFacts, useStoredFact } from "./ActivityDisclosure";
+import { ActivityRecordingControl } from "./ActivityRecordingControl";
+import {
+  DraftAssistStrip,
+  RecordedElsewhereNote,
+  refusesMatter,
+} from "./ActivitySuggestionCard";
+import type { WorkSessionKind } from "./day-review-logic";
+import { MatterPicker } from "./MatterPicker";
+import {
+  useBilledLabel,
+  useDurationLabel,
+  useMinutesLabel,
+} from "./use-duration-label";
+
+/** The day's recorded time and the part of it no entry holds yet. */
+export type ReviewTotals = { recordedMs: number; toReviewMs: number };
+
+/** Rows past this many offer a search over them. */
+const SEARCH_FROM_ROWS = 7;
+
+/** The day's totals from its matched segments: all recorded time, and the
+ * time no entry holds. */
+export const reviewTotals = (session: ActivityDaySession): ReviewTotals => {
+  let recordedMs = 0;
+  let toReviewMs = 0;
+  for (const segment of session.review.day.segments) {
+    const durationMs = segment.endMs - segment.startMs;
+    recordedMs += durationMs;
+    toReviewMs += segment.drafted ? 0 : durationMs;
+  }
+  return { recordedMs, toReviewMs };
+};
+
+const RecordingState = ({ snapshot }: { snapshot: ActivityDaySnapshot }) => {
+  const t = useTranslations("activity");
+  if (snapshot.stoppedReason !== null) {
+    return (
+      <ListItemStatus className="text-sm" tone="destructive">
+        {t("review.notRecording")}
+      </ListItemStatus>
+    );
+  }
+  const { label, tone } = (
+    {
+      off: { label: t("review.off"), tone: "neutral" },
+      paused: { label: t("paused"), tone: "warning" },
+      recording: { label: t("recording"), tone: "success" },
+    } as const
+  )[snapshot.recordingStatus];
+  // Recorded work kept only in memory does not survive a restart.
+  return (
+    <ListItemStatus className="text-sm" tone={tone}>
+      {snapshot.persistence === "memoryOnly" &&
+      snapshot.recordingStatus !== "off"
+        ? `${label} · ${t("memoryOnly")}`
+        : label}
+    </ListItemStatus>
+  );
+};
+
+/** What Activity keeps and what it sends, behind one labelled button. */
+const PrivacyButton = () => {
+  const t = useTranslations("activity");
+  const tSettings = useTranslations("settings");
+  const stored = useStoredFact();
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button size="sm" variant="ghost" />}>
+        {tSettings("privacy")}
+      </PopoverTrigger>
+      <PopoverPopup align="end" className="w-80" side="bottom">
+        <PopoverTitle>{stored}</PopoverTitle>
+        <PopoverDescription>{t("disclosure.sentTitle")}</PopoverDescription>
+        <ul className="mt-2 flex flex-col gap-1.5 text-xs">
+          <ActivitySentFacts />
+        </ul>
+      </PopoverPopup>
+    </Popover>
+  );
+};
+
+type RecordingChoice = Parameters<
+  ComponentProps<typeof ActivityRecordingControl>["onChange"]
+>[0];
+
+type ActivityReviewHeaderProps = {
+  snapshot: ActivityDaySnapshot;
+  view: ActivityWindowView;
+  onViewChange: (view: ActivityWindowView) => void;
+  onNavigate: (date: string) => void;
+  onRecordingChange: (choice: RecordingChoice) => void;
+  onOpenSettings: () => void;
+  navigationDisabled: boolean;
+  /** The day's totals, once its review is known. */
+  totals: ReviewTotals | null;
+};
+
+/**
+ * The window's header: whether Activity records now, the day and how to see
+ * it, what the window is for, and how much of the day is left to review.
+ * It stays in view while the list scrolls.
+ */
+export const ActivityReviewHeader = ({
+  snapshot,
+  view,
+  onViewChange,
+  onNavigate,
+  onRecordingChange,
+  onOpenSettings,
+  navigationDisabled,
+  totals,
+}: ActivityReviewHeaderProps) => {
+  const t = useTranslations("activity");
+  const format = useFormatter();
+  const duration = useDurationLabel();
+  const today = snapshot.date === snapshot.today;
+  const dayLabel = format.dateTime(calendarDate(snapshot.date), {
+    day: "numeric",
+    month: "long",
+  });
+  return (
+    <header className="bg-background sticky top-0 z-10 flex flex-col gap-3 pt-1 pb-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="me-auto text-lg font-semibold">{t("title")}</h1>
+        <RecordingState snapshot={snapshot} />
+        {snapshot.recordingStatus === "off" &&
+        snapshot.stoppedReason === null ? (
+          <Button
+            onClick={() => onRecordingChange({ status: "recording" })}
+            size="sm"
+            variant="outline"
+          >
+            {t("welcomeStart")}
+          </Button>
+        ) : (
+          <ActivityRecordingControl
+            onChange={onRecordingChange}
+            state={snapshot}
+          />
+        )}
+        <div className="flex items-center">
+          <PrivacyButton />
+          <Button onClick={onOpenSettings} size="sm" variant="ghost">
+            {t("settings")}
+          </Button>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <nav aria-label={t("dayNavigation")} className="flex items-center">
+          <Button
+            aria-label={t("previousDay")}
+            disabled={
+              navigationDisabled || snapshot.date <= snapshot.earliestDate
+            }
+            disabledReason={
+              navigationDisabled ? t("creatingDrafts") : t("earliestDayReached")
+            }
+            onClick={() => onNavigate(shiftDate(snapshot.date, -1))}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <ChevronLeftIcon aria-hidden="true" className="rtl:rotate-180" />
+          </Button>
+          <h2 className="px-1 text-sm font-medium">
+            {today
+              ? t("review.todayDate", { date: dayLabel })
+              : format.dateTime(calendarDate(snapshot.date), {
+                  dateStyle: "full",
+                })}
+          </h2>
+          <Button
+            aria-label={t("nextDay")}
+            disabled={
+              navigationDisabled || snapshot.date >= snapshot.latestDate
+            }
+            disabledReason={
+              navigationDisabled ? t("creatingDrafts") : t("latestDayReached")
+            }
+            onClick={() => onNavigate(shiftDate(snapshot.date, 1))}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <ChevronRightIcon aria-hidden="true" className="rtl:rotate-180" />
+          </Button>
+          {today ? null : (
+            <Button
+              disabled={navigationDisabled}
+              disabledReason={t("creatingDrafts")}
+              onClick={() => onNavigate(snapshot.today)}
+              size="sm"
+              variant="ghost"
+            >
+              {t("today")}
+            </Button>
+          )}
+        </nav>
+        <ToggleGroup<ActivityWindowView>
+          aria-label={t("review.viewLabel")}
+          className="ms-auto"
+          onValueChange={([next]) => {
+            if (next !== undefined) {
+              onViewChange(next);
+            }
+          }}
+          size="sm"
+          value={[view]}
+        >
+          <ToggleGroupItem<ActivityWindowView> value="review">
+            {t("review.viewReview")}
+          </ToggleGroupItem>
+          <ToggleGroupItem<ActivityWindowView> value="calendar">
+            {t("review.viewCalendar")}
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <div className="flex flex-col gap-0.5">
+        <p className="text-sm">{t("review.job")}</p>
+        {totals === null || totals.recordedMs === 0 ? null : (
+          <p className="text-muted-foreground text-xs tabular-nums">
+            {totals.toReviewMs === 0
+              ? t("review.totalsReviewed", {
+                  recorded: duration(totals.recordedMs),
+                })
+              : t("review.totals", {
+                  recorded: duration(totals.recordedMs),
+                  toReview: duration(totals.toReviewMs),
+                })}
+          </p>
+        )}
+      </div>
+    </header>
+  );
+};
+
+const SESSION_ICONS = {
+  app: AppWindowIcon,
+  call: AppWindowIcon,
+  document: FileTextIcon,
+  site: GlobeIcon,
+  window: AppWindowIcon,
+} as const satisfies Record<WorkSessionKind, LucideIcon>;
+
+/** What a review row shows of a suggestion: its most recognizable name,
+ * the app its work was in, and that app's own icon when there is one. */
+const useRowFace = (
+  sourceAppVisuals: ActivityDaySnapshot["sourceAppVisuals"],
+) => {
+  const t = useTranslations("activity");
+  return (suggestion: ActivitySuggestion) => {
+    const app = suggestion.apps.at(0);
+    const appName = app?.name ?? "";
+    const kind = suggestion.session?.kind ?? "document";
+    const evidenceTitle = suggestion.evidence.at(0)?.details.at(0)?.title;
+    let title = suggestion.session?.title ?? evidenceTitle ?? appName;
+    if (kind === "call") {
+      title = t("review.call", { app: appName });
+    }
+    const iconDataUrl = sourceAppVisuals.find(
+      ({ key }) => key === app?.identifier,
+    )?.iconDataUrl;
+    const media: RowMedia =
+      iconDataUrl === null || iconDataUrl === undefined
+        ? { icon: SESSION_ICONS[kind], type: "icon" }
+        : { alt: appName, src: iconDataUrl, type: "image" };
+    // The app is named once: as the title when the work is the app itself,
+    // else before the time.
+    const where = kind === "call" || title === appName ? null : appName;
+    return { media, title, where };
+  };
+};
+
+/** The document a row's work was in, for a rule that files it. */
+const documentPath = (suggestion: ActivitySuggestion) =>
+  suggestion.segments.find(({ document }) => document !== null)?.document ??
+  null;
+
+type EntryEditorProps = {
+  session: ActivityDaySession;
+  suggestion: ActivitySuggestion;
+  onCreate: () => void;
+  onSkip: (() => void) | null;
+  /** The time fields of an entry added by hand, above the matter. */
+  times?: React.ReactNode;
+};
+
+/**
+ * A row opened into the entry it becomes, through the day's own review: the
+ * same edits, stella AI drafts under the same consent, the firm's rounding,
+ * and the confirmed batch that saves it. Create confirms exactly what is
+ * shown.
+ */
+const EntryEditor = ({
+  session,
+  suggestion,
+  onCreate,
+  onSkip,
+  times,
+}: EntryEditorProps) => {
+  const t = useTranslations("activity");
+  const tOnboarding = useTranslations("onboarding");
+  const minutes = useMinutesLabel();
+  const billed = useBilledLabel();
+  const { editingDisabledReason, narratives, review } = session;
+  const edit = narratives.editFor(suggestion);
+  const assist = narratives.view(suggestion);
+  const document = documentPath(suggestion);
+  // A rule can only be kept once this computer's learning has been read;
+  // until then, or when it cannot be, the offer waits and the notice above
+  // the list says why.
+  const canRemember =
+    document !== null && review.learning.learningStore.state.type === "ready";
+  const [remember, setRemember] = useState(false);
+  // Only a billable entry bills time.
+  const durationLabel =
+    session.billing.type === "known" && edit.billable
+      ? t("review.durationValue", {
+          billed: billed(
+            suggestion.workedMinutes,
+            session.billing.minimumUnitMinutes,
+          ),
+          recorded: minutes(suggestion.workedMinutes),
+        })
+      : minutes(suggestion.workedMinutes);
+  const createDisabledReason = (() => {
+    if (editingDisabledReason !== undefined) {
+      return editingDisabledReason;
+    }
+    if (edit.matter === null) {
+      return t("chooseMatterForEntry");
+    }
+    if (refusesMatter(assist)) {
+      return t("aiDraftRefused");
+    }
+    if (edit.narrative.trim().length === 0) {
+      return t("writeDescription");
+    }
+    return suggestion.workedMinutes > 0 ? undefined : t("entryNeedsDuration");
+  })();
+  const create = () => {
+    if (remember && canRemember && edit.matter !== null) {
+      const matterId = edit.matter.id;
+      review.learning.learningStore.update((current) => ({
+        ...current,
+        rules: [
+          ...current.rules,
+          {
+            field: "documentPath",
+            id: crypto.randomUUID(),
+            matterId,
+            op: "equals",
+            value: document,
+          },
+        ],
+      }));
+    }
+    onCreate();
+  };
+  return (
+    <RowsPanel>
+      <div className="flex flex-col gap-3" data-activity-entry-editor="">
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 text-sm">
+          {times}
+          <span className="text-muted-foreground text-xs">
+            {t("entryMatter")}
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <MatterPicker
+              candidates={review.matters}
+              disabledReason={editingDisabledReason}
+              label={edit.matter?.name ?? t("chooseMatter")}
+              onChoose={(matter) => session.chooseMatter(suggestion, matter)}
+            />
+            {canRemember ? (
+              <Label className="text-muted-foreground flex items-center gap-2 text-xs font-normal">
+                <Checkbox
+                  checked={remember}
+                  onCheckedChange={(checked) => setRemember(checked)}
+                />
+                {t("review.rememberForDocument")}
+              </Label>
+            ) : null}
+          </div>
+          {edit.matter === null ? null : (
+            <div className="col-start-2 empty:hidden">
+              <RecordedElsewhereNote
+                matterId={edit.matter.id}
+                notice={{
+                  ...session.elsewhere,
+                  draftedEntries: review.draftedEntries,
+                }}
+              />
+            </div>
+          )}
+          <span className="text-muted-foreground text-xs">
+            {t("review.duration")}
+          </span>
+          <span className="tabular-nums">{durationLabel}</span>
+          <span className="text-muted-foreground self-start pt-2 text-xs">
+            {t("entryNarrative")}
+          </span>
+          <div className="flex flex-col gap-1.5">
+            <Textarea
+              aria-label={t("entryNarrative")}
+              className="min-h-16 resize-none"
+              disabled={editingDisabledReason !== undefined}
+              maxLength={DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH}
+              onChange={(event) =>
+                narratives.update(suggestion, { narrative: event.target.value })
+              }
+              rows={2}
+              value={edit.narrative}
+            />
+            <DraftAssistStrip
+              onAcceptProposal={() => narratives.acceptProposal(suggestion)}
+              onAllow={() => narratives.allow(suggestion)}
+              onDismissProposal={() => narratives.dismissProposal(suggestion)}
+              onDraft={() => narratives.draft(suggestion)}
+              onRefine={(steer, rememberSteer) =>
+                narratives.refine(suggestion, steer, rememberSteer)
+              }
+              onRestoreTemplate={() => narratives.restoreTemplate(suggestion)}
+              onUndo={() => narratives.undo(suggestion)}
+              view={assist}
+            />
+          </div>
+          <span className="text-muted-foreground text-xs">
+            {t("entryBillable")}
+          </span>
+          <Checkbox
+            aria-label={t("entryBillable")}
+            checked={edit.billable}
+            disabled={editingDisabledReason !== undefined}
+            onCheckedChange={(checked) =>
+              narratives.update(suggestion, { billable: checked })
+            }
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          {onSkip === null ? (
+            <span />
+          ) : (
+            // Its label lines up with the field labels above, not its box.
+            <Button
+              className="-ms-2.5"
+              onClick={onSkip}
+              size="sm"
+              variant="ghost"
+            >
+              {tOnboarding("skip")}
+            </Button>
+          )}
+          <Button
+            disabled={createDisabledReason !== undefined}
+            disabledReason={createDisabledReason}
+            onClick={create}
+            size="sm"
+          >
+            {t("review.createEntry")}
+          </Button>
+        </div>
+      </div>
+    </RowsPanel>
+  );
+};
+
+type ReviewRowProps = {
+  session: ActivityDaySession;
+  suggestion: ActivitySuggestion;
+  sourceAppVisuals: ActivityDaySnapshot["sourceAppVisuals"];
+  open: boolean;
+  onOpen: () => void;
+  onCreate: () => void;
+  onSkip: () => void;
+};
+
+/** One piece of work, and the entry it becomes once opened. */
+const ReviewRow = ({
+  session,
+  suggestion,
+  sourceAppVisuals,
+  open,
+  onOpen,
+  onCreate,
+  onSkip,
+}: ReviewRowProps) => {
+  const t = useTranslations("activity");
+  const duration = useDurationLabel();
+  const { range: timeRange } = useActivityTime();
+  const face = useRowFace(sourceAppVisuals)(suggestion);
+  const description = [
+    face.where,
+    timeRange(suggestion.startMs, suggestion.endMs),
+    suggestion.runs.length > 1
+      ? t("review.sessions", { count: suggestion.runs.length })
+      : null,
+    suggestion.matter === null
+      ? null
+      : t("review.suggestedMatter", { matter: suggestion.matter.name }),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+  return (
+    <>
+      <ItemRow
+        actions={
+          open
+            ? undefined
+            : [
+                {
+                  kind: "button",
+                  label: t("review.makeEntry"),
+                  onPress: onOpen,
+                },
+              ]
+        }
+        description={description}
+        media={face.media}
+        title={face.title}
+        value={duration(suggestion.durationMs)}
+      />
+      {open ? (
+        <EntryEditor
+          onCreate={onCreate}
+          onSkip={onSkip}
+          session={session}
+          suggestion={suggestion}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** A wall-clock time on the reviewed day, `HH:MM`, as an instant. */
+const instantAt = (date: string, time: string, timeZone: string) =>
+  Temporal.PlainDate.from(date)
+    .toZonedDateTime({ plainTime: Temporal.PlainTime.from(time), timeZone })
+    .toInstant().epochMilliseconds;
+
+/** Time worked that Activity did not record: a range the member sets, with
+ * the same entry editor. The range is the claim. */
+const ManualEntry = ({
+  session,
+  snapshot,
+  onDone,
+}: {
+  session: ActivityDaySession;
+  snapshot: ActivityDaySnapshot;
+  onDone: () => void;
+}) => {
+  const t = useTranslations("activity");
+  const locale = useLocale();
+  const { timeZone } = session;
+  // Each opening is its own entry: what one left behind never prefills the
+  // next.
+  const [id] = useState(() => `manual:review:${crypto.randomUUID()}`);
+  // The last half hour, or 10:00 on a past day, and never before the day
+  // began.
+  const [range, setRange] = useState(() => {
+    const dayStartMs = Temporal.PlainDate.from(snapshot.date)
+      .toZonedDateTime({ timeZone })
+      .toInstant().epochMilliseconds;
+    const endMs =
+      snapshot.date === snapshot.today
+        ? session.nowMs - (session.nowMs % MINUTE_MS)
+        : instantAt(snapshot.date, "10:00", timeZone);
+    const startMs = Math.max(dayStartMs, endMs - 30 * MINUTE_MS);
+    return {
+      endMs: Math.max(endMs, startMs + 30 * MINUTE_MS),
+      startMs,
+    };
+  });
+  const suggestion = manualSuggestion({
+    drafted: session.review.draftedEntries,
+    id,
+    range,
+    segments: session.review.day.segments,
+  });
+  const { accept } = session.acceptance(onDone);
+  const move = (edge: RangeEdge) => (time: { hour: number; minute: number }) =>
+    setRange((current) =>
+      withMovedEdge({
+        date: snapshot.date,
+        edge,
+        range: current,
+        time,
+        timeZone,
+      }),
+    );
+  return (
+    <RowsSection title={t("review.addManually")}>
+      <EntryEditor
+        onCreate={() => accept(suggestion)}
+        onSkip={onDone}
+        session={session}
+        suggestion={suggestion}
+        times={
+          <>
+            <span className="text-muted-foreground text-xs">
+              {t("review.time")}
+            </span>
+            <TimeFieldGroup>
+              <TimeField
+                disabled={session.editingDisabledReason !== undefined}
+                label={t("entryStart")}
+                locale={locale}
+                onChange={move("start")}
+                time={wallClockTime(range.startMs, timeZone)}
+              />
+              <TimeField
+                disabled={session.editingDisabledReason !== undefined}
+                label={t("entryEnd")}
+                locale={locale}
+                onChange={move("end")}
+                time={wallClockTime(range.endMs, timeZone)}
+              />
+            </TimeFieldGroup>
+          </>
+        }
+      />
+    </RowsSection>
+  );
+};
+
+/** One prominent notice above the list, with the action that helps. */
+const ReviewNotice = ({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action: { label: string; onPress: () => void };
+}) => (
+  <RowsSection>
+    <ItemRow
+      actions={[{ kind: "button", ...action }]}
+      description={description}
+      media={{ icon: ShieldAlertIcon, type: "icon" }}
+      title={title}
+    />
+  </RowsSection>
+);
+
+/** What stands between the member and the list: a stop, why titles are
+ * not recorded or the browser question, matters or rules that could not be
+ * read, and a batch to retry. */
+const ReviewNotices = ({
+  snapshot,
+  session,
+  captureNotice,
+  onOpenSettings,
+}: Pick<
+  ActivityReviewProps,
+  "captureNotice" | "onOpenSettings" | "session" | "snapshot"
+>) => {
+  const t = useTranslations("activity");
+  const { review } = session;
+  return (
+    <>
+      {snapshot.stoppedReason === null ? null : (
+        <ReviewNotice
+          action={{ label: t("settings"), onPress: onOpenSettings }}
+          description={`${t("stoppedNotice", {
+            reason: t(STOP_REASON_KEYS[snapshot.stoppedReason]),
+          })}${
+            snapshot.stoppedReason === "notAvailable"
+              ? ` ${t("notAvailableHint")}`
+              : ""
+          }`}
+          title={t("review.stoppedTitle")}
+        />
+      )}
+      {snapshot.stoppedReason === null ? captureNotice : null}
+      {review.candidates.type === "failed" &&
+      snapshot.stoppedReason === null ? (
+        <ReviewNotice
+          action={{ label: t("retry"), onPress: review.refreshCandidates }}
+          description={t("candidatesFailed")}
+          title={t("review.mattersUnavailable")}
+        />
+      ) : null}
+      <MatterLearningNotice day={review.day} learning={review.learning} />
+      <SubmissionFeedback
+        errorMessage={session.errorMessage}
+        onRetry={() => {
+          if (session.submission.type === "retry") {
+            session.submitBatch(session.submission, () => undefined);
+          }
+        }}
+        submission={session.submission}
+      />
+    </>
+  );
+};
+
+/** The rows' place while the day's matching settles. */
+const MatchingRows = () => {
+  const t = useTranslations("activity");
+  return (
+    <RowsSection title={t("review.toReview")}>
+      <RowsPanel>
+        <div aria-busy="true" className="flex flex-col gap-3">
+          <Skeleton className="h-9 rounded-md" />
+          <Skeleton className="h-9 rounded-md" />
+          <Skeleton className="h-9 rounded-md" />
+        </div>
+      </RowsPanel>
+    </RowsSection>
+  );
+};
+
+type ActivityReviewProps = {
+  snapshot: ActivityDaySnapshot;
+  session: ActivityDaySession;
+  /** Why titles are not recorded, or the browser question; a stop notice
+   * takes its place. */
+  captureNotice: React.ReactNode;
+  onOpenTimesheet: () => void;
+  onOpenSettings: () => void;
+};
+
+/**
+ * The Review view: the day's recorded work as rows to turn into time
+ * entries, most recent first, one opened at a time into its entry. Skipped
+ * work stays recoverable; work too brief to review alone waits in its own
+ * group.
+ */
+export const ActivityReview = ({
+  snapshot,
+  session,
+  captureNotice,
+  onOpenTimesheet,
+  onOpenSettings,
+}: ActivityReviewProps) => {
+  const t = useTranslations("activity");
+  const tTranscribe = useTranslations("transcribe");
+  const format = useFormatter();
+  const duration = useDurationLabel();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const [showShort, setShowShort] = useState(false);
+  const [showSkipped, setShowSkipped] = useState(false);
+  const [query, setQuery] = useState("");
+  const face = useRowFace(snapshot.sourceAppVisuals);
+  const { review } = session;
+  const items = review.reviewItems;
+  const totals = reviewTotals(session);
+  const today = snapshot.date === snapshot.today;
+  const createdCount = new Set(
+    review.draftedEntries.map(({ entryId }) => entryId),
+  ).size;
+
+  // The search is offered only on a long list; a query left behind when the
+  // list shrinks filters nothing.
+  const searching = items.length >= SEARCH_FROM_ROWS;
+  const needle = searching ? query.trim().toLocaleLowerCase() : "";
+  const shown =
+    needle === ""
+      ? items
+      : items.filter((suggestion) =>
+          [face(suggestion).title, suggestion.matter?.name ?? ""].some((text) =>
+            text.toLocaleLowerCase().includes(needle),
+          ),
+        );
+  // The next row is the next one in sight: never one the search hides or
+  // inside the closed short activities.
+  const queue = showShort ? [...shown, ...review.shortItems] : shown;
+  const openNext = (after: ActivitySuggestion) => {
+    const index = queue.findIndex(({ id }) => id === after.id);
+    const next = queue.slice(index + 1).find(({ id }) => id !== after.id);
+    setOpenId(next?.id ?? null);
+    if (next !== undefined) {
+      session.narratives.opened(next);
+    }
+  };
+  const { accept } = session.acceptance(openNext);
+  const open = (suggestion: ActivitySuggestion) => {
+    setOpenId(suggestion.id);
+    session.narratives.opened(suggestion);
+  };
+  const row = (suggestion: ActivitySuggestion) => (
+    <ReviewRow
+      key={suggestion.id}
+      onCreate={() => accept(suggestion)}
+      onOpen={() => open(suggestion)}
+      onSkip={() => {
+        session.skip(suggestion);
+        openNext(suggestion);
+      }}
+      open={openId === suggestion.id}
+      session={session}
+      sourceAppVisuals={snapshot.sourceAppVisuals}
+      suggestion={suggestion}
+    />
+  );
+  const notices = (
+    <ReviewNotices
+      captureNotice={captureNotice}
+      onOpenSettings={onOpenSettings}
+      session={session}
+      snapshot={snapshot}
+    />
+  );
+
+  // A day that cannot be read is never an empty or a reviewed one.
+  if (snapshot.unreadable) {
+    return (
+      <div className="flex flex-col gap-6">
+        {notices}
+        <RowsSection title={t("review.toReview")}>
+          <RowsEmpty message={t("unreadableDay")} />
+        </RowsSection>
+      </div>
+    );
+  }
+
+  const nothingRecorded = totals.recordedMs === 0;
+  // Rows wait for the day's matching, as the calendar's blocks do.
+  if (session.matching && !nothingRecorded) {
+    return (
+      <div className="flex flex-col gap-6">
+        {notices}
+        <MatchingRows />
+      </div>
+    );
+  }
+  const caughtUp =
+    !nothingRecorded && items.length === 0 && review.shortItems.length === 0;
+  let emptyMessage: string | null = null;
+  if (nothingRecorded) {
+    emptyMessage = today
+      ? t("review.recordingEmptyBody")
+      : t("review.emptyPastDay");
+  } else if (caughtUp) {
+    emptyMessage = t("review.caughtUpBody");
+  }
+  let emptyTitle = t("review.toReview");
+  if (nothingRecorded && today) {
+    emptyTitle = t("review.recordingEmptyTitle");
+  } else if (caughtUp) {
+    emptyTitle = t("review.caughtUpTitle");
+  }
+  const shortMs = review.shortItems.reduce(
+    (total, suggestion) => total + suggestion.durationMs,
+    0,
+  );
+  const firstToReview = shown.at(0);
+
+  return (
+    <div className="flex flex-col gap-6">
+      {notices}
+      {emptyMessage === null ? null : (
+        <RowsSection title={emptyTitle}>
+          <RowsEmpty message={emptyMessage} />
+        </RowsSection>
+      )}
+      {/* With only short activities left, they wait below with nothing
+          above them to review. */}
+      {emptyMessage === null && items.length > 0 ? (
+        <RowsSection
+          action={
+            openId === null && firstToReview !== undefined
+              ? {
+                  kind: "button",
+                  label: t("review.reviewNext"),
+                  onPress: () => open(firstToReview),
+                }
+              : undefined
+          }
+          count={format.number(items.length)}
+          title={t("review.toReview")}
+        >
+          {searching ? (
+            <RowsPanel>
+              <SearchField
+                aria-label={t("review.search")}
+                clearLabel={tTranscribe("matter.clearSearch")}
+                onValueChange={setQuery}
+                placeholder={t("review.search")}
+                value={query}
+              />
+            </RowsPanel>
+          ) : null}
+          {shown.map(row)}
+          {shown.length === 0 ? (
+            <RowsEmpty message={t("review.noMatches")} />
+          ) : null}
+        </RowsSection>
+      ) : null}
+      {review.shortItems.length > 0 ? (
+        <ToggledSection
+          label={t("review.shortActivities", { duration: duration(shortMs) })}
+          onToggle={() => setShowShort((current) => !current)}
+          open={showShort}
+          title={t("review.shortActivitiesTitle")}
+        >
+          {review.shortItems.map(row)}
+        </ToggledSection>
+      ) : null}
+      {review.skippedItems.length > 0 ? (
+        <ToggledSection
+          label={t("review.skipped", {
+            count: review.skippedItems.length,
+          })}
+          onToggle={() => setShowSkipped((current) => !current)}
+          open={showSkipped}
+          title={t("review.skippedTitle")}
+        >
+          {review.skippedItems.map((suggestion) => {
+            const { media, title } = face(suggestion);
+            return (
+              <ItemRow
+                actions={[
+                  {
+                    kind: "button",
+                    label: t("review.putBack"),
+                    onPress: () => session.restore(suggestion.id),
+                  },
+                ]}
+                key={suggestion.id}
+                media={media}
+                title={title}
+                value={duration(suggestion.durationMs)}
+              />
+            );
+          })}
+        </ToggledSection>
+      ) : null}
+      {manual ? (
+        <ManualEntry
+          onDone={() => setManual(false)}
+          session={session}
+          snapshot={snapshot}
+        />
+      ) : (
+        <div>
+          <Button
+            className="-ms-2"
+            disabled={session.editingDisabledReason !== undefined}
+            disabledReason={session.editingDisabledReason}
+            onClick={() => setManual(true)}
+            size="sm"
+            variant="ghost"
+          >
+            <PlusIcon aria-hidden="true" />
+            {t("review.addManually")}
+          </Button>
+        </div>
+      )}
+      <RowsSection
+        action={{
+          icon: ExternalLinkIcon,
+          kind: "button",
+          label: t("review.openTimesheet"),
+          onPress: onOpenTimesheet,
+        }}
+        count={format.number(createdCount)}
+        title={t("timeEntries")}
+      >
+        <RowsEmpty
+          message={
+            createdCount === 0
+              ? t("review.timeEntriesEmpty")
+              : t("review.timeEntriesCreated", { count: createdCount })
+          }
+        />
+      </RowsSection>
+    </div>
+  );
+};
+
+/** A group that waits closed behind one quiet line until asked for. */
+const ToggledSection = ({
+  label,
+  title,
+  open,
+  onToggle,
+  children,
+}: React.PropsWithChildren<{
+  label: string;
+  title: string;
+  open: boolean;
+  onToggle: () => void;
+}>) => {
+  const t = useTranslations("activity");
+  if (!open) {
+    return (
+      <div>
+        <Button
+          aria-expanded={false}
+          className="-ms-2"
+          onClick={onToggle}
+          size="sm"
+          variant="ghost"
+        >
+          <ChevronRightIcon aria-hidden="true" className="rtl:rotate-180" />
+          {label}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <RowsSection
+      action={{
+        kind: "button",
+        label: t("review.showLess"),
+        onPress: onToggle,
+      }}
+      title={title}
+    >
+      {children}
+    </RowsSection>
+  );
+};

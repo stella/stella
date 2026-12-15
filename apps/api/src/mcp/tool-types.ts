@@ -4,9 +4,10 @@ import type {
 } from "@modelcontextprotocol/server";
 import type * as v from "valibot";
 
+import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type {
+  CaseLawSearchPaginationOutcome,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-  SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
@@ -14,6 +15,8 @@ import type { DecisionReference } from "@/api/lib/chat/case-law-result-projectio
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import type { COMPAT_DECISION_TEXT_STATES } from "@/api/mcp/compat-contract";
 import type {
   MCP_ADVANCED_RESOURCE_SCOPES,
   McpReadClass,
@@ -26,7 +29,10 @@ import type {
   McpErrorCode,
   McpValidationIssue,
 } from "@/api/mcp/error-codes";
-import type { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import type {
+  MCP_INTERNAL_TOOL_FAILURE,
+  MCP_TOOL_CALL_STILL_RUNNING,
+} from "@/api/mcp/tool-call-outcome";
 import type { TextWindowResult } from "@/api/mcp/tool-utils";
 import type {
   AuthorizedMcpRequestContext,
@@ -471,8 +477,11 @@ export type McpCompatSearchResult =
  */
 export type McpCompatFetchSubject =
   | { kind: "document"; workspaceId: string }
-  | { kind: "decision" }
-  | { kind: "statute" };
+  | {
+      kind: "decision";
+      textState?: (typeof COMPAT_DECISION_TEXT_STATES)[number];
+    }
+  | { kind: "statute"; wordingCheck: v.InferOutput<typeof wordingCheckSchema> };
 
 /**
  * One anonymizable text field inside a generic `structured` egress payload.
@@ -515,9 +524,12 @@ type McpStructuredWindow = {
 export type InternalToolSuccess<TData = unknown> = {
   status: "success";
   data: TData;
+  /** Set only by `markMcpToolCallStillRunning`: the work is not done yet. */
+  readonly [MCP_TOOL_CALL_STILL_RUNNING]?: true;
 };
 
 export type InternalToolStructuredError = {
+  legalAnswer?: LegalMiss;
   type: "structured";
   message: string;
   hint?: string;
@@ -573,10 +585,15 @@ export type McpEgressPlan<TPayload = unknown> =
   | {
       egress: "compatSearch";
       paginationOutcome?:
-        | SearchPaginationOutcome
+        | CaseLawSearchPaginationOutcome
         | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
       nextCursor: string | null | undefined;
       results: readonly McpCompatSearchResult[];
+      /**
+       * Set only by `markMcpToolCallStillRunning`: the page is still being
+       * read and its cursor asks for it again. Carried onto the result.
+       */
+      readonly [MCP_TOOL_CALL_STILL_RUNNING]?: true;
     }
   | {
       egress: "compatFetch";

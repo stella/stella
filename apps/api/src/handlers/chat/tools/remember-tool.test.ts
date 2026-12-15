@@ -34,6 +34,7 @@ beforeEach(() => {
 const memoryId = toSafeId<"aiMemory">(Bun.randomUUIDv7());
 
 type RememberHarnessOptions = {
+  memoryInAnswers?: boolean;
   persisted?: PersistExplicitMemoryResult;
   role?: MemberRole;
   workspaceStatus?: AccessibleWorkspace["status"];
@@ -42,6 +43,7 @@ type RememberHarnessOptions = {
 type PersistMemoryOptions = Parameters<typeof persistExplicitMemory>[0];
 
 const rememberHarness = ({
+  memoryInAnswers = true,
   persisted = { id: memoryId, type: "created" },
   role = "member",
   workspaceStatus = "active",
@@ -52,6 +54,7 @@ const rememberHarness = ({
     {
       featureAccess: {
         identity: { email: "member@example.test", emailVerified: true },
+        memoryInAnswers,
       },
     },
   );
@@ -97,6 +100,15 @@ describe("chat remember tool", () => {
     ).toMatchObject({ kind: "unavailable" });
     expect(harness.writes).toEqual([]);
   });
+  test("saves nothing once the person has turned memory in answers off", async () => {
+    const harness = rememberHarness({ memoryInAnswers: false });
+    expect(
+      await rejectionOf(
+        harness.remember({ content: "Use numbered paragraphs" }),
+      ),
+    ).toMatchObject({ kind: "unavailable" });
+    expect(harness.writes).toEqual([]);
+  });
   test("saves matter memory under the chat's matter with an audit recorder", async () => {
     const harness = rememberHarness({});
     expect(
@@ -105,7 +117,7 @@ describe("chat remember tool", () => {
         kind: "decision",
         scope: "workspace",
       }),
-    ).toEqual({ status: "saved" });
+    ).toEqual({ status: "saved", memoryId: expect.any(String) });
     expect(harness.writes).toHaveLength(1);
     const write = harness.writes.at(0);
     expect(write?.scope.target).toEqual({
@@ -180,7 +192,7 @@ describe("chat remember tool", () => {
     expect(harness.getCallCount()).toBe(0);
     expect(
       await harness.remember({ content: "Prefer British spelling" }),
-    ).toEqual({ status: "saved" });
+    ).toEqual({ status: "saved", memoryId: expect.any(String) });
   });
 
   test("keeps matter-derived kinds out of personal memory", async () => {

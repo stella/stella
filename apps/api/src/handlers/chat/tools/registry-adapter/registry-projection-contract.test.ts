@@ -44,7 +44,7 @@ import { env } from "@/api/env";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
 import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/decisions/get-deferred-document";
-import type { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
@@ -67,6 +67,7 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
   SOFT_LAW_NATURE_NOTICE,
@@ -162,7 +163,7 @@ const readPublicLegislationHandlerMock = mock();
 const listStatuteVersionsHandlerMock = mock();
 const readProvisionHistoryHandlerMock = mock();
 const readLegislationProvisionVersionsMock = mock();
-const readVersionBlocksMock = mock();
+const readVersionBlocksMock = mock<typeof readVersionBlocks>();
 const searchConsolidatedLegislationMock = mock();
 const getLawTextBlockMock = mock();
 const executeRegistryLookupMock = mock();
@@ -324,11 +325,16 @@ const buildContext = (tx: unknown): AuthorizedMcpRequestContext => {
         resolveAnnotationTarget: async () =>
           await Promise.resolve({
             status: "available" as const,
-            readBlocks: async () => await Promise.resolve(ANNOTATION_BLOCKS),
+            readBlocks: async () =>
+              await Promise.resolve({
+                type: "blocks" as const,
+                blocks: ANNOTATION_BLOCKS,
+              }),
             readTextPieces: async () =>
-              await Promise.resolve(
-                ANNOTATION_BLOCKS.flatMap(readerAnchorPiecesOf),
-              ),
+              await Promise.resolve({
+                type: "pieces" as const,
+                pieces: ANNOTATION_BLOCKS.flatMap(readerAnchorPiecesOf),
+              }),
             resolveHeldAnchors: async () => await Promise.resolve(new Map()),
           }),
         searchConsolidatedLegislation: searchConsolidatedLegislationMock,
@@ -396,6 +402,7 @@ const recordOutboundFetches = async <TResult>(
  * outline and the plain text are both derived from.
  */
 const statuteDocumentFixture = (documentId: string) => ({
+  wordingCheck: "dated_wording",
   pendingChanges: null,
   id: documentId,
   eli: "/eli/cz/sb/2012/89",
@@ -427,11 +434,11 @@ const statuteDocumentFixture = (documentId: string) => ({
     source: {},
     version: 1,
   },
-  fulltext: null,
+  fulltext: "§ 1 Text of the act.",
 });
 
 /** A heading plus its paragraph, which is what one provision owns. */
-const provisionBlocksFixture = () => [
+const provisionBlocksFixture = (): Block[] => [
   {
     anchorId: "par_1729",
     id: "b-1",
@@ -2075,7 +2082,7 @@ const CONTRACT_CORPUS = {
           hitOrder: "all_words_first",
           relaxedHitCount: 0,
           termDecisionCounts: null,
-        } satisfies Awaited<ReturnType<typeof searchDecisionsHandler>>);
+        } satisfies CaseLawSearchHandlerAnswer);
       },
       expectRefPaths: [],
       expectPayloadContains: [JSON.stringify({ match }).slice(1, -1)],
@@ -2161,7 +2168,7 @@ const CONTRACT_CORPUS = {
           hitOrder: "all_words_first",
           relaxedHitCount: 0,
           termDecisionCounts: null,
-        } satisfies Awaited<ReturnType<typeof searchDecisionsHandler>>);
+        } satisfies CaseLawSearchHandlerAnswer);
       },
       expectRefPaths: [],
     },
@@ -2342,13 +2349,19 @@ const CONTRACT_CORPUS = {
         "not-found",
         {
           status: "not_found",
+          basis: {
+            read: "decision_index",
+            scope: "CZE",
+            asOf: null,
+            completeness: "complete",
+          },
           reason: "no_exact_identity",
           coverage: {
             status: "read",
             asOf: "2026-11-01",
             sources: [
               {
-                verdict: "not_published",
+                verdict: "listing_reconciled",
                 source: "cz-ns",
                 sourceName: "NS ČR",
                 years: { from: 2020, to: 2026 },
@@ -2457,6 +2470,7 @@ const CONTRACT_CORPUS = {
             documentType: "act",
             status: "in_force",
             effectiveDate: "2014-01-01",
+            wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
             // GUID-bearing publisher URL; see the statute fixture above.
@@ -2526,6 +2540,7 @@ const CONTRACT_CORPUS = {
             section: "2910",
             readerUrl: `https://example.test/legislation/${uid(98)}#par_2910`,
             inForce: { from: "2014-01-01", to: null },
+            wordingCheck: "dated_wording",
             versionStatus: "current",
             blocks: [
               {
@@ -2555,6 +2570,12 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveLawCitationMock.mockResolvedValue({
           status: "not_found",
+          basis: {
+            read: "provision",
+            scope: "CZE",
+            asOf: null,
+            completeness: "complete",
+          },
           reason: "unknown_section",
         } satisfies LegalResolveResponse);
       },
@@ -2568,6 +2589,7 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveStatuteExpressionMock.mockResolvedValue({
           type: "expression",
+          asOf: "2020-01-01",
           id: toSafeId<"legislationDocument">(uid(71)),
         });
         readPublicLegislationHandlerMock.mockResolvedValue(
@@ -2599,6 +2621,7 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveStatuteExpressionMock.mockResolvedValue({
           type: "expression",
+          asOf: "2020-01-01",
           id: toSafeId<"legislationDocument">(uid(72)),
         });
         readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -2618,7 +2641,10 @@ const CONTRACT_CORPUS = {
             allowsDerivedAi: true,
           },
         ]);
-        readVersionBlocksMock.mockResolvedValue(provisionBlocksFixture());
+        readVersionBlocksMock.mockResolvedValue({
+          type: "blocks",
+          blocks: provisionBlocksFixture(),
+        });
       },
       expectRefPaths: [],
     },
@@ -2630,6 +2656,7 @@ const CONTRACT_CORPUS = {
       setup: () => {
         resolveStatuteWorkVersionMock.mockResolvedValue({
           type: "expression",
+          asOf: "2020-01-01",
           id: toSafeId<"legislationDocument">(uid(73)),
         });
         readProvisionHistoryHandlerMock.mockResolvedValue({

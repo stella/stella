@@ -5,6 +5,7 @@ import {
   type ObjectPropertyKind,
   parseSource,
   type Program,
+  sourceLines,
   walk,
 } from "../packages/scripts/src/syntax-tree";
 
@@ -89,7 +90,7 @@ export const findApiTestTimeoutViolations = (
 ) => {
   const parsed = parseSource(path, source);
   const bindings = constLiterals(parsed.program);
-  const lines = source.split("\n");
+  const lines = sourceLines(source);
   const violations: string[] = [];
   walk(parsed.program, (node) => {
     if (node.type !== "ObjectExpression") {

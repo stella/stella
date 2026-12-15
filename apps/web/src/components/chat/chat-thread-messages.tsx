@@ -122,6 +122,7 @@ import {
   ChatThumbnailCard,
 } from "@/components/chat/chat-image-attachment";
 import { ChatLocalRunQuestionContext } from "@/components/chat/chat-local-run-question-context";
+import { ChatMemoryAttribution } from "@/components/chat/chat-memory-attribution";
 import {
   ChatMessageActionsButton,
   ChatMessageActionsScope,
@@ -2842,6 +2843,7 @@ const AnswerFooterMeta = ({
     {!turnRunning && <ChatTurnDuration timing={message.metadata?.turnTiming} />}
     <ChatRanOnModel metadata={message.metadata} />
     <ChatAnswerAttribution attribution={attribution} />
+    {!turnRunning && <ChatMemoryAttribution message={message} />}
     <AssistantAnswerMetadata
       message={message}
       workspaceId={workspaceId}

@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
-import ts from "typescript6";
 
 import { compareCodeUnit } from "@stll/collation";
+import {
+  identifierKeyName,
+  isKeyValueProperty,
+  type ObjectExpression,
+  parseSource,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 import type { OwnershipEntry } from "../ownership-types.ts";
 
@@ -17,31 +23,31 @@ const replayHandlers = () =>
   })
     .filter((file) => file.endsWith("/create.ts"))
     .filter((file) => {
-      const source = ts.createSourceFile(
+      const { program } = parseSource(
         file,
         readFileSync(new URL(file, handlersDirectory), "utf-8"),
-        ts.ScriptTarget.Latest,
-        true,
       );
-      const declaresReplay = (node: ts.Node): boolean => {
+      const declarations: ObjectExpression[] = [];
+      walk(program, (node, ancestors) => {
         if (
-          ts.isPropertyAssignment(node) &&
-          ts.isIdentifier(node.name) &&
-          node.name.text === "idempotency" &&
-          ts.isObjectLiteralExpression(node.initializer)
+          isKeyValueProperty(node, ancestors.at(-1)) &&
+          identifierKeyName(node) === "idempotency" &&
+          node.value.type === "ObjectExpression"
         ) {
-          return node.initializer.properties.some(
-            (entry) =>
-              ts.isPropertyAssignment(entry) &&
-              ts.isIdentifier(entry.name) &&
-              entry.name.text === "type" &&
-              ts.isStringLiteral(entry.initializer) &&
-              entry.initializer.text === "replay",
-          );
+          declarations.push(node.value);
+          return "skip-children";
         }
-        return ts.forEachChild(node, declaresReplay) ?? false;
-      };
-      return declaresReplay(source);
+        return undefined;
+      });
+      return declarations.some((options) =>
+        options.properties.some(
+          (entry) =>
+            isKeyValueProperty(entry, options) &&
+            identifierKeyName(entry) === "type" &&
+            entry.value.type === "Literal" &&
+            entry.value.value === "replay",
+        ),
+      );
     })
     .toSorted(compareCodeUnit)
     .map((file) => `\`apps/api/src/handlers/${file}\``)

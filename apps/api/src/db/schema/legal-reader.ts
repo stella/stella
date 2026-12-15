@@ -1,5 +1,6 @@
 import type { SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   READER_ANNOTATION_BODY_MAX_LENGTH,
@@ -22,7 +23,6 @@ import {
   authoredOptionalMatterNotePolicies,
   isNotNull,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

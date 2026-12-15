@@ -387,6 +387,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "review-severity-dot": noNative("a review severity marker"),
   "review-status-badge": noNative("a review status badge"),
   "review-word-diff": notComponent("word diff computation"),
+  rows: noNative(
+    "grouped item rows on one surface; their list has no native counterpart",
+  ),
   "run-state-mark": owned(
     "no-hand-drawn-run-state/no-hand-drawn-run-state",
     "a run state drawn outside the mark is reported there",
@@ -791,6 +794,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "review-out-of-date-notice": webOnly("the app shows no review surfaces"),
   "review-severity-dot": webOnly("the app shows no review surfaces"),
   "review-status-badge": webOnly("the app shows no review surfaces"),
+  rows: webOnly(
+    "the desktop review and settings surfaces; the app lists records natively",
+  ),
   "run-state-mark": renderer("RunStateMark from @stll/ui/run-state-mark", []),
   "scroll-area": webOnly("ScrollView scrolls natively on a phone"),
   "scroll-to-top": webOnly("iOS scrolls to the top from the status bar"),

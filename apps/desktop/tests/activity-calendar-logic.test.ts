@@ -14,10 +14,12 @@ import {
   calendarHours,
   contiguousRuns,
   draftedBlocks,
+  hourRowAt,
   manualSuggestion,
   matchedSuggestions,
   nextSuggestion,
   rangeBreakdown,
+  reviewSuggestions,
   segmentTitles,
   shortSegmentThresholdMs,
   suggestionPieces,
@@ -57,6 +59,7 @@ const matter = (id: string, name: string) =>
       newlyAssignedAt: null,
       upcomingDeadline: null,
     },
+    billableByDefault: true,
   }) satisfies DesktopTimeEntryMatterCandidate;
 const LEASE = matter("lease", "Beta lease");
 const SERVICES = matter("services", "Service agreement");
@@ -768,6 +771,49 @@ describe("worked minutes", () => {
   );
 });
 
+describe("the hour row an instant falls in", () => {
+  const zoned = (date: string, time: string) =>
+    Temporal.PlainDateTime.from(`${date}T${time}`).toZonedDateTime(
+      "Europe/Prague",
+    ).epochMilliseconds;
+  const hours = { startHour: 1, endHour: 18 };
+
+  test("an ordinary day counts one row per hour from the first", () => {
+    expect(
+      hourRowAt({
+        date: "2026-10-24",
+        hours,
+        ms: zoned("2026-10-24", "09:00"),
+        timeZone: "Europe/Prague",
+      }),
+    ).toBe(8);
+  });
+
+  test("on the day the clocks go back, a time after the repeated hour lands on its own row", () => {
+    // 02:00 occurs twice, so the 09:00 row is the ninth after 01:00, not the
+    // eighth a wall-clock difference would give.
+    expect(
+      hourRowAt({
+        date: "2026-10-25",
+        hours,
+        ms: zoned("2026-10-25", "09:00"),
+        timeZone: "Europe/Prague",
+      }),
+    ).toBe(9);
+  });
+
+  test("an instant before the grid opens its first row", () => {
+    expect(
+      hourRowAt({
+        date: "2026-10-24",
+        hours,
+        ms: zoned("2026-10-24", "00:10"),
+        timeZone: "Europe/Prague",
+      }),
+    ).toBe(0);
+  });
+});
+
 describe("calendar hours", () => {
   const options = { date: "2026-10-09", timeZone: "UTC" };
   test("the working day stays visible and grows to whole hours around activity", () => {
@@ -829,6 +875,23 @@ describe("suggestions", () => {
         ({ id }) => id,
       ),
     ).toEqual(["lease"]);
+  });
+
+  test("the review lists unmatched work too, most recent first, and leaves skipped rows out", () => {
+    const { groups } = fixture();
+    const rows = reviewSuggestions(groups, new Set());
+    expect(rows.map((row) => row.matter?.id ?? null)).toEqual([
+      null,
+      "lease",
+      "services",
+    ]);
+    // Unmatched work claims exactly what it recorded.
+    expect(rows.at(0)?.runs).toEqual([{ startMs: ms(90), endMs: ms(100) }]);
+    expect(
+      reviewSuggestions(groups, new Set(["lease"])).map(
+        (row) => row.matter?.id ?? null,
+      ),
+    ).toEqual([null, "services"]);
   });
 
   test("a long idle gap splits a suggestion into separate blocks", () => {

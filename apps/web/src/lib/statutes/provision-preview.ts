@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import { api } from "@/lib/api";
 import { isPublicLawMiss, unwrapPublicLawResponse } from "@/lib/public-law-api";
@@ -39,18 +40,11 @@ const provisionPreviewKeys = {
 const PROVISION_PREVIEW_ACTION = "readPublicProvisionPreview";
 
 /**
- * The wording one citation points at, without the statute around it, or null
- * when that consolidation does not carry the provision: a provision added
- * later, repealed and dropped, or numbered differently in that version. The
- * miss is an answer about the version, so it is a value here rather than a
- * failure to retry.
- *
- * A decision's own provision list already carries the wording of every
- * reference it states, so this reads the few a page could not carry: a
- * reference past that page's ceiling on consolidations, or a provision
- * reached from somewhere other than a decision.
+ * One provision read in one consolidation. `absent` is an answer the API
+ * gives after looking in the structure; `unavailable` is any other miss, so
+ * it says nothing about the provision.
  */
-const readProvisionPreview = async (
+const requestProvision = async (
   key: ProvisionPreviewKey,
   signal: AbortSignal,
 ) => {
@@ -67,10 +61,67 @@ const readProvisionPreview = async (
     response.error &&
     isPublicLawMiss(response.error, PROVISION_PREVIEW_ACTION)
   ) {
-    return null;
+    const { value } = response.error;
+    return typeof value === "object" &&
+      value !== null &&
+      "reason" in value &&
+      value.reason === "unknown_section"
+      ? ({ type: "absent" } as const)
+      : ({ type: "unavailable", error: response.error } as const);
   }
 
-  return unwrapPublicLawResponse(response, PROVISION_PREVIEW_ACTION);
+  return {
+    type: "wording",
+    wording: unwrapPublicLawResponse(response, PROVISION_PREVIEW_ACTION),
+  } as const;
+};
+
+/**
+ * The wording one citation points at, without the statute around it, or null
+ * when there is no wording to show: that consolidation does not carry the
+ * provision, or its structure could not be looked in. Null says only that
+ * the wording is unavailable, never that the provision is absent.
+ *
+ * A decision's own provision list already carries the wording of every
+ * reference it states, so this reads the few a page could not carry: a
+ * reference past that page's ceiling on consolidations, or a provision
+ * reached from somewhere other than a decision.
+ */
+const readProvisionPreview = async (
+  key: ProvisionPreviewKey,
+  signal: AbortSignal,
+) => {
+  const read = await requestProvision(key, signal);
+  return read.type === "wording" ? read.wording : null;
+};
+
+/**
+ * The same read where null means the provision is not in that consolidation:
+ * one added later, repealed and dropped, or numbered differently.
+ */
+const readProvisionInVersion = async (
+  { anchor, documentId }: ProvisionInVersionKey,
+  signal: AbortSignal,
+) => {
+  const read = await requestProvision(
+    { anchor, citedAnchor: undefined, documentId },
+    signal,
+  );
+  switch (read.type) {
+    case "wording":
+      return read.wording;
+    case "absent":
+      return null;
+    case "unavailable":
+      // Raises the classified failure: the provision was not checked.
+      return unwrapPublicLawResponse(
+        { data: null, error: read.error },
+        PROVISION_PREVIEW_ACTION,
+      );
+    default:
+      read satisfies never;
+      return panic("Unhandled provision read");
+  }
 };
 
 export const provisionPreviewOptions = (key: ProvisionPreviewKey) =>
@@ -88,14 +139,6 @@ export const provisionPreviewOptions = (key: ProvisionPreviewKey) =>
 export const provisionInVersionOptions = (key: ProvisionInVersionKey) =>
   queryOptions({
     queryKey: provisionPreviewKeys.inVersion(key),
-    queryFn: async ({ signal }) =>
-      await readProvisionPreview(
-        {
-          anchor: key.anchor,
-          citedAnchor: undefined,
-          documentId: key.documentId,
-        },
-        signal,
-      ),
+    queryFn: async ({ signal }) => await readProvisionInVersion(key, signal),
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
   });

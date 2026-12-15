@@ -781,6 +781,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/contacts/selection/export": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/data-exports": { type: "replay" },
   "POST /v1/data-exports/:exportId/download": { type: "replay" },
   "POST /v1/desktop-registry/grant": {
@@ -893,6 +897,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/memories": {
     type: "non-replay",
     reason: "authorization-in-handler",
+  },
+  "POST /v1/memories/bulk": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/memories/firm": {
     type: "non-replay",

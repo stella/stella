@@ -1,8 +1,7 @@
 {
   "id": "require-library-last-editor",
   "rules": ["require-library-last-editor/require-library-last-editor"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-14T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

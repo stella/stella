@@ -3,7 +3,11 @@ import { parseSync } from "oxc-parser";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { type Comment, walk } from "../packages/scripts/src/syntax-tree.ts";
+import {
+  type Comment,
+  locator,
+  walk,
+} from "../packages/scripts/src/syntax-tree.ts";
 import type { DatedWaiver } from "./dated-waivers";
 
 /** A waiver's stable identity across runs: its kind, owner file and id. */
@@ -100,6 +104,7 @@ const readFileQuarantines = (
   ) {
     panic(`Test quarantine owner does not parse: ${source}`);
   }
+  const locate = locator(contents);
   walk(parsed.program, (node) => {
     if (
       node.type !== "CallExpression" ||
@@ -137,7 +142,7 @@ const readFileQuarantines = (
     consumed.add(offset);
     entries.push({
       source,
-      line: contents.slice(0, node.start).split("\n").length,
+      line: locate(node.start).line,
       id: title.value,
       kind: "quarantined-test",
       expiresAt,

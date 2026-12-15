@@ -656,6 +656,15 @@ const closesInside = (stem: string, mark: string): boolean => {
   return false;
 };
 
+/** The level values that may be a single letter. */
+const LETTER_VALUE_SHAPES = {
+  digits: false,
+  "digits-suffix": false,
+  letters: true,
+  "letters-or-digits": true,
+  "digits-or-words": true,
+} as const satisfies Record<LevelValueShape, boolean>;
+
 /** What separates provisions in a list or a range, whatever the profile says. */
 const LIST_SEPARATORS = [",", ";", "-", "–", "—"] as const;
 
@@ -670,6 +679,9 @@ const LIST_SEPARATORS = [",", ";", "-", "–", "—"] as const;
  *   pair a text opens would depend on the text after it;
  * - a mark that begins a term, a connector or an and-following marker, or
  *   holds a list separator: a printed list or range would read differently;
+ * - a slash opening a value that may be a letter, where a section number that
+ *   follows its term may carry a letter after a slash (`§ 1 /a)` reads as
+ *   section `1/A`);
  * - one wrapper on two levels where a level has no term to tell them apart.
  */
 const wrapperProblems = (profile: JurisdictionProfile): string[] => {
@@ -689,6 +701,9 @@ const wrapperProblems = (profile: JurisdictionProfile): string[] => {
     profile.subdivisionTerms.map(({ level }) => level),
   );
   const levels = Object.entries(profile.levelValues ?? {});
+  const slashSuffix =
+    new Set(profile.sectionNumberShapes).has("slash-capital") &&
+    profile.sectionTerms.some(({ position }) => position !== "after-value");
   const problems = levels.flatMap(([level, spec]) => {
     const wrappers = spec.wrappers;
     if (wrappers === undefined) {
@@ -717,6 +732,13 @@ const wrapperProblems = (profile: JurisdictionProfile): string[] => {
         opens.some((other) => other !== open && other.startsWith(open)),
       )
         ? [`levelValues: ${level} has a wrapper opening that begins another`]
+        : []),
+      ...(slashSuffix &&
+      LETTER_VALUE_SHAPES[spec.shape] &&
+      opens.some((open) => open.startsWith("/"))
+        ? [
+            `levelValues: ${level} opens a letter with the slash of a section suffix`,
+          ]
         : []),
       ...marks.flatMap((mark) => {
         const met = [

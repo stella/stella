@@ -165,8 +165,9 @@ export type McpInternalErrorClass = "timeout" | "upstream" | "unknown";
 
 /** Metadata-only contract for a single observed MCP tool invocation. */
 export type McpToolCalledProperties = McpToolCalledBaseProperties &
+  // `still_running`: the work goes on and the caller was told to ask again.
   (
-    | { outcome: "ok" | "tool_error" }
+    | { outcome: "ok" | "still_running" | "tool_error" }
     | { outcome: "refused"; error_code: McpErrorCode | "unknown" }
     | { outcome: "internal_error"; error_class: McpInternalErrorClass }
   );

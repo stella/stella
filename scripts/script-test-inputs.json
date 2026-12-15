@@ -21,6 +21,7 @@
     "scripts/baseline-paths.test.ts": ["**"],
     "scripts/baseline-shrink.test.ts": ["**"],
     "scripts/bot-refresh-auto-merge.test.ts": ["**"],
+    "scripts/bun-package-path.test.ts": [],
     "scripts/bundle-startup-gates.test.ts": [
       "packages/property-testing/property-seeds.json"
     ],
@@ -598,6 +599,12 @@
     "scripts/verify-workflow.test.ts": ["**"],
     "scripts/verify.test.ts": ["**"],
     "scripts/visual-preview-scope.test.ts": ["**"],
+    "scripts/wasm-container-toolchain.test.ts": [
+      "package.json",
+      "packages/*/rust-toolchain.toml",
+      "packages/*/scripts/build-wasm-container.sh",
+      "scripts/wasm-container-toolchain.test.ts"
+    ],
     "scripts/web-browser-api-check.test.ts": [
       "apps/web/src/i18n/namespaces/**",
       "apps/web/src/lib/browser-support/floor-probes.gen.json",

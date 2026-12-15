@@ -18,6 +18,7 @@
 @import "./collapsible.css";
 @import "./matter-tile.css";
 @import "../components/animated-preview.css";
+@import "../components/rows/rows.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -30,6 +31,10 @@
   --text-2xs--line-height: 1rem;
   --text-3xs: 0.625rem;
   --text-3xs--line-height: 0.875rem;
+  /* A row's description: consequences about privacy, recording and
+     security read at 13px, not 12px (`@stll/ui/rows`). */
+  --text-desc: 0.8125rem;
+  --text-desc--line-height: 1.125rem;
   /* Floating surfaces (cards, previews, docked bars) share one elevation. */
   --shadow-floating: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
   --shadow-floating-ring:

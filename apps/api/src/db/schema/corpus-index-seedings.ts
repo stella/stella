@@ -1,10 +1,12 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   CORPUS_FAMILIES,
   CORPUS_INDEX_GENERATION_MAX_LENGTH,
 } from "@/api/lib/legal-search/corpus-generation-contract";
 import { CORPUS_INDEX_ID_MAX_LENGTH } from "@/api/lib/legal-search/index-naming";
 
-import { globalCaseLawPolicies, p, sql, timestamptz } from "./common";
+import { globalCaseLawPolicies, sql, timestamptz } from "./common";
 import { corpusIndexGenerations } from "./corpus-index-generations";
 
 /** Canonical jurisdiction codes, as `country` stores them in both families. */

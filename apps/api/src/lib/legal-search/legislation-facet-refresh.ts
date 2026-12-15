@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 
@@ -12,7 +12,8 @@ import type { Transaction } from "@/api/db/types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { isLatestOpenedVersionOfWorkAt } from "@/api/lib/legal-search/legislation-listed-version";
-import { publishedLegislationCountryFor } from "@/api/lib/legal-search/legislation-redistribution";
+import { legislationCountriesFor } from "@/api/lib/legal-search/legislation-redistribution";
+import { legalDayAt } from "@/api/lib/legal-search/legislation-validity-window";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -22,6 +23,26 @@ type RefreshDb = {
     run: (tx: Transaction) => Promise<Value>,
   ) => Promise<Value>;
 };
+
+const legalDayColumns = {
+  country: sql`legal_days.country`,
+  day: sql`legal_days.day`,
+};
+
+/**
+ * Each admitted jurisdiction with its legal day. The refresh reads every
+ * version in the corpus, so the day is computed once per jurisdiction and
+ * joined, not once per version and again per version pair; materialized, or
+ * the planner would inline the expression back into both filters.
+ */
+const admittedLegalDays = sql`(
+  WITH days AS MATERIALIZED (
+    SELECT admitted.country, ${legalDayAt(sql`admitted.country`)} AS day
+      FROM unnest(string_to_array(${legislationCountriesFor("search").join(",")}, ','))
+        AS admitted(country)
+  )
+  SELECT country, day FROM days
+) AS legal_days`;
 
 /**
  * Works per admitted jurisdiction, source and kind of act, each Work counted
@@ -40,10 +61,13 @@ export const legislationFacetRefreshQuery = (db: Pick<Transaction, "select">) =>
       works: sql<number>`count(*)::integer`.as("works"),
     })
     .from(legislationDocuments)
+    .innerJoin(
+      admittedLegalDays,
+      eq(legalDayColumns.country, legislationDocuments.country),
+    )
     .where(
       and(
-        publishedLegislationCountryFor(legislationDocuments.country, "search"),
-        isLatestOpenedVersionOfWorkAt(sql`CURRENT_DATE`),
+        isLatestOpenedVersionOfWorkAt(legalDayColumns.day),
         sql`${legislationDocuments.documentType} <> ''`,
       ),
     )

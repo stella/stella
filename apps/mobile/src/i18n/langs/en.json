@@ -498,6 +498,7 @@
       "search-across-matters": "Searching across matters",
       "search-all-past-chats": "Search all chats",
       "search-chat-history": "Searching chat history",
+      "search-memory": "Searching memory",
       "search-past-chats": "Searching past chats",
       "set_field_value": "Set field value",
       "set_practice_jurisdictions": "Set practice jurisdictions",
@@ -763,9 +764,11 @@
     "openSource": "Open original source",
     "retry": "Try again",
     "share": "Share",
+    "textLeftCorpus": "This decision is no longer available here",
     "textPending": "The decision text is still being retrieved",
     "textReadFailed": "The decision text could not be loaded",
     "textUnavailable": "No text is available for this decision",
+    "textWithheld": "The source’s terms do not allow this text to be shown here",
     "title": "Case Law"
   },
   "link": {

@@ -169,7 +169,6 @@ import {
 } from "@/api/lib/db/timestamp-cas";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackBatch,
@@ -181,6 +180,7 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   assertDecisionLanguageIdentity,
   decisionReplayIdentity,

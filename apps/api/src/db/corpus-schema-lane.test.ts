@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
-import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/case-law/maintenance-lane";
+import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
 import {
   CORPUS_SCHEMA_LANE,

@@ -19,8 +19,11 @@ pub async fn time_entry_resolve_rule_matters(
   accounts: State<'_, AccountState>,
   ids: Vec<String>,
 ) -> Result<Vec<MatterResolution>, String> {
+  // Rules name matters on no particular day; today stands in for the
+  // billing default the answer carries, which the rules list never shows.
+  let today = crate::activity::format_date(chrono::Local::now().date_naive());
   let account = linked_account(&caller, &gates, &accounts).await?;
-  let resolved = time_entry_submit::resolve_matters(&account, &ids).await?;
+  let resolved = time_entry_submit::resolve_matters(&account, &today, &ids).await?;
   require_account(&caller, &gates, &account)?;
   drop(account);
   Ok(resolved)

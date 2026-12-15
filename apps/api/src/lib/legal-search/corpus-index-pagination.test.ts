@@ -10,7 +10,12 @@ import {
 } from "bun:test";
 import fc from "fast-check";
 
-import { SEARCH_PAGE_REACH } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_REACH,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  searchPageEnd,
+} from "@stll/api-contract/search";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -53,6 +58,7 @@ import {
   testRevisionOf,
   testRevisionsFor,
 } from "@/api/tests/helpers/corpus-projection-revisions";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
@@ -2522,6 +2528,9 @@ describe("a page addressed by offset", () => {
     expect(page.pageRanked.length).toBeLessThan(limit);
     // A short page here is not the end of the results.
     expect(page.reach).toBe(SEARCH_PAGE_REACH.SCAN_BUDGET);
+    expect(page.paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    );
     expect(page.nextCursor).toBeNull();
   });
 
@@ -2912,3 +2921,14 @@ describe("copies Postgres does not record as applied never surface", () => {
     expect(oracle(applied)).toHaveLength(30);
   });
 });
+
+test.each(CORPUS_SCAN_ENDS)(
+  "$name reports complete only when every match was read",
+  ({ end, stopped }) => {
+    expect(end.nextCursor).toBeNull();
+    expect(end.paginationOutcome.type === "complete").toBe(!stopped);
+    expect(searchPageEnd(end)).toBe(
+      stopped ? SEARCH_PAGE_END.STOPPED : SEARCH_PAGE_END.COMPLETE,
+    );
+  },
+);

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   CHAT_TOOL_GRANT_SCOPES,
@@ -9,7 +10,6 @@ import { chatThreads } from "./chat";
 import {
   chatToolGrantPolicies,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

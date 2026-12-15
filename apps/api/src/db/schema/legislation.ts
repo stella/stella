@@ -1,4 +1,5 @@
 import type { SQLWrapper } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   LEGISLATION_EXPRESSION_KINDS,
@@ -33,7 +34,6 @@ import {
   globalCaseLawPolicies,
   isNotNull,
   jsonb,
-  p,
   publicLawReaderPolicies,
   pUuid,
   safeUuid,

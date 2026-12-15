@@ -149,6 +149,7 @@ import {
 import {
   CUT_SHORT_OUTCOME,
   findHandedOutInteraction,
+  isStoppedOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { CutShortOutcome } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
@@ -3653,7 +3654,7 @@ const createStreamSettlement = ({
     if (terminal.state === "settled") {
       return;
     }
-    if (CUT_SHORT_OUTCOME[outcome.type] && flushPendingSource !== undefined) {
+    if (isStoppedOutcome(outcome) && flushPendingSource !== undefined) {
       for (const chunk of flushPendingSource()) {
         trackIncompleteToolCallInput(chunk, rawArgumentsByIncompleteToolCallId);
         processor.processChunk(chunk);
@@ -3677,7 +3678,7 @@ const createStreamSettlement = ({
         "Persistence processor dropped an assistant turn that streamed an answer",
       );
     }
-    const responseMessage = CUT_SHORT_OUTCOME[outcome.type]
+    const responseMessage = isStoppedOutcome(outcome)
       ? restoreInterruptedToolCallInputs(
           getResponseMessage(),
           rawArgumentsByIncompleteToolCallId,
@@ -4624,9 +4625,9 @@ export const processServerChatStream = async function* ({
       toolCallsWithCompleteInput,
     });
     await terminalize({
-      // A cut-short outcome flushes the pending source into the processor,
+      // A stopped outcome flushes the pending source into the processor,
       // which has to be finalized again for that content to reach the message.
-      flushProcessor: CUT_SHORT_OUTCOME[outcome.type],
+      flushProcessor: isStoppedOutcome(outcome),
       outcome,
     });
     yield* closingChunks(outcome, responseMessageId, finalRunFinishedChunks);

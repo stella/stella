@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
-import type { ComponentProps } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { panic } from "better-result";
-import { useFormatter, useLocale, useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
@@ -15,21 +15,12 @@ import {
 import { DayCalendar } from "@stll/ui/day-calendar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
   LockKeyholeIcon,
   PauseIcon,
   Settings2Icon,
   ShieldAlertIcon,
 } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
-import {
-  Popover,
-  PopoverDescription,
-  PopoverPopup,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@stll/ui/popover";
 import { PreviewPane } from "@stll/ui/preview-pane";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -43,7 +34,7 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
-import { appTotals, calendarDate, shiftDate } from "./activity-logic";
+import { appTotals } from "./activity-logic";
 import type { TimedSegment } from "./activity-logic";
 import { DELETION_ONLY_NOTICE } from "./activity-notices";
 import { STOP_REASON_KEYS } from "./activity-outages";
@@ -58,18 +49,25 @@ import {
   TitlesAccessStrip,
 } from "./ActivityCaptureDetails";
 import type { CaptureDetailsCommand } from "./ActivityCaptureDetails";
-import {
-  ActivityDisclosure,
-  ActivitySentFacts,
-  useStoredFact,
-} from "./ActivityDisclosure";
-import { ActivityRecordingControl } from "./ActivityRecordingControl";
+import { ActivityDisclosure, useStoredFact } from "./ActivityDisclosure";
 import "./activity-calendar.css";
-import { ActivityDayCalendar } from "./ActivityDayCalendar";
+import { readStoredView, storeView } from "./activity-view";
+import type { ActivityWindowView } from "./activity-view";
+import {
+  ActivityDayCalendar,
+  useActivityDaySession,
+} from "./ActivityDayCalendar";
 import type {
   ActivityCalendarPreferences,
+  ActivityDaySession,
   ActivityReviewStatus,
 } from "./ActivityDayCalendar";
+import {
+  ActivityReview,
+  ActivityReviewHeader,
+  reviewTotals,
+} from "./ActivityReviewList";
+import type { ReviewTotals } from "./ActivityReviewList";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import "./welcome-preview.css";
 import type { CaptureModeCommand } from "./capture-modes";
@@ -153,6 +151,7 @@ const ActivityWelcomePreview = ({
       newlyAssignedAt: null,
       upcomingDeadline: null,
     },
+    billableByDefault: true,
   };
   let cursor = startMs;
   const segments: TimedSegment[] = [];
@@ -309,7 +308,10 @@ const ActivityWelcome = ({
       </ul>
       {/* The same facts, in the same words, as setup's Activity step. */}
       <Collapsible>
-        <CollapsibleTrigger render={<Button size="touch" variant="muted" />}>
+        {/* Its label lines up with the text above, not its box. */}
+        <CollapsibleTrigger
+          render={<Button className="-ms-3.5" size="touch" variant="muted" />}
+        >
           {t("welcomeLearnMore")}
         </CollapsibleTrigger>
         <CollapsiblePanel>
@@ -365,153 +367,33 @@ const OpenSettingsButton = ({ onOpen }: { onOpen: () => void }) => {
   );
 };
 
-type DayHeaderProps = {
-  onNavigate: (date: string) => void;
-  onRecordingChange: ComponentProps<
-    typeof ActivityRecordingControl
-  >["onChange"];
-  snapshot: ActivityDaySnapshot;
-  navigationDisabled: boolean;
-};
-
-const DayHeader = ({
-  onNavigate,
-  onRecordingChange,
-  snapshot,
-  navigationDisabled,
-}: DayHeaderProps) => {
-  const t = useTranslations("activity");
-  const format = useFormatter();
-  return (
-    <header className="flex flex-wrap items-center gap-3">
-      <nav aria-label={t("dayNavigation")} className="flex items-center gap-1">
-        <Button
-          aria-label={t("previousDay")}
-          disabled={
-            navigationDisabled || snapshot.date <= snapshot.earliestDate
-          }
-          disabledReason={
-            navigationDisabled ? t("creatingDrafts") : t("earliestDayReached")
-          }
-          onClick={() => onNavigate(shiftDate(snapshot.date, -1))}
-          size="icon"
-          variant="ghost"
-        >
-          <ChevronLeftIcon aria-hidden="true" className="rtl:rotate-180" />
-        </Button>
-        <h1 className="text-lg font-semibold text-balance">
-          {snapshot.date === snapshot.today
-            ? t("today")
-            : format.dateTime(calendarDate(snapshot.date), {
-                dateStyle: "full",
-              })}
-        </h1>
-        <Button
-          aria-label={t("nextDay")}
-          disabled={navigationDisabled || snapshot.date >= snapshot.latestDate}
-          disabledReason={
-            navigationDisabled ? t("creatingDrafts") : t("latestDayReached")
-          }
-          onClick={() => onNavigate(shiftDate(snapshot.date, 1))}
-          size="icon"
-          variant="ghost"
-        >
-          <ChevronRightIcon aria-hidden="true" className="rtl:rotate-180" />
-        </Button>
-        {snapshot.date === snapshot.today ? null : (
-          <Button
-            disabled={navigationDisabled}
-            disabledReason={t("creatingDrafts")}
-            onClick={() => onNavigate(snapshot.today)}
-            variant="ghost"
-          >
-            {t("today")}
-          </Button>
-        )}
-      </nav>
-      <div className="flex items-center gap-3">
-        <PersistenceBadge snapshot={snapshot} />
-        <ActivityRecordingControl
-          onChange={onRecordingChange}
-          state={snapshot}
-        />
-      </div>
-    </header>
-  );
-};
-
-const PersistenceBadge = ({ snapshot }: { snapshot: ActivityDaySnapshot }) => {
-  const t = useTranslations("activity");
-  const stored = useStoredFact();
-  const status =
-    snapshot.recordingStatus === "recording" ? t("recording") : t("paused");
-  if (snapshot.persistence === "memoryOnly") {
-    return (
-      <span className="text-muted-foreground text-xs">
-        {status} · {t("memoryOnly")}
-      </span>
-    );
-  }
-  return (
-    <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-      {snapshot.recordingStatus === "recording" ? (
-        <span
-          data-activity-recording
-          className="bg-destructive size-1.5 rounded-full"
-        />
-      ) : null}
-      {status}
-      <Popover>
-        <PopoverTrigger
-          render={
-            <Button
-              aria-label={t("encrypted")}
-              size="icon-sm"
-              variant="ghost"
-            />
-          }
-        >
-          <LockKeyholeIcon aria-hidden="true" />
-        </PopoverTrigger>
-        <PopoverPopup className="w-72" side="bottom" align="start">
-          <PopoverTitle>{stored}</PopoverTitle>
-          <PopoverDescription>{t("disclosure.sentTitle")}</PopoverDescription>
-          <ul className="mt-2 flex flex-col gap-1.5 text-xs">
-            <ActivitySentFacts />
-          </ul>
-        </PopoverPopup>
-      </Popover>
-    </span>
-  );
-};
-
 type DayContentProps = {
-  /** The day's one-time question about a browser, if any. */
-  browserQuestion: React.ReactNode;
+  /** Why titles are not recorded, or the day's one-time question about a
+   * browser (`captureNotice`). */
+  captureNotice: React.ReactNode;
   header: React.ReactNode;
   preferences: ActivityCalendarPreferences;
   onPreferencesChange: (preferences: ActivityCalendarPreferences) => void;
   onCommand: RunCommand;
   snapshot: ActivityDaySnapshot;
+  session: ActivityDaySession;
   reviewVisible: boolean;
-  onReviewStatusChange: (status: ActivityReviewStatus) => void;
 };
 
 const DayContent = ({
-  browserQuestion,
+  captureNotice,
   header,
   preferences,
   onPreferencesChange,
   onCommand,
   snapshot,
+  session,
   reviewVisible,
-  onReviewStatusChange,
 }: DayContentProps) => {
   const t = useTranslations("activity");
   // One notice at a time: a stop comes first, since nothing else can change
-  // while it lasts; without Accessibility no title is recorded, so a question
-  // about a browser's titles waits until access is fixed.
-  let notice: React.ReactNode = browserQuestion;
+  // while it lasts.
+  let notice: React.ReactNode = captureNotice;
   if (snapshot.stoppedReason !== null) {
     notice = (
       <p role="status" className="bg-muted rounded-lg px-3 py-2 text-sm">
@@ -523,8 +405,6 @@ const DayContent = ({
           : null}
       </p>
     );
-  } else if (titlesNeedAccessibility(snapshot)) {
-    notice = <TitlesAccessStrip onCommand={onCommand} />;
   }
   if (snapshot.unreadable && !reviewVisible) {
     return (
@@ -539,14 +419,10 @@ const DayContent = ({
   // on it, and today's fills in as work is recorded.
   return (
     <ActivityDayCalendar
-      key={snapshot.date}
-      onReviewStatusChange={onReviewStatusChange}
+      session={session}
       header={header}
       notice={notice}
       onCaptureCommand={onCommand}
-      onOpenDayTime={() =>
-        onCommand("time_entry_open_day_time", { date: snapshot.date })
-      }
       snapshot={snapshot}
       preferences={preferences}
       onPreferencesChange={onPreferencesChange}
@@ -559,6 +435,54 @@ const DayContent = ({
         )
       }
     />
+  );
+};
+
+type DayViewProps = {
+  snapshot: ActivityDaySnapshot;
+  view: ActivityWindowView;
+  /** Why titles are not recorded, or the browser question, shown under
+   * either view's header while Activity is not stopped. */
+  captureNotice: ReactNode;
+  header: (totals: ReviewTotals) => ReactNode;
+  calendar: (header: ReactNode, session: ActivityDaySession) => ReactElement;
+  onReviewStatusChange: (status: ActivityReviewStatus) => void;
+  onOpenTimesheet: () => void;
+  onOpenSettings: () => void;
+};
+
+/** The day in the chosen view, both views on the one review of the day, under
+ * a header that knows its totals. */
+const DayView = ({
+  snapshot,
+  view,
+  captureNotice,
+  header,
+  calendar,
+  onReviewStatusChange,
+  onOpenTimesheet,
+  onOpenSettings,
+}: DayViewProps): ReactElement => {
+  const session = useActivityDaySession({
+    onOpenDayTime: onOpenTimesheet,
+    onReviewStatusChange,
+    snapshot,
+  });
+  const top = header(reviewTotals(session));
+  if (view === "calendar") {
+    return calendar(top, session);
+  }
+  return (
+    <>
+      {top}
+      <ActivityReview
+        captureNotice={captureNotice}
+        onOpenSettings={onOpenSettings}
+        onOpenTimesheet={onOpenTimesheet}
+        session={session}
+        snapshot={snapshot}
+      />
+    </>
   );
 };
 
@@ -698,6 +622,12 @@ const ActivityApp = () => {
     useState<ActivityReviewStatus>("editing");
   const view = useActivityDay(date, setError);
   const browserQuestion = useBrowserQuestion();
+  const [windowView, setWindowView] =
+    useState<ActivityWindowView>(readStoredView);
+  const chooseView = (next: ActivityWindowView) => {
+    storeView(next);
+    setWindowView(next);
+  };
   const [preferences, setPreferences] = useState<ActivityCalendarPreferences>({
     granularity: 30,
   });
@@ -752,6 +682,17 @@ const ActivityApp = () => {
   }
 
   const { snapshot } = view;
+  // Without Accessibility no title is recorded, so a question about a
+  // browser's titles waits until access is fixed.
+  const captureNotice = titlesNeedAccessibility(snapshot) ? (
+    <TitlesAccessStrip onCommand={runCommand} />
+  ) : (
+    <BrowserQuestion
+      onCommand={runCommand}
+      snapshot={snapshot}
+      state={browserQuestion}
+    />
+  );
   const reviewVisible =
     reviewStatus !== "editing" || snapshot.pendingBatch !== null;
   if (snapshot.persistence === "initializing" && !reviewVisible) {
@@ -769,10 +710,14 @@ const ActivityApp = () => {
       </ActivityShell>
     );
   }
+  // The first open: nothing recorded yet and recording off. Once there is
+  // history, the review shows it with a way to start again.
   if (
     snapshot.recordingStatus === "off" &&
     !reviewVisible &&
-    snapshot.deletionStatus !== "pending"
+    snapshot.deletionStatus !== "pending" &&
+    snapshot.segments.length === 0 &&
+    snapshot.date === snapshot.today
   ) {
     return (
       <ActivityShell>
@@ -796,36 +741,45 @@ const ActivityApp = () => {
       {snapshot.deletionStatus === "incompatible" ? (
         <ErrorLine message={t("incompatibleActivity")} />
       ) : null}
-      <DayContent
-        preferences={preferences}
-        onPreferencesChange={setPreferences}
-        reviewVisible={reviewVisible}
+      <DayView
+        key={snapshot.date}
+        captureNotice={captureNotice}
+        snapshot={snapshot}
+        view={windowView}
         onReviewStatusChange={setReviewStatus}
-        browserQuestion={
-          <BrowserQuestion
-            onCommand={runCommand}
-            snapshot={snapshot}
-            state={browserQuestion}
-          />
+        onOpenSettings={openSettings}
+        onOpenTimesheet={() =>
+          runCommand("time_entry_open_day_time", { date: snapshot.date })
         }
-        header={
-          <DayHeader
+        header={(totals) => (
+          <ActivityReviewHeader
             navigationDisabled={reviewStatus === "submitting"}
             onNavigate={(next) =>
               setDate(next === snapshot.today ? null : next)
             }
+            onOpenSettings={openSettings}
             onRecordingChange={(choice) =>
               runCommand("activity_set_recording_status", choice)
             }
+            onViewChange={chooseView}
+            snapshot={snapshot}
+            totals={totals}
+            view={windowView}
+          />
+        )}
+        calendar={(header, session) => (
+          <DayContent
+            preferences={preferences}
+            onPreferencesChange={setPreferences}
+            reviewVisible={reviewVisible}
+            session={session}
+            captureNotice={captureNotice}
+            header={header}
+            onCommand={runCommand}
             snapshot={snapshot}
           />
-        }
-        onCommand={runCommand}
-        snapshot={snapshot}
+        )}
       />
-      <div>
-        <OpenSettingsButton onOpen={openSettings} />
-      </div>
     </ActivityShell>
   );
 };

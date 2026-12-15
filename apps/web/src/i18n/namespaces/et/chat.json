@@ -382,9 +382,9 @@
     "diagramUnavailable": "Seda diagrammi ei õnnestunud kuvada. Selle lähtekood on allpool.",
     "dictate": "Dikteeri",
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see sellele saidile oma brauseris.",
-    "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationFailed": "Salvestist ei õnnestunud transkribeerida. Proovi uuesti.",
     "dictationFinish": "Lõpeta dikteerimine",
+    "dictationNoMicrophone": "Mikrofoni ei leitud. Ühenda mikrofon ja proovi uuesti.",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",
     "documentPassageCitation": "Ava dokument tsiteeritud kohast",
@@ -632,6 +632,13 @@
       "dismiss": "Peida ühenduse teade",
       "stoppedWorking": "Teie ühendus teenusega <name>{server}</name> lakkas töötamast.",
       "waitingApproval": "Teie ühendus teenusega <name>{server}</name> ootab kinnitamist."
+    },
+    "memoryAttribution": {
+      "forget": "Unusta",
+      "referenced": "Viidatud",
+      "title": "Selles vastuses kasutatud mälu",
+      "trigger": "Mälu ({count})",
+      "unavailable": "See mälu pole enam saadaval."
     },
     "mention": {
       "category": {
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Otsing kõigis toimikutes",
       "search-all-past-chats": "Otsi kõigist vestlustest",
       "search-chat-history": "Vestlusajaloo otsimine",
+      "search-memory": "Mälu otsimine",
       "search-past-chats": "Varasemate vestluste otsimine",
       "set_field_value": "Määra välja väärtus",
       "set_practice_jurisdictions": "Määra praktikajurisdiktsioonid",
@@ -1224,6 +1232,8 @@
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
     "restoredToast": "Mälu taastatud",
+    "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
+    "searchPlaceholder": "Otsi mälust…",
     "sources": {
       "extracted": "Eraldatud",
       "tool": "Tööriist",
@@ -1239,6 +1249,8 @@
       "matter": "See toimik",
       "mine": "Minu märkused"
     },
+    "useInAnswers": "Kasuta vastustes mälu",
+    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi.",
     "views": {
       "archived": "Arhiveeritud"
     }

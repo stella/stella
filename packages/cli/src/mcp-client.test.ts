@@ -1,5 +1,6 @@
+import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/client";
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { respondToMcpLifecycle } from "../tests/mcp-test-lifecycle.js";
 import { CLI_VERSION } from "./generated/cli-version.js";
@@ -411,6 +412,93 @@ describe("metadata operation timeout policy", () => {
       for (const release of held) {
         release();
       }
+      void server.stop(true);
+    }
+  });
+});
+
+describe("MCP SDK diagnostics", () => {
+  const serveTools = ({
+    advertiseTools,
+    tools,
+  }: {
+    advertiseTools: boolean;
+    tools: readonly Record<string, unknown>[];
+  }) =>
+    Bun.serve({
+      port: 0,
+      fetch: async (request) => {
+        if (request.method === "GET") {
+          return new Response(null, { status: 405 });
+        }
+        const body: { id?: number | string; method?: string } = JSON.parse(
+          await request.text(),
+        );
+        if (body.method === "initialize" && !advertiseTools) {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              protocolVersion: LATEST_PROTOCOL_VERSION,
+              capabilities: { resources: {} },
+              serverInfo: { name: "stella-cli-test", version: "1.0.0" },
+            },
+          });
+        }
+        return (
+          respondToMcpLifecycle(body) ??
+          Response.json({ jsonrpc: "2.0", id: body.id, result: { tools } })
+        );
+      },
+    });
+
+  const captureOutput = () => {
+    const stderr: string[] = [];
+    const stdout: string[] = [];
+    const capture =
+      (into: string[]) =>
+      (chunk: string | Uint8Array): boolean => {
+        into.push(
+          typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk),
+        );
+        return true;
+      };
+    const spies = [
+      spyOn(process.stderr, "write").mockImplementation(capture(stderr)),
+      spyOn(process.stdout, "write").mockImplementation(capture(stdout)),
+      spyOn(console, "debug").mockImplementation((...args: unknown[]) => {
+        stdout.push(args.join(" "));
+      }),
+      spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+        stderr.push(`console.warn ${args.join(" ")}`);
+      }),
+    ];
+    return {
+      restore: () => {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      },
+      stderr,
+      stdout,
+    };
+  };
+
+  test("an SDK debug note never reaches stdout", async () => {
+    const server = serveTools({ advertiseTools: false, tools: [] });
+    const output = captureOutput();
+    try {
+      const result = await listTools({
+        serverUrl: server.url.origin,
+        token: "test-token",
+      });
+      output.restore();
+
+      expect(Result.isOk(result)).toBe(true);
+      expect(output.stdout).toEqual([]);
+      expect(output.stderr).toEqual([]);
+    } finally {
+      output.restore();
       void server.stop(true);
     }
   });

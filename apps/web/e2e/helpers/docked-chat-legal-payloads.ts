@@ -112,12 +112,15 @@ const bilingualCzechDecision = {
 
 const statute = {
   ...currentStatuteViewerFixture,
+  // Addressed by document id: the read tests no date.
+  wordingCheck: "date_unchecked" as const,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000105"),
   pendingChanges: null,
   documentWindow: WHOLE_DOCUMENT_WINDOW,
 };
 const olderStatute = {
   ...historicalStatuteViewerFixture,
+  wordingCheck: "date_unchecked" as const,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000107"),
   pendingChanges: null,
   documentWindow: WHOLE_DOCUMENT_WINDOW,

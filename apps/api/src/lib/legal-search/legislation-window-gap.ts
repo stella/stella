@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import type { LegislationInconsistentVersion } from "@stll/api-contract/legislation-expression";
@@ -36,9 +36,20 @@ export const isInconsistentWindowGapOn = (asOf: SQLWrapper): SQL =>
 export const selectInconsistentWindowVersions = async (
   tx: LegislationReadTransaction,
   { conditions, asOf }: { conditions: readonly SQL[]; asOf: SQLWrapper },
-): Promise<LegislationInconsistentVersion[]> =>
+): Promise<
+  (LegislationInconsistentVersion & {
+    asOf: string;
+    sourceId: string;
+    eli: string;
+  })[]
+> =>
   await tx
-    .select(inconsistentVersionColumns)
+    .select({
+      ...inconsistentVersionColumns,
+      sourceId: legislationDocuments.sourceId,
+      eli: legislationDocuments.eli,
+      asOf: sql<string>`${asOf}::text`,
+    })
     .from(legislationDocuments)
     .innerJoin(
       legislationSources,
@@ -67,7 +78,7 @@ export const selectPromulgatedOnlyVersion = async (
   { conditions, asOf }: { conditions: readonly SQL[]; asOf: SQLWrapper },
 ) => {
   const [version] = await tx
-    .select({ id: legislationDocuments.id })
+    .select({ id: legislationDocuments.id, asOf: sql<string>`${asOf}::text` })
     .from(legislationDocuments)
     .innerJoin(
       legislationSources,
@@ -80,5 +91,5 @@ export const selectPromulgatedOnlyVersion = async (
       desc(legislationDocuments.id),
     )
     .limit(1);
-  return version?.id ?? null;
+  return version ?? null;
 };

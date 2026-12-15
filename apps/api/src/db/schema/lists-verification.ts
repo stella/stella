@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   CARRY_OUTCOMES,
   MATCHED_CARRY_OUTCOMES,
@@ -44,7 +46,6 @@ import { entityFeaturePolicies } from "../entity-feature-policies";
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

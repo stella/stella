@@ -16,7 +16,7 @@ import {
 import type { ChatActiveRun } from "@stll/api-contract/chat-thread-state";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { workspaces } from "@/api/db/schema";
+import { chatTurns, workspaces } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
@@ -234,6 +234,36 @@ describe("the member's active chat runs", () => {
     });
     // Only a waiting run says what it waits on.
     expect(byThread.get(running ?? "")).not.toHaveProperty("interaction");
+    expect(byThread.get(running ?? "")).not.toHaveProperty("waitId");
+  });
+
+  test("identifies a replacement interaction within the same turn and timestamp", async () => {
+    const threadId =
+      (
+        await seed([
+          mine("awaiting-user", {
+            interactionType: "approval",
+            updatedAt: at(1),
+          }),
+        ])
+      ).at(0) ?? panic("No thread was seeded");
+    const readWaitingRun = async () => {
+      const run = (await listAll()).find((item) => item.threadId === threadId);
+      return run?.state === CHAT_ACTIVE_RUN_STATE.needsYou
+        ? run
+        : panic("The seeded turn is not waiting");
+    };
+    const first = await readWaitingRun();
+    expect((await readWaitingRun()).waitId).toBe(first.waitId);
+
+    await testDb
+      .update(chatTurns)
+      .set({ interactionToolCallId: "call-2", updatedAt: at(1) })
+      .where(eq(chatTurns.threadId, threadId));
+
+    const second = await readWaitingRun();
+    expect(second.since).toBe(first.since);
+    expect(second.waitId).not.toBe(first.waitId);
   });
 
   test("a waiting run names what it waits on, for every interaction a turn stores", async () => {

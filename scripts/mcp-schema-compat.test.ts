@@ -397,6 +397,100 @@ describe("input compatibility", () => {
   });
 });
 
+describe("an output node that fits one released alternative", () => {
+  const nullableObject = {
+    type: ["object", "null"],
+    additionalProperties: true,
+  };
+  const released = { anyOf: [nullableObject, { type: "null" }] };
+
+  test("produces only values the released alternative promised", () => {
+    expect(schemaBreaks("output", released, nullableObject)).toEqual([]);
+  });
+
+  test("still breaks when it adds a type no released alternative had", () => {
+    expect(
+      schemaBreaks("output", released, {
+        ...nullableObject,
+        type: ["object", "null", "string"],
+      }),
+    ).toEqual([{ path: "/anyOf/0/type", rule: "output-type-changed" }]);
+  });
+
+  test("still breaks when its properties differ from the alternative", () => {
+    const branch = {
+      type: ["object", "null"],
+      properties: { title: stringSchema },
+    };
+    expect(
+      schemaBreaks(
+        "output",
+        { anyOf: [branch, { type: "null" }] },
+        { ...branch, properties: { title: numberSchema } },
+      ),
+    ).toEqual([
+      { path: "/anyOf/0/type", rule: "output-type-changed" },
+      { path: "/anyOf/0/properties/title/type", rule: "output-type-changed" },
+    ]);
+  });
+
+  test("still breaks when it closes an object the alternative left open", () => {
+    expect(
+      schemaBreaks("output", released, {
+        ...nullableObject,
+        additionalProperties: false,
+      }),
+    ).toEqual([
+      { path: "/anyOf/0/type", rule: "output-type-changed" },
+      { path: "/anyOf/0/additionalProperties", rule: "output-object-closed" },
+      { path: "/anyOf/1/additionalProperties", rule: "output-object-closed" },
+    ]);
+  });
+
+  // A consumer of `oneOf` refuses a value two branches match, and `null`
+  // matches both of these.
+  test("still breaks against a released oneOf", () => {
+    expect(
+      schemaBreaks(
+        "output",
+        { oneOf: [nullableObject, { type: "null" }] },
+        nullableObject,
+      ),
+    ).toEqual([
+      { path: "/oneOf/0/type", rule: "output-type-changed" },
+      { path: "", rule: "output-union-changed" },
+    ]);
+  });
+
+  test("still breaks when it drops a constraint stated beside the alternatives", () => {
+    expect(
+      schemaBreaks(
+        "output",
+        {
+          properties: { title: stringSchema },
+          required: ["title"],
+          ...released,
+        },
+        nullableObject,
+      ),
+    ).toEqual([
+      { path: "/anyOf/0/type", rule: "output-type-changed" },
+      { path: "/anyOf/0/properties/title", rule: "output-property-removed" },
+      { path: "/anyOf/1/properties/title", rule: "output-property-removed" },
+    ]);
+  });
+
+  test("an input that drops a released alternative still tightens", () => {
+    expect(
+      schemaBreaks(
+        "input",
+        { anyOf: [stringSchema, numberSchema] },
+        stringSchema,
+      ),
+    ).toEqual([{ path: "/anyOf/1/type", rule: "input-constraint-tightened" }]);
+  });
+});
+
 describe("schema references", () => {
   const treeSchema = (definition: string, label: unknown) => {
     const key = definition.replaceAll("~", "~0").replaceAll("/", "~1");

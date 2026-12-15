@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { REVIEW_DECISION } from "@stll/api-contract/review-decision";
 import type { ReviewDecision } from "@stll/api-contract/review-decision";
@@ -39,7 +40,6 @@ import {
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

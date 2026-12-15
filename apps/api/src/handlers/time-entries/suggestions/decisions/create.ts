@@ -19,6 +19,7 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { readTimePolicy } from "@/api/lib/billing-time";
 import { narrativeLanguageSchema } from "@/api/lib/billing/narrative-language";
+import { resolveSuggestionBillingDefault } from "@/api/lib/billing/suggestion-billing-default";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
 import {
   timeEntryBillableSchema,
@@ -34,8 +35,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-
-import { resolveSuggestionBillingDefault } from "../billing-default";
 
 const SUGGESTION_UNAVAILABLE_HINT =
   "The suggestion was already accepted or dismissed, or the day's activity " +

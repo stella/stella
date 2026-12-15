@@ -11,6 +11,7 @@ import {
   createDocxHeadingResolver,
   extractDocxParagraphInlines,
   inferImplicitLegalHeadingLevel,
+  isLegalProvisionHeadingText,
 } from "./index.js";
 
 describe("createDocxHeadingResolver", () => {
@@ -126,5 +127,32 @@ describe("inferImplicitLegalHeadingLevel", () => {
         "§ 51 Duty of care;",
       ),
     ).toBeNull();
+  });
+
+  test("recognizes short H1-H6 paragraph heading styles and standalone provision headings", () => {
+    const styles: Style[] = [
+      { styleId: "H5-center", type: "paragraph", name: "H5-center" },
+      { styleId: "H2rightChar", type: "character", name: "H2_right Char" },
+    ];
+    const resolve = createDocxHeadingResolver(styles);
+    expect(
+      resolve({
+        type: "paragraph",
+        formatting: { styleId: "H5-center" },
+        content: [],
+      }),
+    ).toEqual({ kind: "heading", level: 5 });
+    expect(
+      resolve({
+        type: "paragraph",
+        formatting: { styleId: "H2rightChar" },
+        content: [],
+      }),
+    ).toEqual({ kind: "none" });
+
+    expect(isLegalProvisionHeadingText("§ 655")).toBe(true);
+    expect(isLegalProvisionHeadingText("Art. 12 Scope")).toBe(true);
+    expect(isLegalProvisionHeadingText("§ 655, § 687, § 857")).toBe(false);
+    expect(isLegalProvisionHeadingText("§ 2 odst. 3, § 6 odst. 2")).toBe(false);
   });
 });

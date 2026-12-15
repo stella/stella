@@ -751,6 +751,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/db-url.ts",
     "apps/api/src/env-apple-sign-in.ts",
     "apps/api/src/env-base-schema.ts",
+    "apps/api/src/env-provider-key.ts",
     "apps/api/src/env-schema.ts",
     "apps/api/src/env-soft-law.ts",
     "apps/api/src/db/role-names.ts",
@@ -2716,6 +2717,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "packages/ai-catalog/package.json",
+      "packages/ai-catalog/src/adapter-model-metadata.ts",
       "packages/ai-catalog/src/benchmark-sources.ts",
       "packages/ai-catalog/src/benchmarks.ts",
       "packages/ai-catalog/src/index.ts",

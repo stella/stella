@@ -23,10 +23,7 @@ import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adap
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
-import {
-  PROVISION_STATUS,
-  PROVISION_UNCOVERED_DATE_REASON,
-} from "@/api/lib/legal-search/legislation-provision-vocabulary";
+import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -359,17 +356,6 @@ const DECISION_ENTRY_ANSWERED = {
   boolean
 >;
 
-/** Whether an `uncovered_date` provision entry with each reason answered. */
-const UNCOVERED_DATE_ANSWERED = {
-  // The work has no text on that date.
-  [PROVISION_UNCOVERED_DATE_REASON.noVersionInForce]: true,
-  // Whether a version applies could not be said.
-  [PROVISION_UNCOVERED_DATE_REASON.publisherWindowInconsistent]: false,
-} as const satisfies Record<
-  (typeof PROVISION_UNCOVERED_DATE_REASON)[keyof typeof PROVISION_UNCOVERED_DATE_REASON],
-  boolean
->;
-
 type ProjectedReadName = ChatProjectableToolName<
   typeof READ_TOOL_REF_FIELD_MAP
 >;
@@ -473,14 +459,22 @@ export const STEP_RECORD_READERS = {
   ),
   read_statute: stepReader(
     READ_TOOL_REF_FIELD_MAP.read_statute.projection,
-    ({ data }) => ({
-      type: "complete",
-      // A read with `query` that no provision holds found nothing in the act.
-      items:
-        data.statute.matches?.hitCount === 0
-          ? []
-          : [foundStatute(data.statute)],
-    }),
+    ({ data: { statute } }) => {
+      // Neither wording, matches nor a licence that keeps them back: the act
+      // was named but nothing of it was read.
+      if (
+        statute.text === null &&
+        statute.matches === undefined &&
+        statute.textWithheldReason === undefined
+      ) {
+        return { type: "unanswered" };
+      }
+      return {
+        type: "complete",
+        // A read with `query` that no provision holds found nothing in the act.
+        items: statute.matches?.hitCount === 0 ? [] : [foundStatute(statute)],
+      };
+    },
   ),
   read_statute_provisions: stepReader(
     READ_TOOL_REF_FIELD_MAP.read_statute_provisions.projection,
@@ -506,14 +500,9 @@ export const STEP_RECORD_READERS = {
             case PROVISION_STATUS.notFound:
             case PROVISION_STATUS.provisionNotFound:
               return { answered: true, found: [] };
-            // A date no version covers is an answer; publisher dates that
-            // leave the version undecided are not.
+            // A gap describes the store only. Leave the legal question open.
             case PROVISION_STATUS.uncoveredDate:
-              return {
-                answered: UNCOVERED_DATE_ANSWERED[item.reason],
-                found: [],
-              };
-            // An entry its input refused was never looked up.
+            case PROVISION_STATUS.unavailable:
             case PROVISION_STATUS.invalid:
               return { answered: false, found: [] };
             default:

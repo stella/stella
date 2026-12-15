@@ -3,12 +3,14 @@ import { describe, expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { providerKeyViolation } from "@/api/env-provider-key";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   contentLookupKey,
   decryptContent,
   encryptContent,
   keyedContentLookupKey,
+  providerSettingsCipher,
 } from "@/api/lib/content-encryption";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import { currentReadWork } from "@/api/lib/observability/request-work";
@@ -185,4 +187,78 @@ test("required keyed identifiers preserve the keyed format and never equal the p
   ).unwrap();
   expect(identifier).toBe(await contentLookupKey(organizationId, plaintext));
   expect(identifier).not.toBe(sha256Hex(`${organizationId}\u0000${plaintext}`));
+});
+
+describe("organization provider settings", () => {
+  const key = "18".repeat(32);
+  const legacy = providerSettingsCipher({ AI_CONFIG_WRITE_KEY: "content" });
+  const reader = providerSettingsCipher({
+    AI_CONFIG_WRITE_KEY: "content",
+    AI_CONFIG_ENCRYPTION_KEY: key,
+  });
+  const writer = providerSettingsCipher({
+    AI_CONFIG_WRITE_KEY: "provider",
+    AI_CONFIG_ENCRYPTION_KEY: key,
+  });
+
+  test("reader rollout preserves existing settings and writes", async () => {
+    const saved = await encryptContent(organizationId, plaintext);
+    const during = await reader.encrypt(organizationId, plaintext);
+    expect(
+      await decryptContent(organizationId, during.ciphertext, during.iv),
+    ).toBe(plaintext);
+    for (const cipher of [reader, writer]) {
+      expect(
+        (
+          await cipher.decrypt(organizationId, saved.ciphertext, saved.iv)
+        ).unwrap(),
+      ).toBe(plaintext);
+    }
+  });
+
+  test("new settings require both the provider key and organization", async () => {
+    const { ciphertext, iv } = await writer.encrypt(organizationId, plaintext);
+    expect(iv.length).toBe(13);
+    expect(
+      (await reader.decrypt(organizationId, ciphertext, iv)).unwrap(),
+    ).toBe(plaintext);
+    const unavailable = await legacy.decrypt(organizationId, ciphertext, iv);
+    expect(unavailable.isErr() && unavailable.error).toBe("missing-key");
+    const other = providerSettingsCipher({
+      AI_CONFIG_WRITE_KEY: "content",
+      AI_CONFIG_ENCRYPTION_KEY: "29".repeat(32),
+    });
+    expect(
+      await rejectionOf(other.decrypt(organizationId, ciphertext, iv)),
+    ).toBeInstanceOf(DOMException);
+    expect(
+      await rejectionOf(reader.decrypt(otherOrganizationId, ciphertext, iv)),
+    ).toBeInstanceOf(DOMException);
+    const unknownVersion = await reader.decrypt(
+      organizationId,
+      ciphertext,
+      flipByteAt(iv, 0),
+    );
+    expect(unknownVersion.isErr() && unknownVersion.error).toBe(
+      "decryption-failed",
+    );
+  });
+
+  test("the two keys must be distinct regardless of hex casing", () => {
+    expect(
+      providerKeyViolation(
+        {
+          AI_CONFIG_ENCRYPTION_KEY: "af".repeat(32),
+          AI_CONFIG_WRITE_KEY: "content",
+        },
+        "AF".repeat(32),
+      ),
+    ).toContain("independent");
+  });
+
+  test("provider writes require a configured key", () => {
+    expect(
+      providerKeyViolation({ AI_CONFIG_WRITE_KEY: "provider" }, undefined),
+    ).toContain("require AI_CONFIG_ENCRYPTION_KEY");
+  });
 });

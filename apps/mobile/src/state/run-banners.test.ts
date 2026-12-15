@@ -9,15 +9,16 @@ import { queueRunBanners, RUN_BANNER_TYPE, runBanners } from "./run-banners";
 
 const THREAD_IDS = ["a", "b", "c", "d", "e"] as const;
 
-const run = (
+const makeRun = (
   threadId: string,
   state: ActiveChatRun["state"],
+  waitId = `approval-${threadId}`,
 ): ActiveChatRun => ({
   matterId: undefined,
   since: "2026-11-10T08:00:00.000Z",
-  state,
   threadId,
   threadTitle: `Thread ${threadId}`,
+  ...(state === CHAT_ACTIVE_RUN_STATE.needsYou ? { state, waitId } : { state }),
 });
 
 /** A read of the unfinished runs, several runs per thread allowed. */
@@ -26,20 +27,23 @@ const snapshot = fc
     fc.record({
       state: fc.constantFrom(...Object.values(CHAT_ACTIVE_RUN_STATE)),
       threadId: fc.constantFrom(...THREAD_IDS),
+      waitId: fc.constantFrom("approval-1", "approval-2"),
     }),
     { maxLength: 8 },
   )
-  .map((runs) => runs.map(({ state, threadId }) => run(threadId, state)));
+  .map((runs) =>
+    runs.map(({ state, threadId, waitId }) => makeRun(threadId, state, waitId)),
+  );
 
-/** The state the chats list shows for each thread in a read. */
-const shownState = (runs: readonly ActiveChatRun[]) => {
-  const states = new Map<string, ActiveChatRun["state"]>();
-  for (const { state, threadId } of runs) {
-    if (!states.has(threadId)) {
-      states.set(threadId, state);
+/** The run the chats list shows for each thread in a read. */
+const shownRuns = (runs: readonly ActiveChatRun[]) => {
+  const shown = new Map<string, ActiveChatRun>();
+  for (const run of runs) {
+    if (!shown.has(run.threadId)) {
+      shown.set(run.threadId, run);
     }
   }
-  return states;
+  return shown;
 };
 
 const shape = (banners: ReturnType<typeof runBanners>) =>
@@ -51,14 +55,14 @@ describe("banners for chat runs", () => {
       shape(
         runBanners({
           previous: [
-            run("a", CHAT_ACTIVE_RUN_STATE.working),
-            run("b", CHAT_ACTIVE_RUN_STATE.needsYou),
-            run("c", CHAT_ACTIVE_RUN_STATE.working),
+            makeRun("a", CHAT_ACTIVE_RUN_STATE.working),
+            makeRun("b", CHAT_ACTIVE_RUN_STATE.needsYou),
+            makeRun("c", CHAT_ACTIVE_RUN_STATE.working),
           ],
           next: [
-            run("a", CHAT_ACTIVE_RUN_STATE.needsYou),
-            run("b", CHAT_ACTIVE_RUN_STATE.working),
-            run("d", CHAT_ACTIVE_RUN_STATE.needsYou),
+            makeRun("a", CHAT_ACTIVE_RUN_STATE.needsYou),
+            makeRun("b", CHAT_ACTIVE_RUN_STATE.working),
+            makeRun("d", CHAT_ACTIVE_RUN_STATE.needsYou),
           ],
         }),
       ),
@@ -78,6 +82,29 @@ describe("banners for chat runs", () => {
     );
   });
 
+  test("a replacement request earns its own banner, even within the same timestamp", () => {
+    const first = makeRun("a", CHAT_ACTIVE_RUN_STATE.needsYou, "approval-1");
+    const second = makeRun("a", CHAT_ACTIVE_RUN_STATE.needsYou, "approval-2");
+    const queued = queueRunBanners({
+      next: [first],
+      previous: [makeRun("a", CHAT_ACTIVE_RUN_STATE.working)],
+      queue: [],
+    });
+    const replaced = queueRunBanners({
+      next: [second],
+      previous: [first],
+      queue: queued,
+    });
+    expect(replaced).toEqual([
+      expect.objectContaining({
+        threadId: "a",
+        type: RUN_BANNER_TYPE.needsYou,
+        waitId: "approval-2",
+      }),
+    ]);
+    expect(runBanners({ next: [second], previous: [second] })).toEqual([]);
+  });
+
   test("each transition produces at most one banner", () => {
     assertProperty(
       "each transition produces at most one banner",
@@ -90,23 +117,29 @@ describe("banners for chat runs", () => {
     );
   });
 
-  test("a thread present in both snapshots with the same state never produces one", () => {
+  test("a read alerts once for each thread whose pending request changed", () => {
     assertProperty(
-      "a thread present in both snapshots with the same state never produces one",
+      "a read alerts once for each thread whose pending request changed",
       fc.property(snapshot, snapshot, (previous, next) => {
-        const before = shownState(previous);
-        const after = shownState(next);
-        const unchanged = [...after].flatMap(([threadId, state]) =>
-          before.get(threadId) === state ? [threadId] : [],
+        const alerts = runBanners({ next, previous }).filter(
+          (banner) => banner.type === RUN_BANNER_TYPE.needsYou,
         );
-        // The fixture must reach the case, or the property says nothing.
-        fc.pre(unchanged.length > 0);
-        const bannered = new Set(
-          runBanners({ next, previous }).map(({ threadId }) => threadId),
+        const oldRequests = new Map(
+          [...shownRuns(previous)].flatMap(([threadId, run]) =>
+            run.state === CHAT_ACTIVE_RUN_STATE.needsYou
+              ? [[threadId, run.waitId] as const]
+              : [],
+          ),
         );
-        for (const threadId of unchanged) {
-          expect(bannered.has(threadId)).toBe(false);
-        }
+        const newRequests = [...shownRuns(next)].flatMap(([threadId, run]) =>
+          run.state === CHAT_ACTIVE_RUN_STATE.needsYou &&
+          run.waitId !== oldRequests.get(threadId)
+            ? [[threadId, run.waitId]]
+            : [],
+        );
+        expect(
+          alerts.map(({ threadId, waitId }) => [threadId, waitId]),
+        ).toEqual(newRequests);
       }),
     );
   });
@@ -115,14 +148,14 @@ describe("banners for chat runs", () => {
 describe("the banners still to show", () => {
   test("newer news replaces older news for the same chat", () => {
     const queue = queueRunBanners({
-      previous: [run("a", CHAT_ACTIVE_RUN_STATE.working)],
-      next: [run("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
+      previous: [makeRun("a", CHAT_ACTIVE_RUN_STATE.working)],
+      next: [makeRun("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
       queue: [],
     });
     expect(
       shape(
         queueRunBanners({
-          previous: [run("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
+          previous: [makeRun("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
           next: [],
           queue,
         }),
@@ -132,14 +165,14 @@ describe("the banners still to show", () => {
 
   test("a chat answered elsewhere no longer waits in the queue", () => {
     const queue = queueRunBanners({
-      previous: [run("a", CHAT_ACTIVE_RUN_STATE.working)],
-      next: [run("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
+      previous: [makeRun("a", CHAT_ACTIVE_RUN_STATE.working)],
+      next: [makeRun("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
       queue: [],
     });
     expect(
       queueRunBanners({
-        previous: [run("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
-        next: [run("a", CHAT_ACTIVE_RUN_STATE.working)],
+        previous: [makeRun("a", CHAT_ACTIVE_RUN_STATE.needsYou)],
+        next: [makeRun("a", CHAT_ACTIVE_RUN_STATE.working)],
         queue,
       }),
     ).toEqual([]);
@@ -156,10 +189,13 @@ describe("the banners still to show", () => {
           previous = next;
           const threads = queue.map(({ threadId }) => threadId);
           expect(new Set(threads).size).toBe(threads.length);
-          const shown = shownState(next);
-          for (const { threadId, type } of queue) {
-            if (type === RUN_BANNER_TYPE.needsYou) {
-              expect(shown.get(threadId)).toBe(CHAT_ACTIVE_RUN_STATE.needsYou);
+          const shown = shownRuns(next);
+          for (const banner of queue) {
+            if (banner.type === RUN_BANNER_TYPE.needsYou) {
+              expect(shown.get(banner.threadId)).toMatchObject({
+                state: CHAT_ACTIVE_RUN_STATE.needsYou,
+                waitId: banner.waitId,
+              });
             }
           }
         }

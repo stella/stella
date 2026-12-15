@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   BILINGUAL_DISPOSITION_ORIGINS,
@@ -18,7 +19,6 @@ import type {
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

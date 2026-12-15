@@ -212,12 +212,21 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     stopCause = cause;
     cancelled.abort(cause);
     finished.abort();
-    logger.warn(
-      type === "phase-wedge"
-        ? "case_law.reconciliation.turn_wedged"
-        : "case_law.reconciliation.turn_expired",
-      { ...fields(), reason: type },
-    );
+    if (phase === "admission") {
+      // Still waiting to be admitted (a held load brake, a spent budget):
+      // nothing was leased, listed or written. The admitter says why.
+      logger.info("case_law.reconciliation.turn_held_at_admission", {
+        ...fields(),
+        reason: type,
+      });
+    } else {
+      logger.warn(
+        type === "phase-wedge"
+          ? "case_law.reconciliation.turn_wedged"
+          : "case_law.reconciliation.turn_expired",
+        { ...fields(), reason: type },
+      );
+    }
     cancellation.resolve(cause);
   };
   const after = (delayMs: number, signal: AbortSignal, elapsed: () => void) => {

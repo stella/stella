@@ -1,6 +1,8 @@
+import bulkMutateMemories from "@/api/handlers/memories/bulk";
 import createMemory from "@/api/handlers/memories/create";
 import createFirmMemory from "@/api/handlers/memories/create-firm";
 import deleteMemory from "@/api/handlers/memories/delete";
+import getMemory from "@/api/handlers/memories/get";
 import listMemories from "@/api/handlers/memories/list";
 import updateMemory from "@/api/handlers/memories/update";
 import { routes } from "@/api/http/route";
@@ -15,8 +17,13 @@ import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard
 export const memoriesRoute = routes(
   {
     "/": { GET: listMemories, POST: createMemory },
+    "/bulk": { POST: bulkMutateMemories },
     "/firm": { POST: createFirmMemory },
-    "/:memoryId": { PATCH: updateMemory, DELETE: deleteMemory },
+    "/:memoryId": {
+      GET: getMemory,
+      PATCH: updateMemory,
+      DELETE: deleteMemory,
+    },
   },
   {
     prefix: "/v1/memories",

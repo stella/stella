@@ -4,6 +4,8 @@ import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-re
 import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } from "@stll/api-contract/search";
 import { compareCodeUnit } from "@stll/collation";
 
@@ -18,6 +20,7 @@ import {
   practisedCorpusCountries,
   searchCaseLawCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
@@ -36,7 +39,13 @@ const ADMITTED = asTestRaw<readonly PublicCaseLawCountry[]>([
 const country = (code: string) => asTestRaw<PublicCaseLawCountry>(code);
 
 type SearchCall = {
-  body: { country: string; limit: number; cursor?: string; query: string };
+  body: {
+    country: string;
+    limit: number;
+    cursor?: string;
+    query: string;
+    projection: string;
+  };
   signal?: AbortSignal;
 };
 
@@ -101,11 +110,12 @@ describe("which countries the palette asks", () => {
 });
 
 describe("one page across countries", () => {
-  test("each country is asked for its share of the cap, with its own cursor", async () => {
+  test("each country is asked for its share of the cap, with its own cursor and the caller's projection", async () => {
     const { calls, search } = searchMock();
     const controller = new AbortController();
     const outcome = await searchCaseLawCountries({
       query: "náhrada škody",
+      projection: LEGAL_SEARCH_PROJECTION.citation,
       countries: [country("CZE"), country("SVK"), country("POL")],
       cursors: { SVK: "SVK:2" },
       cap: 10,
@@ -121,15 +131,22 @@ describe("one page across countries", () => {
           limit: body.limit,
           cursor: body.cursor,
           query: body.query,
+          projection: body.projection,
         }))
         .toSorted((left, right) =>
           compareCodeUnit(left.country, right.country),
         ),
-    ).toEqual([
-      { country: "CZE", limit: 4, cursor: undefined, query: "náhrada škody" },
-      { country: "POL", limit: 3, cursor: undefined, query: "náhrada škody" },
-      { country: "SVK", limit: 3, cursor: "SVK:2", query: "náhrada škody" },
-    ]);
+    ).toEqual(
+      [
+        { country: "CZE", limit: 4, cursor: undefined },
+        { country: "POL", limit: 3, cursor: undefined },
+        { country: "SVK", limit: 3, cursor: "SVK:2" },
+      ].map((asked) => ({
+        ...asked,
+        query: "náhrada škody",
+        projection: "citation",
+      })),
+    );
     expect(calls.every((call) => call.signal === controller.signal)).toBe(true);
     expect(outcome).toMatchObject({
       type: "page",
@@ -148,6 +165,7 @@ describe("one page across countries", () => {
     const { calls, search } = searchMock();
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [country("CZE"), country("SVK")],
       cursors: { CZE: null },
       cap: 10,
@@ -172,6 +190,7 @@ describe("one page across countries", () => {
     }));
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [country("CZE"), country("SVK")],
       cursors: {},
       cap: 10,
@@ -185,6 +204,39 @@ describe("one page across countries", () => {
     });
   });
 
+  test("the merged outcome does not depend on which country stopped last", async () => {
+    // Most to say first: partial matches another call reads, then a stop only
+    // a narrower search passes, then the end of a cursor chain.
+    const ends = [
+      SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+      SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+      SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+      SEARCH_PAGINATION_COMPLETE,
+    ];
+    for (const [i, first] of ends.entries()) {
+      for (const [j, second] of ends.entries()) {
+        const { search } = searchMock(({ body }) => ({
+          ...pageFor(body.country, null),
+          paginationOutcome: body.country === "CZE" ? first : second,
+        }));
+        expect(
+          await searchCaseLawCountries({
+            query: "smlouva",
+            countries: [country("CZE"), country("SVK")],
+            cursors: {},
+            cap: 10,
+            observer: "unobserved",
+            projection: LEGAL_SEARCH_PROJECTION.reading,
+            search,
+          }),
+        ).toMatchObject({
+          type: "page",
+          paginationOutcome: i <= j ? first : second,
+        });
+      }
+    }
+  });
+
   test("the first country that did not answer sinks the page", async () => {
     const refusal = status(503, { message: "Search index unavailable" });
     const { search } = searchMock(({ body }) =>
@@ -192,6 +244,7 @@ describe("one page across countries", () => {
     );
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [country("CZE"), country("SVK"), country("POL")],
       cursors: {},
       cap: 10,
@@ -210,6 +263,7 @@ describe("one page across countries", () => {
     const { calls, search } = searchMock();
     const outcome = await searchCaseLawCountries({
       query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
       countries: [],
       cursors: {},
       cap: 10,

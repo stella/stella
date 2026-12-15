@@ -3,7 +3,10 @@ import { expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { DECISION_TEXT_WITHHELD_REASON } from "@stll/api-contract/case-law-text-field";
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  DECISION_TEXT_WITHHELD_REASON,
+} from "@stll/api-contract/case-law-text-field";
 import { TEXT_ABSENCE_REASON } from "@stll/case-law-ingestion-core/decision-text";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
@@ -15,18 +18,24 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import {
+  completeDecisionDocumentRead,
   decisionDocumentState,
-  hydrateDeferredDocument,
   prepareDecisionDocumentRead,
-  STORED_ONLY_DOCUMENT_HYDRATION,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import { projectDecisionReader } from "@/api/handlers/case-law/decisions/read-response";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { GateSurface } from "@/api/lib/case-law/public-subject";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
+import { COMPAT_TOOL_SET } from "@/api/mcp/compat-tools";
+import { isReadCaseLawDecisionSuccess } from "@/api/mcp/public-law-handlers";
+import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
+import { VERIFY_QUOTE_TOOL_SET } from "@/api/mcp/verify-quote-tools";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -45,36 +54,141 @@ const REVISED_CONTENT_HASH = "f".repeat(64);
 
 const WITHHELD_EXPECTATIONS = {
   "publication changed": {
-    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
-    textIncompleteReason: "missing_text",
+    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+    textIncompleteReason: "not_published",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
-  "country changed": {
-    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
-    textIncompleteReason: "missing_text",
+  deleted: {
+    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+    textIncompleteReason: "not_published",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
+  },
+  // The completion read admits only the surface's countries, so for this
+  // surface the decision is no longer published.
+  "country changed": {
+    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+    textIncompleteReason: "not_published",
+    textWithheldReason: null,
+    allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
+  },
+  "redistribution revoked": {
+    absenceReason: TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD,
+    textIncompleteReason: "redistribution_withheld",
+    textWithheldReason: null,
+    allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.withheld,
   },
   "permission withdrawn": {
     absenceReason: TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD,
     textIncompleteReason: null,
     textWithheldReason: DECISION_TEXT_WITHHELD_REASON.SOURCE_LICENCE,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.withheld,
   },
   "revision changed": {
     absenceReason: TEXT_ABSENCE_REASON.TEXT_CHANGED,
     textIncompleteReason: "text_changed",
     textWithheldReason: null,
     allowsDerivedAi: true,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.readFailed,
   },
   "completion read failed": {
     absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
     textIncompleteReason: "gate_failed",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.readFailed,
   },
 } as const;
+
+type DeferredReadChange = keyof typeof WITHHELD_EXPECTATIONS | "unchanged";
+
+const LICENCE_ANSWER =
+  "The source licence does not permit AI use of the full text.";
+const LEFT_CORPUS_ANSWER = {
+  read: {
+    textUnavailableReason: expect.stringContaining(
+      "not available from this corpus",
+    ),
+  },
+  fetch: { subject: { kind: "decision", textState: "unavailable" }, text: "" },
+  quote: "unavailable",
+};
+
+const LICENCE_ANSWERS = {
+  read: { textWithheldReason: LICENCE_ANSWER },
+  fetch: { status: "error", error: { code: "permission_denied" } },
+  quote: "withheld",
+};
+
+// What each caller is told when the read cannot hand out the text it
+// prepared: the MCP read, fetch and verify_quote. The HTTP read is the web and
+// mobile readers' input; their panes follow its body reason.
+const MID_READ_ANSWERS = {
+  "redistribution revoked": LICENCE_ANSWERS,
+  "permission withdrawn": LICENCE_ANSWERS,
+  "publication changed": LEFT_CORPUS_ANSWER,
+  deleted: LEFT_CORPUS_ANSWER,
+  "country changed": LEFT_CORPUS_ANSWER,
+  "revision changed": {
+    read: {
+      textUnavailableReason: expect.stringContaining(
+        "changed while it was read",
+      ),
+    },
+    fetch: { subject: { kind: "decision", textState: "retry" }, text: "" },
+    quote: "failed",
+  },
+  "completion read failed": {
+    read: {
+      textUnavailableReason: expect.stringContaining("could not be checked"),
+    },
+    fetch: { subject: { kind: "decision", textState: "retry" }, text: "" },
+    quote: "failed",
+  },
+} satisfies Record<
+  Exclude<DeferredReadChange, "unchanged">,
+  {
+    read: Record<string, unknown>;
+    fetch: Record<string, unknown>;
+    quote: string;
+  }
+>;
+
+/** The completed read as the HTTP read, MCP read, fetch and verify_quote answer it. */
+const publicAnswersOf = async (
+  read: Parameters<typeof projectDecisionReader>[0],
+) => {
+  const context = asTestRaw<AuthorizedMcpRequestContext>({
+    testDependencies: {
+      readGatedDecisionWithDocument: async () => await Promise.resolve(read),
+      readsSharedPublicLawCorpus: () => false,
+    },
+  });
+  return {
+    http: projectDecisionReader(read),
+    read: await mcpToolHandler(
+      STELLA_TOOL_SET,
+      "read_case_law_decision",
+    )({ args: { decision_ids: [read.id], include: [], full: true }, context }),
+    fetch: await mcpToolHandler(
+      COMPAT_TOOL_SET,
+      "fetch",
+    )({ args: { id: `decision:${read.id}` }, context }),
+    quote: await mcpToolHandler(
+      VERIFY_QUOTE_TOOL_SET,
+      "verify_quote",
+    )({
+      args: { decision_id: read.id, text: "Transient fetched decision text." },
+      context,
+    }),
+  };
+};
 
 const TEST_SURFACE = {
   surface: "pages",
@@ -119,13 +233,10 @@ const fetchedAst = {
 } satisfies DocumentAst;
 
 const checkDeferredRead = async (
-  change:
-    | "unchanged"
-    | "publication changed"
-    | "country changed"
-    | "permission withdrawn"
-    | "revision changed"
-    | "completion read failed",
+  change: DeferredReadChange,
+  caller: Parameters<
+    typeof completeDecisionDocumentRead
+  >[0]["caller"] = "attributed",
 ) => {
   const client = await createTestPglite();
   try {
@@ -148,7 +259,7 @@ const checkDeferredRead = async (
     };
     await db.insert(caseLawSources).values(
       caseLawSourceRow({
-        adapterKey: "cz-ns",
+        adapterKey: "sk-courts",
         descriptor: INITIAL_DESCRIPTOR,
         id: sourceId,
         name: "Deferred test source",
@@ -197,7 +308,8 @@ const checkDeferredRead = async (
     }
     expect(prepared.read.documentPending).toBe(true);
 
-    const hydrated = await hydrateDeferredDocument({
+    const requested: string[] = [];
+    const hydrated = await completeDecisionDocumentRead({
       prepared,
       caseLawDb:
         change === "completion read failed"
@@ -211,9 +323,11 @@ const checkDeferredRead = async (
               caseLawPublicReadDb,
             )
           : caseLawDb,
-      recordDemand: false,
-      documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
-      hydrateDocument: async ({ decision }) => {
+      caller,
+      requestDocument: ({ decisionId: requestedId }) => {
+        requested.push(requestedId);
+      },
+      replaceDocument: async (decision) => {
         if (change === "publication changed") {
           await db
             .update(caseLawDecisions)
@@ -236,6 +350,27 @@ const checkDeferredRead = async (
             .set({ contentHash: REVISED_CONTENT_HASH })
             .where(eq(caseLawDecisions.id, decisionId));
         }
+        if (change === "redistribution revoked") {
+          await db
+            .update(caseLawSources)
+            .set({
+              descriptor: {
+                ...INITIAL_DESCRIPTOR,
+                license: "restricted",
+                allowsRedistribution: false,
+                allowsDerivedAi: false,
+              },
+            })
+            .where(eq(caseLawSources.id, sourceId));
+        }
+        if (change === "deleted") {
+          await db
+            .delete(caseLawCitations)
+            .where(eq(caseLawCitations.citingDecisionId, decisionId));
+          await db
+            .delete(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, decisionId));
+        }
         if (change === "country changed") {
           await db
             .update(caseLawDecisions)
@@ -253,6 +388,10 @@ const checkDeferredRead = async (
       },
     });
 
+    // Only a decision whose text may still travel is worth a place in the queue.
+    expect(requested).toEqual(
+      change === "unchanged" && caller === "attributed" ? [decisionId] : [],
+    );
     if (change === "unchanged") {
       expect(hydrated).toMatchObject({
         documentAst: { blocks: [{ id: "fetched-paragraph" }] },
@@ -327,8 +466,27 @@ const checkDeferredRead = async (
         documentReadFailed: false,
         documentUnavailable: true,
         hasDocument: false,
-        bodyUnavailableReason: "unavailable",
+        bodyUnavailableReason: expected.bodyUnavailableReason,
         source: { allowsDerivedAi: expected.allowsDerivedAi },
+      });
+      const answer = MID_READ_ANSWERS[change];
+      if (!isReadCaseLawDecisionSuccess(hydrated)) {
+        panic("Expected a completed decision read");
+      }
+      const answers = await publicAnswersOf(hydrated);
+      expect(answers.http).toMatchObject({
+        textIncompleteReason: expected.textIncompleteReason,
+        bodyUnavailableReason: expected.bodyUnavailableReason,
+        textFields: { summary: { type: "absent", reason: absenceReason } },
+      });
+      expect(answers.read).toMatchObject({
+        status: "success",
+        data: { items: [{ decision: answer.read }] },
+      });
+      expect(answers.fetch).toMatchObject(answer.fetch);
+      expect(answers.quote).toMatchObject({
+        status: "success",
+        data: { status: "cannot_verify", textState: answer.quote },
       });
     }
 
@@ -340,12 +498,16 @@ const checkDeferredRead = async (
       })
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, decisionId));
-    expect(stored?.documentAst).toBeNull();
-    // Only the test's own revision change writes; the read never does.
-    expect(stored?.contentHash).toBe(
-      change === "revision changed" ? REVISED_CONTENT_HASH : null,
-    );
-    expect(stored?.sections).toEqual(initialSections);
+    if (change === "deleted") {
+      expect(stored).toBeUndefined();
+    } else {
+      expect(stored?.documentAst).toBeNull();
+      // Only the test's own revision change writes; the read never does.
+      expect(stored?.contentHash).toBe(
+        change === "revision changed" ? REVISED_CONTENT_HASH : null,
+      );
+      expect(stored?.sections).toEqual(initialSections);
+    }
   } finally {
     await client.close();
   }
@@ -355,19 +517,31 @@ test("a deferred document remains transient when completion is unchanged", async
   await checkDeferredRead("unchanged");
 });
 
-test("a deferred document is withheld when publication changes during hydration", async () => {
+test("an anonymous reader leaves no request with the ingestion queue", async () => {
+  await checkDeferredRead("unchanged", "anonymous");
+});
+
+test("a deferred document is withheld when publication changes during the read", async () => {
   await checkDeferredRead("publication changed");
 });
 
-test("a deferred document is withheld when its country leaves the admitted surface during hydration", async () => {
+test("a deferred document is withheld when it is deleted during the read", async () => {
+  await checkDeferredRead("deleted");
+});
+
+test("a deferred document is withheld when its source revokes redistribution during the read", async () => {
+  await checkDeferredRead("redistribution revoked");
+});
+
+test("a deferred document is withheld when its country leaves the admitted surface during the read", async () => {
   await checkDeferredRead("country changed");
 });
 
-test("a deferred document is withheld when its source withdraws text permission during hydration", async () => {
+test("a deferred document is withheld when its source withdraws text permission during the read", async () => {
   await checkDeferredRead("permission withdrawn");
 });
 
-test("a deferred document is withheld when its text revision changes during hydration", async () => {
+test("a deferred document is withheld when its text revision changes during the read", async () => {
   await checkDeferredRead("revision changed");
 });
 

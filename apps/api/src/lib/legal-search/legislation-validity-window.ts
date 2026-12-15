@@ -10,6 +10,9 @@ import {
   type LegislationExpressionKind,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_WINDOW_STATUSES } from "@stll/api-contract/legislation-status";
+import { PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE } from "@stll/api-contract/public-country-legal-day";
+
+import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 /** Works with no version window sort below every dated consolidation. */
 export const UNVERSIONED_SORT_DATE = "0001-01-01";
@@ -28,6 +31,7 @@ export const versionSortKey = (validFrom: SQLWrapper): SQL =>
  * never be matched against a date without its disposition and kind.
  */
 export type LegislationVersionRef = {
+  country: SQLWrapper;
   validFrom: SQLWrapper;
   validTo: SQLWrapper;
   disposition: SQLWrapper;
@@ -35,6 +39,7 @@ export type LegislationVersionRef = {
 };
 
 type LegislationVersionColumns = {
+  country: SQLWrapper;
   versionValidFrom: SQLWrapper;
   versionValidTo: SQLWrapper;
   windowDisposition: SQLWrapper;
@@ -45,6 +50,7 @@ type LegislationVersionColumns = {
 export const legislationVersionRef = (
   table: LegislationVersionColumns,
 ): LegislationVersionRef => ({
+  country: table.country,
   validFrom: table.versionValidFrom,
   validTo: table.versionValidTo,
   disposition: table.windowDisposition,
@@ -64,6 +70,7 @@ export const legislationVersionRefAt = (
     return panic(`Not a SQL table alias: ${tableAlias}`);
   }
   return {
+    country: sql.raw(`${tableAlias}.country`),
     validFrom: sql.raw(`${tableAlias}.version_valid_from`),
     validTo: sql.raw(`${tableAlias}.version_valid_to`),
     disposition: sql.raw(`${tableAlias}.window_disposition`),
@@ -153,32 +160,73 @@ export const precedesInHistory = (
 ): SQL =>
   sql`((${earlier.ref.validFrom}, ${earlier.id}) < (${later.ref.validFrom}, ${later.id}))`;
 
+/** The stored window of one read row, as ISO days. */
+export type StoredWindow = {
+  versionValidFrom: string | null;
+  versionValidTo: string | null;
+};
+
+/**
+ * Whether a row's stated window covers `day`, over values already read.
+ * Unlike `inForceOn`, a window with no stated opening covers no day: such a
+ * version can be served, but its date was never tested.
+ */
+export const statedWindowCovers = (
+  { versionValidFrom, versionValidTo }: StoredWindow,
+  day: string,
+): boolean =>
+  versionValidFrom !== null &&
+  versionValidFrom <= day &&
+  (versionValidTo === null || versionValidTo > day);
+
 /** Whether the version's window opens after `asOf`. */
 export const opensAfter = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
   sql`(${ref.validFrom} > ${asOf})`;
 
 /** Whether the version's window is still open on `asOf`. */
-const stillOpenOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
-  sql`(${ref.validTo} IS NULL OR ${ref.validTo} > ${asOf})`;
+export const stillOpenOn = (
+  ref: LegislationVersionRef,
+  asOf: SQLWrapper,
+): SQL => sql`(${ref.validTo} IS NULL OR ${ref.validTo} > ${asOf})`;
 
 /**
  * An eligible version whose window covers the given date. The window is the
  * corpus half-open interval `[version_valid_from, version_valid_to)`, so a
  * version whose successor opens on that date has already ended on it. A null
  * `version_valid_from` on an eligible version marks a work kept as a single
- * unversioned text, which covers every date.
+ * unversioned text. It can be served, but wordingCheck marks its date unchecked.
  *
  * Every read that answers "which text applied then" builds on this one
- * predicate: the listing (at `CURRENT_DATE`) and the point-in-time read (at a
+ * predicate: the listing (on the jurisdiction’s legal day) and the point-in-time read (at a
  * caller-supplied date) must not be able to disagree about a boundary, nor
  * about which versions may answer.
+ *
+ * A null date (a country without a legal day) is a date no window covers, an
+ * unstated one included: the answer is false, never true and never null.
  */
 export const inForceOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
-  sql`(${eligibleExpression(ref)} AND ${openedBy(ref, asOf)} AND ${stillOpenOn(ref, asOf)})`;
+  sql`(${asOf} IS NOT NULL AND ${eligibleExpression(ref)} AND ${openedBy(ref, asOf)} AND ${stillOpenOn(ref, asOf)})`;
 
-/** `inForceOn` evaluated at the database's current date. */
+// The ELI need not encode a country. Use the selected row's jurisdiction,
+// with one instant across all statements in the read transaction.
+export const legalDayAt = (
+  country: SQLWrapper,
+  instant: SQLWrapper = sql`transaction_timestamp()`,
+) =>
+  sql`(${instant} AT TIME ZONE (${sqlCaseFragment({
+    operand: sql`${country}`,
+    branches: Object.entries(PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE).map(
+      ([code, zone]) => sql`WHEN ${code} THEN ${zone}`,
+    ),
+    // The map is total over the countries a read serves. PostgreSQL may still
+    // evaluate this for a stored row of another country before the country
+    // filter drops it, so such a row has no legal day: no comparison with it
+    // holds, and it never takes another place's day.
+    fallback: sql`NULL::text`,
+  })}))::date`;
+
 export const inForceToday = (ref: LegislationVersionRef): SQL =>
-  inForceOn(ref, sql`CURRENT_DATE`);
+  inForceOn(ref, legalDayAt(ref.country));
 
 const WINDOW_STATUSES_SQL = sql.raw(
   LEGISLATION_WINDOW_STATUSES.map((status) => `'${status}'`).join(", "),
@@ -190,7 +238,8 @@ const WINDOW_STATUSES_SQL = sql.raw(
  * with a stated window is `current` exactly while `inForceToday` holds and
  * `historical` before it opens and after it closes. A version with no stated
  * opening has no window to read, and `repealed`, `draft` and `unknown` are
- * publisher statements; those are returned as stored.
+ * publisher statements; those are returned as stored. Where today is no legal
+ * day, whether a version is in force is `unknown`, whatever window it states.
  *
  * Every read that shows or filters on a version's status goes through this,
  * so a consolidation published ahead of its start date turns `current` on
@@ -200,8 +249,13 @@ export const legislationStatusToday = (
   ref: LegislationVersionRef,
   storedStatus: SQLWrapper,
 ): SQL<string> => sql<string>`(CASE
-  WHEN ${storedStatus} IN (${WINDOW_STATUSES_SQL}) AND ${ref.validFrom} IS NOT NULL
-    THEN CASE WHEN ${inForceToday(ref)} THEN 'current' ELSE 'historical' END
+  WHEN ${storedStatus} NOT IN (${WINDOW_STATUSES_SQL}) THEN ${storedStatus}
+  WHEN ${legalDayAt(ref.country)} IS NULL THEN 'unknown'
+  WHEN ${ref.validFrom} IS NOT NULL
+    THEN CASE
+      WHEN ${inForceToday(ref)} THEN 'current'
+      ELSE 'historical'
+    END
   ELSE ${storedStatus}
 END)`;
 
@@ -321,13 +375,14 @@ const PROMULGATED_KIND_SQL = sql.raw(
 export const isPromulgatedOnlyTextAt = (
   row: LegislationVersionRow,
   asOf: SQLWrapper,
-): SQL => {
+): SQL =>
+  sql`(${promulgatedOnly(row)} AND ${openedBy(row, asOf)} AND ${stillOpenOn(row, asOf)})`;
+
+export const promulgatedOnly = (row: LegislationVersionRow): SQL => {
   const sibling = legislationVersionRefAt("work_sibling");
   return sql`(
   ${row.kind} = ${PROMULGATED_KIND_SQL}
   AND ${row.disposition} = ${APPLICABLE_DISPOSITION_SQL}
-  AND ${openedBy(row, asOf)}
-  AND ${stillOpenOn(row, asOf)}
   AND NOT EXISTS (
     SELECT 1
       FROM legislation_documents AS work_sibling

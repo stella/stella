@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { BROWSER_SITE_GRANT_ORIGIN_CHARS } from "@stll/api-contract/browser-site-grants";
 
 import {
   chatBrowserSiteGrantPolicies,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   timestamptz,

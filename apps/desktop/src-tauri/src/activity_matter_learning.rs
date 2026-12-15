@@ -42,6 +42,8 @@ pub enum MatterRuleOp {
   Contains,
   StartsWith,
   Domain,
+  /// One document, by its whole path.
+  Equals,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +159,8 @@ fn valid_rule_pattern(field: MatterRuleField, op: MatterRuleOp, value: &str) -> 
       crate::browser_host::is_canonical_host(value)
     }
     (MatterRuleField::BrowserHost, _) | (_, MatterRuleOp::Domain) => false,
+    (MatterRuleField::DocumentPath, MatterRuleOp::Equals) => true,
+    (_, MatterRuleOp::Equals) => false,
     _ => true,
   }
 }
@@ -422,5 +426,28 @@ mod tests {
       }))
       .is_err()
     );
+  }
+
+  #[test]
+  fn an_exact_rule_names_one_document_and_nothing_else() {
+    let mut learning = StoredMatterLearning::fixture().learning;
+    learning.rules[0].op = MatterRuleOp::Equals;
+    assert!(learning.validate().is_ok());
+    let rule = learning.rules[0].clone();
+    for field in [
+      MatterRuleField::Title,
+      MatterRuleField::App,
+      MatterRuleField::BrowserHost,
+    ] {
+      assert!(
+        validate_rules(&[MatterRule {
+          field,
+          ..rule.clone()
+        }])
+        .is_err()
+      );
+    }
+    let json = serde_json::to_value(&rule).unwrap();
+    assert_eq!(json["op"], "equals");
   }
 }

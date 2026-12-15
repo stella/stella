@@ -2,7 +2,8 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { valueImportClosure } from "../.oxlint-plugins/case-law-replay-imports.ts";
 import apiManifest from "../apps/api/package.json" with { type: "json" };
@@ -14,27 +15,41 @@ import { LOCAL_SEED_SCRIPTS } from "../apps/api/scripts/seed-local-scripts";
 import { API_TEST_PRELOADS } from "../apps/api/scripts/test-preloads";
 import { CI_GENERATION_COMMANDS } from "../packages/scripts/src/generated-files";
 import {
+  isFunctionLike,
+  type Node,
+  parseSource,
+  templateElementText,
+  walk,
+} from "../packages/scripts/src/syntax-tree.ts";
+import {
   apiBatchPreloads,
   type Configuration,
   discover,
+  discoverEach,
   mayLaunchWorker,
 } from "./api-worker-discovery.ts";
 
 const root = path.resolve(import.meta.dir, "..");
 const validators = ["createEnv", "secretExampleInvariantViolation"];
 
-const validatesOnLoad = (node: ts.Node): boolean => {
-  if (ts.isFunctionLike(node)) {
-    return false;
-  }
-  if (ts.isCallExpression(node)) {
-    const callee = node.expression;
-    const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
-    if (ts.isIdentifier(name) && validators.includes(name.text)) {
-      return true;
+/** Whether a validator runs at module load: called outside every function. */
+const validatesOnLoad = (file: string, source: string): boolean => {
+  let found = false;
+  walk(parseSource(file, source).program, (node) => {
+    if (found || isFunctionLike(node)) {
+      return "skip-children";
     }
-  }
-  return ts.forEachChild(node, validatesOnLoad) ?? false;
+    if (node.type === "CallExpression") {
+      const { callee } = node;
+      const name: Node =
+        callee.type === "MemberExpression" && !callee.computed
+          ? callee.property
+          : callee;
+      found = name.type === "Identifier" && validators.includes(name.name);
+    }
+    return undefined;
+  });
+  return found;
 };
 
 const apiModules = new Bun.Glob(
@@ -45,17 +60,14 @@ for (const file of apiModules.scanSync({ cwd: root })) {
   const source = readFileSync(path.join(root, file), "utf-8");
   if (
     validators.some((name) => source.includes(name)) &&
-    validatesOnLoad(ts.createSourceFile(file, source, ts.ScriptTarget.Latest))
+    validatesOnLoad(file, source)
   ) {
     runtimeEnv.add(file);
   }
 }
 
 test.each(validators)("%s counts only in module scope", (name) => {
-  const detects = (source: string) =>
-    validatesOnLoad(
-      ts.createSourceFile("worker.ts", source, ts.ScriptTarget.Latest),
-    );
+  const detects = (source: string) => validatesOnLoad("worker.ts", source);
   expect(detects(`export const settings = ${name} ({});`)).toBe(true);
   expect(detects(`export const load = () => ${name}({});`)).toBe(false);
   expect(detects(`const text = "${name}(";`)).toBe(false);
@@ -270,11 +282,11 @@ const packageLaunches = [
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:96",
   "packages/scripts/src/test-fixtures/signal-cleanup-child.ts:29",
   "packages/scripts/src/test-source-write-census.ts:547",
-  "packages/scripts/src/tsc-native.ts:45",
+  "packages/scripts/src/tsc-native.ts:51",
   "packages/scripts/src/web-generation-cache.test.ts:126",
   "packages/scripts/src/web-generation-cache.test.ts:458",
   "packages/scripts/src/web-generation-cache.test.ts:519",
-  "packages/scripts/src/workspace-hygiene.ts:175",
+  "packages/scripts/src/workspace-hygiene.ts:177",
   "packages/test-state/src/test-state.test.ts:34",
   "packages/typescript-config/bun-test-each.test.ts:80",
   "packages/ui/src/components/hex-color-picker.tsx:251",
@@ -282,6 +294,16 @@ const packageLaunches = [
 // Development commands are assembled as steps before reaching the
 // generic process launcher. Read direct operands and expand API script names.
 const packageTargets = new Set<string>();
+/** The value of a string literal or a template without substitutions. */
+const stringLike = (node: Node | null): string | undefined => {
+  if (node?.type === "Literal") {
+    return typeof node.value === "string" ? node.value : undefined;
+  }
+  return node?.type === "TemplateLiteral" && node.expressions.length === 0
+    ? node.quasis.map(templateElementText).join("")
+    : undefined;
+};
+
 const addTarget = (word: string) => {
   if (/^(?:\.\/)?(?:src|scripts)\/.*\.ts$/u.test(word)) {
     packageTargets.add(path.normalize(word));
@@ -289,20 +311,18 @@ const addTarget = (word: string) => {
 };
 for (const runner of ["dev-runner", "agent-session"]) {
   const file = `packages/scripts/src/${runner}.ts`;
-  const tree = ts.createSourceFile(
+  const { program } = parseSource(
     file,
     readFileSync(path.join(root, file), "utf-8"),
-    ts.ScriptTarget.Latest,
   );
   const scriptsByName = new Map(Object.entries(apiManifest.scripts));
-  const readStep = (node: ts.Node): void => {
-    if (ts.isStringLiteralLike(node)) {
-      addTarget(node.text);
+  walk(program, (node) => {
+    const text = stringLike(node);
+    if (text !== undefined) {
+      addTarget(text);
     }
-    if (ts.isArrayLiteralExpression(node)) {
-      const args = node.elements.map((arg) =>
-        ts.isStringLiteralLike(arg) ? arg.text : undefined,
-      );
+    if (node.type === "ArrayExpression") {
+      const args = node.elements.map(stringLike);
       const index = args.indexOf("run");
       const script = index !== -1 && args.at(index + 1);
       if (script) {
@@ -314,9 +334,7 @@ for (const runner of ["dev-runner", "agent-session"]) {
         }
       }
     }
-    ts.forEachChild(node, readStep);
-  };
-  readStep(tree);
+  });
 }
 if (packageTargets.has("scripts/seed-local.ts")) {
   for (const file of LOCAL_SEED_SCRIPTS) {
@@ -324,25 +342,26 @@ if (packageTargets.has("scripts/seed-local.ts")) {
   }
 }
 const packageUnresolved: string[] = [];
-const launches: ReturnType<typeof discover>["launches"] = [];
+const launches: Awaited<ReturnType<typeof discover>>["launches"] = [];
 const workers = new Set<string>();
 const forwarded = new Set<string>();
 const unresolved: string[] = [];
 const packageModules = new Bun.Glob(
   "packages/*/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
 );
-for (const file of [
+const launchSources = [
   ...apiModules.scanSync({ cwd: root }),
   ...packageModules.scanSync({ cwd: root }),
-]) {
+].flatMap((file) => {
   if (/\/(?:node_modules|dist|build)\//u.test(file)) {
-    continue;
+    return [];
   }
   const source = readFileSync(path.join(root, file), "utf-8");
-  if (!mayLaunchWorker(source)) {
-    continue;
-  }
-  const result = discover(file, source);
+  return mayLaunchWorker(source) ? [[file, source] as const] : [];
+});
+const discovered = await discoverEach(launchSources);
+for (const [index, [file]] of launchSources.entries()) {
+  const result = discovered[index] ?? panic(`No discovery for ${file}`);
   for (const worker of result.workers) {
     if (!file.startsWith("packages/") || worker.startsWith("apps/api/")) {
       workers.add(worker);
@@ -359,7 +378,7 @@ for (const file of [
   }
 }
 launch(
-  "lib/subprocess.ts:403",
+  "lib/subprocess.ts:415",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );
@@ -409,7 +428,7 @@ test("every launch resolves", () => {
   expect(scripts.length).toBeGreaterThan(0);
   expect(unresolved.toSorted()).toEqual([...dynamic.keys()].toSorted());
 });
-test("each ingest child launch must forward its preloaded test environment", () => {
+test("each ingest child launch must forward its preloaded test environment", async () => {
   const parent = `${api}handlers/case-law/ingestion/batch-concurrency.postgres.test.ts`;
   const child = `${api}tests/helpers/case-law-ingest-crash-child.ts`;
   const spawn = `Bun.spawn({
@@ -423,7 +442,7 @@ test("each ingest child launch must forward its preloaded test environment", () 
   const source = `import { test } from "bun:test";
 ${spawn}
 ${withoutEnv}`;
-  const result = discover(parent, source);
+  const result = await discover(parent, source);
   expect(result.workers).toEqual([child]);
   expect(result.launches.map(({ configuration }) => configuration)).toEqual([
     "inherited",
@@ -431,13 +450,13 @@ ${withoutEnv}`;
   ]);
 });
 
-test("the setup preload must precede the test entrypoint", () => {
+test("the setup preload must precede the test entrypoint", async () => {
   const parent = `${api}scripts/review-account.db.test.ts`;
   const child = "../tests/fixtures/review-account.db.fixture.ts";
   const setup = ["--preload", "./src/tests/setup-env.ts"]
     .map((part) => JSON.stringify(part))
     .join(", ");
-  const result = discover(
+  const result = await discover(
     parent,
     `
     Bun.spawn({ cmd: [process.execPath, "test", ${setup}, "${child}"] });
@@ -457,6 +476,16 @@ test("the setup preload must precede the test entrypoint", () => {
 
 const fixture = "__fixtures__/sk-us-raw-resume-worker.ts";
 const caller = "apps/api/src/scripts/example.test.ts";
+test("Tear needs a literal Bun host command", async () => {
+  const source = (host: string) =>
+    `Bun.spawn([process.execPath, "--bun", "tear", "test", "--host", ${host}])`;
+  expect((await discover(caller, source('"bun ./model.ts"'))).workers).toEqual([
+    `${api}scripts/model.ts`,
+  ]);
+  for (const host of ["getHost()", '"bun ./model.ts && other"']) {
+    expect((await discover(caller, source(host))).unresolved).toHaveLength(1);
+  }
+});
 test.each([
   [
     "execFile",
@@ -473,15 +502,15 @@ test.each([
     'new Worker(new URL("../lib/ocr-local/ocr-local-worker.ts", import.meta.url))',
     "../lib/ocr-local/ocr-local-worker.ts",
   ],
-])("discovers %s", (_, source, file) => {
-  expect(discover(caller, source).workers).toEqual([
+])("discovers %s", async (_, source, file) => {
+  expect((await discover(caller, source)).workers).toEqual([
     path.join(path.dirname(caller), file),
   ]);
 });
 
 test.each(["spawn", "spawnSync", "execFile", "execFileSync", "fork", "exec"])(
   "follows node %s through aliases in helpers",
-  (method) => {
+  async (method) => {
     let args = 'process.execPath, [path.join(__dirname, "child.ts")]';
     if (method === "exec") {
       args = '"bun run ./child.ts"';
@@ -495,14 +524,14 @@ test.each(["spawn", "spawnSync", "execFile", "execFileSync", "fork", "exec"])(
       `import * as cp from "child_process"; cp.${method}(${args});`,
       `const { ${method}: launch } = require("node:child_process"); launch(${args});`,
     ]) {
-      expect(discover(file, source).workers).toEqual([
+      expect((await discover(file, source)).workers).toEqual([
         `${api}tests/helpers/child.ts`,
       ]);
     }
   },
 );
-test("distinguishes commands, constants and unresolved paths in nested scopes", () => {
-  const result = discover(
+test("distinguishes commands, constants and unresolved paths in nested scopes", async () => {
+  const result = await discover(
     caller,
     [
       'const name="child";',
@@ -517,26 +546,56 @@ test("distinguishes commands, constants and unresolved paths in nested scopes", 
   expect(result.unresolved).toEqual([`${caller}:3`, `${caller}:6`]);
 });
 
-test("a path with a NUL byte launches nothing", () => {
+test("a path with a NUL byte launches nothing", async () => {
   const source = [
     `const worker = "./child.ts";`,
     `Bun.spawn(["bun", \`\${worker}\\0\`]);`,
     `import {spawnWorker} from "../lib/subprocess"; spawnWorker({workerPath: \`\${worker}\\0\`});`,
   ].join("\n");
-  const result = discover(caller, source);
+  const result = await discover(caller, source);
   expect(result.workers).toEqual([]);
   expect(result.unresolved).toEqual([]);
   // A Worker URL still runs with a NUL in its query or fragment.
   expect(
-    discover(caller, 'new Worker(new URL("./child.ts?\\0", import.meta.url));')
-      .workers,
+    (
+      await discover(
+        caller,
+        'new Worker(new URL("./child.ts?\\0", import.meta.url));',
+      )
+    ).workers,
   ).toHaveLength(1);
 });
 
-test("reports unresolved module arguments", () => {
+test("reports unresolved module arguments", async () => {
   expect(
-    discover(caller, 'Bun.spawn(["bun", getModule()])').unresolved,
+    (await discover(caller, 'Bun.spawn(["bun", getModule()])')).unresolved,
   ).toEqual([`${caller}:1`]);
+});
+
+test("a declaration file in the batch binds no name in another file", async () => {
+  const results = await discoverEach([
+    [
+      "apps/api/src/ambient.d.ts",
+      "declare const Bun: { spawn: (...a: any[]) => void };",
+    ],
+    ["apps/api/src/caller.ts", 'Bun.spawn(["bun", "./child.ts"]);'],
+  ]);
+  expect(results.map((result) => result.workers)).toEqual([
+    [],
+    ["apps/api/src/child.ts"],
+  ]);
+});
+
+test("a batch refuses two different sources for one file", async () => {
+  const file = "apps/api/src/caller.ts";
+  const rejection = await rejectionOf(
+    discoverEach([
+      [file, 'Bun.spawn(["bun", "./child.ts"]);'],
+      [file, 'Bun.spawn(["bun", "./other.ts"]);'],
+    ]),
+  );
+  expect(rejection).toBeInstanceOf(Error);
+  expect(String(rejection)).toContain(`Two different sources for ${file}`);
 });
 
 test("worker discovery includes the raw resume subprocess", () => {
@@ -568,6 +627,12 @@ const account = [
   "env-document-processing-worker",
 ];
 const configuredTests = [
+  {
+    module: "tests/sharepoint/push-settlement-model.ts",
+    env: [...database, "env"],
+    site: "tests/sharepoint/push-settlement.postgres.test.ts:10",
+    configuration: "inherited",
+  },
   {
     module: "tests/helpers/case-law-ingest-crash-child.ts",
     env: database,
@@ -611,30 +676,30 @@ for (const { module, site, configuration, env } of configuredTests) {
   });
 }
 
-test("API test batches preload the local development environment", () => {
+test("API test batches preload the local development environment", async () => {
   const read = (file: string) =>
     readFileSync(path.resolve(root, "apps/api", file), "utf-8");
-  const setup = ts.createSourceFile(
+  const setup = parseSource(
     API_TEST_PRELOADS.environment,
     read(API_TEST_PRELOADS.environment),
-    ts.ScriptTarget.Latest,
-    true,
   );
+  const textOf = (node: Node) => setup.sourceText.slice(node.start, node.end);
 
   expect(
-    setup.statements.some(
+    setup.program.body.some(
       (stmt) =>
-        ts.isExpressionStatement(stmt) &&
-        ts.isBinaryExpression(stmt.expression) &&
-        stmt.expression.left.getText(setup) ===
-          'process.env["STELLA_LOCAL_DEV"]' &&
-        stmt.expression.operatorToken.kind ===
-          ts.SyntaxKind.QuestionQuestionEqualsToken &&
-        stmt.expression.right.getText(setup) === '"1"',
+        stmt.type === "ExpressionStatement" &&
+        stmt.expression.type === "AssignmentExpression" &&
+        stmt.expression.operator === "??=" &&
+        textOf(stmt.expression.left) === 'process.env["STELLA_LOCAL_DEV"]' &&
+        textOf(stmt.expression.right) === '"1"',
     ),
   ).toBe(true);
   // The runner builds a memory baseline command and a file batch command.
-  expect(apiBatchPreloads(read("scripts/run-tests.ts"))).toEqual([true, true]);
+  expect(await apiBatchPreloads(read("scripts/run-tests.ts"))).toEqual([
+    true,
+    true,
+  ]);
 });
 
 review(
@@ -903,8 +968,8 @@ test.each([
     "sibling",
     'import {spawnWorker} from "./subprocess"; spawnWorker({workerPath:"child.ts"})',
   ],
-])("tracks helper %s", (form, source) => {
-  const result = discover(`${api}scripts/${form}.ts`, source);
+])("tracks helper %s", async (form, source) => {
+  const result = await discover(`${api}scripts/${form}.ts`, source);
   expect([...result.forwarded]).toEqual([`${api}scripts/child.ts`]);
   expect(result.unresolved).toEqual([]);
 });
@@ -934,8 +999,8 @@ test.each([
     "thread",
     'import {Worker as Thread} from "node:worker_threads"; new Thread("child.ts")',
   ],
-])("tracks launch %s", (form, source) => {
-  const result = discover(`${api}scripts/${form}.ts`, source);
+])("tracks launch %s", async (form, source) => {
+  const result = await discover(`${api}scripts/${form}.ts`, source);
   expect(result.workers).toEqual([`${api}scripts/child.ts`]);
   expect(result.unresolved).toEqual([]);
 });
@@ -956,9 +1021,9 @@ test.each([
     "position",
     'const run=(a,b)=>Bun.spawn(b); run(["git"],["bun","child.ts"])',
   ],
-])("requires review for %s", (form, source) => {
+])("requires review for %s", async (form, source) => {
   const file = `${api}scripts/${form}.ts`;
-  expect(discover(file, source).unresolved).toEqual([`${file}:1`]);
+  expect((await discover(file, source)).unresolved).toEqual([`${file}:1`]);
 });
 
 test.each([
@@ -968,8 +1033,8 @@ test.each([
   ["opaque", "", "getEnv()"],
 ])(
   "rejects conflicting or unknown preload environment %s",
-  (form, setup, env) => {
-    const result = discover(
+  async (form, setup, env) => {
+    const result = await discover(
       `${api}scripts/${form}.ts`,
       `${setup}
     Bun.spawn({cmd:["bun","test","--preload","./src/tests/setup-env.ts","child.ts"],env:${env}})`,
@@ -984,8 +1049,8 @@ test.each([
   "env: {STELLA_LOCAL_DEV:'1'},env:{STELLA_LOCAL_DEV:'0'}",
   "...options",
   "env",
-])("rejects ambiguous launch options %s", (options) => {
-  const result = discover(
+])("rejects ambiguous launch options %s", async (options) => {
+  const result = await discover(
     caller,
     `Bun.spawn({cmd:["bun","test","--preload",path.join(import.meta.dir,"../tests/setup-env.ts"),"child.ts"],${options}})`,
   );
@@ -1000,16 +1065,19 @@ test.each<[form: string, setup: string, expected: Configuration]>([
     "unverified",
   ],
   ["constant", 'const env={STELLA_LOCAL_DEV:"1"};', "preload"],
-])("classifies shorthand environment bound by %s", (_form, setup, expected) => {
-  const result = discover(
-    caller,
-    `${setup}
+])(
+  "classifies shorthand environment bound by %s",
+  async (_form, setup, expected) => {
+    const result = await discover(
+      caller,
+      `${setup}
     Bun.spawn({cmd:["bun","test","--preload",path.join(import.meta.dir,"../tests/setup-env.ts"),"child.ts"],env})`,
-  );
-  expect(result.launches.map(({ configuration }) => configuration)).toEqual([
-    expected,
-  ]);
-});
+    );
+    expect(result.launches.map(({ configuration }) => configuration)).toEqual([
+      expected,
+    ]);
+  },
+);
 test.each([
   "const g=globalThis; const {[k]:b}=g; b[m](args)",
   "const g=global; g[k][m](args)",
@@ -1025,8 +1093,8 @@ test.each([
   'Reflect.has(self, "document")',
 ])(
   "global property operations on other keys are not launches: %s",
-  (source) => {
-    expect(discover(caller, source).unresolved).toEqual([]);
+  async (source) => {
+    expect((await discover(caller, source)).unresolved).toEqual([]);
   },
 );
 test.each([
@@ -1039,8 +1107,10 @@ test.each([
   'const spyOn=(o)=>o; spyOn(globalThis, "fetch").Bun.spawn(args)',
 ])(
   "global property operations that may reach a launch API require review: %s",
-  (source) => {
-    expect(discover(caller, source).unresolved).toEqual([`${caller}:1`]);
+  async (source) => {
+    expect((await discover(caller, source)).unresolved).toEqual([
+      `${caller}:1`,
+    ]);
   },
 );
 test("skips sources without launch or global references", () => {
@@ -1050,14 +1120,14 @@ test("skips sources without launch or global references", () => {
 });
 test.each(["run-postgres-tests", "run-gated-tests"])(
   "%s preloads the test environment",
-  (runner) => {
+  async (runner) => {
     const source = readFileSync(
       path.join(root, "apps/api/scripts", `${runner}.ts`),
       "utf-8",
     );
-    expect(apiBatchPreloads(source)).toEqual([true]);
+    expect(await apiBatchPreloads(source)).toEqual([true]);
     expect(
-      apiBatchPreloads(
+      await apiBatchPreloads(
         source.replaceAll(
           "API_TEST_PRELOADS.environment",
           "API_TEST_PRELOADS.postgres",
@@ -1081,15 +1151,15 @@ test.each([
   ).toBe(true);
 });
 
-test("resolves package commands with a literal API cwd", () => {
-  const result = discover(
+test("resolves package commands with a literal API cwd", async () => {
+  const result = await discover(
     "packages/scripts/src/launch.ts",
     'Bun.spawn(["bun","src/db/migrate.ts"],{cwd:"apps/api"})',
   );
   expect(result.workers).toEqual(["apps/api/src/db/migrate.ts"]);
 });
-test("local exports require review even when the binding has a classified call", () => {
-  const result = discover(
+test("local exports require review even when the binding has a classified call", async () => {
+  const result = await discover(
     caller,
     'const run=Bun.spawn; run(["git"]);\nexport {run as start}',
   );

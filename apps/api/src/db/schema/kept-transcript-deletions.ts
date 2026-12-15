@@ -1,6 +1,8 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { denyStellaAccessPolicies } from "@/api/db/rls";
 
-import { p, sql, timestamptz } from "./common";
+import { sql, timestamptz } from "./common";
 
 /** The ElevenLabs environments a kept transcript can live in. */
 export const KEPT_TRANSCRIPT_ENVIRONMENTS = ["default", "us", "eu"] as const;

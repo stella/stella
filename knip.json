@@ -114,8 +114,7 @@
         "src/handlers/case-law/ingestion/adapters/health-check.ts",
         "src/tests/case-law/update-adapter-fixtures.ts",
         "src/tests/load/*.ts",
-        // A [test] preload of apps/api/bunfig.toml.
-        "src/tests/publisher-gate-preload.ts",
+        "src/tests/sharepoint/push-settlement-model.ts",
         "src/**/*.test.ts",
         "src/**/*.test.tsx",
         "src/**/*.tear.ts",

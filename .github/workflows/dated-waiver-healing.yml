@@ -24,7 +24,7 @@ jobs:
   heal:
     if: github.repository == 'stella/stella'
     runs-on: ubuntu-24.04
-    timeout-minutes: 92
+    timeout-minutes: 114
     permissions:
       contents: read
       pull-requests: read
@@ -49,12 +49,17 @@ jobs:
         env:
           NPM_TOKEN: ""
 
+      # Lint probes read the generated Tailwind snapshot, which git ignores.
+      - name: Generate the Tailwind snapshot
+        timeout-minutes: 10
+        run: bun scripts/generate-tailwind-classes.ts --write
+
       # Evidence stays on the runner; failure output is never a public artifact.
       - name: Probe dated entries
         id: probe
-        # The shared probe deadline is shorter than this step, so exhaustion
-        # records failed evidence and leaves time to publish remediation tasks.
-        timeout-minutes: 50
+        # The probe deadlines are shorter than this step, so a run that exhausts
+        # them still has time to publish what it did establish.
+        timeout-minutes: 62
         run: bun scripts/dated-waiver-healing.ts --probe --evidence "$RUNNER_TEMP/dated-waiver-evidence.json"
         env:
           GH_TOKEN: ${{ github.token }}

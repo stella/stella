@@ -591,9 +591,6 @@ export const LOCAL_PASSWORD_EMAIL_OTP_PATHS = [
   "/email-otp/reset-password",
 ] as const;
 
-/** Passwordless email-OTP sign-in path (not a better-auth credential path). */
-const SIGN_IN_EMAIL_OTP_PATH = "/sign-in/email-otp";
-
 export const createSocialProvider = <T extends object>(provider: T) => ({
   ...provider,
   disableIdTokenSignIn: true,
@@ -730,14 +727,10 @@ type NewAccountEmailOtpPolicyOptions = {
   rateLimitContext?: Pick<RateLimitContext, "increment">;
 };
 
-export const checkNewAccountEmailAllowedForCreation = ({
-  email,
-  path,
-}: {
-  email: string;
-  path: string | undefined;
-}): Result<void, APIError> => {
-  if (path !== SIGN_IN_EMAIL_OTP_PATH || !isDisposableEmailAddress(email)) {
+export const checkNewAccountEmailAllowedForCreation = (
+  email: string,
+): Result<void, APIError> => {
+  if (!isDisposableEmailAddress(email)) {
     return Result.ok(undefined);
   }
 
@@ -1385,6 +1378,14 @@ const normalizeUserPreferences = <TUser extends Record<string, unknown>>(
       return Result.err(
         new APIError("BAD_REQUEST", {
           message: "Invalid reader answer language",
+        }),
+      );
+    }
+    const memoryInAnswers = user["memoryInAnswers"];
+    if (memoryInAnswers !== undefined && typeof memoryInAnswers !== "boolean") {
+      return Result.err(
+        new APIError("BAD_REQUEST", {
+          message: "Use memory in answers must be true or false",
         }),
       );
     }
@@ -2297,7 +2298,9 @@ export const createAuth = (
               teardown.error,
               handlerErrorContext(
                 "lib.beforeDeleteOrganization.teardown_error",
-                { organizationId },
+                {
+                  organizationId,
+                },
               ),
             );
           }
@@ -2871,10 +2874,7 @@ export const createAuth = (
             syntheticAuthHooks.userCreateBefore(user);
             await reviewDatabaseHooks.userCreateBefore(user, ctx);
             const data = Result.gen(function* () {
-              yield* checkNewAccountEmailAllowedForCreation({
-                email: user.email,
-                path: ctx?.path,
-              });
+              yield* checkNewAccountEmailAllowedForCreation(user.email);
               yield* validateTimezoneId(user["timezoneId"]);
               yield* validateUserLocale(user["locale"]);
               // Email-OTP and some social providers leave `name` blank.
@@ -4348,7 +4348,10 @@ export const readActiveOrganizationTwoFactorAccess = async ({
   >
 > => {
   const { sessionResult, memberAuthorizationResult } =
-    await getSessionAndMemberAuthorization({ headers, responseHeaders });
+    await getSessionAndMemberAuthorization({
+      headers,
+      responseHeaders,
+    });
   if (Result.isError(sessionResult)) {
     return Result.err(sessionResult.error);
   }
@@ -5450,7 +5453,9 @@ export const setMemberBillingAccess = async ({
         !isMemberRole(actor.role) ||
         !hasManagementPermission(
           memberSessionAuthority(actor.role, actor.billingAccess),
-          { member: ["update"] },
+          {
+            member: ["update"],
+          },
         )
       ) {
         return Result.err(

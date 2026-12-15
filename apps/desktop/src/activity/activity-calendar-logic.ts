@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 import {
   DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX,
   DAY_CALENDAR_SLOT_HEIGHT_PX,
+  getDayBounds,
   granularityMs,
 } from "@stll/ui/day-calendar.logic";
 import type {
@@ -56,6 +57,29 @@ export const calendarHours = ({
   }
   return { endHour, startHour };
 };
+
+/** The hour row of a day's grid that holds `ms`. Rows follow one per elapsed
+ * hour from the grid's first, so on a daylight-saving day a wall-clock hour
+ * repeats or is missing and only the instant tells the rows apart. Before
+ * the grid is its first row. */
+export const hourRowAt = ({
+  date,
+  hours,
+  ms,
+  timeZone,
+}: {
+  date: string;
+  hours: { endHour: number; startHour: number };
+  ms: number;
+  timeZone: string;
+}) =>
+  Math.max(
+    0,
+    Math.floor(
+      (ms - getDayBounds({ date, ...hours, timeZone }).startMs) /
+        (60 * MINUTE_MS),
+    ),
+  );
 
 /** The wall-clock hour an instant falls in on `day`, rounded to a whole hour;
  * before the day is 0 and after it is 24. */
@@ -642,6 +666,24 @@ export const matchedSuggestions = (
     .map(toSuggestion)
     .sort((left, right) => left.startMs - right.startMs);
 
+/**
+ * The day's work to review: every group not drafted and not skipped, a
+ * matter's time and each piece of work no matter claimed, each with exactly
+ * the ranges it recorded. Most recent first, so new work appears on top and
+ * the rows below keep their place.
+ */
+export const reviewSuggestions = (
+  groups: readonly DayReviewGroup[],
+  skipped: ReadonlySet<string>,
+): ActivitySuggestion[] =>
+  groups
+    .filter((group) => !skipped.has(group.id))
+    .map(toSuggestion)
+    .sort(
+      (left, right) =>
+        right.endMs - left.endMs || left.id.localeCompare(right.id),
+    );
+
 /** The parts of `range` no drafted entry covers, in time order; an empty or
  * backwards range has none. */
 export const undraftedParts = (
@@ -726,6 +768,7 @@ export const manualSuggestion = ({
     evidence: appEvidence(clipped),
     id,
     matter,
+    session: null,
     matterBasis: basis,
     ranges: parts.map(({ startMs, endMs }) => ({
       start: Temporal.Instant.fromEpochMilliseconds(startMs).toString(),
@@ -1012,3 +1055,12 @@ export const draftedBlocks = (
     return contiguousRuns(ranges).map((run) => ({ ...run, entryId, matter }));
   });
 };
+
+/**
+ * Whether an entry on `matter` bills by default on the reviewed day: the
+ * firm's rule as the shortlist carries it. No matter yet, or one found only
+ * by search, which carries no default, starts billable.
+ */
+export const billableByDefault = (
+  matter: DesktopTimeEntryMatterCandidate | null | undefined,
+) => matter?.billableByDefault ?? true;

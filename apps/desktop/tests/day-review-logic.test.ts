@@ -31,6 +31,7 @@ const ALPHA = {
     newlyAssignedAt: null,
     upcomingDeadline: null,
   },
+  billableByDefault: true,
 } satisfies DesktopTimeEntryMatterCandidate;
 const candidates = [
   ALPHA,
@@ -45,6 +46,7 @@ const candidates = [
       newlyAssignedAt: null,
       upcomingDeadline: null,
     },
+    billableByDefault: true,
   },
 ] satisfies DesktopTimeEntryMatterCandidate[];
 const MATTER_IDS = [
@@ -329,7 +331,13 @@ describe("local matter day review", () => {
   });
   test("token boundaries, Unicode normalization and shared clients do not invent matches", () => {
     for (const title of ["XA-1010", "Common client", "unrelated"]) {
-      expect(review([segment(0, 30, title)]).groups.at(0)?.matter).toBeNull();
+      const result = review([segment(0, 30, title)]);
+      expect(result.segments.at(0)?.matter).toBeNull();
+      expect(
+        [...result.groups, ...result.briefTouches].every(
+          ({ matter }) => matter === null,
+        ),
+      ).toBe(true);
     }
     expect(
       review([segment(0, 30, "Ａ－１０１")]).segments.at(0)?.matter?.id,
@@ -642,14 +650,15 @@ describe("window title evidence", () => {
     ) => ({
       appIdentifier,
       appName,
-      start: at(start),
-      end: at(end),
+      // Minutes, so the matter's day is long enough to suggest.
+      start: at(start * 60),
+      end: at(end * 60),
       windowTitle,
-      matterId: null,
+      matterId: "a",
     });
     const terminal = ["ghostty", "Ghostty"] as const;
     const chrome = ["chrome", "Google Chrome"] as const;
-    const [group] = matchDay({
+    const group = matchDay({
       segments: timedSegments([
         window(0, 10, terminal, "host: notes"),
         window(10, 40, terminal, "host: stella"),
@@ -663,20 +672,22 @@ describe("window title evidence", () => {
       captureDetails: true,
       manualAssignments: [],
       draftedEntries: [],
-    }).groups;
+    }).groups.find(({ matter }) => matter?.id === "a");
     expect(group?.evidence).toEqual([
       {
         identifier: "ghostty",
         name: "Ghostty",
         details: [
-          { title: "stella", durationMs: 30_000, matter: null },
-          { title: "notes", durationMs: 10_000, matter: null },
+          { title: "stella", durationMs: 30 * 60_000, matter: ALPHA },
+          { title: "notes", durationMs: 10 * 60_000, matter: ALPHA },
         ],
       },
       {
         identifier: "chrome",
         name: "Google Chrome",
-        details: [{ title: "Merge queue", durationMs: 10_000, matter: null }],
+        details: [
+          { title: "Merge queue", durationMs: 10 * 60_000, matter: ALPHA },
+        ],
       },
     ]);
   });
@@ -783,6 +794,148 @@ describe("time recorded elsewhere on a suggestion's matter", () => {
           );
         },
       ),
+    );
+  });
+});
+
+describe("work no matter claimed, as pieces of work", () => {
+  const MINUTE = 60;
+  const piece = (
+    start: number,
+    end: number,
+    fields: {
+      document?: string | null;
+      windowTitle?: string | null;
+      call?: boolean;
+      matterId?: string | null;
+    },
+  ) => ({
+    appIdentifier: "word",
+    appName: "Word",
+    start: at(start * MINUTE),
+    end: at(end * MINUTE),
+    windowTitle: fields.windowTitle ?? null,
+    document: fields.document ?? null,
+    call: fields.call ?? false,
+    browserHost: null,
+    matterId: fields.matterId ?? null,
+  });
+  const reviewPieces = (pieces: ReturnType<typeof piece>[]) =>
+    matchDay({
+      segments: timedSegments(pieces),
+      candidates,
+      resolved: [],
+      learning: EMPTY_MATTER_LEARNING,
+      nowMs: NOW_MS,
+      captureDetails: true,
+      manualAssignments: [],
+      draftedEntries: [],
+    });
+
+  test("one document's stretches a few minutes apart are one session; another document is its own", () => {
+    const result = reviewPieces([
+      piece(0, 10, { document: "/m/Lease.docx" }),
+      piece(10, 13, { document: "/m/Brief.docx" }),
+      piece(13, 20, { document: "/m/Lease.docx" }),
+      piece(40, 50, { document: "/m/Lease.docx" }),
+    ]);
+    const sessions = result.groups.filter(({ matter }) => matter === null);
+    expect(
+      sessions.map(({ session, durationMs }) => [
+        session?.title,
+        durationMs / 60_000,
+      ]),
+    ).toEqual([
+      ["Lease.docx", 17],
+      ["Lease.docx", 10],
+      ["Brief.docx", 3],
+    ]);
+  });
+
+  test("two documents of one name in different folders are two sessions, each under its name", () => {
+    const result = reviewPieces([
+      piece(0, 10, { document: "/client-a/Notes.docx" }),
+      piece(12, 20, { document: "/client-b/Notes.docx" }),
+    ]);
+    const sessions = result.groups.filter(({ matter }) => matter === null);
+    expect(
+      sessions.map(({ session, segments }) => [
+        session?.title,
+        [...new Set(segments.map(({ document }) => document))],
+      ]),
+    ).toEqual([
+      ["Notes.docx", ["/client-a/Notes.docx"]],
+      ["Notes.docx", ["/client-b/Notes.docx"]],
+    ]);
+  });
+
+  test("a call is named a call, and work too brief to review alone waits as short", () => {
+    const result = reviewPieces([
+      piece(0, 30, { call: true, windowTitle: "Weekly sync" }),
+      piece(30, 31, { windowTitle: "Inbox" }),
+    ]);
+    expect(result.groups.map(({ session }) => session?.kind)).toEqual(["call"]);
+    expect(result.briefSessions.map(({ session }) => session?.title)).toEqual([
+      "Inbox",
+    ]);
+  });
+
+  test("short work under a minute still claims a minute, so an entry can be made of it", () => {
+    const result = reviewPieces([
+      piece(0, 30, { call: true, windowTitle: "Weekly sync" }),
+      piece(30, 30.5, { windowTitle: "Inbox" }),
+      piece(31, 32.5, { windowTitle: "Calendar" }),
+    ]);
+    expect(
+      result.briefSessions.map(({ session, workedMinutes }) => [
+        session?.title,
+        workedMinutes,
+      ]),
+    ).toEqual([
+      ["Calendar", 1],
+      ["Inbox", 1],
+    ]);
+  });
+
+  test("no recorded work is ever dropped: each stretch is in exactly one row", () => {
+    const stretch = fc.record({
+      gap: fc.integer({ min: 0, max: 8 }),
+      length: fc.integer({ min: 1, max: 25 }),
+      kind: fc.constantFrom("document", "window", "call", "matter", "app"),
+      which: fc.integer({ min: 0, max: 2 }),
+    });
+    assertProperty(
+      "no recorded work is ever dropped: each stretch is in exactly one row",
+      fc.property(fc.array(stretch, { maxLength: 30 }), (stretches) => {
+        let minute = 0;
+        const pieces = stretches.map(({ gap, length, kind, which }) => {
+          const start = minute + gap;
+          minute = start + length;
+          return piece(start, minute, {
+            document: kind === "document" ? `/m/File ${which}` : null,
+            windowTitle: kind === "window" ? `Window ${which}` : null,
+            call: kind === "call",
+            matterId:
+              kind === "matter" ? (["a", "b"][which % 2] ?? null) : null,
+          });
+        });
+        const result = reviewPieces(pieces);
+        const placed = [
+          ...result.groups,
+          ...result.briefSessions,
+          ...result.briefTouches,
+        ].flatMap(({ segments }) =>
+          segments
+            .filter(({ drafted }) => !drafted)
+            .map(({ startMs }) => startMs),
+        );
+        const recorded = result.segments
+          .filter(({ drafted }) => !drafted)
+          .map(({ startMs }) => startMs);
+        expect(placed.toSorted((x, y) => x - y)).toEqual(
+          recorded.toSorted((x, y) => x - y),
+        );
+      }),
     );
   });
 });

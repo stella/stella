@@ -11,6 +11,7 @@ import {
   commandNeedsCompatibility,
 } from "./command-compatibility.js";
 import {
+  CLI_MINIMUM_SERVER_REVISION,
   CLI_REQUIRED_CAPABILITIES,
   CLI_SUPPORTED_API_PROTOCOLS,
 } from "./generated/api-contract.js";
@@ -20,7 +21,7 @@ const metadata = (origin: string, protocol: number) => ({
   scopes_supported: CLI_REQUIRED_RESOURCE_SCOPES,
   stella_contract: {
     protocol,
-    revision: 1,
+    revision: CLI_MINIMUM_SERVER_REVISION,
     capabilities: CLI_REQUIRED_CAPABILITIES,
   },
   stella_compatibility: {

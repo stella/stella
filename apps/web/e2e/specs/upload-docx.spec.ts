@@ -1,22 +1,15 @@
-import type { APIRequestContext } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { ZipArchive } from "@stll/docx-core/zip";
 
-import {
-  apiDownloadFileField,
-  apiGet,
-  apiStatus,
-  apiUploadDocx,
-} from "../helpers/api";
+import { verifyDocumentSave } from "../agent/document-save.flow";
+import { apiStatus, apiUploadDocx } from "../helpers/api";
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
-  PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS,
   PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
 } from "../helpers/wait-budgets";
@@ -27,43 +20,6 @@ import {
 } from "../helpers/workspace";
 
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
-
-type EntityFileField = {
-  id: string;
-  propertyId: string;
-  content: { type: string };
-};
-
-type EntityWithFields = {
-  fields: EntityFileField[];
-};
-
-const readEntity = async (
-  request: APIRequestContext,
-  workspaceId: string,
-  entityId: string,
-) =>
-  await apiGet<EntityWithFields>(
-    request,
-    `/entities/${workspaceId}/entity/${entityId}`,
-  );
-
-const findFileFieldForProperty = (
-  entity: EntityWithFields,
-  propertyId: string,
-) =>
-  entity.fields.find(
-    (field) => field.propertyId === propertyId && field.content.type === "file",
-  );
-
-const readDocumentXml = async (docxBuffer: Buffer) => {
-  const zip = await ZipArchive.read(docxBuffer);
-  const documentXml = await zip.entry("word/document.xml")?.text();
-  if (documentXml === undefined) {
-    throw new Error("Saved DOCX is missing word/document.xml");
-  }
-  return documentXml;
-};
 
 test.describe("DOCX upload + inspector", () => {
   let workspace: TestWorkspace | null = null;
@@ -216,120 +172,6 @@ test.describe("DOCX upload + inspector", () => {
       throw new Error("Test workspace was not created");
     }
 
-    const docxBuffer = await readFile(DOCX_PATH);
-    const uploaded = await apiUploadDocx(
-      request,
-      testWorkspace.id,
-      testWorkspace.filePropertyId,
-      {
-        name: "stella-e2e-edit.docx",
-        mimeType: DOCX_MIME_TYPE,
-        buffer: docxBuffer,
-      },
-    );
-
-    const originalEntity = await readEntity(
-      request,
-      testWorkspace.id,
-      uploaded.entityId,
-    );
-    const originalFileField = findFileFieldForProperty(
-      originalEntity,
-      testWorkspace.filePropertyId,
-    );
-    expect(
-      originalFileField,
-      "uploaded file field present on entity",
-    ).toBeTruthy();
-
-    const { cookies } = await request.storageState();
-    await page.context().addCookies(cookies);
-
-    await expect
-      .poll(
-        async () =>
-          await apiStatus(page.request, `/workspaces/${testWorkspace.id}`),
-        {
-          message: "browser context can read the created workspace",
-          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
-        },
-      )
-      .toBe(200);
-
-    const editToken = `E2ESAVETOKEN${String(Date.now())}`;
-    await page.goto(
-      `/workspaces/${testWorkspace.id}/${testWorkspace.viewId}/document` +
-        `?entity=${uploaded.entityId}&field=${originalFileField!.id}&editing=true`,
-      { waitUntil: "domcontentloaded" },
-    );
-
-    await expect(
-      page.locator('[aria-label="Document content"][contenteditable="true"]'),
-    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
-
-    const firstParagraphText = page.locator(".layout-run-text", {
-      hasText: "Stella E2E test document.",
-    });
-    await expect(firstParagraphText).toBeVisible({
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-    });
-
-    await firstParagraphText.click();
-    await page.keyboard.type(editToken);
-    await expect(
-      page.locator(".layout-run-text", { hasText: editToken }),
-    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS });
-
-    const finalizeResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().includes("/desktop-edit-sessions/") &&
-        response.url().endsWith("/finalize"),
-      { timeout: 45_000 },
-    );
-    await page.locator(`a[href="/workspaces/${testWorkspace.id}"]`).click();
-    expect((await finalizeResponse).ok()).toBe(true);
-
-    await expect
-      .poll(
-        async () => {
-          const entity = await readEntity(
-            request,
-            testWorkspace.id,
-            uploaded.entityId,
-          );
-          const fileField = findFileFieldForProperty(
-            entity,
-            testWorkspace.filePropertyId,
-          );
-          return fileField && fileField.id !== originalFileField!.id
-            ? fileField.id
-            : null;
-        },
-        {
-          message: "saved DOCX version appears on the entity",
-          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-        },
-      )
-      .not.toBeNull();
-
-    const latestEntity = await readEntity(
-      request,
-      testWorkspace.id,
-      uploaded.entityId,
-    );
-    const latestFileField = findFileFieldForProperty(
-      latestEntity,
-      testWorkspace.filePropertyId,
-    );
-    expect(latestFileField, "saved file field present on entity").toBeTruthy();
-
-    const savedBuffer = await apiDownloadFileField(
-      request,
-      testWorkspace.id,
-      latestFileField!.id,
-    );
-    const documentXml = await readDocumentXml(savedBuffer);
-    expect(documentXml).toContain(editToken);
+    await verifyDocumentSave({ page, request, workspace: testWorkspace });
   });
 });

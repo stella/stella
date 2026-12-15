@@ -70,6 +70,7 @@ import {
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
+import { SEARCH_MEMORY_TOOL_NAME } from "@/api/handlers/chat/tools/search-memory-tool";
 import {
   createSubagentProposalBuffer,
   projectToolMapForSubagent,
@@ -968,7 +969,10 @@ describe("chat tool schemas", () => {
       buildFullCoverageChatTools(
         rawThirdPartyBoundary,
         createChatRefRegistry(),
-        { protocolVersion, status: "connected" },
+        {
+          protocolVersion,
+          status: "connected",
+        },
       ),
     ).not.toHaveProperty(BROWSER_CONTROL_TOOL_NAME);
   });
@@ -1039,14 +1043,63 @@ describe("chat tool schemas", () => {
         registryDispatch: BUSINESS_REGISTRY_DISPATCH,
       });
       expect(REMEMBER_TOOL_NAME in tools).toBe(invited);
+      expect(SEARCH_MEMORY_TOOL_NAME in tools).toBe(invited);
     }
+    const invitedSnapshot = createFeatureAccessSnapshot({
+      organizationId,
+      userId,
+      decisions: new Map([
+        [
+          AI_MEMORY_FEATURE_ID,
+          decideFeatureAccess({
+            registry: FEATURE_REGISTRY,
+            featureId: AI_MEMORY_FEATURE_ID,
+            organizationId,
+            userId,
+            membership: true,
+            user: { email: "member@example.test", emailVerified: true },
+            grants: {
+              [AI_MEMORY_FEATURE_ID]: [
+                { type: "organization", organizationId },
+              ],
+            },
+          }),
+        ],
+      ]),
+    });
+    // "Use memory in answers" off takes the remember tools away even where
+    // the feature is on; persisted calls still validate.
+    expect(
+      getChatToolsWithPin({
+        ...baseArgs,
+        memoryEnabled: undefined,
+        memoryInAnswers: false,
+        featureAccessSnapshot: invitedSnapshot,
+        pinServerValidatedWorkspaceId: () => true,
+        registryDispatch: BUSINESS_REGISTRY_DISPATCH,
+      }),
+    ).not.toHaveProperty(REMEMBER_TOOL_NAME);
+    expect(
+      getChatTools({
+        ...baseArgs,
+        memoryInAnswers: false,
+        purpose: CHAT_TOOL_SET_PURPOSE.validation,
+      }),
+    ).toHaveProperty(REMEMBER_TOOL_NAME);
     expect(getChatTools(baseArgs)).not.toHaveProperty(REMEMBER_TOOL_NAME);
+    expect(getChatTools(baseArgs)).not.toHaveProperty(SEARCH_MEMORY_TOOL_NAME);
     expect(
       getChatTools({
         ...baseArgs,
         purpose: CHAT_TOOL_SET_PURPOSE.validation,
       }),
     ).toHaveProperty(REMEMBER_TOOL_NAME);
+    expect(
+      getChatTools({
+        ...baseArgs,
+        purpose: CHAT_TOOL_SET_PURPOSE.validation,
+      }),
+    ).toHaveProperty(SEARCH_MEMORY_TOOL_NAME);
   });
 
   test("registers the folio-agents read_document/find_text tools only when the file-overlay docx client is active", () => {

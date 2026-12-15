@@ -658,12 +658,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/web/src/components/chat/message-export-menu.tsx",
-    class: "operator-configured-infrastructure",
-    reason: "Downloads chat exports from API-issued storage URLs.",
-    transports: ["module:@stll/fetch"],
-  },
-  {
     path: "apps/web/src/components/docx/use-edit-session.ts",
     class: "operator-configured-infrastructure",
     reason: "Downloads edit-session documents from API-issued storage URLs.",
@@ -848,12 +842,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx",
     class: "operator-configured-infrastructure",
     reason: "Uploads extraction source documents to API-issued storage URLs.",
-    transports: ["module:@stll/fetch"],
-  },
-  {
-    path: "apps/web/src/components/billing/invoice-pdf-download-button.tsx",
-    class: "operator-configured-infrastructure",
-    reason: "Downloads invoice PDFs from API-issued storage URLs.",
     transports: ["module:@stll/fetch"],
   },
   {
@@ -1126,10 +1114,6 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/organization-settings/sso/test-provider.ts",
     reason: "Issues request authority for OIDC discovery metadata validation.",
-  },
-  {
-    path: "apps/api/src/handlers/case-law/public-routes.ts",
-    reason: "Direct boundary for public case-law reads.",
   },
   {
     path: "apps/api/src/handlers/chat/send-message.ts",

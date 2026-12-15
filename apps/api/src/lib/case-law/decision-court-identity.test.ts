@@ -14,6 +14,7 @@ import {
 
 import { COURT_DIRECTORY_JURISDICTIONS } from "@/api/lib/case-law/decision-court-id-sql";
 import {
+  COURT_IDENTITY_MODE,
   resolveDecisionCourt,
   resolveDecisionCourtId,
 } from "@/api/lib/case-law/decision-court-identity";
@@ -145,4 +146,21 @@ test("a directory court id is exact, accepted, and agrees with the stored name",
     );
   }
   expect(US_REJECTED_COURT_IDS.length).toBeGreaterThan(0);
+});
+
+test("every declared jurisdiction accounts for how a decision acquires its court id", () => {
+  for (const country of CASE_LAW_JURISDICTIONS) {
+    const mode = COURT_IDENTITY_MODE[country];
+    expect(mode === "printed_directory").toBe(
+      isPrintedCourtJurisdiction(country),
+    );
+    expect(mode === "id_directory").toBe(
+      COURT_DIRECTORY_JURISDICTIONS.some((code) => code === country),
+    );
+    if (mode === "no_directory_yet") {
+      expect(resolveDecisionCourt({ country, court: "Court" })).toEqual(
+        Result.ok({ court: "Court", courtId: null }),
+      );
+    }
+  }
 });

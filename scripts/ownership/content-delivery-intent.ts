@@ -13,6 +13,11 @@ export default {
     names: ["markContentDeliveryIntent"],
     allowed: [
       {
+        path: "apps/api/src/handlers/contacts/selection/export.ts",
+        reason:
+          "Records delivery of generated CSV embedded in a structured capability response.",
+      },
+      {
         path: "apps/api/src/handlers/files/redeem-delivery.ts",
         reason:
           "Records intent when an issued file grant redirects to object storage.",

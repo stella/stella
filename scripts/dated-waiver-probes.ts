@@ -395,7 +395,14 @@ export const removeWaiver = (
     ),
   }));
 
-export type ProbeResult = { passed: boolean; output: string };
+/**
+ * `answered: false` is a sample that says nothing about the waiver: its command
+ * never ran, or the shared budget cut it off. It is neither a pass nor a
+ * failure, so it opens no task and publishes no removal.
+ */
+export type ProbeResult =
+  | { passed: boolean; answered?: true; output: string }
+  | { passed: false; answered: false; output: string };
 /**
  * A stop signal reached the run while a probe was active. The probe has
  * settled; the run ends with the signal's exit code instead of recording a
@@ -420,6 +427,60 @@ export const PROBE_PHASE_BUDGET_MS = 45 * 60_000;
 export const PROBE_TIMEOUT_MS = 10 * 60_000;
 const BUDGET_EXHAUSTED_OUTPUT =
   "Probe phase budget exhausted; no command was launched.";
+/** Documentation probes run before the shared budget starts, for this long. */
+export const DOC_PHASE_BUDGET_MS = 10 * 60_000;
+/** The request's own 30 s timeout, plus starting the process. */
+export const DOC_PROBE_TIMEOUT_MS = 60_000;
+
+type DocumentationPhaseExecute = (options: {
+  command: readonly string[];
+  timeoutMs: number;
+}) => Promise<ProbeResult>;
+
+/**
+ * Bounds the documentation probes of one run. Each is a short request, so the
+ * phase needs no fair share per sample, only an end.
+ */
+export const createDocumentationPhase = ({
+  now = () => performance.now(),
+}: { now?: () => number } = {}) => {
+  let spentMs = 0;
+  return {
+    run: async (
+      command: readonly string[],
+      execute: DocumentationPhaseExecute,
+    ): Promise<ProbeResult> => {
+      const remainingMs = Math.floor(DOC_PHASE_BUDGET_MS - spentMs);
+      if (remainingMs <= 0) {
+        return {
+          passed: false,
+          answered: false,
+          output: BUDGET_EXHAUSTED_OUTPUT,
+        };
+      }
+      const started = now();
+      const result = await execute({
+        command,
+        timeoutMs: Math.min(DOC_PROBE_TIMEOUT_MS, remainingMs),
+      });
+      spentMs += now() - started;
+      return result;
+    },
+  };
+};
+
+/**
+ * A command that outlasts the per-command ceiling answered: it is too slow to
+ * pass. One cut off earlier, by the budget it shares, did not.
+ */
+export const timedOutSample = (
+  timeoutMs: number,
+  output: string,
+): ProbeResult =>
+  timeoutMs >= PROBE_TIMEOUT_MS
+    ? { passed: false, output }
+    : { passed: false, answered: false, output };
+
 type ExecuteProbeOptions = { command: readonly string[]; timeoutMs: number };
 type CreateProbeBudgetOptions = { attempts: number; now?: () => number };
 
@@ -450,14 +511,18 @@ export const createProbeBudget = ({
             )
           : 0;
       if (timeoutMs <= 0) {
-        return { passed: false, output: BUDGET_EXHAUSTED_OUTPUT };
+        return {
+          passed: false,
+          answered: false,
+          output: BUDGET_EXHAUSTED_OUTPUT,
+        };
       }
       const result = await execute({ command, timeoutMs });
       if (now() >= Math.min(deadline, started + timeoutMs)) {
-        return {
-          passed: false,
-          output: `Probe timed out after ${timeoutMs}ms.\n${result.output}`,
-        };
+        return timedOutSample(
+          timeoutMs,
+          `Probe timed out after ${timeoutMs}ms.\n${result.output}`,
+        );
       }
       return result;
     },
@@ -510,11 +575,16 @@ export const runWaiverProbe = async (
       }
       results.push({
         passed: false,
+        answered: false,
         output: "Failed to execute probe command.",
       });
       continue;
     }
     const receipt = result.value;
+    if (receipt.answered === false) {
+      results.push(receipt);
+      continue;
+    }
     let executedTest = true;
     const selects = receiptSelector(entry);
     if (selects !== undefined) {
@@ -545,17 +615,26 @@ export const runWaiverProbe = async (
   // Only a documentation waiver can confirm its own premise, and only when
   // every sample got the exact absence receipt: an error, timeout or any
   // other status stays red, so it reports instead of renewing.
-  const absent =
+  const confirmsAbsence = (result: ProbeResult): boolean =>
     entry.kind === "no-llms-txt" &&
-    results.length === entry.probe.attempts &&
-    results.every(
-      (result) => !result.passed && isDocAbsentReceipt(result.output),
-    );
-  let status: "green" | "absent" | "red" = "red";
+    !result.passed &&
+    result.answered !== false &&
+    isDocAbsentReceipt(result.output);
+  const absent =
+    results.length === entry.probe.attempts && results.every(confirmsAbsence);
+  let status: "green" | "absent" | "red" | "unanswered" = "red";
   if (passed === entry.probe.attempts) {
     status = "green";
   } else if (absent) {
     status = "absent";
+  } else if (
+    results.every(
+      (result) =>
+        result.passed || result.answered === false || confirmsAbsence(result),
+    ) &&
+    results.some((result) => !result.passed && result.answered === false)
+  ) {
+    status = "unanswered";
   }
   return {
     status,

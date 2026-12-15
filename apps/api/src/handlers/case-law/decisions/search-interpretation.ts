@@ -1,13 +1,16 @@
+import { panic } from "better-result";
 import type * as v from "valibot";
 
 import {
   type DecisionQueryIntent,
   isWholeEntryIdentifier,
 } from "@stll/api-contract/decision-query-intent";
-import type {
-  CaseLawHitOrder,
-  CaseLawSearchWarning,
-  SearchPhaseState,
+import {
+  type CaseLawHitOrder,
+  type CaseLawSearchWarning,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PHASE_NOT_DUE,
+  type SearchPhaseCompletion,
 } from "@stll/api-contract/search";
 import { functionWordsFor } from "@stll/legal-morphology/function-words";
 
@@ -214,7 +217,7 @@ type SearchAnswerOptions = {
    */
   countsResultSet: boolean;
   /** How the partial-match phase ended; `not_due` when it had no place here. */
-  partialMatches?: SearchPhaseState;
+  partialMatches?: SearchPhaseCompletion;
   /** Per-word decision counts, when few decisions hold every word. */
   termDecisionCounts?: TermDecisionCounts | null;
   /** The order the page's hits are in; passage pages tier by construction. */
@@ -229,6 +232,21 @@ export type SearchAnswer = {
   warnings: CaseLawSearchWarning[];
 };
 
+/** Whether the partial-match phase left nothing unread. */
+const partialMatchesAllRead = (phase: SearchPhaseCompletion): boolean => {
+  switch (phase.state) {
+    case "not_due":
+      return true;
+    case "skipped":
+      return false;
+    case "finished":
+      return phase.outcome.type === SEARCH_PAGINATION_COMPLETE.type;
+    default:
+      phase satisfies never;
+      return panic("Unhandled search phase state");
+  }
+};
+
 /**
  * The fields every answer carries beside its page. One builder, so the two
  * providers cannot describe the same request differently.
@@ -239,7 +257,7 @@ export const searchAnswer = ({
   hitCount,
   partialHitCount = 0,
   countsResultSet,
-  partialMatches = "not_due",
+  partialMatches = SEARCH_PHASE_NOT_DUE,
   termDecisionCounts = null,
   hitOrder = "all_words_first",
 }: SearchAnswerOptions): SearchAnswer => ({
@@ -252,9 +270,11 @@ export const searchAnswer = ({
     partialHitCount,
     hitOrder,
     filters: narrowingFilters(body),
-    // With the partial matches unread, an empty page has not shown that
-    // nothing matched.
+    // With partial matches unread, or a partial pass that stopped before it
+    // read them all, an empty page has not shown that nothing matched.
     emptyResultSet:
-      countsResultSet && hitCount === 0 && partialMatches !== "skipped",
+      countsResultSet &&
+      hitCount === 0 &&
+      partialMatchesAllRead(partialMatches),
   }),
 });

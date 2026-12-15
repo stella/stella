@@ -16,6 +16,10 @@ set -euo pipefail
 
 sha=${1:-}
 release_ref=${2:-}
+# The release pull request is open, or it merged after origin/main was fetched:
+# the source is not refused, it is not on this main yet. Every other outcome
+# but success exits 1.
+NOT_ON_MAIN_YET=3
 refuse() {
   echo "::error::$1" >&2
   exit 1
@@ -55,14 +59,28 @@ release_pull=$(jq -er --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" '
   then "\(.[0].merge_commit_sha | strings) \(.[0].head.sha | strings)"
   else empty
   end' <<< "$pulls" 2>/dev/null) || release_pull=''
+if [[ -z "$release_pull" ]] && jq -e --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" '
+  type == "array" and length == 1
+    and .[0].state == "open"
+    and .[0].merged_at == null
+    and .[0].base.ref == "main"
+    and .[0].base.repo.full_name == $repo
+    and .[0].head.ref == $branch
+    and .[0].head.repo.full_name == $repo
+  ' <<< "$pulls" >/dev/null 2>&1; then
+  echo "::notice::Release source ${sha} waits for the open pull request of ${branch}."
+  exit "$NOT_ON_MAIN_YET"
+fi
 merge_commit=${release_pull%% *}
 pull_head=${release_pull#* }
 
 carried="Release source ${sha} is not carried by protected main through ${branch}."
 [[ "$merge_commit" =~ ^[0-9a-f]{40}$ && "$pull_head" =~ ^[0-9a-f]{40}$ ]] \
   || refuse "$carried"
-git merge-base --is-ancestor "$merge_commit" "refs/remotes/${main}" 2>/dev/null \
-  || refuse "$carried"
+if ! git merge-base --is-ancestor "$merge_commit" "refs/remotes/${main}" 2>/dev/null; then
+  echo "::notice::The fetched ${main} does not have the merge of ${branch} yet."
+  exit "$NOT_ON_MAIN_YET"
+fi
 if [[ "$pull_head" == "$sha" ]]; then
   exit 0
 fi

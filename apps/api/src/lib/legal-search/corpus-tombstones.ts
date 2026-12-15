@@ -127,10 +127,35 @@ export const prefetchCorpusTombstones = async (
   locations: readonly string[],
   read: CorpusTombstoneReader,
 ): Promise<CorpusTombstoneReader> => {
-  let primed = new Set(packedAddresses(locations));
+  const packed = [...new Set(packedAddresses(locations))];
   // A prime over no packed address has no question to ask, so it asks none:
   // a caller with nothing to read must not depend on the table being up.
-  let denied = primed.size === 0 ? new Set<string>() : await read([...primed]);
+  return primedCorpusTombstoneReader({
+    locations: packed,
+    denied: packed.length === 0 ? new Set() : await read(packed),
+    read,
+  });
+};
+
+type PrimedCorpusTombstoneOptions = {
+  locations: readonly string[];
+  /** The table's answer for `locations`, which the caller has just read. */
+  denied: ReadonlySet<string>;
+  read: CorpusTombstoneReader;
+};
+
+/**
+ * {@link prefetchCorpusTombstones} for a caller that already asked, such as
+ * an admission that reads the table beside the rows it admits. The answer is
+ * reused from now, so it must be handed over as soon as it is read.
+ */
+export const primedCorpusTombstoneReader = ({
+  locations,
+  denied: answered,
+  read,
+}: PrimedCorpusTombstoneOptions): CorpusTombstoneReader => {
+  let primed = new Set(packedAddresses(locations));
+  let denied = answered;
   let primedAtMs = Temporal.Now.instant().epochMilliseconds;
   return async (asked) => {
     const packed = packedAddresses(asked);

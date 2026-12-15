@@ -382,9 +382,9 @@
     "diagramUnavailable": "Não foi possível exibir este diagrama. O código-fonte está abaixo.",
     "dictate": "Ditar",
     "dictationDenied": "O ditado precisa do microfone. Permita para este site no seu navegador.",
-    "dictationNoMicrophone": "Nenhum microfone foi encontrado. Conecte um microfone e tente novamente.",
     "dictationFailed": "Não foi possível transcrever a gravação. Tente de novo.",
     "dictationFinish": "Concluir ditado",
+    "dictationNoMicrophone": "Nenhum microfone foi encontrado. Conecte um microfone e tente novamente.",
     "dictationSilent": "Nenhuma fala foi ouvida.",
     "dictationTranscribing": "Transcrevendo…",
     "documentPassageCitation": "Abrir o documento no trecho citado",
@@ -632,6 +632,13 @@
       "dismiss": "Ocultar aviso de conexão",
       "stoppedWorking": "Sua conexão com <name>{server}</name> parou de funcionar.",
       "waitingApproval": "Sua conexão com <name>{server}</name> está aguardando aprovação."
+    },
+    "memoryAttribution": {
+      "forget": "Esquecer",
+      "referenced": "Referenciada",
+      "title": "Memória usada nesta resposta",
+      "trigger": "Memória ({count})",
+      "unavailable": "Esta memória não está mais disponível."
     },
     "mention": {
       "category": {
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Pesquisando casos",
       "search-all-past-chats": "Pesquisar em todos os chats",
       "search-chat-history": "Pesquisando no histórico do chat",
+      "search-memory": "Pesquisando na memória",
       "search-past-chats": "Pesquisando chats anteriores",
       "set_field_value": "Definir valor do campo",
       "set_practice_jurisdictions": "Definir jurisdições de atuação",
@@ -1224,6 +1232,8 @@
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
     "restoredToast": "Memória restaurada",
+    "searchEmpty": "Nada na memória corresponde a “{query}”.",
+    "searchPlaceholder": "Pesquisar na memória…",
     "sources": {
       "extracted": "Extraído",
       "tool": "Ferramenta",
@@ -1239,6 +1249,8 @@
       "matter": "Este caso",
       "mine": "Minhas notas"
     },
+    "useInAnswers": "Usar a memória nas respostas",
+    "useInAnswersDescription": "O assistente se apoia na memória salva e pode salvar ou sugerir novas memórias. Desativado, não faz nenhuma das duas coisas.",
     "views": {
       "archived": "Arquivadas"
     }

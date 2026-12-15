@@ -1,10 +1,10 @@
 import * as v from "valibot";
 
+import { readsSharedPublicLawCorpus } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import {
-  readsSharedPublicLawCorpus,
-  STORED_ONLY_DOCUMENT_HYDRATION,
-} from "@/api/handlers/case-law/decisions/get-deferred-document";
-import { verifyDecisionQuotation } from "@/api/handlers/case-law/decisions/quotes/verification";
+  CANNOT_VERIFY_TEXT_STATES,
+  verifyDecisionQuotation,
+} from "@/api/handlers/case-law/decisions/quotes/verification";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -19,7 +19,7 @@ import { defineMcpToolSet } from "./tool-types";
 import type { TypedMcpToolHandler } from "./tool-types";
 import {
   handlerStatusOf,
-  notFoundResult,
+  legalNotFound,
   structuredErrorResult,
   toolDataResult,
   validationErrorResult,
@@ -134,13 +134,7 @@ export const verifyQuoteOutputSchema = v.variant("status", [
     status: v.literal("cannot_verify"),
     verified: v.literal(false),
     decisionId: decisionIdSchema,
-    textState: v.picklist([
-      "pending",
-      "unavailable",
-      "withheld",
-      "failed",
-      "empty",
-    ]),
+    textState: v.picklist(CANNOT_VERIFY_TEXT_STATES),
     hint: boundedString(512),
   }),
   v.object({
@@ -202,14 +196,22 @@ const handleVerifyQuote: TypedMcpToolHandler<
     locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
     citationsCursor: null,
     caller: "attributed",
-    documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
     surface: "identity",
   });
   if (read === null || handlerStatusOf(read)?.code === 404) {
-    return notFoundResult(
-      "Decision not found",
-      "Pass decisionId from search_case_law or resolve_case_law_decision.",
-    );
+    return legalNotFound({
+      message: "Decision not found",
+      hint: "Pass decisionId from search_case_law or resolve_case_law_decision.",
+      legalAnswer: {
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: decisionId,
+          asOf: null,
+          completeness: "unchecked",
+        },
+      },
+    });
   }
   if (!isReadCaseLawDecisionSuccess(read)) {
     return structuredErrorResult({

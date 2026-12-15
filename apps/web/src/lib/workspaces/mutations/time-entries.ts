@@ -10,8 +10,13 @@ import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
-import { useResourceMutation } from "@/lib/workspace-realtime";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeApprovalsKeys } from "@/lib/workspaces/queries/time-approvals";
@@ -123,20 +128,26 @@ type CreateTimeEntryVars = {
 };
 
 export const useCreateTimeEntry = () => {
+  const queryClient = useQueryClient();
   const analytics = useAnalytics();
 
-  return useResourceMutation({
-    resource: { mutation: "createTimeEntry" },
-    mutationFn: async ({
-      workspaceId,
-      workItemId,
-      ...body
-    }: CreateTimeEntryVars) => {
-      await createTimeEntry(workspaceId, {
-        ...body,
-        ...(workItemId && { workItemId }),
-      });
+  const create = resourceMutation({
+    mutation: "createTimeEntry",
+    queryClient,
+    mutationFn: async (
+      { workspaceId, workItemId, ...body }: CreateTimeEntryVars,
+      replayRequest: IdempotentRequest,
+    ) => {
+      await createTimeEntry(
+        workspaceId,
+        { ...body, ...(workItemId && { workItemId }) },
+        replayRequest,
+      );
     },
+  });
+  return useIdempotentMutation({
+    mutationFn: async (variables: CreateTimeEntryVars, replayRequest) =>
+      await create(variables, replayRequest),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useCreateTimeEntry:failure",
@@ -215,13 +226,22 @@ type DecideTimeSuggestionVars = {
 };
 
 export const useDecideTimeSuggestion = () => {
+  const queryClient = useQueryClient();
   const analytics = useAnalytics();
 
-  return useResourceMutation({
-    resource: { mutation: "decideTimeSuggestion" },
-    mutationFn: async ({ workspaceId, ...body }: DecideTimeSuggestionVars) => {
-      await decideTimeSuggestion(workspaceId, body);
+  const decide = resourceMutation({
+    mutation: "decideTimeSuggestion",
+    queryClient,
+    mutationFn: async (
+      { workspaceId, ...body }: DecideTimeSuggestionVars,
+      replayRequest: IdempotentRequest,
+    ) => {
+      await decideTimeSuggestion(workspaceId, body, replayRequest);
     },
+  });
+  return useIdempotentMutation({
+    mutationFn: async (variables: DecideTimeSuggestionVars, replayRequest) =>
+      await decide(variables, replayRequest),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useDecideTimeSuggestion:failure",

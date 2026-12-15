@@ -426,10 +426,12 @@
         "publishedOnWeb": "Im Web veröffentlicht"
       },
       "statutes": "Anwendbare Vorschriften",
+      "textLeftCorpus": "Diese Entscheidung ist hier nicht mehr verfügbar",
       "textNotYetAvailable": "Das Gericht hat den Entscheidungstext nicht veröffentlicht, oder er ist hier noch nicht verfügbar.",
       "textPending": "Der Entscheidungstext wird noch abgerufen",
       "textReadFailed": "Der Entscheidungstext konnte nicht geladen werden",
       "textUnavailable": "Für diese Entscheidung liegt kein Text vor",
+      "textWithheld": "Die Bedingungen der Quelle erlauben nicht, diesen Text hier anzuzeigen",
       "unnumberedParagraphReference": "Absatz ohne Nummer",
       "versionAtDecisionDateInferred": "Fassung zum Entscheidungsdatum (abgeleitet)",
       "versionBasisInferredCompact": "Entscheidungsdatum · abgeleitet",

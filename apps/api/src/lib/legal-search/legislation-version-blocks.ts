@@ -263,16 +263,41 @@ const readVersionAstPayload = async ({
   }
 };
 
-/** Invalid stored structure leaves the version's independent text readable. */
+/**
+ * Invalid stored structure is an error the caller handles, not a missing
+ * value: the version's independent text may still be readable.
+ */
 const readRecoverableVersionAst = async (
   options: ReadVersionAstPayloadOptions,
 ) =>
-  (
-    await readCorpusForRecovery({
-      documentId: options.row.id,
-      read: async () => await readVersionAstPayload(options),
-    })
-  ).unwrapOr(null);
+  await readCorpusForRecovery({
+    documentId: options.row.id,
+    read: async () => await readVersionAstPayload(options),
+  });
+
+/**
+ * What a read of one version's structure found. Only `blocks` can say that a
+ * provision is not in the version.
+ */
+export type VersionStructure =
+  | { type: "blocks"; blocks: readonly Block[] }
+  /** The version is held without blocks, for example as plain text. */
+  | { type: "no-blocks" }
+  /** Structure is stored, but no reader of it can read it. */
+  | { type: "unreadable" };
+
+const versionStructure = (
+  ast: Result<DocumentAst | EmptyAst | null, unknown>,
+): VersionStructure => {
+  if (ast.isErr()) {
+    return { type: "unreadable" };
+  }
+  return ast.value !== null &&
+    "blocks" in ast.value &&
+    ast.value.blocks.length > 0
+    ? { type: "blocks", blocks: ast.value.blocks }
+    : { type: "no-blocks" };
+};
 
 export const readVersionAst = async (options: ReadVersionAstOptions) =>
   await readRecoverableVersionAst({
@@ -287,13 +312,10 @@ export const readVersionAst = async (options: ReadVersionAstOptions) =>
       }),
   });
 
-/** One version's parsed blocks; see {@link readVersionAst}. */
+/** One version's structure; see {@link readVersionAst}. */
 export const readVersionBlocks = async (
   options: ReadVersionAstOptions,
-): Promise<readonly Block[]> => {
-  const ast = await readVersionAst(options);
-  return ast !== null && "blocks" in ast ? ast.blocks : [];
-};
+): Promise<VersionStructure> => versionStructure(await readVersionAst(options));
 
 // A comparison batch retains at most 512 MiB of decoded payloads; the AST
 // cache's own heap budget cannot bound values retained by a caller.
@@ -310,10 +332,9 @@ class VersionChangePayloadTooLargeError extends TaggedError(
 }> {}
 const VERSION_CHANGE_OBJECT_CONCURRENCY = 2;
 
-export type VersionChangePayload =
-  | { type: "blocks"; blocks: readonly Block[]; payloadRevision: bigint }
-  | { type: "no-blocks"; payloadRevision: bigint }
-  | { type: "unreadable"; payloadRevision: bigint };
+export type VersionChangePayload = VersionStructure & {
+  payloadRevision: bigint;
+};
 
 type ReadVersionChangePayloadsOptions = {
   db: ScopedDb;
@@ -391,17 +412,7 @@ export const readVersionChangePayloads = async ({
             return panic("Unhandled version comparison payload source");
         }
       })();
-      if (ast.isErr()) {
-        return Result.ok([row.id, { type: "unreadable", payloadRevision }]);
-      }
-      const blocks =
-        ast.value !== null && "blocks" in ast.value ? ast.value.blocks : [];
-      return Result.ok([
-        row.id,
-        blocks.length === 0
-          ? { type: "no-blocks", payloadRevision }
-          : { type: "blocks", blocks, payloadRevision },
-      ]);
+      return Result.ok([row.id, { ...versionStructure(ast), payloadRevision }]);
     },
   });
   return Result.all(payloads).map((entries) => new Map(entries));
@@ -409,7 +420,7 @@ export const readVersionChangePayloads = async ({
 
 type ReadVersionBlocksBatchOptions<T> = Omit<ReadVersionAstOptions, "row"> & {
   rows: readonly LegislationVersionAstRow[];
-  select: (blocks: readonly Block[]) => T;
+  select: (structure: VersionStructure) => T;
 };
 
 /** Share one gated fallback query across every failed object read in the set. */
@@ -462,7 +473,7 @@ export const readVersionBlocksBatch = async <T>({
       });
       return {
         id: row.id,
-        value: select(ast !== null && "blocks" in ast ? ast.blocks : []),
+        value: select(versionStructure(ast)),
       };
     },
   });

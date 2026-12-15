@@ -69,5 +69,7 @@ export type ChatActiveRun = {
   | {
       state: typeof CHAT_ACTIVE_RUN_STATE.needsYou;
       interaction: ChatTurnInteractionType;
+      /** Opaque identity of the pending interaction. */
+      waitId: string;
     }
 );

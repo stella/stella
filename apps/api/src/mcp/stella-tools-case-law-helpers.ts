@@ -8,9 +8,8 @@ import {
   caseLawHitGroup,
   type CaseLawHitOrder,
   type CaseLawSearchWarningCode,
+  mergedScanOutcome,
   SEARCH_PAGE_END,
-  SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   searchPageEnd,
@@ -81,6 +80,7 @@ import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
 } from "@/api/lib/safe-id-boundaries";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import {
   hitInReadingLanguage,
@@ -98,6 +98,7 @@ import { statusCodeToErrorCode } from "@/api/mcp/error-codes";
 import {
   defaultListCaseLawProvisionDecisions,
   isSearchCaseLawSuccess,
+  type SearchCaseLawAnswer,
   type SearchCaseLawSuccess,
 } from "@/api/mcp/public-law-handlers";
 import { createToolContinuation } from "@/api/mcp/public-read-continuation";
@@ -116,7 +117,7 @@ import {
   invalidCursorResult,
   isCaseLawSearchTimeout,
   legalCitationLinkFields,
-  notFoundResult,
+  legalNotFound,
   searchRefusalResult,
   searchToolCallOutcome,
   structuredErrorResult,
@@ -397,7 +398,7 @@ const caseLawSearchFailedResult = (
 };
 
 const readCaseLawSearchAnswer = (
-  answer: Parameters<typeof isSearchCaseLawSuccess>[0],
+  answer: SearchCaseLawAnswer,
   cursor: string | undefined,
 ): CaseLawSearchAnswer => {
   const timeout = caseLawSearchTimeoutResult(answer);
@@ -866,8 +867,8 @@ export const mergedCaseLawSearchCursor = (
 
 /**
  * The merged page's outcome: truncated on the time budget when a phrasing
- * timed out (the page's cursor runs it again), else on the exclusion budget
- * when a phrasing's own page stopped there, else complete.
+ * timed out (the page's cursor runs it again), else the phrasings' own stops
+ * merged by their precedence.
  */
 export const mergedCaseLawPaginationOutcome = (
   pages: readonly CaseLawQueryOutcome[],
@@ -875,22 +876,11 @@ export const mergedCaseLawPaginationOutcome = (
   if (pages.some(({ type }) => type === "timed_out")) {
     return SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
   }
-  if (
-    pages.some(
-      (outcome) =>
-        outcome.type === "page" &&
-        partialMatchesUnread(outcome.page.paginationOutcome),
-    )
-  ) {
-    return SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
-  }
-  return pages.some(
-    (outcome) =>
-      outcome.type === "page" &&
-      outcome.page.paginationOutcome.type === "truncated",
-  )
-    ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-    : SEARCH_PAGINATION_COMPLETE;
+  return mergedScanOutcome(
+    pages.flatMap((outcome) =>
+      outcome.type === "page" ? [outcome.page.paginationOutcome] : [],
+    ),
+  );
 };
 
 export type SearchProvisionArgRead =
@@ -944,10 +934,19 @@ export const readSearchProvision = async ({
   if (!(await readWorkLinked({ jurisdiction: country, provision }))) {
     return {
       type: "refused",
-      result: notFoundResult(
-        `The case-law corpus records no provision links to ${provision.work} yet, so it cannot list the decisions citing ${text}`,
-        `Search for the provision as text instead: omit provision and pass queries, for example ${JSON.stringify([text])}.`,
-      ),
+      result: legalNotFound({
+        message: `The case-law corpus records no provision links to ${provision.work} yet, so it cannot list the decisions citing ${text}`,
+        hint: `Search for the provision as text instead: omit provision and pass queries, for example ${JSON.stringify([text])}.`,
+        legalAnswer: {
+          reason: "no_stored_links",
+          basis: {
+            read: "provision",
+            scope: provision.work,
+            asOf: null,
+            completeness: "unchecked",
+          },
+        },
+      }),
     };
   }
   // A provision-only list is complete by construction: no set to read.
@@ -1074,14 +1073,14 @@ const listCaseLawProvisionPage = async ({
         {
           query: provisionText,
           queryUsed: page.queryUsed,
-          paginationOutcome: page.paginationOutcome,
+          paginationOutcome: toolSearchOutcome(page.paginationOutcome),
           warnings: [...filterWarnings, ...page.warnings],
         },
       ],
       [],
     ),
     nextCursor: page.nextCursor,
-    paginationOutcome: page.paginationOutcome,
+    paginationOutcome: toolSearchOutcome(page.paginationOutcome),
     results: await caseLawSearchResults(merged, args, context),
     total: page.total,
   });

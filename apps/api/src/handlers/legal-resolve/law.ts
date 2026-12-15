@@ -2,7 +2,10 @@ import { panic, TaggedError } from "better-result";
 
 import { normalizeCountry } from "@stll/agent-input";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
+import type {
+  LegalAnswerBasis,
+  LegalResolveResponse,
+} from "@stll/api-contract/legal-resolve";
 import {
   type HungarianActDesignation,
   hungarianDesignationWorkEli,
@@ -58,9 +61,13 @@ import {
 import { todayFor } from "@stll/time";
 
 import type { LawReadAdmission } from "@/api/handlers/legal-resolve/admission";
-import { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli";
+import {
+  resolveStatuteExpression,
+  statuteRefusal,
+} from "@/api/handlers/legislation/by-eli";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
+import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
 import {
   legislationPublicReadDb,
@@ -477,6 +484,21 @@ const gazetteLawGrammar = (profile: LawProfile): LawGrammar => ({
   citedProvisions: (section) => citedProvisions(section, profile.citation),
 });
 
+type ProvisionPreviewRead = Awaited<
+  ReturnType<typeof readProvisionPreviewHandler>
+>;
+
+type CitedProvisionRead =
+  | {
+      type: "found";
+      section: string;
+      preview: Extract<ProvisionPreviewRead, { blocks: unknown }>;
+    }
+  /** Every candidate was looked up in the wording's structure. */
+  | { type: "absent" }
+  /** The wording gave no structure to look in. */
+  | { type: "unchecked"; basis: LegalAnswerBasis };
+
 const createLawResolver =
   (grammar: LawGrammar) =>
   async (
@@ -498,12 +520,21 @@ const createLawResolver =
       today = () => todayFor(legalDayTimeZone(grammar.country)).toString(),
     }: LawDependencies = {},
   ): Promise<LegalResolveResponse> => {
+    // One legal day for the whole answer, also across midnight.
+    const legalDay = today();
+    const asOf = input.asOf ?? legalDay;
+    const actBasis = {
+      read: "act_identifier",
+      scope: grammar.country,
+      asOf,
+      completeness: "unchecked",
+    } as const;
     const act =
       input.citation === undefined
         ? grammar.readStructuredAct(input)
         : await grammar.readCitedAct({
             citation: input.citation,
-            citedOn: input.asOf ?? today(),
+            citedOn: asOf,
             readNamedWorks,
           });
     let eli: string;
@@ -515,11 +546,16 @@ const createLawResolver =
         return { status: "incomplete_identifier", missing: act.missing };
       case "unresolved":
         reportUnresolvedAct(act.actName);
-        return { status: "not_found", reason: "unknown_document" };
+        return {
+          status: "not_found",
+          reason: "unknown_document",
+          basis: actBasis,
+        };
       case "unknown":
         return {
           status: "not_found",
           reason: "unknown_document",
+          basis: actBasis,
           ...(act.hint === undefined ? {} : { hint: act.hint }),
         };
       default:
@@ -531,33 +567,45 @@ const createLawResolver =
     }
     const provisions = grammar.citedProvisions(input.section);
     if (provisions.length === 0) {
-      return { status: "not_found", reason: "unknown_section" };
+      return {
+        status: "not_found",
+        reason: "unparsed_section",
+        basis: {
+          read: "section_parser",
+          scope: eli,
+          asOf,
+          completeness: "unchecked",
+        },
+      };
     }
     const expression = await resolveExpression(
-      { eli, ...(input.asOf === undefined ? {} : { asOf: input.asOf }) },
+      { eli, asOf },
       legislationDb,
       "search",
     );
     if (expression.type !== "expression") {
-      return { status: "not_found", reason: "unknown_document" };
+      if (expression.type === "promulgated-only") {
+        return {
+          status: "not_found",
+          reason: "promulgated_only",
+          basis: {
+            ...wordingBasis({ scope: eli, asOf }),
+            sourceDocument: expression.id,
+          },
+          hint: "Read the original wording with read_statute. No consolidation was selected.",
+        };
+      }
+      const { reason, basis, message } = statuteRefusal(expression);
+      return { status: "not_found", reason, basis, hint: message };
     }
     const anchorScheme = STATUTE_ANCHOR_SCHEMES[grammar.country];
     // The next candidate is asked only when the one before it is missing.
     const readCited = async (
       remaining: readonly CitedProvision[],
-    ): Promise<
-      | {
-          section: string;
-          preview: Extract<
-            Awaited<ReturnType<typeof readPreview>>,
-            { blocks: unknown }
-          >;
-        }
-      | undefined
-    > => {
+    ): Promise<CitedProvisionRead> => {
       const [provision, ...rest] = remaining;
       if (provision === undefined) {
-        return undefined;
+        return { type: "absent" };
       }
       const preview = await readPreview({
         documentId: expression.id,
@@ -570,29 +618,67 @@ const createLawResolver =
       // there: `§ 52 písm. z)` never answers with all of § 52. The block may
       // sit under a container the citation does not name (the Charter's
       // `prilohy-cl_38-odst_2` for `čl. 38 odst. 2`), as the preview reads it.
+      if (!("blocks" in preview)) {
+        const { reason, basis } = preview.response;
+        return reason === "unknown_section"
+          ? await readCited(rest)
+          : { type: "unchecked", basis };
+      }
       const { citedAnchor } = provision;
-      return "blocks" in preview &&
-        (citedAnchor === undefined ||
-          preview.blocks.some(
-            ({ anchorId }) =>
-              anchorId === citedAnchor ||
-              anchorEndsWithPath(anchorScheme, {
-                anchor: anchorId,
-                tail: citedAnchor,
-              }),
-          ))
-        ? { section: provision.section, preview }
+      return citedAnchor === undefined ||
+        preview.blocks.some(
+          ({ anchorId }) =>
+            anchorId === citedAnchor ||
+            anchorEndsWithPath(anchorScheme, {
+              anchor: anchorId,
+              tail: citedAnchor,
+            }),
+        )
+        ? { type: "found", section: provision.section, preview }
         : await readCited(rest);
     };
     const [document, found] = await Promise.all([
-      readDocument(expression.id, legislationDb, "search"),
+      readDocument(expression.id, legislationDb, "search", { asOf }),
       readCited(provisions),
     ]);
     if (!("eli" in document)) {
-      return { status: "not_found", reason: "unknown_document" };
+      return {
+        status: "not_found",
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: eli,
+          sourceDocument: expression.id,
+          asOf,
+          completeness: "partial",
+        },
+      };
     }
-    if (found === undefined) {
-      return { status: "not_found", reason: "unknown_section" };
+    switch (found.type) {
+      case "unchecked":
+        return {
+          status: "not_found",
+          reason: "document_unavailable",
+          basis: { ...found.basis, scope: eli, asOf },
+          hint: "The provision was not checked in this wording. Read its text with read_statute.",
+        };
+      case "absent":
+        return {
+          status: "not_found",
+          reason: "unknown_section",
+          basis: {
+            read: "provision",
+            scope: eli,
+            sourceDocument: expression.id,
+            asOf,
+            completeness: "complete",
+          },
+        };
+      case "found":
+        break;
+      default:
+        found satisfies never;
+        return panic("Unknown cited provision read");
     }
     const { preview } = found;
     const inForce = {
@@ -612,7 +698,11 @@ const createLawResolver =
           preview.url ??
           panic("Resolved public-law provision has no reader URL"),
         inForce,
-        versionStatus: versionStatusOn(inForce.from, inForce.to, today()),
+        wordingCheck: document.wordingCheck,
+        versionStatus:
+          document.wordingCheck === "date_unchecked"
+            ? "date_unchecked"
+            : versionStatusOn(inForce.from, inForce.to, legalDay),
         blocks: preview.blocks,
       },
     };

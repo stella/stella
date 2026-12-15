@@ -120,6 +120,8 @@ const statute = {
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,
+  // Addressed by document id: the read tests no date.
+  wordingCheck: "date_unchecked",
   allowsDerivedAi: true,
   citationCaseCount: null,
   country: "CZE",

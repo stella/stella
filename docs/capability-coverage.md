@@ -146,6 +146,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `contacts.sanctions.monitoring.update` | write | stella:contacts_write | — | generic invoke → `stella capability contacts sanctions-monitoring-update` |
 | `contacts.sanctions.reviews.update` | write | stella:contacts_write | — | generic invoke → `stella capability contacts sanctions-reviews-update` |
 | `contacts.search` | read | stella:read | — | generic invoke → `stella capability contacts search` |
+| `contacts.selection.export` | read | stella:read | — | generic invoke → `stella capability contacts selection-export` |
 | `contacts.update` | write | stella:contacts_write | — | covered by `save_contact` |
 
 ## data-exports
@@ -904,7 +905,7 @@ mechanics, and similar), not gaps in coverage.
 | --- | --- |
 | account_lifecycle | 7 |
 | agent_autonomy_ceiling | 4 |
-| assistant_chat | 28 |
+| assistant_chat | 30 |
 | auth_plumbing | 66 |
 | billing_ui | 1 |
 | chat_thread_ui | 43 |

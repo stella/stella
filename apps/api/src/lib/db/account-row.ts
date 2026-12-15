@@ -1,6 +1,10 @@
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
+
+import { isUiLocale } from "@stll/locales";
+import type { UiLocale } from "@stll/locales";
 
 import { account, member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
@@ -45,6 +49,27 @@ const ACCOUNT_PROFILE_PROJECTION = {
   createdAt: user.createdAt,
   updatedAt: user.updatedAt,
 } as const;
+
+/**
+ * Whether chat may use this person's memory (`user.memory_in_answers`): read
+ * memories into answers, save new ones and mark what they write for
+ * suggestions. An account the caller cannot see reads as off.
+ */
+export const memoryInAnswersSql = (userId: SafeId<"user">): SQL<boolean> =>
+  sql<boolean>`coalesce((select ${user.memoryInAnswers} from ${user} where ${user.id} = ${userId}), false)`;
+
+/** `memoryInAnswersSql` read on its own. */
+export const readMemoryInAnswers = async (
+  database: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+): Promise<boolean> => {
+  const rows = await database
+    .select({ enabled: user.memoryInAnswers })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  return rows.at(0)?.enabled === true;
+};
 
 /** Reads only one account's profile through the account-row owner. */
 export const readAccountProfileForExport = async (
@@ -273,6 +298,7 @@ const ACCOUNT_ROW_ERASURE = {
   timezoneId: "kept",
   preferredName: "written",
   readerAnswerLanguage: "kept",
+  memoryInAnswers: "kept",
   wordEditShortcut: "written",
   userShortcuts: "written",
   guideProgress: "written",
@@ -391,4 +417,22 @@ export const readAccountEmailUndeliverable = async (
     userId: row.id,
     reason: v.parse(undeliverableReasonSchema, row.reason),
   };
+};
+
+/**
+ * The language this person's reader answers are written in when the request
+ * names none (`user.reader_answer_language`). Undefined when they chose the
+ * document's language, never chose, or the stored value is not a UI locale.
+ */
+export const readReaderAnswerLocale = async (
+  database: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+): Promise<UiLocale | undefined> => {
+  const rows = await database
+    .select({ readerAnswerLanguage: user.readerAnswerLanguage })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const stored: unknown = rows.at(0)?.readerAnswerLanguage;
+  return isUiLocale(stored) ? stored : undefined;
 };

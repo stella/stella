@@ -209,6 +209,8 @@ test("a close after a settled run still reports the backend it did not release",
       throw new RangeError("outside range");
     });
     expect(await rejectionOf(failed)).toBe(failure);
+    // The same object, so a caller can tell the release from the work.
+    expect(session.releaseFailure()).toBe(failure);
     healRelease();
     // A later healthy borrow neither hides the failure nor is left open.
     await session.run(signal, async (_, entry) => {

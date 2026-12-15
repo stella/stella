@@ -393,6 +393,18 @@ const watchWorkerTermination = ({
   });
 };
 
+// The image installs the launcher with the bundled workers. A missing
+// launcher is a start failure in that layout.
+export const documentWorkerCommand = (workerPath: string, args: string[]) => [
+  workerPath.startsWith("/app/runtime/workers/")
+    ? "/usr/local/bin/document-worker"
+    : "bun",
+  "run",
+  "--no-env-file",
+  workerPath,
+  ...args,
+];
+
 /**
  * Starts a worker. A launch can throw (out of descriptors or processes, an
  * argument the OS refuses), and that is a worker failure like any other.
@@ -400,7 +412,7 @@ const watchWorkerTermination = ({
 const spawn = ({ args, env, stdin, workerPath }: SpawnWorkerProcessOptions) =>
   Result.try({
     try: () =>
-      Bun.spawn(["bun", "run", "--no-env-file", workerPath, ...args], {
+      Bun.spawn(documentWorkerCommand(workerPath, args), {
         stdin,
         stdout: "pipe",
         stderr: "pipe",

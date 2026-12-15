@@ -49,6 +49,7 @@ import {
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
 import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
+import { decisionBasis } from "@/api/lib/legal-search/legal-answer-basis";
 import { buildCaseLawDecisionUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { LIMITS } from "@/api/lib/limits";
 import { toPlainCorpusText } from "@/api/mcp/tool-utils";
@@ -100,23 +101,27 @@ const decisionText = (
   if (content?.status !== "read") {
     return { status: "unavailable" };
   }
-  if (content.textAccess === "readable") {
-    // A published decision can be readable yet bodyless (redacted or not
-    // yet fetched); that is missing text, not an empty decision.
-    const document = parseCachedDecisionAst(content.ast);
-    if (document === null || document.blocks.length === 0) {
+  switch (content.textAccess) {
+    case "unavailable":
       return { status: "unavailable" };
+    case "withheld":
+      return { status: "withheld", reason: "licence" };
+    case "readable": {
+      // Top matter without a printed body is missing text, not an empty
+      // decision.
+      const document = parseCachedDecisionAst(content.ast);
+      const plainText =
+        document === null
+          ? null
+          : toPlainCorpusText({ blocks: document.blocks, fulltext: null });
+      return plainText === null || plainText === ""
+        ? { status: "unavailable" }
+        : { status: "readable", charCount: plainText.length };
     }
-    const plainText = toPlainCorpusText({
-      blocks: document.blocks,
-      fulltext: null,
-    });
-    if (plainText === null) {
-      return { status: "unavailable" };
-    }
-    return { status: "readable", charCount: plainText.length };
+    default:
+      content satisfies never;
+      return panic("Unhandled decision text access");
   }
-  return { status: "withheld", reason: "licence" };
 };
 
 /**
@@ -304,7 +309,12 @@ const answerCutRead = ({
     elsewhere.length === 0 ? {} : { otherCourtCandidates: elsewhere };
   return offered.length > 0
     ? { ...ambiguousDecisionCandidates(offered, "truncated"), ...withElsewhere }
-    : { status: "not_found", reason: "no_exact_identity", ...withElsewhere };
+    : {
+        status: "not_found",
+        basis: decisionBasis(constraints.country, "partial"),
+        reason: "no_exact_identity",
+        ...withElsewhere,
+      };
 };
 
 /** A decision the number holds as another kind than the one named. */
@@ -461,6 +471,7 @@ const resolveConstrainedDecision = async ({
   if (namesUnrecognizedCourt(constraints) && family.length > 0) {
     return {
       status: "not_found",
+      basis: decisionBasis(constraints.country, "complete"),
       reason: "court_unrecognized",
       otherCourtCandidates: toOtherCourtCandidates(family),
     };
@@ -474,6 +485,7 @@ const resolveConstrainedDecision = async ({
   if (constrained && family.length > 0 && !family.some(atCourt)) {
     return {
       status: "not_found",
+      basis: decisionBasis(constraints.country, "complete"),
       reason: "not_at_this_court",
       otherCourtCandidates,
     };
@@ -511,6 +523,7 @@ const resolveConstrainedDecision = async ({
       case "none":
         return withOtherCourts({
           status: "not_found",
+          basis: decisionBasis(constraints.country, "complete"),
           reason: "no_exact_identity",
         });
       case "candidates":
@@ -520,6 +533,7 @@ const resolveConstrainedDecision = async ({
       case "other_kind":
         return withOtherCourts({
           status: "not_found",
+          basis: decisionBasis(constraints.country, "complete"),
           reason: "other_kind_held",
           heldDecisions: answered.held
             .slice(0, LIMITS.caseLawLookupCandidatesMax)
@@ -532,8 +546,6 @@ const resolveConstrainedDecision = async ({
         return panic("Unhandled decision identity answer");
     }
   };
-  // Every absence says what the reconciled listings know about it, so a
-  // reader can tell "not published" from "not ingested" without the publisher.
   const withAbsenceCoverage = async (
     response: DecisionResolveResponse,
   ): Promise<DecisionResolveResponse> => {

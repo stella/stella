@@ -7,6 +7,10 @@ import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-pub
 
 import { legislationDocuments } from "@/api/db/schema";
 import { projectResolveStatutesResponse } from "@/api/handlers/legislation/catalog-response";
+import {
+  wordingBasis,
+  wordingCheck,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationCountriesFor } from "@/api/lib/legal-search/legislation-redistribution";
 import { resolveWorksAtDate } from "@/api/lib/legal-search/legislation-works-at-date";
 import type { WorkAtDateRequest } from "@/api/lib/legal-search/legislation-works-at-date";
@@ -124,6 +128,7 @@ export const resolveStatutesHandler = async (
       if (countryRead.kind === "unavailable") {
         return {
           ...work,
+          basis: wordingBasis({ scope: work.eli }),
           statute: null,
           unresolvedReason: countryRead.answer.response.reason,
           availability: countryRead.answer.response,
@@ -136,7 +141,11 @@ export const resolveStatutesHandler = async (
         country: work.country,
         eli: work.eli,
         asOf: work.asOf,
-        statute,
+        basis: wordingBasis({ scope: work.eli, asOf: work.asOf }),
+        statute:
+          statute === null
+            ? null
+            : { ...statute, wordingCheck: wordingCheck(statute, work.asOf) },
         unresolvedReason:
           statute === null && inconsistentKeys.has(key)
             ? LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT

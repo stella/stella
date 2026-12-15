@@ -272,6 +272,15 @@ export const SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET = {
   reason: "exclusion_budget",
 } as const;
 /**
+ * The scan spent what one request may read before it read every match. No
+ * cursor reaches the rest, and the same search stops in the same place, so
+ * only a narrower one finds more.
+ */
+export const SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET = {
+  type: "truncated",
+  reason: "scan_budget",
+} as const;
+/**
  * A search that ran several phrasings at once returned the ones that finished
  * and stopped the rest on its time budget. Only the agent tools merge
  * phrasings, so only they report it; the HTTP search answers one phrasing and
@@ -295,12 +304,72 @@ export const SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET = {
 
 export type SearchPaginationOutcome =
   | typeof SEARCH_PAGINATION_COMPLETE
-  | typeof SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET;
+  | typeof SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
+  | typeof SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET;
+
+/** An outcome that says results may follow the page. */
+export type SearchScanTruncation = Exclude<
+  SearchPaginationOutcome,
+  typeof SEARCH_PAGINATION_COMPLETE
+>;
 
 /** A case-law page: a scan outcome, or partial matches due and unread. */
 export type CaseLawSearchPaginationOutcome =
   | SearchPaginationOutcome
   | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+
+/**
+ * Whether an answer may be kept for the next caller: a search that read
+ * everything, or one that stopped where the same search always stops. Any
+ * other stop says something about the moment and must not outlive it.
+ */
+export const isRepeatableSearchOutcome = (
+  outcome: CaseLawSearchPaginationOutcome,
+): boolean =>
+  outcome.type === SEARCH_PAGINATION_COMPLETE.type ||
+  outcome.reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason;
+
+/**
+ * Which stop a merged answer reports when its parts stopped differently, the
+ * one that asks the most of the caller first: partial matches another call
+ * reads, then a stop only a narrower search passes, then the end of a cursor
+ * chain. Total over every stop, so no merge drops a reason it does not know.
+ */
+const MERGED_STOP_PRECEDENCE = {
+  [SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason]: 3,
+  [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason]: 2,
+  [SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason]: 1,
+} as const satisfies Record<
+  Exclude<
+    CaseLawSearchPaginationOutcome,
+    typeof SEARCH_PAGINATION_COMPLETE
+  >["reason"],
+  number
+>;
+
+const mergedStopRank = (outcome: CaseLawSearchPaginationOutcome): number =>
+  outcome.type === SEARCH_PAGINATION_COMPLETE.type
+    ? 0
+    : MERGED_STOP_PRECEDENCE[outcome.reason];
+
+/**
+ * The outcome of an answer merged from several parts: complete only if every
+ * part is, else the stop with the highest precedence, its reason kept.
+ */
+export const mergedScanOutcome = <
+  TOutcome extends CaseLawSearchPaginationOutcome,
+>(
+  outcomes: readonly TOutcome[],
+): TOutcome | typeof SEARCH_PAGINATION_COMPLETE => {
+  let merged: TOutcome | typeof SEARCH_PAGINATION_COMPLETE =
+    SEARCH_PAGINATION_COMPLETE;
+  for (const outcome of outcomes) {
+    if (mergedStopRank(outcome) > mergedStopRank(merged)) {
+      merged = outcome;
+    }
+  }
+  return merged;
+};
 
 /**
  * How each phase a search was due to run ended. A phase that was not due

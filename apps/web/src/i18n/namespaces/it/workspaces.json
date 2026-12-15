@@ -762,6 +762,8 @@
         "signReason": "La firma usa il certificato presente sul tuo computer, quindi viene eseguita in stella desktop.",
         "update": "Aggiorna stella desktop"
       },
+      "docxInspection": "Controlla questa copia prima di condividerla. Formattazioni nascoste: {hidden}. Commenti: {comments}. Campi di metadati: {metadata}.",
+      "docxInspectionUnavailable": "Impossibile analizzare questa copia. Controllala prima di condividerla.",
       "downloadAs": "Scarica come…",
       "downloadAsZip": "Scarica come ZIP",
       "downloadExtractedText": "Testo estratto (.txt)",

@@ -617,6 +617,28 @@ describe("the load checks for marks a reader would misread", () => {
     ).toEqual({ subsection: null, letter: "26" });
   });
 
+  test("refuse a letter opened by the slash of a section suffix", () => {
+    const declaration = (section: "after-value" | "before-value") => ({
+      ...HUNGARIAN_TERMS,
+      sectionTerms: [
+        { text: "§", unit: "section", position: section },
+      ] as const,
+      levelValues: {
+        ...HUNGARIAN_TERMS.levelValues,
+        letter: { shape: "letters", wrappers: [["/", ")"]] },
+      } as const,
+    });
+    const problem =
+      "levelValues: letter opens a letter with the slash of a section suffix";
+    expect(provisionProfileProblems(declaration("before-value"))).toContain(
+      problem,
+    );
+    // `1. § /a)`: the term stands between the number and the slash.
+    expect(provisionProfileProblems(declaration("after-value"))).not.toContain(
+      problem,
+    );
+  });
+
   test("refuse a mark the reader's normalisation changes", () => {
     expect(
       provisionProfileProblems({

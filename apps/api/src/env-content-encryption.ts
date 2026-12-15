@@ -5,6 +5,11 @@ import {
   contentEncryptionKeyInvariantViolation,
   contentEncryptionKeySchema,
 } from "@/api/env-document-processing-worker-schema";
+import {
+  providerKeySchema,
+  providerKeyViolation,
+  providerSettingsSchema,
+} from "@/api/env-provider-key";
 import { resolveConfigurationPlaceholders } from "@/api/lib/configuration-placeholders";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { isLocalTestRun, runtimeMode } from "@/api/runtime-mode";
@@ -54,4 +59,37 @@ export const getContentEncryptionMasterKey = (): Buffer | null => {
     throw new ConfigurationError({ message: violation });
   }
   return masterKeyState.key;
+};
+
+// Settings readers can also run outside the HTTP server.
+export const readProviderKeySettings = () => {
+  const resolved = resolveConfigurationPlaceholders({
+    schema: providerKeySchema,
+    values: process.env,
+  });
+  const parsed = v.safeParse(providerSettingsSchema, resolved.runtimeEnv);
+  if (resolved.violation !== null || !parsed.success) {
+    throw new ConfigurationError({
+      message: "Invalid provider settings key configuration",
+    });
+  }
+  const settings = parsed.output;
+  const hex = settings.AI_CONFIG_ENCRYPTION_KEY;
+  const violation = providerKeyViolation(
+    settings,
+    hex ? getContentEncryptionMasterKey()?.toString("hex") : undefined,
+  );
+  if (violation !== null) {
+    throw new ConfigurationError({ message: violation });
+  }
+  if (hex && settings.AI_CONFIG_WRITE_KEY === "provider") {
+    return {
+      AI_CONFIG_WRITE_KEY: "provider",
+      AI_CONFIG_ENCRYPTION_KEY: hex,
+    } as const;
+  }
+  return {
+    AI_CONFIG_WRITE_KEY: "content",
+    AI_CONFIG_ENCRYPTION_KEY: hex,
+  } as const;
 };

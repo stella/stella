@@ -1,4 +1,13 @@
-import type { Attr, Document, Element } from "slimdom";
+import { Result } from "better-result";
+import {
+  type Attr,
+  type Document,
+  type Element,
+  parseXmlDocument,
+} from "slimdom";
+
+import { loadDocxArchive } from "./archive.ts";
+import { OOXML_NS } from "./namespaces.ts";
 
 const PROPERTY_FIELDS = new Set([
   "creator",
@@ -101,4 +110,76 @@ export const officeIdentityFields = (
     }
   }
   return result;
+};
+
+const WORD_NAMESPACES = new Set<string>([
+  OOXML_NS.w,
+  "http://purl.oclc.org/ooxml/wordprocessingml/main",
+]);
+const XML_INSPECTION_BYTES = 16 * 1024 * 1024;
+
+/** Count declarations, including inherited formatting in styles, without returning document text. */
+export const inspectDocxExport = async (buffer: ArrayBuffer) => {
+  const inspected = await Result.tryPromise(async () => {
+    const archive = await loadDocxArchive(buffer);
+    const counts = { hidden: 0, comments: 0, metadata: 0 };
+    let remaining = XML_INSPECTION_BYTES;
+    let main = false;
+    for (const { path, size } of archive.zip.entries()) {
+      if (!isOfficeIdentityPart(path)) {
+        continue;
+      }
+      remaining -= size;
+      if (remaining < 0) {
+        return { status: "unavailable" } as const;
+      }
+      const bytes = await archive.readEntryUint8(path);
+      if (!bytes) {
+        return { status: "unavailable" } as const;
+      }
+      const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      if (/<!DOCTYPE/iu.test(xml)) {
+        return { status: "unavailable" } as const;
+      }
+      const doc = parseXmlDocument(xml);
+      if (path.toLowerCase() === "word/document.xml") {
+        main =
+          doc.documentElement?.localName === "document" &&
+          WORD_NAMESPACES.has(doc.documentElement.namespaceURI ?? "");
+      }
+      for (const field of officeIdentityFields(doc, path)) {
+        if (
+          field.type === "text"
+            ? field.node.textContent?.trim()
+            : field.node.value.trim()
+        ) {
+          counts.metadata++;
+        }
+      }
+      for (const element of doc.getElementsByTagNameNS("*", "*")) {
+        const ns = element.namespaceURI;
+        if (!ns || !WORD_NAMESPACES.has(ns)) {
+          continue;
+        }
+        if (element.localName === "comment") {
+          counts.comments++;
+        }
+        if (
+          element.localName === "vanish" ||
+          element.localName === "webHidden"
+        ) {
+          const value = element.getAttributeNS(ns, "val");
+          if (value !== "0" && value !== "off" && value !== "false") {
+            counts.hidden++;
+          }
+        }
+      }
+    }
+    return main
+      ? ({ status: "inspected", counts } as const)
+      : ({ status: "unavailable" } as const);
+  });
+  return inspected.isOk()
+    ? inspected.value
+    : ({ status: "unavailable" } as const);
 };

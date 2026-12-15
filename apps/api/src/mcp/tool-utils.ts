@@ -39,6 +39,7 @@ import {
 import { maskUuids } from "@/api/lib/chat/uuid-mask";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   PUBLIC_READ_TIMEOUT_CODE,
   PUBLIC_READ_TIMEOUT_HINT,
@@ -80,12 +81,16 @@ import {
 } from "@/api/mcp/error-codes";
 import { uuidInputSchema } from "@/api/mcp/input-schemas";
 import type { CheckedOutput } from "@/api/mcp/output-excess-keys";
-import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import {
+  MCP_INTERNAL_TOOL_FAILURE,
+  MCP_TOOL_CALL_STILL_RUNNING,
+} from "@/api/mcp/tool-call-outcome";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import type {
   InternalToolErrorResult,
   InternalToolResult,
+  InternalToolStructuredError,
   InternalToolSuccess,
   McpEgressPlan,
   RuntimeMcpToolOutputContract,
@@ -318,6 +323,9 @@ export const serializeToolResult = (
     return {
       content: [{ type: "text", text }],
       ...(structuredContent === undefined ? {} : { structuredContent }),
+      ...(result[MCP_TOOL_CALL_STILL_RUNNING] === true
+        ? { [MCP_TOOL_CALL_STILL_RUNNING]: true }
+        : {}),
     };
   }
 
@@ -424,6 +432,7 @@ export const oauthScopeRecoveryHint = ({
  * the receipt dimly.
  */
 export const structuredErrorResult = ({
+  legalAnswer,
   code,
   hint,
   issues,
@@ -436,6 +445,7 @@ export const structuredErrorResult = ({
   code: McpErrorCode;
   hint?: string | undefined;
   issues?: readonly McpValidationIssue[] | undefined;
+  legalAnswer?: InternalToolStructuredError["legalAnswer"];
   attachments?: readonly McpErrorAttachment[] | undefined;
   message: string;
   retryable?: boolean | undefined;
@@ -448,6 +458,7 @@ export const structuredErrorResult = ({
     message,
     ...(hint === undefined ? {} : { hint }),
     ...(issues === undefined || issues.length === 0 ? {} : { issues }),
+    ...(legalAnswer === undefined ? {} : { legalAnswer }),
     ...(attachments === undefined ? {} : { attachments }),
     ...(retryable === undefined ? {} : { retryable }),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
@@ -538,6 +549,16 @@ export const handlerStatusOf = (value: unknown): HandlerStatus | null => {
 /** Just the message of {@link handlerStatusOf}, for a caller that only reports it. */
 export const handlerResultMessage = (value: unknown): string | null =>
   handlerStatusOf(value)?.message ?? null;
+
+export const legalNotFound = ({
+  message,
+  hint,
+  legalAnswer,
+}: {
+  message: string;
+  hint: string;
+  legalAnswer: LegalMiss;
+}) => structuredErrorResult({ code: "not_found", message, hint, legalAnswer });
 
 /** `not_found` envelope for a resource that does not exist or is inaccessible. */
 export const notFoundResult = (

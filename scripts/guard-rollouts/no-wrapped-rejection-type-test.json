@@ -1,8 +1,7 @@
 {
   "id": "no-wrapped-rejection-type-test",
   "rules": ["result-boundary/no-wrapped-rejection-type-test"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-09T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

@@ -854,6 +854,30 @@ describe("confirmed file rename state", () => {
   });
 });
 
+test("an unreadable DOCX waits for an explicit download decision", async () => {
+  const toast = spyOn(stellaToast, "warning").mockReturnValue("inspection");
+  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    () => {},
+  );
+  try {
+    await downloadTabFile({
+      fieldId: "field-A",
+      fileName: "draft.docx",
+      workspaceId: "matter",
+      variant: "original",
+      onError: (message) => panic(message),
+    });
+    expect(click).not.toHaveBeenCalled();
+    expect(toast.mock.calls.at(0)?.[1]).toMatchObject({
+      timeout: 0,
+      action: { onClick: expect.any(Function) },
+    });
+  } finally {
+    toast.mockRestore();
+    click.mockRestore();
+  }
+});
+
 test("download errors preserve every admission refusal for all renditions", async () => {
   const { actionAdmissionOutcome } =
     await import("@/lib/errors/action-admission");

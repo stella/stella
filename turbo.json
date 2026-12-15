@@ -2425,6 +2425,8 @@
         "$TURBO_ROOT$/scripts/parser-output-fixtures.ts",
         "$TURBO_ROOT$/scripts/plan-output-codec.ts",
         "$TURBO_ROOT$/scripts/source-fingerprint-baseline.json",
+        // Read by the patch guard in src/lib/adapter-model-metadata.test.ts.
+        "$TURBO_ROOT$/patches/**",
         // Read or imported by the root modules above as the tests run them.
         "$TURBO_ROOT$/apps/collab/src/**",
         "$TURBO_ROOT$/docs/module-ownership.md",

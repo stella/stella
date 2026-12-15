@@ -6,13 +6,14 @@ import type {
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
 
+import type { ActivitySuggestion } from "../src/activity/activity-calendar-logic";
 import type { ActivityDaySnapshot } from "../src/activity/activity-types";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
 
 const testing = await import("@testing-library/react");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
-const { ActivityDayCalendar } =
+const { ActivityDayCalendar, useActivityDaySession } =
   await import("../src/activity/ActivityDayCalendar");
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
 
@@ -46,6 +47,7 @@ const MATTER = {
     newlyAssignedAt: null,
     upcomingDeadline: null,
   },
+  billableByDefault: true,
 } satisfies DesktopTimeEntryMatterCandidate;
 
 /** A day whose only matter was recorded for a minute: a brief touch. */
@@ -94,10 +96,41 @@ const CANDIDATES = {
 
 const noop = () => undefined;
 
+/** The calendar on the day's one review, as the window renders it. */
+const Day = ({
+  snapshot,
+  onReviewStatusChange = noop,
+}: {
+  snapshot: ActivityDaySnapshot;
+  onReviewStatusChange?: (status: string) => void;
+}) => {
+  const session = useActivityDaySession({
+    onOpenDayTime: noop,
+    onReviewStatusChange,
+    snapshot,
+  });
+  return (
+    <ActivityDayCalendar
+      header={null}
+      session={session}
+      snapshot={snapshot}
+      preferences={{ granularity: 15 }}
+      onPreferencesChange={noop}
+      onCopy={noop}
+      onCaptureCommand={noop}
+    />
+  );
+};
+
+/** The arguments of every matter read, in order. */
+let matterReads: { command: string; args: unknown }[] = [];
+
 const renderDay = async (snapshot: ActivityDaySnapshot) => {
-  mockIPC((command) => {
+  matterReads = [];
+  mockIPC((command, args) => {
     switch (command) {
       case "time_entry_candidates":
+        matterReads.push({ command, args });
         return CANDIDATES;
       case "time_entry_resolve_matters":
         return [];
@@ -111,16 +144,7 @@ const renderDay = async (snapshot: ActivityDaySnapshot) => {
   });
   const view = testing.render(
     <DesktopIntlProvider language="en" messages={defaultMessages}>
-      <ActivityDayCalendar
-        header={null}
-        snapshot={snapshot}
-        preferences={{ granularity: 15 }}
-        onPreferencesChange={noop}
-        onCopy={noop}
-        onCaptureCommand={noop}
-        onOpenDayTime={noop}
-        onReviewStatusChange={noop}
-      />
+      <Day snapshot={snapshot} />
     </DesktopIntlProvider>,
   );
   await testing.act(nextMacrotask);
@@ -141,6 +165,13 @@ test("a brief touch can be added while Activity records", async () => {
   expect((await addBriefTouch(view)).getAttribute("aria-disabled")).not.toBe(
     "true",
   );
+});
+
+test("the matters are read for the reviewed day, which decides billing", async () => {
+  await renderDay(SNAPSHOT);
+  expect(matterReads).toEqual([
+    { command: "time_entry_candidates", args: { date: SNAPSHOT.date } },
+  ]);
 });
 
 test("while Activity cannot record, a brief touch cannot be added", async () => {
@@ -169,14 +200,8 @@ test("a stored retry goes back to editing once its pending batch is gone", async
   const statuses: string[] = [];
   const day = (snapshot: ActivityDaySnapshot) => (
     <DesktopIntlProvider language="en" messages={defaultMessages}>
-      <ActivityDayCalendar
-        header={null}
+      <Day
         snapshot={snapshot}
-        preferences={{ granularity: 15 }}
-        onPreferencesChange={noop}
-        onCopy={noop}
-        onCaptureCommand={noop}
-        onOpenDayTime={noop}
         onReviewStatusChange={(status) => {
           statuses.push(status);
         }}
@@ -212,4 +237,66 @@ test("a stored retry goes back to editing once its pending batch is gone", async
   await testing.act(nextMacrotask);
   expect(statuses.at(-1)).toBe("editing");
   expect(statuses).not.toContain("submitting");
+});
+
+test("a brief touch added and then skipped can still be put back", async () => {
+  mockIPC((command) => {
+    switch (command) {
+      case "time_entry_candidates":
+        return CANDIDATES;
+      case "time_entry_resolve_matters":
+        return [];
+      case "activity_get_matter_learning":
+        return { type: "unavailable" };
+      case "time_entry_day_entries":
+        return { entries: [] };
+      default:
+        return null;
+    }
+  });
+  const { result } = testing.renderHook(
+    () =>
+      useActivityDaySession({
+        onOpenDayTime: noop,
+        onReviewStatusChange: noop,
+        snapshot: SNAPSHOT,
+      }),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <DesktopIntlProvider language="en" messages={defaultMessages}>
+          {children}
+        </DesktopIntlProvider>
+      ),
+    },
+  );
+  await testing.waitFor(() => {
+    expect(result.current.review.briefTouches).toHaveLength(1);
+  });
+  const touch = result.current.review.briefTouches.at(0);
+  if (touch === undefined) {
+    throw new Error("The day has one brief touch");
+  }
+  let added: ActivitySuggestion | undefined;
+  testing.act(() => {
+    added = result.current.review.additions.addTouch(touch);
+  });
+  if (added === undefined) {
+    throw new Error("Adding a brief touch returns its suggestion");
+  }
+  const { id } = added;
+  expect(result.current.review.reviewItems.map((item) => item.id)).toContain(
+    id,
+  );
+  testing.act(() => {
+    if (added !== undefined) {
+      result.current.skip(added);
+    }
+  });
+  // Skipped, it leaves the queue and waits to be put back.
+  expect(
+    result.current.review.reviewItems.map((item) => item.id),
+  ).not.toContain(id);
+  expect(
+    result.current.review.skippedItems.map((item) => item.id),
+  ).toStrictEqual([id]);
 });

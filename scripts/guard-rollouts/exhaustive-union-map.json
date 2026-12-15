@@ -1,8 +1,7 @@
 {
   "id": "exhaustive-union-map",
   "rules": ["exhaustive-union-map/exhaustive-union-map"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-16T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

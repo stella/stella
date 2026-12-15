@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -6,7 +7,8 @@ import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 
 const { decryptAIConfig, encryptAIConfig, isOrgAIConfig, maskApiKey } =
   await import("@/api/lib/ai-config-crypto");
-const { encryptContent } = await import("@/api/lib/content-encryption");
+const { encryptContent, providerSettingsCipher } =
+  await import("@/api/lib/content-encryption");
 const { normalizeOrgAIConfig } = await import("@/api/lib/ai-config");
 const captureModule = await import("@/api/lib/analytics/capture");
 const { installRecordingAnalytics, installRecordingLogger } =
@@ -49,7 +51,7 @@ describe("unreadable configuration boundary", () => {
       reason: "incomplete-envelope",
       ciphertext: null,
       iv: null,
-      decrypt: async () => marker,
+      decrypt: async () => Result.ok(marker),
     },
     {
       reason: "missing-key",
@@ -71,13 +73,13 @@ describe("unreadable configuration boundary", () => {
       reason: "invalid-json",
       ciphertext: Buffer.from(marker),
       iv: Buffer.alloc(12, 1),
-      decrypt: async () => `{${marker}`,
+      decrypt: async () => Result.ok(`{${marker}`),
     },
     {
       reason: "invalid-schema",
       ciphertext: Buffer.from(marker),
       iv: Buffer.alloc(12, 1),
-      decrypt: async () => JSON.stringify({ [marker]: marker }),
+      decrypt: async () => Result.ok(JSON.stringify({ [marker]: marker })),
     },
   ] as const)("returns only the classified $reason error", async (fixture) => {
     const analytics = installRecordingAnalytics();
@@ -480,6 +482,48 @@ describe("decision model in the stored blob", () => {
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
   } satisfies OrgAIConfig["overrideModels"];
+
+  test("a reader can load provider settings before switching writes", async () => {
+    const key = "18".repeat(32);
+    const writer = providerSettingsCipher({
+      AI_CONFIG_ENCRYPTION_KEY: key,
+      AI_CONFIG_WRITE_KEY: "provider",
+    });
+    const reader = providerSettingsCipher({
+      AI_CONFIG_ENCRYPTION_KEY: key,
+      AI_CONFIG_WRITE_KEY: "content",
+    });
+    const legacy = providerSettingsCipher({ AI_CONFIG_WRITE_KEY: "content" });
+    const { ciphertext, iv } = await writer.encrypt(
+      organizationId,
+      JSON.stringify({ providers, overrideModels }),
+    );
+    const saved = await decryptAIConfig(
+      organizationId,
+      ciphertext,
+      iv,
+      reader.decrypt,
+    );
+    expect(saved.unwrap().providers).toEqual([
+      { provider: "openai", apiKey: "sk-test", region: "global" },
+    ]);
+    const unavailable = await decryptAIConfig(
+      organizationId,
+      ciphertext,
+      iv,
+      legacy.decrypt,
+    );
+    expect(unavailable.isErr() && unavailable.error.reason).toBe("missing-key");
+    const incomplete = await decryptAIConfig(
+      organizationId,
+      ciphertext,
+      iv.subarray(0, 10),
+      reader.decrypt,
+    );
+    expect(incomplete.isErr() && incomplete.error.reason).toBe(
+      "decryption-failed",
+    );
+  });
 
   test("reads Azure deployments stored as bare names as OpenAI deployments", async () => {
     // Configs saved before deployments had a model family stored names only;

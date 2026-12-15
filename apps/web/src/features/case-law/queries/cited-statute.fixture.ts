@@ -1,0 +1,43 @@
+import { fixtureWordingCheck } from "@/__fixtures__/wording-check";
+import type {
+  CitedWorkAtDate,
+  ResolvedCitedStatute,
+  ResolvedCitedWork,
+} from "@/features/case-law/queries/provisions";
+
+type CitedStatuteFixture = Omit<
+  ResolvedCitedStatute,
+  "expressionKind" | "windowDisposition" | "wordingCheck"
+> & {
+  /** The date the read tested; null for a row of the version list. */
+  asOf: string | null;
+};
+
+/** An effective consolidation, labelled by its own window as the API does. */
+export const citedStatute = ({ asOf, ...statute }: CitedStatuteFixture) => {
+  const version = {
+    ...statute,
+    expressionKind: "consolidation",
+    windowDisposition: "effective",
+  } as const;
+  return {
+    ...version,
+    wordingCheck: fixtureWordingCheck(version, asOf),
+  } satisfies ResolvedCitedStatute;
+};
+
+/** The resolve endpoint's answer for a cited work it holds on that date. */
+export const resolvedCitedWork = (
+  work: CitedWorkAtDate,
+  statute: Omit<CitedStatuteFixture, "asOf" | "country" | "eli">,
+): ResolvedCitedWork => ({
+  ...work,
+  basis: {
+    read: "wordings",
+    scope: work.eli,
+    asOf: work.asOf,
+    completeness: "unchecked",
+  },
+  statute: citedStatute({ ...statute, ...work }),
+  unresolvedReason: null,
+});

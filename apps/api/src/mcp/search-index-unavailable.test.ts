@@ -278,12 +278,44 @@ type IndexBackedTool = {
   file: string;
   toolName: string;
   mode: McpMode;
+  /** What the surface answers when its latency budget cuts the read. */
+  deadline: DeadlineAnswer;
   /** The tool's call in its mode, with a context and query the case picks. */
   call: (
     context: McpToolCall["context"],
     query?: string,
   ) => ReturnType<typeof handleMcpToolCall>;
 };
+
+/**
+ * What a read its latency budget cut answers, per kind, and how its call is
+ * logged. A cut corpus read is never a finished result: every kind but the
+ * explicit timeout logs `still_running`, never `ok`.
+ */
+const DEADLINE_ANSWERS = {
+  /** A page without the corpus hits yet, whose cursor reads it again. */
+  "cut-page": {
+    isError: false,
+    payload: {
+      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+      nextCursor: expect.any(String),
+    },
+    outcome: "still_running",
+  },
+  /** A continuation the caller polls. */
+  running: {
+    isError: false,
+    payload: { status: "running" },
+    outcome: "still_running",
+  },
+  /** A surface with no continuation: a retryable timeout. */
+  timeout: {
+    isError: true,
+    payload: { error: { code: "public_read_timeout", retryable: true } },
+    outcome: "tool_error",
+  },
+} as const;
+type DeadlineAnswer = keyof typeof DEADLINE_ANSWERS;
 
 /** A row whose arguments are typed by the tool it names. */
 const indexBacked = <
@@ -293,11 +325,13 @@ const indexBacked = <
   file: string;
   toolName: TName;
   mode: McpMode;
+  deadline: DeadlineAnswer;
   args: (query: string) => McpToolCall<TName, TArgs>["args"];
 }): IndexBackedTool => ({
   file: row.file,
   toolName: row.toolName,
   mode: row.mode,
+  deadline: row.deadline,
   call: async (context, query = "smlouva") =>
     await handleMcpToolCall<TName, TArgs>({
       args: row.args(query),
@@ -312,24 +346,28 @@ const INDEX_BACKED_TOOLS: readonly IndexBackedTool[] = [
     file: "stella-tools.ts",
     toolName: "search_case_law",
     mode: "default",
+    deadline: "running",
     args: (query) => ({ country: "CZE", queries: [query] }),
   }),
   indexBacked({
     file: "legislation-tools.ts",
     toolName: "search_legislation",
     mode: "default",
+    deadline: "running",
     args: (query) => ({ country: "CZE", query }),
   }),
   indexBacked({
     file: "compat-corpus.ts",
     toolName: "search",
     mode: "default",
+    deadline: "cut-page",
     args: (query) => ({ query }),
   }),
   indexBacked({
     file: "compat-corpus.ts",
     toolName: "search",
     mode: "law",
+    deadline: "cut-page",
     args: (query) => ({ query }),
   }),
 ];
@@ -375,6 +413,20 @@ describe("search_index_unavailable", () => {
       expect(payloadOf(result)).toEqual(EXPECTED_ENVELOPE);
     });
   }
+
+  test("a surface answers a cut read with a continuation exactly when it is continuable", () => {
+    expect(
+      INDEX_BACKED_TOOLS.map(({ toolName, mode, deadline }) => ({
+        surface: `${toolName} (${mode})`,
+        running: deadline === "running",
+      })),
+    ).toEqual(
+      INDEX_BACKED_TOOLS.map(({ toolName, mode }) => ({
+        surface: `${toolName} (${mode})`,
+        running: CONTINUABLE_PUBLIC_READ_TOOLS.has(toolName),
+      })),
+    );
+  });
 
   describe("with no serving generation", () => {
     const absent = (family: CorpusFamily) =>
@@ -654,24 +706,27 @@ describe("a search the tool's latency budget ends is a timeout", () => {
 
       // A query of its own: this engine never answers, and a later test must
       // not join the search it leaves behind.
-      const result = await callWithinBudget(tool, 50, "slow engine");
-      if (tool.toolName === "search") {
-        expect(result.isError).not.toBe(true);
-        expect(payloadOf(result)).toMatchObject({
-          paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-          nextCursor: expect.any(String),
-        });
-        return;
-      }
-      if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
-        expect(result.isError).not.toBe(true);
-        expect(payloadOf(result)).toMatchObject({ status: "running" });
-        return;
-      }
-      expect(result.isError).toBe(true);
-      expect(payloadOf(result)).toMatchObject({
-        error: { code: "public_read_timeout", retryable: true },
-      });
+      const logs = installRecordingLogger();
+      const { result, outcomes } = await (async () => {
+        try {
+          const answered = await callWithinBudget(tool, 50, "slow engine");
+          return {
+            result: answered,
+            // What the call's own record says it ended as.
+            outcomes: logs.records
+              .filter(({ message }) => message === "mcp.tool_call.completed")
+              .map(({ attributes }) => attributes?.["outcome"]),
+          };
+        } finally {
+          logs.restore();
+        }
+      })();
+      // The surface's own row says what it answers; "ask again" is never
+      // logged as a result.
+      const expected = DEADLINE_ANSWERS[tool.deadline];
+      expect(result.isError === true).toBe(expected.isError);
+      expect(payloadOf(result)).toMatchObject(expected.payload);
+      expect(outcomes).toEqual([expected.outcome]);
     });
 
     test(`${tool.toolName} (${tool.mode}) still answers search_index_unavailable for a refused connection within budget`, async () => {
@@ -735,7 +790,9 @@ describe("a search the tool's latency budget ends is a timeout", () => {
             cause: searchIndexUnavailableError(
               requestBudgetExpiry(
                 new DOMException("The operation timed out.", "TimeoutError"),
-                { clampedTimeout: true },
+                {
+                  clampedTimeout: true,
+                },
               ),
             ),
           }),
@@ -781,8 +838,8 @@ describe("public corpus statement budgets", () => {
           ...context.testDependencies,
           resolveAnnotationTarget: async () => ({
             status: "available",
-            readBlocks: async () => [],
-            readTextPieces: async () => [],
+            readBlocks: async () => ({ type: "no-blocks" }),
+            readTextPieces: async () => ({ type: "pieces", pieces: [] }),
             resolveHeldAnchors: async () => new Map(),
           }),
         },

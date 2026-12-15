@@ -42,11 +42,11 @@ import {
   ChatTurnNotOwnedError,
   ChatTurnStopRequestedError,
   claimChatTurnForExecutionOnTx,
-  cutShortAssistantMessage,
   insertChatTurnAcceptanceOnTx,
   releaseChatTurnOnTx,
   reservePlannedChatTurnOnTx,
   settleChatTurnOnTx,
+  stoppedAssistantMessage,
   USER_STOP_OUTCOME,
   withClaimedChatTurnExecution,
 } from "@/api/handlers/chat/chat-turn-persistence";
@@ -62,7 +62,7 @@ import {
   ChatTurnUnsettledToolCallError,
   findDroppedParts,
   findUnsettledToolCallsForOutcome,
-  isCutShortOutcome,
+  isStoppedOutcome,
   NO_UNSTARTED_APPROVALS,
   settleOpenToolCallsForOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
@@ -601,19 +601,18 @@ type FinalizedTurn = {
 };
 
 /**
- * The terminal message as its outcome stores it. A cut-short turn closes
- * every call that can no longer run or be answered
- * (`cutShortAssistantMessage`), whether it waited on the user or was cut off
- * mid-stream; any other outcome keeps what the run produced under its
- * settlement rules.
+ * The terminal message as its outcome stores it. A stopped turn closes every
+ * call that can no longer run or be answered (`stoppedAssistantMessage`),
+ * whether it waited on the user or ended mid-stream; any other outcome keeps
+ * what the run produced under its settlement rules.
  */
 const endTerminalAssistantMessage = (
   message: PersistableTerminalAssistantMessage,
   outcome: ChatTurnOutcome,
   unstarted: UnstartedApprovals,
 ): PersistableTerminalAssistantMessage =>
-  isCutShortOutcome(outcome)
-    ? cutShortAssistantMessage({ message, outcome, unstarted })
+  isStoppedOutcome(outcome)
+    ? stoppedAssistantMessage({ message, outcome, unstarted })
     : settleTerminalAssistantMessage(message, outcome, unstarted);
 
 /**

@@ -256,7 +256,7 @@ export const DOC_SOURCE_EXCLUSIONS = [
   expect(plan.files).toEqual({});
 });
 
-test("stale, lapsed or foreign evidence is held instead of renewed", () => {
+test("stale or foreign evidence is held, and a lapsed date still renews", () => {
   const plan = planDocRenewal({
     source: OWNER,
     absent: [
@@ -273,8 +273,8 @@ test("stale, lapsed or foreign evidence is held instead of renewed", () => {
       source: OWNER,
       absent: [docWaiver("soon", SOON)],
       now: new Date(SOON.expiresAt),
-    }).renewed,
-  ).toEqual([]);
+    }).renewed.map(({ id }) => id),
+  ).toEqual(["soon"]);
 });
 
 const sample = async (outputs: readonly (string | Error)[]) => {
@@ -304,10 +304,16 @@ test("only an absence receipt on every sample classifies a documentation waiver 
     [receipt(429)],
     ["Documentation endpoint request failed."],
     [`Probe attempt timed out.\n${receipt(404)}`],
-    [new TypeError("spawn failed")],
+    [receipt(404), new TypeError("spawn failed"), receipt(503)],
     [receipt(404), receipt(200), receipt(404)],
   ]) {
     expect((await sample(outputs)).status).toBe("red");
+  }
+  for (const outputs of [
+    [new TypeError("spawn failed")],
+    [receipt(404), new TypeError("spawn failed")],
+  ]) {
+    expect((await sample(outputs)).status).toBe("unanswered");
   }
   // Absence never reclassifies another kind's failing probe.
   const audit = await runWaiverProbe(
@@ -397,6 +403,38 @@ test("one run renews every absent waiver in one armed proposal and reports the r
   expect(effects).toContain("arm:99");
   expect(effects).not.toContain("fix:absent-a");
   expect(effects).not.toContain("retire-renewal");
+});
+
+test("a confirmed absence alerts the task still open at expiry and opens none", async () => {
+  for (const { now, alerted } of [
+    { now: NOW, alerted: [] },
+    { now: new Date(SOON.expiresAt), alerted: [7] },
+  ]) {
+    const { actions, effects } = healingScenario();
+    const alerts: number[] = [];
+    await applyHealing({
+      now,
+      actions: {
+        ...actions,
+        findTask: async () => ({ number: 7, state: "open" as const }),
+        alertExpiry: async ({ number }) => {
+          alerts.push(number);
+        },
+      },
+      report: {
+        sha: "base",
+        observedAt: now.toISOString(),
+        failures: [],
+        entries: [
+          { entry: docWaiver("absent-a", SOON), outcome: outcome("absent", 0) },
+        ],
+      },
+      // The renewal is held, as when an entry sharing the date did not answer.
+      renewal: { publish: async () => undefined, retire: async () => {} },
+    });
+    expect(alerts).toEqual(alerted);
+    expect(effects).toEqual(["retire:absent-a"]);
+  }
 });
 
 test("a run with nothing to renew retires the previous renewal proposal", async () => {
@@ -527,27 +565,17 @@ test("renewal publication failures fail the run under one opaque key", async () 
   });
 });
 
-test("absent evidence that lapsed, passed a sample or belongs to another kind is not renewable", () => {
-  const lapsed = new Date(SOON.expiresAt);
+test("absent evidence that passed a sample or belongs to another kind is not renewable", () => {
   expect(
-    renewalRecords(
-      [
-        { entry: docWaiver("ok", SOON), outcome: outcome("absent", 0) },
-        { entry: docWaiver("partial", SOON), outcome: outcome("absent", 1) },
-        {
-          entry: { ...docWaiver("audit", SOON), kind: "dependency-audit" },
-          outcome: outcome("absent", 0),
-        },
-      ],
-      NOW,
-    ).map(({ entry }) => entry.id),
+    renewalRecords([
+      { entry: docWaiver("ok", SOON), outcome: outcome("absent", 0) },
+      { entry: docWaiver("partial", SOON), outcome: outcome("absent", 1) },
+      {
+        entry: { ...docWaiver("audit", SOON), kind: "dependency-audit" },
+        outcome: outcome("absent", 0),
+      },
+    ]).map(({ entry }) => entry.id),
   ).toEqual(["ok"]);
-  expect(
-    renewalRecords(
-      [{ entry: docWaiver("ok", SOON), outcome: outcome("absent", 0) }],
-      lapsed,
-    ),
-  ).toEqual([]);
 });
 
 test("the public renewal body lists probed URLs and provenance, never probe output", () => {

@@ -3163,6 +3163,13 @@
       }
     },
     {
+      "id": "POST /v1/contacts/selection/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads the selected contacts and records the download audit event."
+      }
+    },
+    {
       "id": "POST /v1/data-exports",
       "reason": {
         "type": "awaits-write-harness",
@@ -3806,6 +3813,12 @@
     },
     {
       "id": "POST /v1/memories",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/memories/bulk",
       "reason": {
         "type": "awaits-write-harness"
       }

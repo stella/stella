@@ -11,6 +11,7 @@ import { LEGISLATION_LIST_VALIDITIES } from "@stll/api-contract/legislation-stat
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
 import { STATUTE_TITLE_QUERY_MAX_BYTES } from "@stll/api-contract/limits";
 import { MAGYAR_KOZLONY_NUMBERED_WORK_PATTERN } from "@stll/api-contract/magyar-kozlony-designation";
+import { isPublicCountry } from "@stll/api-contract/public-country-capability";
 import { STATUTE_ELI_IDENTITY_PATTERN } from "@stll/api-contract/statute-identity";
 import {
   STATUTE_LIST_SORT_KEY_KINDS,
@@ -62,6 +63,7 @@ import {
   applicableKind,
   eligibleExpression,
   inForceOn,
+  legalDayAt,
   legislationVersionRefAt,
   notWithdrawn,
   opensBefore,
@@ -371,9 +373,14 @@ const workNeverInForce = sql`coalesce((
     AND ${notWithdrawn(workRef)}
 ), false)`;
 
-/** Whether the listed wording still applies on `asOf`; see `LEGISLATION_LIST_VALIDITIES`. */
-const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
+/**
+ * Whether the listed wording still applies on `asOf`; see
+ * `LEGISLATION_LIST_VALIDITIES`. Without a day nothing is known to apply or to
+ * have ended.
+ */
+export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
   sql<LegislationListValidity>`(CASE
+    WHEN ${asOf} IS NULL THEN 'unknown'
     WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
     WHEN ${eligibleExpression(listedRef)} THEN 'ended'
     WHEN ${workNeverInForce} THEN 'never-in-force'
@@ -541,7 +548,9 @@ export const listStatutesHandler = async (
     return status(400, { message: "Invalid cursor" });
   }
   const asOf =
-    query.asOf === undefined ? sql`CURRENT_DATE` : sql`${query.asOf}::date`;
+    query.asOf === undefined
+      ? legalDayAt(sql`${countryRead.country}::text`)
+      : sql`${query.asOf}::date`;
   const trimmedQuery = query.query?.trim() || null;
   if (
     cursor !== null &&
@@ -560,6 +569,10 @@ export const listStatutesHandler = async (
     }) === null
   ) {
     return status(400, { message: "Invalid act number" });
+  }
+  // No statute is published for it, so there is no legal day to read one on.
+  if (!isPublicCountry(countryRead.country)) {
+    return { items: [], limit, nextCursor: null };
   }
 
   const normalizedQuery = { ...query };

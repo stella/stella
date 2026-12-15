@@ -261,9 +261,19 @@ export const readDecisionReaderSource = defineWindowedRead(
                 appReaderTextOf,
               })
             : hostTextAccess;
+        // A decision without a body has nothing its terms could keep back.
+        if (ast === null || ast.blocks.length === 0) {
+          return {
+            decision,
+            ast: null,
+            textAccess: "unavailable" as const,
+            citations: null,
+            provisions: null,
+          };
+        }
         const canRead = textAccess === "readable";
         const citations =
-          canRead && ast !== null && phase === "citations"
+          canRead && phase === "citations"
             ? await listOutgoingDecisionCitationRoutes({
                 tx: subject.tx,
                 decisionId: subject.id,
@@ -272,7 +282,7 @@ export const readDecisionReaderSource = defineWindowedRead(
               })
             : null;
         const provisions =
-          canRead && ast !== null && phase === "provisions"
+          canRead && phase === "provisions"
             ? await listDecisionProvisionsHandler({
                 subject,
                 query: {
@@ -309,7 +319,7 @@ export const readDecisionReaderSource = defineWindowedRead(
       );
       for (const [pieceId, spans] of Object.entries(
         locateCitationSpans({
-          blocks: ast === null ? [] : allDocumentBlocks(ast),
+          blocks: allDocumentBlocks(ast),
           citations: linked,
         }),
       )) {
@@ -331,7 +341,6 @@ export const readDecisionReaderSource = defineWindowedRead(
     // The published span addresses precisely this projection. Never relocate a stale span by guessing.
     const provisionAnchors =
       provisions !== null &&
-      ast !== null &&
       provisions.publishedProjectionDigest === decision.projectionDigest
         ? await locateProvisionAnchors({
             ast,

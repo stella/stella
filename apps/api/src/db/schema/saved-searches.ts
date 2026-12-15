@@ -1,8 +1,10 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type { SavedSearchCriteria } from "@/api/lib/saved-searches";
 
 import {
+  jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   savedSearchPolicies,
@@ -23,7 +25,7 @@ export const savedSearches = p.pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     name: p.varchar({ length: 256 }).notNull(),
-    criteria: p.jsonb().$type<SavedSearchCriteria>().notNull(),
+    criteria: jsonb().$type<SavedSearchCriteria>().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()

@@ -20,7 +20,14 @@ export const MATTER_RULE_FIELDS = [
   "browserHost",
 ] as const;
 export type MatterRuleField = (typeof MATTER_RULE_FIELDS)[number];
-export const MATTER_RULE_OPS = ["contains", "startsWith", "domain"] as const;
+/** `domain` matches a browser host; `equals`, one document by its whole
+ * path. */
+export const MATTER_RULE_OPS = [
+  "contains",
+  "startsWith",
+  "domain",
+  "equals",
+] as const;
 export type MatterRuleOp = (typeof MATTER_RULE_OPS)[number];
 
 /** Bounds shared with the native store, which refuses anything larger. */
@@ -167,6 +174,8 @@ const matchesRuleValue = (
       return seen.includes(value);
     case "startsWith":
       return seen.startsWith(value);
+    case "equals":
+      return field === "documentPath" && seen === value;
     default:
       op satisfies never;
       return panic("Unknown matter rule operator");

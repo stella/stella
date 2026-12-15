@@ -426,10 +426,12 @@
         "publishedOnWeb": "Zveřejněno na webu"
       },
       "statutes": "Dotčené předpisy",
+      "textLeftCorpus": "Toto rozhodnutí zde již není k dispozici",
       "textNotYetAvailable": "Soud text rozhodnutí nezveřejnil, nebo zde zatím není dostupný.",
       "textPending": "Text rozhodnutí se stále načítá",
       "textReadFailed": "Text rozhodnutí se nepodařilo načíst",
       "textUnavailable": "K tomuto rozhodnutí není k dispozici text",
+      "textWithheld": "Podmínky zdroje nedovolují tento text zde zobrazit",
       "unnumberedParagraphReference": "Odstavec bez čísla",
       "versionAtDecisionDateInferred": "Znění k datu rozhodnutí (odvozené)",
       "versionBasisInferredCompact": "Datum rozhodnutí · odvozeno",

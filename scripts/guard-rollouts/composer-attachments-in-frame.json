@@ -1,8 +1,7 @@
 {
   "id": "composer-attachments-in-frame",
   "rules": ["composer-attachments-in-frame/composer-attachments-in-frame"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-01T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

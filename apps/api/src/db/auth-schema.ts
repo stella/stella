@@ -57,6 +57,9 @@ export const user = pgTable(
     readerAnswerLanguage: text("reader_answer_language", {
       enum: ["document", ...UI_LOCALES],
     }),
+    // Whether chat reads this person's memories into its answers and may
+    // save or suggest new ones. On until they turn it off.
+    memoryInAnswers: boolean("memory_in_answers").default(true).notNull(),
     wordEditShortcut: text("word_edit_shortcut"),
     // Per-user keyboard-shortcut rebindings, serialized as a JSON object of
     // `{ [shortcutId]: "Mod+K" }`. Null when the user has never rebound a
@@ -130,6 +133,7 @@ export const AUTH_USER_STELLA_SELECT_COLUMNS = {
   timezoneId: "timezone_id",
   preferredName: "preferred_name",
   readerAnswerLanguage: "reader_answer_language",
+  memoryInAnswers: "memory_in_answers",
   wordEditShortcut: "word_edit_shortcut",
   userShortcuts: "user_shortcuts",
   guideProgress: "guide_progress",

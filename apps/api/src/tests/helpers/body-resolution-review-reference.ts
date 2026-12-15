@@ -6,7 +6,10 @@ import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-te
 import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { withCurrentAppealReviews } from "./body-resolution-appeal-reviews";
+import {
+  withCurrentAppealReviews,
+  withCurrentMcpAppealReviews,
+} from "./body-resolution-appeal-reviews";
 import {
   canonicalOracleJson,
   oracleComparableSurface,
@@ -40,7 +43,7 @@ export const readBodyResolutionReviewReference = async () => {
   const bytes = await Bun.file(file).bytes();
   if (
     sha256Hex(bytes) !==
-    "05571c641a6b72fe7b0fcb763e1052a04c8b6e3ca48542ad64a53b13bbaa46dd"
+    "237819d83866132a5de62e1fd7218eb04286971c7b5d8ed1552746cbc6f2a501"
   ) {
     panic(
       "Recorded body resolution review output changed without a capture update",
@@ -205,7 +208,11 @@ const reviewFrameIssues = (
   actual: BodyResolutionOracleRow["result"]["stored"],
   withheldAfterPreparation: boolean,
 ): string[] => {
-  const expected = { ...frame, output: withCurrentAppealReviews(frame.output) };
+  const expected = {
+    ...frame,
+    output: withCurrentAppealReviews(frame.output),
+    mcpWithFields: withCurrentMcpAppealReviews(frame.mcpWithFields),
+  };
   if (expected.scope === "text-parity") {
     return textParityIssues(expected, actual);
   }
@@ -223,13 +230,14 @@ const reviewFrameIssues = (
         )
       : [];
   if (expected.scope === "preserve" && withheldAfterPreparation) {
-    // A response withheld after preparation keeps the prepared read's fields,
-    // so it reports the withheld body as unavailable.
+    // A response withheld after preparation keeps the prepared read's fields
+    // and names the hold as its body reason: in the recording, the source's
+    // terms took the text back.
     issues.push(
       ...additiveReasonIssues(
         expected,
         output,
-        DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+        DECISION_BODY_UNAVAILABLE_REASON.withheld,
         "review-full-recorded-output",
       ),
     );

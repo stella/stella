@@ -382,9 +382,9 @@
     "diagramUnavailable": "تعذّر عرض هذا المخطط. تظهر شيفرته المصدرية أدناه.",
     "dictate": "إملاء",
     "dictationDenied": "يحتاج الإملاء إلى الميكروفون. اسمح به لهذا الموقع في متصفحك.",
-    "dictationNoMicrophone": "لم يتم العثور على ميكروفون. وصّل ميكروفونًا وحاول مرة أخرى.",
     "dictationFailed": "تعذّر تفريغ التسجيل. حاول مرة أخرى.",
     "dictationFinish": "إنهاء الإملاء",
+    "dictationNoMicrophone": "لم يتم العثور على ميكروفون. وصّل ميكروفونًا وحاول مرة أخرى.",
     "dictationSilent": "لم يُسمع أي كلام.",
     "dictationTranscribing": "جارٍ التفريغ…",
     "documentPassageCitation": "فتح المستند عند المقطع المقتبس",
@@ -632,6 +632,13 @@
       "dismiss": "إخفاء إشعار الاتصال",
       "stoppedWorking": "توقف اتصالك بـ <name>{server}</name> عن العمل.",
       "waitingApproval": "اتصالك بـ <name>{server}</name> بانتظار الموافقة."
+    },
+    "memoryAttribution": {
+      "forget": "نسيان",
+      "referenced": "مُشار إليها",
+      "title": "الذاكرة المستخدمة في هذه الإجابة",
+      "trigger": "الذاكرة ({count})",
+      "unavailable": "لم تعد هذه الذاكرة متاحة."
     },
     "mention": {
       "category": {
@@ -1093,6 +1100,7 @@
       "search-across-matters": "البحث عبر الملفات القانونية",
       "search-all-past-chats": "البحث في جميع الدردشات",
       "search-chat-history": "البحث في سجلّ الدردشة",
+      "search-memory": "البحث في الذاكرة",
       "search-past-chats": "البحث في الدردشات السابقة",
       "set_field_value": "تعيين قيمة الحقل",
       "set_practice_jurisdictions": "ضبط الولايات القضائية للممارسة",
@@ -1224,6 +1232,8 @@
     "pageTitle": "الذاكرة",
     "provenance": "{source} · {date}",
     "restoredToast": "تمت استعادة الذاكرة",
+    "searchEmpty": "لا يوجد في الذاكرة ما يطابق «{query}».",
+    "searchPlaceholder": "ابحث في الذاكرة…",
     "sources": {
       "extracted": "مُستخرَج",
       "tool": "أداة",
@@ -1239,6 +1249,8 @@
       "matter": "هذا الملف",
       "mine": "ملاحظاتي"
     },
+    "useInAnswers": "استخدام الذاكرة في الإجابات",
+    "useInAnswersDescription": "يعتمد المساعد على الذاكرة المحفوظة وقد يحفظ ذكريات جديدة أو يقترحها. عند الإيقاف لا يفعل أيًّا من ذلك.",
     "views": {
       "archived": "مؤرشفة"
     }

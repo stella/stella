@@ -1,6 +1,7 @@
 import { eq, getColumns } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import type { ExtraConfigColumn, PgColumn } from "drizzle-orm/pg-core";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   CASE_LAW_ANALYSIS_FAILURE_CODES,
@@ -218,7 +219,6 @@ import {
   isNull,
   jsonb,
   orgPolicies,
-  p,
   publicCaseLawReaderPolicies,
   publicLawReaderPolicies,
   pUuid,
@@ -1181,8 +1181,7 @@ export const caseLawDecisions = p.pgTable(
     decisionDate: p.date("decision_date"),
     decisionType: p.varchar("decision_type", { length: 128 }),
     /** Extraction defects in the stored document, independent of parser and jurisdiction. */
-    extractionWarnings: p
-      .jsonb("extraction_warnings")
+    extractionWarnings: jsonb("extraction_warnings")
       .$type<ExtractionWarnings>()
       .notNull()
       .default([]),
@@ -1206,13 +1205,13 @@ export const caseLawDecisions = p.pgTable(
     parserVersion: p.smallint("parser_version").default(0),
     /** Null denotes the baseline and keeps unstamped rows compact. */
     sharedTextRuleEpoch: p.integer("shared_text_rule_epoch"),
-    sharedTextRuleVersions: p
-      .jsonb("shared_text_rule_versions")
-      .$type<SharedTextRuleVersionVector>(),
+    sharedTextRuleVersions: jsonb(
+      "shared_text_rule_versions",
+    ).$type<SharedTextRuleVersionVector>(),
     /** Missing coverage is never proof that a rule could not change output. */
-    sharedTextRuleEvidence: p
-      .jsonb("shared_text_rule_evidence")
-      .$type<SharedTextRuleEvidenceVector>(),
+    sharedTextRuleEvidence: jsonb(
+      "shared_text_rule_evidence",
+    ).$type<SharedTextRuleEvidenceVector>(),
     /** Version of the header/holding appeal extraction last completed; null means unexamined. */
     reviewExtractionVersion: p.smallint("review_extraction_version"),
     /**
@@ -1278,12 +1277,12 @@ export const caseLawDecisions = p.pgTable(
      * `documentFetchRequestedAt` is the first read that asked for the
      * document and orders the queue's priority tier; it is set once, so
      * repeat readers do not push a decision back. `documentFetchAttempts`
-     * counts fetch attempts from either path, so a document that keeps
-     * failing stops holding the front of the queue.
+     * counts fetch attempts, so a document that keeps failing stops
+     * holding the front of the queue.
      * `documentFetchAttemptedAt` is when the current attempt started: it
-     * is the durable claim that keeps a scheduler run and a read on
-     * another replica from downloading the same document at once, and it
-     * expires so a worker that died mid-fetch does not strand the row.
+     * is the durable claim that keeps two scheduler runs from downloading
+     * the same document at once, and it expires so a worker that died
+     * mid-fetch does not strand the row.
      */
     documentFetchRequestedAt: timestamptz("document_fetch_requested_at"),
     documentFetchAttemptedAt: timestamptz("document_fetch_attempted_at"),
@@ -4537,7 +4536,7 @@ export const caseLawSitemapShardCounts = p.pgTable(
   "case_law_sitemap_shard_counts",
   {
     country: p.varchar({ length: 3 }).primaryKey(),
-    months: p.jsonb().notNull(),
+    months: jsonb().notNull(),
     pages: p.integer().notNull(),
     countedAt: timestamptz("counted_at").notNull(),
   },
@@ -4657,7 +4656,7 @@ export const caseLawPopulationProjections = p.pgTable(
     decisionId: safeUuid<"caseLawDecision">("decision_id").primaryKey(),
     sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
     country: p.varchar({ length: 3 }).notNull(),
-    buckets: p.jsonb().notNull(),
+    buckets: jsonb().notNull(),
     court: p.varchar({ length: 512 }).notNull(),
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
@@ -5763,9 +5762,9 @@ export const caseLawAnalysisFailures = p.pgTable.withRLS(
       .notNull(),
     provider: p.text(),
     /** Redacted provider reason, visible only to the organization whose run failed. */
-    providerDiagnostic: p
-      .jsonb("provider_diagnostic")
-      .$type<ProviderDiagnostic>(),
+    providerDiagnostic: jsonb(
+      "provider_diagnostic",
+    ).$type<ProviderDiagnostic>(),
     recordedAt: timestamptz("recorded_at").notNull(),
     /** Time the provider asked not to be called before; no run starts until then. */
     retryAfter: timestamptz("retry_after"),

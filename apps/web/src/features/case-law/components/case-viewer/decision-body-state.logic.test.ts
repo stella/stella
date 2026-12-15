@@ -6,6 +6,7 @@ import {
   missingBodyReason,
   missingBodyRetryable,
 } from "@stll/decision-reader/decision-body-state.logic";
+import type { MissingBodyReason } from "@stll/decision-reader/decision-body-state.logic";
 
 test("only confirmed document absence changes notice and indexing", () => {
   for (const hasDocument of [false, true]) {
@@ -107,3 +108,28 @@ test("an explicit empty-payload reason survives settled legacy flags", () => {
     }),
   ).toBe(false);
 });
+
+// The read names why a held text is missing; the pane follows that reason
+// alone, so the reader cannot answer a hold differently than the read does.
+const RETRYABLE_BY_REASON = {
+  absent: false,
+  pending: true,
+  readFailed: true,
+  unavailable: false,
+  emptyPayload: false,
+  withheld: false,
+  leftCorpus: false,
+} as const satisfies Record<MissingBodyReason, boolean>;
+
+test.each(Object.values(MISSING_BODY_REASON))(
+  "the read's body reason %s decides the pane over the legacy flags",
+  (bodyUnavailableReason) => {
+    const reason = missingBodyReason(
+      state({ documentUnavailable: true, bodyUnavailableReason }),
+    );
+    expect(reason).toBe(bodyUnavailableReason);
+    expect(missingBodyRetryable(reason)).toBe(
+      RETRYABLE_BY_REASON[bodyUnavailableReason],
+    );
+  },
+);

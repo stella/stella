@@ -106,6 +106,8 @@ pub struct MatterCandidate {
   matter: Matter,
   client_name: Option<String>,
   signals: CandidateSignals,
+  /// Whether time on the matter bills by default on the reviewed day.
+  billable_by_default: bool,
 }
 
 /// The likely matters for a day's review and the organization's minimum
@@ -248,14 +250,19 @@ fn is_bounded_candidate(candidate: &MatterCandidate) -> bool {
       .is_none_or(|name| name.len() <= 1024)
 }
 
+/// `date` is the reviewed local calendar date the caller has parsed; it
+/// decides each matter's billing default.
 pub async fn candidates(
   account: &AccountRequest,
+  date: &str,
 ) -> Result<CandidatesResponse, String> {
   let body = response_body(crate::http_client::device_proof_request(
-    client()?.get(format!(
-      "{}/v1/desktop/matter-candidates",
-      account.api_base_url
-    )),
+    client()?
+      .get(format!(
+        "{}/v1/desktop/matter-candidates",
+        account.api_base_url
+      ))
+      .query(&[("date", date)]),
     &account.device_key,
     Some(&account.credential.key),
     None,
@@ -278,9 +285,12 @@ pub async fn candidates(
 const MATTER_LIST_LIMIT: usize = 100;
 
 /// Resolves matters by id under the member's own access. Every id must be a
-/// distinct matter id; the answer must name each one once, in order.
+/// distinct matter id; the answer must name each one once, in order. `date`
+/// is a local calendar date the caller has parsed; it decides each matter's
+/// billing default.
 pub async fn resolve_matters(
   account: &AccountRequest,
+  date: &str,
   ids: &[String],
 ) -> Result<Vec<MatterResolution>, String> {
   let ids: Vec<String> = ids.iter().map(|id| id.to_ascii_lowercase()).collect();
@@ -298,7 +308,7 @@ pub async fn resolve_matters(
         "{}/v1/desktop/matter-candidates/resolve",
         account.api_base_url
       ))
-      .json(&serde_json::json!({ "ids": ids })),
+      .json(&serde_json::json!({ "date": date, "ids": ids })),
     &account.device_key,
     Some(&account.credential.key),
     None,
@@ -567,7 +577,7 @@ mod tests {
             serde_json::json!({"matters": []})
           }
           "/v1/desktop/matter-candidates" => {
-            assert_eq!(uri.query(), None);
+            assert_eq!(uri.query(), Some("date=2026-10-07"));
             serde_json::json!({"matters": [], "timeMinimumUnitMinutes": 6})
           }
           "/v1/desktop/matter-candidates/resolve" => {
@@ -575,7 +585,7 @@ mod tests {
             assert_eq!(uri.query(), None);
             assert_eq!(
               serde_json::from_slice::<serde_json::Value>(&sent).unwrap(),
-              serde_json::json!({ "ids": [RESOLVED_ID] })
+              serde_json::json!({ "date": "2026-10-07", "ids": [RESOLVED_ID] })
             );
             serde_json::json!({"matters": [{"type": "inaccessible", "id": RESOLVED_ID}]})
           }
@@ -595,12 +605,13 @@ mod tests {
       axum::serve(listener, router).await.unwrap();
     });
     assert!(search_matters(&account, "A/101").await.unwrap().is_empty());
-    let review = candidates(&account).await.unwrap();
+    let review = candidates(&account, "2026-10-07").await.unwrap();
     assert!(review.matters.is_empty());
     assert_eq!(review.time_minimum_unit_minutes, 6);
-    let resolved = resolve_matters(&account, &[RESOLVED_ID.to_ascii_uppercase()])
-      .await
-      .unwrap();
+    let resolved =
+      resolve_matters(&account, "2026-10-07", &[RESOLVED_ID.to_ascii_uppercase()])
+        .await
+        .unwrap();
     assert!(matches!(
       resolved.as_slice(),
       [MatterResolution::Inaccessible { id }] if id == RESOLVED_ID

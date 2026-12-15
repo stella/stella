@@ -114,8 +114,20 @@ export type EcjNoticeFacts = {
   caseEventWorks: readonly string[];
   /** CELEX of the `_RES` abstract work, where the Office published one. */
   abstractCelex: readonly string[];
-  /** The `#`-separated title, in the negotiated language. */
+  /**
+   * The decision's label line (court, formation and date) from each title the
+   * notice states: the first part of the Office's `#`-joined record. A record
+   * whose label slot is empty or over the label bound gives no title.
+   */
   title: readonly string[];
+  /**
+   * The Office's title record as stated, label, parties, referring court,
+   * subject chain and case designation joined by `#`, in the negotiated
+   * language.
+   */
+  noticeTitle: readonly string[];
+  /** The parties as the notice states them on their own (`A v B`). */
+  parties: readonly string[];
   /** The publisher's own docket wording, in the negotiated language. */
   caseIdentifier: readonly string[];
   /** Every format of this expression, so a later fetch needs no query. */
@@ -414,6 +426,25 @@ const workExpressions = (
     }));
 };
 
+/** The longest label line a title holds, in code points. */
+export const NOTICE_TITLE_LABEL_MAX_CODE_POINTS = 1000;
+
+/**
+ * The label line of one Office title record: the part before its first `#`
+ * (`Order of the Court of 6 October 2026.`), as printed. A record with no
+ * `#` is all label. The label is absent when that part has no text, so an
+ * empty label slot never promotes the parties after it, and when it runs
+ * past the label bound, so a record that joins its parts some other way is
+ * never filed whole as a title; the record itself is kept either way.
+ */
+export const noticeTitleLabel = (record: string): string | undefined => {
+  const label = (record.split("#", 1)[0] ?? "").trim();
+  return label.length > 0 &&
+    Array.from(label).length <= NOTICE_TITLE_LABEL_MAX_CODE_POINTS
+    ? label
+    : undefined;
+};
+
 /** Parse one branch notice into the facts a row keeps from it. */
 export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
   const $ = load(xml, { xml: true });
@@ -421,6 +452,7 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
   const expression = $("NOTICE > EXPRESSION");
   const dossier = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > DOSSIER");
   const event = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > EVENT");
+  const noticeTitle = dataValues($, expression, "EXPRESSION_TITLE");
   return {
     celex: dataValues($, work, "RESOURCE_LEGAL_ID_CELEX"),
     ecli: dataValues($, work, "ECLI"),
@@ -491,7 +523,9 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
       "WORK_SUMMARIZED_BY_SUMMARY",
       "celex",
     ),
-    title: dataValues($, expression, "EXPRESSION_TITLE"),
+    title: noticeTitle.flatMap((record) => noticeTitleLabel(record) ?? []),
+    noticeTitle,
+    parties: dataValues($, expression, "EXPRESSION_CASE-LAW_PARTIES"),
     caseIdentifier: dataValues(
       $,
       expression,

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -24,7 +25,6 @@ import {
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

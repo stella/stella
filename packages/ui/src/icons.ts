@@ -154,6 +154,7 @@ export {
   AlertTriangleIcon,
   AlignJustifyIcon,
   AlignLeftIcon,
+  AppWindowIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
   ArrowDownIcon,

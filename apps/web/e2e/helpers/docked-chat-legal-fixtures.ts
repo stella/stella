@@ -11,6 +11,7 @@ import {
   createStatuteRouteParams,
 } from "@stll/api-contract/statute-route";
 
+import { wordingReadOn } from "../../src/__fixtures__/wording-check";
 import {
   caseLawBrowseCourtSegment,
   createCaseLawBrowsePath,
@@ -32,6 +33,9 @@ const {
   citationSummary,
   versions,
 } = dockedChatLegalPayloads;
+
+/** The legal day a slug read without a date tests. */
+export const DOCKED_LEGAL_DAY = "2026-01-01";
 
 type DecisionFixtureIdentity = Omit<CaseLawDecisionRouteInput, "decisionId"> & {
   id: string;
@@ -162,7 +166,11 @@ export const installDockedLegalFixtures = async (page: Page) => {
     { pathname: `/v1/law/statutes/${statute.id}`, reply: statuteRead(statute) },
     {
       pathname: `/v1/law/statutes/by-slug/${statute.slug}`,
-      reply: apiJson("v1/law/statutes/by-slug/:slug", "get", statute),
+      reply: apiJson(
+        "v1/law/statutes/by-slug/:slug",
+        "get",
+        wordingReadOn(statute, DOCKED_LEGAL_DAY),
+      ),
     },
     {
       pathname: `/v1/law/statutes/${statute.id}/versions`,
@@ -265,7 +273,11 @@ export const installDockedLegalFixtures = async (page: Page) => {
           url.pathname === `/v1/law/statutes/by-slug/${statute.slug}` &&
           url.searchParams.get("asOf") === olderStatute.versionValidFrom
         ) {
-          return apiJson("v1/law/statutes/by-slug/:slug", "get", olderStatute);
+          return apiJson(
+            "v1/law/statutes/by-slug/:slug",
+            "get",
+            wordingReadOn(olderStatute, olderStatute.versionValidFrom),
+          );
         }
         return read.reply;
       })();

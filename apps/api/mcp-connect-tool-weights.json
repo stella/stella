@@ -448,10 +448,10 @@
     {
       "name": "read_provision_history",
       "nameChars": 22,
-      "descriptionChars": 677,
+      "descriptionChars": 668,
       "inputSchemaChars": 1599,
-      "totalChars": 2298,
-      "estimatedTokens": 900
+      "totalChars": 2289,
+      "estimatedTokens": 897
     },
     {
       "name": "read_site_notes",
@@ -464,17 +464,17 @@
     {
       "name": "read_statute",
       "nameChars": 12,
-      "descriptionChars": 541,
-      "inputSchemaChars": 1050,
-      "totalChars": 1603,
-      "estimatedTokens": 622
+      "descriptionChars": 540,
+      "inputSchemaChars": 1053,
+      "totalChars": 1605,
+      "estimatedTokens": 623
     },
     {
       "name": "read_statute_provisions",
       "nameChars": 23,
-      "descriptionChars": 809,
-      "inputSchemaChars": 1961,
-      "totalChars": 2793,
+      "descriptionChars": 807,
+      "inputSchemaChars": 1964,
+      "totalChars": 2794,
       "estimatedTokens": 1095
     },
     {
@@ -512,10 +512,10 @@
     {
       "name": "resolve_law_citation",
       "nameChars": 20,
-      "descriptionChars": 746,
+      "descriptionChars": 719,
       "inputSchemaChars": 1797,
-      "totalChars": 2563,
-      "estimatedTokens": 1005
+      "totalChars": 2536,
+      "estimatedTokens": 996
     },
     {
       "name": "resolve_rate",
@@ -648,10 +648,10 @@
     {
       "name": "search_legislation",
       "nameChars": 18,
-      "descriptionChars": 783,
-      "inputSchemaChars": 2503,
-      "totalChars": 3304,
-      "estimatedTokens": 1310
+      "descriptionChars": 715,
+      "inputSchemaChars": 2485,
+      "totalChars": 3218,
+      "estimatedTokens": 1280
     },
     {
       "name": "set_field_value",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157358,
-    "estimatedTokens": 62649
+    "characters": 157239,
+    "estimatedTokens": 62608
   }
 }

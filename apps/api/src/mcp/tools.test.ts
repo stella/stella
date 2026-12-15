@@ -29,6 +29,8 @@ import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdiction
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import type { PublisherMetadataConflict } from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
+import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
+import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
   DOCX_MIME_TYPE,
@@ -46,6 +48,7 @@ import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   SEARCH_SORTS,
   SEARCH_TOTAL_NOT_COUNTED,
@@ -90,10 +93,6 @@ import { envBase } from "@/api/env-base";
 import * as auditLogQuery from "@/api/handlers/audit-logs/query";
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
-import {
-  type DecisionDocumentHydration,
-  STORED_ONLY_DOCUMENT_HYDRATION,
-} from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
 import * as searchInterpretation from "@/api/handlers/case-law/decisions/search-interpretation";
 import { coverageResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
@@ -142,11 +141,16 @@ import {
   corpusSearchGroupToken,
   encodeCorpusSearchCursor,
 } from "@/api/lib/legal-search/corpus-search-cursor";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { resolveLegislationAmendmentEffect } from "@/api/lib/legal-search/legislation-amendment-observations";
 import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
+import type {
+  readVersionBlocks,
+  VersionStructure,
+} from "@/api/lib/legal-search/legislation-version-blocks";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -156,6 +160,7 @@ import {
 } from "@/api/lib/load/request-latency-budget";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { encodePaginationCursor } from "@/api/lib/pagination";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import type { SearchHit, SearchResult } from "@/api/lib/search/types";
 import * as actionCostContext from "@/api/lib/usage/action-costs/context";
 import type { withTimeout } from "@/api/lib/with-timeout";
@@ -217,9 +222,11 @@ import {
   CASE_LAW_COVERAGE_EXPECTED,
   CASE_LAW_COVERAGE_FIXTURE,
 } from "@/api/tests/helpers/case-law-coverage-fixture";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import {
   mcpToolHandler,
   uncheckedMcpToolName,
@@ -550,13 +557,25 @@ const listCaseLawProvisionDecisionsMock = mock();
 const readCaseLawProvisionScopeMock = mock();
 const readProvisionWorkLinkedMock = mock();
 const searchLegislationHandlerMock = mock();
+const missingBasis = {
+  read: "wordings",
+  scope: "CZ/2012/89",
+  asOf: "1990-01-01",
+  completeness: "complete",
+} as const;
 const resolveStatuteExpressionMock = mock();
 const resolveStatuteWorkVersionMock = mock();
 const readPublicLegislationHandlerMock = mock();
 const listStatuteVersionsHandlerMock = mock();
 const readProvisionHistoryHandlerMock = mock();
 const readLegislationProvisionVersionsMock = mock();
-const readVersionBlocksMock = mock();
+const readVersionBlocksMock = mock<typeof readVersionBlocks>();
+
+/** A structure read that found these blocks. */
+const structureOf = (blocks: unknown): VersionStructure => ({
+  type: "blocks",
+  blocks: asTestRaw<readonly Block[]>(blocks),
+});
 const readGatedDecisionCitationsMock = mock();
 const readGatedDecisionCitationDigestMock = mock();
 const readDecisionHandlerMock = mock();
@@ -609,6 +628,7 @@ const expectErrorEnvelope = (
     message: string;
     hint?: string;
     retryable?: boolean;
+    legalAnswer?: LegalMiss;
   },
 ) => {
   expect(result.isError).toBe(true);
@@ -849,6 +869,7 @@ const createStatuteAst = () => ({
 const createStatuteReadResult = ({
   allowsDerivedAi = true,
 }: { allowsDerivedAi?: boolean } = {}) => ({
+  wordingCheck: "dated_wording",
   pendingChanges: null,
   allowsDerivedAi,
   citationCaseCount: 0,
@@ -3396,6 +3417,100 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     },
   );
+
+  test.each(CORPUS_SCAN_ENDS)(
+    "both law searches report $name, and what to do about a stop",
+    async ({ end, stopped }) => {
+      const result = {
+        paginationOutcome: end.paginationOutcome,
+        pageReach: end.reach,
+        nextCursor: null,
+        total: SEARCH_TOTAL_NOT_COUNTED,
+      };
+      searchDecisionsHandlerMock.mockResolvedValue({
+        ...result,
+        facets: null,
+        hits: [],
+        queryUsed: "contract",
+        warnings: [],
+      });
+      searchLegislationHandlerMock.mockResolvedValue({ ...result, items: [] });
+      const decisions = parseToolPayload(
+        await handleMcpToolCall({
+          args: { country: "CZE", queries: ["contract", "damages"] },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+      );
+      const statutes = parseToolPayload(
+        await handleMcpToolCall({
+          args: { country: "CZE", query: "contract" },
+          context: createContext(),
+          toolName: "search_legislation",
+        }),
+      );
+      const said = {
+        nextCursor: null,
+        paginationOutcome: toolSearchOutcome(end.paginationOutcome),
+      };
+      expect(said.paginationOutcome.type).toBe(
+        stopped ? "truncated" : "complete",
+      );
+      expect(statutes).toMatchObject(said);
+      expect(decisions).toMatchObject({
+        ...said,
+        searches: [
+          { paginationOutcome: said.paginationOutcome },
+          { paginationOutcome: said.paginationOutcome },
+        ],
+      });
+      // The four budgets no cursor passes tell the model to narrow.
+      expect(JSON.stringify(statutes).includes("Try a narrower search.")).toBe(
+        end.paginationOutcome.type === "truncated" &&
+          end.paginationOutcome.reason ===
+            SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason,
+      );
+    },
+  );
+
+  test("a phrasing that stopped beside one with more pages says both", async () => {
+    searchDecisionsHandlerMock.mockImplementation(
+      async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => ({
+        facets: null,
+        hits: [],
+        queryUsed: body.query,
+        warnings: [],
+        total: SEARCH_TOTAL_NOT_COUNTED,
+        ...(body.query === "contract"
+          ? {
+              nextCursor: null,
+              paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+              pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+            }
+          : {
+              nextCursor: "damages-next",
+              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              pageReach: SEARCH_PAGE_REACH.REACHED,
+            }),
+      }),
+    );
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: { country: "CZE", queries: ["contract", "damages"] },
+        context: createContext(),
+        toolName: "search_case_law",
+      }),
+    );
+    // The cursor pages the phrasing that has more; the hint says only what is
+    // true beside it: the stopped one may have missed results.
+    expect(payload).toMatchObject({
+      paginationOutcome: {
+        ...SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+        hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
+      },
+      nextCursor: expect.any(String),
+    });
+  });
 
   test("search_case_law returns a decision's version in the caller's reading order", async () => {
     const CZECH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486972";
@@ -6347,7 +6462,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 format: "date",
                 maxLength: 10,
                 description:
-                  "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today.",
+                  "Select stored wording for YYYY-MM-DD (default today). Check wordingCheck for original or undated text.",
               },
               consolidation_id: {
                 type: "string",
@@ -6418,6 +6533,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             documentId: STATUTE_ID,
             effectiveDate: "2014-01-01",
+            wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
             eli: STATUTE_ELI,
@@ -6467,6 +6583,7 @@ describe("OpenAI-compatible MCP tools", () => {
             documentId: STATUTE_ID,
             documentType: "act",
             effectiveDate: "2014-01-01",
+            wordingCheck: "dated_wording",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
             eli: STATUTE_ELI,
@@ -6576,14 +6693,54 @@ describe("OpenAI-compatible MCP tools", () => {
     expectErrorEnvelope(result, {
       code: "not_found",
       message: "Legislation country not found",
+      legalAnswer: {
+        reason: "unknown_country",
+        basis: {
+          read: "request",
+          scope: "FRA",
+          asOf: null,
+          completeness: "unchecked",
+        },
+      },
       hint: `Pass one of the admitted country codes: ${PUBLIC_LEGISLATION_COUNTRIES.join(", ")}.`,
     });
     expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute marks the outline incomplete when the structure was not read", async () => {
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      asOf: "2020-01-01",
+      id: STATUTE_ID,
+    });
+    readPublicLegislationHandlerMock.mockResolvedValue({
+      ...createStatuteReadResult(),
+      documentAst: null,
+      fulltext: "\u00a7 1729",
+    });
+    listStatuteVersionsHandlerMock.mockResolvedValue(
+      createStatuteVersionsPage(),
+    );
+
+    const result = await handleMcpToolCall({
+      args: { eli: STATUTE_ELI },
+      context: createContext(),
+      toolName: "read_statute",
+    });
+
+    expect(parseToolPayload(result)).toMatchObject({
+      statute: {
+        outline: [],
+        outlineTruncated: true,
+        text: "\u00a7 1729",
+      },
+    });
+  });
+
   test("read_statute windows the text and returns the outline and the work's versions", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue(
@@ -6612,6 +6769,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(parseToolPayload(result)).toEqual({
       nextCursor: encodePaginationCursor([8000]),
       statute: {
+        wordingCheck: "dated_wording",
         url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2014-01-01`,
         source_url: "https://example.test/89-2012",
         charCount: expectedText.length,
@@ -6742,6 +6900,7 @@ describe("OpenAI-compatible MCP tools", () => {
       } satisfies StatuteAmendmentPage;
       resolveStatuteExpressionMock.mockResolvedValue({
         type: "expression",
+        asOf: "2020-01-01",
         id: STATUTE_ID,
       });
       readPublicLegislationHandlerMock.mockResolvedValue({
@@ -6844,6 +7003,7 @@ describe("OpenAI-compatible MCP tools", () => {
     };
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue({
@@ -6882,7 +7042,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(documentAst.blocks);
+    readVersionBlocksMock.mockResolvedValue(structureOf(documentAst.blocks));
     const provisions = parseToolPayload(
       await handleMcpToolCall({
         args: {
@@ -6911,6 +7071,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute emits navigation once and reassembles every text window", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue(
@@ -6968,7 +7129,10 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("read_statute tells an unknown act apart from a date the corpus does not cover", async () => {
-    resolveStatuteExpressionMock.mockResolvedValue({ type: "unknown-work" });
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "unknown-work",
+      basis: missingBasis,
+    });
     const unknown = await handleMcpToolCall({
       args: { eli: "https://www.e-sbirka.cz/eli/cz/sb/9999/1" },
       context: createContext(),
@@ -6976,11 +7140,16 @@ describe("OpenAI-compatible MCP tools", () => {
     });
     expectErrorEnvelope(unknown, {
       code: "not_found",
-      message: "Legislation not found",
+      message: "Legislation document not found",
+      legalAnswer: { reason: "unknown_document", basis: missingBasis },
       hint: "Find the ELI with search_legislation and pass it as eli.",
     });
 
-    resolveStatuteExpressionMock.mockResolvedValue({ type: "uncovered-date" });
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "uncovered-date",
+      reason: "before_first_wording",
+      basis: missingBasis,
+    });
     const uncovered = await handleMcpToolCall({
       args: { as_of: "1990-01-01", eli: STATUTE_ELI },
       context: createContext(),
@@ -6988,8 +7157,9 @@ describe("OpenAI-compatible MCP tools", () => {
     });
     expectErrorEnvelope(uncovered, {
       code: "not_found",
-      message: "No version of this legislation was in force on 1990-01-01",
-      hint: "Omit as_of for the current text, or call read_provision_history to see the version windows.",
+      message: "No stored wording covers 1990-01-01.",
+      legalAnswer: { reason: "before_first_wording", basis: missingBasis },
+      hint: "Check stored dates with read_provision_history or consult the publisher.",
     });
     expect(readPublicLegislationHandlerMock).not.toHaveBeenCalled();
   });
@@ -6997,6 +7167,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute names the versions whose inconsistent publisher dates leave a date unanswered", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "publisher-data-inconsistent",
+      basis: missingBasis,
       versions: [
         {
           basis: "reversed",
@@ -7015,7 +7186,11 @@ describe("OpenAI-compatible MCP tools", () => {
     expectErrorEnvelope(gap, {
       code: "not_found",
       message: "No in-force reading for this date: publisher data inconsistent",
-      hint: `Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated window 2017-01-01 to 2016-12-31, reversed). Omit as_of for the current text, or call read_provision_history to see the version windows.`,
+      legalAnswer: {
+        reason: "publisher_window_inconsistent",
+        basis: missingBasis,
+      },
+      hint: `Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated start 2017-01-01, exclusive end 2016-12-31, reversed). Check stored dates with read_provision_history or consult the publisher.`,
     });
     expect(readPublicLegislationHandlerMock).not.toHaveBeenCalled();
   });
@@ -7027,6 +7202,7 @@ describe("OpenAI-compatible MCP tools", () => {
           asOf === "2018-06-01"
             ? {
                 type: "publisher-data-inconsistent",
+                basis: missingBasis,
                 versions: [
                   {
                     basis: "reversed",
@@ -7037,7 +7213,11 @@ describe("OpenAI-compatible MCP tools", () => {
                   },
                 ],
               }
-            : { type: "uncovered-date" },
+            : {
+                type: "uncovered-date",
+                reason: "before_first_wording",
+                basis: missingBasis,
+              },
         ),
     );
     readLegislationProvisionVersionsMock.mockResolvedValue([]);
@@ -7059,16 +7239,18 @@ describe("OpenAI-compatible MCP tools", () => {
         {
           anchor: PROVISION_ANCHOR,
           eli: STATUTE_ELI,
-          message: `No in-force reading for this date: publisher data inconsistent. Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated window 2017-01-01 to 2016-12-31, reversed).`,
+          message: `No in-force reading for this date: publisher data inconsistent. Versions with inconsistent publisher dates: stella://resource/legislation_document/id=${STATUTE_PRIOR_ID} (cs, stated start 2017-01-01, exclusive end 2016-12-31, reversed).`,
           reason: "publisher_window_inconsistent",
           status: "uncovered_date",
+          basis: missingBasis,
         },
         {
           anchor: PROVISION_ANCHOR,
           eli: STATUTE_ELI,
-          message: "No version of this legislation was in force on 1990-01-01.",
-          reason: "no_version_in_force",
+          message: "No stored wording covers 1990-01-01.",
+          reason: "before_first_wording",
           status: "uncovered_date",
+          basis: missingBasis,
         },
       ],
     });
@@ -7077,6 +7259,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute withholds the text but not the metadata when AI use is barred", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue(
@@ -7109,10 +7292,53 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test.each([true, false])(
+    "read_statute refuses a wording with neither structure nor text (AI use permitted: %p)",
+    async (allowsDerivedAi) => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        asOf: "2020-01-01",
+        id: STATUTE_ID,
+      });
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult({ allowsDerivedAi }),
+        documentAst: null,
+        fulltext: null,
+      });
+      listStatuteVersionsHandlerMock.mockResolvedValue(
+        createStatuteVersionsPage(),
+      );
+
+      expectErrorEnvelope(
+        await handleMcpToolCall({
+          args: { eli: STATUTE_ELI },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+        {
+          code: "not_found",
+          message: "The text of this wording is not available.",
+          hint: "Read another wording with as_of, or consult the publisher.",
+          legalAnswer: {
+            reason: "document_unavailable",
+            basis: {
+              read: "document",
+              scope: STATUTE_ELI,
+              sourceDocument: STATUTE_ID,
+              asOf: "2020-01-01",
+              completeness: "unchecked",
+            },
+          },
+        },
+      );
+    },
+  );
+
   describe("read_statute query", () => {
     const readExcerpt = ({ allowsDerivedAi = true } = {}) => {
       resolveStatuteExpressionMock.mockResolvedValue({
         type: "expression",
+        asOf: "2020-01-01",
         id: STATUTE_ID,
       });
       readPublicLegislationHandlerMock.mockResolvedValue({
@@ -7291,10 +7517,12 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute and read_statute_provisions read a Work held only as promulgated and say so", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "promulgated-only",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readPublicLegislationHandlerMock.mockResolvedValue({
       ...createStatuteReadResult(),
+      wordingCheck: "original_wording",
       expressionKind: "promulgated",
     });
     listStatuteVersionsHandlerMock.mockResolvedValue(
@@ -7303,7 +7531,7 @@ describe("OpenAI-compatible MCP tools", () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       { ...createProvisionVersionRow(), expressionKind: "promulgated" },
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     expect(
       parseToolPayload(
@@ -7340,19 +7568,26 @@ describe("OpenAI-compatible MCP tools", () => {
     resolveStatuteExpressionMock.mockImplementation(
       async ({ asOf, eli }: { asOf?: string; eli: string }) => {
         if (eli !== STATUTE_ELI) {
-          return await Promise.resolve({ type: "unknown-work" });
+          return await Promise.resolve({
+            type: "unknown-work",
+            basis: missingBasis,
+          });
         }
         return await Promise.resolve(
           asOf === undefined
-            ? { type: "expression", id: STATUTE_ID }
-            : { type: "uncovered-date" },
+            ? { type: "expression", asOf: "2020-01-01", id: STATUTE_ID }
+            : {
+                type: "uncovered-date",
+                reason: "before_first_wording",
+                basis: missingBasis,
+              },
         );
       },
     );
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     const result = await handleMcpToolCall({
       args: {
@@ -7400,11 +7635,16 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
         },
-        { anchor: "par_9999", status: "provision_not_found" },
+        {
+          anchor: "par_9999",
+          status: "provision_not_found",
+          basis: { asOf: "2020-01-01", completeness: "complete" },
+        },
         {
           anchor: PROVISION_ANCHOR,
-          reason: "no_version_in_force",
+          reason: "before_first_wording",
           status: "uncovered_date",
+          basis: missingBasis,
         },
         { anchor: "par_1", status: "not_found" },
         { anchor: PROVISION_ANCHOR, status: "found" },
@@ -7446,6 +7686,7 @@ describe("OpenAI-compatible MCP tools", () => {
       async ({ eli }: { eli: string }) =>
         await Promise.resolve({
           type: "expression",
+          asOf: "2020-01-01",
           id: eli === slovakEli ? slovakId : STATUTE_ID,
         }),
     );
@@ -7458,9 +7699,11 @@ describe("OpenAI-compatible MCP tools", () => {
       }),
     ]);
     readVersionBlocksMock.mockImplementation(
-      async ({ row }: { row: { id: string } }) =>
+      async ({ row }) =>
         await Promise.resolve(
-          row.id === slovakId ? slovakBlocks : createStatuteBlocks(),
+          structureOf(
+            String(row.id) === slovakId ? slovakBlocks : createStatuteBlocks(),
+          ),
         ),
     );
 
@@ -7540,12 +7783,13 @@ describe("OpenAI-compatible MCP tools", () => {
     ];
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(blocks);
+    readVersionBlocksMock.mockResolvedValue(structureOf(blocks));
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -7617,25 +7861,28 @@ describe("OpenAI-compatible MCP tools", () => {
     const companies = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue([
-      heading("cast_1", 1, general),
-      heading("par_1", 3, "§ 1"),
-      paragraph(
-        "par_1-odst_1",
-        "(1) Tento zákon upravuje poměry obchodních společností a družstva (dále jen „obchodní korporace“).",
-      ),
-      heading("cast_2", 1, companies),
-      heading("par_41", 3, "§ 41"),
-      paragraph(
-        "par_41-odst_1",
-        `(1) Obchodní korporace jedná statutárním orgánem. ${"a".repeat(LIMITS.legislationProvisionTextChars)}`,
-      ),
-    ]);
+    readVersionBlocksMock.mockResolvedValue(
+      structureOf([
+        heading("cast_1", 1, general),
+        heading("par_1", 3, "§ 1"),
+        paragraph(
+          "par_1-odst_1",
+          "(1) Tento zákon upravuje poměry obchodních společností a družstva (dále jen „obchodní korporace“).",
+        ),
+        heading("cast_2", 1, companies),
+        heading("par_41", 3, "§ 41"),
+        paragraph(
+          "par_41-odst_1",
+          `(1) Obchodní korporace jedná statutárním orgánem. ${"a".repeat(LIMITS.legislationProvisionTextChars)}`,
+        ),
+      ]),
+    );
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -7695,6 +7942,49 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(isRecord(continued) && "usesTerms" in continued).toBe(false);
   });
 
+  test.each([
+    { type: "unreadable", completeness: "partial" },
+    { type: "no-blocks", completeness: "unchecked" },
+  ] as const)(
+    "read_statute_provisions answers unavailable when the structure is $type",
+    async ({ type, completeness }) => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        asOf: "2020-01-01",
+        id: STATUTE_ID,
+      });
+      readLegislationProvisionVersionsMock.mockResolvedValue([
+        createProvisionVersionRow(),
+      ]);
+      readVersionBlocksMock.mockResolvedValue({ type });
+
+      expect(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: "par_9999", eli: STATUTE_ELI }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).toMatchObject({
+        items: [
+          {
+            anchor: "par_9999",
+            eli: STATUTE_ELI,
+            status: "unavailable",
+            message: expect.stringContaining("was not checked"),
+            basis: {
+              read: "document",
+              scope: STATUTE_ELI,
+              sourceDocument: STATUTE_ID,
+              completeness,
+            },
+          },
+        ],
+      });
+    },
+  );
+
   test("read_statute_provisions reads an open-start consolidation by document handle", async () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow({
@@ -7702,7 +7992,7 @@ describe("OpenAI-compatible MCP tools", () => {
         versionValidFrom: null,
       }),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -7812,12 +8102,13 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions pages text to exact reconstruction", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
     const chunks: string[] = [];
     let textCursor: string | undefined;
     do {
@@ -7867,12 +8158,13 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions keeps an entry's disagreeing names within that entry", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
     const entry = { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI };
     const result = await handleMcpToolCall({
       args: {
@@ -7910,12 +8202,13 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions keeps cursor failures within their entries on MCP and CLI", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
     const stale = windowBoundText({
       limit: 3,
       subject: JSON.stringify([STATUTE_ELI, PROVISION_ANCHOR, STATUTE_ID]),
@@ -8004,6 +8297,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions withholds one entry's wording without failing the batch", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
@@ -8037,12 +8331,13 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_statute_provisions answers a malformed entry beside the valid ones", async () => {
     resolveStatuteExpressionMock.mockResolvedValue({
       type: "expression",
+      asOf: "2020-01-01",
       id: STATUTE_ID,
     });
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow(),
     ]);
-    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
 
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -8087,6 +8382,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_provision_history resolves the work, not a currently applicable version", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     readProvisionHistoryHandlerMock.mockResolvedValue({
@@ -8120,8 +8416,8 @@ describe("OpenAI-compatible MCP tools", () => {
           ...EFFECTIVE_LABEL,
         },
         {
-          // A consolidation whose structure could not be read: the reader
-          // lists it without text, the agent-facing history leaves it out.
+          // A consolidation whose structure could not be read: leaving it out
+          // would read as the provision missing from it.
           country: "CZE",
           slug: "89-2012-sb-obcansky-zakonik",
           sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
@@ -8190,6 +8486,18 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidTo: "2013-12-31",
           ...EFFECTIVE_LABEL,
         },
+        {
+          url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2010-01-01#${PROVISION_ANCHOR}`,
+          source_url: "https://www.e-sbirka.cz/sb/2012/89",
+          citation: "§ 1729 89/2012 Sb.",
+          documentId: STATUTE_UNREADABLE_ID,
+          resourceName: `stella://resource/legislation_document/id=${STATUTE_UNREADABLE_ID}`,
+          status: "unavailable",
+          message: expect.stringContaining("was not checked"),
+          versionValidFrom: "2010-01-01",
+          versionValidTo: "2012-03-21",
+          ...EFFECTIVE_LABEL,
+        },
       ],
       nextCursor: "history_cursor_2",
     });
@@ -8198,6 +8506,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_provision_history withholds one barred version among readable ones", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     readProvisionHistoryHandlerMock.mockResolvedValue({
@@ -8282,9 +8591,44 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(JSON.stringify(payload)).not.toContain("as enacted");
   });
 
+  test("read_provision_history answers a version it could not read as unavailable whatever its licence", async () => {
+    resolveStatuteWorkVersionMock.mockResolvedValue({
+      type: "expression",
+      asOf: null,
+      id: STATUTE_ID,
+    });
+    readProvisionHistoryHandlerMock.mockResolvedValue({
+      items: [true, false].map((allowsDerivedAi) => ({
+        country: "CZE",
+        slug: "89-2012-sb-obcansky-zakonik",
+        sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
+        allowsDerivedAi,
+        status: "unavailable",
+        documentId: STATUTE_UNREADABLE_ID,
+        versionValidFrom: "2010-01-01",
+        versionValidTo: "2012-03-21",
+        ...EFFECTIVE_LABEL,
+      })),
+      nextCursor: null,
+    });
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI },
+        context: createContext(),
+        toolName: "read_provision_history",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [{ status: "unavailable" }, { status: "unavailable" }],
+    });
+  });
+
   test("read_provision_history pages one long version to exact reconstruction", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     const text = `§ 1729\n\n${LONG_PROVISION_BODY}`;
@@ -8340,6 +8684,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("read_provision_history points at the outline when the anchor is absent", async () => {
     resolveStatuteWorkVersionMock.mockResolvedValue({
       type: "expression",
+      asOf: null,
       id: STATUTE_ID,
     });
     readProvisionHistoryHandlerMock.mockResolvedValue({
@@ -8356,6 +8701,16 @@ describe("OpenAI-compatible MCP tools", () => {
       {
         code: "not_found",
         message: "Provision not found",
+        legalAnswer: {
+          reason: "unknown_section",
+          basis: {
+            read: "provision",
+            scope: "par_9999",
+            sourceDocument: STATUTE_ID,
+            asOf: null,
+            completeness: "complete",
+          },
+        },
         hint: "Call read_statute for this eli and pick an anchorId from its outline.",
       },
     );
@@ -9390,7 +9745,10 @@ describe("OpenAI-compatible MCP tools", () => {
     ["/eli/cz/sb/89/2012"],
     ["89/2012 Sb."],
   ])("read_statute reads the ELI %p as the canonical one", async (eli) => {
-    resolveStatuteExpressionMock.mockResolvedValue({ type: "unknown-work" });
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "unknown-work",
+      basis: missingBasis,
+    });
 
     await handleMcpToolCall({
       args: { eli },
@@ -9421,7 +9779,10 @@ describe("OpenAI-compatible MCP tools", () => {
   ])(
     "read_statute reads the work identifier %p in its publisher's form",
     async (eli, canonical) => {
-      resolveStatuteExpressionMock.mockResolvedValue({ type: "unknown-work" });
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "unknown-work",
+        basis: missingBasis,
+      });
 
       await handleMcpToolCall({
         args: { eli },
@@ -10059,7 +10420,6 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       caller: "attributed",
       citationsCursor: null,
-      documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
       surface: "identity",
     });
     expect(readGatedDecisionCitationDigestMock).toHaveBeenCalledWith({
@@ -10673,6 +11033,63 @@ describe("OpenAI-compatible MCP tools", () => {
         asTestRaw<{ items: ReadDecisionEntry[] }>(mcp).items.at(0)?.decision,
       ).not.toHaveProperty("textSource");
     });
+
+    test("a text that is not there is never answered as one its licence keeps back", async () => {
+      const base = createReadDecisionResult();
+      readDecisionHandlerMock.mockResolvedValue({
+        ...base,
+        documentAst: null,
+        fulltext: null,
+        documentUnavailable: true,
+        source: { ...base.source, allowsDerivedAi: false },
+      });
+      const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
+        parseToolPayload(await callRead()),
+      );
+      expect(items.at(0)?.decision).toMatchObject({
+        textUnavailableReason: expect.any(String),
+      });
+      expect(items.at(0)?.decision).not.toHaveProperty("textWithheldReason");
+    });
+
+    // Total over the reasons: a new one fails to compile until it has an
+    // answer.
+    const HELD_TEXT_ANSWERS = {
+      not_published: {
+        textUnavailableReason: expect.stringContaining(
+          "not available from this corpus",
+        ),
+      },
+      redistribution_withheld: {
+        textWithheldReason:
+          "The source licence does not permit AI use of the full text.",
+      },
+      text_changed: {
+        textUnavailableReason: expect.stringContaining("Read it again"),
+      },
+      gate_failed: {
+        textUnavailableReason: expect.stringContaining("Retry this decision"),
+      },
+    } satisfies Record<DecisionTextIncompleteReason, Record<string, unknown>>;
+
+    test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
+      "a text the completion check held back for %s answers that reason, not the body state",
+      async (reason) => {
+        const base = createReadDecisionResult();
+        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
+        readDecisionHandlerMock.mockResolvedValue({
+          ...base,
+          ...held,
+          source: { ...base.source, allowsDerivedAi },
+        });
+        const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
+          parseToolPayload(await callRead()),
+        );
+        const decision = items.at(0)?.decision;
+        expect(decision).toMatchObject(HELD_TEXT_ANSWERS[reason]);
+        expect(decision).not.toHaveProperty("bodyUnavailableReason");
+      },
+    );
 
     test("a CLI built for a single-text response does not print this batch as empty text", async () => {
       // An older CLI rendered this tool as one text at `decision.text`; the
@@ -11877,12 +12294,6 @@ describe("OpenAI-compatible MCP tools", () => {
 
   const SECOND_DECISION_ID = "00000000-0000-4000-8000-0000000d0002";
   const MISSING_DECISION_ID = "00000000-0000-4000-8000-0000000d0003";
-  const PENDING_DECISION_IDS = [
-    "00000000-0000-4000-8000-0000000d0011",
-    "00000000-0000-4000-8000-0000000d0012",
-    "00000000-0000-4000-8000-0000000d0013",
-    "00000000-0000-4000-8000-0000000d0014",
-  ] as const;
 
   const readBatch = async (decisionIds: readonly string[]) =>
     await readDecisions({ decision_ids: [...decisionIds] });
@@ -11985,39 +12396,59 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.decision?.textUnavailableReason).toContain("not available");
   });
 
-  test("read_case_law_decision keeps an unfinished fetch pending", async () => {
-    // `hydrateDeferredDocument` hands the read back still pending when the
-    // fetch times out or the publisher has nothing, and the entry then has no
-    // text. Reporting that as `found` would drop the retry guidance exactly
-    // when the document is still queued.
+  const servePendingDecision = () => {
     const base = createReadDecisionResult();
     readGatedDecisionMock.mockImplementation(
       async ({ locator }: { locator: { kind: "id"; id: string } }) => ({
         ...base,
         // A deferred source with something to fetch: `pending` is only the
-        // answer where a later fetch can still land the document.
+        // answer where the queue can still land the document.
         source: { ...base.source, adapterKey: "sk-courts" },
+        bodyUnavailableReason: "pending",
+        documentAst: null,
         documentPending: true,
+        fulltext: null,
         id: locator.id,
       }),
     );
+  };
 
-    const payload = await readBatchIn(false, [DECISION_ID]);
+  test("read_case_law_decision answers a pending document at once with what the row carries", async () => {
+    servePendingDecision();
 
-    expect(payload.items.map(({ status }) => status)).toEqual(["pending"]);
-    expect(payload.items.at(0)?.message).toContain("on its own");
-    // The budget was spent on it: the entry is pending because the fetch did
-    // not finish, not because the call refused to try.
-    expect(
-      readGatedDecisionMock.mock.calls.filter(
-        (call) =>
-          asTestRaw<{ documentHydration: DecisionDocumentHydration }>(
-            call.at(0),
-          ).documentHydration.type === "on-demand",
-      ),
-    ).toHaveLength(1);
-    // A pending entry has no summary to read.
-    expect(readGatedDecisionCitationDigestMock).not.toHaveBeenCalled();
+    const payload = await readBatchIn(false, [DECISION_ID, SECOND_DECISION_ID]);
+
+    expect(payload.items.map(({ status }) => status)).toEqual([
+      "pending",
+      "pending",
+    ]);
+    const entry = payload.items.at(0) ?? panic("Missing lookup entry");
+    expect(entry.message).toContain("again later");
+    expect(entry.decision).not.toHaveProperty("text");
+    expect(entry.decision?.caseNumber).toBe("29 Cdo 123/2024");
+    expect(entry.decision).toHaveProperty(
+      "source_url",
+      "https://example.test/decision",
+    );
+    expect(entry.decision?.citations).toMatchObject({ cites: { count: 1 } });
+    // One stored read per id: nothing is fetched and nothing is read twice.
+    expect(readGatedDecisionMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("read_case_law_decision links a pending decision's publisher page whatever the call includes", async () => {
+    servePendingDecision();
+
+    const payload = await readDecisions(
+      { decision_ids: [DECISION_ID], include: [] },
+      createContext({
+        testDependencies: { readsSharedPublicLawCorpus: () => false },
+      }),
+    );
+
+    expect(payload.items.at(0)?.decision).toHaveProperty(
+      "source_url",
+      "https://example.test/decision",
+    );
   });
 
   // Every way a document can be absent for good. `documentPending` stays set
@@ -12078,6 +12509,8 @@ describe("OpenAI-compatible MCP tools", () => {
       ...base,
       documentReadFailed: true,
       documentPending: true,
+      // The completion check names the licence only for a text that is held.
+      textWithheldReason: "source_licence",
       source: {
         ...base.source,
         allowsDerivedAi: false,
@@ -12091,94 +12524,6 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.status).toBe("found");
     expect(entry.decision?.textWithheldReason).toContain("licence");
     expect(entry.decision?.textUnavailableReason).toBeUndefined();
-  });
-
-  test("read_case_law_decision fetches no publisher document without a permit", async () => {
-    const base = createReadDecisionResult();
-    readGatedDecisionMock.mockImplementation(
-      async ({ locator }: { locator: { kind: "id"; id: string } }) => ({
-        ...base,
-        source: { ...base.source, adapterKey: "sk-courts" },
-        documentPending: true,
-        id: locator.id,
-      }),
-    );
-
-    const payload = await readDecisions(
-      { decision_ids: [DECISION_ID, ...PENDING_DECISION_IDS] },
-      {
-        ...createContext({
-          testDependencies: { readsSharedPublicLawCorpus: () => false },
-        }),
-        thirdPartyOutboundPermit: undefined,
-      },
-    );
-
-    expect(payload.items.map(({ status }) => status)).toEqual(
-      Array.from({ length: PENDING_DECISION_IDS.length + 1 }, () => "pending"),
-    );
-    // Reading the id on its own would not fetch it either.
-    expect(payload.items.at(0)?.message).toContain("read this decision again");
-    expect(
-      readGatedDecisionMock.mock.calls.map(
-        (call) =>
-          asTestRaw<{ documentHydration: DecisionDocumentHydration }>(
-            call.at(0),
-          ).documentHydration,
-      ),
-    ).toEqual(
-      Array.from(
-        { length: PENDING_DECISION_IDS.length + 1 },
-        () => STORED_ONLY_DOCUMENT_HYDRATION,
-      ),
-    );
-  });
-
-  test("read_case_law_decision bounds the publisher fetches one call triggers", async () => {
-    const base = createReadDecisionResult();
-    readGatedDecisionMock.mockImplementation(
-      async ({
-        documentHydration,
-        locator,
-      }: {
-        documentHydration: DecisionDocumentHydration;
-        locator: { kind: "id"; id: string };
-      }) => ({
-        ...base,
-        // A deferred source, so a still-pending document reads as retryable
-        // rather than as one no fetch could land.
-        source: { ...base.source, adapterKey: "sk-courts" },
-        // Pending until something fetches it: the on-demand re-read stands for
-        // a fetch that finished, so only the entries the budget never reached
-        // stay pending.
-        documentPending:
-          documentHydration.type === "stored-only" &&
-          (PENDING_DECISION_IDS as readonly string[]).includes(locator.id),
-        id: locator.id,
-      }),
-    );
-
-    const payload = await readBatchIn(false, [
-      DECISION_ID,
-      ...PENDING_DECISION_IDS,
-    ]);
-
-    // The stored read answers every id; the fetch budget covers the first
-    // three pending ones and the fourth says to read it on its own.
-    expect(payload.items.map(({ status }) => status)).toEqual([
-      "found",
-      "found",
-      "found",
-      "found",
-      "pending",
-    ]);
-    expect(payload.items.at(4)?.message).toContain("on its own");
-    const hydrations = readGatedDecisionMock.mock.calls.filter(
-      (call) =>
-        asTestRaw<{ documentHydration: DecisionDocumentHydration }>(call.at(0))
-          .documentHydration.type === "on-demand",
-    );
-    expect(hydrations).toHaveLength(LIMITS.caseLawDecisionBatchHydrationsMax);
   });
 
   // --- max_chars across a batch --------------------------------------------

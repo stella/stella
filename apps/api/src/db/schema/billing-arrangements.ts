@@ -1,8 +1,9 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { reviewResetOwnerPolicies } from "../review-reset-policies";
 import {
   centsColumn,
   organization,
-  p,
   safeOrganizationId,
   safeWorkspaceId,
   sql,

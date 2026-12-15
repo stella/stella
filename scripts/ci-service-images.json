@@ -24,7 +24,7 @@
     "name": "rustfs"
   },
   {
-    "source": "docker.io/amazon/aws-cli:2.43.5@sha256:3919b7efc68a94246b3b602a2dfb80ebfe4335374bce8132ba2f5fea6892e184",
+    "source": "docker.io/amazon/aws-cli:2.43.6@sha256:79f6b42c51f4a3666db5f387a68c997e68910d2f1224183381cf6f39e947bbb9",
     "name": "aws-cli"
   },
   {
@@ -36,7 +36,7 @@
     "name": "bun"
   },
   {
-    "source": "docker.io/library/node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389",
+    "source": "docker.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818",
     "name": "node"
   },
   {
@@ -44,7 +44,7 @@
     "name": "playwright"
   },
   {
-    "source": "docker.io/library/node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c",
+    "source": "docker.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f",
     "name": "node-26-bookworm"
   },
   {

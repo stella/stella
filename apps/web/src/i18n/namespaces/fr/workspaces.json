@@ -762,6 +762,8 @@
         "signReason": "La signature utilise le certificat de votre ordinateur ; elle s’effectue donc dans stella desktop.",
         "update": "Mettre à jour stella desktop"
       },
+      "docxInspection": "Vérifiez cette copie avant de la partager. Mises en forme masquées : {hidden}. Commentaires : {comments}. Champs de métadonnées : {metadata}.",
+      "docxInspectionUnavailable": "Impossible d’analyser cette copie. Vérifiez-la avant de la partager.",
       "downloadAs": "Télécharger sous…",
       "downloadAsZip": "Télécharger en .zip",
       "downloadExtractedText": "Texte extrait (.txt)",

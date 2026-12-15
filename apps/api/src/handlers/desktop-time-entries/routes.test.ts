@@ -9,6 +9,7 @@ import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import type { RouteEntry } from "@/api/http/route";
 import { DEFAULT_TIME_POLICY } from "@/api/lib/billing-time";
+import { suggestionBillingLookupKey } from "@/api/lib/billing/suggestion-billing-default";
 import { toSafeId } from "@/api/lib/branded-types";
 import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -25,12 +26,15 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { createDesktopMatterCandidatesEndpoint } from "./candidates";
 import { createDesktopTimeEntryEndpoint } from "./create";
+import type { MatterBillingDefaults } from "./matter-candidate-projection";
 import { createDesktopMattersEndpoint } from "./matters";
 import { createDesktopMatterResolveEndpoint } from "./resolve";
 import { desktopTimeEntriesRoute } from "./routes";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000001";
+/** The day the desktop reviews, which decides each matter's billing default. */
+const REVIEWED_DATE = "2026-10-07";
 const ORGANIZATION_ID = "org_test";
 const USER_ID = "user_test";
 const serve = (table: readonly RouteEntry[]) =>
@@ -48,7 +52,7 @@ test("desktop time entry endpoints require desktop account credentials", async (
   await using server = serve(desktopTimeEntriesRoute);
   for (const path of [
     "matters",
-    "matter-candidates",
+    "matter-candidates?date=2026-10-07",
     "matter-candidates/resolve",
     "calendar-events?date=2026-10-02&timeZone=Europe%2FPrague",
     "day-entries?date=2026-10-07",
@@ -66,7 +70,7 @@ test("desktop time entry endpoints require desktop account credentials", async (
       });
     }
     if (path === "matter-candidates/resolve") {
-      body = JSON.stringify({ ids: [WORKSPACE_ID] });
+      body = JSON.stringify({ date: "2026-10-07", ids: [WORKSPACE_ID] });
     }
     const response = await server.fetch(
       new Request(
@@ -213,9 +217,25 @@ const exercise = async ({
     });
   const create = createDesktopTimeEntryEndpoint(authorizeAccount);
   const matters = createDesktopMattersEndpoint(authorizeAccount);
-  const candidateEndpoint =
-    createDesktopMatterCandidatesEndpoint(authorizeAccount);
-  const resolveEndpoint = createDesktopMatterResolveEndpoint(authorizeAccount);
+  // The matter bills by default on the reviewed day; any other day it does
+  // not, so the test sees the date reach the reader.
+  const resolveDefaults: MatterBillingDefaults = async function* ({ lookups }) {
+    yield* Result.await(Promise.resolve(Result.ok(undefined)));
+    return new Map(
+      lookups.map((lookup) => [
+        suggestionBillingLookupKey(lookup),
+        { billable: lookup.dateWorked === REVIEWED_DATE, rate: null },
+      ]),
+    );
+  };
+  const candidateEndpoint = createDesktopMatterCandidatesEndpoint(
+    authorizeAccount,
+    resolveDefaults,
+  );
+  const resolveEndpoint = createDesktopMatterResolveEndpoint(
+    authorizeAccount,
+    resolveDefaults,
+  );
   await using server = serve(
     routes(
       {
@@ -233,7 +253,7 @@ const exercise = async ({
     url = "http://localhost/v1/desktop/matters?query=Matter";
   }
   if (candidates) {
-    url = "http://localhost/v1/desktop/matter-candidates";
+    url = `http://localhost/v1/desktop/matter-candidates?date=${REVIEWED_DATE}`;
   }
   if (resolve) {
     url = "http://localhost/v1/desktop/matter-candidates/resolve";
@@ -247,7 +267,9 @@ const exercise = async ({
             method: resolve ? "POST" : "PUT",
             headers: { "content-type": "application/json" },
             body: JSON.stringify(
-              resolve ? { ids: resolve } : { ...BODY, ...extra },
+              resolve
+                ? { date: REVIEWED_DATE, ids: resolve }
+                : { ...BODY, ...extra },
             ),
           },
     ),
@@ -357,6 +379,7 @@ test("candidate endpoint preserves bounded caller-scoped matching signals and fe
           newlyAssignedAt: null,
           upcomingDeadline: "2026-10-12",
         },
+        billableByDefault: true,
       },
     ],
     timeMinimumUnitMinutes: DEFAULT_TIME_POLICY.timeMinimumUnitMinutes,
@@ -389,6 +412,7 @@ test("resolving names only matters the caller can open, each once, in the order 
             newlyAssignedAt: null,
             upcomingDeadline: "2026-10-12",
           },
+          billableByDefault: true,
         },
       },
     ],

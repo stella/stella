@@ -66,7 +66,10 @@ import {
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import type { McpRequestContext } from "@/api/mcp/context";
-import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import {
+  markMcpToolCallStillRunning,
+  MCP_INTERNAL_TOOL_FAILURE,
+} from "@/api/mcp/tool-call-outcome";
 import { MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS } from "@/api/mcp/tool-latency-budgets";
 import type {
   InternalToolResult,
@@ -776,14 +779,18 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
     case "finished":
       return await finish(withCollectingRequestId(outcome.result));
     case "running":
-      return toolDataResult<PublicReadRunning<P>, PublicReadRunning<P>>({
-        status: "running",
-        continuationToken: outcome.token,
-        retryAfterMs: outcome.retryAfterMs,
-        phase: outcome.phase,
-        message: runningMessage(toolName, outcome.phase),
-        partial: outcome.progress,
-      });
+      // Not the result yet: the call's outcome says so, so a minute of these
+      // reads as slow rather than healthy.
+      return markMcpToolCallStillRunning(
+        toolDataResult<PublicReadRunning<P>, PublicReadRunning<P>>({
+          status: "running",
+          continuationToken: outcome.token,
+          retryAfterMs: outcome.retryAfterMs,
+          phase: outcome.phase,
+          message: runningMessage(toolName, outcome.phase),
+          partial: outcome.progress,
+        }),
+      );
     case "timed_out":
       return publicReadTimedOutResult(toolName, outcome);
     case "exhausted":

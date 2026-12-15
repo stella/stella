@@ -848,13 +848,6 @@ export const LIMITS = {
    */
   caseLawLookupCandidatesMax: 5,
   caseLawLookupSubjectMaxChars: 400,
-  /**
-   * Publisher document fetches one batch read may trigger. A decision whose
-   * document nobody has fetched yet costs a crawl, so a batch reads the
-   * stored state first and spends this budget on the pending ones; the rest
-   * are answered `pending` and fetched by their own single-id read.
-   */
-  caseLawDecisionBatchHydrationsMax: 3,
   caseLawSearchPageSizeDefault: 20,
   caseLawSearchPageSizeMax: 100,
   /**

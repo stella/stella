@@ -4,7 +4,8 @@ import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+
+import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
 import * as authSchema from "@/api/db/auth-schema";
 import * as schema from "@/api/db/schema";
@@ -38,56 +39,47 @@ const DATA_EXPORT_FK_OUT_OF_SCOPE = [
 
 const sourceFile = (name: string) => {
   const fileName = path.join(import.meta.dir, name);
-  return ts.createSourceFile(
-    fileName,
-    readFileSync(fileName, "utf-8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  return parseSource(fileName, readFileSync(fileName, "utf-8")).program;
 };
 
 const readerTableNames = (): string[] => {
   const names = new Set<string>();
-  const visit = (node: ts.Node) => {
+  walk(sourceFile("export-source.ts"), (node) => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === "from"
+      node.type === "CallExpression" &&
+      node.callee.type === "MemberExpression" &&
+      !node.callee.computed &&
+      node.callee.property.type === "Identifier" &&
+      node.callee.property.name === "from"
     ) {
       const argument = node.arguments.at(0);
-      if (argument !== undefined && ts.isIdentifier(argument)) {
-        names.add(argument.text);
+      if (argument?.type === "Identifier") {
+        names.add(argument.name);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile("export-source.ts"));
+  });
   return [...names].toSorted();
 };
 
 const columnMapTableNames = (): string[] => {
   const names = new Set<string>();
-  const visit = (node: ts.Node) => {
+  walk(sourceFile("records.ts"), (node) => {
     if (
-      ts.isVariableDeclaration(node) &&
-      node.initializer !== undefined &&
-      ts.isSatisfiesExpression(node.initializer) &&
-      ts.isTypeReferenceNode(node.initializer.type) &&
-      ts.isIdentifier(node.initializer.type.typeName) &&
-      node.initializer.type.typeName.text === "ColumnMap"
+      node.type === "VariableDeclarator" &&
+      node.init?.type === "TSSatisfiesExpression" &&
+      node.init.typeAnnotation.type === "TSTypeReference" &&
+      node.init.typeAnnotation.typeName.type === "Identifier" &&
+      node.init.typeAnnotation.typeName.name === "ColumnMap"
     ) {
-      const tableType = node.initializer.type.typeArguments?.at(0);
+      const tableType = node.init.typeAnnotation.typeArguments?.params.at(0);
       if (
-        tableType !== undefined &&
-        ts.isTypeQueryNode(tableType) &&
-        ts.isIdentifier(tableType.exprName)
+        tableType?.type === "TSTypeQuery" &&
+        tableType.exprName.type === "Identifier"
       ) {
-        names.add(tableType.exprName.text);
+        names.add(tableType.exprName.name);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile("records.ts"));
+  });
   return [...names].toSorted();
 };
 
