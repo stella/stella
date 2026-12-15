@@ -54,11 +54,8 @@ let pipelineQueue: Promise<void> = Promise.resolve();
 const runWithPipelineContext = async <T>(
   task: () => Promise<T>,
 ): Promise<T> => {
-  const run = pipelineQueue.then(task, task);
-  pipelineQueue = run.then(
-    () => undefined,
-    () => undefined,
-  );
+  const run = Promise.allSettled([pipelineQueue]).then(task);
+  pipelineQueue = Promise.allSettled([run]).then(() => undefined);
   return await run;
 };
 
