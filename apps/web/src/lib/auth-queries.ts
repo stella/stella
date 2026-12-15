@@ -66,13 +66,14 @@ export const fetchSession = async ({
 };
 
 /**
- * The session read for the signed-in account's own preferences, declared as
- * the user resource so account updates and session signals refresh it.
+ * The session read by a settings row that shows an account preference. The
+ * session is refreshed by its own owners (account updates invalidate it,
+ * session signals refetch it), not by resource fan-out.
  */
-export const accountSessionOptions = resourceQueryOptions(sessionOptions, {
-  resources: [RESOURCE_TYPE.USER],
-  scope: { type: "current-session" },
-});
+export const accountSessionOptions = resourceQueryOptions(
+  { ...sessionOptions },
+  { type: "independent" },
+);
 
 export const roleOptions = resourceQueryOptions(
   queryOptions({
