@@ -32,6 +32,7 @@ import {
   MCP_CAPABILITY_EXECUTORS,
 } from "./generated/mcp-contract.js";
 import { MCP_HTTP_PATH } from "./mcp-constants.js";
+import { mcpSdkLogger } from "./mcp-sdk-logger.js";
 import { timingEnd } from "./timing.js";
 
 // Most `tools/call` requests keep the default bounded client ceiling. A
@@ -324,7 +325,10 @@ const runMcpOperation = async <T>({
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
     },
   );
-  const client = new Client({ name: "stella-cli", version: CLI_VERSION });
+  const client = new Client(
+    { name: "stella-cli", version: CLI_VERSION },
+    { logger: mcpSdkLogger },
+  );
   const result = await Result.tryPromise({
     try: async () => {
       const timeout = timeoutMs ?? REQUEST_TIMEOUT_MS;
