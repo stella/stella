@@ -19,7 +19,7 @@ import { celexToCaseNumber, unpaddedDocket } from "./eu-case-number";
  * en dash, minus sign, hyphen), as the members of a character class. Every
  * docket pattern takes them from this one place.
  */
-export const DASHES = String.raw`\-‑–−‐`;
+const DASHES = String.raw`\-‑–−‐`;
 export const DASH = `[${DASHES}]`;
 
 /**
