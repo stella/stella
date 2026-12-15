@@ -44,6 +44,7 @@ import {
   isExceptionScopeFingerprint,
   readApiErrorIdentity,
   sanitizeFingerprintFields,
+  thrownError,
 } from "@/lib/analytics/exception-fingerprint";
 import { sanitizeHangDiagnosticEvent } from "@/lib/analytics/posthog-hang-diagnostics";
 import { pickIngestionRequired } from "@/lib/analytics/posthog-ingestion";
@@ -955,7 +956,8 @@ const withCaptureTime = (event: CaptureResult): CaptureResult => {
 
 const captureErrorAt =
   (captureContext: CaptureContext): Analytics["captureError"] =>
-  (error, { fingerprintKey, scope, context }) => {
+  (captured, { fingerprintKey, scope, context }) => {
+    const error = thrownError(captured);
     // Transport failures have no HTTP response and describe client
     // connectivity, not an application exception. Keep the fixed query owner
     // and kind only: neither a resolved URL nor request/user content belongs
