@@ -14,7 +14,6 @@ import {
   type CaseLawSearchPaginationOutcome,
   mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
-  type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
@@ -472,7 +471,7 @@ export type CompatCorpusSearchOutcome =
       type: "page";
       results: readonly McpCompatSearchResult[];
       cursors: CompatCorpusCursors;
-      paginationOutcome: SearchPaginationOutcome;
+      paginationOutcome: CaseLawSearchPaginationOutcome;
     }
   | { type: "failed"; result: InternalToolErrorResult };
 

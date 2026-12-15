@@ -114,14 +114,33 @@ describe("a case-law page's outcome, over every phase's stop", () => {
   });
 });
 
-test("a merged answer is complete only when every scan in it is", () => {
-  for (const first of SCAN_STOPS) {
-    for (const second of SCAN_STOPS) {
+const PAGE_STOPS = [
+  ...SCAN_STOPS,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+] as const;
+true satisfies CaseLawSearchPaginationOutcome extends (typeof PAGE_STOPS)[number]
+  ? true
+  : never;
+
+test("a merged answer keeps one of its own stops, by one total order", () => {
+  // Highest first: what the caller must do about the merged answer.
+  const order = [
+    SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    SEARCH_PAGINATION_COMPLETE,
+  ];
+  for (const first of PAGE_STOPS) {
+    for (const second of PAGE_STOPS) {
       const merged = mergedScanOutcome([first, second]);
       expect(isComplete(merged)).toBe(isComplete(first) && isComplete(second));
       expect(merged).toEqual(mergedScanOutcome([second, first]));
+      // Never a reason neither part reported.
+      expect([first, second]).toContainEqual(merged);
+      expect(order.indexOf(merged)).toBe(
+        Math.min(order.indexOf(first), order.indexOf(second)),
+      );
     }
-    // A scan's own stop keeps its reason beside one that ended.
     expect(mergedScanOutcome([first, SEARCH_PAGINATION_COMPLETE])).toEqual(
       first,
     );

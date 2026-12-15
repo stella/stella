@@ -13,6 +13,8 @@ import {
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } from "@stll/api-contract/search";
 import { assertProperty } from "@stll/property-testing";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
@@ -674,6 +676,41 @@ describe("compat search reaching the public corpus", () => {
         const outcome = toolSearchOutcome(end.paginationOutcome);
         expect(outcome.type).toBe(stopped ? "truncated" : "complete");
         expect(payload).toMatchObject({ paginationOutcome: outcome });
+      });
+    },
+  );
+
+  test.each([
+    SEARCH_PAGINATION_COMPLETE,
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  ])(
+    "unread partial matches beside statutes that ended as %j still ask for another call",
+    async (statuteEnd) => {
+      await withCorpus(async () => {
+        searchDecisionsHandlerMock.mockResolvedValue({
+          hits: [],
+          nextCursor: null,
+          paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+        });
+        searchLegislationHandlerMock.mockResolvedValue({
+          items: [],
+          nextCursor: null,
+          paginationOutcome: statuteEnd,
+        });
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "contract" }, context: callContext }),
+        });
+        // The reason the continuation store reads as load-shaped, no
+        // narrowing hint, and a cursor that runs the first page again.
+        expect(payload).toMatchObject({
+          paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+          nextCursor: expect.any(String),
+        });
       });
     },
   );

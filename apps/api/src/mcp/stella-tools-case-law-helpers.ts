@@ -867,23 +867,14 @@ export const mergedCaseLawSearchCursor = (
 
 /**
  * The merged page's outcome: truncated on the time budget when a phrasing
- * timed out (the page's cursor runs it again), else on the budget a
- * phrasing's own scan stopped at, else complete.
+ * timed out (the page's cursor runs it again), else the phrasings' own stops
+ * merged by their precedence.
  */
 export const mergedCaseLawPaginationOutcome = (
   pages: readonly CaseLawQueryOutcome[],
 ) => {
   if (pages.some(({ type }) => type === "timed_out")) {
     return SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
-  }
-  if (
-    pages.some(
-      (outcome) =>
-        outcome.type === "page" &&
-        partialMatchesUnread(outcome.page.paginationOutcome),
-    )
-  ) {
-    return SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
   }
   return mergedScanOutcome(
     pages.flatMap((outcome) =>

@@ -354,7 +354,6 @@ export const searchCaseLawCountries = async <
   }[] = [];
   const nextCursors: [PublicCaseLawCountry, string | null][] = [];
   const ends: CaseLawSearchPaginationOutcome[] = [];
-  let partialMatchesUnread = false;
   for (const { country, result } of outcomes) {
     if (result === null) {
       nextCursors.push([country, null]);
@@ -369,7 +368,6 @@ export const searchCaseLawCountries = async <
       result.paginationOutcome.type === "truncated" &&
       result.paginationOutcome.reason ===
         SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
-    partialMatchesUnread ||= firstPagePending;
     nextCursors.push([
       country,
       firstPagePending ? COUNTRY_FIRST_PAGE_PENDING : result.nextCursor,
@@ -381,8 +379,6 @@ export const searchCaseLawCountries = async <
     type: "page",
     countries: answered,
     cursors: Object.fromEntries(nextCursors),
-    paginationOutcome: partialMatchesUnread
-      ? SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET
-      : mergedScanOutcome(ends),
+    paginationOutcome: mergedScanOutcome(ends),
   };
 };

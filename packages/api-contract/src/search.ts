@@ -329,22 +329,46 @@ export const isRepeatableSearchOutcome = (
   outcome.type === SEARCH_PAGINATION_COMPLETE.type ||
   outcome.reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason;
 
-/** The outcome of an answer merged from several scans: complete only if all are. */
-export const mergedScanOutcome = (
-  outcomes: readonly CaseLawSearchPaginationOutcome[],
-): SearchPaginationOutcome => {
-  if (
-    outcomes.some(
-      (outcome) =>
-        outcome.type === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.type &&
-        outcome.reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason,
-    )
-  ) {
-    return SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET;
+/**
+ * Which stop a merged answer reports when its parts stopped differently, the
+ * one that asks the most of the caller first: partial matches another call
+ * reads, then a stop only a narrower search passes, then the end of a cursor
+ * chain. Total over every stop, so no merge drops a reason it does not know.
+ */
+const MERGED_STOP_PRECEDENCE = {
+  [SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason]: 3,
+  [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason]: 2,
+  [SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason]: 1,
+} as const satisfies Record<
+  Exclude<
+    CaseLawSearchPaginationOutcome,
+    typeof SEARCH_PAGINATION_COMPLETE
+  >["reason"],
+  number
+>;
+
+const mergedStopRank = (outcome: CaseLawSearchPaginationOutcome): number =>
+  outcome.type === SEARCH_PAGINATION_COMPLETE.type
+    ? 0
+    : MERGED_STOP_PRECEDENCE[outcome.reason];
+
+/**
+ * The outcome of an answer merged from several parts: complete only if every
+ * part is, else the stop with the highest precedence, its reason kept.
+ */
+export const mergedScanOutcome = <
+  TOutcome extends CaseLawSearchPaginationOutcome,
+>(
+  outcomes: readonly TOutcome[],
+): TOutcome | typeof SEARCH_PAGINATION_COMPLETE => {
+  let merged: TOutcome | typeof SEARCH_PAGINATION_COMPLETE =
+    SEARCH_PAGINATION_COMPLETE;
+  for (const outcome of outcomes) {
+    if (mergedStopRank(outcome) > mergedStopRank(merged)) {
+      merged = outcome;
+    }
   }
-  return outcomes.every(({ type }) => type === SEARCH_PAGINATION_COMPLETE.type)
-    ? SEARCH_PAGINATION_COMPLETE
-    : SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET;
+  return merged;
 };
 
 /**
