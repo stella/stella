@@ -1,3 +1,4 @@
+// parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
