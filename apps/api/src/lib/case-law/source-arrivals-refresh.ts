@@ -137,6 +137,7 @@ const countSourceArrivals = async (
   for (const span of sourceArrivalsSpans(now)) {
     signal?.throwIfAborted();
     const rows = executedRows(
+      // db-await-in-loop: 168 fixed one-hour spans, independent of the data; in sequence so no snapshot covers the week
       await db.execute(sourceArrivalsSpanCountQuery(span)),
     );
     for (const { sourceId, added } of rows.map(spanCountRow)) {
