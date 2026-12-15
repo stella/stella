@@ -33,6 +33,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { bulkMutateMemories } from "@/lib/memory-api";
 import type { BulkMemoryAction } from "@/lib/memory-api";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { MemoryCreateForm } from "@/routes/_protected.settings/-components/account/memory/memory-create-form";
 import { canManageMatterMemory } from "@/routes/_protected.settings/-components/account/memory/memory-panel.logic";
 import {
@@ -46,8 +47,8 @@ import {
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
 import {
+  invalidateMemories,
   keepListWhileSearching,
-  memoriesKeys,
   memoriesOptions,
 } from "@/routes/_protected.settings/-queries/memories";
 import type {
@@ -413,14 +414,17 @@ const MemoryListBody = ({
     activeSelectedIds.length > 0 && !allVisibleSelected;
 
   const bulkMutation = useMutation({
-    mutationFn: async (action: BulkMemoryAction) =>
-      await bulkMutateMemories({ action, ids: activeSelectedIds }),
+    mutationFn: resourceMutation({
+      mutation: "bulkMutateMemories",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (action: BulkMemoryAction) =>
+        await bulkMutateMemories({ action, ids: activeSelectedIds }),
+    }),
     onSuccess: async () => {
       setSelectedIds([]);
       setConfirmDeleteOpen(false);
-      await queryClient.invalidateQueries({
-        queryKey: memoriesKeys.all(activeOrganizationId),
-      });
+      await invalidateMemories(queryClient, activeOrganizationId);
     },
     onError: (error) => {
       analytics.captureError(error, {

@@ -7,6 +7,7 @@ import type { PermissionInput } from "@stll/permissions";
 import { aiMemories } from "@/api/db/schema";
 import type { AiMemoryScope } from "@/api/db/schema";
 import { canManageMemory } from "@/api/handlers/memories/authorization";
+import { MEMORY_RESOURCE_SET_UPDATES } from "@/api/handlers/memories/realtime";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -16,7 +17,6 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { defineLifecycle, transitionLifecycle } from "@/api/lib/db/transitions";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { holdCurrentMemoryWriteAuthority } from "@/api/lib/memory/persist-explicit-memory";
-import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 export const BULK_MEMORY_MAX_IDS = 100;
 
@@ -66,9 +66,7 @@ const config = {
   permissions: { chat: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "assistant_chat" },
-  realtime: noResourceSetUpdates(
-    "Bulk memory mutations invalidate caller-scoped memory queries after completion.",
-  ),
+  realtime: MEMORY_RESOURCE_SET_UPDATES,
   body: bulkMemoryBodySchema,
   aggregateMutation: {
     type: "aggregate",
