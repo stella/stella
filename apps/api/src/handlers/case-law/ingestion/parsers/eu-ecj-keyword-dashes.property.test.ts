@@ -6,7 +6,9 @@ import { gunzipSync } from "node:zlib";
 
 import {
   ecjKeywordSpacingNeedsVerbatim,
+  type EcjLoadedDocument,
   KEYWORD_JOINING_WORDS,
+  loadEcjDocument,
   parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml,
 } from "@stll/case-law-parsers/eu-ecj";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -14,7 +16,7 @@ import { assertProperty } from "@stll/property-testing";
 
 const parseEcjDecisionHtml = guardParser(uncheckedParseEcjDecisionHtml);
 
-const parse = (html: string) =>
+const parse = (html: string, loaded?: EcjLoadedDocument) =>
   parseEcjDecisionHtml({
     caseNumber: "T-691/14",
     ecli: undefined,
@@ -24,6 +26,7 @@ const parse = (html: string) =>
     sourceUrl: undefined,
     celex: "62014TJ0691",
     html,
+    loaded,
   });
 
 const chainDocument = (chain: string, keywordClass = "coj-index") =>
@@ -82,12 +85,15 @@ test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", ()
       path.join(import.meta.dir, "__fixtures__/eu-ecj/62014TJ0691.ro.html.gz"),
     ),
   ).toString("utf-8");
-  const {
-    keywords,
-    keywordChainKeptWhole,
-    keywordJoiningDecision,
-    keywordSpacingNeedsVerbatim,
-  } = parse(html);
+  // Its spacing survived, so a stored copy needs no verbatim bytes. Checked
+  // as a stored reparse checks it, before the parse and on the one load the
+  // parse then reads.
+  const loaded = loadEcjDocument(html);
+  expect(ecjKeywordSpacingNeedsVerbatim(loaded)).toBe(false);
+  const { keywords, keywordChainKeptWhole, keywordJoiningDecision } = parse(
+    html,
+    loaded,
+  );
   expect(keywords).toHaveLength(24);
   expect(keywords.slice(0, 3)).toEqual([
     "Concurență",
@@ -96,25 +102,38 @@ test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", ()
   ]);
   expect(keywordChainKeptWhole).toBe(false);
   expect(keywordJoiningDecision).toBeNull();
-  // Its spacing survived, so a stored copy needs no verbatim bytes; the same
-  // chain with its no-break spaces flattened has lost what separates them.
-  // The verdict reads the chain alone, so the flattened check is given only
-  // that line rather than the whole page loaded again.
-  expect(keywordSpacingNeedsVerbatim).toBe(false);
+  // The same chain with its no-break spaces flattened has lost what separates
+  // them. The verdict reads the chain alone, so it is given only that line
+  // rather than the whole page loaded again.
   const chainLine = /<p class="C71Indicateur"[^>]*>[\s\S]*?<\/p>/u.exec(
     html,
   )?.[0];
   if (chainLine === undefined) {
     expect.unreachable("The captured page states its keyword line");
   }
-  expect(ecjKeywordSpacingNeedsVerbatim(`<body>${chainLine}</body>`)).toBe(
-    false,
-  );
   expect(
     ecjKeywordSpacingNeedsVerbatim(
-      `<body>${chainLine.replaceAll(NBSP, " ")}</body>`,
+      loadEcjDocument(`<body>${chainLine.replaceAll(NBSP, " ")}</body>`),
     ),
   ).toBe(true);
+});
+
+test("a parse handed the check's load gives what a parse of its own gives, with or without an unset leading label", () => {
+  assertProperty(
+    "a parse reusing the check's load equals its own",
+    fc.property(
+      fc.array(keyword, { minLength: 1, maxLength: 4 }),
+      fc.constantFrom(...SEPARATING_DASHES),
+      fc.boolean(),
+      (keywords, dash, unsetLabel) => {
+        const page = chainDocument(`(${keywords.join(`${NBSP}${dash} `)})`);
+        const html = unsetLabel
+          ? page.replace("<body>", "<body><p>null</p>")
+          : page;
+        expect(parse(html, loadEcjDocument(html))).toEqual(parse(html));
+      },
+    ),
+  );
 });
 
 test("a Finnish suspended hyphen between spaces stays inside its keyword and is counted", () => {

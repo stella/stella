@@ -1,11 +1,24 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { Result } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+import { drizzle } from "drizzle-orm/pglite";
 
 import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ORDERED_DOCUMENT_HOLD_KEY } from "@stll/case-law-ingestion-core/ordered-document-hold";
 
+import { caseLawSources } from "@/api/db/schema";
+import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
 import {
   ecjRawParts,
   euEcjAdapter,
@@ -13,9 +26,16 @@ import {
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import {
+  isHeldPublisherPartDeferral,
+  withPublisherPartSource,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import { createSafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
+import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { resetPublisherGateFixtures } from "./publisher-request-gate";
 
@@ -201,8 +221,8 @@ const refresh = async (sourceDocumentId: string) =>
       ),
   });
 
-test("an accepted decision read with its Formex pending counts its kept-whole chain once", async () => {
-  resetPublisherGateFixtures();
+/** The publisher's answers for the judgment, its Formex refused. */
+const servePendingFormex = () => {
   testFetchState.set(
     asFetchMock(async (input: string | URL | Request) => {
       const url = input instanceof Request ? input.url : String(input);
@@ -224,26 +244,124 @@ test("an accepted decision read with its Formex pending counts its kept-whole ch
       });
     }),
   );
-  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
-  try {
-    const decisions = await readDecisionsByCelex({
-      celexNumbers: [CELEX],
-      signal: new AbortController().signal,
-    });
-    expect(
-      decisions.map(({ plainTextOutcome, observationDetail }) => [
-        plainTextOutcome.type,
-        observationDetail,
-      ]),
-    ).toEqual([["accepted", "secondary-pending"]]);
-    expect(
-      warn.mock.calls.filter(([message]) => message === KEPT_WHOLE),
-    ).toHaveLength(1);
-  } finally {
-    testFetchState.restore();
-    resetPublisherGateFixtures();
-  }
+};
+
+/**
+ * A source holding this very variant on its Formex: the Formex read is
+ * deferred without a request, and the crawl and a named read discard what
+ * was built beside it.
+ */
+const HELD_FORMEX_CONFIG = {
+  [ORDERED_DOCUMENT_HOLD_KEY]: {
+    origin: "crawl",
+    documentId: `${CELEX}:en`,
+    canaryPart: "formex",
+    marker: {
+      type: "document-held",
+      scope: "document",
+      stopKind: "source_unreachable",
+      consecutiveCycles: 1,
+      reason: "Formex unread",
+    },
+  },
+};
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+beforeAll(async () => {
+  client = await createTestPglite();
 });
+
+afterAll(async () => {
+  await client.close();
+});
+
+/** Run inside a stored source whose config holds this variant on its Formex. */
+const withHeldFormexSource = async <T>(operation: () => Promise<T>) => {
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: `eu-ecj-held-formex-${sourceId}`,
+    name: "Held Formex fixture",
+    config: HELD_FORMEX_CONFIG,
+  });
+  return await withPublisherPartSource(
+    createIngestionDb(applicationRoleDatabase(markRlsDatabase(db))),
+    sourceId,
+    operation,
+  );
+};
+
+const keptBy = async (
+  walk: "crawl" | "celex",
+  config: Record<string, unknown> = {},
+) => {
+  if (walk === "crawl") {
+    return (await euEcjAdapter.fetchPage(binding.date.value, config)).unwrap()
+      .decisions;
+  }
+  return await readDecisionsByCelex({
+    celexNumbers: [CELEX],
+    signal: new AbortController().signal,
+  });
+};
+
+test.each(["crawl", "celex"] as const)(
+  "%s counts a kept-whole chain once on a decision it keeps with its Formex pending",
+  async (walk) => {
+    resetPublisherGateFixtures();
+    servePendingFormex();
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const decisions = await keptBy(walk);
+      expect(
+        decisions.map(({ plainTextOutcome, observationDetail }) => [
+          plainTextOutcome.type,
+          observationDetail,
+        ]),
+      ).toEqual([["accepted", "secondary-pending"]]);
+      expect(
+        warn.mock.calls.filter(([message]) => message === KEPT_WHOLE),
+      ).toHaveLength(1);
+    } finally {
+      testFetchState.restore();
+      resetPublisherGateFixtures();
+    }
+  },
+);
+
+test.each(["crawl", "celex"] as const)(
+  "%s counts nothing for a decision it discards on a held part's deferral",
+  async (walk) => {
+    resetPublisherGateFixtures();
+    servePendingFormex();
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const kept = await Result.tryPromise({
+        try: async () =>
+          await withHeldFormexSource(
+            async () => await keptBy(walk, HELD_FORMEX_CONFIG),
+          ),
+        catch: (error) => error,
+      });
+      // The named read refuses with the deferral; the crawl holds the
+      // variant for a later page. Neither keeps the decision.
+      if (walk === "celex") {
+        expect(kept.isErr() && isHeldPublisherPartDeferral(kept.error)).toBe(
+          true,
+        );
+      } else {
+        expect(kept.unwrap()).toEqual([]);
+      }
+      expect(
+        warn.mock.calls.filter(([message]) => message === KEPT_WHOLE),
+      ).toHaveLength(0);
+    } finally {
+      testFetchState.restore();
+      resetPublisherGateFixtures();
+    }
+  },
+);
 
 test("a Formex refresh counts a kept-whole chain once when it is taken, never when it is refused on identity", async () => {
   const warn = spyOn(logger, "warn").mockImplementation(() => undefined);

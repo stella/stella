@@ -101,6 +101,18 @@ export type ParseEcjDecisionInput = {
   celex: string;
   /** Cellar XHTML manifestation. */
   html: string;
+  /**
+   * The same manifestation as `loadEcjDocument` loaded it for a check made
+   * before the parse, so the parse does not load it again. Used only when it
+   * holds exactly the markup the parse would load.
+   */
+  loaded?: EcjLoadedDocument | undefined;
+};
+
+/** A manifestation loaded once, for a caller that reads it before the parse. */
+export type EcjLoadedDocument = {
+  readonly source: string;
+  readonly $: ReturnType<typeof load>;
 };
 
 export type ParseEcjDecisionOutput = {
@@ -121,8 +133,6 @@ export type ParseEcjDecisionOutput = {
    * counted by the adapter.
    */
   keywordJoiningDecision: KeywordJoiningDecision | null;
-  /** Whether a copy whose no-break spaces were flattened lost the chain's separators. */
-  keywordSpacingNeedsVerbatim: boolean;
   /**
    * What bounded the parse. A caller storing the result needs it:
    * `document` says the response carried none of the converter's
@@ -152,11 +162,20 @@ const UNSET_LEADING_LABEL =
 const withoutUnsetLeadingLabel = (html: string): string =>
   html.replace(UNSET_LEADING_LABEL, "$1");
 
+/**
+ * Load a manifestation as it is, for a check that must come before its parse.
+ * The parse reuses the load unless it removes an unset leading label first.
+ */
+export const loadEcjDocument = (html: string): EcjLoadedDocument => ({
+  source: html,
+  $: load(html),
+});
+
 export const parseEcjDecisionHtml = (
   input: ParseEcjDecisionInput,
 ): ParseEcjDecisionOutput => {
   const html = withoutUnsetLeadingLabel(input.html);
-  const $ = load(html);
+  const $ = input.loaded?.source === html ? input.loaded.$ : load(html);
   const { boundary, root: $document } = ecjDocumentRoot($);
   const blocks = buildBlocks($, $document);
   resolveNoteCallLinks(blocks);
@@ -165,10 +184,6 @@ export const parseEcjDecisionHtml = (
     keptWhole: keywordChainKeptWhole,
     joining: keywordJoiningDecision,
   } = extractKeywords($document);
-  // From the document already loaded, so a reparse loads it once.
-  const keywordSpacingNeedsVerbatim = keywordSpacingLost(
-    visibleHtmlText($(KEYWORD_CHAIN_SELECTOR).first()).trim(),
-  );
 
   const validationHtml = documentSource($, $document, html);
   // Measured, not logged: the adapter uses the verdict to fall back to the
@@ -203,7 +218,6 @@ export const parseEcjDecisionHtml = (
     keywords,
     keywordChainKeptWhole,
     keywordJoiningDecision,
-    keywordSpacingNeedsVerbatim,
     boundary,
     validationIssues: validation.issues.map((issue) => issue.code),
   };
@@ -973,12 +987,15 @@ const keywordSpacingLost = (raw: string): boolean =>
     SPACED_AMBIGUOUS_DASH_AFTER_SPACE.test(raw));
 
 /**
- * The same verdict for a document the parser did not read; a parse states it
- * as `keywordSpacingNeedsVerbatim` without loading the document again.
+ * Whether a copy whose no-break spaces were flattened lost the chain's
+ * separators. Read from a document loaded once, so a caller that checks
+ * before parsing can hand the same load to the parse.
  */
-export const ecjKeywordSpacingNeedsVerbatim = (html: string): boolean =>
+export const ecjKeywordSpacingNeedsVerbatim = (
+  document: EcjLoadedDocument,
+): boolean =>
   keywordSpacingLost(
-    visibleHtmlText(load(html)(KEYWORD_CHAIN_SELECTOR).first()).trim(),
+    visibleHtmlText(document.$(KEYWORD_CHAIN_SELECTOR).first()).trim(),
   );
 
 // ── Block building ─────────────────────────────────────────
