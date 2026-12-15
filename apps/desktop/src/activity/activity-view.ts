@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 /** The Activity window's two ways to see a day. */
-export const ACTIVITY_WINDOW_VIEWS = ["review", "calendar"] as const;
+const ACTIVITY_WINDOW_VIEWS = ["review", "calendar"] as const;
 export type ActivityWindowView = (typeof ACTIVITY_WINDOW_VIEWS)[number];
 
 /** Where the window keeps the view this person last chose. */
@@ -16,8 +16,8 @@ export const readStoredView = (): ActivityWindowView =>
     ? "calendar"
     : "review";
 
-export const storeView = (view: ActivityWindowView) => {
+export const storeView = (view: ActivityWindowView): void => {
   Result.try(() =>
     window.localStorage.setItem(ACTIVITY_VIEW_STORAGE_KEY, view),
-  );
+  ).unwrapOr(undefined);
 };

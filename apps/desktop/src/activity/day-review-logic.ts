@@ -92,9 +92,7 @@ export type WorkSessionKind = "call" | "document" | "window" | "site" | "app";
 export type WorkSession = { kind: WorkSessionKind; title: string };
 
 /** The piece of work a segment belongs to, and the key its stretches share. */
-export const workSession = (
-  segment: TimedSegment,
-): WorkSession & { key: string } => {
+const workSession = (segment: TimedSegment): WorkSession & { key: string } => {
   if (segment.call) {
     return {
       key: `call:${segment.appIdentifier}`,

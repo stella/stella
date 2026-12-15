@@ -71,7 +71,7 @@ type MatterCandidateRow = Awaited<
   ReturnType<typeof selectMatterCandidates>
 >[number];
 
-export const toMatterCandidate = (
+const toMatterCandidate = (
   {
     lastWorkedAt,
     newlyAssignedAt,

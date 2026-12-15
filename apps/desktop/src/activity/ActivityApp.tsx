@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { panic } from "better-result";
@@ -447,7 +447,7 @@ type DayViewProps = {
   snapshot: ActivityDaySnapshot;
   view: ActivityWindowView;
   header: (totals: ReviewTotals) => ReactNode;
-  calendar: (header: ReactNode, session: ActivityDaySession) => ReactNode;
+  calendar: (header: ReactNode, session: ActivityDaySession) => ReactElement;
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
   onOpenTimesheet: () => void;
   onOpenSettings: () => void;
@@ -463,7 +463,7 @@ const DayView = ({
   onReviewStatusChange,
   onOpenTimesheet,
   onOpenSettings,
-}: DayViewProps) => {
+}: DayViewProps): ReactElement => {
   const session = useActivityDaySession({ onReviewStatusChange, snapshot });
   const top = header(reviewTotals(session));
   if (view === "calendar") {

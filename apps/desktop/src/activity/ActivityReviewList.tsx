@@ -86,26 +86,18 @@ const RecordingState = ({ snapshot }: { snapshot: ActivityDaySnapshot }) => {
       </ListItemStatus>
     );
   }
-  switch (snapshot.recordingStatus) {
-    case "paused":
-      return (
-        <ListItemStatus className="text-sm" tone="warning">
-          {t("paused")}
-        </ListItemStatus>
-      );
-    case "off":
-      return (
-        <ListItemStatus className="text-sm" tone="neutral">
-          {t("review.off")}
-        </ListItemStatus>
-      );
-    default:
-      return (
-        <ListItemStatus className="text-sm" tone="success">
-          {t("recording")}
-        </ListItemStatus>
-      );
-  }
+  const { label, tone } = (
+    {
+      off: { label: t("review.off"), tone: "neutral" },
+      paused: { label: t("paused"), tone: "warning" },
+      recording: { label: t("recording"), tone: "success" },
+    } as const
+  )[snapshot.recordingStatus];
+  return (
+    <ListItemStatus className="text-sm" tone={tone}>
+      {label}
+    </ListItemStatus>
+  );
 };
 
 /** What Activity keeps and what it sends, behind one labelled button. */

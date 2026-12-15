@@ -868,11 +868,10 @@ const usePositionOnce = ({
       Temporal.Instant.fromEpochMilliseconds(focusMs).toZonedDateTimeISO(
         timeZone,
       ).hour;
-    const rows = wrapper.querySelectorAll<HTMLElement>(
-      "[data-slot=day-calendar-hour]",
-    );
-    const target =
-      rows.item(Math.max(0, hour - startHour)) ?? rows.item(rows.length - 1);
+    const rows = [
+      ...wrapper.querySelectorAll<HTMLElement>("[data-slot=day-calendar-hour]"),
+    ];
+    const target = rows.at(Math.max(0, hour - startHour)) ?? rows.at(-1);
     target?.scrollIntoView({ block: "center" });
   };
 };
@@ -1403,10 +1402,9 @@ function useCalendarColumns({
       let appName: string | null = null;
       let appIcon: ReactNode = null;
       if (topicApp !== null) {
-        appName =
-          topicApp.call === true
-            ? t("callIn", { app: topicApp.appName })
-            : topicApp.appName;
+        appName = topicApp.call
+          ? t("callIn", { app: topicApp.appName })
+          : topicApp.appName;
         appIcon = (
           <ActivitySourceIcon
             appIdentifier={topicApp.appIdentifier}
@@ -2252,7 +2250,7 @@ type DayMattersOptions = {
 /** The day matched: against the shortlist plus each id a record, rule or
  * learned weight names, resolved under the member's access before anything
  * is suggested. */
-export function useDayMatters({
+function useDayMatters({
   snapshot,
   manualAssignments,
   draftedEntries,
