@@ -21,10 +21,15 @@ const VIEWER_DATA_OPTIONS = new Set([
   "textFileOptions",
 ]);
 
-const isViewerOptions = (node: Node): boolean =>
-  node.type === "CallExpression" &&
-  node.callee.type === "Identifier" &&
-  VIEWER_DATA_OPTIONS.has(node.callee.name);
+/** `factory(…)` or `factory?.(…)`; oxc wraps an optional call in a chain. */
+const isViewerOptions = (node: Node): boolean => {
+  const call = node.type === "ChainExpression" ? node.expression : node;
+  return (
+    call.type === "CallExpression" &&
+    call.callee.type === "Identifier" &&
+    VIEWER_DATA_OPTIONS.has(call.callee.name)
+  );
+};
 
 const readsViewerData = (source: string, fileName = "viewer.tsx"): boolean => {
   let reads = false;
@@ -190,6 +195,8 @@ describe("viewer error coverage", () => {
           `{ ...${factory}({ workspaceId, fieldId }), enabled: true }`,
           `{ /* cached bytes */ initialData: () => cached, ...${factory}({ workspaceId, fieldId }) }`,
           `{ // cached bytes\n initialData: () => ({ value: cached }), ...${factory}({ workspaceId, fieldId }), placeholderData: previous }`,
+          `${factory}?.({ workspaceId, fieldId })`,
+          `{ ...${factory}?.({ workspaceId, fieldId }) }`,
         ]) {
           expect(readsViewerData(`${hook}(${options});`)).toBe(true);
         }
