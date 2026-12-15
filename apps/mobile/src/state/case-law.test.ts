@@ -10,6 +10,8 @@ import {
   CASE_LAW_COUNTRIES,
   countryLabel,
   defaultCaseLawCountry,
+  EMPTY_LIST_NOTICE,
+  emptyListNotice,
   headnoteText,
   listDecisions,
 } from "./case-law";
@@ -120,4 +122,21 @@ describe("what follows a searched page", () => {
       ).end,
     ).toBe(SEARCH_PAGE_END.COMPLETE);
   });
+});
+
+test.each([
+  [SEARCH_PAGE_END.MORE, EMPTY_LIST_NOTICE.NONE],
+  [SEARCH_PAGE_END.STOPPED, EMPTY_LIST_NOTICE.STOPPED],
+  [SEARCH_PAGE_END.COMPLETE, EMPTY_LIST_NOTICE.NO_RESULTS],
+] as const)(
+  "an empty list ending %s says %s, as web and the results app do",
+  (end, notice) => {
+    expect(emptyListNotice(end)).toBe(notice);
+  },
+);
+
+test("every page end has an empty-list notice", () => {
+  for (const end of Object.values(SEARCH_PAGE_END)) {
+    expect(Object.values(EMPTY_LIST_NOTICE)).toContain(emptyListNotice(end));
+  }
 });

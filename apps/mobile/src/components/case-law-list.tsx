@@ -24,6 +24,8 @@ import {
   CASE_LAW_COUNTRIES,
   countryLabel,
   defaultCaseLawCountry,
+  EMPTY_LIST_NOTICE,
+  emptyListNotice,
   listDecisions,
 } from "@/state/case-law";
 import type { CaseLawCountry, DecisionsPage } from "@/state/case-law";
@@ -140,20 +142,22 @@ const SearchStoppedNote = ({ label }: { label: string }) => (
   </Text>
 );
 
-/** An empty list: a search that stopped found nothing yet, which is not "nothing matched". */
+/** An empty list, as `emptyListNotice` says it. */
 const NoDecisions = ({ end }: { end: SearchPageEnd }) => {
   const t = useTranslations("law");
-  switch (end) {
-    case SEARCH_PAGE_END.STOPPED:
+  const notice = emptyListNotice(end);
+  switch (notice) {
+    case EMPTY_LIST_NOTICE.NONE:
+      return null;
+    case EMPTY_LIST_NOTICE.STOPPED:
       return <SearchStoppedNote label={t("searchStopped")} />;
-    case SEARCH_PAGE_END.COMPLETE:
-    case SEARCH_PAGE_END.MORE:
+    case EMPTY_LIST_NOTICE.NO_RESULTS:
       return (
         <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
       );
     default:
-      end satisfies never;
-      return panic("Unhandled search page end");
+      notice satisfies never;
+      return panic("Unhandled empty list notice");
   }
 };
 

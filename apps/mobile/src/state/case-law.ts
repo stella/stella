@@ -180,6 +180,34 @@ export const listDecisions = async ({
   }));
 };
 
+/**
+ * What an empty list says, as web and the results app say it: a page that
+ * continues says nothing yet (the next one is loading), a search that
+ * stopped is not "no results", and only a finished search found nothing.
+ */
+export const EMPTY_LIST_NOTICE = {
+  NONE: "none",
+  STOPPED: "stopped",
+  NO_RESULTS: "no_results",
+} as const;
+
+export type EmptyListNotice =
+  (typeof EMPTY_LIST_NOTICE)[keyof typeof EMPTY_LIST_NOTICE];
+
+export const emptyListNotice = (end: SearchPageEnd): EmptyListNotice => {
+  switch (end) {
+    case SEARCH_PAGE_END.MORE:
+      return EMPTY_LIST_NOTICE.NONE;
+    case SEARCH_PAGE_END.STOPPED:
+      return EMPTY_LIST_NOTICE.STOPPED;
+    case SEARCH_PAGE_END.COMPLETE:
+      return EMPTY_LIST_NOTICE.NO_RESULTS;
+    default:
+      end satisfies never;
+      return panic("Unhandled search page end");
+  }
+};
+
 /** The next page's decisions after those already shown, each once. */
 export const appendDecisionsPage = (
   loaded: readonly DecisionSummary[],
