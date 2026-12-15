@@ -1,6 +1,7 @@
 import { panic, TaggedError } from "better-result";
 import { expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   type SourceAdapter,
@@ -29,7 +30,6 @@ import { encodeIngestionFailureEvidence } from "./pipeline/failure-evidence";
 const CAPTURE_SOURCE_KEY = "cz-ns";
 const SOURCE_DOCUMENT_ID = "retained-document";
 const SOURCE_TEXT = "<p>The court dismissed the application.</p>";
-const BINARY_MEDIA_TYPE = "application/pdf";
 const BINARY_PART = "document";
 const LIMITS = { maxEncodedBytes: 64 * 1024, maxDecodedBytes: 32 * 1024 };
 
@@ -115,11 +115,11 @@ test("rejects malformed or oversized base64 and prefers captured binary bytes", 
   const evidence = captured({
     ...normalInput,
     sourceRawBytes: "AAEC",
-    sourceRawContentType: BINARY_MEDIA_TYPE,
+    sourceRawContentType: PDF_MIME_TYPE,
   });
   const decoded = admittedInput(evidence);
   expect([...decoded.input.raw]).toEqual([0, 1, 2]);
-  expect(decoded.input.contentType).toBe(BINARY_MEDIA_TYPE);
+  expect(decoded.input.contentType).toBe(PDF_MIME_TYPE);
   expect(decoded.retained.sourceRaw).toBeUndefined();
 
   expect(
@@ -134,7 +134,7 @@ test("rejects malformed or oversized base64 and prefers captured binary bytes", 
       captured({
         ...normalInput,
         sourceRawBytes: "AR==",
-        sourceRawContentType: BINARY_MEDIA_TYPE,
+        sourceRawContentType: PDF_MIME_TYPE,
       }),
       LIMITS,
     ),
@@ -186,7 +186,7 @@ test("only captured sidecars can satisfy a reference and the writer gets the ori
     sourceRawObjects: {
       [BINARY_PART]: {
         bytes: Buffer.from(sidecarBytes).toString("base64"),
-        contentType: BINARY_MEDIA_TYPE,
+        contentType: PDF_MIME_TYPE,
       },
     },
   };
@@ -226,7 +226,7 @@ test("only captured sidecars can satisfy a reference and the writer gets the ori
     { listing: "{}" },
     {
       [BINARY_PART]: {
-        contentType: BINARY_MEDIA_TYPE,
+        contentType: PDF_MIME_TYPE,
         location: "old-reference",
         byteLength: sidecarBytes.byteLength,
         sha256: sha256Hex(sidecarBytes),
@@ -249,7 +249,7 @@ test("only captured sidecars can satisfy a reference and the writer gets the ori
         ...capture,
         sourceRaw: rawWithRef,
         sourceRawObjects: {
-          [BINARY_PART]: { bytes: "AAED", contentType: BINARY_MEDIA_TYPE },
+          [BINARY_PART]: { bytes: "AAED", contentType: PDF_MIME_TYPE },
         },
       }),
       LIMITS,

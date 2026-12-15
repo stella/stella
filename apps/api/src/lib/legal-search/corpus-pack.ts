@@ -42,7 +42,6 @@ const MAGIC_LENGTH = PACK_MAGIC_BYTES.byteLength;
 const FOOTER_LENGTH_FIELD_BYTES = 8;
 const TRAILER_LENGTH = FOOTER_LENGTH_FIELD_BYTES + MAGIC_LENGTH;
 export const PACK_FORMAT_VERSION = 1;
-export const PACK_CONTENT_TYPE = "application/octet-stream";
 
 // Ceiling on the decoded footer, so a corrupt length field cannot ask for
 // an unbounded decode.

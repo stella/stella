@@ -1,10 +1,11 @@
 import { Result } from "better-result";
 
+import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { PackedCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   CorpusPackError,
   encodePack,
-  PACK_CONTENT_TYPE,
 } from "@/api/lib/legal-search/corpus-pack";
 import type {
   EncodedPack,
@@ -111,7 +112,7 @@ const putPack = async (
   await putCorpusS3ObjectWithSignal({
     key,
     bytes,
-    mimeType: PACK_CONTENT_TYPE,
+    mimeType: OCTET_STREAM_MIME_TYPE,
     signal,
     ...(s3Policy === undefined ? {} : { s3Policy }),
   });

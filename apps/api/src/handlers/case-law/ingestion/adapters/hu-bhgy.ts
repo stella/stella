@@ -17,6 +17,7 @@
 // parser-output-unchanged: a download the publisher does not serve is reported as an unread item; built decisions are unchanged.
 import { panic, Result } from "better-result";
 
+import { DOCX_MIME_TYPE, RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 // parser-output-unchanged: publisher reads now route through typed readPublisherText/readPublisherBytes; served payloads and parsed decisions are unchanged.
@@ -495,14 +496,10 @@ const documentUrlOf = (row: HuBhgyRow): string =>
     azonosito: row.IndexId ?? "",
   }).toString()}`;
 
-const DOCX_CONTENT_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const RTF_CONTENT_TYPE = "application/rtf";
-
 /** What the publisher served for a decision, and which reader reads it. */
 type DecisionDocument = {
   bytes: Uint8Array;
-  contentType: typeof DOCX_CONTENT_TYPE | typeof RTF_CONTENT_TYPE;
+  contentType: typeof DOCX_MIME_TYPE | typeof RTF_MIME_TYPE;
 };
 
 const DOCX_SIGNATURE = [0x50, 0x4b, 0x03, 0x04];
@@ -518,10 +515,10 @@ export const huBhgyDocumentOf = (
   bytes: Uint8Array,
 ): DecisionDocument | undefined => {
   if (isRtf(bytes)) {
-    return { bytes, contentType: RTF_CONTENT_TYPE };
+    return { bytes, contentType: RTF_MIME_TYPE };
   }
   if (DOCX_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    return { bytes, contentType: DOCX_CONTENT_TYPE };
+    return { bytes, contentType: DOCX_MIME_TYPE };
   }
   return undefined;
 };
@@ -804,13 +801,13 @@ const decisionIdentifiers = (
 const readHuBhgyDocument = async (
   document: DecisionDocument,
 ): Promise<FolioDocument> => {
-  if (document.contentType === RTF_CONTENT_TYPE) {
+  if (document.contentType === RTF_MIME_TYPE) {
     return readRtf(document.bytes);
   }
   return await parseScannedDocx(
     publisherDocument({
       bytes: document.bytes,
-      mimeType: DOCX_CONTENT_TYPE,
+      mimeType: DOCX_MIME_TYPE,
       fileName: "decision.docx",
       adapterKey: ADAPTER_KEYS.HU_BHGY,
     }),
