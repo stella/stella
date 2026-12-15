@@ -774,7 +774,7 @@ export const TemplateStudioPage = ({
         // Keep the original runs between the tags. A single selected
         // character cannot anchor two independent replacements.
         const selected = doc.textBetween(from, to);
-        const first = selected.match(/^./su)?.[0];
+        const first = /^./su.exec(selected)?.[0];
         if (!first) {
           return false;
         }
@@ -931,14 +931,15 @@ export const TemplateStudioPage = ({
     makeField,
     insertExistingField: (path, range) =>
       insertExistingFieldAt(path, { range }),
-    insertExistingCondition: (conditionName, range) =>
+    insertExistingCondition: (conditionName, range) => {
       insertOrWrapBlock({
         open: conditionOpenTag(conditionName),
         close: CONDITION_CLOSE_TAG,
         placeholder: conditionName,
         range,
         allowInline: true,
-      }),
+      });
+    },
     insertClause: (range) =>
       withEditorView((view) => {
         const slotName = slugify(
@@ -951,12 +952,15 @@ export const TemplateStudioPage = ({
     wrapBlock: wrapBlockWithMirrorOffer,
     upsertField,
   });
+  const insertConditionAtCursor = () => {
+    insertCondition();
+  };
   const slashMenu = useTemplateStudioSlashMenu({
     activeOrganizationId,
     templateId,
     editorViewRef,
     overlayHostRef,
-    insertCondition,
+    insertCondition: insertConditionAtCursor,
     write,
     upsertField,
   });
@@ -1502,8 +1506,10 @@ export const TemplateStudioPage = ({
       );
     },
     insertField,
-    insertCondition,
-    insertLoop,
+    insertCondition: insertConditionAtCursor,
+    insertLoop: () => {
+      insertLoop();
+    },
     insertClause,
     insertRecipe,
     insertClauseSlot: (slotName) => insertInline(clauseSlotMarker(slotName)),

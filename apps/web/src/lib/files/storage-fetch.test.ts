@@ -230,8 +230,9 @@ describe("a file URL that answers with a refusal", () => {
       const requests: string[] = [];
       const linkUrl = `${DELIVERY_URL}?delivery=${LINK_DELIVERY.link}`;
       setFetch(async (url, init) => {
-        requests.push(String(url));
-        if (String(url) === linkUrl) {
+        const href = url instanceof Request ? url.url : String(url);
+        requests.push(href);
+        if (href === linkUrl) {
           return Response.json({
             url: STORAGE_URL,
             expiresAt: "2099-01-01T00:00:00.000Z",

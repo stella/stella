@@ -56,8 +56,8 @@ const useDraftModel = (source: DraftModel | null) => {
     }
     let current = true;
     const prepare = async () => {
-      const result = await Result.tryPromise(() =>
-        prepareCanonicalDocumentInput(source),
+      const result = await Result.tryPromise(
+        async () => await prepareCanonicalDocumentInput(source),
       );
       if (!current) {
         return;

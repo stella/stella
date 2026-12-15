@@ -213,16 +213,16 @@ export const applyStudioChange = ({
             break;
           }
           if (from === start) {
-            const first = doc
-              .textBetween(from, paragraph.to - 1)
-              .match(/^./su)?.[0];
+            const first = /^./su.exec(
+              doc.textBetween(from, paragraph.to - 1),
+            )?.[0];
             if (!first) {
               return false;
             }
             to += first.length;
             replace += first;
           } else {
-            const last = doc.textBetween(start, from).match(/.$/su)?.[0];
+            const last = /.$/su.exec(doc.textBetween(start, from))?.[0];
             if (!last) {
               return false;
             }
