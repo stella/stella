@@ -2219,11 +2219,6 @@
     "owner": "web",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/web/e2e/specs/upload-docx.spec.ts": {
-    "count": 1,
-    "owner": "web",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/web/e2e/staging/staging-smoke.spec.ts": {
     "count": 1,
     "owner": "web",
