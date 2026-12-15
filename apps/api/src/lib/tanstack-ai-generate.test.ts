@@ -2461,13 +2461,13 @@ describe("Anthropic extended-thinking budgets", () => {
             const currentThinking: object = modelOptions.thinking;
             if (
               !("budget_tokens" in currentThinking) ||
-              typeof currentThinking["budget_tokens"] !== "number"
+              typeof currentThinking.budget_tokens !== "number"
             ) {
               throw new TypeError(
                 "Expected enabled Anthropic thinking to carry a token budget",
               );
             }
-            budget = currentThinking["budget_tokens"];
+            budget = currentThinking.budget_tokens;
           }
           expect(merged["max_tokens"]).toBeGreaterThan(budget);
         }
