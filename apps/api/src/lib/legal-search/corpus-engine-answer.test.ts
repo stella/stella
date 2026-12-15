@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { corpusEngineAnswerOf } from "@/api/lib/legal-search/corpus-engine-answer";
+import {
+  corpusEngineAnswerOf,
+  corpusEngineMultiSearchAnswerOf,
+} from "@/api/lib/legal-search/corpus-engine-answer";
 
 describe("the engine's own account of an answer", () => {
   test("a native answer gives its time in microseconds and its hit count", () => {
@@ -51,4 +54,24 @@ describe("the engine's own account of an answer", () => {
       });
     },
   );
+});
+
+describe("the engine's account of a multi-search", () => {
+  test("its searches ran together: the slowest time, the widest split count, every hit", () => {
+    expect(
+      corpusEngineMultiSearchAnswerOf([
+        { engineMs: 12, numHits: 3, splits: 40 },
+        { engineMs: 87, numHits: null, splits: 52 },
+        { engineMs: null, numHits: 5, splits: null },
+      ]),
+    ).toEqual({ engineMs: 87, numHits: 8, splits: 52 });
+  });
+
+  test("searches that report nothing leave nothing reported", () => {
+    expect(
+      corpusEngineMultiSearchAnswerOf([
+        { engineMs: null, numHits: null, splits: null },
+      ]),
+    ).toEqual({ engineMs: null, numHits: null, splits: null });
+  });
 });

@@ -21,7 +21,9 @@ import {
 } from "./search-ranked";
 import { readWordsAtCopies } from "./search-relaxed";
 
-type Aggregate = Parameters<typeof readRankedPageWords>[0]["aggregate"];
+type AggregateBatch = Parameters<
+  typeof readRankedPageWords
+>[0]["aggregateBatch"];
 type Copy = Parameters<typeof readRankedPageWords>[0]["copies"][number];
 
 const WORDS = [
@@ -74,9 +76,9 @@ const callerAborted = () =>
 type Holding = { field: number[]; cut: boolean; passages: number[] };
 
 /**
- * An engine that answers each membership aggregation from the holdings, and
- * records how deep in a chain of waits each call started: one more than the
- * deepest call that had settled before it started.
+ * An engine that answers each batch of membership aggregations from the
+ * holdings, and records how deep in a chain of waits each batch started: one
+ * more than the deepest batch that had settled before it started.
  */
 const holdingsEngine = ({
   plan,
@@ -87,7 +89,7 @@ const holdingsEngine = ({
   plan: RankedSearchPlan;
   holdings: ReadonlyMap<string, Holding>;
   failing: string | null;
-  /** The caller stops waiting when this many requests have been sent. */
+  /** The caller stops waiting once this many aggregations have been sent. */
   abortAfter: number | null;
 }) => {
   const caller = new AbortController();
@@ -111,25 +113,7 @@ const holdingsEngine = ({
     }
     return panic(`Unexpected membership query: ${query}`);
   };
-  const aggregate: Aggregate = async ({ query, signal }) => {
-    started += 1;
-    // As the client does: an aborted request is refused before it is sent.
-    if (isAborted(signal)) {
-      return Result.err(callerAborted());
-    }
-    asked.push(query);
-    inFlight += 1;
-    if (asked.length === abortAfter) {
-      caller.abort();
-    }
-    const depth = 1 + Math.max(0, ...settledDepths);
-    await Promise.resolve();
-    inFlight -= 1;
-    settledDepths.push(depth);
-    deepest = Math.max(deepest, depth);
-    if (isAborted(signal)) {
-      return Result.err(callerAborted());
-    }
+  const answerOf = (query: string) => {
     if (failing !== null && query.startsWith(`((${failing}) AND (`)) {
       return Result.err(new CorpusIndexError({ message: "engine refused" }));
     }
@@ -146,8 +130,30 @@ const holdingsEngine = ({
       },
     });
   };
+  const aggregateBatch: AggregateBatch = async ({ aggregations, signal }) => {
+    started += 1;
+    // As the client does: an aborted request is refused before it is sent,
+    // and a request the caller left fails every search it carried.
+    if (isAborted(signal)) {
+      return aggregations.map(() => Result.err(callerAborted()));
+    }
+    asked.push(...aggregations.map(({ query }) => query));
+    inFlight += 1;
+    if (abortAfter !== null && asked.length >= abortAfter) {
+      caller.abort();
+    }
+    const depth = 1 + Math.max(0, ...settledDepths);
+    await Promise.resolve();
+    inFlight -= 1;
+    settledDepths.push(depth);
+    deepest = Math.max(deepest, depth);
+    if (isAborted(signal)) {
+      return aggregations.map(() => Result.err(callerAborted()));
+    }
+    return aggregations.map(({ query }) => answerOf(query));
+  };
   return {
-    aggregate,
+    aggregateBatch,
     signal: caller.signal,
     asked,
     depth: () => deepest,
@@ -278,9 +284,9 @@ const beyond = (all: readonly string[], some: readonly string[]): string[] => {
 };
 
 describe("a ranked page's words", () => {
-  test("ranked page words read in one batch equal the serial read, sharing the last group's wait", async () => {
+  test("ranked page words read in one batch equal the serial read in one wait fewer", async () => {
     await assertProperty(
-      "ranked page words read in one batch equal the serial read, sharing the last group's wait",
+      "ranked page words read in one batch equal the serial read in one wait fewer",
       fc.asyncProperty(
         caseArbitrary,
         async ({ wordCount, holdings, failing }) => {
@@ -301,7 +307,7 @@ describe("a ranked page's words", () => {
             });
             const outcome = outcomeOf(
               await read({
-                aggregate: engine.aggregate,
+                aggregateBatch: engine.aggregateBatch,
                 observer: "unobserved",
                 signal: engine.signal,
                 indexId: "fixture-index",
@@ -346,16 +352,11 @@ describe("a ranked page's words", () => {
             expect(batched.depth).toBe(0);
             return;
           }
-          // Four at a time: the word reads and the cut mark share their
-          // waits, one fewer whenever the words leave room in the last four.
-          const anyCut = holdings.some(({ cut }) => cut);
-          const passageWaits = anyCut ? Math.ceil(wordCount / 4) : 0;
-          expect(batched.depth).toBe(
-            Math.ceil((wordCount + 1) / 4) + passageWaits,
-          );
-          expect(serial.depth).toBe(
-            Math.ceil(wordCount / 4) + 1 + passageWaits,
-          );
+          // One request per batch: the words and the cut mark share one
+          // wait, the cut decisions' passages one more.
+          const passageWaits = holdings.some(({ cut }) => cut) ? 1 : 0;
+          expect(batched.depth).toBe(1 + passageWaits);
+          expect(serial.depth).toBe(2 + passageWaits);
         },
       ),
     );

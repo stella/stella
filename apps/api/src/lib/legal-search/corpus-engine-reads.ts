@@ -35,5 +35,12 @@ export const corpusEngineReads = (
         kind,
         async () => await client.aggregate(input),
       ),
+    aggregateBatch: async (
+      input: Parameters<CorpusIndexClient["aggregateBatch"]>[0],
+    ) =>
+      await runAsCorpusEngineRequest(
+        kind,
+        async () => await client.aggregateBatch(input),
+      ),
   };
 };

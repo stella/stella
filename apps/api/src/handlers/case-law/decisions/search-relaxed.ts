@@ -10,7 +10,10 @@ import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure } from "@stll/errors";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import type {
+  CorpusIndexAggregations,
+  CorpusIndexClient,
+} from "@/api/lib/legal-search/corpus-index-client";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import {
   type CorpusProjectionRevision,
@@ -227,10 +230,8 @@ export const relaxedTopUpOutcome = <T>(
   }
 };
 
-const TERM_COVERAGE_CONCURRENCY = 4;
-
 type ReadTermCoverageOptions = {
-  aggregate: CorpusIndexClient["aggregate"];
+  aggregateBatch: CorpusIndexClient["aggregateBatch"];
   observer: RegistryRequestObservation;
   signal?: AbortSignal | undefined;
   indexId: string;
@@ -245,9 +246,13 @@ type ReadTermCoverageOptions = {
  * Buckets collapse repeated passages, so a term counts once per decision
  * wherever in the decision it stands. No snippet or stored presentation field
  * participates; a missing excerpt cannot change the ranking.
+ *
+ * Every term's aggregation goes in one batch: one engine slot and one round
+ * trip rather than one each. The first term whose answer fails, in term order,
+ * is the failure.
  */
 export const readTermCoverage = async ({
-  aggregate,
+  aggregateBatch,
   observer,
   signal,
   indexId,
@@ -264,102 +269,115 @@ export const readTermCoverage = async ({
   }
   const coverage = new Map(ids.map((id) => [id, new Set<number>()]));
   const candidates = `document_id: IN [${ids.map(quoteCorpusValue).join(" ")}]`;
-  const results = await mapWithConcurrency({
-    items: queries.map((query, index) => ({ query, index })),
-    limit: TERM_COVERAGE_CONCURRENCY,
-    operation: async ({
-      query,
-      index,
-    }): Promise<Result<void, HandlerError<400 | 502 | 503>>> => {
-      const answer = await aggregate({
-        observer,
-        signal,
-        indexId,
-        query: `(${query}) AND (${candidates})`,
-        aggs: {
-          term_coverage: {
-            terms: {
-              field: "document_id",
-              size: ids.length,
-              shard_size: ids.length,
-              order: { _key: "asc" },
-              show_term_doc_count_error: true,
-            },
-          },
-        },
-      });
-      if (Result.isError(answer)) {
-        return Result.err(
-          corpusIndexReadRefusal(
-            answer.error,
-            (answered) =>
-              new HandlerError({
-                code: "upstream_unavailable",
-                status: 503,
-                message: "Search term coverage is temporarily unavailable",
-                cause: answered,
-              }),
-          ),
-        );
-      }
-      const buckets = answer.value["term_coverage"];
-      if (
-        !isRecord(buckets) ||
-        !Array.isArray(buckets["buckets"]) ||
-        buckets["sum_other_doc_count"] !== 0 ||
-        buckets["doc_count_error_upper_bound"] !== 0
-      ) {
-        return Result.err(
-          classifyFailure(
-            new HandlerError({
-              status: 502,
-              code: "internal_error",
-              message: "Search term coverage is incomplete",
-              cause: new CorpusIndexError({
-                message: "Expected exact candidate term buckets",
-              }),
-            }),
-            "response_invalid",
-          ),
-        );
-      }
-      const seen = new Set<string>();
-      for (const bucket of buckets["buckets"]) {
-        if (
-          !isRecord(bucket) ||
-          typeof bucket["key"] !== "string" ||
-          !coverage.has(bucket["key"]) ||
-          seen.has(bucket["key"]) ||
-          !Number.isSafeInteger(bucket["doc_count"]) ||
-          Number(bucket["doc_count"]) <= 0
-        ) {
-          return Result.err(
-            classifyFailure(
-              new HandlerError({
-                status: 502,
-                code: "internal_error",
-                message: "Search term coverage is invalid",
-                cause: new CorpusIndexError({
-                  message: "Unexpected candidate term bucket",
-                }),
-              }),
-              "response_invalid",
-            ),
-          );
-        }
-        const id = bucket["key"];
-        seen.add(id);
-        (coverage.get(id) ?? panic("Missing candidate coverage")).add(index);
-      }
-      return Result.ok(undefined);
+  const aggs = {
+    term_coverage: {
+      terms: {
+        field: "document_id",
+        size: ids.length,
+        shard_size: ids.length,
+        order: { _key: "asc" },
+        show_term_doc_count_error: true,
+      },
     },
-  });
-  for (const result of results) {
-    if (Result.isError(result)) {
-      return Result.err(result.error);
+  };
+  const answers =
+    queries.length === 0
+      ? []
+      : await aggregateBatch({
+          observer,
+          signal,
+          indexId,
+          aggregations: queries.map((query) => ({
+            query: `(${query}) AND (${candidates})`,
+            aggs,
+          })),
+        });
+  for (const [index, answer] of answers.entries()) {
+    const held = termCoverageHolders({ answer, coverage });
+    if (Result.isError(held)) {
+      return Result.err(held.error);
+    }
+    for (const id of held.value) {
+      (coverage.get(id) ?? panic("Missing candidate coverage")).add(index);
     }
   }
   return Result.ok(coverage);
+};
+
+/**
+ * The candidates one term's aggregation says hold it, or why its answer
+ * cannot be read: the engine refused it, or its buckets are not the exact,
+ * distinct candidate buckets the request asked for.
+ */
+const termCoverageHolders = ({
+  answer,
+  coverage,
+}: {
+  answer: Result<CorpusIndexAggregations, CorpusIndexError>;
+  coverage: ReadonlyMap<string, ReadonlySet<number>>;
+}): Result<ReadonlySet<string>, HandlerError<400 | 502 | 503>> => {
+  if (Result.isError(answer)) {
+    return Result.err(
+      corpusIndexReadRefusal(
+        answer.error,
+        (answered) =>
+          new HandlerError({
+            code: "upstream_unavailable",
+            status: 503,
+            message: "Search term coverage is temporarily unavailable",
+            cause: answered,
+          }),
+      ),
+    );
+  }
+  const buckets = answer.value["term_coverage"];
+  if (
+    !isRecord(buckets) ||
+    !Array.isArray(buckets["buckets"]) ||
+    buckets["sum_other_doc_count"] !== 0 ||
+    buckets["doc_count_error_upper_bound"] !== 0
+  ) {
+    return Result.err(
+      classifyFailure(
+        new HandlerError({
+          status: 502,
+          code: "internal_error",
+          message: "Search term coverage is incomplete",
+          cause: new CorpusIndexError({
+            message: "Expected exact candidate term buckets",
+          }),
+        }),
+        "response_invalid",
+      ),
+    );
+  }
+  const seen = new Set<string>();
+  for (const bucket of buckets["buckets"]) {
+    if (
+      !isRecord(bucket) ||
+      typeof bucket["key"] !== "string" ||
+      !coverage.has(bucket["key"]) ||
+      seen.has(bucket["key"]) ||
+      !Number.isSafeInteger(bucket["doc_count"]) ||
+      Number(bucket["doc_count"]) <= 0
+    ) {
+      return Result.err(
+        classifyFailure(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "Search term coverage is invalid",
+            cause: new CorpusIndexError({
+              message: "Unexpected candidate term bucket",
+            }),
+          }),
+          "response_invalid",
+        ),
+      );
+    }
+    seen.add(bucket["key"]);
+  }
+  return Result.ok(seen);
 };
 
 type RankByTermCoverageOptions = {
@@ -392,6 +410,8 @@ export type TermDecisionCounts = {
   terms: { term: string; count: number }[];
   countType: typeof FACET_COUNT_TYPE.ESTIMATE;
 };
+
+const TERM_COUNT_CONCURRENCY = 4;
 
 type ReadTermDecisionCountsOptions = {
   aggregate: CorpusIndexClient["aggregate"];
@@ -504,7 +524,7 @@ const readEachTermDecisionCount = async ({
 > => {
   const results = await mapWithConcurrency({
     items: queries,
-    limit: TERM_COVERAGE_CONCURRENCY,
+    limit: TERM_COUNT_CONCURRENCY,
     operation: async (
       query,
     ): Promise<Result<number, HandlerError<400 | 502 | 503>>> => {
@@ -567,7 +587,7 @@ type WordsAtCopy = {
 export type WordsRead = ReadonlyMap<string, WordsAtCopy>;
 
 type ReadWordsAtCopiesOptions = {
-  aggregate: CorpusIndexClient["aggregate"];
+  aggregateBatch: CorpusIndexClient["aggregateBatch"];
   observer: RegistryRequestObservation;
   signal?: AbortSignal | undefined;
   indexId: string;
@@ -585,7 +605,7 @@ type ReadWordsAtCopiesOptions = {
  * refuses an answer read off a copy other than the one the hit shows.
  */
 export const readWordsAtCopies = async ({
-  aggregate,
+  aggregateBatch,
   observer,
   signal,
   indexId,
@@ -608,7 +628,7 @@ export const readWordsAtCopies = async ({
     )
     .join(" OR ");
   const held = await readTermCoverage({
-    aggregate,
+    aggregateBatch,
     observer,
     signal,
     indexId,

@@ -61,6 +61,31 @@ export const corpusEngineAnswerOf = (response: unknown): CorpusEngineAnswer => {
   };
 };
 
+const largest = (values: readonly (number | null)[]): number | null => {
+  const known = values.filter((value) => value !== null);
+  return known.length === 0 ? null : Math.max(...known);
+};
+
+/**
+ * The engine's account of one multi-search request, from the answers to its
+ * searches. The engine runs them concurrently, so the request took about as
+ * long as its slowest search and opened as many splits as its widest one;
+ * the hits are every search's.
+ */
+export const corpusEngineMultiSearchAnswerOf = (
+  answers: readonly CorpusEngineAnswer[],
+): CorpusEngineAnswer => {
+  const hits = answers
+    .map(({ numHits }) => numHits)
+    .filter((value) => value !== null);
+  return {
+    engineMs: largest(answers.map(({ engineMs }) => engineMs)),
+    numHits:
+      hits.length === 0 ? null : hits.reduce((sum, value) => sum + value, 0),
+    splits: largest(answers.map(({ splits }) => splits)),
+  };
+};
+
 /**
  * One kind's answered requests: how many, and the sum and the largest of the
  * engine time, hits and splits they reported. A request whose answer lacks a

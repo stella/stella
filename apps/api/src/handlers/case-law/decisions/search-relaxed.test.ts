@@ -1,23 +1,30 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { SEARCH_PAGE_END } from "@stll/api-contract/search";
-import { readFailureBrand } from "@stll/errors";
+import { mapWithConcurrency } from "@stll/concurrency";
+import { classifyFailure, readFailureBrand } from "@stll/errors";
+import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import { TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
+  type CorpusIndexAggregations,
   corpusIndexBudgetExpiry,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
+import { quoteCorpusValue } from "@/api/lib/legal-search/corpus-query";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import type { RankedHit } from "@/api/lib/legal-search/rerank";
 import {
+  corpusIndexReadRefusal,
   isSearchIndexUnavailable,
   SEARCH_INDEX_UNAVAILABLE_CODE,
 } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
 import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
+import { isRecord } from "@/api/lib/type-guards";
 
 import {
   allTermsHeld,
@@ -34,6 +41,22 @@ import {
   shouldRelaxCaseLawSearch,
   wordsHeldAt,
 } from "./search-relaxed";
+
+type AggregationAnswer = Result<CorpusIndexAggregations, CorpusIndexError>;
+type OneAggregation = (input: {
+  query: string;
+  aggs: Record<string, unknown>;
+}) => Promise<AggregationAnswer>;
+
+/** A batch reader whose searches `answer` answers one by one. */
+const batchOf =
+  (answer: OneAggregation) =>
+  async ({
+    aggregations,
+  }: {
+    aggregations: readonly { query: string; aggs: Record<string, unknown> }[];
+  }): Promise<AggregationAnswer[]> =>
+    await Promise.all(aggregations.map(answer));
 
 /** `count` distinct words, as a query's terms. */
 const wordsOf = (count: number) =>
@@ -299,7 +322,7 @@ test.each(["complete", "truncated", "missing"] as const)(
       queries: [...MEMBERSHIP.keys()],
       observer: "unobserved",
       indexId: "fixture-index",
-      aggregate: async ({ query, aggs }) => {
+      aggregateBatch: batchOf(async ({ query, aggs }) => {
         queries.push(query);
         expect(query).toContain('document_id: IN ["two" "four"]');
         expect(aggs).toMatchObject({
@@ -316,7 +339,7 @@ test.each(["complete", "truncated", "missing"] as const)(
             doc_count_error_upper_bound: 0,
           },
         });
-      },
+      }),
     });
     const coverageById = coverage.unwrap();
     expect(queries).toHaveLength(4);
@@ -360,7 +383,7 @@ test.each([
       queries: ["term"],
       observer: "unobserved",
       indexId: "fixture-index",
-      aggregate: async () => Result.ok({ term_coverage }),
+      aggregateBatch: batchOf(async () => Result.ok({ term_coverage })),
     });
     if (Result.isOk(result)) {
       expect.unreachable("Incomplete coverage must fail");
@@ -390,7 +413,7 @@ test("an unavailable coverage read returns its tagged failure", async () => {
     queries: ["term"],
     observer: "unobserved",
     indexId: "fixture-index",
-    aggregate: async () => Result.err(cause),
+    aggregateBatch: batchOf(async () => Result.err(cause)),
   });
   if (Result.isOk(result)) {
     expect.unreachable("Unavailable coverage must fail");
@@ -410,7 +433,7 @@ const coverageFailure = async (cause: CorpusIndexError) => {
     queries: ["term"],
     observer: "unobserved",
     indexId: "fixture-index",
-    aggregate: async () => Result.err(cause),
+    aggregateBatch: batchOf(async () => Result.err(cause)),
   });
   return Result.isOk(result)
     ? expect.unreachable("A failed coverage read must fail")
@@ -465,7 +488,7 @@ test.each([
     queries: ["term"],
     observer: "unobserved",
     indexId: "fixture-index",
-    aggregate: async () =>
+    aggregateBatch: batchOf(async () =>
       Result.ok({
         term_coverage: {
           buckets,
@@ -473,6 +496,7 @@ test.each([
           doc_count_error_upper_bound: 0,
         },
       }),
+    ),
   });
   if (Result.isOk(result)) {
     expect.unreachable("Invalid coverage must fail");
@@ -519,4 +543,286 @@ describe("the words a hit shows are read off the copy it shows", () => {
     );
     expect(wordsHeldAt(merged, "refreshed", newer)).toEqual(new Set([0]));
   });
+});
+
+/**
+ * The coverage read before its terms shared one batch: one aggregation per
+ * term, four at a time, the first failure in term order answering. Kept as
+ * the oracle the batched read must agree with.
+ */
+const readTermCoverageOneByOne = async ({
+  aggregate,
+  queries,
+  ids,
+}: {
+  aggregate: OneAggregation;
+  queries: readonly string[];
+  ids: readonly string[];
+}): ReturnType<typeof readTermCoverage> => {
+  if (ids.length === 0) {
+    return Result.ok(new Map());
+  }
+  const coverage = new Map(ids.map((id) => [id, new Set<number>()]));
+  const candidates = `document_id: IN [${ids.map(quoteCorpusValue).join(" ")}]`;
+  const results = await mapWithConcurrency({
+    items: queries.map((query, index) => ({ query, index })),
+    limit: 4,
+    operation: async ({
+      query,
+      index,
+    }): Promise<Result<void, HandlerError<400 | 502 | 503>>> => {
+      const answer = await aggregate({
+        query: `(${query}) AND (${candidates})`,
+        aggs: {
+          term_coverage: {
+            terms: {
+              field: "document_id",
+              size: ids.length,
+              shard_size: ids.length,
+              order: { _key: "asc" },
+              show_term_doc_count_error: true,
+            },
+          },
+        },
+      });
+      if (Result.isError(answer)) {
+        return Result.err(
+          corpusIndexReadRefusal(
+            answer.error,
+            (answered) =>
+              new HandlerError({
+                code: "upstream_unavailable",
+                status: 503,
+                message: "Search term coverage is temporarily unavailable",
+                cause: answered,
+              }),
+          ),
+        );
+      }
+      const buckets = answer.value["term_coverage"];
+      if (
+        !isRecord(buckets) ||
+        !Array.isArray(buckets["buckets"]) ||
+        buckets["sum_other_doc_count"] !== 0 ||
+        buckets["doc_count_error_upper_bound"] !== 0
+      ) {
+        return Result.err(
+          classifyFailure(
+            new HandlerError({
+              status: 502,
+              code: "internal_error",
+              message: "Search term coverage is incomplete",
+              cause: new CorpusIndexError({
+                message: "Expected exact candidate term buckets",
+              }),
+            }),
+            "response_invalid",
+          ),
+        );
+      }
+      const seen = new Set<string>();
+      for (const bucket of buckets["buckets"]) {
+        if (
+          !isRecord(bucket) ||
+          typeof bucket["key"] !== "string" ||
+          !coverage.has(bucket["key"]) ||
+          seen.has(bucket["key"]) ||
+          !Number.isSafeInteger(bucket["doc_count"]) ||
+          Number(bucket["doc_count"]) <= 0
+        ) {
+          return Result.err(
+            classifyFailure(
+              new HandlerError({
+                status: 502,
+                code: "internal_error",
+                message: "Search term coverage is invalid",
+                cause: new CorpusIndexError({
+                  message: "Unexpected candidate term bucket",
+                }),
+              }),
+              "response_invalid",
+            ),
+          );
+        }
+        const id = bucket["key"];
+        seen.add(id);
+        (coverage.get(id) ?? panic("Missing candidate coverage")).add(index);
+      }
+      return Result.ok(undefined);
+    },
+  });
+  for (const result of results) {
+    if (Result.isError(result)) {
+      return Result.err(result.error);
+    }
+  }
+  return Result.ok(coverage);
+};
+
+const CANDIDATES = ["a", "b", "c", "d", "e", "f"];
+
+/** How the engine answers one term's aggregation. */
+type TermAnswer =
+  | { type: "holders"; holders: string[] }
+  | { type: "incomplete" }
+  | { type: "outsider" }
+  | { type: "duplicate" }
+  | { type: "refused"; reach: CorpusIndexError["reach"] };
+
+const termAnswerArbitrary = (ids: readonly string[]) =>
+  fc.oneof(
+    {
+      weight: 6,
+      arbitrary: fc.record({
+        type: fc.constant("holders" as const),
+        holders: fc.subarray([...ids]),
+      }),
+    },
+    { weight: 1, arbitrary: fc.constant({ type: "incomplete" } as const) },
+    { weight: 1, arbitrary: fc.constant({ type: "outsider" } as const) },
+    { weight: 1, arbitrary: fc.constant({ type: "duplicate" } as const) },
+    {
+      weight: 1,
+      arbitrary: fc.record({
+        type: fc.constant("refused" as const),
+        reach: fc.constantFrom(
+          "answered" as const,
+          "unreachable" as const,
+          "index_missing" as const,
+          "caller_aborted" as const,
+        ),
+      }),
+    },
+  );
+
+const coverageCaseArbitrary = fc.subarray(CANDIDATES).chain((ids) =>
+  fc.record({
+    ids: fc.constant(ids),
+    answers: fc.array(termAnswerArbitrary(ids), { maxLength: 6 }),
+    // The request carrying every term failed as a whole: each term's own
+    // read would have failed the same way.
+    wholeRequest: fc.option(
+      fc.constantFrom(
+        "answered" as const,
+        "unreachable" as const,
+        "caller_aborted" as const,
+      ),
+    ),
+  }),
+);
+
+const termAnswerOf = ({
+  answer,
+  ids,
+}: {
+  answer: TermAnswer;
+  ids: readonly string[];
+}): AggregationAnswer => {
+  const exact = (buckets: unknown[]) =>
+    Result.ok({
+      term_coverage: {
+        buckets,
+        sum_other_doc_count: 0,
+        doc_count_error_upper_bound: 0,
+      },
+    });
+  switch (answer.type) {
+    case "holders":
+      return exact(answer.holders.map((key) => ({ key, doc_count: 2 })));
+    case "incomplete":
+      return Result.ok({
+        term_coverage: {
+          buckets: [],
+          sum_other_doc_count: 1,
+          doc_count_error_upper_bound: 0,
+        },
+      });
+    case "outsider":
+      return exact([{ key: "outside", doc_count: 1 }]);
+    case "duplicate":
+      return exact(
+        ids.length === 0
+          ? []
+          : [
+              { key: ids[0], doc_count: 1 },
+              { key: ids[0], doc_count: 1 },
+            ],
+      );
+    case "refused":
+      return Result.err(
+        new CorpusIndexError({
+          message: "engine refused",
+          reach: answer.reach,
+        }),
+      );
+    default:
+      answer satisfies never;
+      return panic("Unhandled term answer");
+  }
+};
+
+/** A read's outcome as a caller sees it: the coverage, or the refusal. */
+const coverageOutcome = (read: Awaited<ReturnType<typeof readTermCoverage>>) =>
+  Result.isOk(read)
+    ? {
+        type: "coverage",
+        coverage: [...read.value].map(([id, held]) => [
+          id,
+          [...held].toSorted((left, right) => left - right),
+        ]),
+      }
+    : {
+        type: "refused",
+        status: read.error.status,
+        code: read.error.code,
+        message: read.error.message,
+        brand: readFailureBrand(read.error),
+      };
+
+test("term coverage read in one batch answers as the term-by-term read did", async () => {
+  await assertProperty(
+    "term coverage read in one batch answers as the term-by-term read did",
+    fc.asyncProperty(
+      coverageCaseArbitrary,
+      async ({ ids, answers, wholeRequest }) => {
+        const queries = answers.map((_, index) => `term${String(index)}`);
+        const answerFor = (query: string): AggregationAnswer => {
+          if (wholeRequest !== null) {
+            return Result.err(
+              new CorpusIndexError({
+                message: "request failed",
+                reach: wholeRequest,
+              }),
+            );
+          }
+          const index = queries.findIndex((term) =>
+            query.startsWith(`((${term}) AND (`),
+          );
+          return termAnswerOf({
+            answer: answers.at(index) ?? panic(`Unexpected query ${query}`),
+            ids,
+          });
+        };
+        let batches = 0;
+        const batched = await readTermCoverage({
+          ids,
+          queries,
+          observer: "unobserved",
+          indexId: "fixture-index",
+          aggregateBatch: async ({ aggregations }) => {
+            batches += 1;
+            return aggregations.map(({ query }) => answerFor(query));
+          },
+        });
+        const oneByOne = await readTermCoverageOneByOne({
+          ids,
+          queries,
+          aggregate: async ({ query }) => answerFor(query),
+        });
+        expect(coverageOutcome(batched)).toEqual(coverageOutcome(oneByOne));
+        // One request for every term, none when there is nothing to read.
+        expect(batches).toBe(ids.length === 0 || queries.length === 0 ? 0 : 1);
+      },
+    ),
+  );
 });

@@ -9,10 +9,16 @@ import {
 } from "bun:test";
 import * as v from "valibot";
 
+import { mapWithConcurrency } from "@stll/concurrency";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
 
 import { envBase } from "@/api/env-base";
+import { readTermCoverage } from "@/api/handlers/case-law/decisions/search-relaxed";
+import {
+  emptyCorpusEngineTally,
+  runWithCorpusEngineTally,
+} from "@/api/lib/legal-search/corpus-engine-answer";
 import {
   CorpusIndexError,
   getCorpusIndexClient,
@@ -29,6 +35,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { corpusYearRanges } from "@/api/lib/legal-search/corpus-index-search-facets";
 import { foldCorpusTerm } from "@/api/lib/legal-search/corpus-passage-highlight";
+import { quoteCorpusValue } from "@/api/lib/legal-search/corpus-query";
 import { LIMITS } from "@/api/lib/limits";
 
 // Opt-in like the existing engine suites; record build identity with every
@@ -736,6 +743,167 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
       expect(result.timed_out).toBe(false);
       expect(result._shards.failed).toBe(0);
     }
+  });
+
+  test("term coverage read as one multi-search matches the reads one per term, in one request", async () => {
+    const client = getCorpusIndexClient("q09");
+    // The engine's own account of each read: how many requests it answered
+    // and the time it reports spending on them.
+    const oneByOneTally = emptyCorpusEngineTally();
+    const batchedTally = emptyCorpusEngineTally();
+    for (const family of FAMILIES) {
+      // Complete and incomplete decisions alike, as a relaxed top-up reads them.
+      const decisionKeys = Array.from({ length: 80 }, (_, position) =>
+        Math.floor(family.base + position * 1.5),
+      );
+      const ids = decisionKeys.map(documentId);
+      const queries = family.terms.map((term) => `text:"${term}"`);
+      const candidates = `document_id: IN [${ids.map(quoteCorpusValue).join(" ")}]`;
+      const aggs = {
+        term_coverage: {
+          terms: {
+            field: "document_id",
+            size: ids.length,
+            shard_size: ids.length,
+            order: { _key: "asc" },
+            show_term_doc_count_error: true,
+          },
+        },
+      };
+      // db-await-in-loop: each round compares two reads of the same terms.
+      for (let round = 0; round < 7; round += 1) {
+        // The read before the batch: one native aggregation per term, four
+        // at a time.
+        const oneByOne = await runWithCorpusEngineTally(
+          oneByOneTally,
+          async () =>
+            await mapWithConcurrency({
+              items: queries,
+              limit: 4,
+              operation: async (query) =>
+                await client.aggregate({
+                  observer: "unobserved",
+                  indexId: INDEX_ID,
+                  query: `(${query}) AND (${candidates})`,
+                  aggs,
+                }),
+            }),
+        );
+        const batched = await runWithCorpusEngineTally(
+          batchedTally,
+          async () =>
+            await readTermCoverage({
+              observer: "unobserved",
+              indexId: INDEX_ID,
+              ids,
+              queries,
+              aggregateBatch: client.aggregateBatch,
+            }),
+        );
+        if (Result.isError(batched)) {
+          throw batched.error;
+        }
+        // Every term's holders, as the per-term reads found them.
+        const expected = new Map(ids.map((id) => [id, new Set<number>()]));
+        for (const [index, answer] of oneByOne.entries()) {
+          if (Result.isError(answer)) {
+            throw answer.error;
+          }
+          const { buckets } = v.parse(
+            v.object({ buckets: v.array(v.object({ key: v.string() })) }),
+            answer.value["term_coverage"],
+          );
+          for (const { key } of buckets) {
+            expected.get(key)?.add(index);
+          }
+        }
+        expect(batched.value).toEqual(expected);
+        // And the decisions holding every term are the generated complete ones.
+        expect(
+          decisionKeys.filter(
+            (key) =>
+              batched.value.get(documentId(key))?.size === queries.length,
+          ),
+        ).toEqual(
+          decisionKeys.filter((key) => key < family.base + COMPLETE_DECISIONS),
+        );
+      }
+    }
+    const rounds = 7 * FAMILIES.length;
+    const words = FAMILIES.reduce((sum, { terms }) => sum + terms.length, 0);
+    // One request per read, where the read before it sent one per word.
+    expect(oneByOneTally.other.requests).toBe(7 * words);
+    expect(batchedTally.other.requests).toBe(rounds);
+    console.info(
+      JSON.stringify({
+        contract: "term-coverage-multi-search",
+        engine: engineLabel(),
+        requestsPerRead: {
+          oneByOne: oneByOneTally.other.requests / rounds,
+          batched: batchedTally.other.requests / rounds,
+        },
+        engineMsPerRead: {
+          oneByOne:
+            Math.round((oneByOneTally.other.engineMs / rounds) * 10) / 10,
+          batched: Math.round((batchedTally.other.engineMs / rounds) * 10) / 10,
+        },
+      }),
+    );
+  });
+
+  test("an aggregation batch reports a refused search alone and answers the rest as aggregate does", async () => {
+    const answers = await getCorpusIndexClient("q09").aggregateBatch({
+      observer: "unobserved",
+      indexId: INDEX_ID,
+      aggregations: [
+        {
+          query: `text:"alpha"`,
+          aggs: { decisions: { terms: { field: "decision_key", size: 50 } } },
+        },
+        {
+          query: `no_such_field:"alpha"`,
+          aggs: { decisions: { terms: { field: "decision_key", size: 50 } } },
+        },
+        {
+          query: `text:"beta"`,
+          aggs: { decisions: { terms: { field: "decision_key", size: 50 } } },
+        },
+      ],
+    });
+    expect(
+      answers.map((answer) =>
+        Result.isOk(answer) ? "ok" : answer.error.reach,
+      ),
+    ).toEqual(["ok", "answered", "ok"]);
+    const single = await getCorpusIndexClient("q09").aggregate({
+      observer: "unobserved",
+      indexId: INDEX_ID,
+      query: `text:"beta"`,
+      aggs: { decisions: { terms: { field: "decision_key", size: 50 } } },
+    });
+    if (Result.isError(single)) {
+      throw single.error;
+    }
+    const batchedBeta = answers.at(2) ?? panic("missing third answer");
+    if (Result.isError(batchedBeta)) {
+      throw batchedBeta.error;
+    }
+    expect(batchedBeta.value["decisions"]).toEqual(single.value["decisions"]);
+    // The batch carries no strict partial-results flag because the engine
+    // refuses it there; once it accepts the flag, the client should send it.
+    const flagged = await Result.tryPromise({
+      try: async () =>
+        await request(
+          `${searchBase()}/api/v1/_elastic/_msearch?allow_partial_search_results=false`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/x-ndjson" },
+            body: `${JSON.stringify({ index: INDEX_ID })}\n${JSON.stringify({ size: 0, query: { match_all: {} } })}\n`,
+          },
+        ),
+      catch: (error) => error,
+    });
+    expect(Result.isError(flagged)).toBe(true);
   });
 
   test("a query-string term set on document_id narrows to quoted ids, at the id-set bound", async () => {
