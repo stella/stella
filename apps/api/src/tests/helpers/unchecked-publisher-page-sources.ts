@@ -1,4 +1,14 @@
-import ts from "typescript6";
+import {
+  type CallExpression,
+  type Expression,
+  identifierKeyName,
+  isKeyValueProperty,
+  isObjectLiteralProperty,
+  type Node,
+  parentMap,
+  parseSource,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 const OWNER_READERS = new Set([
   "readPublisherTextPage",
@@ -50,22 +60,42 @@ export type PublisherModule = {
   }[];
 };
 
-const hasReturn = (node: ts.Node): boolean =>
-  ts.isReturnStatement(node) || node.getChildren().some(hasReturn);
+const hasReturn = (root: Node): boolean => {
+  let found = false;
+  walk(root, (node) => {
+    found ||= node.type === "ReturnStatement";
+    return found ? "skip-children" : undefined;
+  });
+  return found;
+};
 
-const controlContext = (node: ts.Node) => {
+/** TypeScript's function-like nodes as oxc writes them (a method's value). */
+const isFunctionLike = (node: Node): boolean =>
+  node.type === "FunctionDeclaration" ||
+  node.type === "FunctionExpression" ||
+  node.type === "ArrowFunctionExpression" ||
+  node.type === "TSDeclareFunction" ||
+  node.type === "TSEmptyBodyFunctionExpression" ||
+  node.type === "TSCallSignatureDeclaration" ||
+  node.type === "TSConstructSignatureDeclaration" ||
+  node.type === "TSIndexSignature" ||
+  node.type === "TSMethodSignature" ||
+  node.type === "TSFunctionType" ||
+  node.type === "TSConstructorType";
+
+const controlContext = (node: Node, parents: ReadonlyMap<Node, Node>) => {
   let directlyReturned = false;
   const branches: { condition: number; consequent: boolean }[] = [];
-  for (let child = node; !ts.isSourceFile(child); child = child.parent) {
-    const { parent } = child;
-    if (ts.isFunctionLike(parent)) {
-      break;
-    }
-    directlyReturned ||= ts.isReturnStatement(parent);
-    if (ts.isIfStatement(parent) && child !== parent.expression) {
+  for (
+    let child = node, parent = parents.get(child);
+    parent !== undefined && !isFunctionLike(parent);
+    child = parent, parent = parents.get(child)
+  ) {
+    directlyReturned ||= parent.type === "ReturnStatement";
+    if (parent.type === "IfStatement" && child !== parent.test) {
       branches.push({
-        condition: parent.getStart(),
-        consequent: child === parent.thenStatement,
+        condition: parent.start,
+        consequent: child === parent.consequent,
       });
     }
   }
@@ -82,75 +112,97 @@ const BODY_METHODS = new Set([
 ]);
 const STREAM_METHODS = new Set(["getReader", "pipeThrough", "pipeTo", "tee"]);
 
-const accessedMethod = (expression: ts.Expression) => {
-  if (ts.isPropertyAccessExpression(expression)) {
-    return { name: expression.name.text, receiver: expression.expression };
+const accessedMethod = (expression: Node) => {
+  if (expression.type !== "MemberExpression") {
+    return undefined;
   }
-  if (
-    ts.isElementAccessExpression(expression) &&
-    ts.isStringLiteral(expression.argumentExpression)
-  ) {
+  if (!expression.computed) {
+    const { property } = expression;
     return {
-      name: expression.argumentExpression.text,
-      receiver: expression.expression,
+      name:
+        property.type === "PrivateIdentifier"
+          ? `#${property.name}`
+          : property.name,
+      receiver: expression.object,
     };
   }
-  return undefined;
+  return expression.property.type === "Literal" &&
+    typeof expression.property.value === "string"
+    ? { name: expression.property.value, receiver: expression.object }
+    : undefined;
 };
 
+/** A binding's own name (`a`, `a = 1`, `...a`); a destructured one has none. */
+const bindingName = (binding: Node | undefined): string | undefined => {
+  let target = binding;
+  if (target?.type === "AssignmentPattern") {
+    target = target.left;
+  } else if (target?.type === "RestElement") {
+    target = target.argument;
+  }
+  return target?.type === "Identifier" ? target.name : undefined;
+};
+
+const TRANSPARENT_WRAPPERS = new Set([
+  "AwaitExpression",
+  "ArrayExpression",
+  "TSAsExpression",
+  "ChainExpression",
+]);
+
 const isLocalArchiveEntry = (
-  call: ts.CallExpression,
-  receiver: ts.Expression,
+  call: CallExpression,
+  receiver: Expression,
+  parents: ReadonlyMap<Node, Node>,
 ): boolean => {
-  if (!ts.isIdentifier(receiver)) {
+  if (receiver.type !== "Identifier") {
     return false;
   }
-  let parent = call.parent;
-  while (
-    ts.isAwaitExpression(parent) ||
-    ts.isArrayLiteralExpression(parent) ||
-    ts.isAsExpression(parent)
+  let parent = parents.get(call);
+  while (parent !== undefined && TRANSPARENT_WRAPPERS.has(parent.type)) {
+    parent = parents.get(parent);
+  }
+  const mapCall = parent === undefined ? undefined : parents.get(parent);
+  if (
+    parent?.type !== "ArrowFunctionExpression" ||
+    mapCall?.type !== "CallExpression"
   ) {
-    parent = parent.parent;
-  }
-  if (!ts.isArrowFunction(parent) || !ts.isCallExpression(parent.parent)) {
     return false;
   }
-  const entry = parent.parameters[0]?.name;
-  const map = accessedMethod(parent.parent.expression);
+  const map = accessedMethod(mapCall.callee);
   return (
-    entry !== undefined &&
-    ts.isIdentifier(entry) &&
-    entry.text === receiver.text &&
+    bindingName(parent.params[0]) === receiver.name &&
     map?.name === "map" &&
-    ts.isCallExpression(map.receiver) &&
-    accessedMethod(map.receiver.expression)?.name === "entries"
+    map.receiver.type === "CallExpression" &&
+    accessedMethod(map.receiver.callee)?.name === "entries"
   );
 };
 
 const isBodyConsumption = (
   method: string,
-  receiver: ts.Expression,
-  call: ts.CallExpression,
+  receiver: Expression,
+  call: CallExpression,
+  parents: ReadonlyMap<Node, Node>,
 ): boolean => {
-  if (method === "bytes" && isLocalArchiveEntry(call, receiver)) {
+  if (method === "bytes" && isLocalArchiveEntry(call, receiver, parents)) {
     return false;
   }
   if (
     method === "arrayBuffer" &&
-    ts.isCallExpression(receiver) &&
-    accessedMethod(receiver.expression)?.name === "slice"
+    receiver.type === "CallExpression" &&
+    accessedMethod(receiver.callee)?.name === "slice"
   ) {
     // A Response has no slice method. This is a slice of a local dataset file.
     return false;
   }
   if (
     STREAM_METHODS.has(method) &&
-    ts.isCallExpression(receiver) &&
-    ts.isPropertyAccessExpression(receiver.expression) &&
-    ts.isNewExpression(receiver.expression.expression) &&
-    ts.isIdentifier(receiver.expression.expression.expression) &&
-    receiver.expression.expression.expression.text === "Blob"
+    receiver.type === "CallExpression" &&
+    receiver.callee.type === "MemberExpression" &&
+    !receiver.callee.computed &&
+    receiver.callee.object.type === "NewExpression" &&
+    receiver.callee.object.callee.type === "Identifier" &&
+    receiver.callee.object.callee.name === "Blob"
   ) {
     // The compressed bytes have already been captured at the transport edge.
     return false;
@@ -158,12 +210,61 @@ const isBodyConsumption = (
   return BODY_METHODS.has(method) || STREAM_METHODS.has(method);
 };
 
+/** The name a declaration adds to the scope path, as TypeScript names them. */
+const scopeName = (node: Node, parent: Node | undefined) => {
+  switch (node.type) {
+    case "VariableDeclarator": {
+      return node.id.type === "Identifier"
+        ? {
+            name: node.id.name,
+            isFunction:
+              node.init?.type === "ArrowFunctionExpression" ||
+              node.init?.type === "FunctionExpression",
+          }
+        : undefined;
+    }
+    case "FunctionDeclaration":
+    case "TSDeclareFunction": {
+      return node.id === null
+        ? undefined
+        : { name: node.id.name, isFunction: true };
+    }
+    case "MethodDefinition":
+    case "TSAbstractMethodDefinition": {
+      return node.kind === "method" &&
+        !node.computed &&
+        node.key.type === "Identifier"
+        ? { name: node.key.name, isFunction: true }
+        : undefined;
+    }
+    case "Property": {
+      if (
+        isObjectLiteralProperty(node, parent) &&
+        node.method &&
+        node.kind === "init"
+      ) {
+        const name = identifierKeyName(node);
+        return name === undefined ? undefined : { name, isFunction: true };
+      }
+      const name = isKeyValueProperty(node, parent)
+        ? identifierKeyName(node)
+        : undefined;
+      return name === undefined ? undefined : { name, isFunction: false };
+    }
+    default: {
+      return undefined;
+    }
+  }
+};
+
 /** A named, syntactic call site, independent of source lines and formatting. */
 export const inspectPublisherModule = (
   file: string,
   text: string,
 ): PublisherModule => {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const { program } = parseSource(file, text);
+  const parents = parentMap(program);
+  const textOf = (node: Node) => text.slice(node.start, node.end);
   const readerNames = new Set(OWNER_READERS);
   const rawNames = new Set(RAW_READERS);
   const namespaces = new Set<string>();
@@ -178,96 +279,91 @@ export const inspectPublisherModule = (
     bodyWasNull: boolean;
   }[] = [];
 
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement)) {
+  for (const statement of program.body) {
+    if (statement.type !== "ImportDeclaration") {
       continue;
     }
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined) {
-      continue;
-    }
-    if (ts.isNamedImports(bindings)) {
-      for (const binding of bindings.elements) {
-        if (OWNER_READERS.has((binding.propertyName ?? binding.name).text)) {
-          readerNames.add(binding.name.text);
+    for (const specifier of statement.specifiers) {
+      if (specifier.type === "ImportSpecifier") {
+        const imported =
+          specifier.imported.type === "Identifier"
+            ? specifier.imported.name
+            : specifier.imported.value;
+        if (OWNER_READERS.has(imported)) {
+          readerNames.add(specifier.local.name);
         }
-        if (RAW_READERS.has((binding.propertyName ?? binding.name).text)) {
-          rawNames.add(binding.name.text);
+        if (RAW_READERS.has(imported)) {
+          rawNames.add(specifier.local.name);
         }
+      } else if (
+        specifier.type === "ImportNamespaceSpecifier" &&
+        statement.source.value.endsWith("/publisher-page")
+      ) {
+        namespaces.add(specifier.local.name);
       }
-    } else if (
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      statement.moduleSpecifier.text.endsWith("/publisher-page")
-    ) {
-      namespaces.add(bindings.name.text);
     }
   }
 
-  const visit = (
-    node: ts.Node,
-    parentScope: string,
-    enclosingFunction: string,
-  ): void => {
-    let scope = parentScope;
-    let functionScope = enclosingFunction;
-    if (
-      (ts.isVariableDeclaration(node) ||
-        ts.isMethodDeclaration(node) ||
-        ts.isFunctionDeclaration(node) ||
-        ts.isPropertyAssignment(node)) &&
-      node.name !== undefined &&
-      ts.isIdentifier(node.name)
-    ) {
-      scope = scope === "" ? node.name.text : `${scope}/${node.name.text}`;
-      if (
-        ts.isFunctionDeclaration(node) ||
-        ts.isMethodDeclaration(node) ||
-        (ts.isVariableDeclaration(node) &&
-          node.initializer !== undefined &&
-          (ts.isArrowFunction(node.initializer) ||
-            ts.isFunctionExpression(node.initializer)))
-      ) {
+  const scopes = new Map<Node, { scope: string; functionScope: string }>();
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    const inherited = (parent === undefined
+      ? undefined
+      : scopes.get(parent)) ?? { scope: "", functionScope: "" };
+    let { scope, functionScope } = inherited;
+    const declared = scopeName(node, parent);
+    if (declared !== undefined) {
+      scope = scope === "" ? declared.name : `${scope}/${declared.name}`;
+      if (declared.isFunction) {
         functionScope = scope;
       }
     }
-    if (ts.isIfStatement(node)) {
-      const predicate = node.expression.getText(source);
+    scopes.set(node, { scope, functionScope });
+    if (node.type === "IfStatement") {
+      const predicate = textOf(node.test);
       const bodyWasNull = /\bbody\s*===\s*null\b/u.test(predicate);
       const bodyWasEmpty = /\.(?:length|byteLength)\s*===\s*0\b/u.test(
         predicate,
       );
-      if ((bodyWasNull || bodyWasEmpty) && hasReturn(node.thenStatement)) {
-        emptyBodyExits.push({
-          functionScope,
-          start: node.getStart(source),
-          bodyWasNull,
-        });
+      if ((bodyWasNull || bodyWasEmpty) && hasReturn(node.consequent)) {
+        emptyBodyExits.push({ functionScope, start: node.start, bodyWasNull });
       }
     }
     if (
-      ts.isForOfStatement(node) &&
-      node.awaitModifier !== undefined &&
-      accessedMethod(node.expression)?.name === "body"
+      node.type === "ForOfStatement" &&
+      node.await &&
+      accessedMethod(node.right)?.name === "body"
     ) {
       rawReads.push({
         scope,
         functionScope,
-        callee: node.expression.getText(source),
-        start: node.getStart(source),
-        end: node.getEnd(),
-        ...controlContext(node),
+        callee: textOf(node.right),
+        start: node.start,
+        end: node.end,
+        ...controlContext(node, parents),
       });
     }
-    if (ts.isCallExpression(node)) {
-      const { expression } = node;
-      const callee = expression.getText(source);
+    // TypeScript parses `import(…)` as a call whose callee is `import`.
+    if (node.type === "ImportExpression") {
+      calls.push({
+        scope,
+        functionScope,
+        callee: "import",
+        start: node.start,
+        end: node.end,
+        ...controlContext(node, parents),
+      });
+    }
+    if (node.type === "CallExpression") {
+      const { callee: expression } = node;
+      const callee = textOf(expression);
       const call = {
         scope,
         functionScope,
         callee,
-        start: node.getStart(source),
-        end: node.getEnd(),
-        ...controlContext(node),
+        start: node.start,
+        end: node.end,
+        ...controlContext(node, parents),
       };
       calls.push(call);
       const method = accessedMethod(expression);
@@ -275,24 +371,23 @@ export const inspectPublisherModule = (
         rawNames.has(callee) ||
         (method !== undefined &&
           (RAW_READERS.has(method.name) ||
-            isBodyConsumption(method.name, method.receiver, node)))
+            isBodyConsumption(method.name, method.receiver, node, parents)))
       ) {
         rawReads.push(call);
       }
       if (
         readerNames.has(callee) ||
-        (ts.isPropertyAccessExpression(node.expression) &&
-          namespaces.has(node.expression.expression.getText(source)) &&
-          OWNER_READERS.has(node.expression.name.text))
+        (expression.type === "MemberExpression" &&
+          !expression.computed &&
+          namespaces.has(textOf(expression.object)) &&
+          OWNER_READERS.has(expression.property.name))
       ) {
         ownerScopes.push(scope);
         ownerFunctions.add(functionScope);
         ownerCalls.push(call);
       }
     }
-    ts.forEachChild(node, (child) => visit(child, scope, functionScope));
-  };
-  visit(source, "", "");
+  });
   return {
     calls,
     ownerScopes: ownerScopes.toSorted(),
