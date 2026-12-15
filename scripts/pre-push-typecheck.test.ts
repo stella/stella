@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -229,20 +236,33 @@ test("every real budget exclusion names a real workspace package", () => {
 });
 
 test("the command defaults to the repository root when the option is absent", () => {
-  const workingDirectory = mkdtempSync(
-    path.join(os.tmpdir(), "pre-push-typecheck-cwd-"),
-  );
+  const repository = createRepository({
+    small: { typecheck: "echo CHECKED_SMALL" },
+  });
   try {
-    const result = Bun.spawnSync(["bun", commandPath, "--base", "HEAD"], {
-      cwd: workingDirectory,
+    git(repository, "rm", "--quiet", "packages/small/src/index.ts");
+    git(repository, "commit", "--quiet", "-m", "remove source");
+
+    const script = path.join(repository, "scripts", path.basename(commandPath));
+    mkdirSync(path.dirname(script));
+    copyFileSync(commandPath, script);
+    for (const dependency of ["node_modules", "packages/scripts"]) {
+      symlinkSync(
+        path.resolve(import.meta.dirname, "..", dependency),
+        path.join(repository, dependency),
+        "dir",
+      );
+    }
+    const result = Bun.spawnSync(["bun", script, "--base", "HEAD^"], {
+      cwd: os.tmpdir(),
       stdout: "pipe",
       stderr: "pipe",
     });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toBe("");
-    expect(result.stderr.toString()).toBe("");
+    expect(result.stdout.toString()).toContain("checking @test/small");
+    expect(result.stdout.toString()).toContain("CHECKED_SMALL");
   } finally {
-    rmSync(workingDirectory, { recursive: true, force: true });
+    rmSync(repository, { recursive: true, force: true });
   }
 });
 
