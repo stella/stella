@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Wybierz sprawę, aby zobaczyć jej pamięć."
     },
-    "pageDescription": "Notatki i kontekst, które asystent zapamiętuje między czatami.",
     "pageTitle": "Pamięć",
     "provenance": "{source} · {date}",
     "restoredToast": "Pamięć przywrócona",

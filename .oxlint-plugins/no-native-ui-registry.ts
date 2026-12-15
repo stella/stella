@@ -391,6 +391,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "review-severity-dot": noNative("a review severity marker"),
   "review-status-badge": noNative("a review status badge"),
   "review-word-diff": notComponent("word diff computation"),
+  "rows-shell": noNative("the loading layout of grouped web and desktop rows"),
   rows: noNative(
     "grouped item rows on one surface; their list has no native counterpart",
   ),
@@ -801,6 +802,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "review-out-of-date-notice": webOnly("the app shows no review surfaces"),
   "review-severity-dot": webOnly("the app shows no review surfaces"),
   "review-status-badge": webOnly("the app shows no review surfaces"),
+  "rows-shell": webOnly("the loading layout of grouped web and desktop rows"),
   rows: webOnly(
     "the desktop review and settings surfaces; the app lists records natively",
   ),

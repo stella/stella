@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { PropsWithChildren } from "react";
 import { useFormStatus } from "react-dom";
 
 import {
@@ -30,13 +29,7 @@ import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
+import { ActionRow, SelectRow } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
 import { setLang } from "@/i18n/client-document-locale";
@@ -69,7 +62,6 @@ import { TimeZonePicker } from "@/lib/time-zone-picker";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
   LOCALE_PREFERENCE_LABELS,
-  PreferenceRow,
   PROFILE_NAME_FIELD_CLASS,
   PROFILE_SHORTCUT_FIELD_CLASS,
   ProfilePageShell,
@@ -354,12 +346,15 @@ function ProfilePageBody() {
     <ProfilePageShell
       chatPreferences={<ChatTechnicalDetailsRow />}
       deleteAccount={
-        <Button
-          variant="destructive"
-          onClick={() => setIsDeleteDialogOpen(true)}
-        >
-          {t("settings.account.deleteAccount")}
-        </Button>
+        <ActionRow
+          title={t("settings.account.deleteAccount")}
+          description={t("settings.account.deleteAccountWarning")}
+          action={{
+            kind: "destructive-dialog",
+            label: t("common.delete"),
+            onOpen: () => setIsDeleteDialogOpen(true),
+          }}
+        />
       }
       displayName={
         <Form
@@ -702,22 +697,6 @@ function ProfilePageBody() {
   );
 }
 
-const LocalePreferenceRow = ({
-  children,
-  htmlFor,
-  label,
-}: PropsWithChildren<{ htmlFor: string; label: string }>) => (
-  <PreferenceRow
-    label={
-      <Label className="text-sm font-medium" htmlFor={htmlFor}>
-        {label}
-      </Label>
-    }
-  >
-    {children}
-  </PreferenceRow>
-);
-
 const LocalePreferences = () => {
   const queryClient = useQueryClient();
   const t = useTranslations();
@@ -738,146 +717,72 @@ const LocalePreferences = () => {
 
   return (
     <>
-      <LocalePreferenceRow
-        htmlFor="language-select"
-        label={t(LOCALE_PREFERENCE_LABELS.language)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              detached(
-                setLang(queryClient, value),
-                "settings-account-profile.set-lang",
-              );
-            }
-          }}
-          value={lang}
-        >
-          <SelectTrigger className="w-56" id="language-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {supportedLanguages.map((code) => (
-              <SelectItem key={code} value={code}>
-                {LANG_ENDONYMS[code]}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="regional-format-select"
-        label={t(LOCALE_PREFERENCE_LABELS.regionalFormat)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setRegionalFormat(value);
-            }
-          }}
-          value={regionalFormat}
-        >
-          <SelectTrigger className="w-56" id="regional-format-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="auto">
-              {t("appearance.regionalFormatAuto")}
-            </SelectItem>
-            {REGIONAL_FORMATS.map((code) => (
-              <SelectItem key={code} value={code}>
-                {REGIONAL_FORMAT_LABELS[code]}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="calendar-select"
-        label={t(LOCALE_PREFERENCE_LABELS.calendar)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setCalendar(value);
-            }
-          }}
-          value={activeCalendar}
-        >
-          <SelectTrigger className="w-56" id="calendar-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="gregory">
-              {t("appearance.calendarGregorian")}
-            </SelectItem>
-            <SelectItem value="islamic-umalqura">
-              {t("appearance.calendarHijri")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="week-start-select"
-        label={t(LOCALE_PREFERENCE_LABELS.weekStart)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setWeekStart(value);
-            }
-          }}
-          value={weekStart}
-        >
-          <SelectTrigger className="w-56" id="week-start-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="auto">
-              {t("appearance.weekStartAuto")}
-            </SelectItem>
-            <SelectItem value="saturday">
-              {t("appearance.weekStartSaturday")}
-            </SelectItem>
-            <SelectItem value="sunday">
-              {t("appearance.weekStartSunday")}
-            </SelectItem>
-            <SelectItem value="monday">
-              {t("appearance.weekStartMonday")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="numbers-select"
-        label={t(LOCALE_PREFERENCE_LABELS.numbers)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setNumberingSystem(value);
-            }
-          }}
-          value={numberingSystem}
-        >
-          <SelectTrigger className="w-56" id="numbers-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="auto">{t("appearance.numbersAuto")}</SelectItem>
-            <SelectItem value="latn">
-              {t("appearance.numbersWestern")}
-            </SelectItem>
-            <SelectItem value="arab">
-              {t("appearance.numbersEastern")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
+      <SelectRow
+        controlId="language-select"
+        title={t(LOCALE_PREFERENCE_LABELS.language)}
+        presentation="menu"
+        value={lang}
+        options={supportedLanguages.map((value) => ({
+          value,
+          label: LANG_ENDONYMS[value],
+        }))}
+        onChange={(value) => {
+          detached(
+            setLang(queryClient, value),
+            "settings-account-profile.set-lang",
+          );
+        }}
+      />
+      <SelectRow
+        controlId="regional-format-select"
+        title={t(LOCALE_PREFERENCE_LABELS.regionalFormat)}
+        presentation="menu"
+        value={regionalFormat}
+        options={[
+          { value: "auto", label: t("appearance.regionalFormatAuto") },
+          ...REGIONAL_FORMATS.map((value) => ({
+            value,
+            label: REGIONAL_FORMAT_LABELS[value],
+          })),
+        ]}
+        onChange={setRegionalFormat}
+      />
+      <SelectRow
+        controlId="calendar-select"
+        title={t(LOCALE_PREFERENCE_LABELS.calendar)}
+        presentation="menu"
+        value={activeCalendar}
+        options={[
+          { value: "gregory", label: t("appearance.calendarGregorian") },
+          { value: "islamic-umalqura", label: t("appearance.calendarHijri") },
+        ]}
+        onChange={setCalendar}
+      />
+      <SelectRow
+        controlId="week-start-select"
+        title={t(LOCALE_PREFERENCE_LABELS.weekStart)}
+        presentation="menu"
+        value={weekStart}
+        options={[
+          { value: "auto", label: t("appearance.weekStartAuto") },
+          { value: "saturday", label: t("appearance.weekStartSaturday") },
+          { value: "sunday", label: t("appearance.weekStartSunday") },
+          { value: "monday", label: t("appearance.weekStartMonday") },
+        ]}
+        onChange={setWeekStart}
+      />
+      <SelectRow
+        controlId="numbers-select"
+        title={t(LOCALE_PREFERENCE_LABELS.numbers)}
+        presentation="menu"
+        value={numberingSystem}
+        options={[
+          { value: "auto", label: t("appearance.numbersAuto") },
+          { value: "latn", label: t("appearance.numbersWestern") },
+          { value: "arab", label: t("appearance.numbersEastern") },
+        ]}
+        onChange={setNumberingSystem}
+      />
     </>
   );
 };

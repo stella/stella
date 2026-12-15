@@ -32,6 +32,8 @@ const {
   NOTIFICATION_KIND_LABELS,
   NOTIFICATION_KIND_ORDER,
 } = await import("@/lib/notifications/notification-kind-labels.logic");
+const { SecurityPending } =
+  await import("@/routes/_protected.settings/-account.security.pending");
 const { ConnectionsPending } =
   await import("@/routes/_protected.settings/-account.connections.pending");
 const { MemoryPending } =
@@ -153,9 +155,22 @@ describe("the account pages' pending views", () => {
     connections: ConnectionsPending,
     memory: MemoryPending,
     profile: ProfilePending,
+    security: SecurityPending,
   } as const;
 
   for (const [name, View] of Object.entries(views)) {
+    test(`${name}: before intl, the page reserves a heading and content without live controls`, () => {
+      const view = testing.render(
+        <SettingsChromeScope>
+          <View />
+        </SettingsChromeScope>,
+      );
+      expect(view.getByRole("heading", { level: 1 }).textContent).toBe("");
+      expect(view.getAllByRole("list").length).toBeGreaterThan(0);
+      expect(view.queryAllByRole("switch")).toHaveLength(0);
+      expect(view.queryAllByRole("button")).toHaveLength(0);
+    });
+
     test(`${name}: the real heading, and no loading line where content belongs`, () => {
       const view = testing.render(
         withIntl(
@@ -180,21 +195,21 @@ describe("the account pages' pending views", () => {
         </SettingsChromeScope>,
       ),
     );
-    const titles = [
-      ...view.container.querySelectorAll('[data-slot="list-group-title"]'),
-    ].map((title) => title.textContent);
+    const titles = [...view.getAllByRole("heading", { level: 2 })].map(
+      (title) => title.textContent,
+    );
     expect(titles).toEqual([
       messages.common.displayName,
       messages.settings.account.timezone,
       messages.settings.account.wordEditIdentity,
       messages.settings.account.localePreferences,
       messages.navigation.chat,
-      messages.settings.account.dangerZone,
+      messages.settings.account.title,
     ]);
     const chat = view.getByRole("region", { name: messages.navigation.chat });
-    const chatRows = [
-      ...chat.querySelectorAll('[data-slot="settings-row-title"]'),
-    ].map((title) => title.textContent);
+    const chatRows = [...chat.querySelectorAll('[data-slot="rows-title"]')].map(
+      (title) => title.textContent,
+    );
     expect(chatRows).toEqual([messages.settings.account.chatTechnicalDetails]);
   });
 

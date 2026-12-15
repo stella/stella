@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Sélectionnez un dossier pour afficher sa mémoire."
     },
-    "pageDescription": "Notes et contexte dont l'assistant se souvient d'une conversation à l'autre.",
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
     "restoredToast": "Mémoire restaurée",

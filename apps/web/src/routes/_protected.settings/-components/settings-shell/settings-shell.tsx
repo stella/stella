@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { SESSION_SIGN_IN_REVIEW } from "@stll/api-contract/session-sign-ins";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { ChevronDownIcon, KeyboardIcon } from "@stll/ui/icons";
@@ -33,6 +32,7 @@ import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/acces
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { pendingReviews } from "@/routes/_protected.settings/-account.security.logic";
 import { settingsNavSections } from "@/routes/_protected.settings/-components/settings-shell/settings-nav";
 import {
   SETTINGS_NAV_CLASS,
@@ -208,11 +208,7 @@ const usePendingSignInReviewCount = (): number => {
     isEmpty: () => false,
   });
   useQueryViewError(signIns, "SettingsShell:signInReviews");
-  return signIns.type === "items"
-    ? signIns.items.filter(
-        ({ review }) => review === SESSION_SIGN_IN_REVIEW.pending,
-      ).length
-    : 0;
+  return signIns.type === "items" ? pendingReviews(signIns.items).length : 0;
 };
 
 const SignInReviewBadge = ({ count }: { count: number }) => {

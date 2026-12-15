@@ -20,13 +20,18 @@ type SignInMapProps = {
  * (a popover that opens, a review card), and a failed read leaves the
  * placeholder: the place's name beside the map still says where.
  */
-export const SignInMap = ({ sessionId, alt, className }: SignInMapProps) => {
+export const useSignInMap = (sessionId: string, enabled: boolean) => {
   const { id: userId } = useAuthenticatedUser();
   const view = queryView(
-    useQuery(sessionSignInMapOptions({ userId, sessionId })),
+    useQuery({ ...sessionSignInMapOptions({ userId, sessionId }), enabled }),
   );
   useQueryViewError(view, "SignInMap:read");
-  const src = useObjectUrl(view.type === "items" ? view.items : undefined);
+  return useObjectUrl(
+    enabled && view.type === "items" ? view.items : undefined,
+  );
+};
+export const SignInMap = ({ sessionId, alt, className }: SignInMapProps) => {
+  const src = useSignInMap(sessionId, true);
   return src === undefined ? (
     <div aria-hidden="true" className={cn("bg-muted", className)} />
   ) : (

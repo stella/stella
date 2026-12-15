@@ -22,6 +22,7 @@ type RowStatus = { tone: RowStatusTone; label: string };
 /** A row's leading media: inventories only, never options. */
 type RowMedia =
   | { type: "icon"; icon: LucideIcon }
+  | { type: "mark"; icon: React.ComponentType<React.SVGProps<SVGSVGElement>> }
   | { type: "avatar"; name: string; imageUrl?: string | undefined }
   /** An authentic mark: an app's own icon, a service's logo. */
   | { type: "image"; src: string; alt: string };
@@ -35,7 +36,14 @@ type RowSelection = {
 };
 
 /** More about a row, opened on press (never on hover alone). */
-type RowHelp = { label: string; title: string; content: string };
+type RowHelp = { label: string; title: string; content: string } & (
+  | { type?: "text" }
+  | {
+      type: "image";
+      src: string | undefined;
+      onOpenChange: (open: boolean) => void;
+    }
+);
 
 /** Confirmation a destructive action must carry. */
 type RowConfirmation = {
@@ -48,13 +56,33 @@ type RowConfirmation = {
   inputLabel: string;
 };
 
+type RowLink = {
+  href: string;
+  onClick?: React.MouseEventHandler<HTMLAnchorElement> | undefined;
+};
+
 type RowMenuItem = { label: string; onSelect: () => void };
 
 /** Every action in the language. Emphasis is chosen by where it sits, not by
  *  the caller, except the one `primary` a screen may have. */
 type RowAction =
+  | (RowLink & {
+      kind: "link";
+      label: string;
+      icon?: LucideIcon | undefined;
+      external?: boolean | undefined;
+      download?: boolean | undefined;
+    })
+  | {
+      /** A dedicated confirmation flow, e.g. account deletion with verification. */
+      kind: "destructive-dialog";
+      label: string;
+      onOpen: () => void;
+    }
   | {
       kind: "button";
+      ariaLabel?: string | undefined;
+      expanded?: boolean | undefined;
       label: string;
       onPress: () => void;
       /** The screen's single setup step ("Turn on"). */
@@ -64,6 +92,7 @@ type RowAction =
     }
   | {
       kind: "menu";
+      ariaLabel?: string | undefined;
       label: string;
       icon?: LucideIcon | undefined;
       items: readonly RowMenuItem[];
@@ -79,7 +108,7 @@ type RowAction =
  *  do next; both inline, never behind hover. */
 type RowState =
   | { type: "ready" }
-  | { type: "pending" }
+  | { type: "pending"; reason?: string | undefined }
   | { type: "disabled"; reason: string }
   | {
       type: "error";
@@ -89,17 +118,24 @@ type RowState =
 
 /* ── Components ──────────────────────────────────────────────────────────── */
 
+type RowLabel = string | { type: "skeleton" };
+type RowsSkeletonProps = {
+  title?: RowLabel | undefined;
+  description?: RowLabel | undefined;
+  media?: boolean | undefined;
+  control?: "toggle" | "select" | "button" | undefined;
+};
 type RowsPageProps = {
-  title: string;
-  description?: string | undefined;
+  title: RowLabel;
+  description?: RowLabel | undefined;
   /** One action that governs the page ("Review today"). */
   action?: RowAction | undefined;
   children: React.ReactNode;
 };
 
 type RowsSectionProps = {
-  title?: string | undefined;
-  description?: string | undefined;
+  title?: RowLabel | undefined;
+  description?: RowLabel | undefined;
   /** How many items the section lists, after the title, already formatted
    *  in the reader's locale. */
   count?: string | undefined;
@@ -140,6 +176,7 @@ type ToggleRowProps = RowBaseProps & {
 type SelectOption<Value extends string> = { value: Value; label: string };
 
 type SelectRowProps<Value extends string> = RowBaseProps & {
+  controlId?: string | undefined;
   value: Value;
   options: readonly SelectOption<Value>[];
   onChange: (value: Value) => void;
@@ -162,6 +199,7 @@ type LinkRowProps = Omit<RowBaseProps, "help"> & {
 type ItemRowProps = RowBaseProps & {
   /** Offered when the section acts on several items at once. */
   selection?: RowSelection | undefined;
+  link?: RowLink | undefined;
   media?: RowMedia | undefined;
   /** What the thing is ("This device"). Neutral, never a status. */
   badge?: string | undefined;
@@ -210,7 +248,11 @@ type GridRowProps = Omit<RowBaseProps, "help"> & {
 
 type RowsPanelProps = { children: React.ReactNode };
 
-type RowsEmptyProps = { message: string; action?: RowAction | undefined };
+type RowsEmptyProps = {
+  message: string;
+  link?: RowLink | undefined;
+  action?: RowAction | undefined;
+};
 
 export type {
   ActionRowProps,
@@ -230,6 +272,7 @@ export type {
   RowsPageProps,
   RowsPanelProps,
   RowsSectionProps,
+  RowsSkeletonProps,
   RowState,
   RowStatus,
   RowStatusTone,

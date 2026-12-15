@@ -29,7 +29,8 @@ const idleFetch = Object.assign(async () => Response.json(null), {
 globalThis.fetch = idleFetch;
 
 const { act } = await import("react");
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, within } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -114,7 +115,7 @@ const desktopRow = (view: ReturnType<typeof mountCard>) => {
   const group = view.getByRole("region", {
     name: messages.settings.account.security.desktopApp,
   });
-  const rows = [...group.querySelectorAll('[data-slot="list-item"]')];
+  const rows = within(group).getAllByRole("listitem");
   expect(rows.length).toBe(1);
   const [row] = rows;
   if (!(row instanceof HTMLElement)) {
@@ -128,33 +129,30 @@ test("not linked: one row says so, with connect, the download and the privacy li
   const view = mountCard(PRESENCE_FIXTURES.none);
   const account = messages.settings.account;
   const row = desktopRow(view);
-  expect(row.querySelector('[data-slot="list-item-title"]')?.textContent).toBe(
+  expect(within(row).getByRole("heading").textContent).toBe(
     account.desktopCardMissingTitle,
   );
-  const descriptions = [
-    ...row.querySelectorAll('[data-slot="list-item-description"]'),
-  ].map((line) => line.textContent);
+  const descriptions = [...row.querySelectorAll("p")].map(
+    (line) => line.textContent,
+  );
   expect(descriptions).toEqual([
     account.desktopCardMissingDetail,
     account.desktopPrivacyDescription,
   ]);
-  const actions = row.querySelector('[data-slot="list-item-actions"]');
-  expect(actions?.textContent.includes(account.desktopConnectInstalled)).toBe(
-    true,
-  );
-  expect((actions?.querySelectorAll("a[href]").length ?? 0) > 0).toBe(true);
+  expect(
+    within(row).getByRole("button", { name: account.desktopConnectInstalled }),
+  ).toBeDefined();
+  expect(within(row).getAllByRole("link").length).toBeGreaterThan(0);
 });
 
 test("linked from another computer: the row says linked and this computer still gets the download", () => {
   spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
   const view = mountCard(PRESENCE_FIXTURES.current);
   const row = desktopRow(view);
-  expect(row.querySelector('[data-slot="list-item-title"]')?.textContent).toBe(
+  expect(within(row).getByRole("heading").textContent).toBe(
     messages.settings.account.desktopCardConnectedTitle,
   );
-  expect(
-    row.querySelectorAll('[data-slot="list-item-actions"] a[href]').length > 0,
-  ).toBe(true);
+  expect(within(row).getAllByRole("link").length > 0).toBe(true);
 });
 
 // Presence is recorded per account, not per computer: no account-level state
@@ -168,8 +166,9 @@ test.each(
       Awaited<ReturnType<typeof desktopBridge.linkDesktopAccount>>
     >;
     const started = Result.ok(outcome);
-    const link = spyOn(desktopBridge, "linkDesktopAccount").mockResolvedValue(
-      started,
+    const attempt = Promise.withResolvers<typeof started>();
+    const link = spyOn(desktopBridge, "linkDesktopAccount").mockReturnValue(
+      attempt.promise,
     );
     // The bridge keeps a captured challenge per page; this case has none.
     spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
@@ -180,7 +179,17 @@ test.each(
     await act(async () => {
       fireEvent.click(connect);
     });
+    const busy = connect.getAttribute("aria-busy");
+    const disabled = connect.hasAttribute("disabled");
+    await act(async () => {
+      attempt.resolve(started);
+      await attempt.promise;
+    });
     expect(link).toHaveBeenCalledTimes(1);
+    expect(busy).toBe("true");
+    expect(disabled).toBe(true);
+    expect(connect.hasAttribute("disabled")).toBe(false);
+    expect(connect.hasAttribute("aria-busy")).toBe(false);
   },
 );
 

@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Seleziona una pratica per vederne la memoria."
     },
-    "pageDescription": "Note e contesto che l’assistente ricorda tra le chat.",
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "restoredToast": "Memoria ripristinata",

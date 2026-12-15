@@ -2,19 +2,15 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
-import { Button } from "@stll/ui/button";
-import { SettingsPanel, settingsRowIds } from "@stll/ui/settings";
-import { Switch } from "@stll/ui/switch";
+import { ItemRow, ToggleRow } from "@stll/ui/rows";
+import type { RowState } from "@stll/ui/rows";
 
-import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { useDevStore } from "@/lib/dev-store";
 import { useFeatureEnrolment } from "@/queries/feature-enrolments";
 import {
   BETA_FEATURES,
-  BetaFeatureRow,
-  betaFeatureRowId,
   BetaPageShell,
   SELF_SERVE_BETA_FEATURES,
   SelfServeFeaturePanelsPending,
@@ -24,55 +20,36 @@ import type { BetaFeature } from "@/routes/_protected.settings/-account.beta.pen
 type BetaFeatureToggleProps = {
   feature: BetaFeature;
   checked: boolean;
-  disabled?: boolean | undefined;
-  disabledReason?: string | undefined;
+  state?: RowState | undefined;
   /** A second line under the preview's own, while it applies. */
   note?: string | undefined;
-  onCheckedChange: (next: boolean) => void;
+  onChange: (next: boolean) => void;
 };
 
 /** A preview's row with its live switch. */
 const BetaFeatureToggle = ({
   checked,
-  disabled,
-  disabledReason,
+  state,
   feature,
   note,
-  onCheckedChange,
+  onChange,
 }: BetaFeatureToggleProps) => {
   const t = useTranslations();
-  const ids = settingsRowIds(betaFeatureRowId(feature));
   const { description, title } = BETA_FEATURES[feature];
   return (
-    <BetaFeatureRow
+    <ToggleRow
+      checked={checked}
       description={
-        note === undefined ? (
-          t(description)
-        ) : (
-          <>
-            {t(description)}
-            <span className="block">{note}</span>
-          </>
-        )
+        note === undefined ? t(description) : `${t(description)}\n${note}`
       }
-      feature={feature}
       title={t(title)}
-    >
-      <Switch
-        aria-describedby={ids.description}
-        aria-labelledby={ids.label}
-        id={ids.control}
-        checked={checked}
-        disabled={disabled}
-        disabledReason={disabledReason}
-        onCheckedChange={(next) => {
-          if (next === checked) {
-            return;
-          }
-          onCheckedChange(next);
-        }}
-      />
-    </BetaFeatureRow>
+      state={state}
+      onChange={(next) => {
+        if (next !== checked) {
+          onChange(next);
+        }
+      }}
+    />
   );
 };
 
@@ -111,18 +88,19 @@ function SelfServeFeaturePanel({
     .filter((other) => other.enrolled && other.requires.includes(featureId))
     .map((other) => other.featureId);
   const blocked = !feature.enrolled && missing.length > 0;
+  const prerequisiteState = blocked
+    ? ({
+        type: "disabled",
+        reason: t("settings.account.betaRequiresFeatures", {
+          features: titles(missing),
+        }),
+      } as const)
+    : undefined;
   // One change can turn several features off, so every toggle waits for it.
   return (
     <BetaFeatureToggle
       checked={feature.enrolled}
-      disabled={mutation.isPending || blocked}
-      disabledReason={
-        blocked && !mutation.isPending
-          ? t("settings.account.betaRequiresFeatures", {
-              features: titles(missing),
-            })
-          : t("common.saving")
-      }
+      state={mutation.isPending ? { type: "pending" } : prerequisiteState}
       feature={SELF_SERVE_BETA_FEATURES[featureId]}
       note={
         feature.enrolled && stopping.length > 0
@@ -131,7 +109,7 @@ function SelfServeFeaturePanel({
             })
           : undefined
       }
-      onCheckedChange={(enrolled) => mutation.mutate({ featureId, enrolled })}
+      onChange={(enrolled) => mutation.mutate({ featureId, enrolled })}
     />
   );
 }
@@ -144,32 +122,27 @@ function SelfServeFeaturePanels() {
     case "pending":
       return (
         <>
-          <span className="sr-only" role="status">
+          <li className="sr-only" role="status">
             {t("common.loading")}
-          </span>
+          </li>
           <SelfServeFeaturePanelsPending />
         </>
       );
     case "error":
       return (
-        <SettingsPanel>
-          <RecoverableErrorStatus
-            actions={
-              <Button
-                className="mt-3"
-                variant="ghost"
-                onClick={() => {
-                  detached(view.retry(), "feature-enrolments.refetch");
-                }}
-              >
-                {t("common.retry")}
-              </Button>
-            }
-            className="flex flex-col items-start"
-            message={t("errors.actionFailed")}
-            messageClassName="text-muted-foreground text-sm"
-          />
-        </SettingsPanel>
+        <ItemRow
+          title={t("common.loadFailed")}
+          state={{
+            type: "error",
+            message: t("errors.actionFailed"),
+            recovery: {
+              label: t("common.retry"),
+              onRecover: () => {
+                detached(view.retry(), "feature-enrolments.refetch");
+              },
+            },
+          }}
+        />
       );
     case "empty":
       return null;
@@ -205,7 +178,7 @@ export function BetaFeaturesPage() {
         <BetaFeatureToggle
           checked={inboxPreview}
           feature="inbox"
-          onCheckedChange={setInboxPreview}
+          onChange={setInboxPreview}
         />
       }
       selfServe={<SelfServeFeaturePanels />}
@@ -213,7 +186,7 @@ export function BetaFeaturesPage() {
         <BetaFeatureToggle
           checked={workflowsPreview}
           feature="workflows"
-          onCheckedChange={setWorkflowsPreview}
+          onChange={setWorkflowsPreview}
         />
       }
     />

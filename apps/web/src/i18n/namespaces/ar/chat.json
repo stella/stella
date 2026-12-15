@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "اختر ملفًا لعرض ذاكرته."
     },
-    "pageDescription": "ملاحظات وسياق يتذكرها المساعد عبر الدردشات.",
     "pageTitle": "الذاكرة",
     "provenance": "{source} · {date}",
     "restoredToast": "تمت استعادة الذاكرة",

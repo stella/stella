@@ -123,9 +123,9 @@ export const otherDevices = (
     .filter((device) => device.id !== currentSessionId)
     .toSorted((a, b) => reviewRank(a) - reviewRank(b));
 
-export const pendingReviews = (
-  devices: readonly SignedInDevice[],
-): SignedInDevice[] =>
+export const pendingReviews = <T extends Pick<ListedSignIn, "review">>(
+  devices: readonly T[],
+) =>
   devices.filter((device) => device.review === SESSION_SIGN_IN_REVIEW.pending);
 
 /**

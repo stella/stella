@@ -6,17 +6,8 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
-import { ExternalLinkIcon, LinkIcon, MonitorIcon } from "@stll/ui/icons";
-import {
-  List,
-  ListGroup,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemMedia,
-  ListItemTitle,
-} from "@stll/ui/list";
+import { ExternalLinkIcon, LinkIcon } from "@stll/ui/icons";
+import { RowsPanel, RowsSection } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
 import { DesktopDownloadButtons } from "@/components/desktop-download-buttons";
@@ -195,25 +186,24 @@ export const DesktopConnectionGroup = () => {
   );
 
   return (
-    <ListGroup aria-label={t("settings.account.security.desktopApp")}>
-      <List>
-        <ListItem layout="wrap">
-          <ListItemMedia>
-            <MonitorIcon />
-          </ListItemMedia>
-          <ListItemContent>
-            <ListItemTitle>{t(copy.titleKey)}</ListItemTitle>
+    <RowsSection title={t("settings.account.security.desktopApp")}>
+      <RowsPanel>
+        <div className="flex flex-col gap-3">
+          <div className="text-muted-foreground text-desc flex flex-col gap-0.5 text-pretty wrap-anywhere">
+            <h3 className="text-foreground text-sm font-medium">
+              {t(copy.titleKey)}
+            </h3>
             {(card.type === "connected" || card.type === "outdated") &&
             card.deviceName !== null ? (
-              <ListItemDescription variant="paragraph">
+              <p>
                 {t.rich("settings.account.desktopCardDevice", {
                   // A name the user gave the computer, in any script.
                   bdi: (chunks) => <bdi>{chunks}</bdi>,
                   device: card.deviceName,
                 })}
-              </ListItemDescription>
+              </p>
             ) : null}
-            <ListItemDescription variant="paragraph">
+            <p>
               {t.rich(copy.detailKey, {
                 bdi: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
                 host,
@@ -223,14 +213,10 @@ export const DesktopConnectionGroup = () => {
                     ? card.version
                     : "",
               })}
-            </ListItemDescription>
-            <ListItemDescription variant="paragraph">
-              {t("settings.account.desktopPrivacyDescription")}
-            </ListItemDescription>
+            </p>
+            <p>{t("settings.account.desktopPrivacyDescription")}</p>
             {env.VITE_SELFHOST ? (
-              <ListItemDescription variant="paragraph">
-                {t("settings.account.desktopSelfHostDescription")}
-              </ListItemDescription>
+              <p>{t("settings.account.desktopSelfHostDescription")}</p>
             ) : null}
             {connection.status === "error" ||
             connection.status === "update-required" ||
@@ -243,11 +229,13 @@ export const DesktopConnectionGroup = () => {
                 />
               </div>
             ) : null}
-          </ListItemContent>
-          <ListItemActions>{actions}</ListItemActions>
-        </ListItem>
-      </List>
-    </ListGroup>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {actions}
+          </div>
+        </div>
+      </RowsPanel>
+    </RowsSection>
   );
 };
 

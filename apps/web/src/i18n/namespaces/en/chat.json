@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Select a matter to view its memory."
     },
-    "pageDescription": "Notes and context the assistant remembers across chats.",
     "pageTitle": "Memory",
     "provenance": "{source} · {date}",
     "restoredToast": "Memory restored",

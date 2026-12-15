@@ -16,7 +16,6 @@ import { panic } from "better-result";
 import { ChevronDownIcon, ChevronRightIcon, PencilIcon } from "../../icons";
 import { getInitials } from "../../lib/initials";
 import { cn } from "../../lib/utils";
-import { AnimatedCount } from "../animated-count";
 import { Avatar, AvatarFallback, AvatarImage } from "../avatar";
 import { Badge } from "../badge";
 import { Button } from "../button";
@@ -47,7 +46,6 @@ import type {
   RowsGridColumn,
   RowsGridProps,
   RowsPageProps,
-  RowsPanelProps,
   RowsSectionProps,
   RowsSummaryProps,
   RowState,
@@ -57,98 +55,36 @@ import type {
   ShortcutRowProps,
   ToggleRowProps,
 } from "./contract";
+import {
+  PageFrame,
+  ROW_BOX_CLASS,
+  ROW_TEXT_CLASS,
+  SectionFrame,
+} from "./frames";
+import { RowsPanel } from "./shell";
 
 /* ── Page and section ────────────────────────────────────────────────────── */
 
-/** A settings page: its heading, one line, one optional action, sections. */
-const RowsPage = ({ action, children, description, title }: RowsPageProps) => (
-  <div
-    className="mx-auto flex w-full max-w-(--rows-max-width) flex-col p-(--rows-page-inset)"
-    data-slot="rows-page"
-  >
-    <header className="flex flex-wrap items-start gap-x-4 gap-y-3 pb-(--rows-header-gap)">
-      <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
-        <h1 className="text-foreground text-xl font-semibold text-balance">
-          {title}
-        </h1>
-        {description !== undefined && (
-          <p className="text-muted-foreground text-sm text-pretty">
-            {description}
-          </p>
-        )}
-      </div>
-      {action !== undefined && (
-        <div className="flex shrink-0 items-center">
-          <ActionControl action={action} placement="page" />
-        </div>
-      )}
-    </header>
-    <div className="flex flex-col gap-(--rows-section-gap)">{children}</div>
-  </div>
+const RowsPage = ({ action, ...props }: RowsPageProps) => (
+  <PageFrame
+    {...props}
+    action={
+      action === undefined ? undefined : (
+        <ActionControl action={action} placement="page" />
+      )
+    }
+  />
 );
-
-/** A titled group over one surface of hairline-divided rows. */
-const RowsSection = ({
-  action,
-  children,
-  count,
-  description,
-  footnote,
-  title,
-}: RowsSectionProps) => {
-  const titleId = useId();
-  const headed =
-    title !== undefined || description !== undefined || action !== undefined;
-  return (
-    <section
-      aria-labelledby={title === undefined ? undefined : titleId}
-      className="flex min-w-0 flex-col gap-(--rows-heading-gap)"
-      data-slot="rows-section"
-    >
-      {headed && (
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
-          <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-            {title !== undefined && (
-              <h2
-                className="text-foreground flex items-baseline gap-1.5 text-sm font-semibold text-balance"
-                id={titleId}
-              >
-                {title}
-                {count !== undefined && (
-                  <span className="text-muted-foreground font-normal tabular-nums">
-                    <AnimatedCount value={count} />
-                  </span>
-                )}
-              </h2>
-            )}
-            {description !== undefined && (
-              <p className="text-muted-foreground text-desc text-pretty">
-                {description}
-              </p>
-            )}
-          </div>
-          {action !== undefined && (
-            <ActionControl action={action} placement="section" />
-          )}
-        </div>
-      )}
-      {/* A section with no rows yet (only its action) draws no empty
-          surface. */}
-      <ul
-        className="bg-card ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1 empty:hidden"
-        data-slot="rows-surface"
-      >
-        {children}
-      </ul>
-      {footnote !== undefined && (
-        <p className="text-muted-foreground px-(--rows-inset-x) text-xs text-pretty">
-          {footnote}
-        </p>
-      )}
-    </section>
-  );
-};
-
+const RowsSection = ({ action, ...props }: RowsSectionProps) => (
+  <SectionFrame
+    {...props}
+    action={
+      action === undefined ? undefined : (
+        <ActionControl action={action} placement="section" />
+      )
+    }
+  />
+);
 const SUMMARY_DOT_CLASS = {
   attention: "bg-warning",
   failure: "bg-destructive",
@@ -224,14 +160,6 @@ const RowsSummary = ({ items, label }: RowsSummaryProps) => (
 
 /* ── Row pieces ──────────────────────────────────────────────────────────── */
 
-// A row too narrow for its text and its control wraps the control under the
-// text rather than squeezing the text.
-const ROW_BOX_CLASS =
-  "flex min-h-(--rows-min-height) w-full flex-wrap items-center gap-x-3 gap-y-2 px-(--rows-inset-x) py-(--rows-inset-y) text-start";
-
-const ROW_TEXT_CLASS =
-  "flex min-w-40 flex-1 basis-40 flex-col justify-center gap-0.5";
-
 const Media = ({ media }: { media: RowMedia }) => {
   switch (media.type) {
     case "avatar":
@@ -245,6 +173,7 @@ const Media = ({ media }: { media: RowMedia }) => {
           </AvatarFallback>
         </Avatar>
       );
+    case "mark":
     case "icon": {
       const Icon = media.icon;
       return (
@@ -274,7 +203,7 @@ const STATUS_DOT_CLASS = SUMMARY_DOT_CLASS;
 
 const Status = ({ status }: { status: RowStatus }) => (
   <span
-    className="text-muted-foreground inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
+    className="text-muted-foreground inline-flex items-center gap-1.5 text-xs font-medium text-pretty wrap-anywhere"
     data-slot="rows-status"
     data-tone={status.tone}
   >
@@ -290,6 +219,9 @@ const Status = ({ status }: { status: RowStatus }) => (
 );
 
 type TextProps = {
+  link?: ItemRowProps["link"];
+  wholeLink?: boolean | undefined;
+  controlId?: string | undefined;
   title: string;
   titleId: string;
   description?: string | undefined;
@@ -301,6 +233,9 @@ type TextProps = {
 
 /** Title (and badge) over one description line, with help on press. */
 const RowText = ({
+  link,
+  controlId,
+  wholeLink,
   badge,
   description,
   descriptionId,
@@ -314,11 +249,25 @@ const RowText = ({
   >
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span
-        className="text-foreground text-sm font-medium text-pretty wrap-break-word"
+        className="text-foreground min-w-0 text-sm font-medium text-pretty wrap-anywhere whitespace-pre-wrap"
+        data-slot="rows-title"
         dir="auto"
         id={titleId}
       >
-        {title}
+        {controlId !== undefined && <label htmlFor={controlId}>{title}</label>}
+        {controlId === undefined && link === undefined && title}
+        {controlId === undefined && link !== undefined && (
+          <a
+            href={link.href}
+            onClick={link.onClick}
+            className={cn(
+              "hover:underline",
+              wholeLink && "after:absolute after:inset-0",
+            )}
+          >
+            {title}
+          </a>
+        )}
       </span>
       {badge !== undefined && (
         <Badge size="xs" tone="neutral">
@@ -328,21 +277,45 @@ const RowText = ({
     </span>
     {(description !== undefined || help !== undefined) && (
       <span
-        className="text-muted-foreground text-desc text-pretty wrap-break-word"
+        className="text-muted-foreground text-desc text-pretty wrap-anywhere whitespace-pre-line"
         dir="auto"
         id={descriptionId}
       >
-        {description}
+        {controlId !== undefined && help === undefined ? (
+          <label htmlFor={controlId}>{description}</label>
+        ) : (
+          description
+        )}
         {help !== undefined && (
           <>
             {description === undefined ? null : " "}
-            <Popover>
-              <PopoverTrigger render={<Button size="inline" variant="link" />}>
+            <Popover
+              onOpenChange={
+                help.type === "image" ? help.onOpenChange : undefined
+              }
+            >
+              <PopoverTrigger
+                openOnHover={help.type === "image"}
+                delay={150}
+                render={<Button size="inline" variant="link" />}
+              >
                 {help.label}
               </PopoverTrigger>
               <PopoverPopup className="w-80">
                 <span className="flex flex-col gap-1.5">
-                  <span className="text-sm font-semibold">{help.title}</span>
+                  {help.type !== "image" && (
+                    <span className="text-sm font-semibold">{help.title}</span>
+                  )}
+                  {help.type === "image" && help.src === undefined && (
+                    <span className="bg-muted aspect-2/1 rounded-lg" />
+                  )}
+                  {help.type === "image" && help.src !== undefined && (
+                    <img
+                      alt={help.title}
+                      src={help.src}
+                      className="aspect-2/1 w-full rounded-lg object-cover"
+                    />
+                  )}
                   <span className="text-muted-foreground text-desc text-pretty">
                     {help.content}
                   </span>
@@ -394,6 +367,11 @@ const StateLine = ({ state }: { state: RowState }) => {
   }
 };
 
+const rowDisabledReason = (state: RowState) =>
+  state.type === "disabled" || state.type === "pending"
+    ? state.reason
+    : undefined;
+
 const READY: RowState = { type: "ready" };
 
 const useRowIds = () => {
@@ -426,13 +404,52 @@ const ActionControl = ({
 }) => {
   const disabled = disabledReason !== undefined;
   switch (action.kind) {
-    case "button": {
+    case "destructive-dialog":
+      return (
+        <Button
+          disabled={disabled}
+          disabledReason={disabledReason}
+          loading={pending}
+          onClick={action.onOpen}
+          size="sm"
+          variant="destructive-outline"
+        >
+          {action.label}
+        </Button>
+      );
+    case "link": {
       const Icon = action.icon;
       return (
         <Button
           disabled={disabled}
           disabledReason={disabledReason}
-          loading={action.pending === true || pending}
+          loading={pending}
+          render={
+            <a
+              href={disabled || pending ? undefined : action.href}
+              onClick={disabled || pending ? undefined : action.onClick}
+              download={action.download}
+              target={action.external ? "_blank" : undefined}
+              rel={action.external ? "noopener noreferrer" : undefined}
+            />
+          }
+          size="sm"
+          variant={quietVariant(placement)}
+        >
+          {Icon !== undefined && <Icon />}
+          {action.label}
+        </Button>
+      );
+    }
+    case "button": {
+      const Icon = action.icon;
+      return (
+        <Button
+          disabled={disabled || pending}
+          disabledReason={disabledReason}
+          loading={action.pending ?? pending}
+          aria-label={action.ariaLabel}
+          aria-expanded={action.expanded}
           onClick={action.onPress}
           size="sm"
           variant={
@@ -449,6 +466,7 @@ const ActionControl = ({
       return (
         <Menu>
           <MenuTrigger
+            aria-label={action.ariaLabel}
             disabled={disabled || pending}
             render={
               <Button
@@ -553,7 +571,7 @@ const RowItem = ({
 );
 
 const Trailing = ({ children }: { children: React.ReactNode }) => (
-  <span className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+  <span className="ms-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
     {children}
   </span>
 );
@@ -574,6 +592,7 @@ const ToggleRow = ({
     <RowItem slot="toggle-row" state={state}>
       <div className={ROW_BOX_CLASS}>
         <RowText
+          controlId={ids.control}
           description={description}
           descriptionId={ids.description}
           help={help}
@@ -589,6 +608,7 @@ const ToggleRow = ({
             aria-labelledby={ids.title}
             checked={checked}
             disabled={state.type === "disabled" || state.type === "pending"}
+            disabledReason={rowDisabledReason(state)}
             id={ids.control}
             onCheckedChange={onChange}
           />
@@ -601,6 +621,7 @@ const ToggleRow = ({
 
 /** One choice: a select with its chevron, or 2 to 3 segments. */
 const SelectRow = <Value extends string>({
+  controlId,
   description,
   help,
   media,
@@ -637,6 +658,10 @@ const SelectRow = <Value extends string>({
               value={value}
             >
               <SelectTrigger
+                id={controlId ?? ids.control}
+                aria-describedby={
+                  description === undefined ? undefined : ids.description
+                }
                 aria-labelledby={ids.title}
                 className="w-40"
                 size="sm"
@@ -702,9 +727,7 @@ const ActionRow = ({
           <ActionControl
             action={action}
             pending={state.type === "pending"}
-            disabledReason={
-              state.type === "disabled" ? state.reason : undefined
-            }
+            disabledReason={rowDisabledReason(state)}
             placement="row"
           />
         </Trailing>
@@ -763,6 +786,7 @@ const LinkRow = ({
 
 /** A named thing in an inventory: media, what it is, what it is doing. */
 const ItemRow = ({
+  link,
   actions,
   badge,
   description,
@@ -777,7 +801,15 @@ const ItemRow = ({
   const ids = useRowIds();
   return (
     <RowItem slot="item-row" state={state}>
-      <div className={ROW_BOX_CLASS}>
+      <div
+        className={cn(
+          ROW_BOX_CLASS,
+          link !== undefined &&
+            actions === undefined &&
+            help === undefined &&
+            "relative",
+        )}
+      >
         {selection !== undefined && (
           <Checkbox
             aria-label={selection.label}
@@ -789,6 +821,12 @@ const ItemRow = ({
         )}
         {media !== undefined && <Media media={media} />}
         <RowText
+          link={
+            state.type === "pending" || state.type === "disabled"
+              ? undefined
+              : link
+          }
+          wholeLink={actions === undefined && help === undefined}
           badge={badge}
           description={description}
           descriptionId={ids.description}
@@ -814,9 +852,7 @@ const ItemRow = ({
               <ActionControl
                 action={action}
                 pending={state.type === "pending"}
-                disabledReason={
-                  state.type === "disabled" ? state.reason : undefined
-                }
+                disabledReason={rowDisabledReason(state)}
                 key={action.label}
                 placement="row"
               />
@@ -857,9 +893,7 @@ const ShortcutRow = ({
               aria-label={editLabel ?? title}
               className="opacity-0 group-focus-within/shortcut:opacity-100 group-hover/shortcut:opacity-100 pointer-coarse:opacity-100"
               disabled={state.type === "disabled"}
-              disabledReason={
-                state.type === "disabled" ? state.reason : undefined
-              }
+              disabledReason={rowDisabledReason(state)}
               loading={state.type === "pending"}
               onClick={onEdit}
               size="icon-sm"
@@ -1014,20 +1048,21 @@ const GridRow = ({
   );
 };
 
-/** A form, or other content that is not a row, on a section's surface. */
-const RowsPanel = ({ children }: RowsPanelProps) => (
-  <li className="block min-w-0 p-(--rows-inset-x)" data-slot="rows-panel">
-    {children}
-  </li>
-);
-
 /** An empty section's one line, phrased as what fills it. */
-const RowsEmpty = ({ action, message }: RowsEmptyProps) => (
+const RowsEmpty = ({ action, message, link }: RowsEmptyProps) => (
   <li
     className={cn(ROW_BOX_CLASS, "text-muted-foreground text-sm")}
     data-slot="rows-empty"
   >
-    <span className="min-w-0 flex-1 text-pretty">{message}</span>
+    <span className="min-w-0 flex-1 text-pretty">
+      {link === undefined ? (
+        message
+      ) : (
+        <a className="hover:underline" href={link.href} onClick={link.onClick}>
+          {message}
+        </a>
+      )}
+    </span>
     {action !== undefined && (
       <ActionControl action={action} placement="empty" />
     )}

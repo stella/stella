@@ -19,6 +19,66 @@ afterAll(async () => {
 
 type State = React.ComponentProps<typeof ItemRow>["state"];
 
+test("pending and disabled actions remove link targets and block opening a confirmation", () => {
+  let opened = 0;
+  const row = (state: State) => (
+    <RowsSection>
+      <ItemRow
+        title="Account"
+        state={state}
+        actions={[
+          { kind: "link", href: "/export", download: true, label: "Download" },
+          {
+            kind: "destructive-dialog",
+            label: "Delete",
+            onOpen: () => {
+              opened += 1;
+            },
+          },
+        ]}
+      />
+    </RowsSection>
+  );
+  const view = render(row(PENDING));
+  for (const state of [PENDING, DISABLED]) {
+    view.rerender(row(state));
+    expect(view.container.querySelector("a[href]")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Delete" }));
+    expect(opened).toBe(0);
+  }
+  view.rerender(row({ type: "ready" }));
+  const link = view.getByRole("link", { name: "Download" });
+  expect(link.getAttribute("href")).toBe("/export");
+  expect(link.hasAttribute("download")).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Delete" }));
+  expect(opened).toBe(1);
+});
+
+test("image help requests its preview on demand", async () => {
+  const changes: boolean[] = [];
+  const view = render(
+    <RowsSection>
+      <ItemRow
+        title="Device"
+        help={{
+          type: "image",
+          title: "Location",
+          label: "Map",
+          content: "Approximate",
+          src: undefined,
+          onOpenChange: (open) => changes.push(open),
+        }}
+      />
+    </RowsSection>,
+  );
+  expect(changes).toEqual([]);
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Map" }));
+  });
+  expect(changes).toEqual([true]);
+  expect(await view.findByText("Approximate")).toBeTruthy();
+});
+
 const PENDING = { type: "pending" } as const satisfies State;
 const DISABLED = {
   type: "disabled",

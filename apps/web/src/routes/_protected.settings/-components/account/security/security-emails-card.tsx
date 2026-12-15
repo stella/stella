@@ -7,10 +7,13 @@ import {
   type SecurityEmailKind,
   type SecurityEmailOutcome,
 } from "@stll/api-contract/security-email-log";
-import { Badge, type BadgeTone } from "@stll/ui/badge";
-import { ListEmpty } from "@stll/ui/list";
-import { ListItemSkeleton } from "@stll/ui/list-shell";
-import { SettingsSection } from "@stll/ui/settings";
+import {
+  ItemRow,
+  RowsEmpty,
+  RowsPanel,
+  type RowStatusTone,
+} from "@stll/ui/rows";
+import { RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -20,8 +23,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
-
-const SECURITY_EMAILS_PENDING_ROWS = [{ key: "a" }, { key: "b" }];
+import { SecurityEmailsFrame } from "@/routes/_protected.settings/-account.security.pending";
 
 const SECURITY_EMAIL_KIND_KEY = {
   new_device_sign_in: "settings.account.security.emails.kind.newDeviceSignIn",
@@ -45,11 +47,11 @@ const SECURITY_EMAIL_OUTCOME_KEY = {
 } as const satisfies Record<SecurityEmailOutcome, TranslationKey>;
 
 const SECURITY_EMAIL_OUTCOME_TONE = {
-  accepted: "success",
-  accepted_untracked: "neutral",
-  skipped: "neutral",
-  failed: "destructive",
-} as const satisfies Record<SecurityEmailOutcome, BadgeTone>;
+  accepted: "ok",
+  accepted_untracked: "inactive",
+  skipped: "inactive",
+  failed: "failure",
+} as const satisfies Record<SecurityEmailOutcome, RowStatusTone>;
 
 export const SecurityEmailsCard = () => {
   const t = useTranslations();
@@ -62,24 +64,22 @@ export const SecurityEmailsCard = () => {
   useQueryViewError(view, "SecurityEmailsCard:list");
 
   const emptyRow = (
-    <ListEmpty>
-      {t("settings.account.security.emails.empty", {
+    <RowsEmpty
+      message={t("settings.account.security.emails.empty", {
         days: String(SECURITY_EMAIL_LOG_RETENTION_DAYS),
       })}
-    </ListEmpty>
+    />
   );
 
   const renderContent = () => {
     switch (view.type) {
       case "pending":
-        return SECURITY_EMAILS_PENDING_ROWS.map((row, index) => (
-          <ListItemSkeleton index={index} key={row.key} />
-        ));
+        return <RowsSkeleton />;
       case "error":
         return (
-          <ListEmpty>
+          <RowsPanel>
             <QueryViewFeedback view={view} />
-          </ListEmpty>
+          </RowsPanel>
         );
       case "empty":
         return emptyRow;
@@ -90,30 +90,23 @@ export const SecurityEmailsCard = () => {
           <>
             {view.items.items.length === 0 && emptyRow}
             {view.items.items.map((item) => (
-              <li
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+              <ItemRow
                 key={item.id}
-              >
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-medium">
-                    {t(SECURITY_EMAIL_KIND_KEY[item.kind])}
-                  </span>
-                  <span className="text-muted-foreground text-xs">
-                    {format.dateTime(
-                      new Date(item.createdAt),
-                      MEDIUM_DATE_SHORT_TIME_FORMAT,
-                    )}
-                  </span>
-                </div>
-                <Badge tone={SECURITY_EMAIL_OUTCOME_TONE[item.outcome]}>
-                  {t(SECURITY_EMAIL_OUTCOME_KEY[item.outcome])}
-                </Badge>
-              </li>
+                title={t(SECURITY_EMAIL_KIND_KEY[item.kind])}
+                description={format.dateTime(
+                  new Date(item.createdAt),
+                  MEDIUM_DATE_SHORT_TIME_FORMAT,
+                )}
+                status={{
+                  tone: SECURITY_EMAIL_OUTCOME_TONE[item.outcome],
+                  label: t(SECURITY_EMAIL_OUTCOME_KEY[item.outcome]),
+                }}
+              />
             ))}
             {view.refetchError !== undefined && (
-              <ListEmpty>
+              <RowsPanel>
                 <QueryViewFeedback view={view} />
-              </ListEmpty>
+              </RowsPanel>
             )}
           </>
         );
@@ -123,12 +116,5 @@ export const SecurityEmailsCard = () => {
     }
   };
 
-  return (
-    <SettingsSection
-      description={t("settings.account.security.emails.description")}
-      title={t("settings.account.security.emails.title")}
-    >
-      {renderContent()}
-    </SettingsSection>
-  );
+  return <SecurityEmailsFrame>{renderContent()}</SecurityEmailsFrame>;
 };
