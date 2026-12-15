@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import type { JWTPayload } from "jose";
@@ -28,6 +29,10 @@ const admissionOptions = {
 
 const NO_REVIEW_ACCOUNT = { organizationId: undefined };
 
+/** Every call here injects its verifier, so the auth server is never read. */
+const UNREAD_AUTH_SERVER = () =>
+  panic("An injected verifier stands in for the auth server");
+
 const USER_CLAIMS = {
   iat: 1_700_000_000,
   sub: "user-1",
@@ -47,6 +52,7 @@ const verifierReturning =
 const authenticate = async (payload: JWTPayload) => {
   const result = await authenticateApiAccessToken("a.b.c", {
     reviewAccount: NO_REVIEW_ACCOUNT,
+    authServer: UNREAD_AUTH_SERVER,
     admissionOptions,
     verifyToken: verifierReturning(payload),
   });
@@ -81,6 +87,7 @@ describe("API access token claims", () => {
     let audience: unknown;
     await authenticateApiAccessToken("a.b.c", {
       reviewAccount: NO_REVIEW_ACCOUNT,
+      authServer: UNREAD_AUTH_SERVER,
       admissionOptions,
       verifyToken: async (_token, options) => {
         audience = options.verifyOptions.audience;
@@ -115,6 +122,7 @@ describe("API access token claims", () => {
   test("a verifier outage is not reported as a bad token", async () => {
     const result = await authenticateApiAccessToken("a.b.c", {
       reviewAccount: NO_REVIEW_ACCOUNT,
+      authServer: UNREAD_AUTH_SERVER,
       admissionOptions,
       verifyToken: async () => {
         throw new TypeError("JWKS fetch failed");

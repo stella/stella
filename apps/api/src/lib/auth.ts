@@ -4799,6 +4799,7 @@ const resolveAccessTokenIdentity = async ({
 }): Promise<IdentityResolution> => {
   const authenticated = await authenticateApiAccessToken(token, {
     reviewAccount: getReviewAccountConfig(),
+    authServer: getAuth,
   });
   if (Result.isError(authenticated)) {
     if (authenticated.error.reason === "unavailable") {
@@ -4892,6 +4893,7 @@ const resolveAccessTokenIdentity = async ({
         revalidate: async () => {
           const again = await authenticateApiAccessToken(token, {
             reviewAccount: getReviewAccountConfig(),
+            authServer: getAuth,
           });
           if (Result.isError(again)) {
             return again.error.reason === "rejected"
