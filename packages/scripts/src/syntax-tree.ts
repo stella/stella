@@ -8,6 +8,7 @@ import {
   type ObjectProperty,
   parseSync,
   type Program,
+  type TemplateElement,
   type TSType,
   visitorKeys,
 } from "oxc-parser";
@@ -174,6 +175,8 @@ export const walk = (
 
 const TYPE_SYNTAX: Record<
   | TSType["type"]
+  | "TSOptionalType"
+  | "TSRestType"
   | "TSTypeAnnotation"
   | "TSTypeParameterInstantiation"
   | "TSTypeAliasDeclaration"
@@ -215,9 +218,11 @@ const TYPE_SYNTAX: Record<
   TSTypeReference: true,
   TSUnionType: true,
   TSParenthesizedType: true,
-  JSDocNullableType: true,
-  JSDocNonNullableType: true,
-  JSDocUnknownType: true,
+  TSJSDocNullableType: true,
+  TSJSDocNonNullableType: true,
+  TSJSDocUnknownType: true,
+  TSOptionalType: true,
+  TSRestType: true,
   TSTypeAnnotation: true,
   TSTypeParameterInstantiation: true,
   TSTypeAliasDeclaration: true,
@@ -236,6 +241,41 @@ export const isTypeSyntax = (node: Node, parent: Node | undefined): boolean =>
   ((parent?.type === "ClassDeclaration" ||
     parent?.type === "ClassExpression") &&
     parent.superClass === node);
+
+const FUNCTION_LIKE: ReadonlySet<Node["type"]> = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "TSDeclareFunction",
+  "TSEmptyBodyFunctionExpression",
+  "MethodDefinition",
+  "TSAbstractMethodDefinition",
+  "TSCallSignatureDeclaration",
+  "TSConstructSignatureDeclaration",
+  "TSIndexSignature",
+  "TSMethodSignature",
+  "TSFunctionType",
+  "TSConstructorType",
+]);
+
+/**
+ * TypeScript's `isFunctionLike` over oxc nodes: functions, methods,
+ * accessors, constructors and signatures. A class or object method counts
+ * itself, as TypeScript's method node does, so a computed key belongs to
+ * it; its function value counts too, so a body stops at either.
+ */
+export const isFunctionLike = (node: Node): boolean =>
+  FUNCTION_LIKE.has(node.type) ||
+  (node.type === "Property" && (node.method || node.kind !== "init"));
+
+/**
+ * A template part's text: the cooked value, or the raw text where a tagged
+ * template holds an invalid escape and oxc cooks none of it. TypeScript
+ * cooked the valid escapes around the invalid one; raw is what such a
+ * template (in practice `String.raw`) means.
+ */
+export const templateElementText = ({ value }: TemplateElement): string =>
+  value.cooked ?? value.raw;
 
 /**
  * Every node's parent below `root`, built in one walk. oxc nodes carry no

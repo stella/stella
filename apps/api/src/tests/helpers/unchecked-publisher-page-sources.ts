@@ -2,6 +2,7 @@ import {
   type CallExpression,
   type Expression,
   identifierKeyName,
+  isFunctionLike,
   isKeyValueProperty,
   isObjectLiteralProperty,
   type Node,
@@ -69,20 +70,6 @@ const hasReturn = (root: Node): boolean => {
   return found;
 };
 
-/** TypeScript's function-like nodes as oxc writes them (a method's value). */
-const isFunctionLike = (node: Node): boolean =>
-  node.type === "FunctionDeclaration" ||
-  node.type === "FunctionExpression" ||
-  node.type === "ArrowFunctionExpression" ||
-  node.type === "TSDeclareFunction" ||
-  node.type === "TSEmptyBodyFunctionExpression" ||
-  node.type === "TSCallSignatureDeclaration" ||
-  node.type === "TSConstructSignatureDeclaration" ||
-  node.type === "TSIndexSignature" ||
-  node.type === "TSMethodSignature" ||
-  node.type === "TSFunctionType" ||
-  node.type === "TSConstructorType";
-
 const controlContext = (node: Node, parents: ReadonlyMap<Node, Node>) => {
   let directlyReturned = false;
   const branches: { condition: number; consequent: boolean }[] = [];
@@ -112,7 +99,9 @@ const BODY_METHODS = new Set([
 ]);
 const STREAM_METHODS = new Set(["getReader", "pipeThrough", "pipeTo", "tee"]);
 
-const accessedMethod = (expression: Node) => {
+const accessedMethod = (node: Node) => {
+  // `response?.body` is one member read, as TypeScript's property access.
+  const expression = node.type === "ChainExpression" ? node.expression : node;
   if (expression.type !== "MemberExpression") {
     return undefined;
   }
@@ -211,50 +200,53 @@ const isBodyConsumption = (
 };
 
 /** The name a declaration adds to the scope path, as TypeScript names them. */
-const scopeName = (node: Node, parent: Node | undefined) => {
-  switch (node.type) {
-    case "VariableDeclarator": {
-      return node.id.type === "Identifier"
-        ? {
-            name: node.id.name,
-            isFunction:
-              node.init?.type === "ArrowFunctionExpression" ||
-              node.init?.type === "FunctionExpression",
-          }
-        : undefined;
-    }
-    case "FunctionDeclaration":
-    case "TSDeclareFunction": {
-      return node.id === null
-        ? undefined
-        : { name: node.id.name, isFunction: true };
-    }
-    case "MethodDefinition":
-    case "TSAbstractMethodDefinition": {
-      return node.kind === "method" &&
-        !node.computed &&
-        node.key.type === "Identifier"
-        ? { name: node.key.name, isFunction: true }
-        : undefined;
-    }
-    case "Property": {
-      if (
-        isObjectLiteralProperty(node, parent) &&
-        node.method &&
-        node.kind === "init"
-      ) {
-        const name = identifierKeyName(node);
-        return name === undefined ? undefined : { name, isFunction: true };
-      }
-      const name = isKeyValueProperty(node, parent)
-        ? identifierKeyName(node)
-        : undefined;
-      return name === undefined ? undefined : { name, isFunction: false };
-    }
-    default: {
-      return undefined;
-    }
+const scopeName = (
+  node: Node,
+  parent: Node | undefined,
+): { name: string; isFunction: boolean } | undefined => {
+  if (node.type === "VariableDeclarator") {
+    return node.id.type === "Identifier"
+      ? {
+          name: node.id.name,
+          isFunction:
+            node.init?.type === "ArrowFunctionExpression" ||
+            node.init?.type === "FunctionExpression",
+        }
+      : undefined;
   }
+  if (
+    node.type === "FunctionDeclaration" ||
+    node.type === "TSDeclareFunction"
+  ) {
+    return node.id === null
+      ? undefined
+      : { name: node.id.name, isFunction: true };
+  }
+  if (
+    node.type === "MethodDefinition" ||
+    node.type === "TSAbstractMethodDefinition"
+  ) {
+    return node.kind === "method" &&
+      !node.computed &&
+      node.key.type === "Identifier"
+      ? { name: node.key.name, isFunction: true }
+      : undefined;
+  }
+  if (node.type !== "Property") {
+    return undefined;
+  }
+  if (
+    isObjectLiteralProperty(node, parent) &&
+    node.method &&
+    node.kind === "init"
+  ) {
+    const name = identifierKeyName(node);
+    return name === undefined ? undefined : { name, isFunction: true };
+  }
+  const name = isKeyValueProperty(node, parent)
+    ? identifierKeyName(node)
+    : undefined;
+  return name === undefined ? undefined : { name, isFunction: false };
 };
 
 /** A named, syntactic call site, independent of source lines and formatting. */
@@ -379,6 +371,7 @@ export const inspectPublisherModule = (
         readerNames.has(callee) ||
         (expression.type === "MemberExpression" &&
           !expression.computed &&
+          expression.property.type === "Identifier" &&
           namespaces.has(textOf(expression.object)) &&
           OWNER_READERS.has(expression.property.name))
       ) {

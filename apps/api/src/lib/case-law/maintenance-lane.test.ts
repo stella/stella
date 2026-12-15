@@ -251,7 +251,7 @@ describe("case-law maintenance lane", () => {
       if (!source.includes("maintenance-lane")) {
         continue;
       }
-      const { program } = parseSource(name, source);
+      const { program, comments } = parseSource(name, source);
       const imports = new Set<string>();
       // A computed specifier could name the lane: it fails closed.
       const namesLane = (specifier: Node | undefined): boolean => {
@@ -283,9 +283,18 @@ describe("case-law maintenance lane", () => {
           );
           // `import {} from` names nothing; a default or namespace import
           // or a bare `import "…"` is unsupported.
-          const braces = source
-            .slice(node.start, node.source.start)
-            .includes("{");
+          const clause = comments
+            .filter(
+              (comment) =>
+                comment.start >= node.start && comment.end <= node.source.start,
+            )
+            .reduceRight(
+              (text, comment) =>
+                text.slice(0, comment.start - node.start) +
+                text.slice(comment.end - node.start),
+              source.slice(node.start, node.source.start),
+            );
+          const braces = clause.includes("{");
           if (
             node.specifiers.some(
               (specifier) => specifier.type === "ImportNamespaceSpecifier",

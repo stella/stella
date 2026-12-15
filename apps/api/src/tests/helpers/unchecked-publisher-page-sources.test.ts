@@ -30,13 +30,21 @@ export async function fetchDecision(url: string) {
 class Reader {
   async read(response: Response) {
     const chunks: Uint8Array[] = [];
-    for await (const chunk of response.body) {
+    for await (const chunk of response?.body) {
       chunks.push(chunk);
     }
     if (chunks.length === 0) {
       return null;
     }
     return page.readPublisherBytesPage(response, chunks);
+  }
+}
+
+if (process.env.KEYED) {
+  class Keyed {
+    [readBodyText(response)]() {
+      return null;
+    }
   }
 }
 
@@ -118,8 +126,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "read",
         functionScope: "read",
         callee: "chunks.push",
-        start: 842,
-        end: 860,
+        start: 843,
+        end: 861,
         directlyReturned: false,
         branches: [],
       },
@@ -127,17 +135,26 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "read",
         functionScope: "read",
         callee: "page.readPublisherBytesPage",
-        start: 935,
-        end: 980,
+        start: 936,
+        end: 981,
         directlyReturned: true,
+        branches: [],
+      },
+      {
+        scope: "",
+        functionScope: "",
+        callee: "readBodyText",
+        start: 1036,
+        end: 1058,
+        directlyReturned: false,
         branches: [],
       },
       {
         scope: "handlers/listing",
         functionScope: "",
         callee: "Promise.all",
-        start: 1052,
-        end: 1126,
+        start: 1159,
+        end: 1233,
         directlyReturned: false,
         branches: [],
       },
@@ -145,8 +162,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/listing",
         functionScope: "",
         callee: "archive.entries().map",
-        start: 1064,
-        end: 1125,
+        start: 1171,
+        end: 1232,
         directlyReturned: false,
         branches: [],
       },
@@ -154,8 +171,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/listing",
         functionScope: "",
         callee: "archive.entries",
-        start: 1064,
-        end: 1081,
+        start: 1171,
+        end: 1188,
         directlyReturned: false,
         branches: [],
       },
@@ -163,8 +180,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/listing",
         functionScope: "",
         callee: "entry.bytes",
-        start: 1110,
-        end: 1123,
+        start: 1217,
+        end: 1230,
         directlyReturned: false,
         branches: [],
       },
@@ -172,8 +189,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/sliced",
         functionScope: "",
         callee: "file.slice(0, 10).arrayBuffer",
-        start: 1154,
-        end: 1185,
+        start: 1261,
+        end: 1292,
         directlyReturned: false,
         branches: [],
       },
@@ -181,8 +198,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/sliced",
         functionScope: "",
         callee: "file.slice",
-        start: 1154,
-        end: 1171,
+        start: 1261,
+        end: 1278,
         directlyReturned: false,
         branches: [],
       },
@@ -190,8 +207,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/streamed",
         functionScope: "",
         callee: "new Blob([bytes]).stream().pipeThrough",
-        start: 1222,
-        end: 1270,
+        start: 1329,
+        end: 1377,
         directlyReturned: false,
         branches: [],
       },
@@ -199,8 +216,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/streamed",
         functionScope: "",
         callee: "new Blob([bytes]).stream",
-        start: 1222,
-        end: 1248,
+        start: 1329,
+        end: 1355,
         directlyReturned: false,
         branches: [],
       },
@@ -208,8 +225,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "handlers/streamed",
         functionScope: "",
         callee: "gunzip",
-        start: 1261,
-        end: 1269,
+        start: 1368,
+        end: 1376,
         directlyReturned: false,
         branches: [],
       },
@@ -239,8 +256,8 @@ test("reports every call, read and exit at its exact position", () => {
         scope: "read",
         functionScope: "read",
         callee: "page.readPublisherBytesPage",
-        start: 935,
-        end: 980,
+        start: 936,
+        end: 981,
         directlyReturned: true,
         branches: [],
       },
@@ -276,16 +293,25 @@ test("reports every call, read and exit at its exact position", () => {
       {
         scope: "read",
         functionScope: "read",
-        callee: "response.body",
+        callee: "response?.body",
         start: 793,
-        end: 867,
+        end: 868,
+        directlyReturned: false,
+        branches: [],
+      },
+      {
+        scope: "",
+        functionScope: "",
+        callee: "readBodyText",
+        start: 1036,
+        end: 1058,
         directlyReturned: false,
         branches: [],
       },
     ],
     emptyBodyExits: [
       { functionScope: "fetchListing", start: 302, bodyWasNull: true },
-      { functionScope: "read", start: 872, bodyWasNull: false },
+      { functionScope: "read", start: 873, bodyWasNull: false },
     ],
   });
 });

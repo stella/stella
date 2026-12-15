@@ -10,6 +10,7 @@ import {
   isKeyValueProperty,
   type Node,
   parseSource,
+  templateElementText,
   type TemplateLiteral,
   walk,
 } from "./syntax-tree";
@@ -99,7 +100,7 @@ const plainString = (node: Node | undefined): string | undefined => {
     return typeof node.value === "string" ? node.value : undefined;
   }
   return node?.type === "TemplateLiteral" && node.expressions.length === 0
-    ? (node.quasis[0]?.value.cooked ?? undefined)
+    ? node.quasis.map(templateElementText).join("")
     : undefined;
 };
 
@@ -114,7 +115,7 @@ const regExpText = (node: Node | undefined): string | undefined =>
     : undefined;
 
 const templateTexts = (node: TemplateLiteral): string[] =>
-  node.quasis.map(({ value }) => value.cooked ?? "");
+  node.quasis.map(templateElementText);
 
 /** Whether a template joins an anchor-named value to a separator. */
 const joinsAnchorToSeparator = (
@@ -284,7 +285,6 @@ const grammarFindings = (file: string, text: string): Finding[] => {
         const separator = plainString(other);
         return (
           anchor !== undefined &&
-          anchor.type !== "PrivateIdentifier" &&
           isValueExpression(anchor) &&
           namesAnchor(anchor, source) &&
           separator !== undefined &&
@@ -467,6 +467,8 @@ describe("statute anchor grammar", () => {
       `const letter = (value) => \`pismeno-\${value}\`;`,
       'const level = { anchorMarker: "odst_" };',
       "const parse = /^paragraf-(?<section>\\d+)$/u;",
+      // A raw template keeps an invalid escape's text, as TypeScript reads it.
+      `const marker = (value) => String.raw\`\\x par_\${value}\`;`,
     ];
     expect(
       banned.map(

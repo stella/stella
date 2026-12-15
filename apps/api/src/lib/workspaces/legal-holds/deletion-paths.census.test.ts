@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   ancestorsOf,
   type ImportDeclaration,
+  isFunctionLike,
   type Node,
   parentMap,
   parseSource,
@@ -274,21 +275,6 @@ const namedImports = (
 const topLevelImports = (program: Program): ImportDeclaration[] =>
   program.body.filter((statement) => statement.type === "ImportDeclaration");
 
-/** TypeScript's function-like nodes as oxc writes them (a method's value). */
-const FUNCTION_LIKE = new Set([
-  "FunctionDeclaration",
-  "FunctionExpression",
-  "ArrowFunctionExpression",
-  "TSDeclareFunction",
-  "TSEmptyBodyFunctionExpression",
-  "TSCallSignatureDeclaration",
-  "TSConstructSignatureDeclaration",
-  "TSIndexSignature",
-  "TSMethodSignature",
-  "TSFunctionType",
-  "TSConstructorType",
-]);
-
 const censusSource = (
   source: string,
   fileName = "census.ts",
@@ -327,7 +313,7 @@ const censusSource = (
   const transactionOwner = (node: Node): Node => {
     let nearestFunction: Node | undefined;
     for (const current of ancestorsOf(node, parents)) {
-      if (!FUNCTION_LIKE.has(current.type)) {
+      if (!isFunctionLike(current)) {
         continue;
       }
       nearestFunction ??= current;
