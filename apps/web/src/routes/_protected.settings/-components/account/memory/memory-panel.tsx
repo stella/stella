@@ -62,6 +62,8 @@ type MemoryView = "active" | "stale" | "archived";
 
 /** How long typing rests before the search asks the server. */
 const MEMORY_SEARCH_DEBOUNCE_MS = 250;
+/** Matches the server per-request bulk limit so large selections split cleanly. */
+const BULK_MEMORY_BATCH_SIZE = 100;
 
 const TAB_TO_SCOPE = {
   mine: "user",
@@ -418,13 +420,36 @@ const MemoryListBody = ({
       mutation: "bulkMutateMemories",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async (action: BulkMemoryAction) =>
-        await bulkMutateMemories({ action, ids: activeSelectedIds }),
+      mutationFn: async (action: BulkMemoryAction) => {
+        const combinedResults: Awaited<
+          ReturnType<typeof bulkMutateMemories>
+        >["results"] = [];
+        for (
+          let offset = 0;
+          offset < activeSelectedIds.length;
+          offset += BULK_MEMORY_BATCH_SIZE
+        ) {
+          const batch = activeSelectedIds.slice(
+            offset,
+            offset + BULK_MEMORY_BATCH_SIZE,
+          );
+          const { results } = await bulkMutateMemories({ action, ids: batch });
+          combinedResults.push(...results);
+        }
+        return combinedResults;
+      },
     }),
-    onSuccess: async () => {
-      setSelectedIds([]);
+    onSuccess: (results) => {
+      const failedIds = results
+        .filter(
+          (entry) => entry.outcome !== "updated" && entry.outcome !== "deleted",
+        )
+        .map((entry) => entry.id);
+      setSelectedIds(failedIds);
       setConfirmDeleteOpen(false);
-      await invalidateMemories(queryClient, activeOrganizationId);
+      if (failedIds.length > 0) {
+        notifyUserError(undefined, tErrors("actionFailed"));
+      }
     },
     onError: (error) => {
       analytics.captureError(error, {
@@ -432,6 +457,9 @@ const MemoryListBody = ({
         scope: { type: "handler", handlerId: "MemoryListBody:bulk" },
       });
       notifyUserError(error, tErrors("actionFailed"));
+    },
+    onSettled: async () => {
+      await invalidateMemories(queryClient, activeOrganizationId);
     },
   });
 
