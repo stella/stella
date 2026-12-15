@@ -115,12 +115,9 @@ export type ExtractedCitation = {
   citedDecisionTypeHint: CitationDecisionTypeHint | null;
   identifierType: DecisionIdentifierType;
   /**
-   * The spelling the identity is read from, which is `citationText` except
-   * where a sentence names one decision twice over — by docket and by
-   * collection number. There the entry anchors on the docket the reader sees
-   * and takes its identity from the collection number, which names exactly
-   * one decision where a docket may name a file's worth. A docket printed
-   * with its sheet names one decision too, and keeps its own identity.
+   * The spelling the identity is read from. A docket printed beside its
+   * collection number keeps the docket as its identity; see
+   * `mergeCollectionCitations`.
    */
   identifierValue: string;
   /**
@@ -2133,17 +2130,15 @@ const collectionJoinAfterDocket = (
  * Fold a collection citation into the docket citation that names the same
  * decision beside it.
  *
- * Both spellings resolve to that decision, so leaving them as two rows puts
- * two edges in the citation graph for one endorsement — and the graph is read
- * for how often a decision is endorsed. The docket keeps the text, because
- * that is the span the reader sees and what the passage anchors on; the
- * collection number becomes the identity, because it names exactly one
- * decision where a docket names a whole file.
- *
- * Two dockets are the exception: a Constitutional Court docket, and a docket
- * printed with its sheet, which names one decision already. The collection
- * mention beside either is absorbed into the docket's citation, which keeps
- * the docket's identity.
+ * Both spellings name that decision, so leaving them as two rows puts two
+ * edges in the citation graph for one endorsement — and the graph is read
+ * for how often a decision is endorsed. The collection mention is absorbed
+ * into the docket's citation, which keeps the docket's text and identity:
+ * every held decision carries its docket, while a collection number reaches
+ * it only once its row records that number, which most rows never do. Taking
+ * the collection number as the identity would leave a citation the docket
+ * resolves without a target. The date printed with the docket tells the
+ * decisions of one file apart.
  *
  * Czech collections only. A Hungarian docket already names one decision (its
  * document number), and the only Hungarian reporter-type citation, a
@@ -2184,19 +2179,6 @@ const mergeCollectionCitations = ({
         !join.test(text.slice(docketAt.end, reporterAt.start))
       ) {
         continue;
-      }
-      // A Constitutional Court docket keeps resolving by itself: the
-      // collection numbers reach a ruling only once its row carries them, and
-      // the docket reaches it either way. So does a docket printed with its
-      // sheet ("č. j. 1 Azs 13/2006-39"): docket and sheet name one decision
-      // as exactly as the collection number does, and every row carries its
-      // docket while few carry their collection number.
-      if (
-        join !== CZ_US_COLLECTION_AFTER_DOCKET &&
-        docket.citedSheetNumber === null
-      ) {
-        docket.identifierType = reporter.identifierType;
-        docket.identifierValue = reporter.identifierValue;
       }
       byKey.delete(reporterKey);
       break;

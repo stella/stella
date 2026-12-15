@@ -885,7 +885,7 @@ describe("extractCitations", () => {
         collections.map((collection) => ({ ...docket, collection })),
       ),
     )(
-      "$printed, $collection: one citation, keyed by the docket exactly when it names the sheet",
+      "$printed, $collection: one citation, keyed by the docket",
       ({ printed, sheet, collection }) => {
         const text = `viz rozsudek ${printed}, ${collection}, a dále`;
         const citations = extractCitations([{ index: 0, text }]);
@@ -893,17 +893,10 @@ describe("extractCitations", () => {
         expect(citations).toHaveLength(1);
         const [citation] = citations;
         expect(citation?.citedSheetNumber ?? null).toBe(sheet);
-        if (sheet === null) {
-          expect(citation).toMatchObject({
-            identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-            identifierValue: collection,
-          });
-        } else {
-          expect(citation?.identifierType).toBe(
-            DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-          );
-          expect(citation?.identifierValue).toBe(citation?.citationText);
-        }
+        expect(citation?.identifierType).toBe(
+          DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        );
+        expect(citation?.identifierValue).toBe(citation?.citationText);
       },
     );
   });
@@ -914,7 +907,7 @@ describe("extractCitations", () => {
       "uveřejněné pod",
       "publikovaný pod",
       "který byl uveřejněn pod",
-    ])("%s: one citation, keyed by the collection entry", (published) => {
+    ])("%s: one citation, keyed by the docket", (published) => {
       const text =
         "srov. rozsudek Nejvyššího soudu ze dne 26. 6. 2013, " +
         `sp. zn. 31 Cdo 3511/2010, ${published} č. 4/2014 Sb. rozh. obč., ` +
@@ -924,9 +917,51 @@ describe("extractCitations", () => {
       expect(citations).toHaveLength(1);
       expect(citations[0]).toMatchObject({
         citationText: "sp. zn. 31 Cdo 3511/2010",
-        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        identifierValue: "č. 4/2014 Sb. rozh. obč.",
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        identifierValue: "sp. zn. 31 Cdo 3511/2010",
+        citedDecisionDate: "2013-06-26",
       });
+    });
+
+    test("every docket of a Supreme Court passage keeps an identity its row carries", () => {
+      // Verbatim prose from a Nejvyšší soud resolution (28 Cdo 2821/2026).
+      // The cited decisions are held under their dockets; their collection
+      // numbers are recorded on no row, so a citation keyed by the
+      // collection number would resolve to nothing. The bare mention of
+      // 21 Cdo 1958/2021 in the first section is the same decision.
+      const sections = [
+        "posouzena v usnesení Nejvyššího soudu ze dne 26. 4. 2023, sp. zn. 23 Cdo 761/2023, " +
+          "ze dne 30. 11. 2021, sp. zn. 21 Cdo 1958/2021, či ze dne 18. 8. 2020, " +
+          "sp. zn. 30 Cdo 2095/2020.",
+        "(srov. například usnesení Nejvyššího soudu ze dne 31. 7. 2019, sen. zn. " +
+          "29 ICdo 156/2018, uveřejněné pod č. 30/2020 Sb. rozh. obč., ze dne " +
+          "8. 11. 2016, sp. zn. 32 Cdo 3616/2016, ze dne 20. 12. 2018, sen. zn. " +
+          "29 ICdo 152/2018, nebo ze dne 11. 8. 2020, sp. zn. 24 Cdo 2111/2020).",
+        "(srov. například usnesení Nejvyššího soudu ze dne 30. 11. 2021, sp. zn. " +
+          "21 Cdo 1958/2021, uveřejněné pod č. 76/2022 Sb. rozh. obč., nebo ze dne " +
+          "5. 8. 2025, sp. zn. 28 Cdo 1384/2025).",
+      ];
+      const citations = extractCitations(
+        sections.map((text, index) => ({ index, text })),
+      );
+
+      expect(
+        citations.map(({ identifierType, identifierValue }) => [
+          identifierType,
+          identifierValue,
+        ]),
+      ).toEqual(
+        [
+          "sp. zn. 23 Cdo 761/2023",
+          "sp. zn. 21 Cdo 1958/2021",
+          "sp. zn. 30 Cdo 2095/2020",
+          "sp. zn. 32 Cdo 3616/2016",
+          "sp. zn. 24 Cdo 2111/2020",
+          "sen. zn. 29 ICdo 156/2018",
+          "sen. zn. 29 ICdo 152/2018",
+          "sp. zn. 28 Cdo 1384/2025",
+        ].map((docket) => [DECISION_IDENTIFIER_TYPES.CASE_NUMBER, docket]),
+      );
     });
 
     test("a sheet-numbered docket keeps its own identity", () => {
