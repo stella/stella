@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -18,15 +18,19 @@ import {
   searchDocuments,
   workspaces,
 } from "@/api/db/schema";
+import { updateOrganizationSettingsHandler } from "@/api/handlers/organization-settings/update";
 import { createSafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
   DOCUMENT_OCR_PROCESSOR_VERSION,
   DOCUMENT_PROCESSING_MAX_ATTEMPTS,
+  DOCUMENT_PROCESSING_WORKER_KINDS,
 } from "@/api/lib/document-processing-contract";
 import {
   createDocumentProcessingReconciliationPhases,
+  lockOcrPreference,
   markRunFailed,
   persistMissingNativeExtractionRuns,
   persistOcrProjection,
@@ -38,6 +42,7 @@ import {
   SEARCH_INDEX_FAILURE_CODE,
 } from "@/api/lib/document-processing-queue-policy";
 import { persistManualOcrRun } from "@/api/lib/document-processing-request";
+import { claimDocumentProcessingAttempt } from "@/api/lib/document-processing-retry";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { LIMITS } from "@/api/lib/limits";
 import { restoreManualOcrRunAfterProjectionLoss } from "@/api/lib/search/document-processing-manual-ocr-restore";
@@ -413,6 +418,118 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 } else {
+  test.each(["settings", "worker"] as const)(
+    "automatic OCR and opt-out serialize when %s goes first",
+    async (first) => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const setup = openClient();
+        const holder = openClient({ connection: { statement_timeout: 5000 } });
+        const waiter = openClient({ connection: { statement_timeout: 5000 } });
+        const fixture = await seedOcrFixture(setup.db);
+        const { organizationId, workspaceId, source } = fixture;
+        const runId = createSafeId<"documentProcessingRun">();
+        const pending: Promise<unknown>[] = [];
+        try {
+          await setup.db.insert(organizationSettings).values({
+            organizationId,
+            documentProcessingMode: "searchable-text",
+          });
+          await setup.db.insert(documentProcessingRuns).values({
+            id: runId,
+            organizationId,
+            workspaceId,
+            ...source,
+            kind: "ocr",
+            processorVersion: DOCUMENT_OCR_PROCESSOR_VERSION,
+            requestSource: "upload",
+            status: "queued",
+          });
+          const holdingPid =
+            (
+              await holder.sql<
+                { pid: number }[]
+              >`SELECT pg_backend_pid() AS pid`
+            ).at(0)?.pid ?? panic("Holder missing");
+          const waitingPid =
+            (
+              await waiter.sql<
+                { pid: number }[]
+              >`SELECT pg_backend_pid() AS pid`
+            ).at(0)?.pid ?? panic("Waiter missing");
+          await withAggregateTransaction(holder.db, async (tx) => {
+            if (first === "settings") {
+              await tx
+                .update(organizationSettings)
+                .set({ documentProcessingMode: "off" })
+                .where(eq(organizationSettings.organizationId, organizationId));
+              pending.push(
+                processDocumentProcessingRun(
+                  asTestRaw<typeof rootDb>(waiter.db),
+                  runId,
+                  new AbortController().signal,
+                ),
+              );
+            } else {
+              expect(await lockOcrPreference(tx, runId, organizationId)).toBe(
+                true,
+              );
+              pending.push(
+                Result.gen(() =>
+                  updateOrganizationSettingsHandler({
+                    body: { documentProcessingMode: "off" },
+                    organizationId,
+                    safeDb: async (operation) =>
+                      Result.ok(
+                        await withAggregateTransaction(waiter.db, operation),
+                      ),
+                    recordAuditEvent: async () => {},
+                  }),
+                ).then((result) => {
+                  expect(result.isErr() && result.error).toMatchObject({
+                    status: 409,
+                  });
+                  return result;
+                }),
+              );
+            }
+            await waitForBlockedPid(setup.sql, { holdingPid, waitingPid });
+            if (first === "worker") {
+              const claim = await claimDocumentProcessingAttempt({
+                database: tx,
+                runId,
+                claimToken: Bun.randomUUIDv7(),
+                now: new Date("2026-12-15T08:00:00Z"),
+                kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
+              });
+              expect(claim?.status).toBe("running");
+            }
+          });
+          await Promise.all(pending);
+          const run = await setup.db.query.documentProcessingRuns.findFirst({
+            where: { id: { eq: runId } },
+            columns: { status: true, errorCode: true },
+          });
+          const [settings] = await setup.db
+            .select({ mode: organizationSettings.documentProcessingMode })
+            .from(organizationSettings)
+            .where(eq(organizationSettings.organizationId, organizationId));
+          expect(settings?.mode).toBe(
+            first === "worker" ? "searchable-text" : "off",
+          );
+          expect(run?.status).toBe(
+            first === "worker" ? "running" : "cancelled",
+          );
+          if (first === "settings") {
+            expect(run?.errorCode).toBe("policy_disabled");
+          }
+        } finally {
+          await Promise.allSettled(pending);
+          await fixture.cleanup();
+        }
+      });
+    },
+  );
+
   test("inline extraction selects only small runs that are due now", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
