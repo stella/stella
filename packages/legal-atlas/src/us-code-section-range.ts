@@ -9,8 +9,9 @@ import { US_CODE_SECTION_LIST } from "./us-code-section-list";
  * A far end is printed whole or by what differs from the near end: its last
  * digits and the letters after them (`1331-32`, `1915-15a`), or the last part
  * of a dashed number (`5714-21-25`). The same print can be one section
- * (`1132-3` of title 20), so a shortened end closes a range only after a
- * plural sign and only where the title lists both ends.
+ * (`1132-3` of title 20): where the title lists the dashed form it is that
+ * section, and a shortened end closes a range, after any sign or none, only
+ * where the title lacks the dashed form and lists both ends.
  */
 
 /** Whether the citation announces one section or several (`§§`). */

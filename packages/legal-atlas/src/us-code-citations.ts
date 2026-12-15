@@ -1118,7 +1118,7 @@ const readFarSection = (
   text: string,
   last: Element,
 ): Continuation => {
-  const { code, announced } = place;
+  const { code } = place;
   const range = matchAt(RANGE, text, last.end);
   if (range === null) {
     return NO_CONTINUATION;
@@ -1162,20 +1162,53 @@ const readFarSection = (
     section: far,
     ...(far === last.section ? {} : { rangeFrom: last.section }),
   };
+  return provesRange(place, text, { last, range, tail, element })
+    ? { type: "element", element }
+    : UNPROVEN;
+};
+
+type RangeRead = {
+  last: Element;
+  range: RegExpExecArray;
+  tail: Element;
+  /** The far end, its section completed where the print shortens it. */
+  element: Element;
+};
+
+/**
+ * Whether the print bears out a range to `element`. A far end printed whole
+ * stands where it carries a sign, where the citation announced several or
+ * the print joins it as one number, or where both ends open alike. Two ends
+ * the list has make a range however the far end is printed, where nothing
+ * after it reads on.
+ */
+const provesRange = (
+  { code, title, announced }: SectionPlace,
+  text: string,
+  { last, range, tail, element }: RangeRead,
+): boolean => {
+  const { word, sign } = range.groups ?? {};
   const joined =
     word === undefined
       ? range.groups?.["before"] === "" && range.groups["after"] === ""
       : word !== "to";
   const ends = endsItem(text, element.end);
-  const proven =
-    far === tail.section
-      ? carriesSection(text, { joiner: range[0], element, end: element.end }) ||
-        (ends &&
-          (announced === "several" ||
-            joined ||
-            sharesNumber(code, last.section, far)))
-      : sign === undefined && ends && (joined || !readsOn(text, tail));
-  return proven ? { type: "element", element } : UNPROVEN;
+  const listedEnds =
+    sign === undefined && ends && (joined || !readsOn(text, tail));
+  if (element.section !== tail.section) {
+    return listedEnds;
+  }
+  return (
+    carriesSection(text, { joiner: range[0], element, end: element.end }) ||
+    (ends &&
+      (announced === "several" ||
+        joined ||
+        sharesNumber(code, last.section, element.section))) ||
+    (code === "usc" &&
+      US_CODE_SECTION_LIST.names(title, last.section) &&
+      US_CODE_SECTION_LIST.names(title, element.section) &&
+      listedEnds)
+  );
 };
 
 /**

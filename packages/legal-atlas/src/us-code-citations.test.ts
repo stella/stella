@@ -522,6 +522,8 @@ describe("a key the print could continue", () => {
       ["42 U.S.C. § 247d-7e.", "247d-7e", 0],
       ["16 U.S.C. § 470-1(5).", "470-1(5)", 0],
       ["43 U.S.C. § 270-1 to 270-3 (repealed 1971)", "270-1 270-3", 0],
+      ["43 U.S.C. § 270-1-99.", "", 1],
+      ["43 U.S.C. § 270-1 - 99.", "", 2],
       // Without a sign, a number before a connector stands where the list
       // has it and the number after the connector.
       ["28 U.S.C. 2201 and 2202.", "2201", 1],
@@ -581,9 +583,11 @@ describe("sections announced", () => {
       ["20 C.F.R. § 404.1565, 3.5 percent", "404.1565", 1],
       // A section of another act.
       ["42 U.S.C. § 1983 and § 5 of the Clayton Act", "1983", 1],
-      // A range is printed as one number.
+      // A range is printed as one number, or joined by any word where the
+      // list has both ends.
       ["42 U.S.C. § 1981-1983", "1981 1983", 0],
-      ["42 U.S.C. § 1981 to 1983", "1981", 1],
+      ["42 U.S.C. § 1981 to 1983", "1981 1983", 0],
+      ["42 U.S.C. § 1981 - 1983.", "1981 1983", 0],
       ["42 U.S.C. § 2000e to 2000e-17", "2000e 2000e-17", 0],
       // The last digits of a higher number are a range's far end.
       ["42 U.S.C. §§ 1981-83", "1981 1983", 0],

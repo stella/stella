@@ -99,27 +99,47 @@ const shortenings = (near: string, far: string): string[] => {
 /**
  * The far end a shortened `tail` names after `near`, where the title lists
  * both ends, the far one later: the tail's digits replace as many last
- * digits of the near end.
+ * digits of the near end, or after a dash the whole last number where the
+ * tail is shorter than the first one (`3839aa-1-21`).
  */
 const rangeEnd = (title: number, near: string, tail: string): string | null => {
   const { head = "", digits = "" } = NUMBERED.exec(near)?.groups ?? {};
   const tailDigits = /^\d+/u.exec(tail)?.[0] ?? "";
+  const lead = /^\d+/u.exec(near)?.[0] ?? "";
   // A lone zero is no number a section is printed with.
-  if (
-    tailDigits === "" ||
-    tailDigits === "0" ||
-    tailDigits.length >= digits.length
-  ) {
+  if (tailDigits === "" || tailDigits === "0") {
     return null;
   }
-  const far = `${head}${digits.slice(0, -tailDigits.length)}${tail}`;
+  const replacesLast =
+    head !== "" &&
+    tailDigits.length >= digits.length &&
+    (tailDigits.length <= 2 || tailDigits.length < lead.length);
+  if (tailDigits.length >= digits.length && !replacesLast) {
+    return null;
+  }
+  const far = replacesLast
+    ? `${head}${tail}`
+    : `${head}${digits.slice(0, -tailDigits.length)}${tail}`;
   const sections =
     LISTED.find((listed) => listed.title === title)?.sections ?? [];
   const [at, to] = [sections.indexOf(near), sections.indexOf(far)];
-  return at !== -1 && to > at && shortenings(near, far).includes(tail)
+  return at !== -1 &&
+    to > at &&
+    (replacesLast || shortenings(near, far).includes(tail))
     ? far
     : null;
 };
+
+/**
+ * The far end `tail` names printed whole: a number as long as the section's
+ * first one and higher (`1981-1983`), listed or not.
+ */
+const wholeEnd = (near: string, tail: string): string | null =>
+  /^[1-9]\d*$/u.test(tail) &&
+  tail.length >= String(leadOf(near)).length &&
+  Number(tail) > leadOf(near)
+    ? tail
+    : null;
 
 /** Whether a listed dashed section's print also names a range the list has. */
 const readsBoth = (title: number, section: string): boolean => {
@@ -233,6 +253,7 @@ const dashBefore = (tails: fc.Arbitrary<string>) =>
         type: "dash" as const,
         tail,
         after,
+        spacing,
         parted: spacing !== "tight",
         print: `${printedDash}${tail}${after}`,
       };
@@ -323,6 +344,12 @@ const shortTail = fc.oneof(
 /** A first section and what is printed after it. */
 const printedAfter = fc.oneof(
   fc.tuple(firstSection, continuation),
+  fc.tuple(
+    fc
+      .constantFrom(...DASHED_SECTIONS)
+      .map(([title, section]) => ({ code: "U.S.C.", title, section })),
+    continuation,
+  ),
   shortTail.chain(({ title, near, tail }) =>
     dashBefore(fc.constant(tail)).map(
       (next) => [{ code: "U.S.C.", title, section: near }, next] as const,
@@ -344,10 +371,11 @@ type TruthOptions = {
  * tail continue it into the section the list has, or leave it open; an amount
  * leaves it open; without a sign, so do a unit, a connector and a word, but
  * not a connector before a number where the list has both. A dash and a
- * tail make the dashed section wherever the list has it, and a range where it
- * has both ends and not the dashed form. Anything else the dash properties
- * say (`null`), as a range to a far end as long as the section, or a
- * connector and a number after a sign.
+ * tail make the dashed section wherever the list has it; else a range to a
+ * far end printed whole, or shortened where the list has both ends; else
+ * nothing, and the numbers are counted. A regulation's dashed section in
+ * force, and a connector and a number after a sign, are the other
+ * properties' to say (`null`).
  */
 const truthOf = ({
   code,
@@ -376,47 +404,42 @@ const truthOf = ({
         counted: next.parted && /^\d/u.test(next.tail) ? 2 : 1,
       };
       const whole = `${section}-${next.tail}`;
+      const ended = next.after === "." || next.after === " (2018).";
+      if (code === "C.F.R.") {
+        return DASHED_IN_FORCE.has(`${String(title)}|${whole}`)
+          ? null
+          : refused;
+      }
       // The list names the dashed section itself, whatever range the print
-      // could also name (`270-3`).
-      if (code === "U.S.C." && isListed(title, whole)) {
-        return !next.parted && (next.after === "." || next.after === " (2018).")
-          ? { keys: [whole], counted: 0 }
-          : null;
-      }
-      if (
-        code === "C.F.R." &&
-        DASHED_IN_FORCE.has(`${String(title)}|${whole}`)
-      ) {
-        return null;
-      }
-      // A far end as long as the section's last number is printed whole
-      // (`1981-1983`, `3839aa-1-21`): the range properties own it.
-      if (
-        NUMBERED.test(section) &&
-        /^\d+$/u.test(next.tail) &&
-        next.tail.length >=
-          (NUMBERED.exec(section)?.groups?.["digits"] ?? "").length
-      ) {
-        return null;
-      }
-      const far =
-        code === "U.S.C." ? rangeEnd(title, section, next.tail) : null;
-      // A range the list has both ends of, and the dashed form not. A tail as
-      // long as the section's first number may name a far end whole
-      // (`1a-10-2`), which the range properties own.
-      if (far !== null) {
-        if (
-          (/^\d+/u.exec(next.tail)?.[0].length ?? 0) >=
-          String(leadOf(section)).length
-        ) {
-          return null;
+      // could also name (`270-3`). A sign keeps it before a word, unless a
+      // dash set off on both sides lets the word go on as prose.
+      if (isListed(title, whole)) {
+        if (ended) {
+          return { keys: [whole], counted: 0 };
         }
-        // A word after a dash set off from the number may go on as prose.
-        const ends =
-          next.after === "." ||
-          next.after === " (2018)." ||
-          (next.after === " provides." && !bare && !next.parted);
-        return ends ? { keys: [section, far], counted: 0 } : refused;
+        return bare ||
+          (next.spacing === "spaced" && next.after === " provides.")
+          ? refused
+          : { keys: [whole], counted: 0 };
+      }
+      // A far end printed whole is one even where the list lacks it, but
+      // set off from the near end only where the list has both; a shortened
+      // one only where the list has both. Both readings at once are none.
+      const printedWhole = wholeEnd(section, next.tail);
+      const completed = rangeEnd(title, section, next.tail);
+      const far =
+        printedWhole !== null && completed !== null
+          ? null
+          : (printedWhole ?? completed);
+      const proven =
+        far !== null &&
+        (completed !== null ||
+          !next.parted ||
+          (isListed(title, section) && isListed(title, far)));
+      if (proven) {
+        return ended || (!bare && !next.parted && next.after === " provides.")
+          ? { keys: [section, far], counted: 0 }
+          : refused;
       }
       // Neither a listed section nor a listed range.
       return refused;

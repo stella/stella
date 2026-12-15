@@ -175,7 +175,7 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  6: "ed30de9f168726baf93c28cf80613f11393e65c7870162759ac21bb7691a6651",
+  6: "4e4fc232821afb1021dff8b6e44b137c1caeee749e8ca906fa9239afd626e27d",
 };
 
 const targetsOf = (citations: readonly LocatedUsCodeCitation[]) =>
