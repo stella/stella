@@ -28,8 +28,12 @@ readonly REPO_DIR
 
 PINNED_RUST_VERSION="$(sed -n 's/^channel = "\([^"]*\)"/\1/p' "${CRATE_DIR}/rust-toolchain.toml")"
 readonly PINNED_RUST_VERSION
-PINNED_BUN_VERSION="$(sed -n 's/^  "packageManager": "bun@\([^"]*\)",$/\1/p' "${REPO_DIR}/package.json")"
+PINNED_BUN_VERSION="$(sed -n 's/^[[:space:]]*"packageManager"[[:space:]]*:[[:space:]]*"bun@\([^"]*\)"[[:space:]]*,\{0,1\}[[:space:]]*$/\1/p' "${REPO_DIR}/package.json")"
 readonly PINNED_BUN_VERSION
+if [[ -z "${PINNED_BUN_VERSION}" ]]; then
+  printf '%s could not read the Bun pin: package.json needs a "packageManager": "bun@<version>" line.\n' "$0" >&2
+  exit 2
+fi
 if [[ "${RUST_IMAGE}" != *":${PINNED_RUST_VERSION}-bookworm@sha256:"* ]]; then
   printf '%s pins Rust %s, but rust-toolchain.toml pins %s. Update RUST_IMAGE (tag and digest) with the toolchain.\n' \
     "$0" "${RUST_IMAGE}" "${PINNED_RUST_VERSION}" >&2

@@ -42,7 +42,49 @@ const bunVersion = (): string => {
   return packageManager.slice("bun@".length);
 };
 
+/** The sed command a container script reads the Bun pin with. */
+const bunPinExtraction = (script: string): string => {
+  const match =
+    /^PINNED_BUN_VERSION="\$\(sed -n '([^']+)' "\$\{REPO_DIR\}\/package\.json"\)"$/mu.exec(
+      script,
+    );
+  if (match?.[1] === undefined) {
+    throw new Error("PINNED_BUN_VERSION is not read with one sed command");
+  }
+  return match[1];
+};
+
 describe("WebAssembly container builds", () => {
+  test("every container script reads the Bun pin the same way", () => {
+    const extractions = new Set(
+      containerScripts.map((relative) => bunPinExtraction(read(relative))),
+    );
+    expect(extractions.size).toBe(1);
+  });
+
+  test.each([
+    [
+      "between other properties",
+      '{\n  "packageManager": "bun@9.8.7",\n  "x": 1\n}\n',
+    ],
+    [
+      "as the last property",
+      '{\n  "x": 1,\n  "packageManager": "bun@9.8.7"\n}\n',
+    ],
+    [
+      "with other spacing",
+      '{\n\t"packageManager" : "bun@9.8.7" ,\n\t"x": 1\n}\n',
+    ],
+  ])("the Bun pin is read %s", async (_position, manifest) => {
+    const extraction = bunPinExtraction(read(containerScripts[0] ?? ""));
+    const sed = Bun.spawn(["sed", "-n", extraction], {
+      stdin: new TextEncoder().encode(manifest),
+      stdout: "pipe",
+    });
+    expect((await new Response(sed.stdout).text()).trim()).toBe("9.8.7");
+    expect(await sed.exited).toBe(0);
+  });
+
   test("every package with a container build is checked", () => {
     expect(containerScripts.length).toBeGreaterThanOrEqual(4);
   });
