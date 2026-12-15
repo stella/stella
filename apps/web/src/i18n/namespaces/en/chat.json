@@ -633,6 +633,13 @@
       "stoppedWorking": "Your connection to <name>{server}</name> stopped working.",
       "waitingApproval": "Your connection to <name>{server}</name> is waiting for approval."
     },
+    "memoryAttribution": {
+      "forget": "Forget",
+      "referenced": "Referenced",
+      "title": "Memory used in this answer",
+      "trigger": "Memory ({count})",
+      "unavailable": "This memory is no longer available."
+    },
     "mention": {
       "category": {
         "entities": "In this matter",

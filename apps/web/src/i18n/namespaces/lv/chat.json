@@ -633,6 +633,13 @@
       "stoppedWorking": "Jūsu savienojums ar <name>{server}</name> vairs nedarbojas.",
       "waitingApproval": "Jūsu savienojums ar <name>{server}</name> gaida apstiprinājumu."
     },
+    "memoryAttribution": {
+      "forget": "Aizmirst",
+      "referenced": "Izmantota",
+      "title": "Šajā atbildē izmantotā atmiņa",
+      "trigger": "Atmiņa ({count})",
+      "unavailable": "Šī atmiņa vairs nav pieejama."
+    },
     "mention": {
       "category": {
         "entities": "Šajā lietā",

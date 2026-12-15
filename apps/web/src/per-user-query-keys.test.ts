@@ -8,6 +8,7 @@ import { SOURCE_TREE_SCAN_TIMEOUT_MS } from "@stll/scripts/src/source-file-index
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
 import { savedTimeNarrativesKeys } from "@/components/billing/saved-time-narratives";
+import { memoryAttributionOptions } from "@/components/chat/chat-memory-attribution";
 import { companyFormatKeys } from "@/components/company-format-library";
 import { readerAnnotationKeys } from "@/components/legal-reader/annotations/reader-annotations-query";
 import { documentAnnotationKeys } from "@/components/pdf/annotations/document-annotations-query";
@@ -678,6 +679,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ['api.me.delete["pending-tasks"].get'],
     files: ["lib/account/queries.ts"],
     keys: () => [pendingDeletionTasksOptions(USER).queryKey],
+  },
+  "memories/get.ts": {
+    kind: "keyed",
+    calls: ["fetchMemoryById"],
+    files: ["components/chat/chat-memory-attribution.tsx"],
+    keys: () => [memoryAttributionOptions(USER, "memory_1").queryKey],
   },
   // Filtered by row-level security rather than in the handler.
   "memories/list.ts": {

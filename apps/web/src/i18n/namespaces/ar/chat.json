@@ -633,6 +633,13 @@
       "stoppedWorking": "توقف اتصالك بـ <name>{server}</name> عن العمل.",
       "waitingApproval": "اتصالك بـ <name>{server}</name> بانتظار الموافقة."
     },
+    "memoryAttribution": {
+      "forget": "نسيان",
+      "referenced": "مُشار إليها",
+      "title": "الذاكرة المستخدمة في هذه الإجابة",
+      "trigger": "الذاكرة ({count})",
+      "unavailable": "لم تعد هذه الذاكرة متاحة."
+    },
     "mention": {
       "category": {
         "entities": "في هذا الملف القانوني",
