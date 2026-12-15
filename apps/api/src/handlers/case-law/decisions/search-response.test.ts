@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -19,13 +19,21 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
+import {
+  LEGAL_SEARCH_PROJECTION,
+  type LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { escapeSearchHtml } from "@/api/lib/search/highlight";
 import { responseByteBound } from "@/api/lib/search/response-byte-bound";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
   type CaseLawSearchAnswer,
+  type CaseLawSearchHit,
+  type CaseLawSearchResult,
   projectCaseLawSearchResponse,
+  projectCaseLawSearchResult,
 } from "./search-response";
 import { searchDecisionsSuccessResponseSchema } from "./search-schema";
 
@@ -411,5 +419,77 @@ test("the hard identifier cap counts omitted citations and dockets separately", 
       [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 1,
       [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: 2,
     },
+  });
+});
+
+describe("what a projection answers", () => {
+  const WORD_FIELDS = ["match", "matchedTerms", "missingTerms"] as const;
+  const EXCERPT_FIELDS = ["headline", "anchorId"] as const;
+  /** Read from the page's phases, never from the words: every projection keeps them. */
+  const INCOMPLETENESS_FIELDS = ["paginationOutcome", "pageReach"] as const;
+  const response = projectCaseLawSearchResponse(responseWithText("smlouva"));
+
+  test("reading answers every field", () => {
+    expect(
+      projectCaseLawSearchResult(LEGAL_SEARCH_PROJECTION.reading, response),
+    ).toEqual(response);
+  });
+
+  test.each([
+    {
+      projection: LEGAL_SEARCH_PROJECTION.preview,
+      unreadHitFields: WORD_FIELDS,
+    },
+    {
+      projection: LEGAL_SEARCH_PROJECTION.citation,
+      unreadHitFields: [...WORD_FIELDS, ...EXCERPT_FIELDS],
+    },
+  ])(
+    "$projection leaves out what it did not read, and keeps what says the answer is incomplete",
+    ({ projection, unreadHitFields }) => {
+      const projected = asTestRaw<Record<string, unknown>>(
+        projectCaseLawSearchResult(projection, response),
+      );
+      // The partial count and the warnings that tell it go together.
+      expect(Object.keys(projected).toSorted()).toEqual(
+        Object.keys(response)
+          .filter((key) => key !== "relaxedHitCount" && key !== "warnings")
+          .toSorted(),
+      );
+      for (const field of INCOMPLETENESS_FIELDS) {
+        expect(projected[field]).toEqual(response[field]);
+      }
+      const hits = asTestRaw<Record<string, unknown>[]>(projected["hits"]);
+      expect(hits).toHaveLength(response.hits.length);
+      for (const [index, hit] of hits.entries()) {
+        const full = response.hits[index] ?? panic("A hit went missing");
+        expect(Object.keys(hit).toSorted()).toEqual(
+          Object.keys(full)
+            .filter((key) => !unreadHitFields.some((field) => field === key))
+            .toSorted(),
+        );
+      }
+    },
+  );
+
+  test("an unread field is absent from the type, so reading one does not compile", () => {
+    type Hit = SearchResponse["hits"][number];
+    expectTypeOf<keyof CaseLawSearchHit>().toEqualTypeOf<keyof Hit>();
+    expectTypeOf<keyof CaseLawSearchHit<"preview">>().toEqualTypeOf<
+      Exclude<keyof Hit, (typeof WORD_FIELDS)[number]>
+    >();
+    expectTypeOf<keyof CaseLawSearchHit<"citation">>().toEqualTypeOf<
+      Exclude<
+        keyof Hit,
+        (typeof WORD_FIELDS)[number] | (typeof EXCERPT_FIELDS)[number]
+      >
+    >();
+    expectTypeOf<keyof CaseLawSearchResult<"citation">>().toEqualTypeOf<
+      Exclude<keyof SearchResponse, "relaxedHitCount" | "warnings">
+    >();
+    // Not knowing the projection answers only what every projection reads.
+    expectTypeOf<keyof CaseLawSearchHit<LegalSearchProjection>>().toEqualTypeOf<
+      keyof CaseLawSearchHit<"citation">
+    >();
   });
 });

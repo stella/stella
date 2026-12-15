@@ -1,10 +1,9 @@
 import { classifyFailure } from "@stll/errors";
 
 import {
-  hydrateDeferredDocument,
+  completeDecisionDocumentRead,
   prepareDecisionDocumentRead,
   readsSharedPublicLawCorpus,
-  STORED_ONLY_DOCUMENT_HYDRATION,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import {
   createSafePublicSubjectFollowUpHandler,
@@ -80,14 +79,12 @@ export const createVerifyQuotationHandler = ({
     }),
     read: async (subject) =>
       await prepareDecisionDocumentRead({ subject, citationsCursor: null }),
-    // Anonymous and stored-only: no demand is recorded and no publisher is
-    // fetched, so this runs nothing beyond what the gated read returned.
+    // Anonymous: no request is left with the ingestion queue.
     followUp: async (prepared, { body }) => {
-      const read = await hydrateDeferredDocument({
+      const read = await completeDecisionDocumentRead({
         prepared,
         caseLawDb,
-        recordDemand: false,
-        documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
+        caller: "anonymous",
       });
       const readStatus = handlerStatusOf(read);
       // The subject existed moments ago; a redaction can race the read.

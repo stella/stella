@@ -21,7 +21,7 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
-import { upsertPracticeJurisdictions } from "@/api/handlers/organization-settings/practice-jurisdictions";
+import { savePracticeJurisdictions } from "@/api/handlers/organization-settings/practice-jurisdictions";
 import { deleteLibraryUsage } from "@/api/lib/account-deletion-steps";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -578,9 +578,9 @@ describe.skipIf(!enabled)("library usage", () => {
       // A Czech primary jurisdiction puts the organization on Prague time.
       await as(carol, orgB).run(
         async (tx) =>
-          await upsertPracticeJurisdictions({
+          await savePracticeJurisdictions({
             organizationId: orgB,
-            practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
+            requested: [{ countryCode: "CZ", isPrimary: true }],
             recordAuditEvent: async () => undefined,
             tx,
           }),

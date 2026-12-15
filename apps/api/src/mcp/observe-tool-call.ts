@@ -82,6 +82,7 @@ const captureMcpToolCalled = ({
   const properties: McpToolCalledProperties = (() => {
     switch (resultOutcome.outcome) {
       case "ok":
+      case "still_running":
       case "tool_error":
         return { ...base, outcome: resultOutcome.outcome };
       case "refused":

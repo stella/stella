@@ -81,8 +81,8 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import { TRIMMED_CORPUS_PAYLOAD_COLUMNS } from "@/api/lib/legal-search/corpus-storage";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { corpusS3ObjectExists, refreshCorpusS3, refreshS3 } from "@/api/lib/s3";

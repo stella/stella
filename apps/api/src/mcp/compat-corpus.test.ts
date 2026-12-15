@@ -22,6 +22,7 @@ import {
   corpusCountryQuotas,
   rankCorpusCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import type { COMPAT_SEARCH_OUTPUT_SCHEMA } from "@/api/mcp/compat-contract";
@@ -253,7 +254,7 @@ type CompatPayload = {
   text?: string;
   url?: string;
   source_url?: string;
-  metadata?: { kind: string; workspaceId?: string };
+  metadata?: { kind: string; textState?: string; workspaceId?: string };
   error?: { code: string; hint: string; issues?: { path: string }[] };
 };
 
@@ -569,6 +570,35 @@ describe("the corpus page cap split across countries", () => {
       ).toBe(LIMITS.mcpCompatDecisionPageSizeDefault);
       expect(askedFor(searchLegislationHandlerMock.mock.calls)).toBe(
         LIMITS.mcpCompatStatutePageSizeDefault,
+      );
+    });
+  });
+
+  test("every corpus is asked only for what a result shows: no excerpt, no words", async () => {
+    await withCorpus(async () => {
+      await run({
+        context: createContext(),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+
+      const decisions = searchDecisionsHandlerMock.mock.calls.map(
+        ([{ body }]) => asTestRaw<{ projection?: string }>(body).projection,
+      );
+      const statutes = searchLegislationHandlerMock.mock.calls.map(
+        ([body]) => asTestRaw<{ projection?: string }>(body).projection,
+      );
+      // Both corpora were asked, each for citations only.
+      expect(decisions.length).toBeGreaterThan(0);
+      expect(statutes.length).toBeGreaterThan(0);
+      expect(new Set(decisions)).toEqual(
+        new Set([LEGAL_SEARCH_PROJECTION.citation]),
+      );
+      expect(new Set(statutes)).toEqual(
+        new Set([LEGAL_SEARCH_PROJECTION.citation]),
       );
     });
   });
@@ -1128,10 +1158,54 @@ describe("compat fetch reaching the public corpus", () => {
       );
       expect(payload.source_url).toBe("https://example.test/decision");
       expect(payload.metadata?.kind).toBe("decision");
+      expect(payload.metadata?.textState).toBeUndefined();
       // `workspaceId` exists only on the branch that has one.
       expect(payload.metadata?.workspaceId).toBeUndefined();
     });
   });
+
+  test.each([
+    { textState: "pending", adapterKey: "sk-courts", mode: "default" },
+    { textState: "pending", adapterKey: "sk-courts", mode: "anonymized" },
+    { textState: "unavailable", adapterKey: "cz-ns", mode: "default" },
+  ] as const)(
+    "a decision without stored text says it is $textState ($adapterKey, $mode)",
+    async ({ textState, adapterKey, mode }) => {
+      await withCorpus(async () => {
+        readGatedDecisionMock.mockResolvedValue({
+          ...decisionHit,
+          id: DECISION_ID,
+          citationsFrom: [],
+          citationsTo: [],
+          citationsNextCursor: null,
+          documentAst: null,
+          documentPending: true,
+          documentReadFailed: false,
+          documentUnavailable: false,
+          documentUrl: "https://example.test/decision.pdf",
+          fulltext: null,
+          source: { allowsDerivedAi: true, adapterKey },
+        });
+
+        const payload = await run({
+          context: createContext(),
+          mode,
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({
+              args: { id: `decision:${DECISION_ID}` },
+              context: callContext,
+            }),
+        });
+
+        expect(payload.text).toBe("");
+        expect(payload.metadata?.textState).toBe(textState);
+        expect(payload.source_url).toBe("https://example.test/decision");
+      });
+    },
+  );
 
   test("a statute answers with its name and current text", async () => {
     await withCorpus(async () => {

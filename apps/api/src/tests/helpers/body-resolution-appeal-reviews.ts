@@ -31,6 +31,16 @@ const recordedSurface = v.looseObject({
     appealReviews: v.unknown(),
   }),
   wireResponse: v.optional(response),
+  mcp: v.optional(v.unknown()),
+});
+const recordedMcpAnswer = v.looseObject({
+  data: v.looseObject({
+    items: v.array(v.looseObject({ decision: v.optional(v.looseObject({})) })),
+  }),
+});
+const reviewedMcpDecision = v.looseObject({
+  country: v.literal(UNREAD_REVIEW_COUNTRY),
+  appealReviews: v.unknown(),
 });
 
 const unreadAnswer = <T extends { appealReviews: unknown }>(recorded: T): T => {
@@ -43,10 +53,32 @@ const unreadAnswer = <T extends { appealReviews: unknown }>(recorded: T): T => {
   return { ...recorded, appealReviews: UNREAD_REVIEWS };
 };
 
+/** The same update in a recorded MCP answer, for each Slovak decision in it. */
+export const withCurrentMcpAppealReviews = (recorded: unknown): unknown => {
+  const parsed = v.safeParse(recordedMcpAnswer, recorded);
+  if (!parsed.success) {
+    return recorded;
+  }
+  const { data } = parsed.output;
+  return {
+    ...parsed.output,
+    data: {
+      ...data,
+      items: data.items.map((item) => {
+        const decision = v.safeParse(reviewedMcpDecision, item.decision);
+        return decision.success && "appealReviews" in decision.output
+          ? { ...item, decision: unreadAnswer(decision.output) }
+          : item;
+      }),
+    },
+  };
+};
+
 /**
  * The recordings predate `not_read`. A Slovak decision now answers it, with the
- * recorded empty evidence, in `appealReviews` of the raw and wire responses; a
- * Czech decision keeps the recorded answer. Every other field stays recorded.
+ * recorded empty evidence, in `appealReviews` of the raw, wire and MCP
+ * responses; a Czech decision keeps the recorded answer. Every other field
+ * stays recorded.
  */
 export const withCurrentAppealReviews = (recorded: unknown): unknown => {
   const parsed = v.safeParse(recordedSurface, recorded);
@@ -56,9 +88,10 @@ export const withCurrentAppealReviews = (recorded: unknown): unknown => {
   ) {
     return recorded;
   }
-  const { rawResponse, wireResponse, ...rest } = parsed.output;
+  const { rawResponse, wireResponse, mcp, ...rest } = parsed.output;
   return {
     ...rest,
+    ...(mcp === undefined ? {} : { mcp: withCurrentMcpAppealReviews(mcp) }),
     rawResponse: unreadAnswer(rawResponse),
     ...(wireResponse === undefined
       ? {}

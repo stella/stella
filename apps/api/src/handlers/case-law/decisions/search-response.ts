@@ -12,6 +12,12 @@ import type { DecisionHeadnoteMaxChars } from "@stll/case-law-ingestion-core/dec
 import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 
 import { CORPUS_SEARCH_CURSOR_WITH_GROUPS_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
+import type {
+  LegalSearchDefaultProjection,
+  LegalSearchProjected,
+  LegalSearchProjection,
+  LegalSearchUnreadAbsent,
+} from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import {
   nullableText,
@@ -247,3 +253,97 @@ export const projectCaseLawSearchResponse = (
       hint: truncateTextBytes(warning.hint, bytes.warning),
     })),
 });
+
+/** A case-law hit's fields by the read that fills them. */
+type CaseLawHitFieldsByRead = {
+  excerpt: "headline" | "anchorId";
+  words: "match" | "matchedTerms" | "missingTerms";
+};
+
+/**
+ * The answer's own fields the hits' words decide. Partial matches exist
+ * because a page holds decisions with only some of the words (appended after
+ * the full matches, or ranked among them by how many words and how rare);
+ * `relaxedHitCount` counts them and `warnings` tells them, so a page whose
+ * words were not read can state neither. A list of warnings without the
+ * partial one would read as complete, so the list goes with the count. What
+ * says the answer itself is incomplete (`paginationOutcome`, `pageReach`)
+ * comes from the page's phases, not from the words, and every projection
+ * keeps it.
+ */
+type CaseLawAnswerFieldsByRead = {
+  excerpt: never;
+  words: "relaxedHitCount" | "warnings";
+};
+
+/** A case-law search hit as a caller that named `Projection` receives it. */
+export type CaseLawSearchHit<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = LegalSearchProjected<SearchHit, Projection, CaseLawHitFieldsByRead>;
+
+/**
+ * A case-law search's answer as a caller that named `Projection` receives
+ * it: the fields that projection did not read are absent, never filled with
+ * a value that would read as found-nothing.
+ */
+export type CaseLawSearchResult<
+  Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+> = LegalSearchProjected<
+  Omit<SearchResponse, "hits">,
+  Projection,
+  CaseLawAnswerFieldsByRead
+> & { hits: CaseLawSearchHit<Projection>[] };
+
+const CASE_LAW_RESULT_PROJECTIONS: {
+  [Projection in LegalSearchProjection]: (
+    response: SearchResponse,
+  ) => CaseLawSearchResult<Projection> &
+    LegalSearchUnreadAbsent<Projection, CaseLawAnswerFieldsByRead> & {
+      hits: LegalSearchUnreadAbsent<Projection, CaseLawHitFieldsByRead>[];
+    };
+} = {
+  reading: (response) => response,
+  preview: ({
+    relaxedHitCount: _relaxedHitCount,
+    warnings: _warnings,
+    hits,
+    ...response
+  }) => ({
+    ...response,
+    hits: hits.map(
+      ({
+        match: _match,
+        matchedTerms: _matchedTerms,
+        missingTerms: _missingTerms,
+        ...hit
+      }) => hit,
+    ),
+  }),
+  citation: ({
+    relaxedHitCount: _relaxedHitCount,
+    warnings: _warnings,
+    hits,
+    ...response
+  }) => ({
+    ...response,
+    hits: hits.map(
+      ({
+        headline: _headline,
+        anchorId: _anchorId,
+        match: _match,
+        matchedTerms: _matchedTerms,
+        missingTerms: _missingTerms,
+        ...hit
+      }) => hit,
+    ),
+  }),
+};
+
+/** A projected search's answer with the fields its projection did not read taken off. */
+export const projectCaseLawSearchResult = <
+  Projection extends LegalSearchProjection,
+>(
+  projection: Projection,
+  response: SearchResponse,
+): CaseLawSearchResult<Projection> =>
+  CASE_LAW_RESULT_PROJECTIONS[projection](response);

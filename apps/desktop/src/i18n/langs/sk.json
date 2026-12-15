@@ -506,6 +506,8 @@
     "loadingAutostart": "Kontroluje sa spúšťanie schránky pri prihlásení…",
     "loadingClips": "Načítavajú sa klipy…",
     "local": "Miestne",
+    "longClip": "{size}: vloží sa celý; z histórie zmizne najneskôr deň po poslednom skopírovaní, ak nemá názov ani skupinu a nebol ponechaný zo zmazanej skupiny",
+    "longClipPreview": "Tento klip má {size}, preto sa zobrazuje len jeho začiatok a nedá sa upraviť. Vloží sa celý. Ak nemá názov ani skupinu a nebol ponechaný zo zmazanej skupiny, zmizne z histórie najneskôr deň po poslednom skopírovaní, alebo skôr, keď miesto potrebujú novšie dlhé klipy.",
     "memoryOnly": "Šifrované úložisko nie je dostupné. História schránky a nastavenia vylúčených aplikácií zostanú len do ukončenia stella desktop.",
     "moreItemActions": "Ďalšie akcie pre položku {number}",
     "moreOptions": "Ďalšie možnosti",

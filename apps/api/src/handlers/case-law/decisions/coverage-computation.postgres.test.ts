@@ -14,10 +14,8 @@ import {
   publishedCaseLawDecisions,
   unredactedCaseLawDecisions,
 } from "@/api/db/schema";
-import {
-  CASE_LAW_COVERAGE_AVAILABILITY,
-  computeCaseLawCoverageAnswer,
-} from "@/api/handlers/case-law/decisions/coverage";
+import { CASE_LAW_COVERAGE_AVAILABILITY } from "@/api/handlers/case-law/decisions/coverage";
+import { computeCaseLawCoverageAnswer } from "@/api/handlers/case-law/decisions/coverage-computation";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";

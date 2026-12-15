@@ -219,6 +219,7 @@ const CZ_NS_DETAIL_PAGE = `<!DOCTYPE HTML><html><body><table>${[
   czNsDetailRow("Heslo", "Dovolání"),
   czNsDetailRow("Dotčené předpisy", "§ 237 o. s. ř."),
   czNsDetailRow("Kategorie rozhodnutí", "E"),
+  czNsDetailRow("Publikováno ve sbírce pod číslem", "36/2026"),
   czNsDetailRow("Zveřejněno na webu", "10. 6. 2026"),
   czNsProseRow(
     "Anotace",

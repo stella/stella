@@ -3,7 +3,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { DEFERRED_DOCUMENT_ADAPTER_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { DecisionDocumentAst } from "@stll/legal-ast/document-ast";
 
-import { isDeferredDocumentFetchable } from "@/api/handlers/case-law/decisions/document-on-demand";
+import { isDeferredDocumentFetchable } from "@/api/handlers/case-law/decisions/document-demand";
 import {
   containPayloadUnavailable,
   resolveDocumentState,

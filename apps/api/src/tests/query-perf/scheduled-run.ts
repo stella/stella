@@ -14,10 +14,8 @@ import type { TransactionOf } from "@/api/db/scoped";
 import { setSharedQueryTimeouts } from "@/api/db/shared-pool-timeouts";
 import { createDatabase } from "@/api/db/sql-client";
 import type { Transaction } from "@/api/db/types";
-import {
-  computeCaseLawCoverageAnswer,
-  storedCoverageAnswerReadable,
-} from "@/api/handlers/case-law/decisions/coverage";
+import { storedCoverageAnswerReadable } from "@/api/handlers/case-law/decisions/coverage";
+import { computeCaseLawCoverageAnswer } from "@/api/handlers/case-law/decisions/coverage-computation";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resetLocalCaseLawConfigForTesting } from "@/api/lib/case-law/local-case-law-config";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";

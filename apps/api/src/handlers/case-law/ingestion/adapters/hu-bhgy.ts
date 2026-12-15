@@ -1,3 +1,4 @@
+// parser-output-unchanged: [hu-bhgy] overlapping listing pages and header labels the parser already reads, declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [hu-bhgy] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -182,6 +183,9 @@ const FIRST_YEAR = Number(HU_BHGY_DATE_RANGE.fromInclusive.slice(0, 4));
 
 /** The search's own page-size ceiling; a larger request answers this many. */
 const MAX_PAGE_SIZE = 100;
+// Equal indexing timestamps reorder across reads. Cover the observed 25-row
+// displacement at each boundary and require the full identity count per pass.
+const SLICE_STRIDE = MAX_PAGE_SIZE - 25;
 
 /**
  * The value `Count` reports for any query matching at least this many rows, and
@@ -962,7 +966,6 @@ export const assembleHuBhgyDecision = async ({
     ...(read === null || read.judges.length === 0
       ? {}
       : { judges: read.judges }),
-    publisherCitedCases: related.map(({ caseNumber: number }) => number),
     metadata: checkedDecisionMetadata({
       caseNumber,
       court,
@@ -1153,31 +1156,11 @@ const LISTING_FIELDS = [
   "DownloadLink",
 ] as const;
 
-/**
- * The labels the decision file prints down its header, which state what no
- * listing row does: the panel, the parties, their counsel, the subject of the
- * suit and the courts below.
- *
- * Read from the parser's own list, so a label it learns to read is a label
- * this inventory has to decide about.
- */
-const DOCUMENT_FIELDS = [
-  "Az ügy száma",
-  "A tanács tagjai",
-  "A felperes",
-  "A felperes képviselője",
-  "Az alperes",
-  "Az alperes képviselője",
-  "A per tárgya",
-  "A felülvizsgálati kérelmet benyújtó fél",
-  "A másodfokú bíróság neve",
-  "Az elsőfokú bíróság neve",
-] as const satisfies readonly HuBhgyHeaderLabel[];
-
-const SOURCE_FIELDS = [...LISTING_FIELDS, ...DOCUMENT_FIELDS] as const;
-
 type HuBhgyPublisherRecord = Readonly<
-  Record<(typeof SOURCE_FIELDS)[number] | keyof HuBhgyRow, unknown>
+  Record<
+    (typeof LISTING_FIELDS)[number] | HuBhgyHeaderLabel | keyof HuBhgyRow,
+    unknown
+  >
 >;
 
 const HU_BHGY_SOURCE_FIELDS = {
@@ -1288,6 +1271,18 @@ const HU_BHGY_SOURCE_FIELDS = {
   "Az alperes képviselője": {
     disposition: "stored",
     target: { type: "document" },
+  },
+  "A kérelmező képviselője": {
+    disposition: "stored",
+    target: { type: "document" },
+  },
+  "A kérelmező": { disposition: "stored", target: { type: "document" } },
+  "A kérelmezett": { disposition: "stored", target: { type: "document" } },
+  "A terhelt": { disposition: "stored", target: { type: "document" } },
+  "Az ügy tárgya": { disposition: "stored", target: { type: "document" } },
+  "A harmadfokú bíróság neve": {
+    disposition: "stored",
+    target: { type: "metadata", key: "instanceChainLines" },
   },
   "A per tárgya": { disposition: "stored", target: { type: "document" } },
   "A felülvizsgálati kérelmet benyújtó fél": {
@@ -1475,7 +1470,7 @@ const listHuBhgySlicePage = async ({
       year: parsed.year,
       kollegium: parsed.kollegium,
       sort: SORT.PUBLISHED_ASC,
-      offset: page * MAX_PAGE_SIZE,
+      offset: page * SLICE_STRIDE,
       pageSize: MAX_PAGE_SIZE,
     },
     signal,
@@ -1508,7 +1503,13 @@ const listHuBhgySlicePage = async ({
   });
   return {
     items,
-    totalPages: Math.ceil(count / MAX_PAGE_SIZE),
+    ...(count > MAX_PAGE_SIZE
+      ? ({ pagination: "overlapping-documents" } as const)
+      : {}),
+    totalPages:
+      count === 0
+        ? 0
+        : 1 + Math.ceil(Math.max(0, count - MAX_PAGE_SIZE) / SLICE_STRIDE),
     publisherCount: count,
   };
 };

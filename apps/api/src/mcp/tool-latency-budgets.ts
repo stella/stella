@@ -103,7 +103,7 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
   read_case_law_decision: {
     budgetMs: SEARCH_BUDGET_MS,
     reason:
-      "A decision whose text is not stored yet waits up to six seconds for the publisher before answering without it.",
+      "Reads up to twenty decisions, each with its stored text and its citation summary.",
   },
   preview_template_conditions: {
     budgetMs: 15_000,

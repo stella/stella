@@ -25,14 +25,12 @@ import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipe
 import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { composeDecisionWithSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  corpusContentHash,
-  payloadCarriesDocument,
-} from "@/api/lib/legal-search/corpus-content-hash";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   corpusPayloadFrames,
   fulltextBytesOf,
 } from "@/api/lib/legal-search/corpus-payload-frames";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 
 /** A member's bytes before the shard writer gives them a place. */

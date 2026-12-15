@@ -1277,12 +1277,12 @@ export const caseLawDecisions = p.pgTable(
      * `documentFetchRequestedAt` is the first read that asked for the
      * document and orders the queue's priority tier; it is set once, so
      * repeat readers do not push a decision back. `documentFetchAttempts`
-     * counts fetch attempts from either path, so a document that keeps
-     * failing stops holding the front of the queue.
+     * counts fetch attempts, so a document that keeps failing stops
+     * holding the front of the queue.
      * `documentFetchAttemptedAt` is when the current attempt started: it
-     * is the durable claim that keeps a scheduler run and a read on
-     * another replica from downloading the same document at once, and it
-     * expires so a worker that died mid-fetch does not strand the row.
+     * is the durable claim that keeps two scheduler runs from downloading
+     * the same document at once, and it expires so a worker that died
+     * mid-fetch does not strand the row.
      */
     documentFetchRequestedAt: timestamptz("document_fetch_requested_at"),
     documentFetchAttemptedAt: timestamptz("document_fetch_attempted_at"),

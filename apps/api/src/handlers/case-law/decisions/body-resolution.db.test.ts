@@ -30,12 +30,10 @@ const { resolvedDecisionBodyOf } =
   await import("@/api/handlers/case-law/decisions/body-payload");
 const { readDecisionHandler } =
   await import("@/api/handlers/case-law/decisions/get");
-const {
-  decisionDocumentState,
-  hydrateDecisionPayload,
-  readGatedDecisionWithDocument,
-  STORED_ONLY_DOCUMENT_HYDRATION,
-} = await import("@/api/handlers/case-law/decisions/get-deferred-document");
+const { decisionDocumentState, readGatedDecisionWithDocument } =
+  await import("@/api/handlers/case-law/decisions/get-deferred-document");
+const { withTransientDocument } =
+  await import("@/api/handlers/case-law/decisions/transient-document");
 const { projectDecisionReader, readDecisionSuccessResponseSchema } =
   await import("@/api/handlers/case-law/decisions/read-response");
 const { createSafeId } = await import("@/api/lib/branded-types");
@@ -339,7 +337,6 @@ test.each(cases)(
             const selected = await readGatedDecisionWithDocument({
               ...options,
               caseLawDb,
-              documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
             });
             if (selected !== null && "caseNumber" in selected) {
               expect(resolvedDecisionBodyOf(selected)).toBeDefined();
@@ -390,7 +387,7 @@ test.each(
     language: "cs",
   });
   const stored = await read(id);
-  const hydrated = await hydrateDecisionPayload(stored, {
+  const hydrated = await withTransientDocument(stored, {
     documentAst: scenario.ast,
     fulltext: scenario.text,
   });
@@ -451,7 +448,7 @@ test("hydration retains plaintext and a saved host headnote selector", async () 
     quoteSuffix: headnote.slice(headnote.indexOf("§ 1") + "§ 1".length),
   });
   const before = placeReaderMarks([selector], decisionReaderTextPieces(stored));
-  const hydrated = await hydrateDecisionPayload(stored, {
+  const hydrated = await withTransientDocument(stored, {
     documentAst: ast(false),
     fulltext: judgment,
   });
@@ -493,7 +490,7 @@ test("hydration never replaces an already selected nonempty document's publisher
     plainText: "Previously selected publisher note.",
     inlines: [{ type: "text", text: "Previously selected publisher note." }],
   };
-  const hydrated = await hydrateDecisionPayload(stored, {
+  const hydrated = await withTransientDocument(stored, {
     documentAst: selected,
     fulltext: "An unused plaintext copy.",
   });
@@ -526,7 +523,7 @@ test("a reserved publisher identity retains its stored and hydrated host output"
     fulltext: judgment,
   });
   const stored = await read(id);
-  const hydrated = await hydrateDecisionPayload(stored, {
+  const hydrated = await withTransientDocument(stored, {
     documentAst: raw,
     fulltext: judgment,
   });

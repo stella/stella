@@ -512,6 +512,9 @@ describe("the reconciliation slice walk", () => {
         page: 0,
       });
       expect(page.totalPages).toBe(3);
+      expect(page.pagination).toBe("overlapping-documents");
+      await reconciliation.listSlicePage({ slice: "2000-b-gazd", page: 1 });
+      expect(stub.calls[1]?.body).toContain("ResultStartIndex=75");
     } finally {
       stub.restore();
     }
@@ -1178,7 +1181,17 @@ describe("what a stored row keeps", () => {
     expect(row).toBeDefined();
     const stub = stubPublisher((call) =>
       isSearch(call)
-        ? searchResponse([row ?? {}], 10_000)
+        ? searchResponse(
+            [
+              {
+                ...row,
+                KapcsolodoHatarozatok: [
+                  { KapcsolodoUgyszam: "Gfv.30091/2025/4" },
+                ],
+              },
+            ],
+            10_000,
+          )
         : new Response(DOCX_BYTES),
     );
     try {
@@ -1196,6 +1209,10 @@ describe("what a stored row keeps", () => {
           normalizeHuBhgyRow(row ?? {}).IndexelesIdeje,
       ).toBe(true);
       expect(Array.isArray(decision?.metadata["statutes"])).toBe(true);
+      expect(decision?.metadata["relatedProceedings"]).toMatchObject([
+        { caseNumber: "Gfv.30091/2025/4" },
+      ]);
+      expect(decision?.publisherCitedCases).toBeUndefined();
       expect(
         decision?.court === normalizeHuBhgyRow(row ?? {}).MeghozoBirosag,
       ).toBe(true);

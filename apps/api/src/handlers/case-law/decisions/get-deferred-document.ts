@@ -1,14 +1,14 @@
 /**
- * The public decision read, with the document fetched when it is a
- * reader who gets there before the ingestion queue.
+ * The public decision read, answered from the store alone.
  *
- * This sits between the route and `get.ts` rather than inside it for
- * two reasons. `get.ts` stays a read — it holds the public read-only
- * database boundary, while hydration performs outbound I/O. An import edge added
- * to a module the route tree infers through costs the API typecheck
- * over a million type instantiations (see the typecheck baseline
- * guard), so the read handler keeps the import list it had and reports
- * `documentPending` instead; the fetch is wired in here.
+ * No read opens a connection to a publisher. A decision whose document is not
+ * stored yet answers at once with its metadata and `documentPending`, and an
+ * attributable reader's request is left with the ingestion queue, which alone
+ * fetches.
+ *
+ * This sits between the route and `get.ts` rather than inside it: an import
+ * edge added to a module the route tree infers through costs the API typecheck
+ * over a million type instantiations (see the typecheck baseline guard).
  */
 
 import { panic } from "better-result";
@@ -25,31 +25,19 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
 import type { TextAbsenceReason } from "@stll/case-law-ingestion-core/decision-text";
-import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
 import { envBase } from "@/api/env-base";
 import {
-  resolveDecisionBodyPayload,
-  withResolvedDecisionBody,
-} from "@/api/handlers/case-law/decisions/body-payload";
-import {
-  devReparseEnabled,
-  reparseForDev,
-} from "@/api/handlers/case-law/decisions/dev-reparse";
-import {
   isDeferredDocumentFetchable,
-  readThroughDeferredDocument,
-} from "@/api/handlers/case-law/decisions/document-on-demand";
-import { onDemandDocumentDeps } from "@/api/handlers/case-law/decisions/document-on-demand-deps";
+  requestDeferredDocument,
+} from "@/api/handlers/case-law/decisions/document-demand";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
-import { transientDecisionAstProjection } from "@/api/handlers/case-law/decisions/served-ast";
 import {
   checkDecisionTextCompletion,
   decisionTextCompletionReasons,
   readDecisionTextCompletion,
   readDecisionTextCompletionSafely,
 } from "@/api/handlers/case-law/decisions/text-completion";
-import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type {
   DecisionSubjectLocator,
@@ -58,162 +46,32 @@ import type {
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 
 type DecisionRead = Awaited<ReturnType<typeof readDecisionHandler>>;
-type ReadableDecision = Extract<DecisionRead, { documentPending: boolean }>;
+export type ReadableDecision = Extract<
+  DecisionRead,
+  { documentPending: boolean }
+>;
 
 /**
- * Whether the caller's reads may persist demand. Only a caller we can
- * attribute — a session, an agent token — may steer the ingestion
- * queue; see `recordDemand` in `document-on-demand.ts`.
+ * Whether the caller's reads may persist demand.
+ *
+ * Demand is a durable row that steers the ingestion queue: a requested
+ * decision goes ahead of the rest of the backlog. That is right for a reader
+ * we can attribute (a workspace session, an agent holding a token) and wrong
+ * for an unauthenticated one, where anyone walking the public decision ids
+ * could decide what the queue fetches next.
  */
 type DecisionReadCaller = "anonymous" | "attributed";
 
 /**
- * Whether this read may fetch a document the ingestion queue has not stored
- * yet. A fetch is a publisher crawl, a third-party request, so only a caller
- * holding a permit may ask for one. A caller reading many decisions at once
- * reads the stored state first and spends its own fetch budget deliberately,
- * rather than crawling once per id.
- */
-export type DecisionDocumentHydration =
-  /** Fetch the document when the read finds one pending. */
-  | { type: "on-demand"; permit: ThirdPartyOutboundPermit }
-  /** Answer from what is stored; a pending document stays pending. */
-  | { type: "stored-only" };
-
-export const STORED_ONLY_DOCUMENT_HYDRATION = {
-  type: "stored-only",
-} as const satisfies DecisionDocumentHydration;
-
-/**
- * On demand for a caller holding a permit. A caller without one (a chat
- * script) answers from what is stored, so its read never crawls a publisher.
- */
-export const documentHydrationFor = (
-  permit: ThirdPartyOutboundPermit | undefined,
-): DecisionDocumentHydration =>
-  permit === undefined
-    ? STORED_ONLY_DOCUMENT_HYDRATION
-    : { type: "on-demand", permit };
-
-/**
- * A development process reading a shared corpus shows the parser in this
- * tree rather than the one that ingested the row; see `dev-reparse.ts`.
- */
-const reparsedForDev = async (
-  decision: ReadableDecision,
-): Promise<ReadableDecision> => {
-  if (!devReparseEnabled()) {
-    return decision;
-  }
-  const reparsed = await reparseForDev({
-    adapterKey: decision.source.adapterKey,
-    caseNumber: decision.caseNumber,
-    court: decision.court,
-    decisionDate: decision.decisionDate,
-    decisionType: decision.decisionType,
-    documentUrl: decision.documentUrl,
-    ecli: decision.ecli,
-    id: decision.id,
-    metadata: decision.metadata,
-  });
-  if (reparsed.status !== "reparsed") {
-    return decision;
-  }
-  return await hydrateDecisionPayload(
-    decision,
-    {
-      documentAst: reparsed.ast,
-      fulltext: decision.fulltext,
-    },
-    "include",
-  );
-};
-
-/** Project the selected fetched document; only its empty body gains plaintext. */
-export const hydrateDecisionPayload = async (
-  decision: ReadableDecision,
-  document: { documentAst: unknown; fulltext: string | null },
-  plainText: "include" | "omit" = "omit",
-): Promise<ReadableDecision> => {
-  const options = {
-    caseNumberType: decision.caseNumberType,
-    textFields: decision.textFields,
-  };
-  const fetched = await resolveDecisionBodyPayload({
-    ...options,
-    ast: isDocumentAst(document.documentAst) ? document.documentAst : null,
-    readFulltext: () => ({
-      payload: document.fulltext,
-      unavailable: false,
-    }),
-  });
-  // Hydration already selected this document before body resolution. Retain
-  // that document's paragraphs and anchors; only its empty body gains text.
-  const selected = fetched;
-  const projection = isDocumentAst(document.documentAst)
-    ? await transientDecisionAstProjection({
-        resolvedAst: document.documentAst,
-        plainText,
-      })
-    : {
-        documentAst: null,
-        projectionDigest: null,
-        documentAstSource: null,
-        sections: decision.sections,
-      };
-  if (
-    selected.projection.supplementDiagnostic !== null ||
-    selected.projection.content.type === "ast" ||
-    (projection.documentAst === null && Boolean(document.fulltext))
-  ) {
-    // The original fetched-document response branch adds no body-state field.
-    const { bodyUnavailableReason: _bodyUnavailableReason, ...legacyDecision } =
-      decision;
-    return withResolvedDecisionBody(
-      {
-        ...legacyDecision,
-        documentAst: projection.documentAst,
-        projectionDigest: projection.projectionDigest,
-        documentAstSource: projection.documentAstSource,
-        sections: projection.sections,
-        documentPending: false,
-        hasDocument: true,
-        fulltext: projection.documentAst === null ? document.fulltext : null,
-      },
-      selected,
-    );
-  }
-  return withResolvedDecisionBody(
-    {
-      ...decision,
-      documentAst: projection.documentAst,
-      projectionDigest: projection.projectionDigest,
-      documentAstSource: projection.documentAstSource,
-      sections: projection.sections,
-      // These are the existing successful hydration flags; the other legacy
-      // flags intentionally retain the original response's values.
-      documentPending: false,
-      hasDocument: true,
-      bodyUnavailableReason:
-        selected.projection.content.type === "absent"
-          ? DECISION_BODY_UNAVAILABLE_REASON.emptyPayload
-          : null,
-      fulltext: selected.fulltext,
-    },
-    selected,
-  );
-};
-
-/**
  * Whether reads run against a shared public-law database rather than this
  * process's own ingestion database. That mode is strictly read-side: no read
- * may crawl a publisher or write through the local ingestion database, so the
- * parser in this tree is applied to what is stored instead.
+ * writes through the local ingestion database, whose queue serves another
+ * corpus.
  */
 export const readsSharedPublicLawCorpus = (): boolean =>
   envBase.PUBLIC_LAW_DATABASE_URL !== undefined;
 
-/** Publisher fetch admission retains the stored read's established state flags. */
+/** Whether the queue can still land the document this read found pending. */
 const storedDecisionDocumentFetchable = (
   read: Pick<
     ReadableDecision,
@@ -226,67 +84,6 @@ const storedDecisionDocumentFetchable = (
     documentPending: read.documentPending,
     documentReadFailed: read.documentReadFailed,
   });
-
-type HydrateDocumentOptions = {
-  decision: ReadableDecision;
-  recordDemand: boolean;
-  documentHydration: DecisionDocumentHydration;
-  textEligibilityFingerprint: string;
-  textRevisionFingerprint: string;
-};
-
-const hydrate = async ({
-  decision,
-  recordDemand,
-  documentHydration,
-  textEligibilityFingerprint,
-  textRevisionFingerprint,
-}: HydrateDocumentOptions): Promise<ReadableDecision> => {
-  // The development reparse fetches the document from the publisher, so a
-  // caller without a permit answers from what is stored before that branch.
-  if (documentHydration.type === "stored-only") {
-    return decision;
-  }
-  // The local shared-corpus mode is strictly read-side. An incomplete remote
-  // decision stays metadata-only instead of starting the ingestion path,
-  // which would otherwise crawl the publisher and write through the local
-  // ingestion database.
-  if (readsSharedPublicLawCorpus()) {
-    return await reparsedForDev(decision);
-  }
-
-  if (!storedDecisionDocumentFetchable(decision)) {
-    return decision;
-  }
-
-  const outcome = await readThroughDeferredDocument({
-    adapterKey: decision.source.adapterKey,
-    decision: {
-      id: decision.id,
-      caseNumber: decision.caseNumber,
-      ecli: decision.ecli,
-      court: decision.court,
-      country: decision.country,
-      decisionDate: decision.decisionDate,
-      decisionType: decision.decisionType,
-      documentUrl: decision.documentUrl,
-    },
-    textRevisionFingerprint,
-    deps: onDemandDocumentDeps,
-    recordDemand,
-    textEligibilityFingerprint,
-  });
-
-  // The fetch did not finish inside the read's budget, or the source
-  // had nothing: the decision stays readable as metadata and stays
-  // queued, and the next read finds it stored.
-  if (outcome.status === "deferred") {
-    return decision;
-  }
-  const { document } = outcome;
-
-  return await hydrateDecisionPayload(decision, document);
-};
 
 const DECISION_READ_FIELD_KIND = {
   METADATA: "metadata",
@@ -490,10 +287,6 @@ const withheldDecisionRead = ({
   };
 };
 
-/**
- * The read's second phase fetches a transient document outside the gated
- * transaction. The ingestion queue owns persistent documents independently.
- */
 type PrepareDecisionDocumentReadOptions = {
   subject: RedistributableDecisionSubject;
   citationsCursor?: string | null | undefined;
@@ -538,39 +331,42 @@ type PreparedDecisionDocument = Awaited<
   ReturnType<typeof prepareDecisionDocumentRead>
 >;
 
-type HydrateDeferredDocumentOptions = {
+type CompleteDecisionDocumentReadOptions = {
   prepared: PreparedDecisionDocument;
   caseLawDb: CaseLawPublicReadDb;
-  recordDemand: boolean;
-  documentHydration: DecisionDocumentHydration;
-  hydrateDocument?: typeof hydrate;
+  caller: DecisionReadCaller;
+  /**
+   * Serves another document in place of the stored one, for this response
+   * only. The development reparse (`dev-reparse.ts`) is its one use.
+   */
+  replaceDocument?: (read: ReadableDecision) => Promise<ReadableDecision>;
+  requestDocument?: typeof requestDeferredDocument;
 };
 
-/** Every response boundary completes its prepared proof after slow document work. */
-export const hydrateDeferredDocument = async ({
+/**
+ * Every response boundary completes its prepared proof: the text leaves only
+ * if the decision is still eligible after the gated transaction has closed.
+ */
+export const completeDecisionDocumentRead = async ({
   prepared,
   caseLawDb,
-  recordDemand,
-  documentHydration,
-  hydrateDocument = hydrate,
-}: HydrateDeferredDocumentOptions): Promise<DecisionRead> => {
+  caller,
+  replaceDocument,
+  requestDocument = requestDeferredDocument,
+}: CompleteDecisionDocumentReadOptions): Promise<DecisionRead> => {
   if (prepared.type === "response") {
     return prepared.read;
   }
-  const hydrated = await hydrateDocument({
-    decision: prepared.read,
-    recordDemand,
-    documentHydration,
-    textEligibilityFingerprint: prepared.expectedFingerprint,
-    textRevisionFingerprint: prepared.textRevisionFingerprint,
-  });
+  const { read } = prepared;
+  const served =
+    replaceDocument === undefined ? read : await replaceDocument(read);
   const current = await readDecisionTextCompletionSafely(
     async () =>
       await caseLawDb(
         async (tx) =>
           await readDecisionTextCompletion({
             tx,
-            decisionId: prepared.read.id,
+            decisionId: read.id,
             countries: prepared.countries,
           }),
       ),
@@ -581,16 +377,27 @@ export const hydrateDeferredDocument = async ({
       checkDecisionTextCompletion(prepared.expectedFingerprint, snapshot),
     err: (error) => ({ type: "incomplete", reason: error.reason }) as const,
   });
-  if (completion.type === "eligible") {
-    return hydrated;
+  if (completion.type !== "eligible") {
+    return withheldDecisionRead({
+      read,
+      completion,
+      allowsDerivedAi:
+        currentSnapshot?.textWithheldReason === null &&
+        currentSnapshot.textIncompleteReason === null,
+    });
   }
-  return withheldDecisionRead({
-    read: prepared.read,
-    completion,
-    allowsDerivedAi:
-      currentSnapshot?.textWithheldReason === null &&
-      currentSnapshot.textIncompleteReason === null,
-  });
+  if (
+    caller === "attributed" &&
+    !readsSharedPublicLawCorpus() &&
+    storedDecisionDocumentFetchable(read)
+  ) {
+    requestDocument({
+      decisionId: read.id,
+      textRevisionFingerprint: prepared.textRevisionFingerprint,
+      documentUrl: read.documentUrl,
+    });
+  }
+  return served;
 };
 
 export type ReadGatedDecisionOptions = {
@@ -598,7 +405,6 @@ export type ReadGatedDecisionOptions = {
   locator: DecisionSubjectLocator;
   caller: DecisionReadCaller;
   citationsCursor?: string | null | undefined;
-  documentHydration: DecisionDocumentHydration;
   /** The surface the read serves; its country list decides publication. */
   surface: PublicCountrySurface;
 };
@@ -606,21 +412,22 @@ export type ReadGatedDecisionOptions = {
 /**
  * Whether a read's document is stored, still coming, or not coming at all.
  *
- * `documentPending` alone cannot answer that. It stays set when a fetch was
- * never possible: a source that does not defer its documents, a payload object
+ * `documentPending` alone cannot answer that. It stays set when no fetch will
+ * ever land: a source that does not defer its documents, a payload object
  * storage refused (`documentReadFailed`), or a process reading a shared corpus,
- * which does not crawl at all. A caller told "pending" for one of those waits
+ * whose queue runs elsewhere. A caller told "pending" for one of those waits
  * for something that will never arrive, and if it withholds the stored
  * metadata while waiting, the decision reads as missing rather than as one
  * whose text is not served here.
  *
- * Derived from `hydrate`'s own gates, in the module that owns them, so the
- * answer cannot drift from what a hydration attempt would actually do.
+ * Derived from the same test that decides whether a reader's request is left
+ * with the queue. A decision the queue parked after its last attempt keeps
+ * this state until it is requeued: the read does not see the attempt count.
  */
 export const DECISION_DOCUMENT_STATE = {
   /** Stored and readable. */
   available: "available",
-  /** Not stored, and a later fetch can still land it. */
+  /** Not stored, and the ingestion queue can still land it. */
   pending: "pending",
   /** Not stored, and nothing this deployment does will change that. */
   unavailable: "unavailable",
@@ -667,9 +474,8 @@ export const decisionDocumentState = (
   if (!("documentPending" in read) || !read.documentPending) {
     return DECISION_DOCUMENT_STATE.available;
   }
-  // A shared-corpus process is strictly read-side: the only thing that can
-  // change a stored document here is the development reparse, and a decision
-  // still pending after `hydrate` ran is one it did not apply to.
+  // A shared-corpus process is strictly read-side: nothing it runs will store
+  // this document.
   if (readsSharedCorpus) {
     return DECISION_DOCUMENT_STATE.unavailable;
   }
@@ -679,11 +485,11 @@ export const decisionDocumentState = (
 };
 
 /**
- * Gate, read, then hydrate — in that order and for that reason.
+ * Gate, read, then complete, in that order and for that reason.
  *
  * The gate and every row of the read share one transaction, so the content
- * cannot come from a state the gate did not approve. Hydration performs
- * outbound I/O after that transaction closes, then checks the current gate.
+ * cannot come from a state the gate did not approve. Once that transaction
+ * has closed, the current gate is checked before the text leaves.
  *
  * Null is "no such decision for the public": it does not exist, or its
  * source may not be redistributed.
@@ -693,7 +499,6 @@ export const readGatedDecisionWithDocument = async ({
   locator,
   caller,
   citationsCursor,
-  documentHydration,
   surface,
 }: ReadGatedDecisionOptions): Promise<DecisionRead | null> => {
   const prepared = await withRedistributableSubject(
@@ -706,10 +511,5 @@ export const readGatedDecisionWithDocument = async ({
 
   return prepared === null
     ? null
-    : await hydrateDeferredDocument({
-        prepared,
-        caseLawDb,
-        recordDemand: caller === "attributed",
-        documentHydration,
-      });
+    : await completeDecisionDocumentRead({ prepared, caseLawDb, caller });
 };

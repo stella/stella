@@ -25,6 +25,7 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
 
 type GroupName<J extends CaseLawJurisdiction> =
   Lowercase<J> | `${string}_${string}`;
@@ -126,6 +127,31 @@ export const CASE_LAW_INDEX_GROUP_CONTRACT_OF = {
   "base" | CorpusIndexGroupContractVersion
 >;
 
+// A newly supported jurisdiction must have a provision contract on its
+// latest group. Existing generations keep the schema they were built with.
+type RecordedProvisionGroup = {
+  [
+    J in CaseLawJurisdiction
+  ]: (typeof PROVISION_LINK_CAPABILITIES)[J]["type"] extends "supported"
+    ? J extends RehomedJurisdiction
+      ? (typeof CASE_LAW_INDEX_GROUP_REHOMES)[J]["group"]
+      : (typeof CASE_LAW_INDEX_GROUP_OF)[J]
+    : never;
+}[CaseLawJurisdiction];
+
+type ProvisionContractChange = {
+  [
+    G in
+      | RecordedProvisionGroup
+      | "usa" as (typeof CASE_LAW_INDEX_GROUP_CONTRACT_OF)[G] extends "provision_keys_v1"
+      ? never
+      : G
+  ]: {
+    contract: "provision_keys_v1";
+    fromGeneration: number;
+  };
+};
+
 /**
  * Groups created under another contract from a later generation on. The
  * generations before keep `CASE_LAW_INDEX_GROUP_CONTRACT_OF`, so their
@@ -137,13 +163,8 @@ export const CASE_LAW_INDEX_GROUP_CONTRACT_OF = {
  */
 export const CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES = {
   usa: { contract: "provision_keys_v1", fromGeneration: 13 },
-} as const satisfies Record<
-  Extract<CaseLawIndexGroup, "usa">,
-  {
-    contract: "base" | CorpusIndexGroupContractVersion;
-    fromGeneration: number;
-  }
->;
+  cs_sk: { contract: "provision_keys_v1", fromGeneration: 14 },
+} as const satisfies ProvisionContractChange;
 
 type ContractOf = typeof CASE_LAW_INDEX_GROUP_CONTRACT_OF;
 type ContractChanges = typeof CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES;
@@ -169,11 +190,13 @@ type ProvisionKeysGroup =
  */
 const CASE_LAW_PROVISION_KEY_SOURCE_OF = {
   cze: "recorded_links",
+  cs_sk: "recorded_links",
   usa: "us_code_reader",
-} as const satisfies Record<
-  ProvisionKeysGroup,
-  "recorded_links" | "us_code_reader"
->;
+} as const satisfies {
+  [G in ProvisionKeysGroup]: G extends RecordedProvisionGroup
+    ? "recorded_links"
+    : "us_code_reader";
+};
 
 type ProvisionKeySourceKind =
   (typeof CASE_LAW_PROVISION_KEY_SOURCE_OF)[ProvisionKeysGroup];
@@ -322,24 +345,14 @@ export const caseLawIndexGroupCountriesAt = (
 };
 
 /**
- * Whether a jurisdiction's documents carry keys of its recorded provision
- * links in any generation. A generation that was created before the rehome
- * writes none, so the decision input carries the keys and each group's
- * contract decides whether they are written and fingerprinted. A group whose
- * keys are read from the text has no links to ask for.
+ * Load recorded links only where the jurisdiction supports them. Each
+ * generation's contract still decides whether to fingerprint and write them.
  */
 export const caseLawJurisdictionReadsProvisionLinks = (
   jurisdiction: string,
 ): boolean =>
   isCaseLawJurisdictionKey(jurisdiction) &&
-  [
-    CASE_LAW_INDEX_GROUP_OF[jurisdiction],
-    ...(isRehomedJurisdiction(jurisdiction)
-      ? [CASE_LAW_INDEX_GROUP_REHOMES[jurisdiction].group]
-      : []),
-  ].some(
-    (group) => caseLawIndexGroupProvisionKeySource(group) === "recorded_links",
-  );
+  PROVISION_LINK_CAPABILITIES[jurisdiction].type === "supported";
 
 /**
  * The generation-order match the backfill checkpoint's `generation_order`

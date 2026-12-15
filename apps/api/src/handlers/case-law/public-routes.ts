@@ -7,6 +7,7 @@ import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-laun
 import readDecisionAnchorRedirectsRoute from "@/api/handlers/case-law/decisions/anchor-redirects";
 import readBrowseCalendar from "@/api/handlers/case-law/decisions/browse-calendar";
 import listBrowseCourts from "@/api/handlers/case-law/decisions/browse-courts";
+import { reparsedDecisionForDev } from "@/api/handlers/case-law/decisions/dev-reparse";
 import {
   listDecisionFacetsHandler,
   listDecisionFacetsQuerySchema,
@@ -14,7 +15,7 @@ import {
 import validateDecisionFilters from "@/api/handlers/case-law/decisions/filter-validation";
 import { readDecisionQuerySchema } from "@/api/handlers/case-law/decisions/get";
 import {
-  hydrateDeferredDocument,
+  completeDecisionDocumentRead,
   prepareDecisionDocumentRead,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import {
@@ -34,7 +35,10 @@ import {
   projectDecisionReader,
   readDecisionResponseSchema,
 } from "@/api/handlers/case-law/decisions/read-response";
-import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
+import {
+  type CaseLawSearchHandlerAnswer,
+  searchDecisionsHandler,
+} from "@/api/handlers/case-law/decisions/search";
 import {
   SEARCH_DECISIONS_INPUT_ROLES,
   searchCallCountry,
@@ -103,7 +107,6 @@ import {
   createSafeBoundedPublicHandler,
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
-import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
   caseLawPublicReadDb,
   tryCaseLawPublicRead,
@@ -288,21 +291,18 @@ const readDecision = createSafePublicSubjectFollowUpHandler({
       citationsCursor,
       caseFileCursor,
     }),
-  // Unauthenticated: hydrates when a slot is free, but never persists
-  // demand — see `recordDemand`. Runs after the gated transaction closes.
+  // Unauthenticated, so it never leaves a request with the queue; see
+  // `DecisionReadCaller`. Runs after the gated transaction closes.
   followUp: async (read, { query: { window } }) => {
-    const hydrated = await hydrateDeferredDocument({
+    const completed = await completeDecisionDocumentRead({
       prepared: read,
       caseLawDb: caseLawPublicReadDb,
-      recordDemand: false,
-      documentHydration: {
-        type: "on-demand",
-        permit: grantThirdPartyOutboundPermit(),
-      },
+      caller: "anonymous",
+      replaceDocument: reparsedDecisionForDev,
     });
-    return "documentPending" in hydrated
-      ? projectDecisionReader(hydrated, window)
-      : hydrated;
+    return "documentPending" in completed
+      ? projectDecisionReader(completed, window)
+      : completed;
   },
 });
 
@@ -343,18 +343,15 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
       caseFileCursor,
     }),
   followUp: async (read, { query: { window } }) => {
-    const hydrated = await hydrateDeferredDocument({
+    const completed = await completeDecisionDocumentRead({
       prepared: read,
       caseLawDb: caseLawPublicReadDb,
-      recordDemand: false,
-      documentHydration: {
-        type: "on-demand",
-        permit: grantThirdPartyOutboundPermit(),
-      },
+      caller: "anonymous",
+      replaceDocument: reparsedDecisionForDev,
     });
-    return "documentPending" in hydrated
-      ? projectDecisionReader(hydrated, window)
-      : hydrated;
+    return "documentPending" in completed
+      ? projectDecisionReader(completed, window)
+      : completed;
   },
 });
 
@@ -449,7 +446,7 @@ const listCitingDecisions = createSafeBoundedPublicHandler(
   },
 );
 
-type SearchDecisionsAnswer = Awaited<ReturnType<typeof searchDecisionsHandler>>;
+type SearchDecisionsAnswer = CaseLawSearchHandlerAnswer;
 
 /** The page a search answered, or null for a refusal. */
 const searchDecisionsPage = (answer: SearchDecisionsAnswer) =>

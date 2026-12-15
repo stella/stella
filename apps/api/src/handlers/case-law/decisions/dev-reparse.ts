@@ -1,4 +1,3 @@
-import { Result } from "better-result";
 /**
  * Development only: re-parse a decision from the publisher on read.
  *
@@ -7,9 +6,14 @@ import { Result } from "better-result";
  * re-ingestion runs elsewhere. In that mode, and only when the process is
  * a development one, a Czech NSS decision is fetched from the publisher
  * and parsed with the parser in this tree; the result supplies the document
- * for this response only. Nothing
- * is written anywhere, and a fetch that fails leaves the stored document.
+ * for this response only. Nothing is written anywhere, and a fetch that
+ * fails leaves the stored document.
+ *
+ * This is the one publisher fetch a read can reach, and no deployed process
+ * takes it (`devReparseEnabled`).
  */
+
+import { Result } from "better-result";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { czDecisionCourt } from "@stll/case-law-ingestion-core/cz-ecli-courts";
@@ -17,6 +21,8 @@ import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { envBase } from "@/api/env-base";
+import type { ReadableDecision } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import { withTransientDocument } from "@/api/handlers/case-law/decisions/transient-document";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withPublicReadIo } from "@/api/lib/legal-search/public-read-timeout-context";
@@ -130,3 +136,29 @@ export const reparseForDev = async (
       ? { status: "not-applicable" }
       : { status: "reparsed", ast: reparsed.value };
   });
+
+/** The read as this tree's parser shows it, where a re-parse applies. */
+export const reparsedDecisionForDev = async (
+  decision: ReadableDecision,
+): Promise<ReadableDecision> => {
+  if (!devReparseEnabled()) {
+    return decision;
+  }
+  const reparsed = await reparseForDev({
+    adapterKey: decision.source.adapterKey,
+    caseNumber: decision.caseNumber,
+    court: decision.court,
+    decisionDate: decision.decisionDate,
+    decisionType: decision.decisionType,
+    documentUrl: decision.documentUrl,
+    ecli: decision.ecli,
+    id: decision.id,
+    metadata: decision.metadata,
+  });
+  return reparsed.status === "reparsed"
+    ? await withTransientDocument(decision, {
+        documentAst: reparsed.ast,
+        fulltext: decision.fulltext,
+      })
+    : decision;
+};

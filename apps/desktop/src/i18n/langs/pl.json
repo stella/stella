@@ -506,6 +506,8 @@
     "loadingAutostart": "Sprawdzanie, czy schowek uruchamia się przy logowaniu…",
     "loadingClips": "Wczytywanie wycinków…",
     "local": "Lokalnie",
+    "longClip": "{size}: wkleja się w całości; znika z historii najpóźniej dzień po ostatnim skopiowaniu, chyba że ma nazwę, grupę lub został zachowany z usuniętej grupy",
+    "longClipPreview": "Ten wycinek ma {size}, dlatego widać tylko jego początek i nie można go edytować. Wkleja się w całości. Jeśli nie ma nazwy ani grupy i nie został zachowany z usuniętej grupy, znika z historii najpóźniej dzień po ostatnim skopiowaniu albo wcześniej, gdy miejsca potrzebują nowsze długie wycinki.",
     "memoryOnly": "Zaszyfrowana pamięć jest niedostępna. Historia schowka i ustawienia wykluczonych aplikacji zostaną zachowane tylko do zamknięcia stella desktop.",
     "moreItemActions": "Więcej działań dla elementu {number}",
     "moreOptions": "Więcej opcji",
