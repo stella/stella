@@ -204,6 +204,11 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
     type: "waiver",
     reason: "Searches authorized chat messages without modifying them.",
   },
+  "search-memory": {
+    type: "waiver",
+    reason:
+      "Searches authorized memories within the chat's scope without modifying them.",
+  },
   "search-past-chats": {
     type: "waiver",
     reason:
