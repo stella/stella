@@ -35,6 +35,7 @@ import {
   emptyCorpusIndexScan,
   NATIVE_SCAN_TRANSPORT,
   readCorpusIndexSearchPage,
+  scanPageEnd,
   sumCorpusIndexScans,
 } from "@/api/lib/legal-search/corpus-index-pagination";
 import { corpusSearchGroupToken } from "@/api/lib/legal-search/corpus-search-cursor";
@@ -721,6 +722,32 @@ describe("the scan is bounded by engine round trips", () => {
       expect(seen).toEqual(expectedIds);
     },
   );
+
+  // An empty round ends the scan, but the engine still counted hits after
+  // it: no cursor reaches them, so the page must not read as the end.
+  test("a round that returns nothing while the engine counts more is a stop", async () => {
+    engineHits = null;
+    responseBody = { num_hits: 40, hits: [], snippets: [] };
+
+    const page = await readCappedPage(10);
+
+    expect(page.pageRanked).toEqual([]);
+    expect(page.scan.roundCapHit).toBe(false);
+    expect(page).toMatchObject(
+      scanPageEnd({ type: "budget", budget: "engine" }),
+    );
+    expect(searchPageEnd(page)).toBe(SEARCH_PAGE_END.STOPPED);
+  });
+
+  test("a round that returns nothing when the engine counts nothing more is the end", async () => {
+    engineHits = null;
+    responseBody = { num_hits: 0, hits: [], snippets: [] };
+
+    const page = await readCappedPage(10);
+
+    expect(page.pageRanked).toEqual([]);
+    expect(searchPageEnd(page)).toBe(SEARCH_PAGE_END.COMPLETE);
+  });
 
   test("a scan that reached the end of the hit list offers no next window", async () => {
     engineHits = Array.from({ length: 40 }, (_, index) => ({
