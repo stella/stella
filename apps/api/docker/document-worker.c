@@ -44,6 +44,14 @@ int main(int argc, char **argv) {
         SCMP_SYS(chmod),
 #endif
         SCMP_SYS(fchmod), SCMP_SYS(fchmodat), SCMP_SYS(fchmodat2),
+        // Ownership changes can also clear the executable's file ID bits.
+#ifdef __NR_chown
+        SCMP_SYS(chown),
+#endif
+#ifdef __NR_lchown
+        SCMP_SYS(lchown),
+#endif
+        SCMP_SYS(fchown), SCMP_SYS(fchownat),
         SCMP_SYS(setxattr), SCMP_SYS(fsetxattr), SCMP_SYS(lsetxattr),
         SCMP_SYS(removexattr), SCMP_SYS(fremovexattr), SCMP_SYS(lremovexattr),
         SCMP_SYS(setuid), SCMP_SYS(setreuid), SCMP_SYS(setresuid),
