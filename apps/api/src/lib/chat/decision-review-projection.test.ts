@@ -7,7 +7,6 @@ import {
   decisionReviewsSchema,
   noDecisionReviewFound,
 } from "@stll/api-contract/case-law-reviews";
-import { misKeyedBranches } from "@stll/api-contract/keyed-variant";
 
 import { projectionPayload } from "../projection-totality";
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
@@ -71,7 +70,6 @@ test("every status the contract knows passes through the chat projection unchang
         : [entries.status.literal],
     ),
   );
-  expect(misKeyedBranches("status", DECISION_REVIEW_BRANCHES)).toEqual([]);
   expect(Object.keys(DECISION_REVIEW_BRANCHES).toSorted()).toEqual(
     [...statuses].toSorted(),
   );

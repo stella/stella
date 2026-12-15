@@ -1,14 +1,14 @@
 import * as v from "valibot";
 
+import { keyedUnion } from "@stll/api-contract/keyed-variant";
 import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 
-import { SEARCH_CASE_LAW_PROJECTION } from "../lib/chat/case-law-result-projections";
+import {
+  CASE_LAW_SEARCH_RESULT_BRANCHES,
+  SEARCH_CASE_LAW_BRANCHES,
+} from "../lib/chat/case-law-result-projections";
 
-const search = SEARCH_CASE_LAW_PROJECTION.options[1].pipe[0];
-const unavailable = v.object(
-  v.pick(SEARCH_CASE_LAW_PROJECTION.options[0].pipe[0], ["message", "hint"])
-    .entries,
-);
+const search = SEARCH_CASE_LAW_BRANCHES.page.pipe[0];
 const identityFields = [
   "decisionId",
   "court",
@@ -21,29 +21,43 @@ const identityFields = [
   "match",
   "textAvailability",
 ] as const;
-export const APP_SEARCH_SCHEMA = v.union([
-  unavailable,
-  v.object({
+/**
+ * The search answer the case-law app shows. It names every branch of the
+ * search projection, so a branch the projection gains fails to compile until
+ * the app decides on it.
+ */
+export const APP_SEARCH_SCHEMA = keyedUnion({
+  unavailable: v.object(
+    v.pick(SEARCH_CASE_LAW_BRANCHES.unavailable.pipe[0], ["message", "hint"])
+      .entries,
+  ),
+  // A read past its deadline: the model continues it, and the app shows the
+  // finished answer of that next call, not this partial one.
+  running: null,
+  page: v.object({
     ...v.pick(search, ["nextCursor", "headnotes"]).entries,
     results: v.array(
-      v.union([
-        v.object(
-          v.pick(search.entries.results.item.options[0].pipe[0], [
+      keyedUnion({
+        shown: v.object(
+          v.pick(CASE_LAW_SEARCH_RESULT_BRANCHES.shown.pipe[0], [
             ...identityFields,
             "snippet",
             "headnote",
             "keywords",
           ]).entries,
         ),
-        v.object(
-          v.pick(search.entries.results.item.options[1].pipe[0], [
+        withheld: v.object(
+          v.pick(CASE_LAW_SEARCH_RESULT_BRANCHES.withheld.pipe[0], [
             ...identityFields,
             "excerpt",
             "headnote",
             "keywords",
           ]).entries,
         ),
-      ]),
+      } satisfies Record<
+        keyof typeof CASE_LAW_SEARCH_RESULT_BRANCHES,
+        unknown
+      >),
     ),
     facets: v.nullable(
       v.object({
@@ -78,7 +92,7 @@ export const APP_SEARCH_SCHEMA = v.union([
       }),
     ),
   }),
-]);
+} satisfies Record<keyof typeof SEARCH_CASE_LAW_BRANCHES, unknown>);
 export const APP_RESOLVE_SCHEMA = legalResolveResponseSchema;
 
 export { CASE_LAW_COURT_CATALOG_PROJECTION as APP_COURT_CATALOG_SCHEMA } from "../lib/chat/case-law-court-catalog-projection";
