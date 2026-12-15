@@ -798,6 +798,7 @@ export const readCompatDecision = async ({
   } as const;
   switch (answer.type) {
     case "pending":
+    case "retry":
     case "unavailable":
       return {
         ...found,

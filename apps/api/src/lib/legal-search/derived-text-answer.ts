@@ -8,10 +8,11 @@ export type TextRead<Text> =
   { type: "read"; text: Text } | { type: "unavailable" } | { type: "not-read" };
 
 /**
- * A text that is not stored yet and still can be. Only a corpus whose texts
- * arrive after their records reads one, so only its readers answer it.
+ * A text a read did not settle and a later read still can: not stored yet
+ * (`pending`, only a corpus whose texts arrive after their records reads
+ * one), or changed or left unchecked while it was read (`retry`).
  */
-export type PendingText = { type: "pending" };
+export type UnsettledText = { type: "pending" } | { type: "retry" };
 
 type DerivedTextAnswer<Text> =
   { type: "text"; text: Text } | { type: "unavailable" } | { type: "withheld" };
@@ -28,14 +29,15 @@ export function derivedTextAnswer<Text>(
 ): DerivedTextAnswer<Text>;
 export function derivedTextAnswer<Text>(
   allowsDerivedAi: boolean,
-  read: TextRead<Text> | PendingText,
-): DerivedTextAnswer<Text> | PendingText;
+  read: TextRead<Text> | UnsettledText,
+): DerivedTextAnswer<Text> | UnsettledText;
 export function derivedTextAnswer<Text>(
   allowsDerivedAi: boolean,
-  read: TextRead<Text> | PendingText,
-): DerivedTextAnswer<Text> | PendingText {
+  read: TextRead<Text> | UnsettledText,
+): DerivedTextAnswer<Text> | UnsettledText {
   switch (read.type) {
     case "pending":
+    case "retry":
       return read;
     case "unavailable":
       return { type: "unavailable" };

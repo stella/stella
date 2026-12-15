@@ -29,6 +29,8 @@ import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdiction
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import type { PublisherMetadataConflict } from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
+import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
+import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
   DOCX_MIME_TYPE,
@@ -10941,7 +10943,6 @@ describe("OpenAI-compatible MCP tools", () => {
         documentAst: null,
         fulltext: null,
         documentUnavailable: true,
-        textIncompleteReason: "missing_text",
         source: { ...base.source, allowsDerivedAi: false },
       });
       const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
@@ -10952,6 +10953,44 @@ describe("OpenAI-compatible MCP tools", () => {
       });
       expect(items.at(0)?.decision).not.toHaveProperty("textWithheldReason");
     });
+
+    // Total over the reasons: a new one fails to compile until it has an
+    // answer.
+    const HELD_TEXT_ANSWERS = {
+      missing_text: {
+        textWithheldReason:
+          "The source licence does not permit AI use of the full text.",
+      },
+      text_changed: {
+        textUnavailableReason: expect.stringContaining("Read it again"),
+      },
+      gate_failed: {
+        textUnavailableReason: expect.stringContaining("Retry this decision"),
+      },
+    } satisfies Record<DecisionTextIncompleteReason, Record<string, unknown>>;
+
+    test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
+      "a text the completion check held back for %s answers that reason, not the body state",
+      async (reason) => {
+        const base = createReadDecisionResult();
+        readDecisionHandlerMock.mockResolvedValue({
+          ...base,
+          // What withheldDecisionRead leaves of a read it held back.
+          documentAst: null,
+          fulltext: null,
+          documentUnavailable: true,
+          bodyUnavailableReason: "unavailable",
+          textIncompleteReason: reason,
+          source: { ...base.source, allowsDerivedAi: false },
+        });
+        const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
+          parseToolPayload(await callRead()),
+        );
+        const decision = items.at(0)?.decision;
+        expect(decision).toMatchObject(HELD_TEXT_ANSWERS[reason]);
+        expect(decision).not.toHaveProperty("bodyUnavailableReason");
+      },
+    );
 
     test("a CLI built for a single-text response does not print this batch as empty text", async () => {
       // An older CLI rendered this tool as one text at `decision.text`; the

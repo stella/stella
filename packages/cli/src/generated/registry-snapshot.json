@@ -181,9 +181,9 @@
               "type": "string"
             },
             "textState": {
-              "examples": ["pending", "unavailable"],
+              "examples": ["pending", "retry", "unavailable"],
               "type": "string",
-              "description": "Why text is empty. pending: not stored yet, fetch again later; unavailable: this corpus has none. source_url opens the decision at the publisher."
+              "description": "Why text is empty. pending: not stored yet, fetch again later; retry: it changed during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher."
             },
             "wordingCheck": {
               "examples": [

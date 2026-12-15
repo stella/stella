@@ -6,6 +6,8 @@ import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
+import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
   SEARCH_PAGINATION_COMPLETE,
@@ -367,6 +369,7 @@ beforeEach(() => {
     documentAst: null,
     fulltext: "Rozsudek Nejvyššího soudu ze dne 1. 1. 2020.",
     source: { allowsDerivedAi: true },
+    textIncompleteReason: null,
     textWithheldReason: null,
   });
   resolveStatuteExpressionMock.mockReset();
@@ -1199,6 +1202,7 @@ describe("compat fetch reaching the public corpus", () => {
           documentUrl: "https://example.test/decision.pdf",
           fulltext: null,
           source: { allowsDerivedAi, adapterKey },
+          textIncompleteReason: null,
           textWithheldReason: null,
         });
 
@@ -1219,6 +1223,66 @@ describe("compat fetch reaching the public corpus", () => {
         expect(payload.text).toBe("");
         expect(payload.metadata?.textState).toBe(textState);
         expect(payload.source_url).toBe("https://example.test/decision");
+      });
+    },
+  );
+
+  // Total over the reasons: a new one fails to compile until it has an answer.
+  const HELD_FETCH_ANSWERS = {
+    missing_text: { type: "withheld" },
+    text_changed: { type: "read", textState: "retry" },
+    gate_failed: { type: "read", textState: "retry" },
+  } as const satisfies Record<
+    DecisionTextIncompleteReason,
+    { type: "withheld" } | { type: "read"; textState: string }
+  >;
+
+  test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
+    "a decision the completion check held back for %s answers that reason, not the body state",
+    async (reason) => {
+      await withCorpus(async () => {
+        readGatedDecisionMock.mockResolvedValue({
+          ...decisionHit,
+          id: DECISION_ID,
+          citationsFrom: [],
+          citationsTo: [],
+          citationsNextCursor: null,
+          // What withheldDecisionRead leaves of a read it held back.
+          documentAst: null,
+          documentPending: false,
+          documentReadFailed: false,
+          documentUnavailable: true,
+          bodyUnavailableReason: "unavailable",
+          fulltext: null,
+          source: { allowsDerivedAi: false, adapterKey: "cz-ns" },
+          textIncompleteReason: reason,
+          textWithheldReason: null,
+        });
+
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({
+              args: { id: `decision:${DECISION_ID}` },
+              context: callContext,
+            }),
+        });
+
+        const answer = HELD_FETCH_ANSWERS[reason];
+        switch (answer.type) {
+          case "withheld":
+            expect(payload.error?.code).toBe("permission_denied");
+            break;
+          case "read":
+            expect(payload.error).toBeUndefined();
+            expect(payload.metadata?.textState).toBe(answer.textState);
+            break;
+          default:
+            answer satisfies never;
+        }
       });
     },
   );
@@ -1294,6 +1358,7 @@ describe("compat fetch reaching the public corpus", () => {
         documentAst: null,
         fulltext: "Rozsudek",
         source: { allowsDerivedAi: false },
+        textIncompleteReason: null,
         textWithheldReason: "source_licence",
       });
 
@@ -1409,6 +1474,7 @@ describe("the law audience reaches no matter data", () => {
         citationsNextCursor: null,
         fulltext: texts.join("\n\n"),
         source: { allowsDerivedAi: true },
+        textIncompleteReason: null,
         textWithheldReason: null,
         documentAst: {
           version: 1,

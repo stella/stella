@@ -18,7 +18,6 @@ import {
   DECISION_BODY_UNAVAILABLE_REASON,
   decisionBodyAvailability,
 } from "@stll/api-contract/case-law-text-field";
-import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import {
   absentDecisionTextFields,
@@ -46,8 +45,8 @@ import type {
 } from "@/api/lib/case-law/public-subject";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type {
-  PendingText,
   TextRead,
+  UnsettledText,
 } from "@/api/lib/legal-search/derived-text-answer";
 
 type DecisionRead = Awaited<ReturnType<typeof readDecisionHandler>>;
@@ -489,20 +488,72 @@ export const decisionDocumentState = (
     : DECISION_DOCUMENT_STATE.unavailable;
 };
 
+/** What the completion check left of a read's text. */
+export const DECISION_TEXT_HOLD = {
+  /** The check passed: the read's own state answers. */
+  none: "none",
+  /** The text was there and its terms took it back. */
+  keptBack: "kept-back",
+  /** The text changed during the read; reading again answers it. */
+  changed: "changed",
+  /** The check itself failed; retrying answers it. */
+  checkFailed: "check-failed",
+} as const;
+
+export type DecisionTextHold =
+  (typeof DECISION_TEXT_HOLD)[keyof typeof DECISION_TEXT_HOLD];
+
+/**
+ * Why the completion check kept a read's text back, if it did. A read it kept
+ * back reports its body as unavailable, so its document state alone would
+ * answer a text its terms took back (`missing_text`: the row left
+ * publication or redistribution) as one that is not there.
+ */
+export const decisionTextHold = (
+  read: Pick<ReadableDecision, "textIncompleteReason" | "textWithheldReason">,
+): DecisionTextHold => {
+  if (read.textWithheldReason !== null) {
+    return DECISION_TEXT_HOLD.keptBack;
+  }
+  const reason = read.textIncompleteReason;
+  switch (reason) {
+    case null:
+      return DECISION_TEXT_HOLD.none;
+    case "missing_text":
+      return DECISION_TEXT_HOLD.keptBack;
+    case "text_changed":
+      return DECISION_TEXT_HOLD.changed;
+    case "gate_failed":
+      return DECISION_TEXT_HOLD.checkFailed;
+    default:
+      reason satisfies never;
+      return panic("Unhandled decision text incomplete reason");
+  }
+};
+
 /**
  * A decision's text as the read left it. The completion check strips a text
- * its terms keep back and names the reason; a missing text without one is
- * still to be stored (`pending`) or not held at all.
+ * its terms keep back or the read did not settle; a missing text without
+ * either is still to be stored (`pending`) or not held at all.
  */
 export const decisionTextRead = (
-  read: DecisionRead & {
-    textWithheldReason: DecisionTextWithheldReason | null;
-  },
+  read: DecisionRead &
+    Pick<ReadableDecision, "textIncompleteReason" | "textWithheldReason">,
   text: string | null,
   readsSharedCorpus: boolean,
-): TextRead<string> | PendingText => {
-  if (read.textWithheldReason !== null) {
-    return { type: "not-read" };
+): TextRead<string> | UnsettledText => {
+  const hold = decisionTextHold(read);
+  switch (hold) {
+    case DECISION_TEXT_HOLD.keptBack:
+      return { type: "not-read" };
+    case DECISION_TEXT_HOLD.changed:
+    case DECISION_TEXT_HOLD.checkFailed:
+      return { type: "retry" };
+    case DECISION_TEXT_HOLD.none:
+      break;
+    default:
+      hold satisfies never;
+      return panic("Unhandled decision text hold");
   }
   if (text !== null && text.trim().length > 0) {
     return { type: "read", text };

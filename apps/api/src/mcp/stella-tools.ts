@@ -52,7 +52,10 @@ import {
 } from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
 import {
   DECISION_DOCUMENT_STATE,
+  DECISION_TEXT_HOLD,
   decisionDocumentState,
+  type DecisionTextHold,
+  decisionTextHold,
   type readGatedDecisionWithDocument,
   readsSharedPublicLawCorpus,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
@@ -2427,6 +2430,17 @@ const DECISION_BODY_ABSENCE_TEXT = {
     "The publisher's judgment body is not available from this corpus; metadata and citations remain available.",
 } satisfies Record<DecisionBodyUnavailableReason, string>;
 
+/** A text the completion check did not settle, and what settles it. */
+const DECISION_TEXT_RETRY_TEXT = {
+  changed:
+    "The decision's text changed while it was read. Read it again; metadata and citations remain available.",
+  "check-failed":
+    "The decision's text could not be checked right now. Retry this decision later; metadata and citations remain available.",
+} satisfies Record<
+  Extract<DecisionTextHold, "changed" | "check-failed">,
+  string
+>;
+
 /** Keep AST text behavior while including the reader's plaintext fallback. */
 const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
   const resolved = resolvedDecisionBodyOf(read);
@@ -2479,8 +2493,20 @@ const decisionTextAbsence = (
   // The licence and the missing document are different answers, and a
   // caller that conflated them would retry one that will never change. A text
   // that is not there is never answered as one its licence keeps back.
+  const hold = decisionTextHold(read);
+  switch (hold) {
+    case DECISION_TEXT_HOLD.changed:
+    case DECISION_TEXT_HOLD.checkFailed:
+      return { textUnavailableReason: DECISION_TEXT_RETRY_TEXT[hold] };
+    case DECISION_TEXT_HOLD.keptBack:
+    case DECISION_TEXT_HOLD.none:
+      break;
+    default:
+      hold satisfies never;
+      return panic("Unhandled decision text hold");
+  }
   if (
-    read.textWithheldReason !== null ||
+    hold === DECISION_TEXT_HOLD.keptBack ||
     decisionDocumentState(read, readsSharedCorpus) !==
       DECISION_DOCUMENT_STATE.unavailable
   ) {
