@@ -426,17 +426,19 @@ describe("what a citation answers to", () => {
         chosenId: String(otherKind.id),
       }),
     ).toEqual({ type: "none" });
-    // A decision of unrecorded kind may be the judgment named.
-    const unrecorded = stored("21", "30 Cdo 3130/2021", {
-      country: second.country,
-      decisionTypeKind: null,
-    });
-    expect(
-      answerCitedReads(reads, [named, unrecorded], {
-        statedKind: judgmentStated,
-        chosenId: null,
-      }),
-    ).toMatchObject({ type: "candidates", candidates: [named, unrecorded] });
+    // A decision whose type names no one kind may be the judgment named.
+    for (const decisionTypeKind of [null, "other"] as const) {
+      const unnamed = stored("21", "30 Cdo 3130/2021", {
+        country: second.country,
+        decisionTypeKind,
+      });
+      expect(
+        answerCitedReads(reads, [named, unnamed], {
+          statedKind: judgmentStated,
+          chosenId: null,
+        }),
+      ).toMatchObject({ type: "candidates", candidates: [named, unnamed] });
+    }
     // A cut read may hold the judgment past where it stopped.
     const cut = stored("22", "30 Cdo 3130/2021", {
       country: second.country,

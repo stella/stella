@@ -20,10 +20,19 @@ import {
   statedDecisionTypesOf,
 } from "@/api/lib/case-law/decision-type-kind";
 
-test("a response kind is present only for classified publisher wording", () => {
+test("a response kind tells a type the table does not know from a known other one", () => {
   expect(classifiedDecisionTypeKind("nález")).toBe("finding");
-  expect(classifiedDecisionTypeKind("atypický akt")).toBeNull();
-  expect(classifiedDecisionTypeKind(null)).toBeNull();
+  for (const known of [
+    "přípis",
+    // A docket number in the type's place, and a list naming two forms.
+    "12 C 3/2020",
+    "nález,usnesení",
+  ]) {
+    expect(classifiedDecisionTypeKind(known)).toBe(DECISION_TYPE_KIND_OTHER);
+  }
+  for (const unknown of ["atypický akt", "atypický akt,usnesení", null]) {
+    expect(classifiedDecisionTypeKind(unknown)).toBeNull();
+  }
 });
 
 test("decision type comparison converges across casing and Unicode spellings", () => {
