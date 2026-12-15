@@ -8,6 +8,7 @@ import {
   type ObjectProperty,
   parseSync,
   type Program,
+  type TSType,
   visitorKeys,
 } from "oxc-parser";
 
@@ -170,6 +171,71 @@ export const walk = (
   };
   enter(root);
 };
+
+const TYPE_SYNTAX: Record<
+  | TSType["type"]
+  | "TSTypeAnnotation"
+  | "TSTypeParameterInstantiation"
+  | "TSTypeAliasDeclaration"
+  | "TSClassImplements"
+  | "TSInterfaceHeritage",
+  true
+> = {
+  TSAnyKeyword: true,
+  TSBigIntKeyword: true,
+  TSBooleanKeyword: true,
+  TSIntrinsicKeyword: true,
+  TSNeverKeyword: true,
+  TSNullKeyword: true,
+  TSNumberKeyword: true,
+  TSObjectKeyword: true,
+  TSStringKeyword: true,
+  TSSymbolKeyword: true,
+  TSUndefinedKeyword: true,
+  TSUnknownKeyword: true,
+  TSVoidKeyword: true,
+  TSArrayType: true,
+  TSConditionalType: true,
+  TSConstructorType: true,
+  TSFunctionType: true,
+  TSImportType: true,
+  TSIndexedAccessType: true,
+  TSInferType: true,
+  TSIntersectionType: true,
+  TSLiteralType: true,
+  TSMappedType: true,
+  TSNamedTupleMember: true,
+  TSTemplateLiteralType: true,
+  TSThisType: true,
+  TSTupleType: true,
+  TSTypeLiteral: true,
+  TSTypeOperator: true,
+  TSTypePredicate: true,
+  TSTypeQuery: true,
+  TSTypeReference: true,
+  TSUnionType: true,
+  TSParenthesizedType: true,
+  JSDocNullableType: true,
+  JSDocNonNullableType: true,
+  JSDocUnknownType: true,
+  TSTypeAnnotation: true,
+  TSTypeParameterInstantiation: true,
+  TSTypeAliasDeclaration: true,
+  TSClassImplements: true,
+  TSInterfaceHeritage: true,
+};
+
+/**
+ * Syntax that only names types, as TypeScript's `isTypeNode` and type
+ * aliases cover it: annotations, type arguments, aliases and heritage
+ * clauses (a class's `extends` expression included). Type parameter names,
+ * interface members and enum members are not type syntax.
+ */
+export const isTypeSyntax = (node: Node, parent: Node | undefined): boolean =>
+  Object.hasOwn(TYPE_SYNTAX, node.type) ||
+  ((parent?.type === "ClassDeclaration" ||
+    parent?.type === "ClassExpression") &&
+    parent.superClass === node);
 
 /**
  * Every node's parent below `root`, built in one walk. oxc nodes carry no
