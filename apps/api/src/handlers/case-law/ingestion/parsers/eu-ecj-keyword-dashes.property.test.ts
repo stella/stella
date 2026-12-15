@@ -6,6 +6,7 @@ import { gunzipSync } from "node:zlib";
 
 import {
   ecjKeywordSpacingNeedsVerbatim,
+  KEYWORD_JOINING_WORDS,
   parseEcjDecisionHtml as uncheckedParseEcjDecisionHtml,
 } from "@stll/case-law-parsers/eu-ecj";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -40,9 +41,13 @@ const SEPARATING_DASHES = ["–", "—"] as const;
 /** Hyphen, non-breaking hyphen, figure dash, horizontal bar. */
 const AMBIGUOUS_DASHES = ["‐", "‑", "‒", "―"] as const;
 
+const JOINING_WORDS = new Set([...KEYWORD_JOINING_WORDS.values()].flat());
+
 /**
- * Keywords as the Court prints them, capitalised, some with a hyphen-like
- * character inside a word, which never has a space on both sides.
+ * Keywords as the Court prints them, in either case, some with a hyphen-like
+ * character inside a word, which never has a space on both sides. A keyword
+ * opening with a word for "and" or "or" is left out: after a hyphen-like
+ * character it may begin the second half of a suspended compound.
  */
 const keyword = fc.oneof(
   fc.constantFrom(
@@ -56,9 +61,10 @@ const keyword = fc.oneof(
   ),
   fc
     .stringMatching(
-      /^[A-ZĂÂÎȘȚ(][A-Za-zĂÂÎȘȚăâîșț0-9 ,.()/]{0,30}[A-Za-zăâîșț.]$/u,
+      /^[A-Za-zĂÂÎȘȚăâîșț(][A-Za-zĂÂÎȘȚăâîșț0-9 ,.()/]{0,30}[A-Za-zăâîșț.]$/u,
     )
-    .map((text) => text.replaceAll(/\s+/gu, " ")),
+    .map((text) => text.replaceAll(/\s+/gu, " "))
+    .filter((text) => !JOINING_WORDS.has(text.split(" ")[0] ?? "")),
 );
 
 test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", () => {
@@ -115,6 +121,26 @@ test("a Finnish suspended hyphen between spaces stays inside its keyword and is 
     keywords: [`Henkilötietojen suoja ‑ ${nbspCompound.replaceAll(NBSP, " ")}`],
     keptWhole: true,
   });
+});
+
+test("a lower-case Latin term after the separator is a keyword, also where its first word means 'and' elsewhere", () => {
+  for (const term of [
+    "ne bis in idem",
+    "ex officio",
+    "ad hoc",
+    "pro rata",
+    "a fortiori",
+    "e contrario",
+    "in dubio pro reo",
+    "et al.",
+  ]) {
+    expect(
+      chainOf(`(Cooperare judiciară${NBSP}‑ ${term}${NBSP}‑ Competență)`),
+    ).toEqual({
+      keywords: ["Cooperare judiciară", term, "Competență"],
+      keptWhole: false,
+    });
+  }
 });
 
 test("an en or em dash splits a chain in either spacing, a hyphen-like character only as its one separator in the Court's spacing, and a hyphen-minus never", () => {

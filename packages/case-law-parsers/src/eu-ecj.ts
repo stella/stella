@@ -721,11 +721,54 @@ const SPACED_AMBIGUOUS_DASH = new RegExp(
 );
 
 /**
- * A short lower-case word: what joins the halves of a suspended compound
- * (`ja`, `tai`, `és`, `und`, `och`, `et`) rather than the start of a keyword,
- * which the Court capitalises.
+ * The words for "and" and "or" in the Court's languages: what joins the
+ * halves of a suspended compound (`Privacy Shield ‑ ja Safe Harbour
+ * ‑järjestely`). The one list of them; nothing else names these words.
+ *
+ * `a`, `e`, `in` and `et` also open Latin terms the Court prints in lower
+ * case (`a fortiori`, `e contrario`, `in dubio pro reo`, `et al.`). The word
+ * alone therefore never decides: see {@link SUSPENDED_HALF}.
  */
-const CONJUNCTION_FORM = /^\p{Ll}{1,3}(?=\s)/u;
+export const KEYWORD_JOINING_WORDS: ReadonlyMap<string, readonly string[]> =
+  new Map([
+    ["bg", ["и", "или"]],
+    ["cs", ["a", "i", "nebo", "či"]],
+    ["da", ["og", "eller"]],
+    ["de", ["und", "oder"]],
+    ["el", ["και", "ή"]],
+    ["en", ["and", "or"]],
+    ["es", ["y", "e", "o", "u"]],
+    ["et", ["ja", "ning", "või"]],
+    ["fi", ["ja", "sekä", "tai"]],
+    ["fr", ["et", "ou"]],
+    ["ga", ["agus", "nó"]],
+    ["hr", ["i", "ili"]],
+    ["hu", ["és", "vagy"]],
+    ["it", ["e", "ed", "o", "od"]],
+    ["lt", ["ir", "ar", "arba"]],
+    ["lv", ["un", "vai"]],
+    ["mt", ["u", "jew"]],
+    ["nl", ["en", "of"]],
+    ["pl", ["i", "oraz", "lub", "albo"]],
+    ["pt", ["e", "ou"]],
+    ["ro", ["și", "sau"]],
+    ["sk", ["a", "i", "alebo"]],
+    ["sl", ["in", "ali"]],
+    ["sv", ["och", "eller"]],
+  ]);
+
+const JOINING_WORD = new RegExp(
+  `^(?:${[...new Set([...KEYWORD_JOINING_WORDS.values()].flat())].join("|")})\\s`,
+  "u",
+);
+
+/**
+ * The first half of a suspended compound left open: a hyphen-like character
+ * after a space and directly before a letter, as in `Harbour ‑järjestely`.
+ * A Latin term never carries one, so a joining word followed by it is a
+ * compound and a joining word without it is the start of a keyword.
+ */
+const SUSPENDED_HALF = new RegExp(`\\s${AMBIGUOUS_KEYWORD_DASH}\\p{L}`, "u");
 
 /** A hyphen-like character between spaces, an ordinary one before it. */
 const SPACED_AMBIGUOUS_DASH_AFTER_SPACE = new RegExp(
@@ -764,11 +807,16 @@ const keywordSeparatorOf = (
   const matches = Array.from(inner.matchAll(SPACED_AMBIGUOUS_DASH));
   const spaced = matches.map(([dash]) => dash);
   // A suspended compound reads `Privacy Shield ‑ ja Safe Harbour ‑järjestely`
-  // with the same spacing as a separator; what follows tells them apart only
-  // when it is a keyword's start, not a joining word.
-  const joinsCompound = matches.some(({ 0: dash, index }) =>
-    CONJUNCTION_FORM.test(inner.slice(index + dash.length)),
-  );
+  // with the same spacing as a separator. The segment after such a hyphen,
+  // up to the next one, is a compound's second half when it opens with a
+  // joining word and leaves a half open, and the start of a keyword otherwise.
+  const joinsCompound = matches.some(({ 0: dash, index }, position) => {
+    const segment = inner.slice(
+      index + dash.length,
+      matches.at(position + 1)?.index ?? inner.length,
+    );
+    return JOINING_WORD.test(segment) && SUSPENDED_HALF.test(segment);
+  });
   if (KEYWORD_SEPARATOR.test(inner)) {
     return { separator: KEYWORD_SEPARATOR, keptWhole: spaced.length > 0 };
   }

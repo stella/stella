@@ -1500,7 +1500,7 @@ const buildPendingVariant = async ({
       continue;
     }
     if (decision.plainTextOutcome.type === "accepted") {
-      return decision;
+      return countKeptWholeChain(decision);
     }
     lastFailure = decision;
   }
@@ -2001,6 +2001,47 @@ const formexObservationDetail = (parts: SourceRawParts) => {
   return OBSERVATION_DETAIL.COMPLETE;
 };
 
+/**
+ * Built decisions whose keyword chain was kept whole at a spaced hyphen-like
+ * character that may be a separator or part of a keyword, so the chain can be
+ * read by hand. A build is not yet a kept document: a manifestation can be
+ * passed over for the next one, and a refresh can be refused on identity.
+ * The count is taken where a decision leaves this adapter accepted.
+ */
+const keptWholeChains = new WeakMap<
+  IngestionResult,
+  { celex: string; language: string }
+>();
+
+/** Count a kept-whole keyword chain once, for an accepted decision. */
+const countKeptWholeChain = <T extends IngestionResult | undefined>(
+  decision: T,
+): T => {
+  const chain =
+    decision === undefined ? undefined : keptWholeChains.get(decision);
+  if (
+    decision !== undefined &&
+    chain !== undefined &&
+    decision.plainTextOutcome.type === "accepted"
+  ) {
+    keptWholeChains.delete(decision);
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.keyword_chain_kept_whole",
+      { adapterKey: ADAPTER_KEYS.EU_ECJ, ...chain },
+    );
+  }
+  return decision;
+};
+
+const countKeptWholeReparse = <T extends StoredRawReparseOutcome>(
+  outcome: T,
+): T => {
+  if (outcome.type === "parsed") {
+    countKeptWholeChain(outcome.result);
+  }
+  return outcome;
+};
+
 const attachPendingEcjPartOutcome = (
   decision: IngestionResult,
   parts: SourceRawParts,
@@ -2114,19 +2155,6 @@ const ecjDecisionFromParts = ({
   if (!fulltext) {
     return undefined;
   }
-  // Counted for the document this read keeps, once: a spaced hyphen-like
-  // character that may be a separator or part of a keyword stays inside it,
-  // so the chain can be read by hand.
-  if (keywordChainKeptWhole) {
-    getIngestionDiagnosticsSink().warn(
-      "case_law.ingestion.keyword_chain_kept_whole",
-      {
-        adapterKey: ADAPTER_KEYS.EU_ECJ,
-        celex,
-        language,
-      },
-    );
-  }
 
   const judges = facts === undefined ? [] : noticeJudges(facts);
   const converterVersion = ecjConverterVersion(html);
@@ -2234,7 +2262,11 @@ const ecjDecisionFromParts = ({
     },
     EU_ECJ_METADATA_URL_SCHEMA,
   );
-  return attachPendingEcjPartOutcome(decision, parts);
+  const built = attachPendingEcjPartOutcome(decision, parts);
+  if (keywordChainKeptWhole) {
+    keptWholeChains.set(built, { celex, language });
+  }
+  return built;
 };
 
 /**
@@ -2438,15 +2470,17 @@ export const reparseEcjQuarantine = (
     };
   }
   const decisionType = ecjDecisionType(binding);
-  return reparseStoredRaw(
-    {
-      ...stored,
-      ecli,
-      decisionDate,
-      decisionType,
-      metadata: { celex, ecli, decisionDate, decisionType },
-    },
-    parts,
+  return countKeptWholeReparse(
+    reparseStoredRaw(
+      {
+        ...stored,
+        ecli,
+        decisionDate,
+        decisionType,
+        metadata: { celex, ecli, decisionDate, decisionType },
+      },
+      parts,
+    ),
   );
 };
 
@@ -2587,7 +2621,7 @@ export const refreshEcjStoredFormex = async ({
   }
   return {
     type: "refreshed",
-    decision: reparsed.result,
+    decision: countKeptWholeChain(reparsed.result),
     formexShape: fetched.formex.startsWith(FORMEX_ARCHIVE_PREFIX)
       ? "archive"
       : "xml",
@@ -3799,7 +3833,7 @@ export const buildDecision = async (
   binding: SparqlResult,
   signal: AbortSignal,
 ): Promise<IngestionResult | undefined> =>
-  await buildLiveDecision({ binding, signal });
+  countKeptWholeChain(await buildLiveDecision({ binding, signal }));
 
 // -- Date helpers --
 
@@ -5458,7 +5492,7 @@ export const euEcjAdapter = defineSourceAdapter({
   pageTimeoutMs: ECJ_PAGE_TIMEOUT,
   // One stored payload is one language variant of one decision, so a stored
   // manifestation maps back to exactly the row it was stored for.
-  reparseStoredRaw,
+  reparseStoredRaw: (stored) => countKeptWholeReparse(reparseStoredRaw(stored)),
 
   /**
    * The publisher lists a date range independently of the crawl cursor, so

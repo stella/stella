@@ -870,7 +870,57 @@ const variantDecisions = async (walk: "crawl" | "celex" | "reconciliation") => {
 describe("language variant completion", () => {
   afterEach(() => {
     testFetchState.restore();
+    mock.restore();
   });
+
+  test.each(["crawl", "celex", "reconciliation"] as const)(
+    "%s counts a kept-whole keyword chain only on the manifestation it keeps",
+    async (walk) => {
+      const rejectedId = "5f978357-b5e4-11ee-b164-01aa75ed71a1.0005.05";
+      const rejectedBinding = withManifestation(
+        {
+          ...firstFixtureBinding,
+          ecli: {
+            ...firstFixtureBinding.ecli,
+            value: String.raw`{\rtf1 ECLI:EU:C:}`,
+          },
+        },
+        { cellarLanguage: "ENG", manifestationId: rejectedId },
+      );
+      installSparqlMock({
+        bindings: [rejectedBinding, enBinding],
+        served: [EN_MANIFESTATION_ID],
+      });
+      // The passed-over manifestation states a chain that stays whole.
+      const keptWholeHtml = shortDocumentHtml.replace(
+        "<body>",
+        '<body><p class="coj-index">(Privacy Shield ‑ ja Safe Harbour ‑järjestely)</p>',
+      );
+      const servedFetch = globalThis.fetch;
+      testFetchState.set(
+        asFetchMock((input, init) =>
+          requestUrl(input).endsWith(rejectedId)
+            ? Promise.resolve(
+                new Response(keptWholeHtml, {
+                  headers: { "Content-Type": "text/html" },
+                }),
+              )
+            : servedFetch(input, init),
+        ),
+      );
+      const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+      const decisions = await variantDecisions(walk);
+      expect(
+        decisions.map(({ plainTextOutcome }) => plainTextOutcome.type),
+      ).toEqual(["accepted"]);
+      expect(
+        warn.mock.calls.filter(
+          ([message]) =>
+            message === "case_law.ingestion.keyword_chain_kept_whole",
+        ),
+      ).toEqual([]);
+    },
+  );
 
   test.each(["crawl", "celex", "reconciliation"] as const)(
     "%s returns only the accepted manifestation after a rejection",
