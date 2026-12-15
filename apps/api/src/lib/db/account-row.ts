@@ -482,7 +482,7 @@ export const readNotificationEmailAccount = async (
  */
 export const turnOffEmailNotifications = async (
   userId: SafeId<"user">,
-  database: Pick<typeof rootDb, "update"> = rootDb,
+  database: Pick<typeof rootDb, "update"> | undefined = rootDb,
 ): Promise<boolean> => {
   const rows = await database
     .update(user)

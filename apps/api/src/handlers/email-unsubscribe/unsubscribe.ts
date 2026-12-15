@@ -67,7 +67,10 @@ const turnOff = {
   email_notifications: turnOffEmailNotifications,
 } as const satisfies Record<
   EmailUnsubscribeSetting,
-  (userId: SafeId<"user">) => Promise<boolean>
+  (
+    userId: SafeId<"user">,
+    database: SettingsDatabase | undefined,
+  ) => Promise<boolean>
 >;
 
 const config = {
@@ -83,35 +86,46 @@ const config = {
   ),
 } satisfies TokenHandlerConfig;
 
+type SettingsDatabase = NonNullable<
+  Parameters<typeof turnOffEmailNotifications>[1]
+>;
+
 /**
  * Turns notification emails off for the person a signed link names, without
  * a session: the email's own link and a mail client's unsubscribe button both
  * land here. Repeating it is harmless.
  */
-const unsubscribeFromEmail = createSafeTokenHandler(
-  config,
-  (raw) =>
-    verifyUnsubscribeCaller(raw, {
-      key: deriveSigningKey("emailUnsubscribe"),
-      now: Temporal.Now.instant().epochMilliseconds,
-    }),
-  async function* ({ caller }) {
-    if (caller.status === "expired") {
-      return Result.ok(unsubscribeOutcome("expired"));
-    }
-    yield* Result.await(
-      Result.tryPromise({
-        try: async () => await turnOff[caller.setting](caller.userId),
-        catch: () =>
-          new HandlerError({
-            status: 503,
-            code: "service_unavailable",
-            message: "Your email settings could not be saved. Try again.",
-          }),
+export const createUnsubscribeFromEmail = ({
+  database,
+}: {
+  /** Where the setting is written; the owner connection unless a test says. */
+  database?: SettingsDatabase;
+} = {}) =>
+  createSafeTokenHandler(
+    config,
+    (raw) =>
+      verifyUnsubscribeCaller(raw, {
+        key: deriveSigningKey("emailUnsubscribe"),
+        now: Temporal.Now.instant().epochMilliseconds,
       }),
-    );
-    return Result.ok(unsubscribeOutcome("unsubscribed"));
-  },
-);
+    async function* ({ caller }) {
+      if (caller.status === "expired") {
+        return Result.ok(unsubscribeOutcome("expired"));
+      }
+      yield* Result.await(
+        Result.tryPromise({
+          try: async () =>
+            await turnOff[caller.setting](caller.userId, database),
+          catch: () =>
+            new HandlerError({
+              status: 503,
+              code: "service_unavailable",
+              message: "Your email settings could not be saved. Try again.",
+            }),
+        }),
+      );
+      return Result.ok(unsubscribeOutcome("unsubscribed"));
+    },
+  );
 
-export default unsubscribeFromEmail;
+export default createUnsubscribeFromEmail();

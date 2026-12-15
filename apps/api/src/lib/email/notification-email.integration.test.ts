@@ -5,7 +5,7 @@ import { Temporal } from "@stll/time";
 
 import { user } from "@/api/db/auth-schema";
 import { entities, notifications } from "@/api/db/schema";
-import unsubscribeFromEmail from "@/api/handlers/email-unsubscribe/unsubscribe";
+import { createUnsubscribeFromEmail } from "@/api/handlers/email-unsubscribe/unsubscribe";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
@@ -30,6 +30,7 @@ import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
 import { taskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -43,6 +44,9 @@ type WorkerDatabase = Parameters<typeof createNotificationEmailDeps>[0];
 type RlsDatabase = NonNullable<
   Parameters<typeof createNotificationEmailDeps>[1]["rlsDatabase"]
 >;
+type SettingsDatabase = NonNullable<
+  NonNullable<Parameters<typeof createUnsubscribeFromEmail>[0]>["database"]
+>;
 type ReadingDatabase = Parameters<typeof readNotificationEmailAccount>[0];
 
 const API_BASE = "https://api.example.test";
@@ -53,15 +57,7 @@ const now = Temporal.Now.instant().epochMilliseconds;
 
 let testDb: TestDatabase;
 let ids: TestIds;
-const server = serveForTest(
-  createHttpApp({
-    routes: routes(
-      { "/email-unsubscribe/:token": { POST: unsubscribeFromEmail } },
-      { prefix: "/public" },
-    ),
-    middleware: [errorBoundary],
-  }),
-);
+let server: TestServer;
 const tasks: SafeId<"entity">[] = [];
 const filed: SafeId<"notification">[] = [];
 const sent: NotificationEmail[] = [];
@@ -69,6 +65,21 @@ const sent: NotificationEmail[] = [];
 beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
+  server = serveForTest(
+    createHttpApp({
+      routes: routes(
+        {
+          "/email-unsubscribe/:token": {
+            POST: createUnsubscribeFromEmail({
+              database: asTestRaw<SettingsDatabase>(testDb),
+            }),
+          },
+        },
+        { prefix: "/public" },
+      ),
+      middleware: [errorBoundary],
+    }),
+  );
   ids = fixture.ids;
 });
 
