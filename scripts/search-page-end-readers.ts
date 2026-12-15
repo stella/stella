@@ -3,17 +3,20 @@
 // page's reach decides it again and can drift from the owner, so every other
 // reader asks an owner.
 //
-// The check runs on the type checker, not on names: an outcome is any value
-// whose type is shaped as one of the contract's outcomes, a reach or a kind
-// is any value whose type holds only the contract's reach or kind literals,
-// and the contract's constants are resolved as symbols. Aliases, reassigned
-// variables, defaults, `??`, bracket or template keys and helper returns keep
-// those types, so a decision reached through them is still seen. A value may
-// move into a slot of its own type or into an owner; it may not widen into a
-// type that can be compared freely, which is how a helper would hide a read.
+// The check runs on the type checker and matches by declaration: an outcome
+// is a value whose `type` property resolves to a property the contract's
+// outcome constants declare, and a read is any access whose property
+// resolves to one of those declarations or to a member of
+// `SEARCH_PAGE_REACH`. Generics, spreads, intersections and aliases keep the
+// declarations, so a read through them is still seen. A reach is a string
+// with no declaration of its own, so a reach value is any value whose type
+// holds only the contract's reach literals. A value may move into a slot of
+// its own type or into an owner; it may not widen into a type that can be
+// compared freely, and hiding one from the checker (`as any`, a computed key)
+// counts as a read.
 
 import { panic } from "better-result";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import * as ts from "tsrs/ast";
 import {
@@ -23,6 +26,7 @@ import {
   type Symbol as CompilerSymbol,
   type Type,
 } from "tsrs/async";
+import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -31,17 +35,20 @@ import { createProgram } from "../packages/scripts/src/typescript-program.ts";
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 export const SEARCH_CONTRACT_FILE = "packages/api-contract/src/search.ts";
+const CONTRACT_PACKAGE = "@stll/api-contract";
+const CONTRACT_PACKAGE_DIRECTORY = "packages/api-contract";
+
+/** The contract's outcome unions; every member is an exported constant. */
+const OUTCOME_UNIONS = [
+  "CaseLawSearchPaginationOutcome",
+  "ToolSearchPaginationOutcome",
+] as const;
 
 /**
- * The projects that read search pages. The published CLI cannot import the
- * private contract; scripts/cli-page-end.test.ts binds its copy instead.
+ * Packages that depend on the contract but are not loaded, and why. Every
+ * other dependent is loaded with its own tsconfig.
  */
-const SEARCH_PAGE_END_PROJECTS = [
-  "apps/api/tsconfig.json",
-  "apps/web/tsconfig.json",
-  "apps/mobile/tsconfig.json",
-  "packages/mcp-apps/tsconfig.json",
-] as const;
+const EXCLUDED_DEPENDENTS: Readonly<Record<string, string>> = {};
 
 /**
  * Every file that may decide a page's end itself, with how many lines of
@@ -80,10 +87,11 @@ const READ_KINDS = {
   DECIDED: "decides on a reach or an outcome kind",
   WIDENED:
     "widens a reach or an outcome kind into a type it can be compared as",
-  ALIASED:
-    "aliases an outcome constant's kind, which hides where it is compared",
+  ALIASED: "aliases a page-end constant, which hides where it is compared",
   OUTCOME_COMPARED: "compares or tests an outcome object",
   OUTCOME_WIDENED: "passes an outcome where its kind is readable untyped",
+  ESCAPED:
+    "hides a page-end value from the checker (any, unknown or a computed key)",
 } as const;
 
 type ReadKind = keyof typeof READ_KINDS;
@@ -103,7 +111,14 @@ const VALUE_KINDS = {
 
 type ValueKind = (typeof VALUE_KINDS)[keyof typeof VALUE_KINDS];
 
-type ContractSymbols = {
+/** What the contract declares, each declaration named by its location. */
+type ContractDeclarations = {
+  /** Every property of every outcome constant. */
+  readonly outcomeProperties: ReadonlySet<string>;
+  /** The members of `SEARCH_PAGE_REACH`. */
+  readonly reachProperties: ReadonlySet<string>;
+  /** `SEARCH_PAGE_REACH` and every outcome constant. */
+  readonly constants: ReadonlySet<string>;
   readonly reachValues: ReadonlySet<string>;
   /**
    * Reach values another contract union also uses: `scan_budget` is a
@@ -112,11 +127,14 @@ type ContractSymbols = {
    */
   readonly sharedReachValues: ReadonlySet<string>;
   readonly kindValues: ReadonlySet<string>;
-  /** Every property an outcome in the contract union has. */
-  readonly outcomeKeys: ReadonlySet<string>;
-  /** `SEARCH_PAGE_REACH.*` and each outcome constant's `type`. */
-  readonly constantMembers: ReadonlySet<number>;
+  /** Every value an outcome constant's properties hold. */
+  readonly outcomeValues: ReadonlySet<string>;
+  /** The names of every property the two sets above declare. */
+  readonly memberNames: ReadonlySet<string>;
 };
+
+/** Where a declaration is, the same for every copy of a file a program loads. */
+type DeclarationKey = (node: ts.Node) => string;
 
 const exportedSymbol = (
   exports: ReadonlyMap<string, CompilerSymbol>,
@@ -139,10 +157,59 @@ const stringLiteralsOf = async (type: Type): Promise<string[]> => {
   ).flat();
 };
 
+const declarationKeysOf = async (
+  symbol: CompilerSymbol,
+  keyOf: DeclarationKey,
+): Promise<string[]> =>
+  await Promise.all(
+    symbol.declarations.map(async (handle) =>
+      keyOf(
+        (await handle.resolve()) ??
+          panic(`A declaration of ${symbol.name} did not resolve`),
+      ),
+    ),
+  );
+
+const unionMembers = async (type: Type): Promise<readonly Type[]> =>
+  type.isUnionType() ? await type.getTypes() : [type];
+
+type ContractScratch = {
+  outcomeProperties: Set<string>;
+  reasonValues: Set<string>;
+  kindValues: Set<string>;
+  memberNames: Set<string>;
+};
+
+/** Records an outcome constant's properties and the values they hold. */
+const recordOutcomeConstant = async (
+  checker: Checker,
+  {
+    type,
+    keyOf,
+    scratch,
+  }: { type: Type; keyOf: DeclarationKey; scratch: ContractScratch },
+) => {
+  for (const property of await type.getProperties()) {
+    scratch.memberNames.add(property.name);
+    for (const key of await declarationKeysOf(property, keyOf)) {
+      scratch.outcomeProperties.add(key);
+    }
+    const values = await stringLiteralsOf(
+      await checker.getTypeOfSymbol(property),
+    );
+    const into =
+      property.name === "type" ? scratch.kindValues : scratch.reasonValues;
+    for (const value of values) {
+      into.add(value);
+    }
+  }
+};
+
 const resolveContract = async (
   checker: Checker,
   contractPath: string,
-): Promise<ContractSymbols> => {
+  keyOf: DeclarationKey,
+): Promise<ContractDeclarations> => {
   const moduleSymbol =
     (await checker.getSymbolOfSourceFile(contractPath)) ??
     panic(`${contractPath} has no module symbol`);
@@ -152,77 +219,72 @@ const resolveContract = async (
       symbol,
     ]),
   );
-  const outcome = await checker.getDeclaredTypeOfSymbol(
-    exportedSymbol(exports, "CaseLawSearchPaginationOutcome"),
-  );
-  const reachType = await checker.getDeclaredTypeOfSymbol(
-    exportedSymbol(exports, "SearchPageReach"),
-  );
-  const reachConstantType = await checker.getTypeOfSymbol(
-    exportedSymbol(exports, "SEARCH_PAGE_REACH"),
-  );
-  const constantMembers = new Set<number>(
-    (await reachConstantType.getProperties()).map(({ id }) => id),
-  );
-  const kindValues = new Set<string>();
-  const reasonValues = new Set<string>();
-  const outcomeKeys = new Set<string>();
-  for (const member of outcome.isUnionType()
-    ? await outcome.getTypes()
-    : [outcome]) {
-    for (const { name } of await member.getProperties()) {
-      outcomeKeys.add(name);
-    }
-    const kind =
-      (await member.getProperty("type")) ??
-      panic("An outcome in the contract union has no `type`");
-    for (const value of await stringLiteralsOf(
-      await checker.getTypeOfSymbol(kind),
+  const outcomeMembers = new Set<number>();
+  for (const union of OUTCOME_UNIONS) {
+    for (const member of await unionMembers(
+      await checker.getDeclaredTypeOfSymbol(exportedSymbol(exports, union)),
     )) {
-      kindValues.add(value);
-    }
-    const reason = await member.getProperty("reason");
-    if (reason !== undefined) {
-      for (const value of await stringLiteralsOf(
-        await checker.getTypeOfSymbol(reason),
-      )) {
-        reasonValues.add(value);
-      }
+      outcomeMembers.add(member.id);
     }
   }
-  const reachValues = new Set(await stringLiteralsOf(reachType));
-  // Each exported outcome constant: its `type` member is the kind a reader
-  // compares against.
+  const scratch: ContractScratch = {
+    outcomeProperties: new Set(),
+    reasonValues: new Set(),
+    kindValues: new Set(),
+    memberNames: new Set(),
+  };
+  const constants = new Set<string>();
+  const constantTypes = new Set<number>();
   for (const symbol of exports.values()) {
     const declaration = await symbol.valueDeclaration?.resolve();
     if (declaration === undefined || !ts.isVariableDeclaration(declaration)) {
       continue;
     }
     const type = await checker.getTypeOfSymbol(symbol);
-    if (!type.isObjectType()) {
+    if (!outcomeMembers.has(type.id)) {
       continue;
     }
-    const properties = await type.getProperties();
-    const kind = properties.find(({ name }) => name === "type");
-    if (
-      kind === undefined ||
-      !properties.every(({ name }) => outcomeKeys.has(name))
-    ) {
-      continue;
-    }
-    const kindType = await checker.getTypeOfSymbol(kind);
-    if (kindType.isStringLiteralType() && kindValues.has(kindType.value)) {
-      constantMembers.add(kind.id);
+    constants.add(keyOf(declaration));
+    constantTypes.add(type.id);
+    await recordOutcomeConstant(checker, { type, keyOf, scratch });
+  }
+  if ([...outcomeMembers].some((id) => !constantTypes.has(id))) {
+    return panic(
+      `An outcome in ${OUTCOME_UNIONS.join(" or ")} is not an exported constant of ${SEARCH_CONTRACT_FILE}`,
+    );
+  }
+  const reachConstant = exportedSymbol(exports, "SEARCH_PAGE_REACH");
+  const reachDeclaration =
+    (await reachConstant.valueDeclaration?.resolve()) ??
+    panic("SEARCH_PAGE_REACH has no declaration");
+  constants.add(keyOf(reachDeclaration));
+  const reachProperties = new Set<string>();
+  for (const member of await (
+    await checker.getTypeOfSymbol(reachConstant)
+  ).getProperties()) {
+    scratch.memberNames.add(member.name);
+    for (const key of await declarationKeysOf(member, keyOf)) {
+      reachProperties.add(key);
     }
   }
+  const reachValues = new Set(
+    await stringLiteralsOf(
+      await checker.getDeclaredTypeOfSymbol(
+        exportedSymbol(exports, "SearchPageReach"),
+      ),
+    ),
+  );
   return {
+    outcomeProperties: scratch.outcomeProperties,
+    reachProperties,
+    constants,
     reachValues,
     sharedReachValues: new Set(
-      [...reachValues].filter((value) => reasonValues.has(value)),
+      [...reachValues].filter((value) => scratch.reasonValues.has(value)),
     ),
-    kindValues,
-    outcomeKeys,
-    constantMembers,
+    kindValues: scratch.kindValues,
+    outcomeValues: new Set([...scratch.kindValues, ...scratch.reasonValues]),
+    memberNames: scratch.memberNames,
   };
 };
 
@@ -231,45 +293,90 @@ const NULLISH_TYPES: ReadonlySet<string> = new Set([
   "undefined",
   "void",
 ]);
-const OPAQUE_TYPES: ReadonlySet<string> = new Set([
-  "any",
-  "unknown",
-  "never",
-  "error",
-]);
 
 const isIntrinsicIn = (type: Type, names: ReadonlySet<string>): boolean =>
   type.isIntrinsicType() && names.has(type.intrinsicName);
 
-const isObjectLike = (type: Type): boolean =>
-  type.isObjectType() || type.isUnionType() || type.isIntersectionType();
-
 /** One answer per type: the checker interns types, so an id names one. */
-const memoByType = <T>(compute: (type: Type) => Promise<T>) => {
-  const memo = new Map<number, Promise<T>>();
-  return async (type: Type): Promise<T> => {
-    const known = memo.get(type.id);
+const memoById = <TKey extends { readonly id: number }, TValue>(
+  compute: (key: TKey) => Promise<TValue>,
+) => {
+  const memo = new Map<number, Promise<TValue>>();
+  return async (key: TKey): Promise<TValue> => {
+    const known = memo.get(key.id);
     if (known !== undefined) {
       return await known;
     }
-    const computed = compute(type);
-    memo.set(type.id, computed);
+    const computed = compute(key);
+    memo.set(key.id, computed);
     return await computed;
   };
 };
 
 type TypeClassifier = {
+  /** Whether a symbol is declared by one of the given contract declarations. */
+  readonly declaredIn: (
+    symbol: CompilerSymbol,
+    declarations: ReadonlySet<string>,
+  ) => Promise<boolean>;
+  /** The properties named `name` on each type a value of this type may be. */
+  readonly propertiesNamed: (
+    type: Type,
+    name: string,
+  ) => Promise<CompilerSymbol[]>;
   readonly valueKind: (type: Type) => Promise<ValueKind | null>;
+  /** Whether a value of this type holds a page-end value or contract member. */
+  readonly carriesPageEnd: (type: Type) => Promise<boolean>;
   readonly keeps: (kind: ValueKind, target: Type) => Promise<boolean>;
 };
 
 const typeClassifier = (
   checker: Checker,
-  contract: ContractSymbols,
+  {
+    contract,
+    keyOf,
+  }: { contract: ContractDeclarations; keyOf: DeclarationKey },
 ): TypeClassifier => {
+  const declarationKeys = memoById(
+    async (symbol: CompilerSymbol) => await declarationKeysOf(symbol, keyOf),
+  );
+  const declaredIn = async (
+    symbol: CompilerSymbol,
+    declarations: ReadonlySet<string>,
+  ) => (await declarationKeys(symbol)).some((key) => declarations.has(key));
+
+  /**
+   * Each type a value of this type may be, as the checker sees its members:
+   * a generic is its constraint, a union each of its members.
+   */
+  const memberTypes = memoById(async (type: Type): Promise<readonly Type[]> => {
+    const apparent = await checker.getApparentType(
+      await checker.getNonNullableType(type),
+    );
+    if (!apparent.isUnionType()) {
+      return [apparent];
+    }
+    return await Promise.all(
+      (await apparent.getTypes()).map(
+        async (member) => await checker.getApparentType(member),
+      ),
+    );
+  });
+
+  const propertiesNamed = async (type: Type, name: string) => {
+    const found: CompilerSymbol[] = [];
+    for (const member of await memberTypes(type)) {
+      const property = await checker.getPropertyOfType(member, name);
+      if (property !== undefined) {
+        found.push(property);
+      }
+    }
+    return found;
+  };
+
   /** The string literals a type holds besides null and undefined, or null. */
-  const literalsOf = memoByType(
-    async (type): Promise<readonly string[] | null> => {
+  const literalsOf = memoById(
+    async (type: Type): Promise<readonly string[] | null> => {
       if (type.isStringLiteralType()) {
         return [type.value];
       }
@@ -293,87 +400,100 @@ const typeClassifier = (
   const within = async (type: Type, allowed: ReadonlySet<string>) =>
     (await literalsOf(type))?.every((value) => allowed.has(value)) === true;
 
-  /**
-   * An object shaped as an outcome: its kind is one of the contract's and it
-   * holds nothing an outcome does not. The wire's own outcome types match;
-   * a result that merely says `type: "complete"` next to its rows, or an
-   * element typed `{ type: any }`, does not.
-   */
-  const isOutcomeShape = async (member: Type): Promise<boolean> => {
-    if (!member.isObjectType()) {
-      return false;
-    }
-    const properties = await member.getProperties();
-    const kind = properties.find(({ name }) => name === "type");
+  const isReach = async (type: Type): Promise<boolean> => {
+    const values = await literalsOf(type);
     return (
-      kind !== undefined &&
-      properties.every(({ name }) => contract.outcomeKeys.has(name)) &&
-      (await within(await checker.getTypeOfSymbol(kind), contract.kindValues))
+      values !== null &&
+      values.every((value) => contract.reachValues.has(value)) &&
+      values.some((value) => !contract.sharedReachValues.has(value))
     );
   };
 
-  const isOutcome = memoByType(async (type): Promise<boolean> => {
-    if (isIntrinsicIn(type, OPAQUE_TYPES) || !isObjectLike(type)) {
-      return false;
-    }
-    const present = await checker.getNonNullableType(type);
-    if (isIntrinsicIn(present, OPAQUE_TYPES)) {
-      return false;
-    }
-    const members = present.isUnionType()
-      ? await present.getTypes()
-      : [present];
-    for (const member of members) {
-      if (!(await isOutcomeMember(member))) {
-        return false;
+  const isContractProperty = async (property: CompilerSymbol) =>
+    (await declaredIn(property, contract.outcomeProperties)) ||
+    (await declaredIn(property, contract.reachProperties));
+
+  /** The properties of each member type whose names a contract member has. */
+  const memberNamedProperties = memoById(
+    async (type: Type): Promise<readonly CompilerSymbol[]> => {
+      const found: CompilerSymbol[] = [];
+      for (const member of await memberTypes(type)) {
+        for (const property of await checker.getPropertiesOfType(member)) {
+          if (contract.memberNames.has(property.name)) {
+            found.push(property);
+          }
+        }
+      }
+      return found;
+    },
+  );
+
+  /**
+   * Whether a value of this type holds a contract member: an outcome, a
+   * copy or a part of one, or a page-end constant.
+   */
+  const holdsContractMember = memoById(async (type: Type): Promise<boolean> => {
+    for (const property of await memberNamedProperties(type)) {
+      if (await isContractProperty(property)) {
+        return true;
       }
     }
-    return members.length > 0;
+    return false;
   });
 
-  /** A generic outcome is checked by what it is bound to. */
-  const isOutcomeMember = async (member: Type): Promise<boolean> => {
-    if (!member.isTypeParameter()) {
-      return await isOutcomeShape(member);
+  const hasStringIndex = async (type: Type): Promise<boolean> => {
+    for (const member of await memberTypes(type)) {
+      if ((await member.getStringIndexType()) !== undefined) {
+        return true;
+      }
     }
-    const bound = await checker.getBaseConstraintOfType(member);
-    return bound !== undefined && (await isOutcome(bound));
+    return false;
   };
 
-  /** Whether a slot of this type lets its holder read `type` as it likes. */
-  const isKindReadable = memoByType(async (type): Promise<boolean> => {
-    if (isIntrinsicIn(type, OPAQUE_TYPES)) {
-      return false;
+  const carriesPageEnd = memoById(async (type: Type): Promise<boolean> => {
+    if ((await holdsContractMember(type)) || (await isReach(type))) {
+      return true;
     }
-    const apparent = await (
-      await checker.getNonNullableType(type)
-    ).getApparentType();
-    return (await apparent.getProperty("type")) !== undefined;
+    for (const member of await memberTypes(type)) {
+      for (const property of await checker.getPropertiesOfType(member)) {
+        const propertyType = await checker.getTypeOfSymbol(property);
+        if (
+          (await holdsContractMember(propertyType)) ||
+          (await isReach(propertyType))
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
   });
 
   return {
+    declaredIn,
+    propertiesNamed,
+    carriesPageEnd,
     valueKind: async (type) => {
-      const values = await literalsOf(type);
-      if (
-        values !== null &&
-        values.every((value) => contract.reachValues.has(value)) &&
-        values.some((value) => !contract.sharedReachValues.has(value))
-      ) {
+      if (await isReach(type)) {
         return VALUE_KINDS.REACH;
       }
-      if (await within(type, contract.kindValues)) {
-        return VALUE_KINDS.KIND;
-      }
-      return (await isOutcome(type)) ? VALUE_KINDS.OUTCOME : null;
+      return (await holdsContractMember(type)) ? VALUE_KINDS.OUTCOME : null;
     },
     keeps: async (kind, target) => {
       switch (kind) {
         case VALUE_KINDS.REACH:
           return await within(target, contract.reachValues);
         case VALUE_KINDS.KIND:
-          return await within(target, contract.kindValues);
+          return await within(target, contract.outcomeValues);
         case VALUE_KINDS.OUTCOME:
-          return (await isOutcome(target)) || !(await isKindReadable(target));
+          // A slot keeps a contract member when it holds the contract's own,
+          // or when nothing in it can read one: no member of that name, no
+          // string index, not `any`.
+          return (
+            (await holdsContractMember(target)) ||
+            (!isIntrinsicIn(target, ANY_TYPE) &&
+              !(await hasStringIndex(target)) &&
+              (await memberNamedProperties(target)).length === 0)
+          );
         default:
           kind satisfies never;
           return panic(`Unknown value kind ${String(kind)}`);
@@ -381,6 +501,8 @@ const typeClassifier = (
     },
   };
 };
+
+const ANY_TYPE: ReadonlySet<string> = new Set(["any"]);
 
 /** A node a value passes through unchanged on its way to where it is used. */
 const passesThrough = (node: ts.Node, parent: ts.Node): boolean => {
@@ -493,10 +615,11 @@ type ScanOptions = {
 /** What every step of a scan reads: the program's checker and the contract. */
 type Scan = {
   readonly checker: Checker;
-  readonly contract: ContractSymbols;
+  readonly contract: ContractDeclarations;
   readonly types: TypeClassifier;
   readonly ownerFiles: ReadonlySet<string>;
   readonly canonicalFile: (fileName: string) => string;
+  readonly keyOf: DeclarationKey;
 };
 
 /**
@@ -571,26 +694,166 @@ const shorthandTarget = async (
     : await checker.getTypeOfSymbol(member);
 };
 
-const isTypeKey = async (checker: Checker, key: ts.Node): Promise<boolean> => {
-  if (keyText(key) === "type") {
-    return true;
-  }
-  if (!ts.isComputedPropertyName(key)) {
+const ALIAS_DECLARATIONS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.ImportSpecifier,
+  ts.SyntaxKind.ExportSpecifier,
+  ts.SyntaxKind.ImportClause,
+  ts.SyntaxKind.NamespaceImport,
+  ts.SyntaxKind.NamespaceExport,
+  ts.SyntaxKind.ImportEqualsDeclaration,
+]);
+
+/** Whether an expression names one of the contract's constants itself. */
+const isConstantReceiver = async (
+  scan: Scan,
+  receiver: ts.Expression,
+): Promise<boolean> => {
+  const named = await scan.checker.getSymbolAtLocation(receiver);
+  if (named === undefined) {
     return false;
   }
-  const type = await checker.getTypeAtLocation(key.expression);
-  return type.isStringLiteralType() && type.value === "type";
+  const symbol = named.declarations.some(({ kind }) =>
+    ALIAS_DECLARATIONS.has(kind),
+  )
+    ? await scan.checker.getAliasedSymbol(named)
+    : named;
+  const declaration = await symbol.valueDeclaration?.resolve();
+  return (
+    declaration !== undefined &&
+    scan.contract.constants.has(scan.keyOf(declaration))
+  );
 };
 
-const isConstantMember = async (
-  scan: Scan,
-  node: ts.Node,
-): Promise<boolean> => {
-  if (!ts.isPropertyAccessExpression(node)) {
-    return false;
+/**
+ * The names a key may hold, or `null` when a string it holds is not known
+ * to the checker. A numeric key names an element, never a contract member.
+ */
+const literalKeys = (type: Type): readonly string[] | null => {
+  if (type.isStringLiteralType()) {
+    return [type.value];
   }
-  const symbol = await scan.checker.getSymbolAtLocation(node.name);
-  return symbol !== undefined && scan.contract.constantMembers.has(symbol.id);
+  if (
+    type.isNumberLiteralType() ||
+    (type.isIntrinsicType() && type.intrinsicName === "number")
+  ) {
+    return [];
+  }
+  return null;
+};
+
+const keyNamesOf = async (
+  checker: Checker,
+  key: MemberKey,
+): Promise<readonly string[] | null> => {
+  if (key.type === "name") {
+    return [key.text];
+  }
+  const type = await checker.getTypeAtLocation(key.expression);
+  const names: string[] = [];
+  for (const member of await unionMembers(type)) {
+    const keys = literalKeys(member);
+    if (keys === null) {
+      return null;
+    }
+    names.push(...keys);
+  }
+  return names;
+};
+
+type Member =
+  | { readonly type: "none" }
+  | { readonly type: "computed" }
+  | {
+      readonly type: "contract";
+      readonly kind: typeof VALUE_KINDS.REACH | typeof VALUE_KINDS.KIND;
+      readonly constant: boolean;
+    };
+
+type MemberNode =
+  ts.PropertyAccessExpression | ts.ElementAccessExpression | ts.BindingElement;
+
+const isMemberNode = (node: ts.Node): node is MemberNode =>
+  ts.isPropertyAccessExpression(node) ||
+  ts.isElementAccessExpression(node) ||
+  (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent));
+
+/** A key written as a name, or an expression whose type holds the name. */
+type MemberKey =
+  | { readonly type: "name"; readonly text: string }
+  | { readonly type: "expression"; readonly expression: ts.Node };
+
+const bindingMemberKey = (
+  element: ts.BindingElement,
+): MemberKey | undefined => {
+  const key = bindingKey(element);
+  if (key === undefined) {
+    return undefined;
+  }
+  if (ts.isComputedPropertyName(key)) {
+    return { type: "expression", expression: key.expression };
+  }
+  const text = keyText(key);
+  return text === undefined ? undefined : { type: "name", text };
+};
+
+/** The receiver a member is read from, and the key it is read by. */
+const memberParts = (
+  node: MemberNode,
+): { receiver: ts.Node; key: MemberKey | undefined } => {
+  if (ts.isPropertyAccessExpression(node)) {
+    return {
+      receiver: node.expression,
+      key: { type: "name", text: node.name.text },
+    };
+  }
+  if (ts.isElementAccessExpression(node)) {
+    return {
+      receiver: node.expression,
+      key: { type: "expression", expression: node.argumentExpression },
+    };
+  }
+  return { receiver: node.parent, key: bindingMemberKey(node) };
+};
+
+/** Which contract declaration a member access resolves to, if any. */
+const memberOf = async (scan: Scan, node: MemberNode): Promise<Member> => {
+  const { checker, contract, types } = scan;
+  const { receiver, key } = memberParts(node);
+  if (key === undefined) {
+    return { type: "none" };
+  }
+  const names = await keyNamesOf(checker, key);
+  if (names === null) {
+    return (await types.carriesPageEnd(
+      await checker.getTypeAtLocation(receiver),
+    ))
+      ? { type: "computed" }
+      : { type: "none" };
+  }
+  // A declaration has one name, so only these names can resolve to one.
+  if (!names.some((name) => contract.memberNames.has(name))) {
+    return { type: "none" };
+  }
+  const receiverType = await checker.getTypeAtLocation(receiver);
+  let outcome = false;
+  let reach = false;
+  for (const name of names) {
+    for (const property of await types.propertiesNamed(receiverType, name)) {
+      outcome ||= await types.declaredIn(property, contract.outcomeProperties);
+      reach ||= await types.declaredIn(property, contract.reachProperties);
+    }
+  }
+  if (!outcome && !reach) {
+    return { type: "none" };
+  }
+  return {
+    type: "contract",
+    kind: reach ? VALUE_KINDS.REACH : VALUE_KINDS.KIND,
+    constant:
+      !ts.isBindingElement(node) &&
+      ts.isExpression(receiver) &&
+      (await isConstantReceiver(scan, receiver)),
+  };
 };
 
 /**
@@ -777,7 +1040,7 @@ const callVerdict = async (
   placement: Placement,
   parent: ts.CallExpression | ts.NewExpression,
 ): Promise<ReadKind | null> => {
-  const { scan, node, value, kind } = placement;
+  const { scan, node, value, kind, constant } = placement;
   const signature = await scan.checker.getResolvedSignature(parent);
   const declaration = await signature.declaration?.resolve();
   if (isOwnerNode(scan, declaration)) {
@@ -803,9 +1066,7 @@ const callVerdict = async (
         : undefined,
     );
   }
-  return node === value && (await isConstantMember(scan, value))
-    ? null
-    : "WIDENED";
+  return node === value && constant ? null : "WIDENED";
 };
 
 /**
@@ -866,14 +1127,18 @@ const readAt = (scan: Scan, read: ts.Node, kind: ReadKind): PageEndRead => {
   return { file: relativeFileOf(scan, node), line: line + 1, kind, text };
 };
 
+type Assertion = ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression;
+
 type FileCandidates = {
   readonly values: ts.Expression[];
-  readonly kindReads: ts.Node[];
+  readonly members: MemberNode[];
+  readonly assertions: Assertion[];
 };
 
 const fileCandidates = (source: ts.SourceFile): FileCandidates => {
   const values: ts.Expression[] = [];
-  const kindReads: ts.Node[] = [];
+  const members: MemberNode[] = [];
+  const assertions: Assertion[] = [];
   const visit = (node: ts.Node): void => {
     if (isSkippedSubtree(node)) {
       return;
@@ -881,44 +1146,86 @@ const fileCandidates = (source: ts.SourceFile): FileCandidates => {
     if (isValueCandidate(node)) {
       values.push(node);
     }
+    if (isMemberNode(node)) {
+      members.push(node);
+    }
     if (
-      (ts.isPropertyAccessExpression(node) && node.name.text === "type") ||
-      ts.isElementAccessExpression(node) ||
-      (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent))
+      ts.isAsExpression(node) ||
+      ts.isTypeAssertion(node) ||
+      ts.isSatisfiesExpression(node)
     ) {
-      kindReads.push(node);
+      assertions.push(node);
     }
     node.forEachChild(visit);
   };
   source.forEachChild(visit);
-  return { values, kindReads };
+  return { values, members, assertions };
+};
+
+/** Reads of a contract member, and the constants whose use decides it. */
+const memberReads = async (
+  scan: Scan,
+  members: readonly MemberNode[],
+): Promise<{ reads: PageEndRead[]; constants: Map<ts.Node, Member> }> => {
+  const reads: PageEndRead[] = [];
+  const constants = new Map<ts.Node, Member>();
+  for (const node of members) {
+    const member = await memberOf(scan, node);
+    switch (member.type) {
+      case "none":
+        break;
+      case "computed":
+        reads.push(readAt(scan, node, "ESCAPED"));
+        break;
+      case "contract":
+        if (member.constant) {
+          constants.set(node, member);
+        } else {
+          reads.push(
+            readAt(
+              scan,
+              node,
+              member.kind === VALUE_KINDS.REACH ? "ALIASED" : "OUTCOME_KIND",
+            ),
+          );
+        }
+        break;
+      default:
+        member satisfies never;
+        return panic("Unknown member resolution");
+    }
+  }
+  return { reads, constants };
 };
 
 const valueReads = async (
   scan: Scan,
-  values: readonly ts.Expression[],
+  {
+    values,
+    constants,
+  }: {
+    values: readonly ts.Expression[];
+    constants: ReadonlyMap<ts.Node, Member>;
+  },
 ): Promise<PageEndRead[]> => {
   const reads: PageEndRead[] = [];
   const valueTypes = await scan.checker.getTypeAtLocation([...values]);
   for (const [index, value] of values.entries()) {
-    const type = valueTypes[index] ?? panic("Missing value type");
-    // The contract's constants are followed by symbol: their literals are
-    // shared (`SEARCH_PAGE_END.COMPLETE` is "complete" too, and `scan_budget`
-    // is a reason), so they may not be aliased either.
-    const constantValue = type.isStringLiteralType() ? type.value : undefined;
-    const constant =
-      constantValue !== undefined && (await isConstantMember(scan, value));
-    let kind = await scan.types.valueKind(type);
-    if (constant) {
-      kind = scan.contract.reachValues.has(constantValue)
-        ? VALUE_KINDS.REACH
-        : VALUE_KINDS.KIND;
-    }
-    // A kind read off an outcome is reported where it is read.
-    if (kind === null || (kind === VALUE_KINDS.KIND && !constant)) {
+    const constantMember = constants.get(value);
+    const kind =
+      constantMember?.type === "contract"
+        ? constantMember.kind
+        : await scan.types.valueKind(
+            valueTypes[index] ?? panic("Missing value type"),
+          );
+    if (kind === null) {
       continue;
     }
-    const read = await verdict(scan, { value, kind, constant });
+    const read = await verdict(scan, {
+      value,
+      kind,
+      constant: constantMember !== undefined,
+    });
     if (read !== null) {
       reads.push(readAt(scan, value, read));
     }
@@ -926,64 +1233,29 @@ const valueReads = async (
   return reads;
 };
 
-/** Whether a destructuring takes the kind out of an outcome. */
-const isKindBinding = async (
+/**
+ * An assertion that takes a page-end value out of the contract's types:
+ * to `any`, to `unknown`, or to any type that no longer carries them.
+ */
+const escapeReads = async (
   scan: Scan,
-  element: ts.BindingElement,
-): Promise<boolean> => {
-  const key = bindingKey(element);
-  if (key === undefined || !(await isTypeKey(scan.checker, key))) {
-    return false;
-  }
-  const { checker, types } = scan;
-  if (
-    (await types.valueKind(await checker.getTypeAtLocation(element.parent))) ===
-    VALUE_KINDS.OUTCOME
-  ) {
-    return true;
-  }
-  return (
-    element.name !== undefined &&
-    (await types.valueKind(await checker.getTypeAtLocation(element.name))) ===
-      VALUE_KINDS.KIND
-  );
-};
-
-/** Whether an access reads `type` off an outcome other than a constant. */
-const isKindAccess = async (
-  scan: Scan,
-  node: ts.PropertyAccessExpression | ts.ElementAccessExpression,
-): Promise<boolean> => {
-  const { checker, types } = scan;
-  if (ts.isElementAccessExpression(node)) {
-    const key = await checker.getTypeAtLocation(node.argumentExpression);
-    if (!key.isStringLiteralType() || key.value !== "type") {
-      return false;
-    }
-  }
-  if (await isConstantMember(scan, node)) {
-    return false;
-  }
-  return (
-    (await types.valueKind(
-      await checker.getTypeAtLocation(node.expression),
-    )) === VALUE_KINDS.OUTCOME
-  );
-};
-
-const kindReadsOf = async (
-  scan: Scan,
-  nodes: readonly ts.Node[],
+  assertions: readonly Assertion[],
 ): Promise<PageEndRead[]> => {
   const reads: PageEndRead[] = [];
-  for (const node of nodes) {
-    const isKindRead = ts.isBindingElement(node)
-      ? await isKindBinding(scan, node)
-      : (ts.isPropertyAccessExpression(node) ||
-          ts.isElementAccessExpression(node)) &&
-        (await isKindAccess(scan, node));
-    if (isKindRead) {
-      reads.push(readAt(scan, node, "OUTCOME_KIND"));
+  for (const assertion of assertions) {
+    if (isConstAssertion(assertion.type)) {
+      continue;
+    }
+    const { checker, types } = scan;
+    if (
+      (await types.carriesPageEnd(
+        await checker.getTypeAtLocation(assertion.expression),
+      )) &&
+      !(await types.carriesPageEnd(
+        await checker.getTypeFromTypeNode(assertion.type),
+      ))
+    ) {
+      reads.push(readAt(scan, assertion, "ESCAPED"));
     }
   }
   return reads;
@@ -992,45 +1264,41 @@ const kindReadsOf = async (
 /** The contract as one program sees it, across every link it reaches it by. */
 const programContract = async (
   { program, checker, contractFile }: ScanOptions,
-  canonicalFile: (fileName: string) => string,
-): Promise<ContractSymbols> => {
+  { canonicalFile, keyOf }: Pick<Scan, "canonicalFile" | "keyOf">,
+): Promise<ContractDeclarations> => {
   const fileNames = await program.getSourceFileNames();
-  // A program can reach the contract by more than one link; each copy has
-  // its own constants.
-  const copies = await Promise.all(
-    fileNames
-      .filter((fileName) => canonicalFile(fileName) === contractFile)
-      .map(async (fileName) => await resolveContract(checker, fileName)),
+  const copy = fileNames.find(
+    (fileName) => canonicalFile(fileName) === contractFile,
   );
-  const [first] = copies;
-  if (first === undefined) {
+  if (copy === undefined) {
     return panic(`${contractFile} is not part of the program`);
   }
-  return {
-    ...first,
-    constantMembers: new Set(
-      copies.flatMap(({ constantMembers }) => [...constantMembers]),
-    ),
-  };
+  // Every copy of the contract a program loads has the same declarations
+  // under their canonical names, so one copy names them all.
+  return await resolveContract(checker, copy, keyOf);
 };
 
 /**
- * Every line, in the files in scope, that decides a page's end: reads an
- * outcome's kind, decides on a reach or a kind, or widens one of them (or an
- * outcome) into a slot that can compare it without the contract's types.
+ * Every line, in the files in scope, that decides a page's end: reads a
+ * contract member, decides on a reach or an outcome, widens one into a slot
+ * that can compare it without the contract's types, or hides one from the
+ * checker.
  */
 export const scanPageEndReads = async (
   options: ScanOptions,
 ): Promise<PageEndRead[]> => {
   const { program, checker, repositoryRoot, isInScope, ownerFiles } = options;
   const canonicalFile = canonicalFileNames(repositoryRoot);
-  const contract = await programContract(options, canonicalFile);
+  const keyOf: DeclarationKey = (node) =>
+    `${canonicalFile(node.getSourceFile().fileName)}:${String(node.pos)}`;
+  const contract = await programContract(options, { canonicalFile, keyOf });
   const scan: Scan = {
     checker,
     contract,
-    types: typeClassifier(checker, contract),
+    types: typeClassifier(checker, { contract, keyOf }),
     ownerFiles,
     canonicalFile,
+    keyOf,
   };
   const reads: PageEndRead[] = [];
   const scanned = new Set<string>();
@@ -1043,10 +1311,12 @@ export const scanPageEndReads = async (
       continue;
     }
     scanned.add(file);
-    const { values, kindReads } = fileCandidates(source);
+    const { values, members, assertions } = fileCandidates(source);
+    const fromMembers = await memberReads(scan, members);
     reads.push(
-      ...(await valueReads(scan, values)),
-      ...(await kindReadsOf(scan, kindReads)),
+      ...fromMembers.reads,
+      ...(await valueReads(scan, { values, constants: fromMembers.constants })),
+      ...(await escapeReads(scan, assertions)),
     );
   }
   return reads;
@@ -1094,14 +1364,72 @@ export const permittedReadProblems = (
   return problems;
 };
 
-// The published CLI cannot import the private contract; its copy of the
-// owner is bound by scripts/cli-page-end.test.ts instead.
-const isProductSource = (file: string): boolean =>
-  /^(?:apps|packages)\/[^/]+\/src\//u.test(file) &&
-  !file.startsWith("packages/cli/") &&
-  !/\.(?:test|spec|type-test)\.tsx?$/u.test(file) &&
-  !file.includes("/tests/") &&
-  !file.includes("/generated/");
+const dependencyMap = v.optional(v.record(v.string(), v.string()));
+
+const ManifestSchema = v.object({
+  workspaces: v.optional(v.array(v.string())),
+  dependencies: dependencyMap,
+  devDependencies: dependencyMap,
+  peerDependencies: dependencyMap,
+  optionalDependencies: dependencyMap,
+});
+
+const readManifest = (file: string) =>
+  v.parse(ManifestSchema, JSON.parse(readFileSync(file, "utf-8")));
+
+/**
+ * The projects the check loads: the contract's own package and every
+ * workspace package that depends on it, each with its own tsconfig, apart
+ * from the stated exclusions.
+ */
+export const searchPageEndProjects = (repositoryRoot: string): string[] => {
+  const { workspaces = [] } = readManifest(
+    path.join(repositoryRoot, "package.json"),
+  );
+  const dependents = workspaces
+    .flatMap((pattern) => [
+      ...new Bun.Glob(`${pattern}/package.json`).scanSync({
+        cwd: repositoryRoot,
+      }),
+    ])
+    .map((manifest) => path.dirname(manifest))
+    .filter((directory) => {
+      const manifest = readManifest(
+        path.join(repositoryRoot, directory, "package.json"),
+      );
+      return [
+        manifest.dependencies,
+        manifest.devDependencies,
+        manifest.peerDependencies,
+        manifest.optionalDependencies,
+      ].some((dependencies) => dependencies?.[CONTRACT_PACKAGE] !== undefined);
+    });
+  for (const excluded of Object.keys(EXCLUDED_DEPENDENTS)) {
+    if (!dependents.includes(excluded)) {
+      return panic(
+        `${excluded} is excluded but does not depend on ${CONTRACT_PACKAGE}; remove it from EXCLUDED_DEPENDENTS`,
+      );
+    }
+  }
+  return [
+    CONTRACT_PACKAGE_DIRECTORY,
+    ...dependents.filter(
+      (directory) => !Object.hasOwn(EXCLUDED_DEPENDENTS, directory),
+    ),
+  ]
+    .toSorted()
+    .map((directory) => path.join(directory, "tsconfig.json"));
+};
+
+/** A product source of the package that owns `configPath`. */
+const productSourcesOf =
+  (configPath: string) =>
+  (file: string): boolean =>
+    file.startsWith(`${path.dirname(configPath)}/src/`) &&
+    !/\.(?:test|spec|type-test)\.tsx?$/u.test(file) &&
+    !/\.test-support\.tsx?$/u.test(file) &&
+    !file.includes("/tests/") &&
+    !file.includes("/generated/");
 
 type OpenedProject = Awaited<ReturnType<typeof createProgram>>;
 
@@ -1113,7 +1441,9 @@ export const openCheckedProject = async (
   configPath: string,
 ): Promise<OpenedProject> => {
   if (!existsSync(configPath)) {
-    return panic(`${configPath} is missing; update SEARCH_PAGE_END_PROJECTS`);
+    return panic(
+      `${configPath} is missing: a package that depends on ${CONTRACT_PACKAGE} needs a tsconfig.json, or an entry in EXCLUDED_DEPENDENTS`,
+    );
   }
   const opened = await createProgram({ configPath });
   const { program } = opened;
@@ -1137,7 +1467,9 @@ export const openCheckedProject = async (
 
 const run = async (): Promise<number> => {
   const reads: PageEndRead[] = [];
-  for (const project of SEARCH_PAGE_END_PROJECTS) {
+  const projects = searchPageEndProjects(REPO_ROOT);
+  for (const project of projects) {
+    const started = performance.now();
     const opened = await openCheckedProject(path.join(REPO_ROOT, project));
     try {
       reads.push(
@@ -1146,13 +1478,16 @@ const run = async (): Promise<number> => {
           checker: opened.checker,
           repositoryRoot: REPO_ROOT,
           contractFile: SEARCH_CONTRACT_FILE,
-          isInScope: isProductSource,
+          isInScope: productSourcesOf(project),
           ownerFiles: new Set(Object.keys(PERMITTED_READERS)),
         })),
       );
     } finally {
       await opened.close();
     }
+    console.log(
+      `search-page-end-readers: ${project} in ${String(Math.round((performance.now() - started) / 1000))} s`,
+    );
   }
   const problems = permittedReadProblems(reads, PERMITTED_READERS);
   for (const problem of problems) {
@@ -1165,7 +1500,7 @@ const run = async (): Promise<number> => {
     return 1;
   }
   console.log(
-    `search-page-end-readers: ${String(SEARCH_PAGE_END_PROJECTS.length)} projects, only the permitted readers decide a page's end`,
+    `search-page-end-readers: ${String(projects.length)} projects, only the permitted readers decide a page's end`,
   );
   return 0;
 };

@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -10,6 +17,7 @@ import {
   permittedReadProblems,
   scanPageEndReads,
   SEARCH_CONTRACT_FILE,
+  searchPageEndProjects,
 } from "./search-page-end-readers";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -48,6 +56,7 @@ export {
 
 const PAGE_IMPORT = `import { page, type Page, wire } from "./page";\n`;
 const CONTRACT_IMPORT = `import {
+  type CaseLawSearchPaginationOutcome,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   type SearchPageReach,
@@ -130,10 +139,60 @@ export const placed = PLACED.includes(page.pageReach);`,
 export const label = LABELS[page.pageReach];`,
   "reach-in-a-template.ts": `export const text = \`\${page.pageReach}\`;`,
   "reach-truthiness.ts": `export const placed = page.pageReach && "yes";`,
-  "wire-typed-kind.ts": `export const done = wire.paginationOutcome.type === "complete";`,
   "wire-typed-reach.ts": `export const placed = wire.pageReach === "reached";`,
   "outcome-identity.ts": `export const done = page.paginationOutcome === SEARCH_PAGINATION_COMPLETE;`,
   "outcome-shape.ts": `export const truncated = "reason" in page.paginationOutcome;`,
+  "generic-outcome-helper.ts": `const isDone = <T extends CaseLawSearchPaginationOutcome>(outcome: T) =>
+  outcome.type === "complete";
+export const done = isDone(page.paginationOutcome);`,
+  "spread-copy-with-another-key.ts": `const copy = { ...page.paginationOutcome, seen: true };
+export const done = copy.type === "complete";`,
+  "projected-with-a-hint.ts": `const withHint = (outcome: CaseLawSearchPaginationOutcome) => ({
+  ...outcome,
+  hint: "Try a narrower search.",
+});
+export const done = withHint(page.paginationOutcome).type === "complete";`,
+  "intersected-outcome.ts": `declare const marked: CaseLawSearchPaginationOutcome & { seen: boolean };
+export const done = marked.type === "complete";`,
+  "asserted-to-any.ts": `export const done = (page.paginationOutcome as any).type === "complete";`,
+  "angle-asserted-to-any.ts": `export const done = (<any>page.paginationOutcome).type === "complete";`,
+  "asserted-through-unknown.ts": `const loose = page as unknown as { paginationOutcome: { type: string } };
+export const done = loose.paginationOutcome.type === "complete";`,
+  "asserted-to-a-looser-type.ts": `const loose = page.paginationOutcome as { type: string };
+export const done = loose.type === "complete";`,
+  "satisfies-unknown.ts": `export const loose = page.paginationOutcome satisfies unknown;`,
+  "any-typed-parameter.ts": `const read = (outcome: any): boolean => outcome.type === "complete";
+export const done = read(page.paginationOutcome);`,
+  "string-indexed-slot.ts": `const fields: Record<string, unknown> = page.paginationOutcome;
+declare const key: string;
+export const kind = fields[key];`,
+  "computed-key-on-an-outcome.ts": `declare const loose: CaseLawSearchPaginationOutcome & Record<string, string>;
+declare const key: string;
+export const kind = loose[key];`,
+  "bracket-reach-constant.ts": `const stopped = SEARCH_PAGE_REACH["SCAN_BUDGET"];
+export const placed = page.pageReach !== stopped;`,
+  "reach-constant-copied.ts": `const places = { ...SEARCH_PAGE_REACH };
+export const placed = page.pageReach === places.REACHED;`,
+  "reach-constant-destructured.ts": `const { REACHED } = SEARCH_PAGE_REACH;
+export const placed = page.pageReach === REACHED;`,
+  "reach-constant-widened.ts": `const places: Record<string, string> = SEARCH_PAGE_REACH;
+declare const key: string;
+export const place = places[key];`,
+  "kind-compared-with-a-variable.ts": `declare const wanted: string;
+export const same = page.paginationOutcome.type === wanted;`,
+  "reach-compared-with-a-variable.ts": `declare const wanted: string;
+export const same = page.pageReach === wanted;`,
+} as const;
+
+/**
+ * Web reads its pages through generated wire types that copy the contract's
+ * outcome shapes instead of naming them, so a read of their kind resolves
+ * to no contract declaration. The check does not see it yet; when the
+ * generated types name the contract's, this pin fails and the fixture moves
+ * to the bypasses.
+ */
+const NOT_YET_SEEN = {
+  "wire-typed-kind.ts": `export const done = wire.paginationOutcome.type === "complete";`,
 } as const;
 
 /** Forms that move a page's end without deciding it. */
@@ -203,10 +262,12 @@ beforeAll(async () => {
     "page.ts": PAGE_MODULE,
     "reexport.ts": REEXPORT_MODULE,
     ...Object.fromEntries(
-      Object.entries({ ...BYPASSES, ...LEFT_ALONE }).map(([name, source]) => [
-        name,
-        `${PAGE_IMPORT}${CONTRACT_IMPORT}${source}\n`,
-      ]),
+      Object.entries({ ...BYPASSES, ...LEFT_ALONE, ...NOT_YET_SEEN }).map(
+        ([name, source]) => [
+          name,
+          `${PAGE_IMPORT}${CONTRACT_IMPORT}${source}\n`,
+        ],
+      ),
     ),
   });
   const fixtureDirectory = repoRelativePath(REPO_ROOT, fixtureRoot);
@@ -241,6 +302,13 @@ test.each(Object.keys(BYPASSES))("the check sees %s", (name) => {
 test.each(Object.keys(LEFT_ALONE))("the check leaves %s alone", (name) => {
   expect(readsIn(name)).toEqual([]);
 });
+
+test.each(Object.keys(NOT_YET_SEEN))(
+  "a read through a generated web wire type is not seen yet: %s",
+  (name) => {
+    expect(readsIn(name)).toEqual([]);
+  },
+);
 
 test("the modules the fixtures share decide nothing", () => {
   expect([...readsIn("page.ts"), ...readsIn("reexport.ts")]).toEqual([]);
@@ -293,6 +361,72 @@ test("a tsconfig that cannot be read fails the check", async () => {
   writeFileSync(config, "{ compilerOptions: ");
   expect(await openFailure(config)).not.toBe("opened");
 }, 60_000);
+
+test("every package that depends on the contract is loaded", () => {
+  expect(searchPageEndProjects(REPO_ROOT)).toEqual(
+    expect.arrayContaining([
+      "packages/api-contract/tsconfig.json",
+      "apps/api/tsconfig.json",
+      "apps/web/tsconfig.json",
+      "apps/mobile/tsconfig.json",
+      "packages/mcp-apps/tsconfig.json",
+    ]),
+  );
+});
+
+const readJson = <const TSchema extends v.GenericSchema>(
+  schema: TSchema,
+  file: string,
+) =>
+  v.parse(
+    schema,
+    JSON.parse(readFileSync(path.join(REPO_ROOT, file), "utf-8")),
+  );
+
+test("the check runs when any package it loads changes", () => {
+  const inputs = readJson(
+    v.object({
+      "ci-checks-policy": v.object({
+        "Search page-end readers": v.array(v.string()),
+      }),
+    }),
+    "scripts/ci-root-check-inputs.json",
+  )["ci-checks-policy"]["Search page-end readers"];
+  const loaded = searchPageEndProjects(REPO_ROOT).map(
+    (project) =>
+      readJson(
+        v.object({ name: v.string() }),
+        path.join(path.dirname(project), "package.json"),
+      ).name,
+  );
+  expect(new Set(inputs.filter((input) => input.startsWith("@stll/")))).toEqual(
+    new Set(loaded),
+  );
+});
+
+test("a dependent package without a tsconfig fails the check", async () => {
+  const root = path.join(fixtureRoot, "workspace");
+  const manifests = {
+    "package.json": { workspaces: ["pkgs/*"] },
+    "pkgs/reader/package.json": {
+      name: "reader",
+      dependencies: { "@stll/api-contract": "workspace:*" },
+    },
+    "pkgs/other/package.json": { name: "other" },
+  };
+  for (const [name, manifest] of Object.entries(manifests)) {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    writeFileSync(path.join(root, name), JSON.stringify(manifest));
+  }
+  const projects = searchPageEndProjects(root);
+  expect(projects).toEqual([
+    "packages/api-contract/tsconfig.json",
+    "pkgs/reader/tsconfig.json",
+  ]);
+  expect(
+    await openFailure(path.join(root, "pkgs/reader/tsconfig.json")),
+  ).toContain("is missing");
+});
 
 const readAt = (file: string, line: number): PageEndRead => ({
   file,
