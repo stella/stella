@@ -188,7 +188,7 @@ export type ChatRouteHandoff = {
   message: ChatRouteHandoffMessage;
 };
 
-export type ChatRouteHandoffStart = {
+type ChatRouteHandoffStart = {
   messageId: SafeId<"chatMessage">;
   status: "started";
   stream: Promise<void>;
@@ -361,11 +361,12 @@ export type ChatRuntime = ChatActivitySession & {
   /** Answer the latest message again: a regeneration, which the server
    *  takes only for a message it stores. */
   reload: (options?: ChatSendMessageOptions) => Promise<void>;
-  /** Resolves once the message is appended, without waiting for its stream. */
+  /** Resolves once the message is appended, without waiting for its stream,
+   *  or with the error of a client still busy with another request. */
   startRouteHandoffMessage: (
     message: ChatRouteHandoffMessage,
     options?: ChatSendMessageOptions,
-  ) => Promise<ChatRouteHandoffStart>;
+  ) => Promise<Result<ChatRouteHandoffStart, ChatMessageStartError>>;
   /**
    * The route handoff this runtime started that no page has taken yet, once:
    * the page the member lands on takes it, to hand the message back to its
@@ -437,7 +438,11 @@ export const chatRuntimeMessageWriter = (
  * before it did, with the failure it reported.
  */
 export type ChatSendAcceptance =
-  { status: "accepted" } | { status: "failed"; error: Error };
+  | { status: "accepted" }
+  | { status: "failed"; error: Error }
+  /** The page's client was still busy with another request: nothing was shown
+   *  or posted, and the message can wait for its turn in the queue. */
+  | { status: "not_started"; error: ChatMessageStartError };
 
 type ChatThreadSendUntilAccepted = (
   message: ChatUserMessageInput,
@@ -654,7 +659,7 @@ const requestChatTurnStop = async ({
 
 const ignoreAbandonedStreamError = (_error: unknown): void => undefined;
 
-class ChatMessageStartError extends ChatRequestError {
+export class ChatMessageStartError extends ChatRequestError {
   readonly messageId: SafeId<"chatMessage">;
 
   constructor(messageId: SafeId<"chatMessage">, cause?: unknown) {
@@ -924,6 +929,23 @@ export const createChatRuntime = ({
   let interruptSubmissionWaiter: InterruptSubmissionWaiter | undefined;
   let interruptResolutionFlushScheduled = false;
   const pendingInterruptResolutions: PendingInterruptResolution[] = [];
+  /**
+   * The error the page's latest request ended with, until the next one starts:
+   * also one the page shows nothing of, unlike `snapshot.error`. TanStack
+   * reduces a continuation that failed to a bare `transport` message, so the
+   * answers waiting on it are rejected with this error instead.
+   */
+  let requestFailure: Error | undefined;
+  const interruptSubmissionFailure = (
+    submissionError: InterruptSubmissionError,
+  ): Error =>
+    submissionError.source === "transport" && requestFailure !== undefined
+      ? requestFailure
+      : new ChatInterruptSubmissionError({
+          cause: submissionError,
+          message: submissionError.message,
+          reason: submissionError.code,
+        });
   const observeInterruptSubmission = (
     state: ChatInterruptState<ChatClientTools>,
   ): void => {
@@ -942,11 +964,7 @@ export const createChatRuntime = ({
     const firstError = errors.at(0);
     if (firstError !== undefined) {
       interruptSubmissionWaiter = undefined;
-      const error = new ChatInterruptSubmissionError({
-        cause: firstError,
-        message: firstError.message,
-        reason: firstError.code,
-      });
+      const error = interruptSubmissionFailure(firstError);
       for (const resolution of waiter.resolutions) {
         resolution.reject(error);
       }
@@ -1336,6 +1354,11 @@ export const createChatRuntime = ({
     persistence: attachedPersistence,
     connection,
     onError: (error) => {
+      const normalized = withRunErrorDetails(normalizeChatStreamError(error));
+      const shownStays = keepsShownChatError(snapshot.error, normalized);
+      if (!settledTurnRefused) {
+        requestFailure = shownStays ? snapshot.error : normalized;
+      }
       // A request of a turn the user stopped fails as the stop's own effect
       // (a result the server no longer owns, a request closed): the server
       // decides how the turn ends, and the page reloads that.
@@ -1364,8 +1387,7 @@ export const createChatRuntime = ({
       ) {
         activeToolResultOperation.rejection = error;
       }
-      const normalized = withRunErrorDetails(normalizeChatStreamError(error));
-      if (keepsShownChatError(snapshot.error, normalized)) {
+      if (shownStays) {
         return;
       }
       reportError(normalized);
@@ -1375,6 +1397,7 @@ export const createChatRuntime = ({
       // reporting its typed cause. A new request clears the error first.
       if (error === undefined) {
         settledTurnRefused = false;
+        requestFailure = undefined;
       } else if (settledTurnRefused) {
         return;
       }
@@ -1665,8 +1688,8 @@ export const createChatRuntime = ({
     | ChatRouteHandoffStart
     | {
         status: "not_started";
-        messageId: SafeId<"chatMessage">;
-        stream: Promise<void>;
+        /** Why: a busy client, or a send that failed while it was prepared. */
+        reason: Promise<ChatMessageStartError | ChatRequestError>;
       };
 
   const startClientSend = (
@@ -1685,20 +1708,19 @@ export const createChatRuntime = ({
     });
     if (!hasUserMessage(snapshot.messages, message.id)) {
       return {
-        messageId: message.id,
         status: "not_started",
-        stream: stream.catch((error: unknown) =>
-          readQueryResult(
-            Result.err(
-              requestWasActive
-                ? new ChatMessageStartError(message.id, error)
-                : new ChatRequestError({
-                    kind: "preparation_failed",
-                    message: "Chat client failed before starting the message",
-                    cause: error,
-                  }),
-            ),
-          ),
+        // A busy client drops the send without an error, or refuses it while
+        // the answers it is submitting still hold the turn.
+        reason: stream.then(
+          () => new ChatMessageStartError(message.id),
+          (error: unknown) =>
+            requestWasActive
+              ? new ChatMessageStartError(message.id, error)
+              : new ChatRequestError({
+                  kind: "preparation_failed",
+                  message: "Chat client failed before starting the message",
+                  cause: error,
+                }),
         ),
       };
     }
@@ -1721,7 +1743,21 @@ export const createChatRuntime = ({
     return { messageId: message.id, status: "started", stream };
   };
 
-  const sendThreadMessage: ChatThreadSendMessage = async (message, options) => {
+  /** The busy client's refusal, which is no error of the turn it is busy
+   *  with; a send that failed while it was prepared is reported and thrown. */
+  const busyRefusalOf = async (
+    reason: Promise<ChatMessageStartError | ChatRequestError>,
+  ): Promise<ChatMessageStartError> => {
+    const error = await reason;
+    return isChatMessageStartError(error)
+      ? error
+      : readQueryResult(Result.err(captureRuntimeError(error)));
+  };
+
+  const deliverThreadMessage = async (
+    message: ChatUserMessageInput,
+    options: ChatSendMessageOptions | undefined,
+  ): Promise<Result<void, ChatMessageStartError>> => {
     // A turn reads ready a few ticks before TanStack has finished delivering
     // it; a send in that window would be refused as busy, so it waits for
     // the delivery to end. A request still running is refused as before.
@@ -1733,17 +1769,20 @@ export const createChatRuntime = ({
       await clientDelivery;
     }
     const started = startClientSend(message, options);
-    const outcome = await Result.tryPromise({
-      try: async () => await started.stream,
-      catch: (cause) => captureRuntimeError(cause),
-    });
-    readQueryResult(outcome);
     if (started.status === "not_started") {
-      return readQueryResult(
-        Result.err(captureRuntimeError(new ChatMessageStartError(message.id))),
-      );
+      return Result.err(await busyRefusalOf(started.reason));
     }
+    readQueryResult(
+      await Result.tryPromise({
+        try: async () => await started.stream,
+        catch: (cause) => captureRuntimeError(cause),
+      }),
+    );
+    return Result.ok();
   };
+
+  const sendThreadMessage: ChatThreadSendMessage = async (message, options) =>
+    readQueryResult(await deliverThreadMessage(message, options));
 
   /**
    * Listen for whether the server takes the turn of the next send the page
@@ -1756,7 +1795,9 @@ export const createChatRuntime = ({
     const acceptance = Promise.withResolvers<ChatSendAcceptance>();
     awaitedSendAcceptance = acceptance;
     const errorBeforeSend = snapshot.error;
-    return async (delivery: Promise<void>): Promise<ChatSendAcceptance> =>
+    return async (
+      delivery: Promise<Result<void, ChatMessageStartError>>,
+    ): Promise<ChatSendAcceptance> =>
       await settleSendAcceptance({ acceptance, delivery, errorBeforeSend });
   };
 
@@ -1766,17 +1807,18 @@ export const createChatRuntime = ({
     errorBeforeSend,
   }: {
     acceptance: PromiseWithResolvers<ChatSendAcceptance>;
-    delivery: Promise<void>;
+    delivery: Promise<Result<void, ChatMessageStartError>>;
     errorBeforeSend: Error | undefined;
   }): Promise<ChatSendAcceptance> => {
     const delivered = Result.tryPromise({
-      try: async () => {
-        await delivery;
-      },
+      try: async () => await delivery,
       catch: toError,
     }).then((outcome): ChatSendAcceptance => {
       if (Result.isError(outcome)) {
         return { status: "failed", error: outcome.error };
+      }
+      if (Result.isError(outcome.value)) {
+        return { status: "not_started", error: outcome.value.error };
       }
       return snapshot.error !== undefined && snapshot.error !== errorBeforeSend
         ? { status: "failed", error: snapshot.error }
@@ -1800,7 +1842,7 @@ export const createChatRuntime = ({
     options,
   ) => {
     const answer = listenForSendAcceptance();
-    return await answer(sendThreadMessage(message, options));
+    return await answer(deliverThreadMessage(message, options));
   };
 
   const showStoredMessages = (messages: PersistedChatMessage[]): void => {
@@ -2229,6 +2271,11 @@ export const createChatRuntime = ({
       const outcome = await answer;
       if (Result.isError(outcome)) {
         approvalAnswers.delete(response.id);
+        // The turn ended first, stopped or settled by the server: the page
+        // reloads how it ended, and the answer failed nothing.
+        if (isStoppedTurn() || isSettledTurnRefusal(outcome.error)) {
+          return;
+        }
         // The failed continuation is the turn's error, shown like any other.
         // Its card stays answered; the thread reloads from the server, and
         // the next message settles the turn.
@@ -2271,8 +2318,15 @@ export const createChatRuntime = ({
               const resumedInterrupt =
                 !resumingBefore && client.getInterruptState().resuming;
               await continued;
-              if (resumedInterrupt) {
-                await awaitInterruptSubmission();
+              const submitted = resumedInterrupt
+                ? await Result.tryPromise({
+                    try: awaitInterruptSubmission,
+                    catch: toError,
+                  })
+                : Result.ok();
+              if (isStoppedTurn()) {
+                // The stop ends the turn, and the page reloads how it ended.
+                return;
               }
               if (
                 operation.rejection !== undefined &&
@@ -2283,6 +2337,7 @@ export const createChatRuntime = ({
                 showMessages(messagesBeforeResult);
                 return;
               }
+              readQueryResult(submitted);
               if (
                 snapshot.error !== undefined &&
                 snapshot.error !== errorBeforeResult
@@ -2325,25 +2380,16 @@ export const createChatRuntime = ({
     startRouteHandoffMessage: async (message, options) => {
       const answer = listenForSendAcceptance();
       const started = startClientSend(message, options);
-      const accepted = answer(started.stream);
       if (started.status === "not_started") {
-        const outcome = await Result.tryPromise({
-          try: async () => await started.stream,
-          catch: (cause) => captureRuntimeError(cause),
-        });
-        readQueryResult(outcome);
-        return readQueryResult(
-          Result.err(
-            captureRuntimeError(new ChatMessageStartError(message.id)),
-          ),
-        );
+        return Result.err(await busyRefusalOf(started.reason));
       }
+      const accepted = answer(started.stream.then(() => Result.ok()));
       detached(
         started.stream.catch(captureRuntimeError),
         "chat-queries.stream",
       );
       routeHandoff = { accepted, message };
-      return started;
+      return Result.ok(started);
     },
     takeRouteHandoff: () => {
       const taken = routeHandoff;

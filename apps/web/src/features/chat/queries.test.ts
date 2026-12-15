@@ -15,6 +15,7 @@ import {
 } from "@stll/anonymize-chat";
 import {
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+  CHAT_TURN_NOT_OWNED_ERROR_CODE,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
 import {
@@ -34,6 +35,7 @@ import { selectCreateDocumentDrafts } from "@/components/chat/create-document-dr
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   ACTIVE_DOCUMENT_SEND_FIELD,
   buildSendRequestBody,
@@ -2259,10 +2261,12 @@ describe("chat runtime", () => {
     const messageId = toSafeId<"chatMessage">(
       "22222222-2222-4222-8222-222222222222",
     );
-    const started = await runtime.startRouteHandoffMessage({
-      id: messageId,
-      content: "ahoj",
-    });
+    const started = (
+      await runtime.startRouteHandoffMessage({
+        id: messageId,
+        content: "ahoj",
+      })
+    ).unwrap();
 
     expect(started.messageId).toBe(messageId);
     expect(runtime.getSnapshot().messages).toMatchObject([
@@ -2843,6 +2847,169 @@ describe("chat runtime", () => {
         responseSchemaHash: "server-owned",
       },
     },
+  });
+
+  /** Answer a turn paused on the member while the server answers the
+   *  continuation with `answer`. */
+  const answerPausedTurn = async ({
+    answer,
+    interrupt,
+    respond,
+    thread,
+    toolCall,
+  }: {
+    answer: () => Promise<Response>;
+    interrupt: (runId: string) => Record<string, unknown>;
+    respond: (runtime: ReturnType<typeof createChatRuntime>) => Promise<void>;
+    thread: string;
+    toolCall: { id: string; input: Record<string, unknown>; name: string };
+  }) => {
+    const threadId = toChatThreadId(thread);
+    let requests = 0;
+    globalThis.fetch = createFetchMock(async (_input, init) => {
+      requests += 1;
+      if (requests > 1) {
+        return await answer();
+      }
+      const runId = parseChatRequestRunId(init);
+      return createSseResponse(
+        createPendingInterruptChunks({
+          interrupt: interrupt(runId),
+          runId,
+          threadId,
+          toolCall,
+        }),
+      );
+    });
+    const errors: Error[] = [];
+    let reloads = 0;
+    const runtime = createChatRuntime({
+      activeTurnId: null,
+      context: undefined,
+      initialMessages: [],
+      key: { scope: "global", threadId },
+      onError: (error) => {
+        errors.push(error);
+      },
+      onFinish: () => {},
+      reloadThread: () => {
+        reloads += 1;
+      },
+    });
+    await sendThreadChatMessage(
+      runtime,
+      createOutgoingMessage("22222222-2222-4222-8222-222222222211"),
+    );
+    const outcome = await Result.tryPromise({
+      try: async () => await respond(runtime),
+      catch: (error) => error,
+    });
+    const shown = runtime.getSnapshot().error;
+    runtime.leave();
+    return { errors, outcome, reloads, requests, shown };
+  };
+
+  const answerAskedQuestion = async (
+    thread: string,
+    answer: () => Promise<Response>,
+  ) =>
+    await answerPausedTurn({
+      answer,
+      interrupt: createClientToolInterrupt,
+      respond: async (runtime) =>
+        await runtime.addToolResult({
+          tool: "ask-user",
+          toolCallId: "tool-ask",
+          output: { answers: [{ question: "Which side?", answer: "Buyer" }] },
+        }),
+      thread,
+      toolCall: {
+        id: "tool-ask",
+        input: { question: "Which side?" },
+        name: "ask-user",
+      },
+    });
+
+  const turnAlreadySettled = async () =>
+    await Promise.resolve(
+      Response.json(
+        {
+          code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
+          message: "Chat turn has no durable execution owner",
+        },
+        { status: 409 },
+      ),
+    );
+
+  test("a tool result whose continuation lost the connection fails with that cause, reported once", async () => {
+    const lost = new TypeError("Failed to fetch");
+    const { errors, outcome, requests, shown } = await answerAskedQuestion(
+      "thread-result-connection-lost",
+      async () => await Promise.reject(lost),
+    );
+    expect(requests).toBeGreaterThan(1);
+    expect(Result.isError(outcome)).toBe(true);
+    if (Result.isError(outcome)) {
+      expect(findChatRequestError(outcome.error)?.kind).toBe(
+        "connection_failed",
+      );
+      expect(findChatRequestError(outcome.error)?.cause).toBe(lost);
+      expect(outcome.error).toBe(shown);
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toBe(shown);
+    }
+  });
+
+  test("a tool result whose continuation the server failed fails with the server's answer", async () => {
+    const { errors, outcome, shown } = await answerAskedQuestion(
+      "thread-result-server-failure",
+      async () =>
+        await Promise.resolve(
+          Response.json({ message: "Internal error" }, { status: 500 }),
+        ),
+    );
+    expect(Result.isError(outcome)).toBe(true);
+    if (Result.isError(outcome)) {
+      expect(chatRefusal(outcome.error)?.status).toBe(500);
+      expect(outcome.error).toBe(shown);
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toBe(shown);
+    }
+  });
+
+  test("a tool result for a turn the server already settled fails nothing and reloads the thread", async () => {
+    const { errors, outcome, reloads, requests } = await answerAskedQuestion(
+      "thread-result-settled-turn",
+      turnAlreadySettled,
+    );
+    expect(requests).toBe(2);
+    expect(outcome).toEqual(Result.ok(undefined));
+    expect(errors).toEqual([]);
+    expect(reloads).toBe(1);
+  });
+
+  test("an approval of a turn the server already settled fails nothing and reloads the thread", async () => {
+    const { errors, outcome, reloads, requests, shown } =
+      await answerPausedTurn({
+        answer: turnAlreadySettled,
+        interrupt: createApprovalInterrupt,
+        respond: async (runtime) =>
+          await runtime.resolveToolApproval({
+            approved: true,
+            id: "approval_tool-save",
+          }),
+        thread: "thread-approval-settled-turn",
+        toolCall: {
+          id: "tool-save",
+          input: { name: "Employment terms" },
+          name: "save_playbook",
+        },
+      });
+    expect(requests).toBe(2);
+    expect(outcome).toEqual(Result.ok(undefined));
+    expect(errors).toEqual([]);
+    expect(shown).toBeUndefined();
+    expect(reloads).toBe(1);
   });
 
   const sendWhileInterruptPending = async ({
@@ -3796,9 +3963,11 @@ describe("acquireChatRuntime reconcile", () => {
       key: threadRef,
       queryClient: new QueryClient(),
     });
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222c4"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222c4"),
+      )
+    ).unwrap();
     await started.stream;
     expect(runtime.getSnapshot().messages.at(-1)?.parts).toContainEqual(
       expect.objectContaining({
@@ -3860,9 +4029,11 @@ describe("acquireChatRuntime reconcile", () => {
       key: threadRef,
       queryClient: new QueryClient(),
     });
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222d2"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222d2"),
+      )
+    ).unwrap();
     await started.stream;
 
     await Result.tryPromise(async () => {
@@ -3988,9 +4159,11 @@ describe("acquireChatRuntime reconcile", () => {
       key: threadRef,
       queryClient,
     });
-    const started = await handoff.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222b2"),
-    );
+    const started = (
+      await handoff.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222b2"),
+      )
+    ).unwrap();
     await responseRequested;
 
     // The destination page acquires while the stream is in flight — even
@@ -4073,9 +4246,11 @@ describe("acquireChatRuntime reconcile", () => {
       queryClient,
     });
 
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222e1"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222e1"),
+      )
+    ).unwrap();
     await started.stream;
 
     expect(runtime.getSnapshot()).toMatchObject({ status: "error" });
@@ -4124,9 +4299,11 @@ describe("acquireChatRuntime reconcile", () => {
       queryClient,
     });
 
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222c1"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222c1"),
+      )
+    ).unwrap();
     await started.stream;
 
     expect(runtime.getSnapshot().messages.at(-1)?.parts.at(0)).toMatchObject({
@@ -4220,9 +4397,11 @@ describe("acquireChatRuntime reconcile", () => {
       queryClient,
     });
 
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222c3"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222c3"),
+      )
+    ).unwrap();
     await started.stream;
 
     const reattached = acquireChatRuntime({
@@ -4256,9 +4435,11 @@ describe("acquireChatRuntime reconcile", () => {
       queryClient,
     });
 
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222c2"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222c2"),
+      )
+    ).unwrap();
     await started.stream;
 
     const reattached = acquireChatRuntime({
@@ -4295,9 +4476,11 @@ describe("acquireChatRuntime reconcile", () => {
       key: threadRef,
       queryClient,
     });
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222c5"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222c5"),
+      )
+    ).unwrap();
     await responseRequested.promise;
 
     // The destination page mounts, unmounts and mounts again (StrictMode,
@@ -4347,9 +4530,11 @@ describe("acquireChatRuntime reconcile", () => {
       queryClient,
     });
 
-    const started = await runtime.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222c4"),
-    );
+    const started = (
+      await runtime.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222c4"),
+      )
+    ).unwrap();
     await started.stream;
 
     const persistedPendingData = buildThreadData({
@@ -4523,9 +4708,11 @@ describe("acquireChatRuntime reconcile", () => {
       queryClient,
     });
     expect(streaming).not.toBe(idlePlain);
-    const started = await streaming.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222b3"),
-    );
+    const started = (
+      await streaming.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222b3"),
+      )
+    ).unwrap();
     await responseRequested;
 
     // "Move to main" mid-stream: the destination page acquires under the
@@ -4623,9 +4810,11 @@ describe("acquireChatRuntime reconcile", () => {
       key: threadRef,
       queryClient,
     });
-    const started = await streaming.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222b4"),
-    );
+    const started = (
+      await streaming.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222b4"),
+      )
+    ).unwrap();
     await responseRequested;
 
     const reattached = acquireChatRuntime({
@@ -4679,9 +4868,11 @@ describe("acquireChatRuntime reconcile", () => {
       key: threadRef,
       queryClient,
     });
-    const started = await streaming.startRouteHandoffMessage(
-      createOutgoingMessage("22222222-2222-4222-8222-2222222222b5"),
-    );
+    const started = (
+      await streaming.startRouteHandoffMessage(
+        createOutgoingMessage("22222222-2222-4222-8222-2222222222b5"),
+      )
+    ).unwrap();
     await responseRequested;
     const reattached = acquireChatRuntime({
       activeOrganizationId,

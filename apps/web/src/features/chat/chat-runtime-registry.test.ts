@@ -316,10 +316,12 @@ const pauseOn = async (wait: MemberWait) => {
     key: threadRef,
     queryClient,
   });
-  const started = await runtime.startRouteHandoffMessage({
-    content: "Draft the lease",
-    id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d1"),
-  });
+  const started = (
+    await runtime.startRouteHandoffMessage({
+      content: "Draft the lease",
+      id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d1"),
+    })
+  ).unwrap();
   await started.stream;
   const { localRunQuestion, messages } = runtime.getSnapshot();
   // The fixture reaches the boundary: the turn is over and waits on the

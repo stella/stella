@@ -3,8 +3,11 @@ import { Result } from "better-result";
 
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type { ChatMessageStartError } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
+import type { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
+import type { EmptyChatMessageError } from "@/features/chat/lib/chat-message-model-content";
 import { chatThreadOptions } from "@/features/chat/queries";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
 
@@ -75,7 +78,12 @@ export const startNewThreadCommandHandoff = async ({
   html,
   queryClient,
   threadRef,
-}: StartNewThreadCommandHandoffArgs) => {
+}: StartNewThreadCommandHandoffArgs): Promise<
+  Result<
+    void,
+    ChatAttachmentReadError | ChatMessageStartError | EmptyChatMessageError
+  >
+> => {
   const message = await buildChatRequestMessage({ files, html });
   if (message.isErr()) {
     return Result.err(message.error);
@@ -101,8 +109,8 @@ export const startNewThreadCommandHandoff = async ({
     queryClient,
   });
 
-  await chat.startRouteHandoffMessage(message.value, {
+  const started = await chat.startRouteHandoffMessage(message.value, {
     timingSurface: "chat-thread",
   });
-  return Result.ok();
+  return started.map(() => undefined);
 };

@@ -57,6 +57,7 @@ import { useAIKeyGate } from "@/components/require-ai-key";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import { isChatMessageStartError } from "@/features/chat/chat-runtime";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
 import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -88,7 +89,7 @@ import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { usePinnedStore } from "@/lib/pinned-store";
 import type { ChatPrompt } from "@/lib/prompts/types";
@@ -493,6 +494,10 @@ export function ChatIndexPage() {
         threadRef,
       });
       if (handoff.isErr()) {
+        if (isChatMessageStartError(handoff.error)) {
+          notifyUserProblem(t("chat.sendErrorNotStarted"));
+          return CHAT_SEND_KEPT;
+        }
         notifyUserError(handoff.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
@@ -566,9 +571,15 @@ export function ChatIndexPage() {
     // TanStack boundary fails before appending, this
     // throws here so the composer restores the draft
     // instead of navigating to an empty thread.
-    await chat.startRouteHandoffMessage(message.value, {
+    const started = await chat.startRouteHandoffMessage(message.value, {
       timingSurface: "chat-thread",
     });
+    if (started.isErr()) {
+      // The chat's first message is still being sent: this one stays in the
+      // composer.
+      notifyUserProblem(t("chat.sendErrorNotStarted"));
+      return CHAT_SEND_KEPT;
+    }
 
     await navigate({
       to: "/chat/$threadId",

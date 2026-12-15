@@ -95,9 +95,10 @@ const startRouteHandoff = async ({
     key: threadRefOf(threadId),
     queryClient,
   });
-  await chat.startRouteHandoffMessage(message, {
+  const started = await chat.startRouteHandoffMessage(message, {
     timingSurface: "chat-thread",
   });
+  started.unwrap();
 };
 
 /** The thread page's chat, wired as `ChatThreadPage` wires it. */
