@@ -68,7 +68,6 @@ const completed = await runHealingBoundary(async () => {
       });
       return { status: "unavailable" };
     },
-    failedProbe: () => ({ status: "unavailable" }),
   });
 });
 process.exitCode = completed.exitCode;
