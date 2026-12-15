@@ -331,11 +331,11 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       await db.execute(
         sql`INSERT INTO work_meter_source SELECT n, 'row ' || n FROM generate_series(1, ${rows}) n ON CONFLICT DO NOTHING`,
       );
-      await db.execute(sql`VACUUM (ANALYZE) work_meter_source`);
+      await vacuumUntilAllVisible({ db, table: "work_meter_source" });
     };
 
     await grow(1000);
-    await db.execute(sql`VACUUM work_meter_targets`);
+    await vacuumUntilAllVisible({ db, table: "work_meter_targets" });
     const clean = await measure();
     // Rolled-back copies of the same keys leave dead entries behind, as a
     // measurement's capture and resamples do; the next run checks them all.
@@ -350,7 +350,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
     const planted = await measure(true);
 
     await grow(2000);
-    await db.execute(sql`VACUUM work_meter_targets`);
+    await vacuumUntilAllVisible({ db, table: "work_meter_targets" });
     const double = await measure();
     const plantedDouble = await measure(true);
     // Temporary tables count no shared pages, so only the rows decide here.
@@ -418,8 +418,14 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
         await db.execute(
           sql`INSERT INTO work_meter_index_only_corpus SELECT n, 'row ' || n FROM generate_series(1, ${rows}) n ON CONFLICT DO NOTHING`,
         );
-        await db.execute(sql`VACUUM (ANALYZE) work_meter_index_only_corpus`);
-        await db.execute(sql`VACUUM work_meter_index_only_written`);
+        await vacuumUntilAllVisible({
+          db,
+          table: "work_meter_index_only_corpus",
+        });
+        await vacuumUntilAllVisible({
+          db,
+          table: "work_meter_index_only_written",
+        });
       };
 
       await grow(50_000);
