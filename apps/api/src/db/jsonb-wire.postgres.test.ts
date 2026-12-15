@@ -139,5 +139,5 @@ describePostgres("owned jsonb and timestamptz columns on the wire", () => {
         });
       },
     );
-  });
+  }, 30_000);
 });
