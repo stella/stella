@@ -92,6 +92,12 @@ export const hasCurrentAuthQueryOwner = (
   );
 };
 
+/** One read's hold on the session it started under. */
+export type BoundAuthQueryOwner = {
+  assertCurrent: () => Result<void, CancelledError>;
+  accept: () => Result<void, CancelledError>;
+};
+
 /** Bind before importing the SDK or invoking its request. Completion rejects
  * transports that ignore cancellation and replaced Query objects. */
 export const bindAuthQueryOwner = ({
@@ -102,13 +108,7 @@ export const bindAuthQueryOwner = ({
   queryClient: QueryClient;
   queryKey: QueryKey;
   signal: AbortSignal;
-}): Result<
-  {
-    assertCurrent: () => Result<void, CancelledError>;
-    accept: () => Result<void, CancelledError>;
-  },
-  CancelledError
-> => {
+}): Result<BoundAuthQueryOwner, CancelledError> => {
   const owner = captureSessionQueryOwner(queryClient);
   const query = queryClient.getQueryCache().find({ queryKey, exact: true });
   if (owner === undefined) {

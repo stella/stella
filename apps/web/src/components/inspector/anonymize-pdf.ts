@@ -31,7 +31,7 @@ import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymizatio
 
 /** How a finished run ended: its terms were committed, or there was no text
  *  to look for them in. */
-export type AnonymizePdfOutcome = "complete" | "no-text";
+type AnonymizePdfOutcome = "complete" | "no-text";
 
 const pipelineRuns = createPipelineRunRegistry();
 const anonymizePdf = async ({
