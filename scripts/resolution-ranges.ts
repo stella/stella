@@ -22,6 +22,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { parseBunLockText } from "./bun-lock-text";
+import { bunPackagePath, bunPackagePathEndsWith } from "./bun-package-path";
 import {
   applyReplacements,
   directPropertyValue,
@@ -190,6 +191,28 @@ export const loadResolutionGraph = async (
   };
 };
 
+/**
+ * The ranges an override must satisfy. A plain key overrides the package
+ * everywhere, so every declared range counts. A nested key overrides it only
+ * under its dependent, so only the ranges that dependent declares count: those
+ * from a lock entry keyed by the dependent's name, at the top level or nested.
+ */
+const overrideRanges = (
+  declared: DeclaredRanges,
+  overrideKey: string,
+): readonly RangeDeclaration[] => {
+  const names = bunPackagePath(overrideKey);
+  const target = names.at(-1) ?? overrideKey;
+  const ranges = declared.get(target) ?? [];
+  if (names.length <= 1) {
+    return ranges;
+  }
+  const dependent = names.slice(0, -1);
+  return ranges.filter(({ declaredBy }) =>
+    bunPackagePathEndsWith(bunPackagePath(declaredBy), dependent),
+  );
+};
+
 /** A declared range whose floor sits above the pinned version. */
 export type FloorRequirement = {
   readonly declaredBy: string;
@@ -236,7 +259,10 @@ export const analyzeResolutionRanges = ({
         continue;
       }
       const requiredBy: FloorRequirement[] = [];
-      for (const { declaredBy, range } of declared.get(packageName) ?? []) {
+      for (const { declaredBy, range } of overrideRanges(
+        declared,
+        packageName,
+      )) {
         const floor = rangeFloor(range);
         if (floor !== null && Bun.semver.order(pinned, floor) < 0) {
           requiredBy.push({ declaredBy, floor, range });
@@ -301,7 +327,7 @@ export const planResolutionRepairs = ({
   violations.map((violation) => {
     const { floor, kind, packageName, pinned, requiredBy } = violation;
     const violated = new Set(requiredBy.map(({ range }) => range));
-    const blockedBy = (declared.get(packageName) ?? []).filter(
+    const blockedBy = overrideRanges(declared, packageName).filter(
       ({ range }) =>
         (violated.has(range) || Bun.semver.satisfies(pinned, range)) &&
         !Bun.semver.satisfies(floor, range),

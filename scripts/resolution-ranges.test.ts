@@ -152,6 +152,55 @@ describe("resolution range analysis", () => {
     ).toEqual([]);
   });
 
+  it("flags a nested pin below the floor its dependent declares", () => {
+    const violations = analyze(
+      { "mail/alpha": "3.0.0" },
+      { mail: { alpha: "3.0.1" }, "workspace apps/web": { alpha: "^2.0.0" } },
+    );
+
+    expect(violations).toEqual([
+      {
+        floor: "3.0.1",
+        kind: "resolutions",
+        packageName: "mail/alpha",
+        pinned: "3.0.0",
+        requiredBy: [{ declaredBy: "mail", floor: "3.0.1", range: "3.0.1" }],
+      },
+    ]);
+  });
+
+  it("reads a nested pin's floor from its dependent alone", () => {
+    expect(
+      analyze(
+        { "mail/alpha": "3.0.0" },
+        {
+          "other/mail": { alpha: "^3.0.0" },
+          "workspace apps/web": { alpha: "^4.0.0" },
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it("never reads a scoped namesake as a nested pin's dependent", () => {
+    expect(
+      analyze(
+        { "mail/alpha": "3.0.0" },
+        { "@vendor/mail": { alpha: "^3.1.0" } },
+      ),
+    ).toEqual([]);
+  });
+
+  it("matches a nested dependent installed under another package", () => {
+    const [violation] = analyze(
+      { "@scope/mail/@scope/alpha": "1.0.0" },
+      { "host/@scope/mail": { "@scope/alpha": "^1.2.0" } },
+    );
+
+    expect(violation?.requiredBy).toEqual([
+      { declaredBy: "host/@scope/mail", floor: "1.2.0", range: "^1.2.0" },
+    ]);
+  });
+
   it("checks overrides alongside resolutions", () => {
     const violations = analyzeResolutionRanges({
       declared: declaredRanges({ "workspace apps/web": { alpha: "^3.1.0" } }),
@@ -228,6 +277,19 @@ describe("resolution repair planning", () => {
         to: "3.4.0",
       },
     ]);
+  });
+
+  it("raises a nested pin without weighing other dependents' ranges", () => {
+    const [repair] = plan(
+      { "mail/alpha": "3.0.0" },
+      { mail: { alpha: "3.0.1" }, "workspace apps/web": { alpha: "~2.0.0" } },
+    );
+
+    expect(repair).toMatchObject({
+      status: "raise",
+      packageName: "mail/alpha",
+      to: "3.0.1",
+    });
   });
 
   it("refuses a floor that no single version can satisfy", () => {
