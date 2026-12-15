@@ -64,7 +64,7 @@ export const TABLE_ANALYSIS_FEATURE_ID = "table-analysis";
 
 export const FEATURE_REGISTRY = defineFeatureRegistry({
   [AI_MEMORY_FEATURE_ID]: {
-    enrolment: "invitation",
+    enrolment: "general-availability",
     deploymentFeature: "FEATURE_AI_MEMORY",
     ownership: {
       handlerDirectories: ["apps/api/src/handlers/memories"],
