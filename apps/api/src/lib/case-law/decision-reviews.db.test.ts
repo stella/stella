@@ -787,16 +787,15 @@ const NOTICE_RECORDS = [
 ] as const;
 type NoticeRecord = (typeof NOTICE_RECORDS)[number];
 const storedNoticeDate = (record: NoticeRecord): NoticeDate | undefined => {
-  switch (record) {
-    case "missing":
-      return undefined;
-    case "unread":
-      return { type: "unread", reason: "absent" };
-    case "undated":
-      return { type: "undated" };
-    default:
-      return { type: "dated", at: record };
+  if (record === "missing") {
+    return undefined;
   }
+  if (record === "unread") {
+    return { type: "unread", reason: "absent" };
+  }
+  return record === "undated"
+    ? { type: "undated" }
+    : { type: "dated", at: record };
 };
 /** One stored version: its result and what its row records of the notice. */
 type StoredVersion = readonly [...VersionResult, NoticeRecord];
@@ -1192,7 +1191,7 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
   );
   // The other version is replayed too, and has no notice yet.
   expect(await readNotice(newer, null, "PVOI=OB")).toBeNull();
-  const upheld = { status: "upheld", links: [UPHELD_LINK] };
+  const upheld = { status: "upheld" as const, links: [UPHELD_LINK] };
   expect(await shown()).toEqual(upheld);
 
   // The printed dates are later than the correction's.
