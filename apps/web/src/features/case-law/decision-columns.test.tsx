@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { queryHighlightTokens } from "@stll/decision-reader/query-marks";
@@ -14,6 +14,7 @@ import type {
 } from "@/features/case-law/components/decision-cells";
 import { renderDecisionCell } from "@/features/case-law/decision-columns";
 import messages from "@/i18n/langs/en.json";
+import { getAnalytics } from "@/lib/analytics/provider";
 
 const decision = {
   id: "decision",
@@ -70,13 +71,28 @@ describe("the decision type column", () => {
     expect(markup).toContain(">nález</mark>");
   });
 
-  test("shows the publisher wording when the API could not classify it", () => {
-    expect(
-      typeCell({
+  test("shows the publisher wording for a type outside the kinds, and reports only one the API does not know", () => {
+    const captureError = spyOn(getAnalytics(), "captureError");
+    try {
+      const other = typeCell({
         ...decision,
-        decisionType: "atypický akt",
-        decisionTypeKind: null,
-      }),
-    ).toContain("atypický akt");
+        decisionType: "přípis",
+        decisionTypeKind: "other",
+      });
+      expect(other).toContain("přípis");
+      expect(other).not.toContain(messages.caseLaw.decisionTypes.other);
+      expect(captureError).not.toHaveBeenCalled();
+
+      expect(
+        typeCell({
+          ...decision,
+          decisionType: "atypický akt",
+          decisionTypeKind: null,
+        }),
+      ).toContain("atypický akt");
+      expect(captureError).toHaveBeenCalledTimes(1);
+    } finally {
+      captureError.mockRestore();
+    }
   });
 });

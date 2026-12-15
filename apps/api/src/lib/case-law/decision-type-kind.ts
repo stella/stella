@@ -315,16 +315,19 @@ export const decisionTypeKind = (
   }
 };
 
-/** The normalized kind exposed beside a publisher's spelling on decision rows. */
+/**
+ * The normalized kind exposed beside a publisher's spelling on decision rows:
+ * null only for a type the table does not know (or none stated), so a reader
+ * can tell that gap from a known type that is `other`.
+ */
 export const classifiedDecisionTypeKind = (
   stated: string | null,
   country?: string,
 ): DecisionTypeKind | null => {
-  if (stated === null) {
+  if (stated === null || hasUnmappedDecisionType(stated, country)) {
     return null;
   }
-  const kind = decisionTypeKind(stated, country);
-  return kind === DECISION_TYPE_KIND_OTHER ? null : kind;
+  return decisionTypeKind(stated, country);
 };
 
 /**

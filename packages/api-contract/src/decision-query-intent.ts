@@ -10,6 +10,7 @@ import {
 } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { namedDecisionTypeKind } from "./case-law-decision-types";
 import type { DecisionTypeKind } from "./case-law-decision-types";
 import {
   caseNumberKeysMatch,
@@ -628,7 +629,8 @@ type DecisionHitIdentity = {
   publishedCaseNumber?: string | null | undefined;
   /** The sheet the court published the decision on, if recorded. */
   sheetNumber?: string | null | undefined;
-  /** The decision's kind, as its stated type reads; null when none does. */
+  /** The decision's kind, as its stated type reads; null for a type no kind is
+   *  mapped for. */
   decisionTypeKind?: DecisionTypeKind | null | undefined;
 };
 
@@ -1088,12 +1090,10 @@ const familyOfNamedKind = <THit extends DecisionHitIdentity>(
   // A decision of unrecorded kind may be of any kind, so neither a stated
   // kind nor a kind cited only by name rules it out.
   const ofKind = (keep: (kind: DecisionTypeKind) => boolean) =>
-    family.filter(
-      ({ decisionTypeKind }) =>
-        decisionTypeKind === null ||
-        decisionTypeKind === undefined ||
-        keep(decisionTypeKind),
-    );
+    family.filter(({ decisionTypeKind }) => {
+      const named = namedDecisionTypeKind(decisionTypeKind);
+      return named === null || keep(named);
+    });
   const courtOwn = ofKind((kind) => !citedByName.includes(kind));
   const named =
     statedKind === null || statedKind === undefined
