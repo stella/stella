@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+import * as ts from "tsrs/ast";
+import type { Symbol as CompilerSymbol } from "tsrs/async";
+// The import graph is TypeScript's token scan; tsrs has no preProcessFile.
+import { preProcessFile } from "typescript6";
 
 import type { OnlineStepIntroduction } from "../apps/api/src/db/online-migration-connection";
 import { ONLINE_LIFECYCLE } from "../apps/api/src/db/online-migration-entry";
@@ -11,6 +14,11 @@ import {
   ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS,
   onlineIndexColumnTarget,
 } from "../apps/api/src/db/online-unique-indexes";
+import {
+  bindSource,
+  openIsolatedSources,
+  type SourceBindings,
+} from "../packages/scripts/src/typescript-program";
 import { guardEnforcesLine } from "./guard-rollouts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -58,33 +66,16 @@ const canonical = (columns: readonly string[]) =>
     .toSorted()
     .join(",");
 
-const indexDeclarationResolver = (ast: ts.SourceFile) => {
-  let checker: ts.TypeChecker | undefined;
-  const symbolAt = (node: ts.Node) => {
-    if (checker === undefined) {
-      const options = { noLib: true, noResolve: true, noEmit: true };
-      const host = ts.createCompilerHost(options);
-      host.getSourceFile = (file) => (file === ast.fileName ? ast : undefined);
-      host.readFile = (file) => (file === ast.fileName ? ast.text : undefined);
-      host.fileExists = (file) => file === ast.fileName;
-      checker = ts
-        .createProgram([ast.fileName], options, host)
-        .getTypeChecker();
-    }
-    return checker.getSymbolAtLocation(node);
-  };
-  const namespaces = new Set<ts.Symbol>();
-  const builders = new Set<ts.Symbol>();
-  const isBuilder = (name: string) =>
-    name === "uniqueIndex" || name === "unique";
-  for (const statement of ast.statements) {
+/** The value imports that can bring an index builder into scope. */
+const builderImports = (ast: ts.SourceFile) =>
+  ast.statements.flatMap((statement) => {
     if (
       !ts.isImportDeclaration(statement) ||
       !ts.isStringLiteral(statement.moduleSpecifier) ||
       statement.importClause === undefined ||
       statement.importClause.phaseModifier === ts.SyntaxKind.TypeKeyword
     ) {
-      continue;
+      return [];
     }
     const specifier = statement.moduleSpecifier.text;
     const pgCore = specifier === "drizzle-orm/pg-core";
@@ -96,12 +87,21 @@ const indexDeclarationResolver = (ast: ts.SourceFile) => {
       resolved.replace(/\.ts$/u, "") ===
         path.resolve(ROOT, "apps/api/src/db/schema/common");
     if (!pgCore && !common) {
-      continue;
+      return [];
     }
     const bindings = statement.importClause.namedBindings;
-    if (bindings === undefined) {
-      continue;
-    }
+    return bindings === undefined ? [] : [{ pgCore, common, bindings }];
+  });
+
+const indexDeclarationResolver = (
+  ast: ts.SourceFile,
+  symbolAt: (node: ts.Node) => CompilerSymbol | undefined,
+) => {
+  const namespaces = new Set<CompilerSymbol>();
+  const builders = new Set<CompilerSymbol>();
+  const isBuilder = (name: string) =>
+    name === "uniqueIndex" || name === "unique";
+  for (const { pgCore, common, bindings } of builderImports(ast)) {
     if (ts.isNamespaceImport(bindings)) {
       const symbol = symbolAt(bindings.name);
       if (pgCore && symbol !== undefined) {
@@ -161,7 +161,7 @@ const declaredIndexBindings = ({
   isIndexDeclaration,
 }: DeclaredIndexBindingsOptions) => {
   const declarationBindings = new Map<
-    ts.Symbol,
+    CompilerSymbol,
     { declaration: ts.VariableDeclaration; index: UniqueIndex }
   >();
   // A schema can name its builder through an exported module-level constant.
@@ -178,7 +178,7 @@ const declaredIndexBindings = ({
       if (
         !ts.isIdentifier(declaration.name) ||
         declaration.initializer === undefined ||
-        !ts.isStringLiteralLike(declaration.initializer)
+        !ts.isStringLiteralLikeNode(declaration.initializer)
       ) {
         continue;
       }
@@ -192,7 +192,7 @@ const declaredIndexBindings = ({
       }
     }
   }
-  const builderBindings = new Set<ts.Symbol>();
+  const builderBindings = new Set<CompilerSymbol>();
   const findBuilderBindings = (node: ts.Node): void => {
     if (ts.isIdentifier(node) && isIndexDeclaration(node)) {
       const symbol = symbolAt(node);
@@ -200,35 +200,36 @@ const declaredIndexBindings = ({
         builderBindings.add(symbol);
       }
     }
-    ts.forEachChild(node, findBuilderBindings);
+    node.forEachChild(findBuilderBindings);
   };
   findBuilderBindings(ast);
   return { declarationBindings, builderBindings };
 };
 
-export const checkOnlineIndexDependencySource = ({
+const skipsCheck = (file: string) =>
+  file === OWNER ||
+  file.endsWith("/online-migrations.ts") ||
+  file.endsWith("/migration-history.ts") ||
+  /\.(?:test|spec|d)\.ts$/u.test(file);
+
+type CheckParsedSourceOptions = Omit<CheckSourceOptions, "source"> & {
+  ast: ts.SourceFile;
+  bindings: SourceBindings | undefined;
+};
+
+const checkParsedSource = ({
   file,
-  source,
+  ast,
+  bindings,
   indexes,
   newestMigration,
   pendingIndexes = new Set<string>(),
   pendingStepModule = false,
-}: CheckSourceOptions): OnlineIndexDependency[] => {
-  if (
-    file === OWNER ||
-    file.endsWith("/online-migrations.ts") ||
-    file.endsWith("/migration-history.ts") ||
-    /\.(?:test|spec|d)\.ts$/u.test(file)
-  ) {
-    return [];
-  }
-  const ast = ts.createSourceFile(
-    path.resolve(ROOT, file),
-    source,
-    ts.ScriptTarget.Latest,
-    true,
+}: CheckParsedSourceOptions): OnlineIndexDependency[] => {
+  const { isIndexDeclaration, symbolAt } = indexDeclarationResolver(
+    ast,
+    bindings?.symbolAt ?? (() => undefined),
   );
-  const { isIndexDeclaration, symbolAt } = indexDeclarationResolver(ast);
   const findings: OnlineIndexDependency[] = [];
   const aliases = new Map<string, string>();
   const byName = new Map(indexes.map((index) => [index.name, index]));
@@ -282,7 +283,9 @@ export const checkOnlineIndexDependencySource = ({
       ts.isTemplateExpression(node) ||
       ts.isStringLiteral(node)
     ) {
-      const text = ts.isStringLiteralLike(node) ? node.text : node.getText(ast);
+      const text = ts.isStringLiteralLikeNode(node)
+        ? node.text
+        : node.getText(ast);
       for (const match of text.matchAll(/ON\s+CONFLICT\s*(?=\()/giu)) {
         const before = text.slice(0, match.index);
         const table = [
@@ -346,7 +349,7 @@ export const checkOnlineIndexDependencySource = ({
     if (ts.isImportSpecifier(node)) {
       aliases.set(node.name.text, node.propertyName?.text ?? node.name.text);
     }
-    if (ts.isStringLiteralLike(node)) {
+    if (ts.isStringLiteralLikeNode(node)) {
       const index = byName.get(node.text);
       const initializer = isBuilderNameInitializer(node);
       if (index !== undefined && !isIndexDeclaration(node) && !initializer) {
@@ -390,11 +393,57 @@ export const checkOnlineIndexDependencySource = ({
         }
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(ast);
   return findings;
 };
+
+/** Each source's findings; one program parses and binds the whole batch. */
+export const checkOnlineIndexDependencySources = async (
+  checks: readonly CheckSourceOptions[],
+): Promise<OnlineIndexDependency[][]> => {
+  const absolute = (file: string) => path.resolve(ROOT, file);
+  const sources = new Map<string, string>();
+  for (const { file, source } of checks) {
+    if (skipsCheck(file)) {
+      continue;
+    }
+    if ((sources.get(absolute(file)) ?? source) !== source) {
+      panic(`Two different sources for ${file}`);
+    }
+    sources.set(absolute(file), source);
+  }
+  if (sources.size === 0) {
+    return checks.map(() => []);
+  }
+  const program = await openIsolatedSources({ sources });
+  try {
+    const findings: OnlineIndexDependency[][] = [];
+    for (const check of checks) {
+      if (skipsCheck(check.file)) {
+        findings.push([]);
+        continue;
+      }
+      const { source: ast, checker } = await program.open(absolute(check.file));
+      // Without a builder import nothing declares an index, so no binding
+      // can change a finding.
+      const bindings =
+        builderImports(ast).length > 0
+          ? await bindSource(checker, ast)
+          : undefined;
+      findings.push(checkParsedSource({ ...check, ast, bindings }));
+    }
+    return findings;
+  } finally {
+    await program.close();
+  }
+};
+
+export const checkOnlineIndexDependencySource = async (
+  check: CheckSourceOptions,
+): Promise<OnlineIndexDependency[]> =>
+  (await checkOnlineIndexDependencySources([check])).at(0) ?? [];
 
 const isTestFile = (file: string) => /\.(?:test|spec)\.tsx?$/u.test(file);
 
@@ -523,20 +572,18 @@ export const resolveModuleImports = (
   source: string,
   files: ReadonlySet<string>,
 ): string[] =>
-  ts
-    .preProcessFile(source, true, true)
-    .importedFiles.flatMap(({ fileName }) => {
-      const alias = "@/api/";
-      if (!fileName.startsWith(".") && !fileName.startsWith(alias)) {
-        return [];
-      }
-      const base = fileName.startsWith(alias)
-        ? `apps/api/src/${fileName.slice(alias.length)}`
-        : path.posix.join(path.posix.dirname(file), fileName);
-      return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]
-        .filter((candidate) => files.has(candidate))
-        .slice(0, 1);
-    });
+  preProcessFile(source, true, true).importedFiles.flatMap(({ fileName }) => {
+    const alias = "@/api/";
+    if (!fileName.startsWith(".") && !fileName.startsWith(alias)) {
+      return [];
+    }
+    const base = fileName.startsWith(alias)
+      ? `apps/api/src/${fileName.slice(alias.length)}`
+      : path.posix.join(path.posix.dirname(file), fileName);
+    return [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]
+      .filter((candidate) => files.has(candidate))
+      .slice(0, 1);
+  });
 
 const sourceFiles = (directory: string): string[] =>
   readdirSync(path.resolve(ROOT, directory), { withFileTypes: true }).flatMap(
@@ -622,17 +669,19 @@ if (import.meta.main) {
     ),
   );
   const { sources, stepModules } = readPendingStepGraph();
-  const findings = [...sources]
-    .flatMap(([file, source]) =>
-      checkOnlineIndexDependencySource({
+  const findings = (
+    await checkOnlineIndexDependencySources(
+      [...sources].map(([file, source]) => ({
         file,
         source,
         indexes: ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS,
         newestMigration,
         pendingIndexes,
         pendingStepModule: stepModules.has(file),
-      }),
+      })),
     )
+  )
+    .flat()
     // The pending-index rule enforces changed lines only during its rollout.
     .filter(
       ({ file, line, reason }) =>
