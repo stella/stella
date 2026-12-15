@@ -591,6 +591,9 @@ describe("resolve_case_law_decision keeps its court promise", () => {
               dependencies: {
                 lookup: async () => [...rows],
                 read: async () => null,
+                // Every absence now states the corpus coverage; this test
+                // is about the court, so the coverage is not read.
+                readCoverage: async () => await Promise.resolve(null),
                 readReviews: async ({ decisionIds }) =>
                   new Map(
                     decisionIds.map((id) => [id, noDecisionReviewFound()]),
@@ -619,6 +622,8 @@ describe("resolve_case_law_decision keeps its court promise", () => {
             completeness: "complete",
           },
           reason: "not_at_this_court",
+          // No coverage is read here, so the absence says it is unavailable.
+          coverage: { status: "unavailable" },
           otherCourtCandidates: [
             expect.objectContaining({
               decisionId: kladno.id,
