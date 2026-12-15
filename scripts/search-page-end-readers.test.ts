@@ -17,13 +17,17 @@ import {
   type SelectionGraph,
 } from "./ci-affected-selection";
 import {
+  aliasTargetsOf,
+  checkModuleFiles,
   checkProject,
   type PageEndRead,
   permittedReadProblems,
   type ProjectCheck,
   SEARCH_CONTRACT_FILE,
   searchPageEndProjects,
+  searchPageEndScope,
   selectSearchPageEndProjects,
+  withAliasEdges,
 } from "./search-page-end-readers";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -579,12 +583,72 @@ test("the check runs when any package it loads changes", () => {
     ),
   )["ci-checks-policy"]["Search page-end readers"];
   expect(new Set(inputs.filter((input) => input.startsWith("@stll/")))).toEqual(
-    new Set(
-      searchPageEndProjects(readSelectionGraph(REPO_ROOT)).map(
-        ({ name }) => name,
-      ),
-    ),
+    searchPageEndScope({
+      graph: readSelectionGraph(REPO_ROOT),
+      targetsOf: aliasTargetsOf(REPO_ROOT),
+      checkInputs: CHECK_INPUTS,
+    }),
   );
+});
+
+const CHECK_INPUTS = checkModuleFiles(
+  REPO_ROOT,
+  path.join(REPO_ROOT, "scripts/search-page-end-readers.ts"),
+);
+
+test("the check's own inputs come from its module graph", () => {
+  expect([...CHECK_INPUTS]).toEqual(
+    expect.arrayContaining([
+      "scripts/search-page-end-readers.ts",
+      "scripts/ci-affected-selection.ts",
+      "packages/scripts/src/typescript-program.ts",
+      "packages/portable-path/src/index.ts",
+    ]),
+  );
+});
+
+const REPOSITORY_GRAPH = withAliasEdges(
+  readSelectionGraph(REPO_ROOT),
+  aliasTargetsOf(REPO_ROOT),
+);
+const REPOSITORY_PROJECTS = searchPageEndProjects(REPOSITORY_GRAPH);
+const selectedInRepository = (...changed: string[]) =>
+  selectSearchPageEndProjects({
+    graph: REPOSITORY_GRAPH,
+    projects: REPOSITORY_PROJECTS,
+    changed,
+    checkInputs: CHECK_INPUTS,
+  }).map(({ name }) => name);
+
+test("a package web reads through a tsconfig alias runs web", () => {
+  expect(aliasTargetsOf(REPO_ROOT)("apps/web")).toContain(
+    "packages/infosoud/src/index.ts",
+  );
+  expect(selectedInRepository("packages/infosoud/src/index.ts")).toContain(
+    "@stll/web",
+  );
+});
+
+test.each([
+  "scripts/generated-artifacts.ts",
+  "packages/scripts/src/typescript-program.ts",
+])("a change to %s runs every project", (file) => {
+  expect(selectedInRepository(file)).toHaveLength(REPOSITORY_PROJECTS.length);
+});
+
+/**
+ * The CLI reads a page's end through the generated MCP contract's copies of
+ * the outcome and reach, as web reads its generated wire types, so it is
+ * not one of this check's projects. When the CLI resolves to the contract
+ * itself, this pin fails and the CLI joins the projects.
+ */
+test("the CLI's page end, read through generated contract copies, is not seen yet", () => {
+  expect(REPOSITORY_PROJECTS.map(({ name }) => name)).not.toContain(
+    "@stll/cli",
+  );
+  expect(
+    readFileSync(path.join(REPO_ROOT, "packages/cli/src/page-end.ts"), "utf-8"),
+  ).toContain('from "./generated/mcp-contract.js"');
 });
 
 const workspacePackage = (directory: string, ...dependencies: string[]) => ({
@@ -623,12 +687,23 @@ const WORKSPACE: SelectionGraph = {
   globalInputs: [],
 };
 
+/** A file the check itself loads, in the made-up workspace. */
+const LOADED_BY_THE_CHECK = "packages/other/src/loaded.ts";
+
 const selected = (...changed: string[]) =>
   selectSearchPageEndProjects({
     graph: WORKSPACE,
     projects: searchPageEndProjects(WORKSPACE),
     changed,
+    checkInputs: new Set([LOADED_BY_THE_CHECK]),
   }).map(({ name }) => name);
+
+const EVERY_PROJECT = [
+  "@stll/app",
+  "@stll/reader",
+  "@stll/api-contract",
+  "@stll/helper",
+];
 
 test("the projects are the contract and every package that reaches it", () => {
   expect(searchPageEndProjects(WORKSPACE)).toEqual([
@@ -690,8 +765,23 @@ const SELECTIONS: readonly Selection[] = [
     ],
   },
   {
-    change: "files no project reaches",
-    changed: ["packages/other/src/index.ts", "docs/notes.md"],
+    change: "a file no package owns",
+    changed: ["docs/notes.md"],
+    expected: EVERY_PROJECT,
+  },
+  {
+    change: "nothing, an empty diff",
+    changed: [],
+    expected: EVERY_PROJECT,
+  },
+  {
+    change: "a module the check loads",
+    changed: [LOADED_BY_THE_CHECK],
+    expected: EVERY_PROJECT,
+  },
+  {
+    change: "a package no project reaches",
+    changed: ["packages/other/src/index.ts"],
     expected: [],
   },
 ];
@@ -702,6 +792,29 @@ test.each(SELECTIONS)(
     expect(selected(...changed)).toEqual([...expected]);
   },
 );
+
+test("a package a project reads through a tsconfig alias runs it", () => {
+  const aliased = withAliasEdges(WORKSPACE, (directory) =>
+    directory === "apps/app" ? ["packages/other/src/index.ts"] : [],
+  );
+  expect(
+    selectSearchPageEndProjects({
+      graph: aliased,
+      projects: searchPageEndProjects(aliased),
+      changed: ["packages/other/src/index.ts"],
+      checkInputs: new Set(),
+    }).map(({ name }) => name),
+  ).toEqual(["@stll/app"]);
+});
+
+test("a project in the graph without a tsconfig fails the check", async () => {
+  const [project] = searchPageEndProjects(WORKSPACE);
+  expect(
+    await outcomeOf(
+      path.join(fixtureRoot, project?.config ?? panic("No project")),
+    ),
+  ).toContain("is missing");
+});
 
 const readAt = (file: string, line: number): PageEndRead => ({
   file,

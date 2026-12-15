@@ -18,7 +18,7 @@
 // `object` is the unsafe-access lint rules' to report.
 
 import { panic } from "better-result";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import * as ts from "tsrs/ast";
 import {
@@ -27,6 +27,7 @@ import {
   type Symbol as CompilerSymbol,
   type Type,
 } from "tsrs/async";
+import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -1270,52 +1271,197 @@ export const searchPageEndProjects = (
     .toSorted((left, right) => (left.config < right.config ? -1 : 1));
 };
 
+const TsconfigSchema = v.looseObject({
+  extends: v.optional(v.union([v.string(), v.array(v.string())])),
+  compilerOptions: v.optional(
+    v.looseObject({
+      baseUrl: v.optional(v.string()),
+      paths: v.optional(v.record(v.string(), v.array(v.string()))),
+    }),
+  ),
+});
+
+const isRelativeSpecifier = (specifier: string) =>
+  specifier.startsWith("./") || specifier.startsWith("../");
+
 /**
- * Changes after which every project runs: the check itself, and the files
- * every program's types depend on.
+ * The repository paths a tsconfig's \`paths\` aliases point at, read from
+ * the nearest config in its relative \`extends\` chain that declares them.
+ * A package's shared base configs declare none.
  */
-const FULL_RUN_INPUTS = [
-  "scripts/search-page-end-readers.ts",
-  "scripts/search-page-end-readers.test.ts",
-  "bun.lock",
-  "package.json",
-  "tsconfig*.json",
-  "types/**",
-  "patches/**",
-] as const;
+const aliasTargetsOfConfig = (
+  repositoryRoot: string,
+  configFile: string,
+): string[] => {
+  if (!existsSync(configFile)) {
+    return [];
+  }
+  const config = v.parse(
+    TsconfigSchema,
+    Bun.JSONC.parse(readFileSync(configFile, "utf-8")),
+  );
+  const directory = path.dirname(configFile);
+  const paths = config.compilerOptions?.paths;
+  if (paths === undefined) {
+    return [config.extends ?? []]
+      .flat()
+      .filter(isRelativeSpecifier)
+      .flatMap((parent) =>
+        aliasTargetsOfConfig(repositoryRoot, path.resolve(directory, parent)),
+      );
+  }
+  const base = path.resolve(directory, config.compilerOptions?.baseUrl ?? ".");
+  return Object.values(paths)
+    .flat()
+    .map((target) =>
+      repoRelativePath(
+        repositoryRoot,
+        path.resolve(base, target.split("*").at(0) ?? target),
+      ),
+    );
+};
+
+/** The repository paths a package's tsconfig aliases point at. */
+export const aliasTargetsOf =
+  (repositoryRoot: string) =>
+  (directory: string): string[] =>
+    aliasTargetsOfConfig(
+      repositoryRoot,
+      path.join(repositoryRoot, directory, "tsconfig.json"),
+    );
+
+/**
+ * The workspace graph with each package's tsconfig aliases as edges: a
+ * package that aliases another's sources reads them without a lockfile
+ * dependency on it.
+ */
+export const withAliasEdges = (
+  graph: SelectionGraph,
+  targetsOf: (directory: string) => readonly string[],
+): SelectionGraph => {
+  const directories = [...graph.packages.values()].map(
+    ({ directory }) => directory,
+  );
+  return {
+    ...graph,
+    packages: new Map(
+      [...graph.packages].map(([name, owner]) => {
+        const aliased = targetsOf(owner.directory).flatMap((target) =>
+          directories.filter(
+            (directory) =>
+              target === directory || target.startsWith(`${directory}/`),
+          ),
+        );
+        return [
+          name,
+          {
+            ...owner,
+            dependencies: new Set([...owner.dependencies, ...aliased]),
+          },
+        ];
+      }),
+    ),
+  };
+};
+
+const IMPORTER = new Bun.Transpiler({ loader: "ts" });
+const SCANNED_MODULE = /\.(?:[cm]?[jt]sx?)$/u;
+
+/**
+ * The repository files the check's own module graph loads, from \`entry\`
+ * through every import that resolves inside the repository. A change to
+ * any of them can change what the check reports anywhere.
+ */
+export const checkModuleFiles = (
+  repositoryRoot: string,
+  entry: string,
+): Set<string> => {
+  const files = new Set<string>();
+  const visit = (file: string): void => {
+    const real = realpathSync(file);
+    const relative = repoRelativePath(repositoryRoot, real);
+    if (
+      files.has(relative) ||
+      relative.startsWith("..") ||
+      relative.includes("node_modules/")
+    ) {
+      return;
+    }
+    files.add(relative);
+    if (!SCANNED_MODULE.test(real)) {
+      return;
+    }
+    // The transpiler takes a module body, not a script's interpreter line.
+    const body = readFileSync(real, "utf-8").replace(/^#!.*/u, "");
+    for (const { path: specifier } of IMPORTER.scanImports(body)) {
+      if (specifier.startsWith("node:") || specifier.startsWith("bun")) {
+        continue;
+      }
+      visit(Bun.resolveSync(specifier, path.dirname(real)));
+    }
+  };
+  visit(entry);
+  return files;
+};
+
+type ScopeOptions = {
+  readonly graph: SelectionGraph;
+  readonly targetsOf: (directory: string) => readonly string[];
+  readonly checkInputs: ReadonlySet<string>;
+};
+
+/**
+ * Every package a change to which can change the check's outcome: the
+ * projects, the packages their tsconfig aliases read, and the packages the
+ * check's own modules live in. CI runs the check when one of them changes.
+ */
+export const searchPageEndScope = ({
+  graph,
+  targetsOf,
+  checkInputs,
+}: ScopeOptions): Set<string> => {
+  const owners = [...graph.packages];
+  const ownerOfPath = (file: string) =>
+    owners
+      .filter(
+        ([, { directory }]) =>
+          file === directory || file.startsWith(`${directory}/`),
+      )
+      .map(([name]) => name);
+  const projects = searchPageEndProjects(withAliasEdges(graph, targetsOf));
+  return new Set([
+    ...projects.map(({ name }) => name),
+    ...projects.flatMap(({ config }) =>
+      targetsOf(path.dirname(config)).flatMap(ownerOfPath),
+    ),
+    ...[...checkInputs].flatMap(ownerOfPath),
+  ]);
+};
 
 type ProjectSelectionOptions = {
   readonly graph: SelectionGraph;
   readonly projects: readonly SearchPageEndProject[];
   readonly changed: readonly string[];
+  /** The files the check itself loads. */
+  readonly checkInputs: ReadonlySet<string>;
 };
 
 /**
- * The projects a change can move: those whose package, or a package it
- * depends on, owns a changed file. A change to the contract moves them all.
+ * The projects a change can move, failing closed: every project when the
+ * diff is empty or touches the check's own modules, and otherwise the
+ * affected-package selection CI uses for package tests, which already
+ * selects every package for a file no package owns or a global input.
  */
 export const selectSearchPageEndProjects = ({
   graph,
   projects,
   changed,
+  checkInputs,
 }: ProjectSelectionOptions): SearchPageEndProject[] => {
-  if (
-    changed.some((file) =>
-      FULL_RUN_INPUTS.some((input) => new Bun.Glob(input).match(file)),
-    )
-  ) {
+  if (changed.length === 0 || changed.some((file) => checkInputs.has(file))) {
     return [...projects];
   }
-  const owned = changed.filter((file) =>
-    [...graph.packages.values()].some(({ directory }) =>
-      file.startsWith(`${directory}/`),
-    ),
-  );
-  const affected = affectedPackages(owned, {
-    ...graph,
-    globalInputs: [],
-    inputs: new Map(),
-  });
+  const affected = affectedPackages(changed, graph);
   return projects.filter(({ name }) => affected.has(name));
 };
 
@@ -1348,7 +1494,10 @@ const productSourcesOf =
  * changes since that commit can move.
  */
 const projectsToRun = (args: readonly string[]): SearchPageEndProject[] => {
-  const graph = readSelectionGraph(REPO_ROOT);
+  const graph = withAliasEdges(
+    readSelectionGraph(REPO_ROOT),
+    aliasTargetsOf(REPO_ROOT),
+  );
   const projects = searchPageEndProjects(graph);
   const flag = args.indexOf("--base");
   if (flag === -1) {
@@ -1359,6 +1508,7 @@ const projectsToRun = (args: readonly string[]): SearchPageEndProject[] => {
     graph,
     projects,
     changed: changedSince(base),
+    checkInputs: checkModuleFiles(REPO_ROOT, import.meta.path),
   });
 };
 
