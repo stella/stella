@@ -1594,6 +1594,9 @@ test("scheduled job ownership scopes the same nested failure by persisted defini
   expect(getExceptionScope()).toBeUndefined();
 });
 
+/** No decoder accepts this byte, so only a served history may be decoded. */
+const NOT_UTF_8 = new Uint8Array([0xff]).buffer;
+
 test.each([
   {
     publisher: "does not answer",
@@ -1628,13 +1631,7 @@ test.each([
   },
   {
     publisher: "answers with something that is not text",
-    answer: () =>
-      Result.err(
-        new ReferenceRateFetchError({
-          message: "The answer is not UTF-8 text",
-          kind: "undecodable",
-        }),
-      ),
+    answer: () => Result.ok({ status: 200, body: NOT_UTF_8 }),
     expected: {
       "error.class": "SchedulerItemsFailed",
       "failure.shadow_grade": "defect",
@@ -1643,7 +1640,7 @@ test.each([
   },
   {
     publisher: "cannot serve now",
-    answer: () => Result.ok({ status: 503, text: "" }),
+    answer: () => Result.ok({ status: 503, body: NOT_UTF_8 }),
     expected: {
       "error.class": "ReferenceRatePublisherUnavailable",
       "failure.shadow_grade": "transient",
@@ -1652,7 +1649,7 @@ test.each([
   },
   {
     publisher: "no longer has the document",
-    answer: () => Result.ok({ status: 404, text: "" }),
+    answer: () => Result.ok({ status: 404, body: NOT_UTF_8 }),
     expected: {
       "error.class": "SchedulerItemsFailed",
       "failure.shadow_grade": "defect",

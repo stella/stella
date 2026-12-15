@@ -52,10 +52,13 @@ export class ReferenceRateFetchError extends TaggedError(
   cause?: unknown;
 }> {}
 
-/** Fetches one publisher document: its HTTP status and decoded text. */
+/** One publisher answer, whatever its status; only a history is decoded. */
+type ReferenceRateAnswer = { status: number; body: ArrayBuffer };
+
+/** Fetches one publisher document. */
 export type ReferenceRateTransport = (
   url: string,
-) => Promise<Result<{ status: number; text: string }, ReferenceRateFetchError>>;
+) => Promise<Result<ReferenceRateAnswer, ReferenceRateFetchError>>;
 
 /** The production transport: bounded, and issued under the caller's permit. */
 export const officialReferenceRateTransport =
@@ -83,21 +86,23 @@ export const officialReferenceRateTransport =
       );
     }
     const { status, body } = fetched.value;
-    // Both publishers serve ASCII digits in UTF-8; other bytes are refused,
-    // never read as replacement characters.
-    return Result.try({
-      try: () => ({
-        status,
-        text: new TextDecoder("utf-8", { fatal: true }).decode(body),
-      }),
-      catch: (cause) =>
-        new ReferenceRateFetchError({
-          message: "The answer is not UTF-8 text",
-          kind: "undecodable",
-          cause,
-        }),
-    });
+    return Result.ok({ status, body });
   };
+
+/**
+ * Both publishers serve ASCII digits in UTF-8; other bytes are refused, never
+ * read as replacement characters.
+ */
+const decodeHistory = (body: ArrayBuffer) =>
+  Result.try({
+    try: () => new TextDecoder("utf-8", { fatal: true }).decode(body),
+    catch: (cause) =>
+      new ReferenceRateFetchError({
+        message: "The answer is not UTF-8 text",
+        kind: "undecodable",
+        cause,
+      }),
+  });
 
 const PARSERS = {
   "cnb-repo-history-text": parseCnbRepoHistory,
@@ -220,20 +225,26 @@ export const refreshReferenceRateSeries = async ({
   const definition = REFERENCE_RATE_SERIES[seriesId];
   const fetched = await transport(definition.sourceUrl);
   const fetchedAt = now();
-  if (Result.isError(fetched) || fetched.value.status !== 200) {
+  if (Result.isOk(fetched) && fetched.value.status !== 200) {
     await recordFailure(db, seriesId, "fetch-failed", fetchedAt);
     return {
       status: "failed",
       code: "fetch-failed",
-      detail: Result.isError(fetched)
-        ? `The publisher's history was not read (${fetched.error.kind}): ${fetched.error.message}`
-        : `The publisher answered HTTP ${String(fetched.value.status)}`,
-      publisherUnavailable: Result.isError(fetched)
-        ? fetched.error.kind === "unreachable"
-        : publisherCannotServeNow(fetched.value.status),
+      detail: `The publisher answered HTTP ${String(fetched.value.status)}`,
+      publisherUnavailable: publisherCannotServeNow(fetched.value.status),
     };
   }
-  const parsed = PARSERS[definition.format](fetched.value.text, definition);
+  const history = fetched.andThen(({ body }) => decodeHistory(body));
+  if (Result.isError(history)) {
+    await recordFailure(db, seriesId, "fetch-failed", fetchedAt);
+    return {
+      status: "failed",
+      code: "fetch-failed",
+      detail: `The publisher's history was not read (${history.error.kind}): ${history.error.message}`,
+      publisherUnavailable: history.error.kind === "unreachable",
+    };
+  }
+  const parsed = PARSERS[definition.format](history.value, definition);
   if (Result.isError(parsed)) {
     await recordFailure(db, seriesId, "parse-failed", fetchedAt);
     return {
