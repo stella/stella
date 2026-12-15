@@ -465,11 +465,13 @@ describe("database connection budget", () => {
     expect(separate.perProcess - shared.perProcess).toBe(
       DATABASE_POOL_DEFAULTS.PUBLIC_LAW_DATABASE_POOL_MAX,
     );
+    // The public-law guard client and the maintenance lane's release
+    // listener, one connection each.
     expect(shared.perProcess).toBe(
       DATABASE_POOL_DEFAULTS.DATABASE_ROOT_POOL_MAX +
         DATABASE_POOL_DEFAULTS.DATABASE_RLS_POOL_MAX +
         DEDICATED_CONNECTIONS_PER_PROCESS +
-        1,
+        2,
     );
   });
 });

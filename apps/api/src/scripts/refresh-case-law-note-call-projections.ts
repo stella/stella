@@ -17,6 +17,7 @@ import {
 } from "@/api/lib/case-law/corpus-ast-census";
 import {
   enterCaseLawMaintenanceLane,
+  failOverranMaintenancePass,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
 import {
@@ -124,6 +125,9 @@ const applyPlan = async (plan: Plan, candidates: readonly Candidate[]) => {
   });
   if (result.status === "busy") {
     return panic("Case-law maintenance lane is busy; retry the same plan");
+  }
+  if (result.status === "overran") {
+    return failOverranMaintenancePass(result);
   }
   return result.value;
 };

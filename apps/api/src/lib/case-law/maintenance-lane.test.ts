@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -12,6 +12,7 @@ import {
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
 } from "@/api/lib/case-law/maintenance-lane";
+import { CASE_LAW_MAINTENANCE_LANE_CHANNEL } from "@/api/lib/db/aggregate-lock";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
 const API_SRC = path.resolve(import.meta.dir, "../..");
@@ -428,8 +429,20 @@ describe("case-law maintenance lane", () => {
     );
     expect(calls.join("\n")).not.toMatch(/pg_advisory_lock\(/u);
     await hold.release();
-    expect(calls.at(-2)).toBe(
-      'SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released ["case_law","maintenance"]',
+    const release = calls.at(-2) ?? panic("Expected the release statement");
+    expect(release).toStartWith(
+      "SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released,",
+    );
+    // The release is announced on the lane's channel to whoever is in line.
+    expect(release).toContain("pg_notify($5, '')");
+    expect(release).toEndWith(
+      JSON.stringify([
+        "case_law",
+        "maintenance",
+        "case_law",
+        "maintenance_line",
+        CASE_LAW_MAINTENANCE_LANE_CHANNEL,
+      ]),
     );
     expect(calls.at(-1)).toBe("end");
   });
@@ -546,6 +559,7 @@ describe("case-law maintenance lane", () => {
         sleeps.push(milliseconds);
         clock += milliseconds;
       },
+      listen: null,
     });
     expect(sleeps).toEqual([1000, 1000]);
     expect(hold.waitedMs).toBe(2000);

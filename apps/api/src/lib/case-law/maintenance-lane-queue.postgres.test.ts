@@ -35,6 +35,13 @@ const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const HOLDER_APPLICATION = "maintenance-lane-holder";
 const now = () => Temporal.Now.instant().epochMilliseconds;
 
+/**
+ * Handoffs measured under a held line, and the bound on their median: half
+ * of what a waiter sleeping out its pauses takes at the median.
+ */
+const HANDOFF_SAMPLES = 8;
+const HANDOFF_MEDIAN_BOUND_MS = 250;
+
 /** Statement budgets shorter than every lane wait below, so a wait they capped would fail. */
 const STATEMENT_BUDGET = { statementTimeout: 500, lockTimeout: 500 } as const;
 
@@ -191,16 +198,16 @@ if (!databaseUrl || !runPostgresTests) {
           expect(reused.value).toEqual(first.value);
           expect(reused.sessionOpenMs).toBe(0);
           expect(checks()).toBe(beforeReuse);
-          const expired = await Result.tryPromise(
-            async () =>
-              await session.enter({
-                ...budgets,
-                workTimeoutMs: 50,
-                work: async ({ rootDb }) =>
-                  await rootDb.execute(sql`SELECT pg_sleep(2)`),
-              }),
-          );
-          expect(expired.isErr()).toBe(true);
+          const expired = await session.enter({
+            ...budgets,
+            workTimeoutMs: 50,
+            work: async ({ rootDb }) =>
+              await rootDb.execute(sql`SELECT pg_sleep(2)`),
+          });
+          expect(expired).toMatchObject({
+            status: "overran",
+            workTimeoutMs: 50,
+          });
           await waitForBackendExit(observer, first.value.pid);
           const replacement = await enter();
           expect(replacement.value.pid).not.toBe(first.value.pid);
@@ -567,11 +574,13 @@ if (!databaseUrl || !runPostgresTests) {
       );
     });
 
-    test("a bounded pass's work budget starts at the grant and aborts work that outlives it", async () => {
-      const startedAt = now();
-      const outcome = await Result.tryPromise({
-        try: async () =>
-          await enterCaseLawMaintenanceLane({
+    test("a bounded pass's work budget starts at the grant and ends work that outlives it as overran", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const startedAt = now();
+          const outcome = await enterCaseLawMaintenanceLane({
             mode: "bounded",
             laneWaitMs: 30_000,
             workTimeoutMs: 300,
@@ -580,12 +589,60 @@ if (!databaseUrl || !runPostgresTests) {
             lockTimeout: 30_000,
             work: async ({ rootDb }) =>
               await rootDb.execute(sql`SELECT pg_sleep(20)`),
-          }),
-        catch: (cause) => cause,
-      });
-      expect(outcome.isErr()).toBe(true);
-      expect(now() - startedAt).toBeLessThan(15_000);
+          });
+          expect(outcome).toEqual({ status: "overran", workTimeoutMs: 300 });
+          expect(now() - startedAt).toBeLessThan(15_000);
+          // The overrun session ended, and the lane with it.
+          await waitForExternalState({
+            description: "the overrun pass's session lets the lane go",
+            read: async () => (await lanesHeld(observer)) === 0,
+          });
+        },
+        { closeMode: "force" },
+      );
     });
+
+    // timeout: eight handoffs, each one holder session and one queued pass,
+    // on a shared database.
+    test("a pass in line takes the lane as soon as the holder releases it, without sleeping out a pause", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const handoffs: number[] = [];
+          for (let handoff = 0; handoff < HANDOFF_SAMPLES; handoff += 1) {
+            const held = await holdCaseLawMaintenanceLane({
+              sql: openClient().sql,
+            });
+            const operator = enterCaseLawMaintenanceLane({
+              mode: "bounded",
+              laneWaitMs: 30_000,
+              workTimeoutMs: 10_000,
+              signal: AbortSignal.timeout(60_000),
+              ...STATEMENT_BUDGET,
+              work: async () => await Promise.resolve(now()),
+            });
+            await waitUntilQueued(observer);
+            const releasedAt = now();
+            await held.release();
+            const outcome = await operator;
+            if (outcome.status !== "ran") {
+              panic(`Expected the queued pass to run: ${outcome.status}`);
+            }
+            handoffs.push(outcome.value - releasedAt);
+          }
+          // A poll pause is 750 to 1250 ms and the release lands anywhere in
+          // it, so a waiter sleeping it out hands off in about half a pause
+          // at the median. The median, not every sample, so one stalled
+          // round trip on a loaded host does not decide.
+          const median =
+            handoffs.toSorted((a, b) => a - b).at(HANDOFF_SAMPLES / 2) ??
+            panic("Expected every handoff to be measured");
+          expect(median).toBeLessThan(HANDOFF_MEDIAN_BOUND_MS);
+        },
+        { closeMode: "force" },
+      );
+    }, 60_000);
 
     // timeout: eight lane entries, each on a new session, plus the waiting
     // pass's next real-clock try (up to 1.25 s) before it takes the freed lane.

@@ -67,10 +67,12 @@ import { positiveDedicatedTimeoutMilliseconds } from "@/api/db/dedicated-connect
 import type { createLongRunningSession } from "@/api/db/long-running-connection";
 import type { rootDb as rootDatabase, Transaction } from "@/api/db/root";
 import {
+  type AdvisoryLockLine,
   type AdvisoryLockPollOutcome,
   pollAdvisoryLockInLine,
 } from "@/api/lib/db/advisory-lock-poll";
 import {
+  CASE_LAW_MAINTENANCE_LANE_CHANNEL,
   type CaseLawMaintenanceLaneSession,
   joinCaseLawMaintenanceLaneLine,
   leaveCaseLawMaintenanceLaneLine,
@@ -153,6 +155,20 @@ type HoldLaneOptions = {
   /** How a refused try waits before the next; tests inject it. */
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
+  /** The release signal; null polls only. Tests on a fake lock connection pass null. */
+  listen?: LaneReleaseListener | null;
+};
+
+type LaneReleaseListener = NonNullable<AdvisoryLockLine["listen"]>;
+
+/** Hears every release of the lane that a holder announces to its line. */
+const listenForLaneRelease: LaneReleaseListener = async (onRelease) => {
+  const { listenForLineRelease } =
+    await import("@/api/db/advisory-line-signals");
+  return await listenForLineRelease(
+    CASE_LAW_MAINTENANCE_LANE_CHANNEL,
+    onRelease,
+  );
 };
 
 type LaneWaitOptions = {
@@ -162,6 +178,8 @@ type LaneWaitOptions = {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   random?: (() => number) | undefined;
+  /** The release signal; null polls only. */
+  listen?: LaneReleaseListener | null | undefined;
   /** Runs once, when the first try is refused and the waiter has joined the line. */
   onQueued?: () => Promise<void>;
 };
@@ -178,6 +196,7 @@ const waitForMaintenanceLane = async ({
   now,
   sleep: pause,
   random,
+  listen = listenForLaneRelease,
   onQueued,
 }: LaneWaitOptions): Promise<AdvisoryLockPollOutcome> =>
   await pollAdvisoryLockInLine({
@@ -194,6 +213,7 @@ const waitForMaintenanceLane = async ({
       leave: async () => {
         await leaveCaseLawMaintenanceLaneLine(connection);
       },
+      ...(listen === null ? {} : { listen }),
     },
   });
 
@@ -321,6 +341,7 @@ export const holdCaseLawMaintenanceLane = async ({
     await sleep(milliseconds);
   },
   random,
+  listen,
 }: HoldLaneOptions = {}): Promise<MaintenanceLaneHold> => {
   const { logger } = await import("@/api/lib/observability/logger");
   const startedAt = now();
@@ -342,6 +363,7 @@ export const holdCaseLawMaintenanceLane = async ({
       now,
       sleep: pause,
       random,
+      listen,
     });
     acquisition = "held";
   } finally {
@@ -435,10 +457,26 @@ type MaintenanceLaneHolder = {
   clientAddr: string | null;
 };
 
-/** A scoped pass either ran its work or found the lane held. */
+/**
+ * A scoped pass ran its work, found the lane held, or held it past its work
+ * budget: the work was cancelled at the deadline and its session ended, so
+ * nothing it left half done is committed or reused.
+ */
 type MaintenanceLaneOutcome<T> =
   | { status: "ran"; value: T }
-  | { status: "busy"; holder: MaintenanceLaneHolder | null };
+  | { status: "busy"; holder: MaintenanceLaneHolder | null }
+  | { status: "overran"; workTimeoutMs: number };
+
+/**
+ * Ends an operator pass whose work outlived its budget. The work was
+ * cancelled and its session ended, so a rerun starts from committed state.
+ */
+export const failOverranMaintenancePass = ({
+  workTimeoutMs,
+}: Extract<MaintenanceLaneOutcome<unknown>, { status: "overran" }>): never =>
+  panic(
+    `Case-law maintenance work outlived its ${String(workTimeoutMs)} ms budget and was cancelled; nothing it left open was committed, so rerun the pass`,
+  );
 
 type ScopedMaintenanceLaneBudget<T> = {
   /** Cancels the lane wait and the work alike. */
@@ -840,7 +878,7 @@ const runScopedMaintenanceLane = async <T>(
     reuse?.session ??
     connections.createLongRunningSession({ statementTimeout, lockTimeout });
   const opening = now();
-  return await session.run(
+  const entry = session.run(
     signal,
     async (
       { db, connection },
@@ -886,20 +924,45 @@ const runScopedMaintenanceLane = async <T>(
           // result. Never return that backend to the next entry.
           onTransactionFailure: retire,
         });
+        let value: T;
         try {
-          return {
-            status: "ran",
-            value: await work(handles, signal),
-          };
+          value = await work(handles, signal);
         } finally {
           await settle();
         }
+        // Released here rather than by the session's reset or close, so the
+        // release is announced and a waiter in line takes the lane at once.
+        await releaseMaintenanceLock(connection);
+        return { status: "ran", value };
       } finally {
         clearTimeout(workTimer);
       }
     },
     reuse ? "reusable" : "single",
   );
+  const ran = await Result.tryPromise({
+    try: async () => await entry,
+    // Any other failure reaches the caller unchanged.
+    catch: (cause) =>
+      cause instanceof Error
+        ? cause
+        : new Error("Maintenance lane entry failed", { cause }),
+  });
+  if (ran.isOk()) {
+    return ran.value;
+  }
+  // The deadline only starts at the grant. However the entry then ended (the
+  // work's cancelled statement, its settle, or the session's own check), the
+  // session discarded its backend, which dropped the lane and every
+  // transaction the work left open.
+  if (
+    workTimeoutMs !== null &&
+    workDeadline.signal.aborted &&
+    !callerSignal.aborted
+  ) {
+    return { status: "overran", workTimeoutMs };
+  }
+  return await Promise.reject(ran.error);
 };
 
 type MaintenanceLaneSessionOptions = {

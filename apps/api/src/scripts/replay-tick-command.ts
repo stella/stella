@@ -47,6 +47,7 @@ import {
   createCaseLawMaintenanceCleanupHandles,
   createMaintenanceSessionHandles,
   enterCaseLawMaintenanceLane,
+  failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
 import type {
   CaseLawSourceIngestionLease,
@@ -757,6 +758,9 @@ const resetReplayDryRun = async ({
       return true;
     },
   });
+  if (reset.status === "overran") {
+    return failOverranMaintenancePass(reset);
+  }
   return reset.status === "ran" ? reset.value : false;
 };
 

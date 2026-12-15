@@ -106,6 +106,7 @@ const recordingLine = ({
   leaveFails?: boolean;
 }) => {
   const calls: string[] = [];
+  const listeners: (() => void)[] = [];
   let tries = 0;
   const granted = async (name: string) => {
     calls.push(name);
@@ -127,7 +128,42 @@ const recordingLine = ({
       }
     },
   };
-  return { calls, line };
+  /** The same line, subscribed to its holder's release signal. */
+  const listening: AdvisoryLockLine = {
+    ...line,
+    listen: async (onRelease) => {
+      calls.push("listen");
+      listeners.push(onRelease);
+      return await Promise.resolve(async () => {
+        calls.push("unlisten");
+        listeners.splice(listeners.indexOf(onRelease), 1);
+        await Promise.resolve();
+      });
+    },
+  };
+  /** The holder announces a release to everyone listening. */
+  const announceRelease = () => {
+    for (const onRelease of listeners) {
+      onRelease();
+    }
+  };
+  return { calls, line, listening, listeners, announceRelease };
+};
+
+/** A pause that never ends by itself: only a release signal ends it. */
+const endlessPause = (onPause: () => void) => {
+  const pauses: number[] = [];
+  return {
+    pauses,
+    now: () => 0,
+    sleep: async (milliseconds: number) => {
+      pauses.push(milliseconds);
+      onPause();
+      await new Promise<void>(() => {
+        // Never settles.
+      });
+    },
+  };
 };
 
 describe("pollAdvisoryLockInLine", () => {
@@ -200,6 +236,76 @@ describe("pollAdvisoryLockInLine", () => {
     );
     expect(refusal).toBe(reason);
     expect(calls.at(-1)).toBe("leave");
+  });
+
+  test("a release announced during a pause ends it, so the next try runs at once", async () => {
+    const line = recordingLine({ grantAt: 3 });
+    const time = endlessPause(line.announceRelease);
+    const outcome = await pollAdvisoryLockInLine({
+      line: line.listening,
+      waitMs: 5000,
+      ...time,
+    });
+    expect(outcome.status).toBe("held");
+    expect(line.calls).toEqual([
+      "behind",
+      "enter",
+      "listen",
+      "inLine",
+      "inLine",
+      "unlisten",
+      "leave",
+    ]);
+    // The first pause is skipped, since a release may have come before the
+    // LISTEN; the second is ended by the announcement.
+    expect(time.pauses).toHaveLength(1);
+    expect(line.listeners).toEqual([]);
+  });
+
+  test("a release announced during a try skips the next pause", async () => {
+    const line = recordingLine({ grantAt: 4 });
+    let pauses = 0;
+    const outcome = await pollAdvisoryLockInLine({
+      line: {
+        ...line.listening,
+        tryInLine: async () => {
+          const granted = await line.listening.tryInLine();
+          line.announceRelease();
+          return granted;
+        },
+      },
+      waitMs: 5000,
+      now: () => 0,
+      sleep: async () => {
+        pauses += 1;
+        await Promise.reject(new Error("No pause may be slept"));
+      },
+    });
+    expect(outcome.status).toBe("held");
+    expect(pauses).toBe(0);
+  });
+
+  test("a wait that stops on an abort stops listening before it leaves", async () => {
+    const line = recordingLine({ grantAt: null });
+    const reason = new Error("The caller stopped waiting");
+    const refusal = await rejectionOf(
+      pollAdvisoryLockInLine({
+        line: line.listening,
+        waitMs: 5000,
+        now: () => 0,
+        sleep: async () => await Promise.reject(reason),
+      }),
+    );
+    expect(refusal).toBe(reason);
+    expect(line.calls).toEqual([
+      "behind",
+      "enter",
+      "listen",
+      "inLine",
+      "unlisten",
+      "leave",
+    ]);
+    expect(line.listeners).toEqual([]);
   });
 
   test("a failed leave after a held wait is raised", async () => {

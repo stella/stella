@@ -33,6 +33,7 @@ import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
+import { advisoryLineChannel } from "@/api/db/advisory-line-signals";
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
 import type {
@@ -228,7 +229,17 @@ export const leaveCaseLawMaintenanceLaneLine = async (
   );
 };
 
-/** Releases the maintenance lane; false when this session did not hold it. */
+/** Where a release of the maintenance lane is announced to its line. */
+export const CASE_LAW_MAINTENANCE_LANE_CHANNEL = advisoryLineChannel(
+  "case_law",
+  `${CASE_LAW_MAINTENANCE_LANE.domain}:${CASE_LAW_MAINTENANCE_LANE.lane}`,
+);
+
+/**
+ * Releases the maintenance lane; false when this session did not hold it.
+ * A waiter in line hears of the release at once: the statement announces it
+ * on the lane's channel, only while somebody stands in line.
+ */
 export const releaseCaseLawMaintenanceLane = async (
   session: CaseLawMaintenanceLaneSession,
 ) =>
@@ -236,8 +247,20 @@ export const releaseCaseLawMaintenanceLane = async (
     v.object({ released: v.boolean() }),
     (
       await session.unsafe(
-        "SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released",
-        MAINTENANCE_LANE_KEY,
+        `SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released,
+                (SELECT count(pg_notify($5, ''))
+                   FROM pg_catalog.pg_locks l
+                  WHERE l.locktype = 'advisory'
+                    AND l.granted
+                    AND l.database = (SELECT d.oid FROM pg_catalog.pg_database d WHERE d.datname = current_database())
+                    AND l.classid = hashtext($3)::oid
+                    AND l.objid = hashtext($4)::oid
+                    AND l.objsubid = 2) AS announced`,
+        [
+          ...MAINTENANCE_LANE_KEY,
+          ...MAINTENANCE_LANE_LINE_KEY,
+          CASE_LAW_MAINTENANCE_LANE_CHANNEL,
+        ],
       )
     ).at(0),
   ).released;

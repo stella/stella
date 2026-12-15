@@ -95,6 +95,13 @@ export type AdvisoryLockLine = {
   enter: () => Promise<boolean>;
   /** Leaves the line this session joined. */
   leave: () => Promise<void>;
+  /**
+   * Subscribes to the holder's release signal; resolves once listening, with
+   * the call that stops it. A waiter then tries again as soon as the holder
+   * lets go instead of sleeping out its pause. Without it, or when a signal
+   * is lost, the pause still brings the next try.
+   */
+  listen?: (onRelease: () => void) => Promise<() => Promise<void>>;
 };
 
 export type AdvisoryLockLinePollOptions = Omit<
@@ -112,17 +119,30 @@ export type AdvisoryLockLinePollOptions = Omit<
  * failed, a failure to leave is not raised over that error: the caller
  * receives the wait's error, and the session that holds the line is the one
  * its owner now ends.
+ *
+ * A line that can `listen` ends a pause the moment its holder announces a
+ * release. The first pause after subscribing is skipped, so a release that
+ * came between the refused first try and the LISTEN is not missed either.
  */
 export const pollAdvisoryLockInLine = async ({
   line,
   onQueued,
+  sleep,
   ...poll
 }: AdvisoryLockLinePollOptions): Promise<AdvisoryLockPollOutcome> => {
   // Set from inside the tries, so it is a holder, not a narrowed local.
-  const state = { joined: false, settled: false };
+  const state: {
+    joined: boolean;
+    settled: boolean;
+    stopListening: (() => Promise<void>) | null;
+  } = { joined: false, settled: false, stopListening: null };
+  const release = releaseSignal();
   try {
     const outcome = await pollAdvisoryLock({
       ...poll,
+      sleep: async (milliseconds) => {
+        await release.pause(milliseconds, sleep);
+      },
       tryLock: async (attempt) => {
         if (attempt > 0) {
           return await line.tryInLine();
@@ -131,6 +151,10 @@ export const pollAdvisoryLockInLine = async ({
           return true;
         }
         state.joined = await line.enter();
+        if (line.listen) {
+          state.stopListening = await line.listen(release.announce);
+          release.announce();
+        }
         await onQueued?.();
         return false;
       },
@@ -138,10 +162,61 @@ export const pollAdvisoryLockInLine = async ({
     state.settled = true;
     return outcome;
   } finally {
+    if (state.stopListening) {
+      await (state.settled
+        ? state.stopListening()
+        : Result.tryPromise(state.stopListening));
+    }
     if (state.joined) {
       await (state.settled ? line.leave() : leaveAfterFailedWait(line));
     }
   }
+};
+
+/**
+ * A pause that ends early on a release. An announcement during a try is kept,
+ * so the next pause is skipped rather than slept out.
+ */
+const releaseSignal = () => {
+  const state: { pending: boolean; wake: (() => void) | null } = {
+    pending: false,
+    wake: null,
+  };
+  return {
+    announce: () => {
+      state.pending = true;
+      state.wake?.();
+    },
+    pause: async (
+      milliseconds: number,
+      sleep: (ms: number) => Promise<void>,
+    ) => {
+      if (state.pending) {
+        state.pending = false;
+        return;
+      }
+      const released = new Promise<null>((resolve) => {
+        state.wake = () => {
+          resolve(null);
+        };
+      });
+      const sleeping = sleep(milliseconds);
+      // The sleep's settling is observed either way; on a release it runs
+      // out unawaited, and an abort it ends with is seen by the next pause.
+      const slept = await Promise.race([
+        Result.tryPromise(async () => {
+          await sleeping;
+        }),
+        released,
+      ]);
+      state.wake = null;
+      state.pending = false;
+      if (slept !== null) {
+        // Settles as the sleep did: an abort still ends the wait.
+        await sleeping;
+      }
+    },
+  };
 };
 
 /**
