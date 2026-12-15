@@ -376,6 +376,14 @@ export const isMomentarySearchStop = (reason: unknown): boolean =>
   MOMENTARY_STOP_REASONS.has(reason);
 
 /**
+ * Every way an agent tool's case-law answer can end: a page's outcome, or
+ * phrasings stopped on the time budget.
+ */
+export type ToolSearchPaginationOutcome =
+  | CaseLawSearchPaginationOutcome
+  | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
+
+/**
  * Whether an answer may be kept for the next caller: a search that read
  * everything, or one that stopped where the same search always stops. Any
  * other stop says something about the moment and must not outlive it.
@@ -385,6 +393,22 @@ export const isRepeatableSearchOutcome = (
 ): boolean =>
   outcome.type === SEARCH_PAGINATION_COMPLETE.type ||
   !isMomentarySearchStop(outcome.reason);
+
+/** A page whose partial-match phase was due and did not finish. */
+export const partialMatchesUnread = (
+  outcome: ToolSearchPaginationOutcome,
+): boolean =>
+  outcome.type === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.type &&
+  outcome.reason === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
+
+/** A page a phrasing's time budget or its unread partial matches cut short. */
+export const stoppedOnTimeBudget = (
+  outcome: ToolSearchPaginationOutcome | undefined,
+): boolean =>
+  outcome !== undefined &&
+  ((outcome.type === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.type &&
+    outcome.reason === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason) ||
+    partialMatchesUnread(outcome));
 
 /**
  * Which stop a merged answer reports when its parts stopped differently, the

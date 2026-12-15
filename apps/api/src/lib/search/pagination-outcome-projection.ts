@@ -2,13 +2,13 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import {
-  type CaseLawSearchPaginationOutcome,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+  type ToolSearchPaginationOutcome,
 } from "@stll/api-contract/search";
 
 import { projectionBranch } from "../chat/projection-fields";
@@ -25,12 +25,8 @@ export const SEARCH_STOPPED_HINT =
 const EMPTY_PAGE_HINT =
   "No hit was found in the part read so far; the search has not finished, so this does not mean there are none. Repeat the call with nextCursor as cursor, or narrow the search.";
 
-type ToolSearchOutcome =
-  | CaseLawSearchPaginationOutcome
-  | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
-
 /** A search outcome as a tool answers it: an unfinished scan says what to do. */
-export const toolSearchOutcome = (outcome: ToolSearchOutcome) => {
+export const toolSearchOutcome = (outcome: ToolSearchPaginationOutcome) => {
   if (outcome.type === SEARCH_PAGINATION_COMPLETE.type) {
     return outcome;
   }

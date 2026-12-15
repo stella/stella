@@ -5,10 +5,7 @@ import type {
 import type * as v from "valibot";
 
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
-import type {
-  CaseLawSearchPaginationOutcome,
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-} from "@stll/api-contract/search";
+import type { ToolSearchPaginationOutcome } from "@stll/api-contract/search";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import type { DecisionReference } from "@/api/lib/chat/case-law-result-projections";
@@ -584,9 +581,7 @@ export type InternalToolResult<TData = unknown> =
 export type McpEgressPlan<TPayload = unknown> =
   | {
       egress: "compatSearch";
-      paginationOutcome?:
-        | CaseLawSearchPaginationOutcome
-        | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
+      paginationOutcome?: ToolSearchPaginationOutcome;
       nextCursor: string | null | undefined;
       results: readonly McpCompatSearchResult[];
       /**

@@ -22,7 +22,11 @@ import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decis
 import { legalFileFormat } from "@stll/api-contract/document-format";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
-import { SEARCH_TOTAL_NOT_COUNTED } from "@stll/api-contract/search";
+import {
+  partialMatchesUnread,
+  SEARCH_TOTAL_NOT_COUNTED,
+  stoppedOnTimeBudget,
+} from "@stll/api-contract/search";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
@@ -276,7 +280,6 @@ import {
   type SearchProvisionArgRead,
   settleCaseLawQueryPages,
   settledPhrasingNote,
-  stoppedOnTimeBudget,
   timedOutPhrasingNote,
   validateSearchQueryPage,
 } from "./stella-tools-case-law-helpers";

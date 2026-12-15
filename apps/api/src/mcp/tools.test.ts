@@ -56,9 +56,9 @@ import {
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
 import type {
-  CaseLawSearchPaginationOutcome,
   SearchPageReach,
   SearchPaginationOutcome,
+  ToolSearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import {
@@ -5325,14 +5325,11 @@ describe("OpenAI-compatible MCP tools", () => {
     });
     // The time-budget outcome is the agent tool's own, wider than the
     // contract's HTTP pagination outcome, so the page reads it as sent.
-    type PaginationOutcomeAsSent =
-      | CaseLawSearchPaginationOutcome
-      | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
     type PartialPage = MergedSearchPage & {
-      paginationOutcome: PaginationOutcomeAsSent;
+      paginationOutcome: ToolSearchPaginationOutcome;
       searches: {
         query: string;
-        paginationOutcome: PaginationOutcomeAsSent;
+        paginationOutcome: ToolSearchPaginationOutcome;
         warnings: { code: string; hint: string }[];
       }[];
     };

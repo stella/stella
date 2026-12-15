@@ -9,8 +9,8 @@ import {
   type CaseLawHitOrder,
   type CaseLawSearchWarningCode,
   mergedScanOutcome,
+  partialMatchesUnread,
   SEARCH_PAGE_END,
-  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   searchPageEnd,
   searchPageOutcome,
@@ -231,14 +231,6 @@ export const mergeCaseLawSearchHits = (
       (left.hit.decisionId < right.hit.decisionId ? -1 : 1),
   );
 };
-
-/** A page whose partial-match phase was due and did not finish. */
-const partialMatchesUnread = (outcome: {
-  type: string;
-  reason?: string;
-}): boolean =>
-  outcome.type === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.type &&
-  outcome.reason === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
 
 /**
  * The order the merged page keeps: the one every phrasing's page names. All
@@ -1557,11 +1549,3 @@ export const phrasingProgressReporter = (
     }
   };
 };
-
-export const stoppedOnTimeBudget = (
-  outcome: { type: string; reason?: string } | undefined,
-): boolean =>
-  outcome !== undefined &&
-  ((outcome.type === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.type &&
-    outcome.reason === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason) ||
-    partialMatchesUnread(outcome));
