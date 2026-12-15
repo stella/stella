@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -24,6 +24,7 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { errorTag } from "@/api/lib/errors/error-tag";
 import {
   cancelCaseLawCorpusUploadIntents,
   enqueueStoredCaseLawCorpusKeyCleanupsTx,
@@ -37,9 +38,9 @@ import { isLockWaitRefusal, isPgStatementTimeout } from "@/api/lib/pg-error";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import type { RedactionTombstoneBackfillProgress } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
-import type {
-  SchedulerTask,
-  SchedulerTaskContext,
+import {
+  type SchedulerTaskContext,
+  SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
 
 export const BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK =
@@ -51,6 +52,26 @@ export const REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS = 30_000;
 const LOCK_TIMEOUTS_TO_STOP = 5;
 /** The wait after the first of them; each further one waits twice as long. */
 const LOCK_TIMEOUT_BACKOFF_MS = 2 * 60_000;
+
+/**
+ * The run that stops the job on locks: recorded as a failed run, so the job's
+ * last error names it.
+ */
+class RedactionBackfillLockTimeout extends TaggedError(
+  "RedactionBackfillLockTimeout",
+)<{
+  message: string;
+  cause: unknown;
+}> {}
+
+const lockTimeoutFailure = (cause: unknown) =>
+  new SchedulerTaskFailure({
+    message: "Redaction tombstone backfill stopped on lock timeouts",
+    cause: new RedactionBackfillLockTimeout({
+      message: `${LOCK_TIMEOUTS_TO_STOP} runs in a row met a held lock; the job continues from its cursor once enabled again`,
+      cause,
+    }),
+  });
 
 const extendRepairedDecisions = async (
   tx: Transaction,
@@ -135,11 +156,23 @@ type BackfillPage = {
 
 type BackfillLease = { jobId: string; leaseToken: string };
 
+/** A page that rolled back, and what turned it away. */
+type FailedPage = {
+  error: unknown;
+  lease: BackfillLease;
+  progress: RedactionTombstoneBackfillProgress;
+  page: BackfillPage;
+};
+
 /** Move the job on, under its lease. */
 const saveJobTx = async (
   tx: Pick<Transaction, "update">,
   { jobId, leaseToken }: BackfillLease,
-  changes: { enabled?: false; payload: RedactionTombstoneBackfillProgress },
+  changes: {
+    enabled?: false;
+    lastError?: string;
+    payload: RedactionTombstoneBackfillProgress;
+  },
 ): Promise<void> => {
   // audit: skip — checkpoints a versioned one-shot repair; scheduler job runs
   // retain the operator trail.
@@ -194,19 +227,27 @@ const shrinkPageTx = async (
  * back: the same decisions again later, each time after a longer wait. A
  * smaller page would meet the same lock. The last run allowed stops the job,
  * which reads pending until someone enables it, with its attempts counted
- * anew.
+ * anew. The error is written with the stop: a run that loses its lease after
+ * this records nothing more.
  */
 const countLockTimeoutTx = async (
   tx: Transaction,
-  lease: BackfillLease,
-  progress: RedactionTombstoneBackfillProgress,
-  page: BackfillPage,
+  { error, lease, progress, page }: FailedPage,
 ) => {
   const lockTimeouts = (progress.lockTimeouts % LOCK_TIMEOUTS_TO_STOP) + 1;
   const payload = { ...progress, carried: page.decisionIds, lockTimeouts };
   if (lockTimeouts === LOCK_TIMEOUTS_TO_STOP) {
-    await saveJobTx(tx, lease, { enabled: false, payload });
-    return { status: "stopped" as const, reason: "lock-timeout" as const };
+    const failure = lockTimeoutFailure(error);
+    await saveJobTx(tx, lease, {
+      enabled: false,
+      lastError: errorTag(failure.cause),
+      payload,
+    });
+    return {
+      status: "stopped" as const,
+      reason: "lock-timeout" as const,
+      failure,
+    };
   }
   await saveJobTx(tx, lease, { payload });
   return {
@@ -217,22 +258,10 @@ const countLockTimeoutTx = async (
 };
 
 /** Record a page that rolled back, by what turned it away. */
-const saveFailedPageTx = async (
-  tx: Transaction,
-  {
-    error,
-    lease,
-    progress,
-    page,
-  }: {
-    error: unknown;
-    lease: BackfillLease;
-    progress: RedactionTombstoneBackfillProgress;
-    page: BackfillPage;
-  },
-) => {
+const saveFailedPageTx = async (tx: Transaction, failed: FailedPage) => {
+  const { error, lease, progress, page } = failed;
   if (isLockWaitRefusal(error)) {
-    return await countLockTimeoutTx(tx, lease, progress, page);
+    return await countLockTimeoutTx(tx, failed);
   }
   if (isPgStatementTimeout(error)) {
     return await shrinkPageTx(tx, lease, progress, page);
@@ -286,14 +315,29 @@ const logFailedPage = (
 };
 
 /**
- * One bounded, checkpointed pass over historical redaction audits. New audit
- * rows are fenced by migration triggers, so the job disables itself after the
- * immutable historical range reaches a fixed point.
+ * One bounded, checkpointed pass over historical redaction audits. A new
+ * redaction tombstones its decision before it writes its audit, so the job
+ * disables itself after the historical range reaches a fixed point. `clock`
+ * is monotonic, in milliseconds.
  */
 export const createRedactionTombstoneBackfill =
-  ({ statementTimeoutMs }: { statementTimeoutMs: number }): SchedulerTask =>
-  async ({ db, dueAt, job, logger, scheduleContinuation, signal }) => {
+  ({
+    statementTimeoutMs,
+    clock = () => performance.now(),
+  }: {
+    statementTimeoutMs: number;
+    clock?: () => number;
+  }) =>
+  async ({
+    db,
+    dueAt,
+    job,
+    logger,
+    scheduleContinuation,
+    signal,
+  }: SchedulerTaskContext): Promise<Result<void, SchedulerTaskFailure>> => {
     signal.throwIfAborted();
+    const startedAt = clock();
     const progress = v.parse(progressSchema, job.payload ?? {});
     const lease = {
       jobId: job.id,
@@ -313,8 +357,8 @@ export const createRedactionTombstoneBackfill =
         lockTimeoutMs: 1000,
       });
     // The page is fixed before the repair, so a repair that fails still knows
-    // which decisions it took. An audit written later tombstones its decision
-    // itself, in its insert trigger.
+    // which decisions it took. An audit written since has nothing to repair:
+    // a redaction tombstones its decision before it writes one.
     const decisionIds =
       progress.carried.length > 0
         ? progress.carried.map(brandPersistedCaseLawDecisionId)
@@ -332,7 +376,7 @@ export const createRedactionTombstoneBackfill =
           }),
       );
       logBackfilled(logger, { status: "complete", repaired: 0 });
-      return;
+      return Result.ok();
     }
     const page = { decisionIds, lastDecisionId };
 
@@ -490,18 +534,21 @@ export const createRedactionTombstoneBackfill =
       if (ran.value !== null) {
         logBackfilled(logger, ran.value);
       }
-      return;
+      return Result.ok();
     }
     const stopped = await runner(
       async (tx) =>
         await saveFailedPageTx(tx, { error: ran.error, lease, progress, page }),
     );
     if (stopped.status === "waiting") {
-      scheduleContinuation(
-        new Date(dueAt.claimedAtDate().getTime() + stopped.backoffMs),
-      );
+      // The wait starts now: the claim, plus the time this run has spent.
+      const waitMs = clock() - startedAt + stopped.backoffMs;
+      scheduleContinuation(new Date(dueAt.claimedAtDate().getTime() + waitMs));
     }
     logFailedPage(logger, stopped);
+    return stopped.status === "stopped"
+      ? Result.err(stopped.failure)
+      : Result.ok();
   };
 
 export const backfillCaseLawRedactionTombstones =

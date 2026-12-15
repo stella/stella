@@ -146,6 +146,10 @@ test("validates only once the tombstone backfill reaches its fixed point, and re
     for (const { progress, reason } of [
       { progress: { cursor: null, parked }, reason: "(statement-timeout)" },
       {
+        progress: { cursor: null, carried: [decisionId] },
+        reason: "(statement-timeout)",
+      },
+      {
         progress: { cursor: decisionId, parked: [], lockTimeouts: 5 },
         reason: "(lock-timeout)",
       },

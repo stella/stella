@@ -42,6 +42,13 @@ import {
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
+/**
+ * The longest the removal of a decision 5,000 others cite may take, whole.
+ * It measured 6.6 s on a loaded machine; about nine times that leaves room
+ * for a busy runner, and still fails a removal that takes minutes.
+ */
+const LANDMARK_REMOVAL_LIMIT_MS = 60_000;
+
 type Client = ReturnType<GatedTestClientScope["openClient"]>;
 
 const backendPid = async (tx: Transaction) => {
@@ -294,10 +301,13 @@ if (!databaseUrl || !enabled) {
         const citing = Array.from({ length: 5000 }, () =>
           createSafeId<"caseLawDecision">(),
         );
-        // As many that cite each other, so neither table is the landmark's.
+        // 100,000 citations among others, so the landmark's are the small part
+        // of the table they are in a full corpus and the planner picks as it
+        // does there.
         const unrelated = Array.from({ length: 5000 }, () =>
           createSafeId<"caseLawDecision">(),
         );
+        const unrelatedPerDecision = 20;
         for (const page of chunk([...citing, ...unrelated], 1000)) {
           // db-await-in-loop: one statement cannot bind every row's values
           await owner.insert(caseLawDecisions).values(
@@ -315,12 +325,15 @@ if (!databaseUrl || !enabled) {
         }
         const edges = [
           ...citing.map((id) => ({ citing: id, cited: landmark })),
-          ...unrelated.map((id, index) => ({
-            citing: id,
-            cited: unrelated.at(index - 1) ?? panic("Missing decision"),
-          })),
+          ...unrelated.flatMap((id, index) =>
+            Array.from({ length: unrelatedPerDecision }, (_, step) => ({
+              citing: id,
+              cited:
+                unrelated.at(index - step - 1) ?? panic("Missing decision"),
+            })),
+          ),
         ];
-        for (const page of chunk(edges, 1000)) {
+        for (const page of chunk(edges, 5000)) {
           // db-await-in-loop: one statement cannot bind every row's values
           await owner.insert(caseLawCitations).values(
             page.map((edge) => ({
@@ -388,13 +401,13 @@ if (!databaseUrl || !enabled) {
             scopedDb: scopedDbOf(openClient({ connection })),
           }),
         );
-        console.info(
-          "landmark-removal",
-          JSON.stringify({
-            lockMs: plan["Actual Total Time"],
-            removalMs: Math.round((await serverMs()) - startedMs),
-          }),
-        );
+        const removalMs = Math.round((await serverMs()) - startedMs);
+        const lockMs = plan["Actual Total Time"];
+        console.info("landmark-removal", JSON.stringify({ lockMs, removalMs }));
+        // The server ends any statement past the timeout, which would have
+        // failed the removal; the whole of it has a limit of its own.
+        expect(lockMs).toBeLessThan(connection.statement_timeout);
+        expect(removalMs).toBeLessThan(LANDMARK_REMOVAL_LIMIT_MS);
 
         expect(
           await owner.$count(
@@ -415,7 +428,7 @@ if (!databaseUrl || !enabled) {
           ),
         ).toBe(edges.length);
       });
-    }, 240_000); // timeout: 10,000 decisions and their citations are written through the production triggers, then one removal clears 5,000 links
+    }, 480_000); // timeout: 10,000 decisions and 105,000 citations are written through the production triggers, then one removal clears 5,000 links
 
     test("a removal locks its rows in id order and leaves its neighbours open to references", async () => {
       await withSource(async ({ openClient, decisionIds }) => {

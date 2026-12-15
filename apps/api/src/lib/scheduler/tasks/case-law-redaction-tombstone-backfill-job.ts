@@ -82,10 +82,10 @@ const pendingReasonOf = (
 /**
  * Where the backfill stands. It is a one-shot job that disables itself, under
  * its lease, once a page past its cursor finds no further redaction audit, so
- * a disabled job is the fixed point, unless it stopped on locks before that
- * or parked a decision, which may still hold its payload. A database with no
- * redaction audit has nothing to backfill, whether or not the job was created
- * yet.
+ * a disabled job is the fixed point, unless it stopped on locks before that,
+ * or parked a decision or still carries some of a page that timed out, which
+ * may hold their payload. A database with no redaction audit has nothing to
+ * backfill, whether or not the job was created yet.
  */
 export const readRedactionTombstoneBackfillCompletion = async (
   connection: Query,
@@ -98,6 +98,7 @@ export const readRedactionTombstoneBackfillCompletion = async (
                 WHEN coalesce(payload->'lockTimeouts', '0'::jsonb) <> '0'::jsonb
                   THEN 'lock-timeout'
                 WHEN coalesce(payload->'parked', '[]'::jsonb) <> '[]'::jsonb
+                  OR coalesce(payload->'carried', '[]'::jsonb) <> '[]'::jsonb
                   THEN 'statement-timeout'
               END AS reason
          FROM public.scheduler_jobs

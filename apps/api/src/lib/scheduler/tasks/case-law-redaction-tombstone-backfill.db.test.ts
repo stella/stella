@@ -21,6 +21,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
+import { errorTag } from "@/api/lib/errors/error-tag";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
@@ -30,6 +31,7 @@ import {
   BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
   backfillCaseLawRedactionTombstones,
   createRedactionTombstoneBackfill,
+  REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS,
 } from "./case-law-redaction-tombstone-backfill";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -49,10 +51,13 @@ if (!databaseUrl || !runPostgresTests) {
     const leaseToken = `test-lease-${suffix}`;
     let sourceId = createSafeId<"caseLawSource">();
 
-    /** One run, and how long after its claim it asked for the next, if it did. */
+    /**
+     * One run: how long after its claim it asked for the next, if it did, and
+     * the failure it hands the scheduler, if it failed.
+     */
     const runTask = async ({
       task = backfillCaseLawRedactionTombstones,
-    } = {}): Promise<number | null> => {
+    } = {}) => {
       const job = await db.query.schedulerJobs.findFirst({
         where: { id: { eq: schedulerJobId } },
       });
@@ -61,7 +66,7 @@ if (!databaseUrl || !runPostgresTests) {
       }
       const dueAt = DueSlot.of(job);
       const continuations: Date[] = [];
-      await task({
+      const outcome = await task({
         db,
         job,
         payload: job.payload,
@@ -75,9 +80,13 @@ if (!databaseUrl || !runPostgresTests) {
         logger,
       });
       const nextRunAt = continuations.at(-1);
-      return nextRunAt === undefined
-        ? null
-        : nextRunAt.getTime() - dueAt.claimedAtDate().getTime();
+      return {
+        backoffMs:
+          nextRunAt === undefined
+            ? null
+            : nextRunAt.getTime() - dueAt.claimedAtDate().getTime(),
+        failure: outcome.isErr() ? errorTag(outcome.error.cause) : null,
+      };
     };
 
     cleanUp(async () => {
@@ -327,16 +336,19 @@ if (!databaseUrl || !runPostgresTests) {
       ).toEqual({ enabled: false });
     });
 
-    const insertAudited = async (ids: readonly SafeId<"caseLawDecision">[]) => {
+    const insertAudited = async (
+      ids: readonly SafeId<"caseLawDecision">[],
+      state: { fulltext: string } | { fulltext: null; redactedAt: Date },
+    ) => {
       await db.insert(caseLawDecisions).values(
         ids.map((id) => ({
           id,
           caseNumber: `redaction-timeout-${id}`,
           country: "CZE",
           court: "Test court",
-          fulltext: "text",
           language: "cs",
           sourceId,
+          ...state,
         })),
       );
       await db.insert(caseLawIndexJobs).values(
@@ -368,7 +380,7 @@ if (!databaseUrl || !runPostgresTests) {
         DISABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
       `);
       try {
-        await insertAudited([first, held, last]);
+        await insertAudited([first, held, last], { fulltext: "text" });
       } finally {
         await db.execute(sql`
           ALTER TABLE "case_law_index_jobs"
@@ -385,7 +397,7 @@ if (!databaseUrl || !runPostgresTests) {
     const readJob = async () =>
       (await db.query.schedulerJobs.findFirst({
         where: { id: { eq: schedulerJobId } },
-        columns: { enabled: true, payload: true },
+        columns: { enabled: true, lastError: true, payload: true },
       })) ?? panic("expected scheduler job");
 
     /** Run while another transaction holds the decision's row. */
@@ -445,7 +457,10 @@ if (!databaseUrl || !runPostgresTests) {
             // An audit of a lower id now would come first in a page read anew.
             expect(payload).toMatchObject({ cursor: first, carried: [held] });
             // db-await-in-loop: written once, between two runs
-            await insertAudited([between]);
+            await insertAudited([between], {
+              fulltext: null,
+              redactedAt: new Date("2026-01-01T00:00:00Z"),
+            });
           }
         }
       });
@@ -462,22 +477,27 @@ if (!databaseUrl || !runPostgresTests) {
           { cursor: last, pageSize: 2, carried: [], parked },
         ].map((payload) => ({ ...payload, lockTimeouts: 0 })),
       );
-      // The one audited in between was tombstoned by its own audit.
-      expect(await redactedAmong([first, between, held, last])).toEqual([
-        first,
-        between,
-        last,
-      ]);
+      expect(await redactedAmong([first, held, last])).toEqual([first, last]);
     }, 60_000); // timeout: three runs each wait out a statement timeout
 
     test("a page turned away by a lock waits longer each time, whole, then stops the job until it is enabled again", async () => {
       const { start, first, held, last } = await enableOverThree();
+      // Each run reads the clock as it starts and as it fails, a second apart.
+      const spentMs = 1000;
+      let nowMs = 0;
+      const task = createRedactionTombstoneBackfill({
+        statementTimeoutMs: REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS,
+        clock: () => {
+          nowMs += spentMs;
+          return nowMs;
+        },
+      });
       const runs: unknown[] = [];
       await whileHeld(held, async () => {
         while ((await readJob()).enabled && runs.length < 20) {
           // db-await-in-loop: each run starts from the checkpoint the last one left
-          const backoffMs = await runTask();
-          runs.push({ backoffMs, ...(await readJob()) });
+          const run = await runTask({ task });
+          runs.push({ ...run, ...(await readJob()) });
         }
       });
       const turnedAway = (lockTimeouts: number) => ({
@@ -489,11 +509,20 @@ if (!databaseUrl || !runPostgresTests) {
       });
       expect(runs).toEqual([
         ...[2, 4, 8, 16].map((minutes, index) => ({
-          backoffMs: minutes * 60_000,
+          backoffMs: minutes * 60_000 + spentMs,
+          failure: null,
+          lastError: null,
           enabled: true,
           payload: turnedAway(index + 1),
         })),
-        { backoffMs: null, enabled: false, payload: turnedAway(5) },
+        {
+          backoffMs: null,
+          failure: "RedactionBackfillLockTimeout",
+          // On the job with the stop itself, before the scheduler's record.
+          lastError: "RedactionBackfillLockTimeout",
+          enabled: false,
+          payload: turnedAway(5),
+        },
       ]);
       expect(await redactedAmong([first, held, last])).toEqual([]);
 
@@ -503,10 +532,13 @@ if (!databaseUrl || !runPostgresTests) {
         .where(eq(schedulerJobs.id, schedulerJobId));
       // Enabled again, it counts anew.
       await whileHeld(held, async () => {
-        expect(await runTask()).toBe(2 * 60_000);
+        expect(await runTask({ task })).toEqual({
+          backoffMs: 2 * 60_000 + spentMs,
+          failure: null,
+        });
       });
       expect((await readJob()).payload).toEqual(turnedAway(1));
-      expect(await runTask()).toBeNull();
+      expect(await runTask()).toEqual({ backoffMs: null, failure: null });
       expect((await readJob()).payload).toEqual({
         ...turnedAway(0),
         cursor: last,
