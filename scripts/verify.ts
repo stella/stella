@@ -24,6 +24,7 @@ import {
   formatFastPreflightPlan,
   planFastPreflightSteps,
   runFastPreflightSteps,
+  uncheckedFamilies,
 } from "./verify-fast";
 import {
   readVerifyWorkflow,
@@ -176,7 +177,18 @@ export const runVerifyStepsConcurrent = async (
 ): Promise<number> => {
   const startedAt = performance.now();
   const prepareSteps = steps.filter(({ phase }) => phase === "prepare");
-  const checkSteps = steps.filter(({ phase }) => phase === "check");
+  const regenerateSteps = steps.filter(({ phase }) => phase === "regenerate");
+  // Jobs may share a step; one run of it covers them all.
+  const checkSteps = [
+    ...new Map(
+      steps
+        .filter(({ phase }) => phase === "check")
+        .map((step) => [
+          JSON.stringify([step.name, effectiveLocalPrepareKey(step)]),
+          step,
+        ]),
+    ).values(),
+  ];
   const parallelChecks = checkSteps.filter((step) => !isHeavyCheckStep(step));
   const serialChecks = checkSteps.filter((step) => isHeavyCheckStep(step));
   const timings: { name: string; ms: number }[] = [];
@@ -196,6 +208,21 @@ export const runVerifyStepsConcurrent = async (
       return status;
     }
     seenPrepareKeys.add(prepareKey);
+  }
+
+  const failures: string[] = [];
+  // These rewrite files the checks read, so none of them overlaps another step.
+  for (const step of regenerateSteps) {
+    console.log(`verify: ${step.job} / ${step.name}`);
+    const stepStart = performance.now();
+    const status = await run(step, { buffered: false });
+    timings.push({ name: step.name, ms: performance.now() - stepStart });
+    if (status === BOTH_GATES_REFUSED) {
+      return BOTH_GATES_REFUSED;
+    }
+    if (status !== 0) {
+      failures.push(step.name);
+    }
   }
 
   const limit = Math.max(1, concurrency);
@@ -236,7 +263,6 @@ export const runVerifyStepsConcurrent = async (
     return BOTH_GATES_REFUSED;
   }
 
-  const failures: string[] = [];
   for (const [index, step] of parallelChecks.entries()) {
     const status = parallelStatuses[index];
     if (status !== undefined && status !== 0) {
@@ -369,6 +395,111 @@ const createAsyncStepRunner =
     return exitCode;
   };
 
+type LiveTreeOptions = {
+  root: string;
+  /** Where to keep the index that records the tree. */
+  index: string;
+  /** Whether a path is an output the step may rewrite. */
+  isOutput: (file: string) => boolean;
+  run: (env: { GIT_INDEX_FILE: string }) => number;
+};
+/**
+ * Runs a step that rebuilds committed outputs and compares them with
+ * `git diff`. The index it reads holds the tree as it stands, so outputs that
+ * are current but not committed pass. The ones the step rewrote are put back
+ * and the ones it added are removed, since a check leaves the tree as it found
+ * it.
+ */
+export const runOnLiveTree = ({
+  root,
+  index,
+  isOutput,
+  run,
+}: LiveTreeOptions): number => {
+  const liveGit = (args: readonly string[], stdin = ""): string => {
+    const result = Bun.spawnSync(["git", ...args], {
+      cwd: root,
+      env: { ...process.env, GIT_INDEX_FILE: index },
+      stdin: new TextEncoder().encode(stdin),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (result.exitCode !== 0) {
+      throw new VerifyError(
+        `git ${args.join(" ")} failed: ${result.stderr.toString()}`,
+      );
+    }
+    return result.stdout.toString();
+  };
+  liveGit(["read-tree", "HEAD"]);
+  liveGit(["add", "--all", "--", "."]);
+  try {
+    return run({ GIT_INDEX_FILE: index });
+  } finally {
+    const outputs = (args: readonly string[]) =>
+      liveGit(args)
+        .split("\0")
+        .filter((file) => file !== "" && isOutput(file));
+    // The index holds every file that was there, so any other one is new.
+    for (const file of outputs([
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+      "-z",
+    ])) {
+      rmSync(path.join(root, file));
+    }
+    const rewritten = outputs(["diff", "--name-only", "-z"]);
+    if (rewritten.length > 0) {
+      liveGit(
+        ["checkout-index", "--force", "-z", "--stdin"],
+        `${rewritten.join("\0")}\0`,
+      );
+    }
+  }
+};
+
+type RegenerateStepOptions = {
+  step: VerifyWorkflowStep;
+  /** The commit to find affected families from; `null` takes every family. */
+  base: string | null;
+  index: string;
+  run: VerifyStepRunner;
+};
+const runRegenerateStep = async ({
+  step,
+  base,
+  index,
+  run,
+}: RegenerateStepOptions): Promise<number> => {
+  // Loaded here: the prepare steps install what these modules import.
+  const { affectedCheckedGenerators, changedSince } =
+    await import("./generated-files-guard");
+  const { matchesGeneratedGlob } = await import("./generated-files");
+  const owned = affectedCheckedGenerators(
+    base === null ? null : changedSince({ base, workingTree: true }),
+  ).filter(({ check, checkedBy }) => check === null && checkedBy === step.name);
+  if (owned.length === 0) {
+    console.log(`verify: [unaffected] ${step.job} / ${step.name}`);
+    return 0;
+  }
+  const status = runOnLiveTree({
+    root: repo,
+    index,
+    isOutput: (file) =>
+      owned.some(({ outputs }) =>
+        outputs.some((glob) => matchesGeneratedGlob(glob, file)),
+      ),
+    run: (env) => run({ ...step, env: { ...step.env, ...env } }),
+  });
+  if (status !== 0) {
+    console.error(
+      `verify: if an output is stale, regenerate it with:\n${owned.map(({ write }) => `  ${write.join(" ")}`).join("\n")}`,
+    );
+  }
+  return status;
+};
+
 const localChecks = async (
   options: VerifyOptions,
   config: HostConfig,
@@ -388,6 +519,11 @@ const localChecks = async (
     HEAD_SHA: git(["rev-parse", "HEAD"]).trim(),
     CHECK_BASE_REF: options.base,
     RATCHET_BASE_REF: mergeBase,
+    // No base: every generated family is checked.
+    CI_COMPARISON_BASE: options.scope === "all" ? "" : mergeBase,
+    // No other job of this run checks a family for the guard.
+    GENERATED_CHECKS_IN_OTHER_JOBS: undefined,
+    GENERATED_CHECKS_UNCHANGED: undefined,
     MERGE_GROUP_BASE_SHA: "",
     EVENT_NAME: options.scope === "all" ? "workflow_dispatch" : "pull_request",
     AFFECTED_FLAG: options.scope === "all" ? "" : "--affected",
@@ -398,6 +534,7 @@ const localChecks = async (
     GITHUB_ENV: path.join(temporary, "env"),
     GITHUB_STEP_SUMMARY: path.join(temporary, "summary"),
     REPOSITORY: "stella/stella",
+    GH_RETRY_SCRIPT: path.join(repo, "scripts/gh-retry.sh"),
     STELLA_VERIFY_LOCAL: "true",
     CI_GENERATED_SOURCES_MANIFEST: undefined,
     STELLA_WORKTREE_INSTALLER_ARGS_FILE: installerArgs,
@@ -432,7 +569,16 @@ const localChecks = async (
       stdout: "inherit",
       stderr: "inherit",
     }).exitCode;
-  const runAsync = createAsyncStepRunner(env, run);
+  const runCheck = createAsyncStepRunner(env, run);
+  const runAsync: AsyncVerifyStepRunner = async (step, stepOptions) =>
+    step.phase === "regenerate"
+      ? await runRegenerateStep({
+          step,
+          base: options.scope === "all" ? null : mergeBase,
+          index: path.join(temporary, "live-tree-index"),
+          run,
+        })
+      : await runCheck(step, stepOptions);
   try {
     const runChecks = async (): Promise<number> => {
       if (options.mode === "fix" || options.mode === "fix-check") {
@@ -661,16 +807,24 @@ if (import.meta.main) {
         diff.base,
         diff.context,
       );
+      // Loaded here: a full run starts before its dependencies are installed.
+      const { affectedCheckedGenerators } =
+        await import("./generated-files-guard");
+      const unchecked = uncheckedFamilies(
+        affectedCheckedGenerators(diff.changedFiles),
+        steps,
+      );
       if (options.mode === "list") {
-        for (const line of formatFastPreflightPlan(steps)) {
+        for (const line of formatFastPreflightPlan(steps, unchecked)) {
           console.log(line);
         }
       } else {
-        process.exitCode = await runFastPreflightSteps(
+        process.exitCode = await runFastPreflightSteps({
           steps,
-          createFastPreflightRunner(repo),
-          options.concurrency ?? defaultVerifyConcurrency(),
-        );
+          unchecked,
+          run: createFastPreflightRunner(repo),
+          concurrency: options.concurrency ?? defaultVerifyConcurrency(),
+        });
       }
     } else if (options.mode === "list") {
       for (const step of readVerifyWorkflow({ root: repo, mode: "verify" })) {

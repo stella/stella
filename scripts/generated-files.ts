@@ -21,6 +21,13 @@ type GeneratorCheck =
        * inputs: the family reads modules no declared path can bound.
        */
       checkAlways?: string;
+      /**
+       * Set once the check is audited to only compare committed outputs or
+       * write private temporary directories, within a light memory
+       * reservation: it may then run beside another light check. Every other
+       * check (compiler and AST guards, WASM builds) runs alone.
+       */
+      checkMemory?: "light";
       checkedBy?: string;
       checkedWith?: never;
       unchecked?: never;
@@ -28,6 +35,7 @@ type GeneratorCheck =
   | {
       check: null;
       checkAlways?: never;
+      checkMemory?: never;
       checkedBy: string;
       /**
        * The command the `checkedBy` step runs when it is neither `write` nor
@@ -39,6 +47,7 @@ type GeneratorCheck =
   | {
       check: null;
       checkAlways?: never;
+      checkMemory?: never;
       checkedBy?: never;
       checkedWith?: never;
       unchecked: string;
@@ -1291,6 +1300,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/db-registry-entries.ts"],
     check: ["bun", "scripts/db-registry-entries.ts", "--check"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -1305,6 +1315,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-parser-registry.ts"],
     check: ["bun", "scripts/generate-parser-registry.ts", "--check"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -1325,6 +1336,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/generate-main-heavy-infrastructure-steps.ts",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -1460,6 +1472,7 @@ const GENERATOR_DECLARATIONS = [
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["migration-lock-baseline"]],
     write: ["bun", "scripts/check-migration-locks.ts", "--write-baseline"],
     check: ["bun", "scripts/check-migration-locks.ts"],
+    checkMemory: "light",
     autofix: false,
     after: [],
   },
@@ -1482,6 +1495,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-cloud-setup.ts", "--write"],
     check: ["bun", "scripts/generate-cloud-setup.ts"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -1521,6 +1535,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/docker-source-closure.ts",
       "--check-install-tooling",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -1541,6 +1556,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-bun-toolchain.ts", "--write"],
     check: ["bun", "scripts/generate-bun-toolchain.ts"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -1745,6 +1761,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/generate-case-law-publication-migration.ts",
       "--check",
     ],
+    checkMemory: "light",
     autofix: false,
     after: [],
   },
@@ -1768,6 +1785,7 @@ const GENERATOR_DECLARATIONS = [
     check: ["bun", "scripts/generate-online-migration-entries.ts", "--check"],
     checkAlways:
       "The registry states evaluated entries, which may import any module",
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -1919,6 +1937,7 @@ const GENERATOR_DECLARATIONS = [
       "--write",
     ],
     check: ["bun", "apps/api/scripts/generate-transition-triggers.ts"],
+    checkMemory: "light",
     autofix: true,
     after: ["status-tables"],
   },
@@ -2159,6 +2178,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/scripts/generate-tool-reference.ts",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: ["capability-catalog", "cli-runtime"],
   },
@@ -2212,6 +2232,7 @@ const GENERATOR_DECLARATIONS = [
     write: ["bun", "--cwd=apps/api", "run", "generate:mcp-app-contracts"],
     prepare: ["bun", "--cwd=packages/mcp-apps", "run", "build"],
     check: ["bun", "scripts/check-mcp-generated-tracking.ts"],
+    checkMemory: "light",
     checkedBy: "MCP app derived outputs guard",
     autofix: true,
     after: [],
@@ -2327,6 +2348,7 @@ const GENERATOR_DECLARATIONS = [
     write: ["bun", "packages/mcp-apps/scripts/build-mcp-apps.ts"],
     prepare: ["bun", "--cwd=packages/mcp-apps", "run", "build"],
     check: ["bun", "scripts/check-mcp-generated-tracking.ts"],
+    checkMemory: "light",
     checkedBy: "MCP app derived outputs guard",
     autofix: true,
     after: ["mcp-app-contracts", "mcp-app-style-sources"],
@@ -2338,6 +2360,7 @@ const GENERATOR_DECLARATIONS = [
     inputs: ["packages/scan-engine/scripts/generate-fixtures.ts"],
     write: ["bun", "--cwd=packages/scan-engine", "run", "generate:fixtures"],
     check: ["bun", "--cwd=packages/scan-engine", "run", "check:fixtures"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -2527,6 +2550,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/sync-merge-group-parser.mjs"],
     check: ["bun", "scripts/sync-merge-group-parser.mjs", "--check"],
+    checkMemory: "light",
     autofix: false,
     after: [],
   },
@@ -2714,6 +2738,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "--filter", "@stll/ai-catalog", "gen:rates", "--refresh"],
     check: ["bun", "--filter", "@stll/ai-catalog", "gen:rates", "--check"],
+    checkMemory: "light",
     autofix: false,
     after: [],
   },
@@ -2793,6 +2818,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/web/scripts/sync-withdrawn-decision-labels.ts",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -2889,6 +2915,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/landing/src/i18n/messages",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -2911,6 +2938,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/transactional/i18n/langs",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -2949,6 +2977,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/web/src/i18n",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -3038,6 +3067,7 @@ const GENERATOR_DECLARATIONS = [
     checkInputs: [".prettierrc.yml", ...TRANSITIVE_GENERATOR_INPUTS.selfhost],
     write: ["bun", "run", "selfhost:generate"],
     check: ["bun", "run", "selfhost:check"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -3092,6 +3122,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "--filter", "@stll/catalogue", "refresh-pinned"],
     check: ["bun", "--filter", "@stll/catalogue", "check-pinned"],
+    checkMemory: "light",
     autofix: false,
     after: ["catalogue"],
   },
@@ -3116,6 +3147,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/generate-manifest.ts",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -3147,6 +3179,7 @@ const GENERATOR_DECLARATIONS = [
     write: ["bun", "--filter", "@stll/template-packs", "generate"],
     // Both the content and fixture manifests must match their committed inputs.
     check: ["bun", "--filter", "@stll/template-packs", "generate:check"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -3177,6 +3210,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/generate-manifests.ts",
       "--check",
     ],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -3201,6 +3235,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-playwright-devices.ts", "--write"],
     check: ["bun", "scripts/generate-playwright-devices.ts", "--check"],
+    checkMemory: "light",
     autofix: false,
     after: [],
   },
@@ -3223,6 +3258,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-us-courts.ts", "--write"],
     check: ["bun", "scripts/generate-us-courts.ts", "--check"],
+    checkMemory: "light",
     autofix: false,
     after: [],
   },
@@ -3241,6 +3277,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "scripts/generate-holidays.ts", "--write"],
     check: ["bun", "scripts/generate-holidays.ts", "--check"],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },
@@ -3422,6 +3459,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     write: ["bun", "run", "sync-ai"],
     check: ["bash", ".ai/shared/scripts/sync-ai-skills.sh", "--check", "."],
+    checkMemory: "light",
     autofix: true,
     after: [],
   },

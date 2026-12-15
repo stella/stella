@@ -310,7 +310,9 @@ Before `git push`, run `bun run verify --fast` (or `bun run verify:fast`) for a
 `<20s` diff-aware local preflight: it runs `--type-aware --type-check` lint on
 changed TypeScript files plus the path-scoped guards touched by your diff
 (`dedupe`, `parser-versions`, `generated-files`, `ratchet`, and `test-peak-rss`
-memory batches) to catch common CI failures in seconds locally.
+memory batches) to catch common CI failures in seconds locally. It checks no
+generated file against a fresh run: its last line names the affected ones, which
+`bun run verify` checks together with the migrations.
 
 `bun run verify` runs the full local package checks from `ci-checks` in
 `.github/workflows/ci.yml`; use it before pushing broader code changes instead

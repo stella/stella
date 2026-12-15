@@ -263,15 +263,27 @@ export const checkMigrationRequirement = async (
     "HEAD",
   ]).trim();
   // Only an added or modified, non-empty migration provides one; a deleted
-  // or empty migration must not satisfy the check.
-  const changedFiles = runGit(root, [
-    "diff",
-    "--name-only",
-    "-z",
-    "--no-renames",
-    "--diff-filter=AM",
-    `${mergeBase}..HEAD`,
-  ])
+  // or empty migration must not satisfy the check. The schema is read from the
+  // working tree, so its migration may be uncommitted as well.
+  const changedFiles = [
+    runGit(root, [
+      "diff",
+      "--name-only",
+      "-z",
+      "--no-renames",
+      "--diff-filter=AM",
+      mergeBase,
+    ]),
+    runGit(root, [
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+      "-z",
+      "--",
+      "apps/api/drizzle",
+    ]),
+  ]
+    .join("")
     .split("\0")
     .filter((file) => file.length > 0);
   if (

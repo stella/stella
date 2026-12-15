@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -121,6 +122,57 @@ test("a column change with a migration folder passes", () => {
   git("add", ".");
   git("commit", "-m", "change table");
   expect(runGuard(root).exitCode).toBe(0);
+});
+
+test("a column change and its migration may both be uncommitted", () => {
+  const { root } = createFixture();
+  writeFileSync(
+    path.join(root, "apps/api/src/db/schema/one.ts"),
+    table("integer"),
+  );
+  expect(runGuard(root).exitCode).toBe(1);
+  mkdirSync(path.join(root, "apps/api/drizzle/20261030000000_change"), {
+    recursive: true,
+  });
+  writeFileSync(
+    path.join(root, "apps/api/drizzle/20261030000000_change/migration.sql"),
+    "ALTER TABLE items ALTER COLUMN value TYPE integer;\n",
+  );
+  expect(runGuard(root).exitCode).toBe(0);
+});
+
+test("the coverage script lints a migration that is not committed yet", () => {
+  const { root } = createFixture({ linkModules: false });
+  const migration = "apps/api/drizzle/20261030000000_change/migration.sql";
+  mkdirSync(path.dirname(path.join(root, migration)), { recursive: true });
+  writeFileSync(path.join(root, migration), "SELECT 1;\n");
+  // Records the commands instead of running them: the script picks the files.
+  const bin = path.join(root, "node_modules/.bin");
+  const log = path.join(bin, "calls");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    path.join(bin, "bun"),
+    '#!/usr/bin/env bash\necho "$*" >> "$CALLS"\n',
+  );
+  chmodSync(path.join(bin, "bun"), 0o755);
+  const result = Bun.spawnSync(
+    ["bash", path.resolve(import.meta.dir, "check-migrations.sh")],
+    {
+      cwd: root,
+      env: {
+        ...HERMETIC_GIT_ENV,
+        BASE_REF: "base",
+        CALLS: log,
+        PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  const calls = readFileSync(log, "utf-8").split("\n");
+  expect(calls).toContain(`scripts/check-migration-safety.ts ${migration}`);
+  expect(calls).toContain(`--bun squawk ${migration}`);
 });
 
 test("a snapshot that cannot be built fails the check in either tree", () => {

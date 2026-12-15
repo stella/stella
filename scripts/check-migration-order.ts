@@ -589,14 +589,16 @@ if (import.meta.main) {
   const inventorySqlFiles = aliasInventory.map(
     ({ fileName }) => `apps/api/drizzle/${fileName}/migration.sql`,
   );
+  // Local verification judges the tree as it stands. Any other run judges the
+  // commit, which is what gets pushed, whatever the tree around it holds.
+  const readJudged = (file: string): Uint8Array =>
+    Bun.env["STELLA_VERIFY_LOCAL"] === "true"
+      ? readFileSync(path.join(REPO_ROOT, file))
+      : readGitFile({ ref: "HEAD", file, cwd: REPO_ROOT });
   const headHashes = Object.fromEntries(
     Array.from(
       new Set([...Object.keys(baseHashes), ...inventorySqlFiles]),
-      (file) =>
-        [
-          file,
-          hashBytes(readGitFile({ ref: "HEAD", file, cwd: REPO_ROOT })),
-        ] as const,
+      (file) => [file, hashBytes(readJudged(file))] as const,
     ),
   );
   let snapshotUpgrades: ReadonlySet<string> = new Set();
@@ -630,11 +632,7 @@ if (import.meta.main) {
       );
       headSnapshots.set(
         file,
-        JSON.parse(
-          new TextDecoder().decode(
-            readGitFile({ ref: "HEAD", file, cwd: REPO_ROOT }),
-          ),
-        ),
+        JSON.parse(new TextDecoder().decode(readJudged(file))),
       );
     }
     snapshotUpgrades = await canonicalSnapshotUpgrades({
@@ -664,11 +662,37 @@ if (import.meta.main) {
     ),
     ...changes.modifiedFiles.filter((file) => MIGRATION_FILE.test(file)),
   ]);
+  const committedSqlFiles = new Set(
+    new TextDecoder()
+      .decode(
+        runGit({
+          arguments_: [
+            "ls-tree",
+            "-r",
+            "--name-only",
+            "HEAD",
+            "--",
+            "apps/api/drizzle",
+          ],
+          cwd: REPO_ROOT,
+        }),
+      )
+      .split("\n"),
+  );
   for (const file of changedMigrationSqlFiles) {
-    const sqlText = new TextDecoder("utf-8", { fatal: true }).decode(
-      readGitFile({ ref: "HEAD", file, cwd: REPO_ROOT }),
+    // Both copies count: a migration may not be committed yet, and an edit
+    // that is not committed cannot clear the copy that is.
+    const copies = [
+      readFileSync(path.join(REPO_ROOT, file)),
+      ...(committedSqlFiles.has(file)
+        ? [readGitFile({ ref: "HEAD", file, cwd: REPO_ROOT })]
+        : []),
+    ];
+    const malformed = copies.flatMap((bytes) =>
+      findMalformedRequiresLines(
+        new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      ),
     );
-    const malformed = findMalformedRequiresLines(sqlText);
     if (malformed.length > 0) {
       panic(
         `Malformed migration dependency in ${file}: ${JSON.stringify(malformed)}`,

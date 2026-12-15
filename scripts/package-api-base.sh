@@ -26,5 +26,7 @@ git ls-tree -r --name-only "$merge_base" -- packages .changeset |
     mkdir -p "$directory/tree/$(dirname "$file")"
     git show "$merge_base:$file" >"$directory/tree/$file"
   done
-git diff --name-only --diff-filter=AM "$merge_base" -- .changeset \
-  >"$directory/changed-changesets"
+{
+  git diff --name-only --diff-filter=AM "$merge_base" -- .changeset
+  git ls-files --others --exclude-standard -- .changeset
+} >"$directory/changed-changesets"
