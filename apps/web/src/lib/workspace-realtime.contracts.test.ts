@@ -909,28 +909,31 @@ const singleReturnExpression = (functionNode: FunctionNode) => {
 };
 
 const bindingNamesOf = (name: Node): string[] => {
-  switch (name.type) {
-    case "Identifier":
-      return [name.name];
-    case "TSParameterProperty":
-      return bindingNamesOf(name.parameter);
-    case "AssignmentPattern":
-      return bindingNamesOf(name.left);
-    case "RestElement":
-      return bindingNamesOf(name.argument);
-    case "ObjectPattern":
-      return name.properties.flatMap((property) =>
-        bindingNamesOf(
-          property.type === "RestElement" ? property : property.value,
-        ),
-      );
-    case "ArrayPattern":
-      return name.elements.flatMap((element) =>
-        element === null ? [] : bindingNamesOf(element),
-      );
-    default:
-      return [];
+  if (name.type === "Identifier") {
+    return [name.name];
   }
+  if (name.type === "TSParameterProperty") {
+    return bindingNamesOf(name.parameter);
+  }
+  if (name.type === "AssignmentPattern") {
+    return bindingNamesOf(name.left);
+  }
+  if (name.type === "RestElement") {
+    return bindingNamesOf(name.argument);
+  }
+  if (name.type === "ObjectPattern") {
+    return name.properties.flatMap((property) =>
+      bindingNamesOf(
+        property.type === "RestElement" ? property : property.value,
+      ),
+    );
+  }
+  if (name.type === "ArrayPattern") {
+    return name.elements.flatMap((element) =>
+      element === null ? [] : bindingNamesOf(element),
+    );
+  }
+  return [];
 };
 
 const nextHandlerResolverState = (
