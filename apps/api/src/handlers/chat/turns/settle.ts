@@ -22,14 +22,17 @@ import {
 } from "@/api/handlers/chat/chat-refs-shown";
 import {
   type ChatToolCallOwnership,
-  validateToolCallParts,
+  settleGeneratedToolCallParts,
 } from "@/api/handlers/chat/chat-schema";
 import {
   type ChatTurnExecution,
   isChatTurnNotOwned,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnStoredSettlement } from "@/api/handlers/chat/chat-turn-run";
-import { CUT_SHORT_OUTCOME } from "@/api/handlers/chat/chat-turn-settlement";
+import {
+  ChatTurnRefusedToolCallError,
+  isStoppedOutcome,
+} from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatTurnFailureCode } from "@/api/handlers/chat/chat-turn-state";
 import { computeAssistantTurnWorkspaceIds } from "@/api/handlers/chat/data-scope";
 import { loadWindowedThreadHistory } from "@/api/handlers/chat/history-window";
@@ -44,8 +47,10 @@ import { resolveRegistryToolOutputRefs } from "@/api/handlers/chat/tools/registr
 import type {
   ChatMessage,
   ChatPart,
+  ChatTurnOutcome,
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -63,6 +68,7 @@ import {
   readChatThreadNames,
 } from "@/api/lib/chat/thread-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
@@ -408,28 +414,54 @@ export const persistStreamedTurn = async ({
   context: StreamedTurnSettlementContext;
   event: StreamChatFinishEvent;
 }): Promise<StreamedTurnPersistence> => {
-  const validatedToolParts = validateToolCallParts({
-    allowPartialInput: CUT_SHORT_OUTCOME[outcome.type],
+  const settledToolParts = settleGeneratedToolCallParts({
+    allowPartialInput: isStoppedOutcome(outcome),
     allowDeferredServerInput: outcome.type === "awaiting-user",
     message: responseMessage,
     ownership: toolCalls.ownership,
     tools:
       toolCalls.ownership === "cloud" ? toolCalls.tools : NO_REGISTRY_TOOLS,
   });
-  if (Result.isError(validatedToolParts)) {
-    // Nothing of this turn can be stored.
+  if (Result.isError(settledToolParts)) {
+    // The run carries another owner's call: nothing of it can be stored.
     return Result.err({
       code: "persistence",
       error: new HandlerError({
         status: 500,
         message: "Generated chat tool parts are invalid",
-        cause: validatedToolParts.error,
+        cause: settledToolParts.error,
       }),
     });
   }
+  const { parts: storableParts, refused } = settledToolParts.value;
+  const firstRefusal = refused.at(0);
+  if (firstRefusal !== undefined) {
+    captureError(
+      new ChatTurnRefusedToolCallError({
+        message: "A chat run produced a tool call that failed its checks",
+        cause: firstRefusal.error,
+      }),
+      handlerErrorContext("chat.storedTurn.refusedToolCall", {
+        outcome: outcome.type,
+        refusals: refused.map(({ type }) => type).join(","),
+      }),
+    );
+  }
+  const closedCallIds = new Set(
+    refused.flatMap(({ type, toolCallId }) =>
+      type === "invalid-call" ? [toolCallId] : [],
+    ),
+  );
+  // The member cannot answer a call that was closed, so a turn that waited on
+  // it ends as failed, with its answer stored.
+  const storedOutcome: ChatTurnOutcome =
+    outcome.type === "awaiting-user" &&
+    closedCallIds.has(outcome.interaction.toolCallId)
+      ? { type: "failed", error: "unknown" }
+      : outcome;
   const canonicalResponseMessage = toPersistableChatMessage({
     ...responseMessage,
-    parts: validatedToolParts.value,
+    parts: storableParts,
   });
   const resolved = resolveAssistantMessageRefs({
     accessibleWorkspaceIds: refs.accessibleWorkspaceIds,
@@ -459,7 +491,7 @@ export const persistStreamedTurn = async ({
     dataScopeExpansion: { newWorkspaceIds: resolved.workspaceIds },
     existingIds: history.existingIds,
     execution: turn.execution,
-    outcome,
+    outcome: storedOutcome,
     owningAssistantMessage: turn.owningAssistantMessage,
     recordAuditEvent: member.recordAuditEvent,
     responseMessage: resolvedResponseMessage,
