@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
+
+const read = (relative: string): string =>
+  readFileSync(path.join(repositoryRoot, relative), "utf-8");
+
+const containerScripts = Array.from(
+  new Bun.Glob("packages/*/scripts/build-wasm-container.sh").scanSync({
+    cwd: repositoryRoot,
+  }),
+).toSorted();
+
+const imageTag = (script: string, name: string): string => {
+  const match = new RegExp(
+    `^readonly ${name}="docker\\.io/[^:"]+:([^@"]+)@sha256:[0-9a-f]{64}"$`,
+    "mu",
+  ).exec(script);
+  if (match?.[1] === undefined) {
+    throw new Error(`${name} is not a digest-pinned image`);
+  }
+  return match[1];
+};
+
+const bunVersion = (): string => {
+  const manifest: unknown = JSON.parse(read("package.json"));
+  const packageManager =
+    typeof manifest === "object" &&
+    manifest !== null &&
+    "packageManager" in manifest
+      ? manifest.packageManager
+      : undefined;
+  if (
+    typeof packageManager !== "string" ||
+    !packageManager.startsWith("bun@")
+  ) {
+    throw new Error("package.json packageManager must pin bun@<version>");
+  }
+  return packageManager.slice("bun@".length);
+};
+
+/** The sed command a container script reads the Bun pin with. */
+const bunPinExtraction = (script: string): string => {
+  const match =
+    /^PINNED_BUN_VERSION="\$\(sed -n '([^']+)' "\$\{REPO_DIR\}\/package\.json"\)"$/mu.exec(
+      script,
+    );
+  if (match?.[1] === undefined) {
+    throw new Error("PINNED_BUN_VERSION is not read with one sed command");
+  }
+  return match[1];
+};
+
+describe("WebAssembly container builds", () => {
+  test("every container script reads the Bun pin the same way", () => {
+    const extractions = new Set(
+      containerScripts.map((relative) => bunPinExtraction(read(relative))),
+    );
+    expect(extractions.size).toBe(1);
+  });
+
+  test.each([
+    [
+      "between other properties",
+      '{\n  "packageManager": "bun@9.8.7",\n  "x": 1\n}\n',
+    ],
+    [
+      "as the last property",
+      '{\n  "x": 1,\n  "packageManager": "bun@9.8.7"\n}\n',
+    ],
+    [
+      "with other spacing",
+      '{\n\t"packageManager" : "bun@9.8.7" ,\n\t"x": 1\n}\n',
+    ],
+  ])("the Bun pin is read %s", async (_position, manifest) => {
+    const extraction = bunPinExtraction(read(containerScripts[0] ?? ""));
+    const sed = Bun.spawn(["sed", "-n", extraction], {
+      stdin: new TextEncoder().encode(manifest),
+      stdout: "pipe",
+    });
+    expect((await new Response(sed.stdout).text()).trim()).toBe("9.8.7");
+    expect(await sed.exited).toBe(0);
+  });
+
+  test("every package with a container build is checked", () => {
+    expect(containerScripts.length).toBeGreaterThanOrEqual(4);
+  });
+
+  test.each(containerScripts)(
+    "%s pins the repository's Bun and Rust toolchains",
+    (relative) => {
+      const script = read(relative);
+      expect(imageTag(script, "BUN_IMAGE")).toBe(`${bunVersion()}-slim`);
+      const channel = /^channel = "([^"]+)"$/mu.exec(
+        read(
+          path.join(
+            path.dirname(path.dirname(relative)),
+            "rust-toolchain.toml",
+          ),
+        ),
+      )?.[1];
+      if (channel === undefined) {
+        throw new Error(`${relative} has no rust-toolchain.toml channel`);
+      }
+      expect(imageTag(script, "RUST_IMAGE")).toBe(`${channel}-bookworm`);
+    },
+  );
+});
