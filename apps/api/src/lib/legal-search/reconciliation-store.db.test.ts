@@ -2,8 +2,10 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
 
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
+import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -26,6 +28,7 @@ import {
   countTerminalReconciliationItemsBySlice,
   deferParkedSliceRetries,
   listReconciliationItems,
+  owedReconciliationBatches,
   parkReconciliationItem,
   parkReconciliationPage,
   pruneUnlistedReconciliationItems,
@@ -371,6 +374,7 @@ test("page retry marks share the lease fence and keep a held row immediately due
   expect(await listingAudits()).toHaveLength(before);
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 0,
+    owed: 0,
     terminal: 0,
   });
   expect(
@@ -395,6 +399,7 @@ test("page retry marks share the lease fence and keep a held row immediately due
   expect(held?.waitingOnPartHold).toBe("fixture-hold");
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 2,
+    owed: 0,
     terminal: 0,
   });
 });
@@ -428,6 +433,7 @@ test("repeated parks advance one row along the widening schedule", async () => {
   // the same decision continue its attempt instead of starting a parallel one.
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 1,
+    owed: 0,
     terminal: 0,
   });
 });
@@ -484,6 +490,7 @@ test("repeated unavailable documents stay parked past every retry boundary and r
   }
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 1,
+    owed: 0,
     terminal: 0,
   });
   expect(
@@ -501,6 +508,7 @@ test("repeated unavailable documents stay parked past every retry boundary and r
     });
     expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
       parked: 0,
+      owed: 0,
       terminal: 0,
     });
   }
@@ -642,6 +650,7 @@ test("the item is forgotten once its decision is stored", async () => {
   expect(await readRow(sourceId, DOCUMENT_KEY)).toBeUndefined();
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 0,
+    owed: 0,
     terminal: 0,
   });
 });
@@ -877,6 +886,7 @@ test("one source's items are invisible to another", async () => {
 
   expect(await countReconciliationItems(scopedDb, second)).toEqual({
     parked: 0,
+    owed: 0,
     terminal: 0,
   });
 });
@@ -1587,4 +1597,43 @@ test("held-item batch resolution uses stored revisions despite lossy JSON number
     ).toEqual({ outcome: "recorded" });
     expect(await readRow(sourceId, DOCUMENT_KEY)).toBeUndefined();
   }
+});
+
+test("owed batches keep listing order and close at the byte bound first, then the row bound", () => {
+  const sizeOf = (payload: unknown) =>
+    Buffer.byteLength(JSON.stringify(payload));
+  assertProperty(
+    "owed batches are ordered, bounded and closed only when the next item would not fit",
+    fc.property(
+      fc.array(fc.string({ maxLength: 40 }), { maxLength: 60 }),
+      fc.integer({ min: 1, max: 8 }),
+      fc.integer({ min: 2, max: 120 }),
+      (payloads, rows, bytes) => {
+        const items = payloads.map((payload, index) => ({ index, payload }));
+        const batches = owedReconciliationBatches(items, { rows, bytes });
+        // Nothing lost, nothing twice, in listing order.
+        expect(batches.flat().map(({ index }) => index)).toEqual(
+          items.map(({ index }) => index),
+        );
+        for (const [at, batch] of batches.entries()) {
+          const size = batch.reduce(
+            (sum, { payload }) => sum + sizeOf(payload),
+            0,
+          );
+          expect(batch.length).toBeGreaterThan(0);
+          expect(batch.length).toBeLessThanOrEqual(rows);
+          // Only an item larger than the bound stands alone above it.
+          if (batch.length > 1) {
+            expect(size).toBeLessThanOrEqual(bytes);
+          }
+          const next = batches.at(at + 1)?.at(0);
+          if (next !== undefined) {
+            expect(
+              batch.length >= rows || size + sizeOf(next.payload) > bytes,
+            ).toBe(true);
+          }
+        }
+      },
+    ),
+  );
 });

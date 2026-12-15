@@ -1332,6 +1332,7 @@ test("a direct notice absence wakes the retry that completes a stored partial de
     expect(completed?.metadata?.[READ_OUTCOME_METADATA_KEY]).toBeUndefined();
     expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
       parked: 0,
+      owed: 0,
       terminal: 0,
     });
   })(undefined));
@@ -1446,16 +1447,33 @@ test.each(["crawl", "reconciliation", "both", "formex", "isolated"] as const)(
       });
     let outcome = await reconcile();
     if (
-      origin === "isolated" &&
       outcome.type === "worked" &&
       outcome.summary.unit !== "parked-retries"
     ) {
+      // The walk lists and owes the variants; it reads no document.
+      expect(outcome).toMatchObject({
+        summary: {
+          unit: "slice",
+          scheduled: variants.length,
+          written: 0,
+          parked: 0,
+        },
+      });
+      expect(primaryReads).toBe(0);
       outcome = await reconcile();
     }
     expect(outcome).toMatchObject({
-      // A pass that still owes an item keeps its walk open and gives way.
-      type: origin === "both" ? "yielded" : "worked",
-      summary: { written: 1, parked: 1, deferred: origin === "both" ? 1 : 0 },
+      // The due-retry turn writes the primary and parks the pending part. A
+      // refused variant is parked on the retry schedule too, so a document
+      // refused for ever cannot hold back the rest, and the hold stops the
+      // turn with nothing left to defer.
+      type: "worked",
+      summary: {
+        unit: "parked-retries",
+        written: 1,
+        parked: origin === "both" ? 2 : 1,
+        deferred: 0,
+      },
     });
     expect(primaryReads).toBe(1);
     expect(partReads).toBe(origin === "both" || origin === "formex" ? 1 : 0);
@@ -2613,6 +2631,30 @@ describe("a listed item whose read stays unavailable", () => {
           sleep: async () => {},
           sliceRetries: new Map(),
         });
+      // Candidates take turns oldest attempt first, so a tip no turn has read
+      // yet, or the history sweep, may walk before the due retries. A walk
+      // reads listings only and writes or parks nothing; the due-retry turn
+      // that follows is returned, its reads left for the caller to check.
+      const reconcileDue = async (now: Date) => {
+        for (let walks = 0; walks < 4; walks += 1) {
+          // db-await-in-loop: one engine turn at a time, as the runner takes them
+          const outcome = await reconcile(now);
+          if (
+            outcome.type !== "worked" ||
+            outcome.summary.unit === "parked-retries"
+          ) {
+            return outcome;
+          }
+          expect(outcome.summary).toMatchObject({ written: 0, parked: 0 });
+          expect(
+            requests
+              .splice(0)
+              .filter((surface) => !surface.endsWith("listing")),
+          ).toEqual([]);
+        }
+        return await reconcile(now);
+      };
+      const dueRetry = { type: "worked", summary: { unit: "parked-retries" } };
       if (
         noticeFault === "notice no-content" ||
         noticeFault === "formex no-content"
@@ -2751,7 +2793,7 @@ describe("a listed item whose read stays unavailable", () => {
                 (await queued()).nextAttemptAt ??
                 panic("Expected an isolated part retry");
               setSystemTime(due);
-              expect((await reconcile(due)).type).toBe("worked");
+              expect(await reconcileDue(due)).toMatchObject(dueRetry);
               expect(requests.splice(0)).toEqual([
                 "identity retry",
                 "manifestation",
@@ -2854,13 +2896,32 @@ describe("a listed item whose read stays unavailable", () => {
           .update(caseLawSources)
           .set({ syncCursor: publicationDate })
           .where(eq(caseLawSources.id, sourceId));
+        // The tip walk lists its months and owes the listed variants without
+        // reading them.
+        expect(await reconcile(observedAt)).toMatchObject({
+          type: "worked",
+          summary: {
+            unit: "slice",
+            scheduled: historicalStandIn ? 1 : 2,
+            written: 0,
+            parked: 0,
+            deferred: 0,
+          },
+        });
+        expect(requests.splice(0)).toEqual(
+          Array.from({ length: 24 }, () => "month listing"),
+        );
+        // The due-retry turn, never taken before, goes next.
         const first = await reconcile(observedAt);
         expect(first).toMatchObject({
           type: "worked",
-          summary: { parked: historicalStandIn ? 1 : 2, deferred: 0 },
+          summary: {
+            unit: "parked-retries",
+            parked: historicalStandIn ? 1 : 2,
+            deferred: 0,
+          },
         });
         expect(requests.splice(0)).toEqual([
-          ...Array.from({ length: 24 }, () => "month listing"),
           "identity retry",
           "manifestation",
           "notice",
@@ -2906,7 +2967,7 @@ describe("a listed item whose read stays unavailable", () => {
               panic("Expected the historical row to remain due");
             setSystemTime(next);
             if (!firstIsolatedAttempt) {
-              expect((await reconcile(next)).type).toBe("worked");
+              expect(await reconcileDue(next)).toMatchObject(dueRetry);
               expect(requests.splice(0)).toEqual([
                 "identity retry",
                 "manifestation",
@@ -2925,7 +2986,7 @@ describe("a listed item whose read stays unavailable", () => {
               (await queued()).nextAttemptAt ??
               panic("Expected an isolated attempt");
             setSystemTime(due);
-            expect((await reconcile(due)).type).toBe("worked");
+            expect(await reconcileDue(due)).toMatchObject(dueRetry);
             expect(requests.splice(0)).toEqual([
               "identity retry",
               "manifestation",
@@ -2991,6 +3052,7 @@ describe("a listed item whose read stays unavailable", () => {
         });
         expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
           parked: 3,
+          owed: 0,
           terminal: 0,
         });
         phase = "reconciliation";
@@ -3016,7 +3078,7 @@ describe("a listed item whose read stays unavailable", () => {
         ).toBeUndefined();
         expect((await sourceState(sourceId)).cursor).toBe(publicationDate);
         phase = "reconciliation";
-        expect((await reconcile(new Date(canaryDue))).type).toBe("worked");
+        expect(await reconcileDue(new Date(canaryDue))).toMatchObject(dueRetry);
         expect(requests.splice(0)).toEqual([
           "identity retry",
           "manifestation",
@@ -3041,6 +3103,7 @@ describe("a listed item whose read stays unavailable", () => {
         ).toBeUndefined();
         expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
           parked: 0,
+          owed: 0,
           terminal: 0,
         });
       };
@@ -3054,10 +3117,20 @@ describe("a listed item whose read stays unavailable", () => {
       }
       if (noticeFault === "reconciliation discovery") {
         expect(await decisionRow(sourceId, documentId)).toBeUndefined();
-        expect((await reconcile(observedAt)).type).toBe("worked");
+        // The tip walk lists its months (the initial tip scans two annual
+        // slices of twelve months each) and owes the listed variant without
+        // reading it.
+        expect(await reconcile(observedAt)).toMatchObject({
+          type: "worked",
+          summary: { unit: "slice", scheduled: 1, written: 0, parked: 0 },
+        });
+        expect(requests.splice(0)).toEqual(
+          Array.from({ length: 24 }, () => "month listing"),
+        );
+        expect(await decisionRow(sourceId, documentId)).toBeUndefined();
+        // The due-retry turn, never taken before, goes next.
+        expect(await reconcile(observedAt)).toMatchObject(dueRetry);
         expect(requests.splice(0)).toEqual([
-          // The initial tip scans two annual slices of twelve months each.
-          ...Array.from({ length: 24 }, () => "month listing"),
           "identity retry",
           "manifestation",
           "notice",
@@ -3080,7 +3153,7 @@ describe("a listed item whose read stays unavailable", () => {
           panic("Expected the next part retry");
         setSystemTime(due);
         missingBinding = true;
-        expect((await reconcile(due)).type).toBe("worked");
+        expect(await reconcileDue(due)).toMatchObject(dueRetry);
         expect(requests.splice(0)).toEqual(["identity retry"]);
         expect(await readPublisherCooldown("cellar-eu")).toBeNull();
         expect(await queued()).toMatchObject({
@@ -3093,7 +3166,7 @@ describe("a listed item whose read stays unavailable", () => {
           panic("Expected the second part attempt");
         setSystemTime(secondDue);
         missingBinding = false;
-        expect((await reconcile(secondDue)).type).toBe("worked");
+        expect(await reconcileDue(secondDue)).toMatchObject(dueRetry);
         expect(requests.splice(0)).toEqual([
           "identity retry",
           "manifestation",
@@ -3118,7 +3191,7 @@ describe("a listed item whose read stays unavailable", () => {
             corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
           })
           .where(eq(caseLawDecisions.id, primary.id));
-        expect((await reconcile(thirdDue)).type).toBe("worked");
+        expect(await reconcileDue(thirdDue)).toMatchObject(dueRetry);
         expect(requests.splice(0)).toEqual([
           "identity retry",
           "manifestation",
@@ -3182,6 +3255,7 @@ describe("a listed item whose read stays unavailable", () => {
         }
         expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
           parked: 1,
+          owed: 0,
           terminal: 0,
         });
         expect(await decisionRow(sourceId, documentId)).toBeUndefined();
@@ -3253,8 +3327,8 @@ describe("a listed item whose read stays unavailable", () => {
           (await queued()).nextAttemptAt ??
           panic("Expected a retry deadline before exhaustion");
         setSystemTime(due);
-        const retry = await reconcile(due);
-        expect(retry.type).toBe("worked");
+        const retry = await reconcileDue(due);
+        expect(retry).toMatchObject(dueRetry);
         const sent = requests.splice(0);
         expect(sent).toEqual(["identity retry", "manifestation", "notice"]);
         expect(sent.filter((surface) => surface === "notice")).toHaveLength(1);
@@ -3271,6 +3345,7 @@ describe("a listed item whose read stays unavailable", () => {
       });
       expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
         parked: 0,
+        owed: 0,
         terminal: 1,
       });
       expect(await decisionRow(sourceId, documentId)).toStrictEqual(initial);
@@ -3725,27 +3800,37 @@ describe("a listed item whose read stays unavailable", () => {
         expect(trace()).toEqual(["start:3", detailOf(suffix), printOf(suffix)]);
 
         const reconciliationClock = createTestClock();
-        const reconciled = await runReconciliationWorkUnit({
-          adapterKey: ADAPTER_KEYS.CZ_NS,
-          sourceId,
-          reconciliation: czNsAdapter.reconciliation,
-          reparseStoredRaw: czNsAdapter.reparseStoredRaw,
-          scopedDb,
-          now: () => new Date(reconciliationClock.now()),
-          fetchDelayMs: 0,
-          sleep: async () => {},
-          sliceRetries: new Map(),
-        });
+        const reconcile = async () =>
+          await runReconciliationWorkUnit({
+            adapterKey: ADAPTER_KEYS.CZ_NS,
+            sourceId,
+            reconciliation: czNsAdapter.reconciliation,
+            reparseStoredRaw: czNsAdapter.reparseStoredRaw,
+            scopedDb,
+            now: () => new Date(reconciliationClock.now()),
+            fetchDelayMs: 0,
+            sleep: async () => {},
+            sliceRetries: new Map(),
+          });
+        // The walk lists the day in both passes and owes the held row.
+        const reconciled = await reconcile();
         expect(reconciled).toMatchObject({
           type: "worked",
-          summary: { unit: "slice", keyable: 1, heldBefore: 0 },
+          summary: {
+            unit: "slice",
+            keyable: 1,
+            heldBefore: 0,
+            scheduled: 1,
+            written: 0,
+          },
         });
-        expect(trace()).toEqual([
-          "day",
-          "day",
-          detailOf(blocked),
-          printOf(blocked),
-        ]);
+        expect(trace()).toEqual(["day", "day"]);
+        // The due-retry turn reads the held document and repairs its row.
+        expect(await reconcile()).toMatchObject({
+          type: "worked",
+          summary: { unit: "parked-retries" },
+        });
+        expect(trace()).toEqual([detailOf(blocked), printOf(blocked)]);
         const repaired = await decisionRow(sourceId, blocked.unid);
         expect(repaired?.id).toBe(held?.id);
         expect(partialObservationFromMetadata(repaired?.metadata).detail).toBe(
@@ -4019,31 +4104,43 @@ describe("a listed item whose read stays unavailable", () => {
       ]);
       return;
     }
-    const result = await runReconciliationWorkUnit({
-      adapterKey: key,
-      sourceId,
-      reconciliation: {
-        ...adapter.reconciliation,
-        // A one-row re-listing of the same captured revision, through the
-        // real reconciliation engine and the registered document reader.
-        listSlicePage: async () => ({
-          items: [
-            {
-              identity: { type: "document", sourceDocumentId: target },
-              payload,
-            },
-          ],
-          totalPages: 1,
-        }),
-      },
-      reparseStoredRaw: adapter.reparseStoredRaw,
-      scopedDb,
-      now: () => new Date(clock.now()),
-      fetchDelayMs: 0,
-      sleep: async () => {},
-      sliceRetries: new Map(),
+    const reconcile = async () =>
+      await runReconciliationWorkUnit({
+        adapterKey: key,
+        sourceId,
+        reconciliation: {
+          ...adapter.reconciliation,
+          // A one-row re-listing of the same captured revision, through the
+          // real reconciliation engine and the registered document reader.
+          listSlicePage: async () => ({
+            items: [
+              {
+                identity: { type: "document", sourceDocumentId: target },
+                payload,
+              },
+            ],
+            totalPages: 1,
+          }),
+        },
+        reparseStoredRaw: adapter.reparseStoredRaw,
+        scopedDb,
+        now: () => new Date(clock.now()),
+        fetchDelayMs: 0,
+        sleep: async () => {},
+        sliceRetries: new Map(),
+      });
+    // The walk owes the unread item and reads no detail.
+    expect(await reconcile()).toMatchObject({
+      type: "worked",
+      summary: { unit: "slice", scheduled: 1, written: 0 },
     });
-    expect(result.type).toBe("worked");
+    expect(details).toEqual([]);
+    // The due-retry turn, never taken before, goes next and reads it.
+    const result = await reconcile();
+    expect(result).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries" },
+    });
     expect(details).toContain(target);
     const filled = await decisionRow(sourceId, target);
     if (recovery === "existing row") {

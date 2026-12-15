@@ -28,8 +28,10 @@ type WalkDiscardReason =
   | "reader-changed"
   | "scope-changed"
   | "walk-failed"
+  | "requests-spent"
   | "turn-stopped"
-  | "observation-superseded";
+  | "observation-superseded"
+  | "settlement-refused";
 
 export const readReconciliationWalk = async (
   scopedDb: ScopedDb,
@@ -62,6 +64,8 @@ export const beginReconciliationWalk = async (
         ...input,
         phase: "listing",
         pagesDone: 0,
+        // The column outlives the reader that applied across turns; nothing
+        // reads it.
         appliedThrough: 0,
       })
       .onConflictDoNothing({ target: walks.sourceId })
@@ -154,29 +158,6 @@ export const saveReconciliationWalkPage = async (
   return Result.ok(undefined);
 };
 
-export const updateReconciliationApplyPosition = async (
-  fencedDb: ScopedDb,
-  { walkId, appliedThrough }: { walkId: WalkId; appliedThrough: number },
-): Promise<void> => {
-  await fencedDb(async (tx) => {
-    const changed = await transitionScopedCount({
-      tx,
-      spec: TRANSITIONS.caseLawReconciliationWalks,
-      where: sql`${walks.id} = ${walkId}`,
-      options: {
-        from: ["listing", "verification", "applying"],
-        to: "applying",
-        set: { appliedThrough },
-      },
-      // Application position is private scheduler state.
-      recordTransitionAuditEvent: () => undefined,
-    });
-    if (changed !== 1) {
-      panic("Applying a page requires its live continuation");
-    }
-  });
-};
-
 const reportDiscard = (
   walk: Pick<ReconciliationWalk, "sourceId" | "slice" | "phase">,
   reason: WalkDiscardReason,
@@ -211,16 +192,60 @@ export const settleReconciliationWalk = async (
   await dropReconciliationWalk(tx, eq(walks.id, walkId));
 };
 
+/**
+ * Credit time the shared load governor held a staged walk back: its expiry
+ * moves by exactly that much, so the hold does not count towards its life.
+ * One row, no page read; an expiry that only moves later is safe to write
+ * beside any other owner. Returns the new expiry, or undefined when the walk
+ * is gone.
+ */
+export const creditHeldReconciliationWalk = async (
+  scopedDb: ScopedDb,
+  { walkId, heldMs }: { walkId: WalkId; heldMs: number },
+): Promise<Date | undefined> =>
+  await scopedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    const [row] = await tx
+      .update(walks)
+      .set({
+        expiresAt: sql`${walks.expiresAt} + make_interval(secs => ${heldMs / 1000})`,
+      })
+      .where(eq(walks.id, walkId))
+      .returning({ expiresAt: walks.expiresAt });
+    return row?.expiresAt;
+  });
+
 export const discardReconciliationWalk = async (
   fencedDb: ScopedDb,
   { walkId, reason }: { walkId: WalkId; reason: WalkDiscardReason },
 ): Promise<void> => {
-  const removed = await fencedDb(
-    async (tx) => await dropReconciliationWalk(tx, eq(walks.id, walkId)),
+  await discardReconciliationWalkWith(
+    fencedDb,
+    { walkId, reason },
+    () => undefined,
   );
+};
+
+/**
+ * Discard a walk, when there is one, in the transaction of the write that
+ * ends it, so the slot is free exactly when that write is visible.
+ */
+export const discardReconciliationWalkWith = async <T>(
+  fencedDb: ScopedDb,
+  { walkId, reason }: { walkId: WalkId | undefined; reason: WalkDiscardReason },
+  alongside: (tx: Transaction) => Promise<T> | T,
+): Promise<T> => {
+  const { removed, result } = await fencedDb(async (tx) => ({
+    removed:
+      walkId === undefined
+        ? undefined
+        : await dropReconciliationWalk(tx, eq(walks.id, walkId)),
+    result: await alongside(tx),
+  }));
   if (removed !== undefined) {
     reportDiscard(removed, reason);
   }
+  return result;
 };
 
 /** The caller already owns the source row for stopped-turn settlement. */

@@ -9,7 +9,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -25,6 +25,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
+  ReconciliationBuildOutcome,
   ReconciliationSlicePage,
   ReconciliationSlicePageOptions,
   SourceReconciliation,
@@ -33,6 +34,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
+import { defaultConfig } from "@stll/db-load-gate/health";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -68,10 +70,17 @@ import {
   czIsirDecisionAction,
   readCzIsirActionPage,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
+import * as coverageLedger from "@/api/handlers/case-law/ingestion/coverage-ledger";
+import {
+  recordSlicesOwed,
+  recordSliceUnfinished,
+  SLICE_LISTING_UNFINISHED,
+} from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { readReconciliationAttempts } from "@/api/handlers/case-law/ingestion/reconciliation-attempts";
 import {
   countParkedItem,
   expireReconciliationContinuations,
@@ -80,12 +89,20 @@ import {
   runReconciliationWorkUnit,
   textlessHeldRecheckSelection,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
-import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import type {
+  ReconciliationWorkUnitOptions,
+  SliceRetrySchedule,
+} from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { ReconciliationRepeatedInternalFailure } from "@/api/handlers/case-law/ingestion/reconciliation-internal-failures";
+import { createReconciliationLoadGovernor } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
 import {
+  RECONCILIATION_CANDIDATE,
   RECONCILIATION_FAILED_SLICE_RETRY_MS,
   RECONCILIATION_SETTLED_RECHECK_MS,
+  RECONCILIATION_SLICE_STALE_MS,
   SLICE_WALK_REASON,
+  tipCandidateKey,
+  tipWindowSlices,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import * as walkStore from "@/api/handlers/case-law/ingestion/reconciliation-walk-store";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -96,7 +113,6 @@ import {
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { PUBLICATION_APPLY_MS } from "@/api/lib/case-law/publication-ranges";
 import { reserveWholeSourceDocumentRequests } from "@/api/lib/case-law/whole-source-request-ledger";
 import {
   advanceCorpusIngestionCheckpoint,
@@ -106,7 +122,10 @@ import {
   type PublisherCheck,
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import {
+  AdapterFetchError,
+  ConcurrentModificationError,
+} from "@/api/lib/errors/tagged-errors";
 import {
   acquireCaseLawSourceIngestionLease,
   withCaseLawSourceIngestionLease,
@@ -120,6 +139,7 @@ import {
   WITHHELD_DESCRIPTOR,
 } from "@/api/tests/helpers/controlled-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -129,6 +149,8 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+
+import { reconcilePublisherRemovals } from "./removal-reconciliation";
 
 const testFetchState = createTestFetch();
 
@@ -437,6 +459,10 @@ type RunUnitOptions = {
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
   scope?: ScopedDb;
+  onPlan?: ReconciliationWorkUnitOptions["onPlan"];
+  owedBatchLimits?: ReconciliationWorkUnitOptions["owedBatchLimits"];
+  admitOwedBatch?: ReconciliationWorkUnitOptions["admitOwedBatch"];
+  listingAdmission?: ReconciliationWorkUnitOptions["listingAdmission"];
 };
 
 const runUnitWith = async ({
@@ -452,6 +478,10 @@ const runUnitWith = async ({
   sourceId,
   signal,
   scope = scopedDb,
+  onPlan,
+  owedBatchLimits,
+  admitOwedBatch,
+  listingAdmission,
 }: RunUnitOptions) =>
   await runReconciliationWorkUnit({
     adapterKey,
@@ -465,6 +495,10 @@ const runUnitWith = async ({
     sliceIngestBudget,
     sliceRetries,
     signal,
+    onPlan,
+    owedBatchLimits,
+    admitOwedBatch,
+    listingAdmission,
   });
 
 test("the maintenance sweep discards expired pages for a disabled source", async () => {
@@ -745,6 +779,8 @@ test.each(["stable", "changed"] as const)(
 
 test("a planned continuation that expires while taking the lease is discarded", async () => {
   const sourceId = await seedSource();
+  // Fresh tips leave the continuation as the only owed work to plan.
+  await seedFreshTip(sourceId);
   const expiresAt = new Date(NOW.getTime() + 1000);
   const scope = createIngestionRoleScopedDb(db);
   const continuationId = createSafeId<"caseLawReconciliationWalk">();
@@ -812,7 +848,9 @@ test("an aborted unit stops a pending publisher fetch without another request", 
         signal.addEventListener(
           "abort",
           () => reject(new Error("Listing aborted")),
-          { once: true },
+          {
+            once: true,
+          },
         );
         listingStarted.resolve(true);
       });
@@ -960,14 +998,24 @@ test.each([
         return { type: "built", decision: plainDecision(first.columns.itemid) };
       },
     };
+    // The walk lists and owes all three; it asks for no document.
+    expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+      type: "worked",
+      summary: { slice: OWED_SLICE, scheduled: 3, written: 0, parked: 0 },
+    });
+    expect(attempted).toEqual([]);
     const outcome = await runUnit(sourceId, reconciliation);
     expect(attempted).toEqual([first, refused]);
+    // The refused document parks, so the next due-retry turn goes on past it;
+    // the hold defers only the one after it: built, parked and deferred add
+    // up to the three due.
     expect(outcome).toMatchObject({
-      type: "yielded",
-      summary: { written: 1, deferred: 2, parked: 0 },
+      type: "worked",
+      summary: { unit: "parked-retries", written: 1, deferred: 1, parked: 1 },
     });
+    // Coverage is what the walk found held; the later write does not restamp it.
     expect(await ledgerRow(sourceId, OWED_SLICE)).toMatchObject({
-      reported: 2,
+      reported: 3,
       collected: 0,
     });
     const source = (
@@ -991,12 +1039,31 @@ test.each([
       }),
     ).toEqual({ type: "idle" });
     expect(attempted).toEqual([first, refused]);
-    expect(
-      await db
-        .select({ id: caseLawReconciliationItems.identityKey })
-        .from(caseLawReconciliationItems)
-        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
-    ).toEqual([]);
+    const rows = await db
+      .select({
+        id: caseLawReconciliationItems.identityKey,
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+    // The written item's row is resolved; the one behind the refusal is still
+    // owed, never attempted.
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        {
+          id: `document:${refused.columns.itemid}`,
+          status: RECONCILIATION_ITEM_STATUS.PARKED,
+          lastError: "publisher-refusal",
+        },
+        {
+          id: `document:${last.columns.itemid}`,
+          status: RECONCILIATION_ITEM_STATUS.OWED,
+          lastError: null,
+        },
+      ]),
+    );
   },
 );
 
@@ -1179,7 +1246,7 @@ test("a walk dates the whole source's total by when its listing finished", async
   expect(row).toEqual({ asOf: listingDate, readAt: listingDate });
 });
 
-test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
+test("a due-retry turn fetches no more than the unit's slice budget and leaves the rest owed", async () => {
   const sourceId = await seedSource();
   await seedSlice({
     sourceId,
@@ -1198,27 +1265,52 @@ test("a walk ingests no more than the unit's slice budget and defers the rest", 
     });
   }
 
+  // The walk owes both misses whatever the budget, and fetches neither.
+  expect(await runUnitWith({ sourceId, sliceIngestBudget: 1 })).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      scheduled: 2,
+      parked: 0,
+      deferred: 0,
+    },
+  });
+  expect(builds).toEqual([]);
+
   const outcome = await runUnitWith({ sourceId, sliceIngestBudget: 1 });
 
   expect(outcome).toMatchObject({
-    type: "yielded",
-    summary: { slice: OWED_SLICE, keyable: 2, parked: 1, deferred: 1 },
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 1, parked: 1, deferred: 0 },
   });
   expect(builds).toHaveLength(1);
+  // The miss the budget did not reach is still owed, its first attempt unspent.
+  const states = await itemStates(sourceId);
+  expect(
+    states.filter(
+      ({ status, attempts }) =>
+        status === RECONCILIATION_ITEM_STATUS.OWED && attempts === 0,
+    ),
+  ).toHaveLength(1);
+  expect(
+    states.filter(({ status }) => status === RECONCILIATION_ITEM_STATUS.PARKED),
+  ).toHaveLength(1);
   expect(
     logs.records.some(
       ({ message, attributes }) =>
         message === "case_law.reconciliation.turn_finished" &&
-        attributes?.["slice"] === OWED_SLICE &&
-        attributes["deferred"] === 1,
+        attributes?.["unit"] === "parked-retries" &&
+        attributes["recordBudget"] === 1,
     ),
   ).toBe(true);
 });
 
-test("a whole-source slice that owes decisions is walked next, under its own declared budget", async () => {
+test("a whole-source slice that owes decisions is walked next, and its due retries use its own declared budget", async () => {
   // The unit's default budget is one; the source declares two for the slice
-  // that lists its whole holding, so this walk takes both misses and defers
-  // none, and is chosen as owed even though its ledger row is not stale.
+  // that lists its whole holding, so the due-retry turn takes both misses and
+  // defers none. The walk is chosen as owed even though its ledger row is not
+  // stale.
   const sourceId = await seedSource();
   await seedSlice({
     sourceId,
@@ -1237,28 +1329,35 @@ test("a whole-source slice that owes decisions is walked next, under its own dec
     });
   }
 
-  const outcome = await runUnitWith({
-    sourceId,
-    sliceIngestBudget: 1,
-    reconciliation: {
-      ...stubReconciliation,
-      wholeSource: {
-        slice: OWED_SLICE,
-        ingestBudget: 2,
-        dailyDocumentRequests: 4000,
-        documentRequestsOf: () => 1,
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      sliceIngestBudget: 1,
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource: {
+          slice: OWED_SLICE,
+          ingestBudget: 2,
+          dailyDocumentRequests: 4000,
+          documentRequestsOf: () => 1,
+        },
       },
-    },
-  });
+    });
 
-  expect(outcome).toMatchObject({
+  expect(await run()).toMatchObject({
     type: "worked",
     summary: {
       slice: OWED_SLICE,
       reason: SLICE_WALK_REASON.BACKLOG,
       keyable: 2,
+      scheduled: 2,
       deferred: 0,
     },
+  });
+  expect(builds).toEqual([]);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 2, deferred: 0 },
   });
   expect(builds).toHaveLength(2);
 });
@@ -1466,7 +1565,9 @@ test.each(["abort", "lease loss"] as const)(
     // A replacement worker starts with a new signal and no local hold.
     expect(
       await runUnitWith({ sourceId, reconciliation: recoveryReconciliation }),
-    ).toEqual({ type: "idle" });
+    ).toEqual({
+      type: "idle",
+    });
     expect(listed).toHaveLength(1);
   },
 );
@@ -1521,8 +1622,8 @@ test("the first repeated internal failures stop a whole-source backlog without c
     checkedAt,
   });
   let attempted = 0;
-  const outcome = await rejectionOf(
-    runUnitWith({
+  const run = async () =>
+    await runUnitWith({
       sourceId,
       now: () => checkedAt,
       reconciliation: {
@@ -1555,39 +1656,51 @@ test("the first repeated internal failures stop a whole-source backlog without c
           );
         },
       },
-    }),
-  );
+    });
+  // The walk owes every item and fetches none.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice, scheduled: itemCount },
+  });
+  expect(attempted).toBe(0);
+  const outcome = await rejectionOf(run());
   expect(outcome).toBeInstanceOf(ReconciliationRepeatedInternalFailure);
   expect(outcome).toMatchObject({ failedItems: 25, failureClass: "TypeError" });
   expect(attempted).toBe(25);
   const items = await db
     .select({ status: caseLawReconciliationItems.status })
     .from(caseLawReconciliationItems)
-    .where(eq(caseLawReconciliationItems.sourceId, sourceId))
-    .limit(26);
-  expect(items).toEqual(
-    Array.from({ length: 25 }, () => ({
-      status: RECONCILIATION_ITEM_STATUS.PARKED,
-    })),
-  );
+    .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+  // The first 25 attempts parked; the stopped batch left the rest owed.
+  expect(
+    items.filter(({ status }) => status === RECONCILIATION_ITEM_STATUS.PARKED),
+  ).toHaveLength(25);
+  expect(
+    items.filter(({ status }) => status === RECONCILIATION_ITEM_STATUS.OWED),
+  ).toHaveLength(itemCount - 25);
   expect(await wholeSourceSpend(sourceId, slice)).toEqual({
     day: "2026-01-11",
     requests: 25,
   });
-  expect(await ledgerRow(sourceId, slice)).toMatchObject({
+  // The walk counted the listing; the stopped due-retry turn reads no listing
+  // and leaves the slice's row as the walk wrote it.
+  expect(await ledgerRow(sourceId, slice)).toEqual({
     reported: itemCount,
     collected: 0,
-    walkError: expect.stringContaining("ReconciliationRepeatedInternalFailure"),
+    walkError: null,
   });
 });
 
 test("a whole-source slice spends at most its declared document requests in a UTC day", async () => {
   // Each listed item costs two requests and the day allows three: the walk
-  // reserves the first item's two, cannot cover the second, and spends the
-  // rest of the day rather than leave one request that no item fits. The
-  // slice is not walked again that day.
+  // owes both and spends nothing; the due-retry turn reserves the first
+  // item's two, cannot cover the second, and spends the rest of the day
+  // rather than leave one request that no item fits. Nothing of the slice is
+  // asked for again that day.
   const sourceId = await seedSource();
   await seedOwingTip(sourceId);
+  // Nothing else is owed, so a spent day leaves the source idle.
+  await settleHistory(sourceId);
   const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     wholeSource: {
@@ -1599,16 +1712,26 @@ test("a whole-source slice spends at most its declared document requests in a UT
   };
 
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
-    type: "yielded",
+    type: "worked",
     summary: {
       slice: day(0),
       reason: SLICE_WALK_REASON.TIP,
       keyable: 2,
-      parked: 1,
-      deferred: 1,
+      scheduled: 2,
+      parked: 0,
+      deferred: 0,
     },
   });
-  expect(builds).toHaveLength(1);
+  expect(builds).toEqual([]);
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: null,
+    requests: null,
+  });
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1, deferred: 1 },
+  });
+  expect(builds).toEqual([LISTING_ITEMS[0]]);
   expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
     day: toUtcDateString(NOW),
     requests: 3,
@@ -1618,17 +1741,33 @@ test("a whole-source slice spends at most its declared document requests in a UT
     type: "idle",
   });
   expect(listed).toHaveLength(2);
+  // The next day's new tip owes nothing, and the slice is no backlog while
+  // its items are owed or parked. The parked first item and the still-owed
+  // second share the new day's three requests: the owed one, due first,
+  // takes two, and the parked one cannot fit in the one left and spends the
+  // day.
+  await seedSlice({
+    sourceId,
+    slice: day(1),
+    reported: 0,
+    collected: 0,
+    checkedAt: new Date(day(1)),
+  });
+  const nextDay = () => new Date(day(1));
   expect(
-    await runUnitWith({
-      sourceId,
-      reconciliation,
-      now: () => new Date(day(1)),
-    }),
+    await runUnitWith({ sourceId, reconciliation, now: nextDay }),
   ).toMatchObject({
     type: "worked",
-    summary: { deferred: 0, parked: 1 },
+    summary: { unit: "parked-retries", parked: 1, deferred: 1 },
   });
-  expect(builds).toHaveLength(2);
+  expect(builds).toEqual([LISTING_ITEMS[0], LISTING_ITEMS[1]]);
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: day(1),
+    requests: 3,
+  });
+  expect(await runUnitWith({ sourceId, reconciliation, now: nextDay })).toEqual(
+    { type: "idle" },
+  );
 });
 
 test("a durable park advances the backlog without spending the whole day", async () => {
@@ -1659,23 +1798,31 @@ test("a durable park advances the backlog without spending the whole day", async
     },
   };
 
+  // The backlog walk owes both items and leaves the day open without asking
+  // for a document.
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
-    type: "yielded",
+    type: "worked",
     summary: {
       slice: OWED_SLICE,
       reason: SLICE_WALK_REASON.BACKLOG,
+      scheduled: 2,
       written: 0,
-      parked: 1,
-      deferred: 1,
+      parked: 0,
+      deferred: 0,
     },
   });
   expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toEqual({
-    day: toUtcDateString(NOW),
-    requests: 1,
+    day: null,
+    requests: null,
   });
+  // Each durable park spends one request, not the rest of the day.
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, parked: 1, deferred: 0 },
+    summary: { unit: "parked-retries", parked: 2, deferred: 0 },
+  });
+  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 2,
   });
   expect(listed).toHaveLength(2);
 });
@@ -1697,28 +1844,36 @@ test("a build whose requests run past UTC midnight counts on the new day too", a
   const sourceId = await seedSource();
   await seedOwingTip(sourceId);
   let atMs = Date.parse(`${toUtcDateString(NOW)}T23:59:59.999Z`);
-  const outcome = await runUnitWith({
-    sourceId,
-    now: () => new Date(atMs),
-    reconciliation: {
-      ...stubReconciliation,
-      wholeSource: {
-        slice: day(0),
-        ingestBudget: 50,
-        dailyDocumentRequests: 3,
-        documentRequestsOf: () => 2,
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      now: () => new Date(atMs),
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource: {
+          slice: day(0),
+          ingestBudget: 50,
+          dailyDocumentRequests: 3,
+          documentRequestsOf: () => 2,
+        },
+        buildDecision: async (payload) => {
+          builds.push(payload);
+          atMs += 1000;
+          return await Promise.resolve({ type: "detail-unavailable" });
+        },
       },
-      buildDecision: async (payload) => {
-        builds.push(payload);
-        atMs += 1000;
-        return await Promise.resolve({ type: "detail-unavailable" });
-      },
-    },
+    });
+  // The walk owes both items before midnight and asks for no document.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0), scheduled: 2 },
   });
+  expect(builds).toEqual([]);
+  const outcome = await run();
 
   expect(outcome).toMatchObject({
-    type: "yielded",
-    summary: { slice: day(0), deferred: 1 },
+    type: "worked",
+    summary: { unit: "parked-retries", deferred: 1 },
   });
   expect(builds).toHaveLength(1);
   expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
@@ -1734,26 +1889,34 @@ test("a build aborted after its requests ran past UTC midnight still counts on t
   await seedOwingTip(sourceId);
   const controller = new AbortController();
   let atMs = Date.parse(`${toUtcDateString(NOW)}T23:59:59.999Z`);
-  const outcome = await runUnitWith({
-    sourceId,
-    signal: controller.signal,
-    now: () => new Date(atMs),
-    reconciliation: {
-      ...stubReconciliation,
-      wholeSource: {
-        slice: day(0),
-        ingestBudget: 50,
-        dailyDocumentRequests: 4,
-        documentRequestsOf: () => 2,
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      signal: controller.signal,
+      now: () => new Date(atMs),
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource: {
+          slice: day(0),
+          ingestBudget: 50,
+          dailyDocumentRequests: 4,
+          documentRequestsOf: () => 2,
+        },
+        buildDecision: async (payload) => {
+          builds.push(payload);
+          atMs += 1000;
+          controller.abort();
+          return await Promise.reject(new Error("stopped mid-build"));
+        },
       },
-      buildDecision: async (payload) => {
-        builds.push(payload);
-        atMs += 1000;
-        controller.abort();
-        return await Promise.reject(new Error("stopped mid-build"));
-      },
-    },
+    });
+  // The walk owes both items and builds nothing, so nothing stops it.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0), scheduled: 2 },
   });
+  expect(builds).toEqual([]);
+  const outcome = await run();
 
   expect(outcome).toEqual({ type: "aborted" });
   expect(builds).toHaveLength(1);
@@ -1778,30 +1941,43 @@ test("two attempts abandoned at midnight leave one next-day charge per source", 
     dailyDocumentRequests: 4,
     documentRequestsOf: () => 2,
   };
-  const start = async (stop: AbortController) =>
+  const start = async (stop?: AbortController) =>
     await runUnitWith({
       sourceId,
       scope,
-      signal: stop.signal,
+      signal: stop?.signal,
       now: () => beforeMidnight,
       reconciliation: {
         ...stubReconciliation,
         wholeSource,
         buildDecision: async () => {
           dispatched += 1;
-          stop.abort();
+          stop?.abort();
           return { type: "detail-unavailable" };
         },
       },
     });
+  // The walk owes both items and dispatches nothing.
+  expect(await start()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0), scheduled: 2 },
+  });
+  expect(dispatched).toBe(0);
   expect(await start(firstStop)).toMatchObject({ type: "aborted" });
   expect(await readRollover(sourceId)).toEqual([{ day: day(1), cost: 2 }]);
+  // History, never attempted, takes the next turn: a sweep walk below the
+  // oldest row lists the same items, owes nothing new and dispatches nothing.
+  expect(await start()).toMatchObject({
+    type: "worked",
+    summary: { unit: "slice", reason: "sweep", slice: day(-2), scheduled: 0 },
+  });
+  expect(dispatched).toBe(1);
   // The following lease holder sees the abandoned reservation. It cannot
   // dispatch a second request in the same crossing window, even while the
   // current day still has space for its cost.
   expect(await start(secondStop)).toMatchObject({
-    type: "yielded",
-    summary: { deferred: 2 },
+    type: "worked",
+    summary: { unit: "parked-retries", deferred: 2 },
   });
   expect(dispatched).toBe(1);
   expect(await readRollover(sourceId)).toEqual([{ day: day(1), cost: 2 }]);
@@ -1894,11 +2070,10 @@ const publisherPacedClock = (stepMs: number) => {
   };
 };
 
-test("a walk out of clock defers the rest of its budget rather than overrunning", async () => {
-  // The count budget is untouched here: two listed misses and room for fifty.
-  // What stops the walk is the unit's own wall clock, and the miss it did not
-  // reach has to be owed exactly as a count-deferred one is, or the slice
-  // records collected as if it had been fully walked.
+test("a due-retry turn out of clock defers the rest of its budget rather than overrunning", async () => {
+  // The count budget is untouched here: two owed misses and room for fifty.
+  // What stops the turn is the unit's own wall clock, and the miss it did not
+  // reach has to stay owed exactly as one past the count budget does.
   const sourceId = await seedSource();
   await seedSlice({
     sourceId,
@@ -1917,35 +2092,50 @@ test("a walk out of clock defers the rest of its budget rather than overrunning"
     });
   }
 
-  // One document costs the whole budget, so the walk has the clock for the
-  // first miss and not for the second.
+  // One document costs the whole budget, so the due-retry turn has the clock
+  // for the first miss and not for the second.
   const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
-  const outcome = await runUnitWith({
-    sourceId,
-    now: clock.now,
-    reconciliation: {
-      ...stubReconciliation,
-      buildDecision: async (payload) => {
-        builds.push(payload);
-        clock.age();
-        return await Promise.resolve({ type: "detail-unavailable" });
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      now: clock.now,
+      reconciliation: {
+        ...stubReconciliation,
+        buildDecision: async (payload) => {
+          builds.push(payload);
+          clock.age();
+          return await Promise.resolve({ type: "detail-unavailable" });
+        },
       },
-    },
+    });
+  // The walk owes both and spends no clock on documents.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, keyable: 2, scheduled: 2, deferred: 0 },
   });
+  expect(builds).toEqual([]);
+  const outcome = await run();
 
   expect(outcome).toMatchObject({
-    type: "yielded",
-    summary: { slice: OWED_SLICE, keyable: 2, deferred: 1 },
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 2, deferred: 1 },
   });
   expect(builds).toHaveLength(1);
+  expect(
+    (await itemStates(sourceId)).filter(
+      ({ status, attempts }) =>
+        status === RECONCILIATION_ITEM_STATUS.OWED && attempts === 0,
+    ),
+  ).toHaveLength(1);
 });
 
 test("the politeness pause cannot carry a fetch past the budget", async () => {
   // The budget has to guard the request, not the decision to wait: the pause
   // between documents runs on the same clock, so a check taken before it can
   // approve a fetch that only starts after the budget is spent. Two misses and
-  // room for fifty, so only the clock can stop this walk -- and it is the
-  // pause, not the fetch, that spends it.
+  // room for fifty, so only the clock can stop this turn -- and it is the
+  // pause, not the fetch, that spends it. The walk fetches nothing, so the
+  // due-retry turn after it is where the pause runs.
   const sourceId = await seedSource();
   await seedSlice({
     sourceId,
@@ -1965,28 +2155,35 @@ test("the politeness pause cannot carry a fetch past the budget", async () => {
   }
 
   const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
-  const outcome = await runUnitWith({
-    sourceId,
-    now: clock.now,
-    // Only the pause moves the clock here. The first document is fetched
-    // inside the budget; the pause before the second exhausts it.
-    fetchDelayMs: 773,
-    sleep: async (ms) => {
-      if (ms === 773) {
-        clock.age();
-      }
-      await Promise.resolve();
-    },
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      now: clock.now,
+      // Only the pause moves the clock here. The first document is fetched
+      // inside the budget; the pause before the second exhausts it.
+      fetchDelayMs: 773,
+      sleep: async (ms) => {
+        if (ms === 773) {
+          clock.age();
+        }
+        await Promise.resolve();
+      },
+    });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, keyable: 2, scheduled: 2, deferred: 0 },
   });
+  expect(builds).toEqual([]);
+  const outcome = await run();
 
   expect(outcome).toMatchObject({
-    type: "yielded",
-    summary: { slice: OWED_SLICE, keyable: 2, deferred: 1 },
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 2, deferred: 1 },
   });
   expect(builds).toHaveLength(1);
 });
 
-test("a slow two-pass listing with time left applies and settles in one turn", async () => {
+test("a slow two-pass listing with time left settles in one turn, and the next turn fetches what it owed", async () => {
   const sourceId = await seedSource();
   // Seeded counts differ from what the stub lists, so a coverage row matching
   // the listing proves this walk wrote it rather than leaving the old one.
@@ -2024,13 +2221,20 @@ test("a slow two-pass listing with time left applies and settles in one turn", a
     },
   });
 
-  // Sixteen minutes of verified listing still leaves work time to apply both items.
+  // Sixteen minutes of verified listing still leaves work time to owe both
+  // items and settle.
   expect(listed).toHaveLength(4);
   expect(outcome).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, listed: 4, keyable: 2, deferred: 0 },
+    summary: {
+      slice: OWED_SLICE,
+      listed: 4,
+      keyable: 2,
+      scheduled: 2,
+      deferred: 0,
+    },
   });
-  expect(builds).toHaveLength(2);
+  expect(builds).toEqual([]);
   const [coverage] = await db
     .select()
     .from(caseLawCoverageSlices)
@@ -2041,6 +2245,12 @@ test("a slow two-pass listing with time left applies and settles in one turn", a
       ),
     );
   expect(coverage).toMatchObject({ reported: 2, collected: 0 });
+  expect(await runUnitWith({ sourceId, now: clock.now })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 2, deferred: 0 },
+  });
+  expect(builds).toHaveLength(2);
+  expect(listed).toHaveLength(4);
 });
 
 test("a slice budget outside 1..MAX is refused before any work", async () => {
@@ -2066,7 +2276,8 @@ test("a slice budget outside 1..MAX is refused before any work", async () => {
 test("a slice the publisher will not serve parks its items rather than storing them", async () => {
   // The same walk, read from the other side: nothing was written, so the
   // slice records collected 0 and stays huntable, and both listed decisions
-  // are now carried by the parked store instead of being re-listed forever.
+  // are carried by the item store, owed by the walk and parked by the
+  // due-retry turn, instead of being re-listed forever.
   const sourceId = await seedSource();
   await seedSlice({
     sourceId,
@@ -2085,14 +2296,29 @@ test("a slice the publisher will not serve parks its items rather than storing t
     });
   }
 
-  const outcome = await runUnit(sourceId);
-
-  expect(outcome).toMatchObject({
+  expect(await runUnit(sourceId)).toMatchObject({
     type: "worked",
     summary: {
       slice: OWED_SLICE,
       keyable: 2,
       heldBefore: 0,
+      scheduled: 2,
+      written: 0,
+      parked: 0,
+    },
+  });
+  expect((await itemStates(sourceId)).map(({ status }) => status)).toEqual([
+    RECONCILIATION_ITEM_STATUS.OWED,
+    RECONCILIATION_ITEM_STATUS.OWED,
+  ]);
+
+  const outcome = await runUnit(sourceId);
+
+  expect(outcome).toMatchObject({
+    type: "worked",
+    summary: {
+      unit: "parked-retries",
+      keyable: 2,
       written: 0,
       parked: 2,
     },
@@ -2184,10 +2410,17 @@ test("a body refused as an error page stays owed and is stored once the publishe
       .where(eq(caseLawReconciliationItems.sourceId, sourceId))
       .limit(10);
   try {
+    // The walk only lists and owes the identity; the first due retry meets
+    // the error page.
+    expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+      type: "worked",
+      summary: { slice: OWED_SLICE, scheduled: 1, written: 0, parked: 0 },
+    });
+    expect(builds).toEqual([]);
     const refused = await runUnitWith({ sourceId, reconciliation });
     expect(refused).toMatchObject({
       type: "worked",
-      summary: { slice: OWED_SLICE, written: 0, parked: 1 },
+      summary: { unit: "parked-retries", written: 0, parked: 1 },
     });
     expect(await decisionRows()).toEqual([]);
     const [parked] = await itemRows();
@@ -2232,6 +2465,79 @@ const seedFreshTip = async (
   }
 };
 
+/**
+ * Settled, just-checked rows for the tip window as of `at`. A test about other
+ * owed work moves its clock on without handing the new tips the next turn.
+ */
+const freshenTips = async (
+  sourceId: SafeId<"caseLawSource">,
+  at: Date,
+): Promise<void> => {
+  const settled = { reported: 0, collected: 0, walkError: null, checkedAt: at };
+  await db
+    .insert(caseLawCoverageSlices)
+    .values(
+      Array.from({ length: TIP_WINDOW_DAYS }, (_, back) => ({
+        id: createSafeId<"caseLawCoverageSlice">(),
+        sourceId,
+        slice: toUtcDateString(addUtcDays(at, -back)),
+        ...settled,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
+      set: settled,
+    });
+};
+
+/**
+ * Settled, just-checked rows for every history slice below the tip window,
+ * so the tips, parked items and staged walks are the only owed work.
+ */
+const settleHistory = async (
+  sourceId: SafeId<"caseLawSource">,
+  newest = day(-TIP_WINDOW_DAYS),
+): Promise<void> => {
+  const slices: string[] = [];
+  for (
+    let slice: string | null = newest;
+    slice !== null;
+    slice = stubReconciliation.previousSlice(slice)
+  ) {
+    slices.push(slice);
+  }
+  await db
+    .insert(caseLawCoverageSlices)
+    .values(
+      slices.map((slice) => ({
+        id: createSafeId<"caseLawCoverageSlice">(),
+        sourceId,
+        slice,
+        reported: 0,
+        collected: 0,
+        checkedAt: NOW,
+      })),
+    )
+    .onConflictDoNothing();
+};
+
+/**
+ * Settles everything but today's tip, so a walk of today that yields is the
+ * only owed work and its next turn continues it.
+ */
+const settleAllButNewestTip = async (
+  sourceId: SafeId<"caseLawSource">,
+): Promise<void> => {
+  await seedSlice({
+    sourceId,
+    slice: day(-1),
+    reported: 0,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  await settleHistory(sourceId);
+};
+
 const seedItem = async (
   sourceId: SafeId<"caseLawSource">,
   identityKey: string,
@@ -2252,6 +2558,35 @@ const seedItem = async (
     payload: row.payload ?? {},
   });
 };
+
+/**
+ * The earliest parked retry after `at`. Compared here, not in SQL: the
+ * engine wrote each from a millisecond clock, and the fixture's clock is the
+ * same one.
+ */
+const nextParkedAttemptAfter = async (
+  sourceId: SafeId<"caseLawSource">,
+  at: Date,
+): Promise<Date | undefined> =>
+  (
+    await db
+      .select({ at: caseLawReconciliationItems.nextAttemptAt })
+      .from(caseLawReconciliationItems)
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(
+            caseLawReconciliationItems.status,
+            RECONCILIATION_ITEM_STATUS.PARKED,
+          ),
+        ),
+      )
+  )
+    .flatMap((row) =>
+      row.at !== null && row.at.getTime() > at.getTime() ? [row.at] : [],
+    )
+    .toSorted((a, b) => a.getTime() - b.getTime())
+    .at(0);
 
 test("a parked retry of a whole-source item spends the same daily allowance, and a spent day leaves it due", async () => {
   // Two due parked items of one request each, with one request left today:
@@ -2315,9 +2650,13 @@ test("a parked retry of a whole-source item spends the same daily allowance, and
   // The next UTC day the item still due is asked for first, beside the one
   // whose backoff has run by then.
   const nextDay = addUtcDays(NOW, 1);
+  await freshenTips(sourceId, nextDay);
   expect(
     await runUnitWith({ sourceId, reconciliation, now: () => nextDay }),
-  ).toMatchObject({ type: "worked", summary: { unit: "parked-retries" } });
+  ).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
   expect(builds.at(1)).toEqual(LISTING_ITEMS[1]);
 });
 
@@ -2436,7 +2775,7 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
         .limit(1),
     ).toEqual([]);
 
-    // The two identities the slice does list were parked by this walk and are
+    // The two identities the slice does list were owed by this walk and are
     // deliberately kept: they still describe the listing.
     expect(
       await db
@@ -2448,7 +2787,10 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
     builds.length = 0;
     expect(
       await runUnitWith({ sourceId, now: () => originalDueAt }),
-    ).toMatchObject({ type: "worked", summary: { unit: "parked-retries" } });
+    ).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries" },
+    });
     expect(builds).toEqual(LISTING_ITEMS);
     expect(builds).not.toContainEqual(withdrawnPayload);
   },
@@ -2490,7 +2832,15 @@ test("a complete listing with repeated docket rows still prunes a withdrawn iden
     await runUnitWith({ sourceId, now: () => startedAt, reconciliation }),
   ).toMatchObject({
     type: "worked",
-    summary: { listed: 3, duplicate: 1, parked: 2 },
+    summary: { listed: 3, duplicate: 1, scheduled: 2, parked: 0 },
+  });
+  // The due-retry turn parks both owed identities, so the pruning walk below
+  // meets the same tracked rows as before.
+  expect(
+    await runUnitWith({ sourceId, now: () => startedAt, reconciliation }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 2 },
   });
   items = [repeated, repeated];
   await db
@@ -2978,6 +3328,8 @@ test("a failed walk of a counted slice keeps its counts and marks it failed", as
     collected: 0,
     checkedAt: addUtcDays(NOW, -2),
   });
+  // The days between it and the tip window owe nothing.
+  await settleHistory(sourceId);
 
   const rejection = await runUnitWith({
     sourceId,
@@ -3020,6 +3372,7 @@ test("a failed slice is walked again once it has rested, and a listing clears it
       NOW.getTime() - RECONCILIATION_FAILED_SLICE_RETRY_MS - DAY_IN_MS,
     ),
   });
+  await settleHistory(sourceId);
 
   expect(await runUnit(sourceId)).toMatchObject({
     type: "worked",
@@ -3045,6 +3398,7 @@ test("a failed slice still resting is left alone", async () => {
     walkError: "AdapterFetchError: listing refused",
     checkedAt: addUtcDays(NOW, 0),
   });
+  await settleHistory(sourceId);
 
   expect(await runUnit(sourceId)).toEqual({ type: "idle" });
   expect(listed).toHaveLength(0);
@@ -3117,6 +3471,13 @@ type LedgerRowRead = {
   walkError: string | null;
 };
 
+/** A slice listed but not finished: owed, and certifying no counts. */
+const UNFINISHED_LEDGER_ROW: LedgerRowRead = {
+  reported: null,
+  collected: null,
+  walkError: SLICE_LISTING_UNFINISHED,
+};
+
 const ledgerRow = async (
   sourceId: SafeId<"caseLawSource">,
   slice: string,
@@ -3144,6 +3505,7 @@ test("a settled slice past the recheck window is re-walked, and a grown listing 
     sourceId,
     new Date(NOW.getTime() - RECONCILIATION_SETTLED_RECHECK_MS - DAY_IN_MS),
   );
+  await settleHistory(sourceId);
 
   const outcome = await runUnit(sourceId);
 
@@ -3189,6 +3551,7 @@ test("a held recheck candidate yields to the next settled row, not to idle", asy
     // and still the wrong side of the recheck cutoff so it is genuinely due.
     checkedAt: new Date(longSettled.getTime() + DAY_IN_MS / 2),
   });
+  await settleHistory(sourceId);
 
   const sliceRetries: SliceRetrySchedule = new Map([
     [OWED_SLICE, NOW.getTime() + DAY_IN_MS],
@@ -3214,6 +3577,7 @@ test("a settled slice inside the recheck window is left alone", async () => {
     sourceId,
     new Date(NOW.getTime() - RECONCILIATION_SETTLED_RECHECK_MS + DAY_IN_MS),
   );
+  await settleHistory(sourceId);
 
   expect(await runUnit(sourceId)).toEqual({ type: "idle" });
   expect(listed).toEqual([]);
@@ -3426,12 +3790,37 @@ test("a real publisher session refusal never retires a listed document after rep
   try {
     let now = NOW;
     const clock = () => now;
-    for (let retry = 1; retry <= 8; retry += 1) {
+    let retry = 0;
+    // The candidates that went before the due retry since its last turn.
+    const passedOverBy = new Set<string>();
+    for (let turn = 0; turn < 64 && retry < 8; turn += 1) {
+      let plan: { candidate: string | undefined; due: readonly string[] } = {
+        candidate: undefined,
+        due: [],
+      };
+      // db-await-in-loop: each turn plans from what the last one stored
       const outcome = await runUnitWith({
         sourceId,
         reconciliation: plTkAdapter.reconciliation,
         now: clock,
-      });
+        onPlan: (planned) => {
+          plan = planned;
+        },
+      }).catch((error: unknown) => error);
+      if (plan.candidate !== RECONCILIATION_CANDIDATE.PARKED_RETRIES) {
+        // Listing work owed beside the retry meets the same refused session,
+        // and none of it goes before the retry twice.
+        expect(plan.due).toContain(RECONCILIATION_CANDIDATE.PARKED_RETRIES);
+        const candidate = plan.candidate ?? panic("A due retry was skipped");
+        expect(passedOverBy.has(candidate)).toBe(false);
+        passedOverBy.add(candidate);
+        if (outcome instanceof Error) {
+          expect(outcome).toBeInstanceOf(AdapterFetchError);
+        }
+        continue;
+      }
+      passedOverBy.clear();
+      retry += 1;
       expect(outcome).toMatchObject({
         type: "worked",
         summary: { unit: "parked-retries", failed: 1, parked: 1, terminal: 0 },
@@ -3454,6 +3843,7 @@ test("a real publisher session refusal never retires a listed document after rep
       expect(next.getTime() - now.getTime()).toBe(7 * DAY_IN_MS);
       now = next;
     }
+    expect(retry).toBe(8);
     expect(requests).toBeGreaterThan(0);
     expect(
       logs.records.filter(
@@ -3519,14 +3909,26 @@ test("a listing-only row is not held where the source requires detail", async ()
   await seedWalkableSlice(sourceId);
   await seedDocumentIdentityRows(sourceId);
 
-  const outcome = await runUnit(sourceId, {
+  const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     heldRequiresDetail: true,
-  });
+  };
+  const outcome = await runUnit(sourceId, reconciliation);
 
   expect(outcome).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, parked: 1 },
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      heldBefore: 1,
+      scheduled: 1,
+      parked: 0,
+    },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1 },
   });
   // The stub row was hunted again; the row carrying detail was left alone.
   expect(builds).toHaveLength(1);
@@ -3564,14 +3966,26 @@ test("the docket half of the identity index applies the same filter", async () =
     });
   }
 
-  const outcome = await runUnit(sourceId, {
+  const reconciliation: SourceReconciliation = {
     ...caseNumberStub,
     heldRequiresDetail: true,
-  });
+  };
+  const outcome = await runUnit(sourceId, reconciliation);
 
   expect(outcome).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, parked: 1 },
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      heldBefore: 1,
+      scheduled: 1,
+      parked: 0,
+    },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1 },
   });
   expect(builds).toHaveLength(1);
 });
@@ -3646,7 +4060,18 @@ test("a supplement stored but not placed is listed again", async () => {
 
   expect(await runUnit(sourceId)).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, parked: 1 },
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      heldBefore: 1,
+      scheduled: 1,
+      parked: 0,
+    },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1 },
   });
   expect(builds).toHaveLength(1);
 });
@@ -3681,7 +4106,18 @@ test.each(["unlinked", "linked elsewhere"] as const)(
 
     expect(await runUnit(sourceId)).toMatchObject({
       type: "worked",
-      summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, parked: 1 },
+      summary: {
+        slice: OWED_SLICE,
+        keyable: 2,
+        heldBefore: 1,
+        scheduled: 1,
+        parked: 0,
+      },
+    });
+    expect(builds).toEqual([]);
+    expect(await runUnit(sourceId)).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1 },
     });
     expect(builds).toEqual([LISTING_ITEMS[0]]);
   },
@@ -3742,7 +4178,18 @@ test("an incomplete corpus pointer tuple does not hold a supplement row", async 
 
   expect(await runUnit(sourceId)).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, parked: 1 },
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      heldBefore: 1,
+      scheduled: 1,
+      parked: 0,
+    },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1 },
   });
   expect(builds).toEqual([LISTING_ITEMS[0]]);
 });
@@ -3873,7 +4320,18 @@ test("a merged supplement whose standalone row still stands is listed again", as
 
   expect(await runUnit(sourceId)).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, parked: 1 },
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      heldBefore: 1,
+      scheduled: 1,
+      parked: 0,
+    },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1 },
   });
   expect(builds).toHaveLength(1);
 });
@@ -3896,7 +4354,7 @@ test("a record kind declared complete without a document is held on its record a
     });
   }
 
-  const outcome = await runUnit(sourceId, {
+  const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
       listed.push(options);
@@ -3910,11 +4368,23 @@ test("a record kind declared complete without a document is held on its record a
     },
     heldRequiresDetail: true,
     heldWithoutDetail: plUodoHeldWithoutDetail,
-  });
+  };
+  const outcome = await runUnit(sourceId, reconciliation);
 
   expect(outcome).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, parked: 1 },
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      heldBefore: 1,
+      scheduled: 1,
+      parked: 0,
+    },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 1 },
   });
   // The decision was hunted again; the ruling was left alone.
   expect(builds).toEqual([{ refid: decisionUrn }]);
@@ -3951,7 +4421,7 @@ test("a row stating a declared reason for holding no document is held on that re
     stated: { documentAbsence: "not-declared" },
   });
 
-  const outcome = await runUnit(sourceId, {
+  const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
       listed.push(options);
@@ -3968,11 +4438,17 @@ test("a row stating a declared reason for holding no document is held on that re
       metadataKey: "documentAbsence",
       reasons: ["scanned", "no-attachment"],
     },
-  });
+  };
+  const outcome = await runUnit(sourceId, reconciliation);
 
   expect(outcome).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 3, heldBefore: 1 },
+    summary: { slice: OWED_SLICE, keyable: 3, heldBefore: 1, scheduled: 2 },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 2 },
   });
   // The scan was left alone; the failed fetch and the undeclared reason were
   // hunted again.
@@ -3980,14 +4456,17 @@ test("a row stating a declared reason for holding no document is held on that re
 });
 
 /** A decision with no document, as an adapter hands one over. */
-const plainDecision = (sourceDocumentId: string): IngestionResult =>
+const plainDecision = (
+  sourceDocumentId: string,
+  metadata: Record<string, string> = {},
+): IngestionResult =>
   plainTextIngestionResult({
     caseNumber: sourceDocumentId,
     sourceDocumentId,
     court: FIXTURE_COURT,
     country: "CZE",
     language: FIXTURE_LANGUAGE,
-    metadata: {},
+    metadata,
     textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
     rawHash: sourceDocumentId.padEnd(64, "0").slice(0, 64),
     documentAst: EMPTY_AST,
@@ -4037,9 +4516,12 @@ test.each(["fails", "changes"])(
   async (verification) => {
     const sourceId = await seedSource();
     await seedFreshTip(sourceId);
+    await settleHistory(sourceId);
     const nextSlice = stepDay(OWED_SLICE, 1);
     const healthy = hudocListing("001-181900");
-    const failed = Array.from({ length: 26 }, (_, index) =>
+    // One more than a due-retry turn's default record budget (50), so the
+    // failing slice alone would fill every batch if it did not back off.
+    const failed = Array.from({ length: 51 }, (_, index) =>
       hudocListing(`001-${181_821 + index}`),
     );
     const futureAt = addUtcDays(NOW, 1);
@@ -4360,6 +4842,7 @@ test("parked HUDOC retries pause once for each build and skip pauses for held or
 test("a parked HUDOC retry resumes both listing passes before rebuilding", async () => {
   const sourceId = await seedSource();
   await seedFreshTip(sourceId);
+  await settleHistory(sourceId);
   const row = hudocListing("001-181821");
   await seedItem(sourceId, `document:${row.columns.itemid}`, {
     status: RECONCILIATION_ITEM_STATUS.PARKED,
@@ -4449,6 +4932,7 @@ test("a parked HUDOC retry resumes both listing passes before rebuilding", async
 test("a parked HUDOC retry verifies one distinct slice per unit", async () => {
   const sourceId = await seedSource();
   await seedFreshTip(sourceId);
+  await settleHistory(sourceId);
   const nextSlice = stepDay(OWED_SLICE, 1);
   const first = hudocListing("001-181821");
   const other = hudocListing("001-181823");
@@ -4607,6 +5091,16 @@ test("a revised HUDOC listing with absent text parks without credit and leaves t
         ? coeEchrAdapter.reconciliation.buildDecision(payload, signal)
         : walk.buildDecision(payload, signal)),
   };
+  // No other history is owed, so the due-retry turns follow the walk back to
+  // back.
+  await settleHistory(sourceId);
+  expect(
+    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, scheduled: 2, written: 0, parked: 0 },
+  });
+  expect(builds).toEqual([]);
   testFetchState.set(
     asFetchMock(async () => new Response(null, { status: 404 })),
   );
@@ -4616,14 +5110,14 @@ test("a revised HUDOC listing with absent text parks without credit and leaves t
     sliceIngestBudget: 1,
   }).finally(() => testFetchState.restore());
   expect(first).toMatchObject({
-    type: "yielded",
-    summary: { written: 0, parked: 1, deferred: 1 },
+    type: "worked",
+    summary: { unit: "parked-retries", written: 0, parked: 1, deferred: 0 },
   });
   expect(
     await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
   ).toMatchObject({
     type: "worked",
-    summary: { deferred: 0 },
+    summary: { unit: "parked-retries", deferred: 0 },
   });
   expect(builds).toEqual([next]);
 });
@@ -4650,7 +5144,7 @@ test("HUDOC reconciliation rebuilds a corrected held listing and leaves an uncha
     stated: { hudoc: unchanged.columns },
   });
   const reconciliation = coeEchrAdapter.reconciliation;
-  await runUnit(sourceId, {
+  const walk: SourceReconciliation = {
     ...stubReconciliation,
     ...reconciliation,
     firstSlice: stubReconciliation.firstSlice,
@@ -4670,6 +5164,16 @@ test("HUDOC reconciliation rebuilds a corrected held listing and leaves an uncha
         totalPages: 1,
       }),
     buildDecision: stubReconciliation.buildDecision,
+  };
+  // The walk owes only the corrected listing; the due-retry turn rebuilds it.
+  expect(await runUnit(sourceId, walk)).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, heldBefore: 1, scheduled: 1 },
+  });
+  expect(builds).toEqual([]);
+  expect(await runUnit(sourceId, walk)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
   });
   expect(builds).toEqual([changed]);
 });
@@ -4687,25 +5191,36 @@ test("a confirmed HUDOC document absence does not spend the next slice's repair 
     stated: { hudoc: absent.columns, hudocTextState: "document-absent" },
   });
   const reconciliation = coeEchrAdapter.reconciliation;
-  await runUnitWith({
-    sourceId,
-    sliceIngestBudget: 1,
-    reconciliation: {
-      ...stubReconciliation,
-      heldRequiresDetail: reconciliation.heldRequiresDetail,
-      heldWithoutDocument: reconciliation.heldWithoutDocument,
-      listSlicePage: async () =>
-        await Promise.resolve({
-          items: [absent, available].map((payload) => ({
-            identity: {
-              type: "document",
-              sourceDocumentId: payload.columns.itemid,
-            },
-            payload,
-          })),
-          totalPages: 1,
-        }),
-    },
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      sliceIngestBudget: 1,
+      reconciliation: {
+        ...stubReconciliation,
+        heldRequiresDetail: reconciliation.heldRequiresDetail,
+        heldWithoutDocument: reconciliation.heldWithoutDocument,
+        listSlicePage: async () =>
+          await Promise.resolve({
+            items: [absent, available].map((payload) => ({
+              identity: {
+                type: "document",
+                sourceDocumentId: payload.columns.itemid,
+              },
+              payload,
+            })),
+            totalPages: 1,
+          }),
+      },
+    });
+  // The confirmed absence is held, so the walk owes only the available one.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, heldBefore: 1, scheduled: 1 },
+  });
+  expect(builds).toEqual([]);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
   });
   expect(builds).toEqual([available]);
 });
@@ -4725,14 +5240,21 @@ test("a HUDOC document the parser rejects is stored for replay and stays due for
   const recheck = coeEchrAdapter.reconciliation.textlessHeldRecheck;
   try {
     await seedWalkableSlice(sourceId);
-    testFetchState.set(asFetchMock(async () => new Response(docx)));
-    const outcome = await runUnit(sourceId, {
+    const reconciliation: SourceReconciliation = {
       ...hudocReviewWalk([row]),
       buildDecision: coeEchrAdapter.reconciliation.buildDecision,
-    }).finally(() => testFetchState.restore());
+    };
+    expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+      type: "worked",
+      summary: { slice: OWED_SLICE, scheduled: 1, written: 0 },
+    });
+    testFetchState.set(asFetchMock(async () => new Response(docx)));
+    const outcome = await runUnit(sourceId, reconciliation).finally(() =>
+      testFetchState.restore(),
+    );
     expect(outcome).toMatchObject({
       type: "worked",
-      summary: { written: 1, parked: 0 },
+      summary: { unit: "parked-retries", written: 1, parked: 0 },
     });
     const stored = (
       await db
@@ -4820,10 +5342,16 @@ test("an unreadable HUDOC document never replaces a stored readable judgment", a
         return new Response(docx);
       }),
     );
-    await runUnit(sourceId, {
+    const reconciliation: SourceReconciliation = {
       ...hudocReviewWalk([revised]),
       buildDecision: coeEchrAdapter.reconciliation.buildDecision,
-    }).finally(() => testFetchState.restore());
+    };
+    // The walk owes the revised listing and asks for no document.
+    await runUnit(sourceId, reconciliation);
+    expect(requests).toBe(0);
+    await runUnit(sourceId, reconciliation).finally(() =>
+      testFetchState.restore(),
+    );
     expect(requests).toBe(1);
     const stored = (
       await db
@@ -4889,8 +5417,9 @@ test("a matching HUDOC document absence resolves a due item without fetching it 
 test("a held row stating a recheck value is asked for again, and what its page adds is written beside it", async () => {
   // The competition authority attaches the court rulings on a decision's
   // appeal to the decision's own page, months or years later. A decision
-  // whose appeal is pending says so on its row; the walk reads its page again
-  // and writes the rulings the build returns beside it.
+  // whose appeal is pending says so on its row; the walk owes it again, and
+  // the due-retry turn reads its page and writes the rulings the build
+  // returns beside it.
   const watched = "0000000000000000000000000000000D";
   const settled = "0000000000000000000000000000000E";
   const ruling = `${watched}/Wyrok.pdf`;
@@ -4910,7 +5439,7 @@ test("a held row stating a recheck value is asked for again, and what its page a
     isListingOnly: false,
   });
 
-  const outcome = await runUnit(sourceId, {
+  const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
       listed.push(options);
@@ -4932,11 +5461,24 @@ test("a held row stating a recheck value is asked for again, and what its page a
     },
     heldRequiresDetail: true,
     recheckHeld: { metadataKey: "appealWatch", values: ["awaiting-ruling"] },
+  };
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      keyable: 2,
+      heldBefore: 1,
+      scheduled: 1,
+      written: 0,
+    },
   });
+  expect(builds).toEqual([]);
+
+  const outcome = await runUnit(sourceId, reconciliation);
 
   expect(outcome).toMatchObject({
     type: "worked",
-    summary: { slice: OWED_SLICE, keyable: 2, heldBefore: 1, written: 1 },
+    summary: { unit: "parked-retries", written: 1 },
   });
   expect(builds).toEqual([{ unid: watched }]);
   const rows = await db
@@ -4958,6 +5500,8 @@ test("a failed item build reports the SQLSTATE without logging any message text"
   // statement and can quote the row that failed. Fixed vocabulary only.
   const sourceId = await seedSource();
 
+  // The walk owes the listed items; the due-retry turn builds and fails.
+  await runUnit(sourceId, drivenFailureStub);
   await runUnit(sourceId, drivenFailureStub);
 
   // The recorded attributes are what the real logger emitted, sanitizer
@@ -4986,6 +5530,8 @@ test("a build that throws without a code reports the frame that threw", async ()
   // inside the same policy as the codes and closes that gap.
   const sourceId = await seedSource();
 
+  // The walk owes the listed items; the due-retry turn builds and throws.
+  await runUnit(sourceId, bareThrowStub);
   await runUnit(sourceId, bareThrowStub);
 
   const failure = logs
@@ -5085,7 +5631,7 @@ test("reconciliation persists registered root and nested URLs without caller sch
       },
       PL_COURTS_METADATA_URL_SCHEMA,
     );
-    const outcome = await runUnit(sourceId, {
+    const reconciliation: SourceReconciliation = {
       ...stubReconciliation,
       listSlicePage: async () =>
         await Promise.resolve({
@@ -5102,8 +5648,16 @@ test("reconciliation persists registered root and nested URLs without caller sch
         }),
       buildDecision: async () =>
         await Promise.resolve({ type: "built", decision, companions: [] }),
+    };
+    expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+      type: "worked",
+      summary: { scheduled: 1, written: 0 },
     });
-    expect(outcome).toMatchObject({ type: "worked", summary: { written: 1 } });
+    const outcome = await runUnit(sourceId, reconciliation);
+    expect(outcome).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", written: 1 },
+    });
     const row = (
       await db
         .select({
@@ -5176,7 +5730,10 @@ test(
       fc.asyncProperty(
         fc.array(
           fc.constantFrom("held", "available", "unavailable", "refused"),
-          { minLength: 2, maxLength: 8 },
+          {
+            minLength: 2,
+            maxLength: 8,
+          },
         ),
         fc.array(fc.integer({ min: 1, max: 4 }), {
           minLength: 1,
@@ -5185,7 +5742,8 @@ test(
         fc.boolean(),
         fc.boolean(),
         async (generated, limits, paginated, expire) => {
-          // A successful first write isolates proof expiry from parked retry deadlines.
+          // The walk settles in its first turn, so `expire` now moves every
+          // due-retry turn a day on rather than expiring a staged proof.
           const states = expire
             ? ["available", ...generated.slice(1), "available"]
             : generated;
@@ -5249,27 +5807,47 @@ test(
           const expected = items
             .filter((_, index) => states[index] !== "held")
             .map(({ payload }) => payload);
-          for (let turn = 0; turn <= items.length; turn += 1) {
+          // One walk turn, then at most one due-retry turn per missing item,
+          // then the idle turn.
+          for (let turn = 0; turn <= items.length + 1; turn += 1) {
+            const budget = turn === 0 ? 1 : (limits[turn % limits.length] ?? 1);
+            const before = fetched.length;
             // db-await-in-loop: each turn observes only durable progress from the last lease
             const result = await runUnitWith({
               sourceId,
               reconciliation,
               now: () => (expire && turn > 0 ? addUtcDays(NOW, 1) : NOW),
-              sliceIngestBudget:
-                turn === 0 ? 1 : (limits[turn % limits.length] ?? 1),
+              sliceIngestBudget: budget,
             });
             if (result.type === "idle") {
               break;
             }
-            const owed = expected.length - fetched.length;
-            expect(result).toMatchObject({
-              type: owed > 0 ? "yielded" : "worked",
-              summary: { deferred: owed },
-            });
-            expect(turn).toBeLessThan(items.length);
+            if (turn === 0) {
+              // The walk owes every missing item and fetches none.
+              expect(result).toMatchObject({
+                type: "worked",
+                summary: {
+                  slice: day(0),
+                  scheduled: expected.length,
+                  written: 0,
+                  parked: 0,
+                  deferred: 0,
+                },
+              });
+              expect(fetched).toEqual([]);
+            } else {
+              expect(result).toMatchObject({
+                type: "worked",
+                summary: { unit: "parked-retries", deferred: 0 },
+              });
+              expect(fetched.length - before).toBe(
+                Math.min(budget, expected.length - before),
+              );
+            }
+            expect(turn).toBeLessThanOrEqual(expected.length);
           }
           expect(fetched.toSorted()).toEqual(expected);
-          expect(reads).toBe((paginated ? 4 : 2) * (expire ? 2 : 1));
+          expect(reads).toBe(paginated ? 4 : 2);
           const held = await db
             .select({ id: caseLawDecisions.sourceDocumentId })
             .from(caseLawDecisions)
@@ -5303,7 +5881,7 @@ test(
   propertyTestTimeout(60_000),
 );
 
-test("both large tips and due retries get a turn within two proof days", async () => {
+test("both large tips and due retries get a turn, the staged tip finishing before the other lists", async () => {
   const sourceId = await seedSource();
   const sliceRetries: SliceRetrySchedule = new Map();
   const reconciliation: SourceReconciliation = {
@@ -5312,8 +5890,9 @@ test("both large tips and due retries get a turn within two proof days", async (
     buildDecision: async () => ({ type: "unkeyable" }),
     listSlicePage: async (options) => {
       listed.push(options);
+      // Two pages, so a walk that yields keeps its proof staged.
       return {
-        totalPages: 1,
+        totalPages: 2,
         items: Array.from({ length: 4 }, (_, index) => ({
           identity: {
             type: "document",
@@ -5324,19 +5903,40 @@ test("both large tips and due retries get a turn within two proof days", async (
       };
     },
   };
-  let at = NOW;
-  const run = async () =>
-    await runUnitWith({
+  await settleHistory(sourceId);
+  const chosen: (string | undefined)[] = [];
+  const blocked: (readonly string[])[] = [];
+  // Each turn writes one batch of two owed rows and is then held, so a walk
+  // of four items is staged across two turns.
+  let admitted = 0;
+  const oneBatchPerTurn: ReconciliationWorkUnitOptions["admitOwedBatch"] =
+    async () => {
+      admitted += 1;
+      return await Promise.resolve(
+        admitted > 1
+          ? ({ type: "hold" } as const)
+          : ({ type: "run", gapMs: 0 } as const),
+      );
+    };
+  const run = async () => {
+    admitted = 0;
+    return await runUnitWith({
       sourceId,
       reconciliation,
       sliceRetries,
-      now: () => at,
-      sliceIngestBudget: 1,
+      owedBatchLimits: { rows: 2, bytes: 1024 * 1024 },
+      admitOwedBatch: oneBatchPerTurn,
+      onPlan: (plan) => {
+        chosen.push(plan.candidate);
+        blocked.push(plan.blocked);
+      },
     });
+  };
   expect(await run()).toMatchObject({
     type: "yielded",
-    summary: { slice: day(0), deferred: 3 },
+    summary: { slice: day(0) },
   });
+  expect(await activeWalk(sourceId)).toMatchObject({ slice: day(0) });
   const crawl = await acquireCaseLawSourceIngestionLease({
     scopedDb: createIngestionRoleScopedDb(db),
     sourceId,
@@ -5354,44 +5954,125 @@ test("both large tips and due retries get a turn within two proof days", async (
     attempts: 1,
     nextAttemptAt: NOW,
   });
+  // Work never tried goes first; parked retries read no listing, so they
+  // take their turn beside the staged walk, and fetch the rows it owed so far.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+  // The tip holding the walk writes the rest and settles while the other
+  // waits; only then does the other list. Due retries take the turns between.
+  const drains = [
+    { type: "worked", summary: { slice: day(0) } },
+    { type: "yielded", summary: { slice: day(-1) } },
+    { type: "worked", summary: { unit: "parked-retries" } },
+    { type: "worked", summary: { slice: day(-1) } },
+    { type: "worked", summary: { unit: "parked-retries" } },
+  ] as const;
+  for (const expected of drains) {
+    // db-await-in-loop: each turn plans from what the last one stored
+    expect(await run()).toMatchObject(expected);
+  }
+  expect(await run()).toEqual({ type: "idle" });
+  const tip = tipCandidateKey(day(0));
+  const other = tipCandidateKey(day(-1));
+  expect(chosen).toEqual([
+    tip,
+    RECONCILIATION_CANDIDATE.PARKED_RETRIES,
+    tip,
+    other,
+    RECONCILIATION_CANDIDATE.PARKED_RETRIES,
+    other,
+    RECONCILIATION_CANDIDATE.PARKED_RETRIES,
+    undefined,
+  ]);
+  // Held back while the walk of day 0 was staged, and never after.
+  expect(blocked).toEqual([[], [other], [other], [], [], [], [], []]);
+  // A staged walk replays its pages: each tip is read once (two pages, two
+  // passes).
+  expect(listed.map(({ slice }) => slice)).toEqual([
+    ...Array.from({ length: 4 }, () => day(0)),
+    ...Array.from({ length: 4 }, () => day(-1)),
+  ]);
+  expect(
+    (await itemStates(sourceId)).filter(
+      ({ status }) => status === RECONCILIATION_ITEM_STATUS.OWED,
+    ),
+  ).toEqual([]);
+  for (const slice of [day(0), day(-1)]) {
+    // db-await-in-loop: a drain certifies coverage only once it finishes
+    expect((await ledgerRow(sourceId, slice))?.walkError).toBeNull();
+  }
+});
+
+test("of two unfinished tips, the one holding the staged walk finishes before the other lists", async () => {
+  const sourceId = await seedSource();
+  await settleHistory(sourceId);
+  const sliceRetries: SliceRetrySchedule = new Map();
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    buildDecision: async () => ({ type: "unkeyable" }),
+    // Two pages, so a walk that yields keeps its proof staged.
+    listSlicePage: async ({ slice }) => ({
+      totalPages: 2,
+      items: Array.from({ length: 2 }, (_, index) => ({
+        identity: { type: "document", sourceDocumentId: slice + index },
+        payload: { index },
+      })),
+    }),
+  };
+  // One owed row per batch and one batch per turn: a walk of two items is
+  // staged across two turns.
+  let admitted = 0;
+  const oneBatchPerTurn: ReconciliationWorkUnitOptions["admitOwedBatch"] =
+    async () => {
+      admitted += 1;
+      return await Promise.resolve(
+        admitted > 1
+          ? ({ type: "hold" } as const)
+          : ({ type: "run", gapMs: 0 } as const),
+      );
+    };
+  const run = async () => {
+    admitted = 0;
+    return await runUnitWith({
+      sourceId,
+      reconciliation,
+      sliceRetries,
+      owedBatchLimits: { rows: 1, bytes: 1024 * 1024 },
+      admitOwedBatch: oneBatchPerTurn,
+    });
+  };
   expect(await run()).toMatchObject({
     type: "yielded",
-    summary: { slice: day(0), deferred: 2 },
+    summary: { slice: day(0) },
   });
-  at = addUtcDays(NOW, 1);
+  // The row owed so far is due, and its retry reads no listing.
   expect(await run()).toMatchObject({
     type: "worked",
     summary: { unit: "parked-retries" },
   });
   expect(await run()).toMatchObject({
-    type: "yielded",
-    summary: { slice: day(-1), deferred: 3 },
-  });
-  at = addUtcDays(NOW, 2);
-  await expireReconciliationContinuations(createIngestionRoleScopedDb(db), at);
-  expect(await run()).toMatchObject({
-    type: "yielded",
-    summary: { slice: day(0), deferred: 1 },
-  });
-  expect(listed).toHaveLength(6);
-  expect(await ledgerRow(sourceId, day(0))).toBeUndefined();
-  expect(await ledgerRow(sourceId, day(-1))).toBeUndefined();
-});
-
-test("finishing a drain makes the other tip immediately selectable", async () => {
-  const sourceId = await seedSource();
-  const sliceRetries: SliceRetrySchedule = new Map();
-  const run = async () =>
-    await runUnitWith({ sourceId, sliceRetries, sliceIngestBudget: 1 });
-  expect(await run()).toMatchObject({
-    type: "yielded",
-    summary: { slice: day(0) },
-  });
-  expect(await run()).toMatchObject({
     type: "worked",
     summary: { slice: day(0) },
   });
-  expect(await run()).toMatchObject({ summary: { slice: day(-1) } });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { slice: day(-1) },
+  });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(-1) },
+  });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+  expect(await run()).toEqual({ type: "idle" });
 });
 
 test("an expired proof is replaced by the changed listing without resting", async () => {
@@ -5421,47 +6102,40 @@ test("an expired proof is replaced by the changed listing without resting", asyn
     previousSlice: () => null,
     buildDecision: async () => ({ type: "unkeyable" }) as const,
   };
-  expect(
-    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
-  ).toMatchObject({ type: "yielded" });
-  expect(listed).toHaveLength(2);
-  changed = true;
+  // Two pages, so the proof is staged; a governor hold before the first owed
+  // batch leaves it staged.
+  listing.totalPages = 2;
   expect(
     await runUnitWith({
       sourceId,
       reconciliation,
-      now: () => addUtcDays(NOW, 1),
+      admitOwedBatch: async () =>
+        await Promise.resolve({ type: "hold" } as const),
     }),
   ).toMatchObject({
-    type: "worked",
-    summary: { deferred: 0, keyable: 1, terminal: 1 },
-  });
-  expect(listed).toHaveLength(4);
-});
-
-test("an application replay without progress backs off and keeps the verified pages", async () => {
-  const sourceId = await seedSource();
-  await seedWalkableSlice(sourceId);
-  expect(await runUnitWith({ sourceId, sliceIngestBudget: 1 })).toMatchObject({
     type: "yielded",
   });
-  const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
-  const stalled = await rejectionOf(
-    runUnitWith({
-      sourceId,
-      now: clock.now,
-      sleep: async () => clock.age(),
-    }),
-  );
-  expect(stalled).toMatchObject({
-    message: "Reconciliation application made no progress",
-  });
-  expect(await runUnitWith({ sourceId, now: clock.now })).toMatchObject({
+  expect(listed).toHaveLength(4);
+  expect(await activeWalk(sourceId)).toMatchObject({ slice: day(0) });
+  changed = true;
+  const later = () => addUtcDays(NOW, 1);
+  expect(
+    await runUnitWith({ sourceId, reconciliation, now: later }),
+  ).toMatchObject({
     type: "worked",
-    summary: { deferred: 0 },
+    summary: { slice: day(0), deferred: 0, keyable: 1, scheduled: 1 },
   });
-  expect(listed).toHaveLength(2);
-  expect(builds).toHaveLength(2);
+  // The changed listing is one page, read in both passes.
+  expect(listed).toHaveLength(6);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect((await ledgerRow(sourceId, day(0)))?.walkError).toBeNull();
+  expect(
+    await runUnitWith({ sourceId, reconciliation, now: later }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 1, terminal: 1 },
+  });
+  expect(listed).toHaveLength(6);
 });
 
 const activeWalk = async (sourceId: SafeId<"caseLawSource">) =>
@@ -5473,8 +6147,85 @@ const activeWalk = async (sourceId: SafeId<"caseLawSource">) =>
       .limit(1)
   ).at(0);
 
-test("a short refusal holds the unfinished prefix until the publisher reopens", async () => {
+/**
+ * The selection rule of the release before the owed stamp, which reads the
+ * check time alone: a tip is due without a check or with one older than the
+ * staleness window.
+ */
+const dueUnderPreviousRule = (checkedAt: Date | null, now: Date) =>
+  checkedAt === null ||
+  checkedAt.getTime() < now.getTime() - RECONCILIATION_SLICE_STALE_MS;
+
+test("an owed slice that was never read is due at once, under the previous selection rule too", async () => {
   const sourceId = await seedSource();
+  // Read a moment ago, then left unfinished by a later turn.
+  await seedSlice({
+    sourceId,
+    slice: day(0),
+    reported: 3,
+    collected: 1,
+    checkedAt: NOW,
+  });
+  await recordSliceUnfinished(scopedDb, { sourceId, slice: day(0) });
+  await recordSliceUnfinished(scopedDb, { sourceId, slice: day(-1) });
+  await recordSlicesOwed(scopedDb, { sourceId, slices: [day(-3), day(-2)] });
+  const rows = await db
+    .select({
+      slice: caseLawCoverageSlices.slice,
+      checkedAt: caseLawCoverageSlices.checkedAt,
+    })
+    .from(caseLawCoverageSlices)
+    .where(eq(caseLawCoverageSlices.sourceId, sourceId));
+  expect(rows.map(({ slice }) => slice).toSorted()).toEqual([
+    day(-3),
+    day(-2),
+    day(-1),
+    day(0),
+  ]);
+  expect(
+    rows.filter(({ checkedAt }) => !dueUnderPreviousRule(checkedAt, NOW)),
+  ).toEqual([]);
+});
+
+test("a unit that finds another candidate's walk staged after its plan asks the publisher for nothing", async () => {
+  const sourceId = await seedSource();
+  const walkId = createSafeId<"caseLawReconciliationWalk">();
+  let staged: Promise<unknown> | undefined;
+  const result = await runUnitWith({
+    sourceId,
+    onPlan: ({ candidate }) => {
+      expect(candidate).toBe(tipCandidateKey(day(0)));
+      // Another worker stages yesterday's walk between this plan and the
+      // lease; queries run in issue order, so it lands before the lease.
+      staged = db
+        .insert(caseLawReconciliationWalks)
+        .values({
+          id: walkId,
+          sourceId,
+          reason: SLICE_WALK_REASON.TIP,
+          slice: day(-1),
+          readerRevision: "drain:engine-fixture",
+          observedAt: NOW,
+          expiresAt: addUtcDays(NOW, 1),
+          // A walk stages only while it lists; nothing writes "applying".
+          phase: "listing",
+          pagesDone: 1,
+          totalPages: 2,
+          appliedThrough: 0,
+        })
+        .execute();
+    },
+  });
+  await staged;
+  expect(result).toEqual({ type: "idle" });
+  expect(listed).toEqual([]);
+  expect(builds).toEqual([]);
+  expect(await activeWalk(sourceId)).toMatchObject({ id: walkId });
+});
+
+test("a short refusal during the due-retry turn holds the source until the publisher reopens", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
   const hold = 60_000;
   let at = NOW;
   const reconciliation: SourceReconciliation = {
@@ -5497,30 +6248,49 @@ test("a short refusal holds the unfinished prefix until the publisher reopens", 
       sourceId,
       reconciliation,
       now: () => at,
-      sliceIngestBudget: 1,
     });
-  expect(await run()).toMatchObject({ type: "yielded" });
-  expect(await run()).toMatchObject({
-    type: "yielded",
-    summary: { deferred: 1 },
-  });
-  expect(await activeWalk(sourceId)).toMatchObject({
-    phase: "applying",
-    appliedThrough: 1,
-  });
-  expect(await ledgerRow(sourceId, day(0))).toBeUndefined();
-  expect(await run()).toEqual({ type: "idle" });
-  at = new Date(NOW.getTime() + hold + 1);
+  // The walk owes both and settles; it asks for no document.
   expect(await run()).toMatchObject({
     type: "worked",
-    summary: { deferred: 0 },
+    summary: { slice: day(0), scheduled: 2, deferred: 0 },
   });
-  expect(builds).toEqual([
-    LISTING_ITEMS[0],
-    LISTING_ITEMS[1],
-    LISTING_ITEMS[1],
-  ]);
+  expect(builds).toEqual([]);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  // The first owed item resolves; the second is refused, which holds the
+  // source and parks the refused item on the retry schedule, counted once.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", terminal: 1, parked: 1, deferred: 0 },
+  });
+  expect(await run()).toEqual({ type: "idle" });
+  at = new Date(NOW.getTime() + hold + 1);
+  // The refused document waits on its own retry, not on the reopened
+  // publisher, and the settled tip owes no listing.
+  expect(await run()).toEqual({ type: "idle" });
+  expect(builds).toEqual([LISTING_ITEMS[0], LISTING_ITEMS[1]]);
   expect(listed).toHaveLength(2);
+  expect(
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(
+            caseLawReconciliationItems.identityKey,
+            `document:${LISTING_ITEMS[1].odkaz.split("/").at(-1) ?? panic("Expected a document id")}`,
+          ),
+        ),
+      ),
+  ).toEqual([
+    {
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      lastError: "publisher-refusal",
+    },
+  ]);
 });
 
 test("a final park keeps the request day open after a backlog write", async () => {
@@ -5534,8 +6304,10 @@ test("a final park keeps the request day open after a backlog write", async () =
       dailyDocumentRequests: 10,
       documentRequestsOf: () => 1,
     },
+    // The due-retry turn reads each payload back from its stored row, so the
+    // item is matched by value, not by reference.
     buildDecision: async (payload) =>
-      payload === LISTING_ITEMS[0]
+      Bun.deepEquals(payload, LISTING_ITEMS[0])
         ? {
             type: "built",
             decision: plainDecision(
@@ -5545,78 +6317,110 @@ test("a final park keeps the request day open after a backlog write", async () =
           }
         : { type: "detail-unavailable" },
   };
-  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
-    type: "yielded",
-    summary: { written: 1 },
-  });
+  // The backlog walk owes both items and leaves the request day untouched.
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
     type: "worked",
-    summary: { parked: 1, written: 0 },
+    summary: { slice: OWED_SLICE, scheduled: 2, written: 0, parked: 0 },
   });
-  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toMatchObject({
+  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toEqual({
+    day: null,
+    requests: null,
+  });
+  // The due-retry turn writes one and parks the last; the park does not
+  // close the day (closing would raise the spend to the ceiling of 10).
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", written: 1, parked: 1 },
+  });
+  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toEqual({
+    day: toUtcDateString(NOW),
     requests: 2,
   });
-  expect(await ledgerRow(sourceId, OWED_SLICE)).toMatchObject({ collected: 1 });
+  // Coverage is what the walk found held; the later write does not restamp it.
+  expect(await ledgerRow(sourceId, OWED_SLICE)).toMatchObject({ collected: 0 });
 });
 
-test("a repeated revision mismatch preserves the cursor and rejects each turn before other work", async () => {
+test("a revision conflict at refresh rejects the walk and gives the slot back", async () => {
   const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  // Two pages, so the walk is staged before its settlement.
+  listing.totalPages = 2;
   const sliceRetries: SliceRetrySchedule = new Map();
-  const run = async () =>
-    await runUnitWith({ sourceId, sliceRetries, sliceIngestBudget: 1 });
-  expect(await run()).toMatchObject({ type: "yielded" });
+  const run = async () => await runUnitWith({ sourceId, sliceRetries });
+  const message = "listing revision changed during refresh";
+  const refresh = spyOn(
+    reconciliationStore,
+    "refreshTrackedReconciliationItems",
+  ).mockResolvedValue({
+    outcome: "revision-conflict",
+    error: new ConcurrentModificationError({ message }),
+  });
+  const begin = spyOn(walkStore, "beginReconciliationWalk");
+  expect(await rejectionOf(run())).toMatchObject({ message });
+  expect(begin).toHaveBeenCalledTimes(1);
+  // The walk ends in the turn that failed; it never holds the slot until
+  // its expiry.
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(await ledgerRow(sourceId, day(0))).toMatchObject({
+    walkError: expect.stringContaining(message),
+  });
+  expect(listed).toHaveLength(4);
+  refresh.mockRestore();
+  begin.mockRestore();
+  // A rejected turn still counts as an attempt: work owed since then, never
+  // tried, goes next; the failed tip then rests.
   await seedItem(sourceId, "document:812", {
     status: RECONCILIATION_ITEM_STATUS.PARKED,
     attempts: 1,
     nextAttemptAt: NOW,
   });
-  const park = spyOn(
-    reconciliationStore,
-    "parkReconciliationItem",
-  ).mockResolvedValue({ outcome: "revision-mismatch" });
-  const stalled = { message: "Reconciliation application made no progress" };
-  expect(await rejectionOf(run())).toMatchObject(stalled);
-  expect(await rejectionOf(run())).toMatchObject(stalled);
-  expect(await activeWalk(sourceId)).toMatchObject({
-    appliedThrough: 1,
-    slice: day(0),
-  });
-  expect(listed).toHaveLength(2);
-  park.mockRestore();
-  expect(await run()).toMatchObject({
-    type: "worked",
-    summary: { slice: day(0) },
-  });
   expect(await run()).toMatchObject({
     type: "worked",
     summary: { unit: "parked-retries" },
   });
+  expect(await run()).toEqual({ type: "idle" });
+  expect(listed).toHaveLength(4);
 });
 
 test("a superseded observation retires its pages without stamping coverage", async () => {
   const sourceId = await seedSource();
-  expect(await runUnitWith({ sourceId, sliceIngestBudget: 1 })).toMatchObject({
+  await settleAllButNewestTip(sourceId);
+  // Two pages, so a walk held before its first owed batch stays staged.
+  listing.totalPages = 2;
+  expect(
+    await runUnitWith({
+      sourceId,
+      admitOwedBatch: async () =>
+        await Promise.resolve({ type: "hold" } as const),
+    }),
+  ).toMatchObject({
     type: "yielded",
   });
+  expect(await activeWalk(sourceId)).toMatchObject({ slice: day(0) });
   spyOn(
     reconciliationStore,
     "refreshTrackedReconciliationItems",
-  ).mockResolvedValueOnce({ outcome: "superseded" });
+  ).mockResolvedValueOnce({
+    outcome: "superseded",
+  });
   expect(await runUnitWith({ sourceId })).toMatchObject({
     summary: { deferred: 2 },
   });
   expect(await activeWalk(sourceId)).toBeUndefined();
-  expect(await ledgerRow(sourceId, day(0))).toBeUndefined();
+  expect(await ledgerRow(sourceId, day(0))).toEqual(UNFINISHED_LEDGER_ROW);
   expect(await runUnitWith({ sourceId })).toMatchObject({
     type: "worked",
     summary: { deferred: 0 },
   });
-  expect(listed).toHaveLength(4);
+  // Two pages in two passes for the first walk, and again for the walk that
+  // replaced the retired pages.
+  expect(listed).toHaveLength(8);
 });
 
-test("publication application yields at its own deadline and resumes without another listing", async () => {
+test("publication due retries stop at the turn's deadline and resume without another listing", async () => {
   const sourceId = await seedSource();
-  const clock = publisherPacedClock(PUBLICATION_APPLY_MS + 1);
+  // One document spends the due-retry turn's whole work window.
+  const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
   const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     buildDecision: async (payload) => {
@@ -5632,21 +6436,35 @@ test("publication application yields at its own deadline and resumes without ano
       reconciliation,
       now: clock.now,
     });
+  // The walk owes both and spends no clock on documents.
   expect(await run()).toMatchObject({
-    type: "yielded",
-    summary: { deferred: 1 },
+    type: "worked",
+    summary: { scheduled: 2, deferred: 0 },
+  });
+  expect(builds).toEqual([]);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", terminal: 1, deferred: 1 },
   });
   expect(await run()).toMatchObject({
     type: "worked",
-    summary: { deferred: 0 },
+    summary: { unit: "parked-retries", deferred: 0 },
   });
   expect(listed).toHaveLength(2);
   expect(builds).toEqual(LISTING_ITEMS);
 });
 
-test("a reader change fences unfinished applications in both rollout directions", async () => {
+test("a reader change fences unfinished walks in both rollout directions", async () => {
   const sourceId = await seedSource();
-  expect(await runUnitWith({ sourceId, sliceIngestBudget: 1 })).toMatchObject({
+  // Two pages, so a walk held before its first owed batch stays staged.
+  listing.totalPages = 2;
+  expect(
+    await runUnitWith({
+      sourceId,
+      admitOwedBatch: async () =>
+        await Promise.resolve({ type: "hold" } as const),
+    }),
+  ).toMatchObject({
     type: "yielded",
   });
   const walk = await activeWalk(sourceId);
@@ -5658,15 +6476,21 @@ test("a reader change fences unfinished applications in both rollout directions"
   expect(walk.readerRevision).not.toBe(legacyRevision);
   await db
     .update(caseLawReconciliationWalks)
-    .set({ readerRevision: legacyRevision, appliedThrough: 2 })
+    .set({ readerRevision: legacyRevision })
     .where(eq(caseLawReconciliationWalks.id, walk.id));
+  // The fenced walk is not replayed: a fresh listing owes both items.
   expect(await runUnitWith({ sourceId })).toMatchObject({
     type: "worked",
-    summary: { parked: 1 },
+    summary: { scheduled: 2, parked: 0 },
   });
-  expect(listed).toHaveLength(4);
-  expect(builds).toEqual(LISTING_ITEMS);
+  expect(listed).toHaveLength(8);
+  expect(builds).toEqual([]);
   expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(await runUnitWith({ sourceId })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 2 },
+  });
+  expect(builds).toEqual(LISTING_ITEMS);
 });
 
 test("a single page that fits the turn never stages a walk", async () => {
@@ -5679,8 +6503,895 @@ test("a single page that fits the turn never stages a walk", async () => {
   expect(begin).not.toHaveBeenCalled();
 });
 
-test("an initial whole-source drain reserves requests before its first coverage counts", async () => {
+/** Fixture document ids of a wide listing; no other fixture uses this range. */
+const WIDE_LISTING_BASE = 60_000;
+
+/**
+ * A publisher listing `count` documents for `slice` over `pages` pages and
+ * nothing for any other slice. `onPage` runs before each page of `slice`.
+ */
+const wideListing =
+  (
+    slice: string,
+    count: number,
+    pages: number,
+    onPage: () => void = () => undefined,
+  ): SourceReconciliation["listSlicePage"] =>
+  async (options) => {
+    listed.push(options);
+    if (options.slice !== slice) {
+      return await Promise.resolve({ items: [], totalPages: 1 });
+    }
+    onPage();
+    return await Promise.resolve({
+      totalPages: pages,
+      items: Array.from({ length: count }, (_, i) =>
+        String(WIDE_LISTING_BASE + i),
+      )
+        .filter((_, i) => i % pages === options.page)
+        .map((id) => ({
+          identity: { type: "document" as const, sourceDocumentId: id },
+          payload: id,
+        })),
+    });
+  };
+
+const itemStates = async (sourceId: SafeId<"caseLawSource">) =>
+  await db
+    .select({
+      status: caseLawReconciliationItems.status,
+      attempts: caseLawReconciliationItems.attempts,
+      lastError: caseLawReconciliationItems.lastError,
+      nextAttemptAt: caseLawReconciliationItems.nextAttemptAt,
+    })
+    .from(caseLawReconciliationItems)
+    .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+
+test("a proven listing owes what nothing holds in the transaction that settles it, and the walk ends in that turn", async () => {
   const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 300, 3),
+  };
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: day(0),
+      keyable: 300,
+      scheduled: 300,
+      written: 0,
+      deferred: 0,
+    },
+  });
+  // The walk reads both passes and fetches nothing.
+  expect(listed).toHaveLength(6);
+  expect(builds).toEqual([]);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(await ledgerRow(sourceId, day(0))).toEqual({
+    reported: 300,
+    collected: 0,
+    walkError: null,
+  });
+  const owed = await itemStates(sourceId);
+  expect(owed).toHaveLength(300);
+  expect(
+    owed.filter(
+      (row) =>
+        row.status !== RECONCILIATION_ITEM_STATUS.OWED ||
+        row.attempts !== 0 ||
+        row.lastError !== null ||
+        row.nextAttemptAt?.getTime() !== NOW.getTime(),
+    ),
+  ).toEqual([]);
+
+  // Fetching them is the due-retry turn's, a budget at a time; a first
+  // failure parks an item with its first attempt spent.
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", parked: 50 },
+  });
+  expect(builds).toHaveLength(50);
+  const after = await itemStates(sourceId);
+  expect(
+    after.filter(({ status }) => status === RECONCILIATION_ITEM_STATUS.OWED),
+  ).toHaveLength(250);
+  expect(
+    after.filter(
+      ({ status, attempts, lastError }) =>
+        status === RECONCILIATION_ITEM_STATUS.PARKED &&
+        attempts === 1 &&
+        lastError === "detail-unavailable",
+    ),
+  ).toHaveLength(50);
+  // Owed items wait on their first attempt, not on another listing.
+  expect(listed).toHaveLength(6);
+});
+
+/** Identity keys of a source's item rows, with how often each occurs. */
+const owedKeyCounts = async (sourceId: SafeId<"caseLawSource">) => {
+  const rows = await db
+    .select({
+      identityKey: caseLawReconciliationItems.identityKey,
+      status: caseLawReconciliationItems.status,
+      attempts: caseLawReconciliationItems.attempts,
+    })
+    .from(caseLawReconciliationItems)
+    .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+  return {
+    keys: new Set(rows.map(({ identityKey }) => identityKey)),
+    rows,
+  };
+};
+
+test(
+  "owed rows survive a crash between any two batches and at the settlement: nothing twice, nothing lost",
+  async () => {
+    await assertProperty(
+      "a crash at any owed batch or at the settlement converges on the uncrashed state",
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 40 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.integer({ min: 1, max: 12 }),
+        // Each payload is a seven-byte JSON string: the byte bound closes
+        // batches of one to fourteen items before the row bound does.
+        fc.integer({ min: 7, max: 100 }),
+        fc.nat(),
+        async (count, pages, rows, bytes, crashSeed) => {
+          const sourceId = await seedSource();
+          await settleAllButNewestTip(sourceId);
+          listed.length = 0;
+          builds.length = 0;
+          const reconciliation: SourceReconciliation = {
+            ...stubReconciliation,
+            listSlicePage: wideListing(day(0), count, pages),
+          };
+          const owedBatchLimits = { rows, bytes };
+          const perBatch = Math.min(rows, Math.floor(bytes / 7));
+          const batches = Math.ceil(count / perBatch);
+          // Batch 1..batches, or batches + 1 for the settlement read.
+          const crashAt = (crashSeed % (batches + 1)) + 1;
+          const controller = new AbortController();
+          const crash = () => {
+            // A process that dies takes its turn with it: nothing after this
+            // point runs, and the staged walk stays for the next turn.
+            controller.abort();
+            throw new Error("process ended");
+          };
+          let batch = 0;
+          const write = reconciliationStore.recordOwedReconciliationItems;
+          const writeSpy = spyOn(
+            reconciliationStore,
+            "recordOwedReconciliationItems",
+          ).mockImplementation(async (tx, input) => {
+            batch += 1;
+            if (batch === crashAt) {
+              return crash();
+            }
+            return await write(tx, input);
+          });
+          const settle = reconciliationStore.hasUntrackedListedItem;
+          const settleSpy = spyOn(
+            reconciliationStore,
+            "hasUntrackedListedItem",
+          ).mockImplementation(async (tx, input) => {
+            if (crashAt === batches + 1) {
+              return crash();
+            }
+            return await settle(tx, input);
+          });
+          const crashed = await runUnitWith({
+            sourceId,
+            reconciliation,
+            owedBatchLimits,
+            signal: controller.signal,
+          });
+          expect(crashed).toMatchObject({ type: "aborted" });
+          writeSpy.mockRestore();
+          settleSpy.mockRestore();
+          const before = await owedKeyCounts(sourceId);
+          // Every committed batch stayed; the crashed one left nothing.
+          expect(before.rows).toHaveLength(
+            Math.min(count, (crashAt - 1) * perBatch),
+          );
+          const listedBefore = listed.length;
+
+          // The rows already written are due at once, so their due-retry turn
+          // may come before the walk's next turn: it reads no listing.
+          let settledAt: number | undefined;
+          for (let turn = 1; settledAt === undefined && turn <= 3; turn += 1) {
+            // db-await-in-loop: one engine turn at a time
+            const outcome = await runUnitWith({
+              sourceId,
+              reconciliation,
+              owedBatchLimits,
+            });
+            if (outcome.type === "worked" && outcome.summary.slice === day(0)) {
+              settledAt = turn;
+            }
+          }
+          // One due-retry turn at most comes between: its budget covers every
+          // row this property writes.
+          expect(settledAt).toBeLessThanOrEqual(2);
+          const after = await owedKeyCounts(sourceId);
+          // Nothing lost: one row per listed item. Nothing twice: no item
+          // was written or fetched more than once.
+          expect(after.rows).toHaveLength(count);
+          expect(after.keys.size).toBe(count);
+          expect(after.rows.filter(({ attempts }) => attempts > 1)).toEqual([]);
+          expect(new Set(builds).size).toBe(builds.length);
+          expect(
+            after.rows.filter(
+              ({ status, attempts }) =>
+                (status === RECONCILIATION_ITEM_STATUS.OWED) !==
+                (attempts === 0),
+            ),
+          ).toEqual([]);
+          expect(await activeWalk(sourceId)).toBeUndefined();
+          expect(await ledgerRow(sourceId, day(0))).toEqual({
+            reported: count,
+            collected: 0,
+            walkError: null,
+          });
+          // A staged listing resumes from its pages; a single page that
+          // never staged is read once more.
+          expect(listed.length - listedBefore).toBe(pages > 1 ? 0 : 2);
+        },
+      ),
+      { numRuns: 16 },
+    );
+  },
+  propertyTestTimeout(120_000),
+);
+
+test("a governor hold ends the turn's owed writing and the next turn writes only the rest", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  const gaps: number[] = [];
+  let admitted = 0;
+  const holdAfterTwo: ReconciliationWorkUnitOptions["admitOwedBatch"] =
+    async () => {
+      admitted += 1;
+      return await Promise.resolve(
+        admitted > 2
+          ? ({ type: "hold" } as const)
+          : ({ type: "run", gapMs: 250 } as const),
+      );
+    };
+  const sleep = async (ms: number) => {
+    gaps.push(ms);
+    await Promise.resolve();
+  };
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      sleep,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: holdAfterTwo,
+    }),
+  ).toMatchObject({ type: "yielded" });
+  expect(await itemStates(sourceId)).toHaveLength(20);
+  // The pause sits between batches, not before the first.
+  expect(gaps.filter((ms) => ms === 250)).toEqual([250]);
+  expect(await activeWalk(sourceId)).toBeDefined();
+  const listedBefore = listed.length;
+
+  // The written rows are due at once and their turn reads no listing, so it
+  // may come before the staged walk's next turn.
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+    }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 20 },
+  });
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+    }),
+  ).toMatchObject({ type: "worked", summary: { slice: day(0) } });
+  // The resumed walk wrote only the ten rows still missing.
+  expect(await itemStates(sourceId)).toHaveLength(30);
+  expect(
+    (await itemStates(sourceId)).filter(
+      ({ status }) => status === RECONCILIATION_ITEM_STATUS.OWED,
+    ),
+  ).toHaveLength(10);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(listed.length).toBe(listedBefore);
+});
+
+test("the settlement refuses while a listed item has no row, and the next turn writes it", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 6, 2),
+  };
+  // Every batch commits; one row goes away (as if fetched and resolved) in
+  // the settlement's transaction, just before its read.
+  const read = reconciliationStore.hasUntrackedListedItem;
+  spyOn(reconciliationStore, "hasUntrackedListedItem").mockImplementation(
+    async (tx, input) => {
+      await tx.execute(sql`
+        DELETE FROM case_law_reconciliation_items
+        WHERE source_id = ${sourceId}
+          AND identity_key = ${`document:${String(WIDE_LISTING_BASE)}`}
+      `);
+      return await read(tx, input);
+    },
+  );
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "yielded",
+  });
+  expect(await activeWalk(sourceId)).toBeDefined();
+  expect(await itemStates(sourceId)).toHaveLength(5);
+  mock.restore();
+
+  // The five written rows take their due-retry turn first; the staged walk's
+  // next turn then writes the missing row and settles.
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 5 },
+  });
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0) },
+  });
+  expect(await itemStates(sourceId)).toHaveLength(6);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+});
+
+/**
+ * A governor whose verdict is healthy for the first `healthyReads` reads and
+ * stopped after, on the test's own clock: the real hold backoff and memory.
+ */
+const busyAfter = (healthyReads: number, clock: () => number) => {
+  const state = { reads: 0, healthyReads };
+  const governor = createReconciliationLoadGovernor({
+    readVerdict: async () => {
+      state.reads += 1;
+      return await Promise.resolve({
+        kind: state.reads > state.healthyReads ? "stop" : "normal",
+        signals: [],
+      } as const);
+    },
+    config: defaultConfig,
+    clock,
+  });
+  return { ...governor, state };
+};
+
+test("a governor hold costs no page read, row lock or listing request over 100 held rotations", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  let at = NOW;
+  // One verdict admits the walk, two its first two batches; then the
+  // database is busy and the third batch is held.
+  const governor = busyAfter(3, () => at.getTime());
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => at,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: governor.admitOwedBatch,
+      listingAdmission: governor.listingAdmission,
+    });
+  expect(await run()).toMatchObject({ type: "yielded" });
+  expect(await itemStates(sourceId)).toHaveLength(20);
+  const staged = await activeWalk(sourceId);
+  expect(staged).toBeDefined();
+  const listedBefore = listed.length;
+  const readsBefore = governor.state.reads;
+  const pageReads = spyOn(walkStore, "readReconciliationWalkPage");
+  const rowLocks = spyOn(
+    reconciliationStore,
+    "refreshTrackedReconciliationItems",
+  );
+  const units: string[] = [];
+  for (let rotation = 0; rotation < 100; rotation += 1) {
+    at = new Date(at.getTime() + 33_000);
+    // db-await-in-loop: one held rotation of the source after another
+    const outcome = await run();
+    units.push(
+      outcome.type === "worked" || outcome.type === "yielded"
+        ? outcome.summary.unit
+        : outcome.type,
+    );
+  }
+  expect(listed.length).toBe(listedBefore);
+  expect(pageReads).not.toHaveBeenCalled();
+  expect(rowLocks).not.toHaveBeenCalled();
+  // The twenty written rows were due at once and read no listing: their
+  // retry ran beside the hold once, and parked them past the window.
+  expect(units.filter((unit) => unit === "parked-retries")).toEqual([
+    "parked-retries",
+  ]);
+  expect(units.filter((unit) => unit !== "parked-retries")).toEqual(
+    Array.from({ length: 99 }, () => "idle"),
+  );
+  // Held answers come from memory: the verdict is read again only when a
+  // hold ends, and each hold in a row is longer (30 s doubling to 30 min),
+  // so 55 minutes of rotations end at most six holds.
+  expect(governor.state.reads - readsBefore).toBeLessThanOrEqual(6);
+  // The held time counts towards no expiry: 55 minutes held, credited in
+  // steps of ten, so at most one step and a rotation or two short.
+  const held = await activeWalk(sourceId);
+  expect(
+    (held?.expiresAt.getTime() ?? 0) - (staged?.expiresAt.getTime() ?? 0),
+  ).toBeGreaterThanOrEqual(40 * 60_000);
+  mock.restore();
+
+  // The database recovers: the walk resumes from its staged pages, writes
+  // the ten rows still missing and settles.
+  governor.state.healthyReads = Number.POSITIVE_INFINITY;
+  at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0) },
+  });
+  expect(await itemStates(sourceId)).toHaveLength(30);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(listed.length).toBe(listedBefore);
+});
+
+test("a staged walk held by the governor past its day does not expire into a new listing", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  let at = NOW;
+  const governor = busyAfter(3, () => at.getTime());
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => at,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: governor.admitOwedBatch,
+      listingAdmission: governor.listingAdmission,
+    });
+  expect(await run()).toMatchObject({ type: "yielded" });
+  const listedBefore = listed.length;
+  // Twenty-six hours of a busy database, a rotation every fifteen minutes.
+  for (let rotation = 0; rotation < 104; rotation += 1) {
+    at = new Date(at.getTime() + 15 * 60_000);
+    // db-await-in-loop: one held rotation of the source after another
+    await run();
+  }
+  const held = await activeWalk(sourceId);
+  expect(held).toBeDefined();
+  expect(held?.expiresAt.getTime()).toBeGreaterThan(at.getTime());
+  governor.state.healthyReads = Number.POSITIVE_INFINITY;
+  at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0) },
+  });
+  expect(listed.length).toBe(listedBefore);
+  expect(await itemStates(sourceId)).toHaveLength(30);
+});
+
+test("a staged walk left past its day without a hold expires, and the slice is listed again", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  let admitted = 0;
+  const holdThird: ReconciliationWorkUnitOptions["admitOwedBatch"] =
+    async () => {
+      admitted += 1;
+      return await Promise.resolve(
+        admitted === 3
+          ? ({ type: "hold" } as const)
+          : ({ type: "run", gapMs: 0 } as const),
+      );
+    };
+  let at = NOW;
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => at,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: holdThird,
+    });
+  expect(await run()).toMatchObject({ type: "yielded" });
+  const staged = await activeWalk(sourceId);
+  expect(staged).toBeDefined();
+  const listedBefore = listed.length;
+  at = new Date((staged?.expiresAt.getTime() ?? 0) + 60_000);
+  // A day on, the written rows' retry and the new day's tip may come first;
+  // the slice's own next walk lists it afresh, since the staged proof
+  // expired.
+  let settledAt: number | undefined;
+  for (let turn = 0; turn < 4 && settledAt === undefined; turn += 1) {
+    // db-await-in-loop: one turn of the source after another
+    const outcome = await run();
+    if (outcome.type === "worked" && outcome.summary.slice === day(0)) {
+      settledAt = turn;
+    }
+  }
+  expect(settledAt).toBeDefined();
+  expect(
+    listed.slice(listedBefore).filter(({ slice }) => slice === day(0)).length,
+  ).toBeGreaterThan(0);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(await itemStates(sourceId)).toHaveLength(30);
+});
+
+test("a multi-page tip that does not finish in one turn keeps the listing slot, and the other tip waits its turn", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  // The other tip is due too, but was checked more recently than today's,
+  // which was never walked.
+  await db
+    .update(caseLawCoverageSlices)
+    .set({ checkedAt: addUtcDays(NOW, -2) })
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, day(-1)),
+      ),
+    );
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  let admitted = 0;
+  const holdThird: ReconciliationWorkUnitOptions["admitOwedBatch"] =
+    async () => {
+      admitted += 1;
+      return await Promise.resolve(
+        admitted === 3
+          ? ({ type: "hold" } as const)
+          : ({ type: "run", gapMs: 0 } as const),
+      );
+    };
+  const turns: string[] = [];
+  for (let turn = 0; turn < 4; turn += 1) {
+    // db-await-in-loop: one turn of the source after another
+    const outcome = await runUnitWith({
+      sourceId,
+      reconciliation,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: holdThird,
+    });
+    turns.push(
+      outcome.type === "worked" || outcome.type === "yielded"
+        ? `${outcome.type}:${outcome.summary.slice ?? outcome.summary.unit}`
+        : outcome.type,
+    );
+  }
+  // Today's tip stages; the rows it wrote take the next turn, since their
+  // retry reads no listing; the other tip, though due, reads a listing and
+  // waits until today's walk has settled.
+  expect(turns).toEqual([
+    `yielded:${day(0)}`,
+    "worked:parked-retries",
+    `worked:${day(0)}`,
+    `worked:${day(-1)}`,
+  ]);
+  expect(
+    listed.filter(({ slice }) => slice === day(-1)).length,
+  ).toBeGreaterThan(0);
+  expect(await activeWalk(sourceId)).toBeUndefined();
+});
+
+/** A whole-source backlog slice that owes 30 items over three pages. */
+const seedBacklog = async (sourceId: SafeId<"caseLawSource">) => {
+  await seedSlice({
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 30,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  for (const offset of [0, -1]) {
+    // db-await-in-loop: two fresh tips, so the backlog is the work owed
+    await seedSlice({
+      sourceId,
+      slice: day(offset),
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    });
+  }
+  return {
+    ...stubReconciliation,
+    listSlicePage: wideListing(OWED_SLICE, 30, 3),
+    wholeSource: {
+      slice: OWED_SLICE,
+      ingestBudget: 30,
+      dailyDocumentRequests: 4000,
+      documentRequestsOf: () => 1,
+    },
+  } satisfies SourceReconciliation;
+};
+
+/**
+ * Turn 1 writes every owed row of the backlog but its settlement is refused;
+ * turn 2 fetches the rows (and parks them, nothing being fetchable), so none
+ * is owed when the walk resumes.
+ */
+const backlogResumedAfterRetries = async (
+  sourceId: SafeId<"caseLawSource">,
+  reconciliation: SourceReconciliation,
+) => {
+  const refuse = spyOn(
+    reconciliationStore,
+    "hasUntrackedListedItem",
+  ).mockResolvedValue(true);
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "yielded",
+    summary: { reason: SLICE_WALK_REASON.BACKLOG },
+  });
+  expect(await itemStates(sourceId)).toHaveLength(30);
+  // Refused after writing every row: progress, so the walk stays staged and
+  // the request day stays open.
+  expect(await activeWalk(sourceId)).toBeDefined();
+  expect((await wholeSourceSpend(sourceId, OWED_SLICE))?.requests ?? 0).toBe(0);
+  refuse.mockRestore();
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+  expect(
+    (await itemStates(sourceId)).filter(
+      ({ status }) => status === RECONCILIATION_ITEM_STATUS.OWED,
+    ),
+  ).toEqual([]);
+  expect(await activeWalk(sourceId)).toBeDefined();
+};
+
+test("a resumed backlog walk closes its request day only together with its census", async () => {
+  const sourceId = await seedSource();
+  const reconciliation = await seedBacklog(sourceId);
+  await backlogResumedAfterRetries(sourceId, reconciliation);
+  const spentBefore =
+    (await wholeSourceSpend(sourceId, OWED_SLICE))?.requests ?? 0;
+  expect(spentBefore).toBeLessThan(4000);
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, reason: SLICE_WALK_REASON.BACKLOG },
+  });
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toMatchObject({
+    requests: 4000,
+  });
+  const [coverage] = await db
+    .select({
+      reported: caseLawCoverageSlices.reported,
+      walkError: caseLawCoverageSlices.walkError,
+    })
+    .from(caseLawCoverageSlices)
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, OWED_SLICE),
+      ),
+    );
+  expect(coverage).toEqual({ reported: 30, walkError: null });
+});
+
+test("a refused settlement leaves the request day open, and refused again without progress gives the slot back", async () => {
+  const sourceId = await seedSource();
+  const reconciliation = await seedBacklog(sourceId);
+  await backlogResumedAfterRetries(sourceId, reconciliation);
+  const spentBefore =
+    (await wholeSourceSpend(sourceId, OWED_SLICE))?.requests ?? 0;
+  spyOn(reconciliationStore, "hasUntrackedListedItem").mockResolvedValue(true);
+  // The resumed walk has nothing left to write, and its settlement is
+  // refused again: no progress, so it gives the slot back and the slice
+  // stays owed, recorded as failed.
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "yielded",
+    summary: { slice: OWED_SLICE },
+  });
+  mock.restore();
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect((await wholeSourceSpend(sourceId, OWED_SLICE))?.requests ?? 0).toBe(
+    spentBefore,
+  );
+  const [coverage] = await db
+    .select({
+      reported: caseLawCoverageSlices.reported,
+      collected: caseLawCoverageSlices.collected,
+      walkError: caseLawCoverageSlices.walkError,
+    })
+    .from(caseLawCoverageSlices)
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, OWED_SLICE),
+      ),
+    );
+  expect(coverage).toEqual({
+    reported: 30,
+    collected: 0,
+    walkError: "settlement-refused",
+  });
+});
+
+test("a short slice whose gap is all owed items is not listed again while they wait", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  for (const key of DOCUMENT_KEYS) {
+    // db-await-in-loop: two fixture rows
+    await seedItem(sourceId, key, {
+      status: RECONCILIATION_ITEM_STATUS.OWED,
+      attempts: 0,
+      // Not due yet, so the turn has no fetching to do either.
+      nextAttemptAt: addUtcDays(NOW, 1),
+    });
+  }
+  const outcome = await runUnitWith({ sourceId });
+  expect(outcome).not.toMatchObject({ summary: { slice: OWED_SLICE } });
+  expect(listed.filter(({ slice }) => slice === OWED_SLICE)).toEqual([]);
+});
+
+test("a slice with several hundred missing items keeps another tip waiting for its listing turns only", async () => {
+  const sourceId = await seedSource();
+  await settleHistory(sourceId);
+  // Midday, so the hours this walk takes stay inside the fixture's day.
+  let at = new Date(`${day(0)}T12:00:00.000Z`);
+  const pages = 4;
+  // A page read takes 43 % of the turn's work window: with the five-minute
+  // page timeout reserved, a turn reads two pages.
+  const pageMs = RECONCILIATION_INGEST_BUDGET_MS * 0.43;
+  const pagesPerTurn = 2;
+  const listingTurns = Math.ceil((2 * pages) / pagesPerTurn);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 600, pages, () => {
+      at = new Date(at.getTime() + pageMs);
+    }),
+  };
+  const other = tipCandidateKey(day(-1));
+  const now = () => at;
+  const plans: DrainPlan[] = [];
+  const onPlan = (plan: DrainPlan) => {
+    plans.push(plan);
+  };
+  let blockedTurns = 0;
+  let listedAtTurn: number | undefined;
+  let buildsBeforeOther = 0;
+  for (let turn = 1; listedAtTurn === undefined; turn += 1) {
+    expect(turn).toBeLessThanOrEqual(listingTurns + 3);
+    plans.length = 0;
+    // db-await-in-loop: one engine turn at a time, as the runner takes them
+    await runUnitWith({ sourceId, reconciliation, now, onPlan });
+    if (plans.some(({ blocked }) => blocked.includes(other))) {
+      blockedTurns += 1;
+    }
+    if (listed.some(({ slice }) => slice === day(-1))) {
+      listedAtTurn = turn;
+      buildsBeforeOther = builds.length;
+    }
+    at = new Date(at.getTime() + 60_000);
+  }
+  expect(blockedTurns).toBeLessThanOrEqual(listingTurns);
+  // After the listing, the other tip waits one rotation at most: the owed
+  // items take turns beside it, not before it.
+  expect(listedAtTurn).toBeLessThanOrEqual(listingTurns + 2);
+  expect(buildsBeforeOther).toBeLessThanOrEqual(50);
+  expect(
+    (await itemStates(sourceId)).filter(
+      ({ status }) => status === RECONCILIATION_ITEM_STATUS.OWED,
+    ).length,
+  ).toBeGreaterThanOrEqual(550);
+});
+
+test("a staged walk of a spent whole-source day gives its slot back to the next turn", async () => {
+  const sourceId = await seedSource();
+  await db.insert(caseLawCoverageSlices).values({
+    id: createSafeId<"caseLawCoverageSlice">(),
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 5,
+    collected: 0,
+    checkedAt: addUtcDays(NOW, -2),
+    documentRequestDay: day(0),
+    documentRequests: 10,
+  });
+  const walkId = createSafeId<"caseLawReconciliationWalk">();
+  await db.insert(caseLawReconciliationWalks).values({
+    id: walkId,
+    sourceId,
+    reason: SLICE_WALK_REASON.BACKLOG,
+    slice: OWED_SLICE,
+    readerRevision: "drain:engine-fixture",
+    observedAt: NOW,
+    expiresAt: addUtcDays(NOW, 1),
+    phase: "listing",
+    pagesDone: 1,
+    totalPages: 2,
+    appliedThrough: 0,
+  });
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    wholeSource: {
+      slice: OWED_SLICE,
+      ingestBudget: 1,
+      dailyDocumentRequests: 10,
+      documentRequestsOf: () => 1,
+    },
+  };
+  // The tip takes the turn the spent walk can no longer use, and lists.
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { slice: day(0) },
+  });
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(listed.map(({ slice }) => slice)).toContain(day(0));
+  expect(listed.map(({ slice }) => slice)).not.toContain(OWED_SLICE);
+});
+
+test("a failed walk gives its slot back in the transaction that records the failure", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  let pagesRead = 0;
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (options) => {
+      pagesRead += 1;
+      if (pagesRead === 2) {
+        throw new AdapterFetchError({
+          message: "listing refused",
+          adapterKey: "engine-fixture",
+          cursor: options.slice,
+        });
+      }
+      return await Promise.resolve({ items: [], totalPages: 2 });
+    },
+  };
+  // A failure record that does not land leaves the walk staged too: the slot
+  // is never free while the slice still reads as unfailed.
+  const record = spyOn(
+    coverageLedger,
+    "recordSliceWalkFailure",
+  ).mockRejectedValueOnce(new Error("ledger write failed"));
+  expect(
+    await rejectionOf(runUnitWith({ sourceId, reconciliation })),
+  ).toMatchObject({ message: "ledger write failed" });
+  expect(await activeWalk(sourceId)).toMatchObject({ slice: day(0) });
+  record.mockRestore();
+
+  pagesRead = 0;
+  await db
+    .delete(caseLawReconciliationWalks)
+    .where(eq(caseLawReconciliationWalks.sourceId, sourceId));
+  expect(
+    await rejectionOf(runUnitWith({ sourceId, reconciliation })),
+  ).toMatchObject({ message: "listing refused" });
+  expect(await activeWalk(sourceId)).toBeUndefined();
+  expect(await ledgerRow(sourceId, day(0))).toMatchObject({
+    walkError: expect.stringContaining("listing refused"),
+  });
+});
+
+test("an initial whole-source walk counts coverage without a request, and the due-retry turn reserves one per fetch", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
   const reconciliation = {
     ...stubReconciliation,
     wholeSource: {
@@ -5691,18 +7402,25 @@ test("an initial whole-source drain reserves requests before its first coverage 
     },
   };
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
-    type: "yielded",
-    summary: { parked: 1 },
+    type: "worked",
+    summary: { slice: day(0), scheduled: 2, parked: 0 },
   });
-  expect(await wholeSourceSpend(sourceId, day(0))).toMatchObject({
-    requests: 1,
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: null,
+    requests: null,
   });
   expect(await ledgerRow(sourceId, day(0))).toMatchObject({
-    reported: null,
-    collected: null,
+    reported: 2,
+    collected: 0,
+    walkError: null,
   });
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
     type: "worked",
+    summary: { unit: "parked-retries", parked: 2 },
+  });
+  expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
+    day: toUtcDateString(NOW),
+    requests: 2,
   });
   expect(await ledgerRow(sourceId, day(0))).toMatchObject({
     reported: 2,
@@ -5719,23 +7437,32 @@ test("a revision-aware retry can use the single walk after a tip expires", async
   const retryWalk = hudocReviewWalk([retry]);
   const reconciliation: SourceReconciliation = {
     ...walk,
+    // Every listing is two pages, so the tip's walk is staged and the
+    // retry's verification needs the staging slot too.
     listSlicePage: async (options) => {
       const page = await (
         options.slice === OWED_SLICE ? retryWalk : walk
       ).listSlicePage(options);
-      return options.slice === OWED_SLICE
-        ? {
-            ...page,
-            totalPages: 2,
-            items: options.page === 0 ? page.items : [],
-          }
-        : page;
+      return {
+        ...page,
+        totalPages: 2,
+        items: options.page === 0 ? page.items : [],
+      };
     },
     buildDecision: async () => ({ type: "unkeyable" }),
   };
+  // A governor hold before the first owed batch leaves the tip's walk staged.
   expect(
-    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
-  ).toMatchObject({ type: "yielded" });
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      admitOwedBatch: async () =>
+        await Promise.resolve({ type: "hold" } as const),
+    }),
+  ).toMatchObject({
+    type: "yielded",
+  });
+  expect(await activeWalk(sourceId)).toMatchObject({ slice: day(0) });
   await seedItem(sourceId, `document:${retry.columns.itemid}`, {
     status: RECONCILIATION_ITEM_STATUS.PARKED,
     attempts: 1,
@@ -5755,8 +7482,9 @@ test("a revision-aware retry can use the single walk after a tip expires", async
   expect(await activeWalk(sourceId)).toBeUndefined();
 });
 
-test("verification can paginate without losing the single-page application order", async () => {
+test("verification can paginate without losing the single-page owed order", async () => {
   const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
   const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     listSlicePage: async (options) => {
@@ -5772,12 +7500,1450 @@ test("verification can paginate without losing the single-page application order
           };
     },
   };
-  expect(
-    await runUnitWith({ sourceId, reconciliation, sliceIngestBudget: 1 }),
-  ).toMatchObject({ type: "yielded" });
+  // The walk owes the items in the first pass's order and fetches none.
   expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
     type: "worked",
+    summary: { slice: day(0), scheduled: 2 },
+  });
+  expect(listed).toHaveLength(3);
+  expect(builds).toEqual([]);
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
   });
   expect(listed).toHaveLength(3);
   expect(builds).toEqual(LISTING_ITEMS);
 });
+
+const refusalProgress =
+  "publisher holds silence every request and leave reachable listed items within a bounded drain";
+test(
+  refusalProgress,
+  async () => {
+    await assertProperty(
+      refusalProgress,
+      fc.asyncProperty(
+        fc.array(
+          fc.array(fc.constantFrom("ok", "missing", "once", "always", "slow"), {
+            minLength: 1,
+            maxLength: 3,
+          }),
+          { minLength: 1, maxLength: 3 },
+        ),
+        fc.integer({ min: 1, max: 3 }),
+        fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }),
+        fc.constantFrom(60_000, DAY_IN_MS / 12, 7 * DAY_IN_MS),
+        async (slices, budget, restarts, hold) => {
+          const sourceId = await seedSource();
+          // The listing below the tip window is settled; the property is
+          // about the tips, the parked retry and the holds between them.
+          await settleHistory(sourceId, day(-slices.length));
+          const refusal = await publisherSourceRefusalError({
+            adapterKey: ADAPTER_KEYS.COE_ECHR,
+            message: "Publisher declined the request",
+          });
+          const revised = hold > 60_000;
+          if (revised) {
+            await seedItem(sourceId, "document:9901", {
+              status: RECONCILIATION_ITEM_STATUS.PARKED,
+              attempts: 1,
+              nextAttemptAt: NOW,
+            });
+          }
+          let at = NOW;
+          let until = 0;
+          let requests = 0;
+          const attempted = new Set<string>();
+          const items = slices.flatMap((states, i) =>
+            (i === 0 ? ["always", "ok", ...states] : states).map(
+              (state, j) => ({
+                state,
+                slice: day(-i),
+                id: String(1001 + i * 10 + j),
+              }),
+            ),
+          );
+          const request = () => {
+            expect(at.getTime()).toBeGreaterThanOrEqual(until);
+            requests += 1;
+          };
+          const attemptedThisTurn = new Set<string>();
+          const reconciliation: SourceReconciliation = {
+            ...stubReconciliation,
+            publisherRefusalHoldMs: hold,
+            storedListingRevisionKey: revised ? "revision" : undefined,
+            sliceOf: () => day(0),
+            tipWindowDays: slices.length,
+            listSlicePage: async ({ slice }) => {
+              request();
+              if (slice === OWED_SLICE) {
+                until = at.getTime() + hold;
+                throw refusal;
+              }
+              return {
+                totalPages: 1,
+                items: items
+                  .filter((item) => item.slice === slice)
+                  .map(({ id }) => ({
+                    identity: { type: "document", sourceDocumentId: id },
+                    payload: id,
+                  })),
+              };
+            },
+            buildDecision: async (id) => {
+              request();
+              const item =
+                items.find((row) => row.id === id) ??
+                panic("Unknown fixture item");
+              const first = !attempted.has(item.id);
+              attempted.add(item.id);
+              attemptedThisTurn.add(item.id);
+              if (item.state === "always" || (first && item.state === "once")) {
+                until = at.getTime() + hold;
+                throw refusal;
+              }
+              if (item.state === "slow") {
+                at = new Date(at.getTime() + 5000);
+              }
+              return item.state === "missing"
+                ? { type: "detail-unavailable" }
+                : {
+                    type: "built",
+                    decision: plainDecision(item.id, { revision: item.id }),
+                  };
+            },
+          };
+          let sliceRetries: SliceRetrySchedule = new Map();
+          const run = async () =>
+            await runUnitWith({
+              sourceId,
+              reconciliation,
+              sliceRetries,
+              now: () => at,
+              sliceIngestBudget: budget,
+            });
+          // The model behind the bound. Candidates take turns by last attempt,
+          // so between two due-retry turns every other candidate takes at
+          // most one: each tip (listed again once per hold window when the
+          // hold outlasts its staleness) and the history, whose one slice
+          // this publisher always refuses and so costs a window per round.
+          // A round is therefore at most `slices + 2` turns. Due rows go
+          // least recently attempted first, and a refused row is deferred
+          // from the refusal, behind every row due then; so a row due behind
+          // D others is attempted within D + 1 due-retry turns, whatever the
+          // hold length.
+          const round = slices.length + 2;
+          const waitBound = (ahead: number) => (ahead + 1) * round;
+          // The loop cap follows from the same bound: each tip's first walk
+          // within a round, then each attempt an item needs (two for a row
+          // refused once) behind at most every other row.
+          const attemptsNeeded = items.reduce(
+            (sum, { state }) => sum + (state === "once" ? 2 : 1),
+            0,
+          );
+          const turnCap =
+            slices.length * round +
+            attemptsNeeded * waitBound(items.length + 1);
+          // Rows that are due and not yet attempted: since which turn, and
+          // the bound that applies to them.
+          const waiting = new Map<string, { since: number; bound: number }>();
+          const trackDueRows = async (turn: number) => {
+            const open = await db
+              .select({
+                id: caseLawReconciliationItems.id,
+                key: caseLawReconciliationItems.identityKey,
+                next: caseLawReconciliationItems.nextAttemptAt,
+              })
+              .from(caseLawReconciliationItems)
+              .where(
+                and(
+                  eq(caseLawReconciliationItems.sourceId, sourceId),
+                  inArray(caseLawReconciliationItems.status, [
+                    RECONCILIATION_ITEM_STATUS.OWED,
+                    RECONCILIATION_ITEM_STATUS.PARKED,
+                  ]),
+                  // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- the same due test as the engine's read: both sides are millisecond Dates from the fixture clock
+                  lte(caseLawReconciliationItems.nextAttemptAt, at),
+                ),
+              );
+            const order = (row: (typeof open)[number]) =>
+              `${String(row.next?.getTime() ?? 0).padStart(16, "0")}:${row.id}`;
+            for (const row of open) {
+              const id = row.key.replace("document:", "");
+              if (!items.some((item) => item.id === id) || waiting.has(id)) {
+                continue;
+              }
+              const ahead = open.filter(
+                (other) => order(other) < order(row),
+              ).length;
+              waiting.set(id, { since: turn, bound: waitBound(ahead) });
+            }
+          };
+          const owed = items.filter(
+            ({ state }) => state === "always" || state === "missing",
+          );
+          const reachable = items.length - owed.length;
+          const drained = async () => {
+            const [stored] = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(caseLawDecisions)
+              .where(eq(caseLawDecisions.sourceId, sourceId));
+            const [parkedOwed] = await db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(caseLawReconciliationItems)
+              .where(
+                and(
+                  eq(caseLawReconciliationItems.sourceId, sourceId),
+                  // A walk writes these rows as owed before any attempt; only
+                  // a parked row has been tried.
+                  eq(
+                    caseLawReconciliationItems.status,
+                    RECONCILIATION_ITEM_STATUS.PARKED,
+                  ),
+                  inArray(
+                    caseLawReconciliationItems.identityKey,
+                    owed.map(({ id }) => `document:${id}`),
+                  ),
+                ),
+              );
+            return (
+              stored?.count === reachable && parkedOwed?.count === owed.length
+            );
+          };
+          for (let turn = 0; turn < turnCap && !(await drained()); turn += 1) {
+            // db-await-in-loop: one read of the due rows per turn
+            await trackDueRows(turn);
+            attemptedThisTurn.clear();
+            if (restarts[turn % restarts.length]) {
+              sliceRetries = new Map();
+            }
+            // The walk planted below is live unless its slice is held after a
+            // failure, which discards it.
+            const plantedLive =
+              hold < DAY_IN_MS &&
+              (sliceRetries.get(OWED_SLICE) ?? 0) <= at.getTime();
+            // db-await-in-loop: advance one lease and its publisher clock at a time
+            const result = await run().catch((error: unknown) => {
+              // A refused listing fails its slice, under the same hold.
+              expect(error).toBe(refusal);
+              return { type: "refused" } as const;
+            });
+            for (const [id, { since, bound }] of waiting) {
+              if (attemptedThisTurn.has(id)) {
+                waiting.delete(id);
+                continue;
+              }
+              // A due row not attempted in this turn: its wait so far must
+              // stay below the turns it may take.
+              if (turn - since + 1 >= bound) {
+                panic(
+                  `Item ${id} due since turn ${String(since)} is still unattempted after turn ${String(turn)}; its bound is ${String(bound)} turns`,
+                );
+              }
+            }
+            if (revised && turn === 0 && hold < DAY_IN_MS) {
+              // db-await-in-loop: model a proof left by interruption after the retry hold.
+              await db.insert(caseLawReconciliationWalks).values({
+                id: createSafeId<"caseLawReconciliationWalk">(),
+                sourceId,
+                reason: "parked-retries",
+                slice: OWED_SLICE,
+                readerRevision: "drain:engine-fixture",
+                observedAt: at,
+                expiresAt: addUtcDays(at, 1),
+                phase: "listing",
+                pagesDone: 0,
+                totalPages: 1,
+                appliedThrough: 0,
+              });
+            }
+            if (revised && turn === 1) {
+              // A live staged walk is the parked retries'; while it lasts they
+              // are the only work that reads a listing.
+              expect(result).toMatchObject({
+                summary: plantedLive
+                  ? { unit: "parked-retries" }
+                  : { slice: day(0) },
+              });
+            }
+            if (until > at.getTime()) {
+              const before = requests;
+              at = new Date(until - 1);
+              // db-await-in-loop: exercise the durable hold on a separate lease
+              expect(await run()).toEqual({ type: "idle" });
+              expect(requests).toBe(before);
+              at = new Date(until);
+            } else if (result.type === "idle") {
+              // Nothing is due: the clock runs on to the next parked retry.
+              // db-await-in-loop: one read per quiet turn
+              const next = await nextParkedAttemptAfter(sourceId, at);
+              if (next === undefined) {
+                break;
+              }
+              at = next;
+            }
+          }
+          const held = await db
+            .select({ id: caseLawDecisions.sourceDocumentId })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, sourceId));
+          const parked = await db
+            .select({
+              key: caseLawReconciliationItems.identityKey,
+              reason: caseLawReconciliationItems.lastError,
+              status: caseLawReconciliationItems.status,
+              next: caseLawReconciliationItems.nextAttemptAt,
+            })
+            .from(caseLawReconciliationItems)
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+          expect(held.map((row) => String(row.id)).toSorted()).toEqual(
+            items
+              .filter(({ state }) => state !== "missing" && state !== "always")
+              .map(({ id }) => id)
+              .toSorted(),
+          );
+          for (const { id, state } of items) {
+            if (state === "always" || state === "missing") {
+              expect(parked).toContainEqual({
+                key: `document:${id}`,
+                status: RECONCILIATION_ITEM_STATUS.PARKED,
+                next: expect.any(Date),
+                reason:
+                  state === "always"
+                    ? "publisher-refusal"
+                    : "detail-unavailable",
+              });
+            }
+          }
+        },
+      ),
+      {
+        numRuns: 12,
+        examples: [
+          [[["ok"], ["ok"]], 1, [false], 7 * DAY_IN_MS],
+          [[["ok"]], 1, [true], DAY_IN_MS / 12],
+          [[["always"]], 1, [false], 7 * DAY_IN_MS],
+          [[["always", "always", "ok"], ["slow"]], 1, [true], 7 * DAY_IN_MS],
+          // Tips listed again after every week-long hold, and the 30-day
+          // recheck of the always refused slice joining the rotation.
+          [[["once"], ["once"]], 1, [false], 7 * DAY_IN_MS],
+        ],
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test("every large tip progresses across proof maintenance and fresh schedulers", async () => {
+  const sourceId = await seedSource();
+  const tips = [day(0), day(-1), day(-2), day(-3)];
+  await settleHistory(sourceId, day(-tips.length));
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    tipWindowDays: tips.length,
+    sliceOf: () => day(0),
+    listSlicePage: async ({ slice }) => ({
+      totalPages: 1,
+      items: Array.from({ length: 4 }, (_, index) => ({
+        identity: { type: "document", sourceDocumentId: slice + index },
+        payload: { index },
+      })),
+    }),
+    buildDecision: async () => ({ type: "unkeyable" }),
+  };
+  // A walk lists, owes and settles in one turn; the due retries share the
+  // rotation. Eight daily turns, each after maintenance and under a fresh
+  // scheduler, settle every tip and resolve every owed item.
+  for (let index = 0; index < 2 * tips.length; index += 1) {
+    const at = addUtcDays(NOW, index);
+    // db-await-in-loop: maintenance removes the previous proof before each restart
+    await expireReconciliationContinuations(
+      createIngestionRoleScopedDb(db),
+      at,
+    );
+    // db-await-in-loop: a fresh scheduler sees only the persisted plan
+    expect(
+      await runUnitWith({ sourceId, reconciliation, now: () => at }),
+    ).toMatchObject({ type: "worked" });
+  }
+  for (const slice of tips) {
+    // db-await-in-loop: every tip's walk finished and certified its coverage
+    expect(await ledgerRow(sourceId, slice)).toMatchObject({
+      reported: 4,
+      walkError: null,
+    });
+  }
+  const states = await itemStates(sourceId);
+  expect(states).toHaveLength(4 * tips.length);
+  expect(
+    states.filter(
+      ({ status }) => status !== RECONCILIATION_ITEM_STATUS.TERMINAL,
+    ),
+  ).toEqual([]);
+});
+
+test("a publisher declining both details and listings stays held after every refusal", async () => {
+  const sourceId = await seedSource();
+  const hold = 60_000;
+  let at = NOW;
+  const refusal = await publisherSourceRefusalError({
+    adapterKey: ADAPTER_KEYS.COE_ECHR,
+    message: "Publisher declined the request",
+    retryAfter: "60",
+  });
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    publisherRefusalHoldMs: hold,
+    listSlicePage: async (options) => {
+      if (builds.length > 0) {
+        listed.push(options);
+        throw refusal;
+      }
+      return await stubReconciliation.listSlicePage(options);
+    },
+    buildDecision: async (payload) => {
+      builds.push(payload);
+      throw refusal;
+    },
+  };
+  const run = async () =>
+    await runUnitWith({ sourceId, reconciliation, now: () => at });
+  // Today's walk lists, owes both details and settles without a refusal.
+  // The due-retry turn parks the first refused detail, leaving the second
+  // owed; yesterday's tip and the history sweep then list, and have their
+  // listings refused; the next due-retry turn parks the second detail.
+  const expected = [
+    {
+      type: "worked",
+      summary: { slice: day(0), scheduled: 2, parked: 0, deferred: 0 },
+    },
+    {
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1, deferred: 1 },
+    },
+    refusal,
+    refusal,
+    {
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1, deferred: 0 },
+    },
+  ];
+  for (const [index, outcome] of expected.entries()) {
+    const requests = builds.length + listed.length;
+    // db-await-in-loop: each refusal must fence the following lease
+    const result = await run().catch((error: unknown) => error);
+    if (outcome === refusal) {
+      expect(result).toBe(refusal);
+    } else {
+      expect(result).toMatchObject(outcome);
+    }
+    if (index === 0) {
+      // Both passes of the listing were served, so no hold follows.
+      expect(builds.length + listed.length).toBe(requests + 2);
+      continue;
+    }
+    const held = builds.length + listed.length;
+    at = new Date(at.getTime() + hold - 1);
+    // db-await-in-loop: observe the lease immediately before reopening
+    expect(await run()).toEqual({ type: "idle" });
+    expect(builds.length + listed.length).toBe(held);
+    at = new Date(at.getTime() + 1);
+  }
+  // Each refused detail was asked once and waits on its own retry.
+  expect(builds).toEqual(LISTING_ITEMS);
+  // Both passes of today's listing, then one refused page each for
+  // yesterday's tip and the sweep; the due retries read no listing.
+  expect(listed.map(({ slice, page }) => [slice, page])).toEqual([
+    [day(0), 0],
+    [day(0), 0],
+    [day(-1), 0],
+    [day(-2), 0],
+  ]);
+  expect(
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+  ).toEqual(
+    LISTING_ITEMS.map(() => ({
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      lastError: "publisher-refusal",
+    })),
+  );
+  expect(
+    logs.records.some(
+      ({ message, attributes }) =>
+        message === "case_law.reconciliation.turn_finished" &&
+        attributes?.["outcome"] === "idle",
+    ),
+  ).toBe(true);
+});
+
+test.each([
+  "[1]",
+  '"soon"',
+  `{"history": "soon", "tip:${day(0)}": 1e30}`,
+  `{"history": -5, "tip:${day(-1)}": 9007199254740993}`,
+])(
+  "malformed attempt stamps %s order nothing and a due tip can still finish",
+  async (stored) => {
+    const sourceId = await seedSource();
+    await db
+      .update(caseLawSources)
+      .set({ reconciliationAttempts: sql`${stored}::text::jsonb` })
+      .where(eq(caseLawSources.id, sourceId));
+    expect(await runUnitWith({ sourceId })).toMatchObject({
+      type: "worked",
+      summary: { slice: day(0) },
+    });
+    const [row] = await db
+      .select({ attempts: caseLawSources.reconciliationAttempts })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId));
+    // The next stamp follows only well-formed ones.
+    expect(
+      readReconciliationAttempts(row?.attempts).get(tipCandidateKey(day(0))),
+    ).toBe(NOW.getTime());
+  },
+);
+
+test("an unfinished tip that aged out of the window still gets a turn after proof expiry", async () => {
+  const sourceId = await seedSource();
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    tipWindowDays: 1,
+    buildDecision: async () => ({ type: "unkeyable" }),
+  };
+  // A governor hold before the first owed batch leaves the tip unfinished.
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => addUtcDays(NOW, -4),
+      admitOwedBatch: async () =>
+        await Promise.resolve({ type: "hold" } as const),
+    }),
+  ).toMatchObject({ type: "yielded" });
+  await seedFreshTip(sourceId);
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { slice: day(-4), scheduled: 2 },
+  });
+  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", terminal: 2 },
+  });
+});
+
+test("weekly holds and due retries leave room for the rest of the listing", async () => {
+  const sourceId = await seedSource();
+  const hold = 7 * DAY_IN_MS;
+  let at = NOW;
+  const ids = ["1101", "1102", "1103", "1104"];
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    publisherRefusalHoldMs: hold,
+    sliceOf: () => day(0),
+    firstSlice: day(0),
+    tipWindowDays: 1,
+    previousSlice: () => null,
+    listSlicePage: async () => ({
+      totalPages: 1,
+      items: ids.map((id) => ({
+        identity: { type: "document", sourceDocumentId: id },
+        payload: id,
+      })),
+    }),
+    buildDecision: async (id) => {
+      builds.push(id);
+      if (id === "1104") {
+        return { type: "built", decision: plainDecision(id) };
+      }
+      throw await publisherSourceRefusalError({
+        adapterKey: ADAPTER_KEYS.COE_ECHR,
+        message: "Publisher declined the document request",
+      });
+    },
+  };
+  const now = () => at;
+  for (let turn = 0; turn < 20 && !builds.includes("1104"); turn += 1) {
+    const before = builds.length;
+    // db-await-in-loop: advance only after a detail refusal, past both proof expiry and retry deadlines
+    await runUnitWith({ sourceId, reconciliation, now });
+    if (builds.length > before) {
+      at = new Date(at.getTime() + hold);
+    }
+  }
+  expect(builds).toContain("1104");
+  expect(
+    await db
+      .select({ id: caseLawDecisions.sourceDocumentId })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId)),
+  ).toEqual([{ id: "1104" }]);
+});
+
+test.each([true, false])(
+  "removal checkpoint follows its control beside attempt bookkeeping (enabled %s)",
+  async (enabled) => {
+    const sourceId = await seedSource(REMOVALS_ENABLED_CONFIG);
+    await seedDecision({
+      sourceId,
+      caseNumber: "8 C 42/2024",
+      sourceDocumentId: "1172",
+      isListingOnly: false,
+    });
+    let probes = 0;
+    const result = await reconcilePublisherRemovals({
+      sourceId,
+      scopedDb,
+      signal: AbortSignal.timeout(10_000),
+      probe: publisherRemovalProbe(async () => {
+        probes++;
+        // Reconciliation records its attempts in their own column; only a
+        // change to the control itself contends the checkpoint.
+        await db
+          .update(caseLawSources)
+          .set({
+            reconciliationAttempts: { history: NOW.getTime() },
+            ...(enabled ? {} : { config: {} }),
+          })
+          .where(eq(caseLawSources.id, sourceId));
+        return { type: "present", value: null };
+      }),
+    });
+    expect(probes).toBe(1);
+    expect(result.unwrap().type).toBe(enabled ? "complete" : "contended");
+  },
+);
+
+type DrainItemState = "ok" | "missing" | "once" | "always";
+type DrainPublisher =
+  | { kind: "worked" | "yielded" | "failed" }
+  | { kind: "refused"; holdMs: number; atRequest: number }
+  // Another worker takes the source's lease at this request.
+  | { kind: "lease-lost"; atRequest: number };
+type DrainPlan = Parameters<NonNullable<RunUnitOptions["onPlan"]>>[0];
+type DrainCommand =
+  | { type: "turn"; publisher: DrainPublisher }
+  | { type: "restart" | "late-item" | "new-tip" | "aged-tip" };
+
+/** The holds a publisher asks for: shorter than a turn, hours, a week. */
+const DRAIN_HOLDS = [60_000, DAY_IN_MS / 12, 7 * DAY_IN_MS] as const;
+const DRAIN_TURN_GAP_MS = 10 * 60_000;
+/** The longest park backoff, plus a day for the stale tips to be re-walked. */
+const DRAIN_QUIET_MS = 8 * DAY_IN_MS;
+/** A guard against a loop that never reaches the end of the quiet phase. */
+const DRAIN_QUIET_TURN_CAP = 600;
+
+const drainItemState = fc.constantFrom<DrainItemState>(
+  "ok",
+  "missing",
+  "once",
+  "always",
+);
+const drainCommand: fc.Arbitrary<DrainCommand> = fc.oneof(
+  {
+    weight: 6,
+    arbitrary: fc
+      .constantFrom<"worked" | "yielded" | "failed">(
+        "worked",
+        "yielded",
+        "yielded",
+        "failed",
+      )
+      .map((kind) => ({ type: "turn" as const, publisher: { kind } })),
+  },
+  {
+    weight: 2,
+    arbitrary: fc
+      .record({
+        holdMs: fc.constantFrom(...DRAIN_HOLDS),
+        atRequest: fc.integer({ min: 0, max: 2 }),
+      })
+      .map(({ holdMs, atRequest }) => ({
+        type: "turn" as const,
+        publisher: { kind: "refused" as const, holdMs, atRequest },
+      })),
+  },
+  {
+    weight: 3,
+    arbitrary: fc.integer({ min: 0, max: 2 }).map((atRequest) => ({
+      type: "turn" as const,
+      publisher: { kind: "lease-lost" as const, atRequest },
+    })),
+  },
+  {
+    weight: 2,
+    arbitrary: fc
+      .constantFrom<"restart" | "late-item" | "new-tip" | "aged-tip">(
+        "restart",
+        "late-item",
+        "new-tip",
+        "aged-tip",
+      )
+      .map((type) => ({ type })),
+  },
+);
+
+/**
+ * One source's listings: items per tip day from the oldest upward, the
+ * history slice, the parked retry and the textless rows.
+ */
+type DrainSourceData = readonly [
+  readonly (readonly DrainItemState[])[],
+  readonly DrainItemState[],
+  DrainItemState,
+  readonly DrainItemState[],
+];
+const drainRetryState = fc.constantFrom<DrainItemState>(
+  "ok",
+  "missing",
+  "once",
+);
+const drainSourceData: fc.Arbitrary<DrainSourceData> = fc.tuple(
+  // Days past the clock enter the window as it moves.
+  fc.array(fc.array(drainItemState, { maxLength: 3 }), {
+    minLength: 1,
+    maxLength: 6,
+  }),
+  fc.array(drainItemState, { maxLength: 2 }),
+  drainRetryState,
+  fc.array(drainRetryState, { maxLength: 2 }),
+);
+
+const worked = (): DrainCommand => ({
+  type: "turn",
+  publisher: { kind: "worked" },
+});
+const yielded = (): DrainCommand => ({
+  type: "turn",
+  publisher: { kind: "yielded" },
+});
+
+const fairDrain =
+  "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost";
+test(
+  fairDrain,
+  async () => {
+    await assertProperty(
+      fairDrain,
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 3 }),
+        // Listed items per day, from the oldest tip upward: days past the
+        // clock enter the window as it moves.
+        fc.array(fc.array(drainItemState, { maxLength: 3 }), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        fc.array(drainItemState, { maxLength: 2 }),
+        drainRetryState,
+        fc.array(drainRetryState, { maxLength: 2 }),
+        fc.array(drainCommand, { minLength: 1, maxLength: 10 }),
+        // Pages in each listing pass, up to five.
+        fc.integer({ min: 1, max: 5 }),
+        // A second source with its own listings, turning beside the first
+        // under the same clock, publisher answers and restarts.
+        drainSourceData,
+        async (
+          window,
+          firstDays,
+          firstHistory,
+          firstParked,
+          firstTextless,
+          commands,
+          pages,
+          second,
+        ) => {
+          let at = NOW;
+          let publisher: DrainPublisher = { kind: "worked" };
+          const refusals = new Map(
+            await Promise.all(
+              DRAIN_HOLDS.map(
+                async (holdMs) =>
+                  [
+                    holdMs,
+                    await publisherSourceRefusalError({
+                      adapterKey: ADAPTER_KEYS.COE_ECHR,
+                      message: "Publisher declined the request",
+                      retryAfter: String(holdMs / 1000),
+                    }),
+                  ] as const,
+              ),
+            ),
+          );
+          const failure = new AdapterFetchError({
+            message: "listing failed",
+            adapterKey: "engine-fixture",
+            cursor: "fixture",
+          });
+          // Each source's fixture ids start at its own base, so the two
+          // sources never share a document.
+          const drainSource = async (
+            base: number,
+            [days, history, parkedState, textless]: DrainSourceData,
+          ) => {
+            const sourceId = await seedSource();
+            const items = days.flatMap((states, i) =>
+              states.map((state, j) => ({
+                id: String(base + 1000 + i * 10 + j),
+                slice: day(i - (window - 1)),
+                state,
+              })),
+            );
+            const historySlice = day(-window - 1);
+            items.push(
+              ...history.map((state, j) => ({
+                id: String(base + 8000 + j),
+                slice: historySlice,
+                state,
+              })),
+            );
+            if (history.length > 0) {
+              await seedSlice({
+                sourceId,
+                slice: historySlice,
+                reported: history.length,
+                collected: 0,
+                checkedAt: addUtcDays(NOW, -2),
+              });
+            }
+            await settleHistory(sourceId, day(-window));
+            const parkedId = String(base + 9901);
+            await seedItem(sourceId, `document:${parkedId}`, {
+              status: RECONCILIATION_ITEM_STATUS.PARKED,
+              attempts: 1,
+              nextAttemptAt: NOW,
+              payload: parkedId,
+            });
+            const textlessIds = textless.map((_, k) => String(base + 7001 + k));
+            for (const id of textlessIds) {
+              // db-await-in-loop: at most two fixture rows
+              await db.insert(caseLawDecisions).values({
+                id: createSafeId<"caseLawDecision">(),
+                sourceId,
+                caseNumber: `T-${id}`,
+                sourceDocumentId: id,
+                court: FIXTURE_COURT,
+                country: "CZE",
+                language: FIXTURE_LANGUAGE,
+                metadata: {
+                  ...storedMetadata(true),
+                  documentAbsence: "unread",
+                },
+                sourceRaw: id,
+                updatedAt: addUtcDays(NOW, -8),
+              });
+            }
+            const pagesOf = (slice: string) =>
+              Math.max(
+                1,
+                Math.min(
+                  pages,
+                  items.filter((item) => item.slice === slice).length,
+                ),
+              );
+            const stateOf = (id: string): DrainItemState =>
+              id === parkedId
+                ? parkedState
+                : (items.find((item) => item.id === id)?.state ??
+                  textless[textlessIds.indexOf(id)] ??
+                  panic(`Unknown fixture item ${id}`));
+
+            let until = 0;
+            let turnRequests = 0;
+            let leaseLosses = 0;
+            // The plans of the current turn: the turn plans once.
+            const plans: DrainPlan[] = [];
+            let lateItems = 0;
+            let sliceRetries: SliceRetrySchedule = new Map();
+            const refusedOnce = new Set<string>();
+            const served = new Set<string>();
+            const servedThisTurn = new Set<string>();
+            // A late item is owed once a listing has shown it; until then only
+            // the settled recheck can find it.
+            const listedIds = new Set<string>();
+            const lateIds = new Set<string>();
+            const textlessDone = new Set<string>();
+            // For each due candidate still waiting, the candidates that went
+            // before it since its own last turn.
+            const waiting = new Map<string, Set<string>>();
+            // For each candidate kept from listing, the walk it waits behind
+            // and for how many turns.
+            const blockedBehind = new Map<
+              string,
+              { walkId: string; turns: number }
+            >();
+            const violations: string[] = [];
+
+            const refuse = (holdMs: number) => {
+              until = Math.max(until, at.getTime() + Math.max(60_000, holdMs));
+              return refusals.get(holdMs) ?? panic("Unknown fixture hold");
+            };
+            const request = async (kind: "listing" | "detail") => {
+              if (at.getTime() < until) {
+                violations.push(`${kind} request inside a hold`);
+              }
+              const index = turnRequests;
+              turnRequests += 1;
+              if (
+                publisher.kind === "refused" &&
+                index === publisher.atRequest
+              ) {
+                throw refuse(publisher.holdMs);
+              }
+              if (
+                publisher.kind === "lease-lost" &&
+                index === publisher.atRequest
+              ) {
+                leaseLosses += 1;
+                await db
+                  .update(caseLawSources)
+                  .set({
+                    ingestionLeaseToken:
+                      createSafeId<"caseLawSourceIngestionLease">(),
+                    // Expired on the database clock, which the lease reads.
+                    ingestionLeaseExpiresAt: addUtcDays(NOW, -1),
+                  })
+                  .where(eq(caseLawSources.id, sourceId));
+              }
+              if (publisher.kind === "failed" && kind === "listing") {
+                throw failure;
+              }
+            };
+            const answer = (id: string): ReconciliationBuildOutcome => {
+              const state = stateOf(id);
+              if (
+                state === "always" ||
+                (state === "once" && !refusedOnce.has(id))
+              ) {
+                refusedOnce.add(id);
+                throw refuse(60_000);
+              }
+              return state === "missing"
+                ? { type: "detail-unavailable" }
+                : {
+                    type: "built",
+                    decision: plainDecision(id, { revision: id }),
+                  };
+            };
+            const reconciliation: SourceReconciliation = {
+              ...stubReconciliation,
+              publisherRefusalHoldMs: 60_000,
+              tipWindowDays: window,
+              nextSlice: (slice) => {
+                const next = stepDay(slice, 1);
+                return next > toUtcDateString(at) ? null : next;
+              },
+              listSlicePage: async ({ slice, page }) => {
+                // No page is asked for that is then thrown away: while a walk
+                // is staged only its own slice lists, at the walk's next page.
+                const walk = await activeWalk(sourceId);
+                if (walk !== undefined) {
+                  const next =
+                    walk.phase === "listing" &&
+                    walk.pagesDone === walk.totalPages
+                      ? 0
+                      : walk.pagesDone;
+                  if (walk.slice !== slice) {
+                    violations.push(`${slice} listed beside ${walk.slice}`);
+                  } else if (page !== next) {
+                    violations.push(`${slice} page ${page} listed again`);
+                  }
+                }
+                await request("listing");
+                if (publisher.kind === "yielded") {
+                  // A slow publisher: two pages fill a turn's work window, so
+                  // a longer listing takes several turns.
+                  at = new Date(
+                    at.getTime() + RECONCILIATION_INGEST_BUDGET_MS * 0.43,
+                  );
+                }
+                const ofSlice = items.filter((item) => item.slice === slice);
+                const totalPages = pagesOf(slice);
+                const onPage = ofSlice.filter(
+                  (_, i) => i % totalPages === page,
+                );
+                for (const { id } of onPage) {
+                  listedIds.add(id);
+                }
+                return {
+                  totalPages,
+                  items: onPage.map(({ id }) => ({
+                    identity: { type: "document", sourceDocumentId: id },
+                    payload: id,
+                  })),
+                };
+              },
+              buildDecision: async (payload) => {
+                const id = String(payload);
+                served.add(id);
+                servedThisTurn.add(id);
+                await request("detail");
+                return answer(id);
+              },
+              textlessHeldRecheck: {
+                metadataKey: "documentAbsence",
+                values: ["unread"],
+                minimumAgeDays: 7,
+                perWorkUnitLimit: 1,
+                buildDecisionFromStored: async (stored) => {
+                  const id =
+                    stored.sourceDocumentId ?? panic("Expected a fixture id");
+                  servedThisTurn.add(id);
+                  await request("detail");
+                  const built = answer(id);
+                  textlessDone.add(id);
+                  return built;
+                },
+              },
+            };
+            const onPlan: NonNullable<RunUnitOptions["onPlan"]> = (planned) => {
+              plans.push(planned);
+            };
+            // Applied after the turn: a turn idled by a publisher hold is no
+            // one's turn. One whose lease was lost still counts as its
+            // candidate's attempt, which is stamped before any request, but
+            // moves no walk on.
+            const recordPlan = (
+              { candidate, due, blocked }: DrainPlan,
+              walk: Awaited<ReturnType<typeof activeWalk>>,
+              leaseLost: boolean,
+            ) => {
+              // A candidate kept from listing waits behind one walk for at most
+              // the walk's listing turns, however many items it lists: each of
+              // the owner's turns reads a page, and the work that reads no
+              // listing (the due retries, the textless rechecks) may precede
+              // each of them.
+              for (const key of leaseLost ? [] : blocked) {
+                if (walk === undefined) {
+                  violations.push(
+                    `${key} kept from listing with no walk staged`,
+                  );
+                  continue;
+                }
+                const previous = blockedBehind.get(key);
+                const turns =
+                  previous?.walkId === walk.id ? previous.turns + 1 : 1;
+                blockedBehind.set(key, { walkId: walk.id, turns });
+                const walkTurns = 2 * pagesOf(walk.slice) + 2;
+                if (turns > walkTurns * 3) {
+                  violations.push(
+                    `${key} waited ${turns} turns behind one walk`,
+                  );
+                }
+              }
+              for (const key of blockedBehind.keys()) {
+                if (!leaseLost && !blocked.includes(key)) {
+                  blockedBehind.delete(key);
+                }
+              }
+              if (
+                due.length > 0 &&
+                (candidate === undefined || !due.includes(candidate))
+              ) {
+                violations.push(
+                  `${String(candidate)} chosen from ${due.join(", ")}`,
+                );
+              }
+              if (candidate === undefined) {
+                return;
+              }
+              for (const key of due) {
+                if (key === candidate) {
+                  continue;
+                }
+                const before: Set<string> = waiting.get(key) ?? new Set();
+                if (before.has(candidate)) {
+                  violations.push(`${candidate} went before ${key} twice`);
+                }
+                before.add(candidate);
+                waiting.set(key, before);
+              }
+              waiting.delete(candidate);
+            };
+            const accounted = async () => {
+              const [stored, rows] = await Promise.all([
+                db
+                  .select({ id: caseLawDecisions.sourceDocumentId })
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.sourceId, sourceId)),
+                db
+                  .select({
+                    key: caseLawReconciliationItems.identityKey,
+                    reason: caseLawReconciliationItems.lastError,
+                    status: caseLawReconciliationItems.status,
+                  })
+                  .from(caseLawReconciliationItems)
+                  .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+              ]);
+              return {
+                stored: new Set(stored.map(({ id }) => id)),
+                rows: new Map(rows.map((row) => [row.key, row])),
+              };
+            };
+            const turn = async () => {
+              turnRequests = 0;
+              const lossesBefore = leaseLosses;
+              plans.length = 0;
+              servedThisTurn.clear();
+              const held = at.getTime() < until;
+              // The turn plans its tip window once, on its starting clock; a
+              // slow listing can carry the clock past midnight meanwhile.
+              const startedAt = at;
+              const walk = await activeWalk(sourceId);
+              const result = await runUnitWith({
+                sourceId,
+                reconciliation,
+                sliceRetries,
+                now: () => at,
+                // Bounds each due-retry turn; a walk fetches nothing.
+                sliceIngestBudget: publisher.kind === "yielded" ? 1 : 50,
+                onPlan,
+              }).catch((error: unknown) => {
+                if (
+                  error === failure ||
+                  [...refusals.values()].some((refusal) => refusal === error)
+                ) {
+                  return { type: "rejected" } as const;
+                }
+                throw error;
+              });
+              if (held) {
+                expect(violations).toEqual([]);
+                expect({ result, turnRequests }).toEqual({
+                  result: { type: "idle" },
+                  turnRequests: 0,
+                });
+                return result;
+              }
+              const { stored, rows } = await accounted();
+              expect(plans.length).toBeLessThanOrEqual(1);
+              const plan = plans.at(0);
+              const leaseLost = leaseLosses > lossesBefore;
+              if (plan !== undefined) {
+                recordPlan(plan, walk, leaseLost);
+              }
+              if (leaseLost) {
+                // The worker that lost its lease writes nothing more; what it
+                // was building stays owed to the next one.
+                expect(violations).toEqual([]);
+                for (const id of servedThisTurn) {
+                  textlessDone.delete(id);
+                  if (!stored.has(id) && !rows.has(`document:${id}`)) {
+                    served.delete(id);
+                  }
+                }
+                return result;
+              }
+              expect(violations).toEqual([]);
+              // Every item a build was asked for is stored or parked, and every
+              // tip in the window has its ledger row, except a tip that this
+              // turn kept from listing behind the staged walk.
+              expect(
+                [...served].filter(
+                  (id) => !stored.has(id) && !rows.has(`document:${id}`),
+                ),
+              ).toEqual([]);
+              const kept = new Set(plan?.blocked);
+              const tips = tipWindowSlices(reconciliation, startedAt).filter(
+                (slice) => !kept.has(tipCandidateKey(slice)),
+              );
+              const ledger = await db
+                .select({ slice: caseLawCoverageSlices.slice })
+                .from(caseLawCoverageSlices)
+                .where(
+                  and(
+                    eq(caseLawCoverageSlices.sourceId, sourceId),
+                    inArray(caseLawCoverageSlices.slice, tips),
+                  ),
+                );
+              expect(ledger.map(({ slice }) => slice).toSorted()).toEqual(
+                tips.toSorted(),
+              );
+              return result;
+            };
+            const lateItem = () => {
+              const id = String(base + 5000 + lateItems);
+              items.push({ id, slice: toUtcDateString(at), state: "ok" });
+              lateIds.add(id);
+              lateItems += 1;
+            };
+            const verify = async () => {
+              const { stored, rows } = await accounted();
+              // Every listed item, on whichever page, is stored or parked.
+              expect(
+                [...listedIds].filter(
+                  (id) =>
+                    !stored.has(id) &&
+                    rows.get(`document:${id}`)?.status !==
+                      RECONCILIATION_ITEM_STATUS.PARKED,
+                ),
+              ).toEqual([]);
+              const lastDay = toUtcDateString(at);
+              const lost = [
+                ...items.filter(
+                  ({ id, slice }) =>
+                    slice <= lastDay && (!lateIds.has(id) || listedIds.has(id)),
+                ),
+                { id: parkedId, state: parkedState },
+              ].filter(({ id, state }) => {
+                if (state === "ok" || state === "once") {
+                  return !stored.has(id);
+                }
+                const row = rows.get(`document:${id}`);
+                return !(
+                  row?.status === RECONCILIATION_ITEM_STATUS.PARKED &&
+                  row.reason ===
+                    (state === "always"
+                      ? "publisher-refusal"
+                      : "detail-unavailable")
+                );
+              });
+              expect(lost).toEqual([]);
+              // A refused recheck waits for the next seven-day cycle, so a row not
+              // yet answered must at least have been tried within the last one.
+              const rechecked = await db
+                .select({
+                  id: caseLawDecisions.sourceDocumentId,
+                  at: caseLawDecisions.textlessDetailRecheckedAt,
+                })
+                .from(caseLawDecisions)
+                .where(
+                  and(
+                    eq(caseLawDecisions.sourceId, sourceId),
+                    inArray(
+                      caseLawDecisions.sourceDocumentId,
+                      textlessIds.filter((id) => !textlessDone.has(id)),
+                    ),
+                  ),
+                );
+              expect(
+                rechecked.filter(
+                  (row) =>
+                    row.at === null ||
+                    row.at.getTime() < at.getTime() - 7 * DAY_IN_MS,
+                ),
+              ).toEqual([]);
+            };
+            return {
+              sourceId,
+              turn,
+              lateItem,
+              verify,
+              heldUntil: () => until,
+              restart: () => {
+                sliceRetries = new Map();
+              },
+            };
+          };
+
+          const sources = [
+            await drainSource(0, [
+              firstDays,
+              firstHistory,
+              firstParked,
+              firstTextless,
+            ]),
+            await drainSource(20_000, second),
+          ];
+          for (const command of commands) {
+            if (command.type === "turn") {
+              at = new Date(at.getTime() + DRAIN_TURN_GAP_MS);
+              publisher = command.publisher;
+              for (const source of sources) {
+                // db-await-in-loop: one engine turn per source and command
+                await source.turn();
+              }
+            } else if (command.type === "restart") {
+              for (const source of sources) {
+                source.restart();
+              }
+              // db-await-in-loop: one sweep per restart
+              await expireReconciliationContinuations(
+                createIngestionRoleScopedDb(db),
+                at,
+              );
+            } else if (command.type === "late-item") {
+              for (const source of sources) {
+                source.lateItem();
+              }
+            } else {
+              at = addUtcDays(at, command.type === "new-tip" ? 1 : window);
+            }
+          }
+
+          // A quiet publisher: everything owed is stored or parked with its
+          // reason before the longest backoff has run out twice over.
+          publisher = { kind: "worked" };
+          at = new Date(
+            Math.max(at.getTime(), ...sources.map((s) => s.heldUntil())),
+          );
+          const quietEnd = at.getTime() + DRAIN_QUIET_MS;
+          for (let step = 0; at.getTime() < quietEnd; step += 1) {
+            expect(step).toBeLessThan(DRAIN_QUIET_TURN_CAP);
+            let busy = false;
+            for (const source of sources) {
+              // db-await-in-loop: one engine turn per source and quiet step
+              busy = (await source.turn()).type !== "idle" || busy;
+            }
+            if (busy) {
+              at = new Date(at.getTime() + DRAIN_TURN_GAP_MS);
+              continue;
+            }
+            const idleAt = at;
+            // db-await-in-loop: one read per source and idle step
+            const next = await Promise.all(
+              sources.map(
+                async (source) =>
+                  await nextParkedAttemptAfter(source.sourceId, idleAt),
+              ),
+            );
+            at = new Date(
+              Math.min(
+                ...next.map((attempt) => attempt?.getTime() ?? quietEnd),
+                at.getTime() + DAY_IN_MS / 4,
+                quietEnd,
+              ),
+            );
+          }
+          for (const source of sources) {
+            // db-await-in-loop: one set of reads per source
+            await source.verify();
+          }
+        },
+      ),
+      {
+        numRuns: 16,
+        examples: [
+          // A tip that yields every turn beside a due parked item and a
+          // textless row: all three take turns.
+          [
+            2,
+            [
+              ["ok", "ok"],
+              ["ok", "ok", "ok"],
+            ],
+            [],
+            "ok",
+            ["ok"],
+            [yielded(), yielded(), yielded(), yielded()],
+            1,
+            [[["ok"]], [], "ok", []],
+          ],
+          // A refused tip leaves the window unfinished and stays owed.
+          [
+            1,
+            [["ok", "ok", "ok"]],
+            [],
+            "missing",
+            [],
+            [yielded(), { type: "aged-tip" }, worked()],
+            1,
+            [[[]], [], "ok", []],
+          ],
+          // Two tips listed over several pages each, both sources yielding,
+          // one losing its lease mid-listing and one mid-fetch: the
+          // staged tip finishes before the other lists, no page is listed
+          // twice and every listed item ends stored or parked.
+          [
+            2,
+            [
+              ["ok", "once", "ok"],
+              ["ok", "missing", "ok"],
+            ],
+            ["ok"],
+            "ok",
+            ["ok"],
+            [
+              { type: "turn", publisher: { kind: "lease-lost", atRequest: 1 } },
+              yielded(),
+              { type: "turn", publisher: { kind: "lease-lost", atRequest: 0 } },
+              yielded(),
+              yielded(),
+              { type: "turn", publisher: { kind: "lease-lost", atRequest: 2 } },
+              yielded(),
+              yielded(),
+            ],
+            3,
+            [[["ok", "ok", "ok", "ok"], ["always"]], ["ok"], "once", []],
+          ],
+          // Late items in a settled tip, a re-walk that yields before them,
+          // and the tip leaves the window once its staged walk has expired.
+          [
+            2,
+            [["ok"], ["ok"]],
+            [],
+            "ok",
+            [],
+            [
+              worked(),
+              worked(),
+              worked(),
+              { type: "late-item" },
+              { type: "late-item" },
+              { type: "new-tip" },
+              yielded(),
+              yielded(),
+              { type: "aged-tip" },
+            ],
+            2,
+            [[["ok"], ["ok"]], [], "missing", []],
+          ],
+          // A hold longer than the tip window: the days that passed through
+          // it while no turn ran stay owed.
+          [
+            1,
+            [[], ["ok"]],
+            [],
+            "ok",
+            [],
+            [
+              {
+                type: "turn",
+                publisher: {
+                  kind: "refused",
+                  holdMs: 7 * DAY_IN_MS,
+                  atRequest: 0,
+                },
+              },
+              {
+                type: "turn",
+                publisher: { kind: "refused", holdMs: 60_000, atRequest: 0 },
+              },
+            ],
+            1,
+            [[["ok"]], [], "ok", []],
+          ],
+          // A week-long hold asked for in the middle of a walk.
+          [
+            3,
+            [["always", "ok"], ["once"], ["ok"]],
+            ["missing"],
+            "once",
+            ["once"],
+            [
+              {
+                type: "turn",
+                publisher: {
+                  kind: "refused",
+                  holdMs: 7 * DAY_IN_MS,
+                  atRequest: 1,
+                },
+              },
+              worked(),
+              { type: "restart" },
+              worked(),
+            ],
+            2,
+            [[["once", "ok"], ["ok"]], ["always"], "ok", ["missing"]],
+          ],
+        ],
+      },
+    );
+  },
+  propertyTestTimeout(120_000),
+);

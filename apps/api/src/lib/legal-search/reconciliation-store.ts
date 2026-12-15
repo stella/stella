@@ -52,6 +52,7 @@ import {
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
   RECONCILIATION_MAX_REVIVALS,
+  RECONCILIATION_OPEN_ITEM_STATUSES,
 } from "@/api/db/schema";
 import type { ReconciliationItemStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -75,6 +76,7 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
+import { isRecord } from "@/api/lib/type-guards";
 
 import {
   matchesReconciliationRevision,
@@ -102,8 +104,13 @@ const RECONCILIATION_TERMINAL_TRANSITIONS = defineScopedTransitions({
   key: "id",
   scope: [],
   stateColumn: "status",
-  edges: { parked: ["parked", "terminal"], terminal: ["terminal"] },
-  initial: ["parked"],
+  // An owed item was never tried: its first attempt parks or ends it.
+  edges: {
+    parked: ["parked", "terminal"],
+    terminal: ["terminal"],
+    owed: ["owed", "parked", "terminal"],
+  },
+  initial: ["parked", "owed"],
 });
 
 const legacyAnnualItems = (sourceId: SafeId<"caseLawSource">) =>
@@ -156,7 +163,7 @@ export const closeLegacyAnnualItems = async (
         items.map(({ id }) => id),
       )}`,
       options: {
-        from: ["parked", "terminal"],
+        from: ["parked", "terminal", "owed"],
         to: "terminal",
         set: {
           slice: sql`${RETIRED_ANNUAL_SLICE_PREFIX} || ${caseLawReconciliationItems.slice}`,
@@ -484,8 +491,8 @@ const writeReconciliationPartEvidence = async (
     where: sql`${plan.setWhere} AND ${identity}`,
     options:
       terminal === true
-        ? { from: ["parked"], to: "terminal", set: plan.set }
-        : { from: ["parked"], to: "parked", set: plan.set },
+        ? { from: ["parked", "owed"], to: "terminal", set: plan.set }
+        : { from: ["parked", "owed"], to: "parked", set: plan.set },
     // Publisher evidence is recorded under the source lease without a user actor.
     recordTransitionAuditEvent: () => undefined,
   });
@@ -1137,6 +1144,151 @@ export type ResolveReconciliationItemInput = ReconciliationLease & {
   payload: unknown;
 };
 
+/**
+ * One owed-item batch: payload bytes first, then rows. Each batch is its own
+ * transaction, so no transaction carries a whole listing's payload.
+ */
+export type OwedBatchLimits = { bytes: number; rows: number };
+
+export const OWED_BATCH_LIMITS: OwedBatchLimits = {
+  bytes: 8 * 1024 * 1024,
+  rows: 500,
+};
+
+/**
+ * Split owed items into batches in listing order. A batch closes before the
+ * item that would carry it past the byte bound, or at the row bound; an item
+ * larger than the byte bound is a batch of its own.
+ */
+export const owedReconciliationBatches = <T extends { payload: unknown }>(
+  items: readonly T[],
+  limits: OwedBatchLimits,
+): T[][] => {
+  const batches: T[][] = [];
+  let batch: T[] = [];
+  let bytes = 0;
+  for (const item of items) {
+    const size = Buffer.byteLength(JSON.stringify(item.payload));
+    if (
+      batch.length > 0 &&
+      (bytes + size > limits.bytes || batch.length >= limits.rows)
+    ) {
+      batches.push(batch);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(item);
+    bytes += size;
+  }
+  if (batch.length > 0) {
+    batches.push(batch);
+  }
+  return batches;
+};
+
+export type RecordOwedReconciliationItemsInput = Pick<
+  SourceReconciliation,
+  "revisionOf" | "revisionCompatibility"
+> & {
+  sourceId: SafeId<"caseLawSource">;
+  slice: string;
+  items: readonly { identityKey: string; payload: unknown }[];
+  now: Date;
+  listingObservedAt: Date;
+};
+
+/**
+ * Write one batch of what a proven listing named and nothing holds yet as
+ * owed: due at once, with no attempt spent. Insert-only: an identity that
+ * already has a row, in any status, keeps it. An owed row is true by itself
+ * once the listing is proven, so each batch commits on its own.
+ */
+export const recordOwedReconciliationItems = async (
+  tx: Pick<Transaction, "insert">,
+  {
+    sourceId,
+    slice,
+    items,
+    now,
+    listingObservedAt,
+    ...revision
+  }: RecordOwedReconciliationItemsInput,
+): Promise<number> => {
+  const [first, ...rest] = items.map(({ identityKey, payload }) => ({
+    id: createSafeId<"caseLawReconciliationItem">(),
+    sourceId,
+    slice,
+    identityKey,
+    payload,
+    payloadHash: reconciliationRevisionFingerprint(revision, payload),
+    status: RECONCILIATION_ITEM_STATUS.OWED,
+    attempts: 0,
+    nextAttemptAt: now,
+    listingObservedAt,
+  }));
+  if (first === undefined) {
+    return 0;
+  }
+  // audit: skip — ingestion bookkeeping for public source data
+  const inserted = await tx
+    .insert(caseLawReconciliationItems)
+    .values([first, ...rest])
+    .onConflictDoNothing({
+      target: [
+        caseLawReconciliationItems.sourceId,
+        caseLawReconciliationItems.identityKey,
+      ],
+    })
+    .returning({ id: caseLawReconciliationItems.id });
+  return inserted.length;
+};
+
+/**
+ * Identities per settlement read: one bound parameter each, well inside the
+ * protocol's 65,535. A listing within the walk's page ceiling fits one read.
+ */
+const SETTLEMENT_READ_KEYS = 30_000;
+
+/**
+ * Whether any of these listed identities has no item row: the settlement's
+ * read. Probes the unique (source, identity) index once per identity and
+ * stops at the first that is missing.
+ */
+export const hasUntrackedListedItem = async (
+  tx: Pick<Transaction, "execute">,
+  {
+    sourceId,
+    identityKeys,
+  }: { sourceId: SafeId<"caseLawSource">; identityKeys: readonly string[] },
+): Promise<boolean> => {
+  for (const keys of chunkItems(identityKeys, SETTLEMENT_READ_KEYS)) {
+    // db-await-in-loop: one read unless a listing passes the bound above
+    const result = await tx.execute(sql`
+      SELECT EXISTS (
+        SELECT 1
+        FROM unnest(ARRAY[${sql.join(
+          keys.map((key) => sql`${key}`),
+          sql`, `,
+        )}]::text[]) AS listed(identity_key)
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM ${caseLawReconciliationItems} AS item
+          WHERE item.source_id = ${sourceId}
+            AND item.identity_key = listed.identity_key
+        )
+      ) AS missing
+    `);
+    const row = executedRows(result).at(0);
+    if (!isRecord(row) || typeof row["missing"] !== "boolean") {
+      return panic("The settlement read returned no verdict");
+    }
+    if (row["missing"]) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** Only the listing revision actually consumed may leave the retry ledger. */
 export const resolveReconciliationItem = async (
   scopedDb: ScopedDb,
@@ -1242,10 +1394,10 @@ export const deferParkedSliceRetries = async (
             eq(caseLawReconciliationItems.sourceId, sourceId),
             eq(caseLawReconciliationItems.slice, slice),
             isNull(caseLawReconciliationItems.waitingOnPartHold),
-            eq(
-              caseLawReconciliationItems.status,
-              RECONCILIATION_ITEM_STATUS.PARKED,
-            ),
+            // Owed items wait too: they stay owed, with no attempt spent.
+            inArray(caseLawReconciliationItems.status, [
+              ...RECONCILIATION_OPEN_ITEM_STATUSES,
+            ]),
             // The new deadline comes from the retry clock, so milliseconds are exact.
             lt(
               caseLawReconciliationItems.nextAttemptAt,
@@ -1300,7 +1452,7 @@ const notWaitingOnActivePartHold = (sourceId: SafeId<"caseLawSource">) => {
   );
 };
 
-/** Parked items whose next attempt has come due, oldest due first. */
+/** Owed and parked items whose next attempt has come due, oldest due first. */
 export const selectDueReconciliationItems = async (
   scopedDb: ScopedDb,
   {
@@ -1335,10 +1487,9 @@ export const selectDueReconciliationItems = async (
                   `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
                 )
               : undefined,
-            eq(
-              caseLawReconciliationItems.status,
-              RECONCILIATION_ITEM_STATUS.PARKED,
-            ),
+            inArray(caseLawReconciliationItems.status, [
+              ...RECONCILIATION_OPEN_ITEM_STATUSES,
+            ]),
             // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- both sides are millisecond-precision JS Dates this module wrote and reads; a retry due within a microsecond of the cutoff simply comes due on the next turn
             lte(caseLawReconciliationItems.nextAttemptAt, now),
             notWaitingOnActivePartHold(sourceId),
@@ -1353,16 +1504,23 @@ export const selectDueReconciliationItems = async (
               : eq(caseLawReconciliationItems.slice, onlySlice),
           ),
         )
-        .orderBy(caseLawReconciliationItems.nextAttemptAt)
+        // Items due together, such as a listing's owed rows, go in the
+        // order they were written: ids are time-ordered.
+        .orderBy(
+          caseLawReconciliationItems.nextAttemptAt,
+          caseLawReconciliationItems.id,
+        )
         .limit(limit),
   );
 
 export type ReconciliationItemCounts = {
+  owed: number;
   parked: number;
   terminal: number;
 };
 
 const emptyCounts = (): ReconciliationItemCounts => ({
+  owed: 0,
   parked: 0,
   terminal: 0,
 });
@@ -1387,6 +1545,9 @@ export const countReconciliationItems = async (
   const counts = emptyCounts();
   for (const { status, total } of rows) {
     switch (status) {
+      case RECONCILIATION_ITEM_STATUS.OWED:
+        counts.owed = total;
+        break;
       case RECONCILIATION_ITEM_STATUS.PARKED:
         counts.parked = total;
         break;
@@ -1568,7 +1729,8 @@ export const refreshTrackedReconciliationItems = async (
             payloadHash: sql`incoming.payload_hash`,
             payload: sql`CASE WHEN incoming.replace_payload THEN incoming.payload ELSE tracked.payload END`,
             listingObservedAt: sql`greatest(tracked.listing_observed_at, ${listingObservedAt}::timestamptz)`,
-            status: sql`CASE WHEN incoming.reschedule THEN 'parked' ELSE tracked.status END`,
+            // A never-tried item stays owed: a new revision is no failure.
+            status: sql`CASE WHEN incoming.reschedule AND tracked.status <> ${RECONCILIATION_ITEM_STATUS.OWED} THEN 'parked' ELSE tracked.status END`,
             attempts: sql`CASE WHEN incoming.restart_part THEN 0 ELSE tracked.attempts END`,
             revivalCount: sql`CASE WHEN incoming.revived AND tracked.status = 'terminal' THEN tracked.revival_count + 1 ELSE tracked.revival_count END`,
             nextAttemptAt: sql`CASE WHEN incoming.reschedule THEN ${now}::timestamptz ELSE tracked.next_attempt_at END`,
@@ -1756,7 +1918,10 @@ export const countTerminalReconciliationItemsBySlice = async (
 
 /** Items one slice tracks, by status. */
 export type TrackedReconciliationItemCounts = {
+  /** Waiting on an attempt of their own: owed or parked. */
   parked: number;
+  /** Of those, never tried. */
+  owed: number;
   terminal: number;
 };
 
@@ -1768,8 +1933,8 @@ export const countTrackedReconciliationItems = async (
   scopedDb: ScopedDb,
   { sourceId, slice }: { sourceId: SafeId<"caseLawSource">; slice: string },
 ): Promise<TrackedReconciliationItemCounts> => {
-  const countOf = (status: ReconciliationItemStatus) =>
-    sql<number>`count(*) filter (where ${caseLawReconciliationItems.status} = ${status})`.mapWith(
+  const countOf = (statuses: readonly ReconciliationItemStatus[]) =>
+    sql<number>`count(*) filter (where ${inArray(caseLawReconciliationItems.status, [...statuses])})`.mapWith(
       Number,
     );
   // One aggregate row, whatever the slice holds.
@@ -1777,8 +1942,9 @@ export const countTrackedReconciliationItems = async (
     async (tx) =>
       await tx
         .select({
-          parked: countOf(RECONCILIATION_ITEM_STATUS.PARKED),
-          terminal: countOf(RECONCILIATION_ITEM_STATUS.TERMINAL),
+          parked: countOf(RECONCILIATION_OPEN_ITEM_STATUSES),
+          owed: countOf([RECONCILIATION_ITEM_STATUS.OWED]),
+          terminal: countOf([RECONCILIATION_ITEM_STATUS.TERMINAL]),
         })
         .from(caseLawReconciliationItems)
         .where(

@@ -528,6 +528,55 @@ test("a non-publication source with only a failed slice reports reconciliation s
   }
 });
 
+test("an unread slice and never-tried items read as owed, not failed and not as a read in 1970", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const checkedAt = minutesAgo(5);
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: "owed-status-fixture",
+    name: "owed status fixture",
+  });
+  try {
+    await db.insert(caseLawCoverageSlices).values([
+      // Listed and proven: owes the items below.
+      { sourceId, slice: "2026-12-13", reported: 2, collected: 0, checkedAt },
+      // Owed a listing that no walk has finished.
+      {
+        sourceId,
+        slice: "2026-12-14",
+        walkError: "listing unfinished",
+        checkedAt: new Date(0),
+      },
+    ]);
+    await db.insert(caseLawReconciliationItems).values(
+      ["document:owed-1", "document:owed-2"].map((identityKey) => ({
+        sourceId,
+        slice: "2026-12-13",
+        identityKey,
+        payload: {},
+        status: RECONCILIATION_ITEM_STATUS.OWED,
+        attempts: 0,
+        nextAttemptAt: checkedAt,
+      })),
+    );
+    expect(
+      (await readStatus()).sources.find(
+        ({ name }) => name === "owed status fixture",
+      )?.reconciliation,
+    ).toMatchObject({
+      slices: 1,
+      shortSlices: 1,
+      failedSlices: 0,
+      unreadSlices: 1,
+      owed: 2,
+      parked: 0,
+      lastCheckedAt: checkedAt.toISOString(),
+    });
+  } finally {
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
 test("the fleet event estimate is labelled and follows table statistics", async () => {
   await db.execute(sql`ANALYZE case_law_ingestion_events`);
   const report = await readStatus();

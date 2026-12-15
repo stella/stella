@@ -303,6 +303,7 @@ export const CORPUS_SAMPLE_READER_SELECT_COLUMNS = {
  */
 export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "config",
+  "reconciliation_attempts",
   "sync_cursor",
   "last_sync_at",
   "last_complete_listing_at",

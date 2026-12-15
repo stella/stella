@@ -62,6 +62,7 @@ import {
   runReconciliationWorkUnit,
   type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import { createReconciliationLoadGovernorRuntime } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
@@ -1603,6 +1604,10 @@ export const runCaseLawIngest = async (
     }
     const fetchDelayMs = LEGAL_ATLAS_RUNNER_ENV.reconciliationFetchDelayMs;
     const reconcilable: ReconciliationSource[] = [];
+    // One governor for every source's walks and owed-item batches: the turns
+    // are serial, and the database they read and write is shared.
+    const { admitOwedBatch, listingAdmission } =
+      createReconciliationLoadGovernorRuntime(ingestionDb);
     let nextExpirySweep = 0;
     const expire = async () => {
       const at = new Date();
@@ -1624,12 +1629,21 @@ export const runCaseLawIngest = async (
       // walk threw is held out of that source's selection order until its
       // retry comes due, so it cannot be handed back on every turn.
       const sliceRetries: SliceRetrySchedule = new Map();
+      // When this source's previous turn began in this process, so each turn
+      // logs the rotation it waited.
+      let previousTurnAtMs: number | undefined;
       reconcilable.push({
         adapterKey,
         runWorkUnit: async () => {
           const sleep = async (ms: number) => {
             await Bun.sleep(ms);
           };
+          const turnAtMs = Temporal.Now.instant().epochMilliseconds;
+          const sinceLastTurnMs =
+            previousTurnAtMs === undefined
+              ? undefined
+              : turnAtMs - previousTurnAtMs;
+          previousTurnAtMs = turnAtMs;
           const outcome = await runReconciliationWorkUnit({
             adapterKey,
             sourceId: source.id,
@@ -1637,6 +1651,7 @@ export const runCaseLawIngest = async (
             reparseStoredRaw: adapter?.reparseStoredRaw,
             scopedDb: backfillDb,
             now: () => new Date(),
+            sinceLastTurnMs,
             fetchDelayMs,
             sleep,
             sliceRetries,
@@ -1644,6 +1659,8 @@ export const runCaseLawIngest = async (
             databaseWindowMs:
               LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
               BACKFILL_DEADLINE_TRANSACTION_GRACE_MS,
+            admitOwedBatch,
+            listingAdmission,
             admitTurn: async ({ signal, run }) => {
               await expire();
               return await run({

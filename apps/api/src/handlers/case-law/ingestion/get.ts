@@ -42,6 +42,10 @@ import {
   adapterParkOf,
   readAdapterFailureRunsIn,
 } from "@/api/handlers/case-law/ingestion/adapter-park";
+import {
+  SLICE_LISTING_UNFINISHED,
+  SLICE_NEVER_READ_AT,
+} from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -77,7 +81,11 @@ type SourceReconciliationStatus = {
   shortSlices: number;
   /** Active slices whose last listing walk failed, including unsurveyed ones. */
   failedSlices: number;
-  /** Listed decisions awaiting another attempt. */
+  /** Slices owed a listing that no walk has finished yet; not failed. */
+  unreadSlices: number;
+  /** Listed decisions never tried yet: owed, not failed. */
+  owed: number;
+  /** Listed decisions awaiting another attempt after a failed one. */
   parked: number;
   /** Listed decisions the retry schedule gave up on; accounted for, not held. */
   terminal: number;
@@ -209,7 +217,9 @@ type SourceAggregate = {
   slices: number;
   shortSlices: number;
   failedSlices: number;
+  unreadSlices: number;
   lastCheckedAt: string | null;
+  owed: number;
   parked: number;
   terminal: number;
   pendingRemovals: number;
@@ -236,7 +246,9 @@ const emptyAggregate = (): SourceAggregate => ({
   slices: 0,
   shortSlices: 0,
   failedSlices: 0,
+  unreadSlices: 0,
   lastCheckedAt: null,
+  owed: 0,
   parked: 0,
   terminal: 0,
   pendingRemovals: 0,
@@ -306,6 +318,9 @@ export const reconciliationCountsQuery = (
   const splits = alias(caseLawCoverageSlices, "retry_publication_splits");
   const counts = db
     .select({
+      owed: sql<number>`count(*) filter (where ${caseLawReconciliationItems.status} = ${RECONCILIATION_ITEM_STATUS.OWED})::int`.as(
+        "owed",
+      ),
       parked:
         sql<number>`count(*) filter (where ${caseLawReconciliationItems.status} = ${RECONCILIATION_ITEM_STATUS.PARKED})::int`.as(
           "parked",
@@ -352,6 +367,7 @@ export const reconciliationCountsQuery = (
   return db
     .select({
       sourceId: caseLawSources.id,
+      owed: counts.owed,
       parked: counts.parked,
       terminal: counts.terminal,
       pendingRemovals: removalCounts.pendingRemovals,
@@ -414,6 +430,7 @@ const applyReconciliationCounts = (
   aggregate: SourceAggregate,
   row: ReconciliationCountsRow,
 ) => {
+  aggregate.owed = row.owed;
   aggregate.parked = row.parked;
   aggregate.terminal = row.terminal;
   aggregate.pendingRemovals = row.pendingRemovals;
@@ -491,9 +508,13 @@ const reconciliationCoverageQuery = async (
       // is counted under `failedSlices` alone.
       slices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.reported} is not null)::int`,
       shortSlices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.collected} < ${caseLawCoverageSlices.reported})::int`,
-      failedSlices: sql<number>`count(distinct ${range}) filter (where ${failureMarker} or ${caseLawCoverageSlices.walkError} is not null)::int`,
+      // A slice whose listing no walk has finished is owed, not failed.
+      failedSlices: sql<number>`count(distinct ${range}) filter (where ${failureMarker} or (${caseLawCoverageSlices.walkError} is not null and ${caseLawCoverageSlices.walkError} <> ${SLICE_LISTING_UNFINISHED}))::int`,
+      unreadSlices: sql<number>`count(*) filter (where ${caseLawCoverageSlices.walkError} = ${SLICE_LISTING_UNFINISHED})::int`,
+      // The never-read stamp is a scheduling value, not a time anything was read.
       lastCheckedAt: max(sql`case when ${recheck}
         then coalesce(${caseLawCoverageSlices.proofObservedAt}, ${caseLawCoverageSlices.checkedAt})
+        when ${caseLawCoverageSlices.checkedAt} <= ${SLICE_NEVER_READ_AT.toISOString()}::timestamptz then null
         else ${caseLawCoverageSlices.checkedAt} end`).mapWith(
         caseLawCoverageSlices.checkedAt,
       ),
@@ -681,6 +702,7 @@ const readSourceAggregates = async ({
     aggregate.slices = row.slices;
     aggregate.shortSlices = row.shortSlices;
     aggregate.failedSlices = row.failedSlices;
+    aggregate.unreadSlices = row.unreadSlices;
     aggregate.lastCheckedAt = row.lastCheckedAt?.toISOString() ?? null;
   }
   for (const row of reconciliationCounts) {
@@ -752,6 +774,8 @@ export const getIngestionStatus = async (
       const reconciliation: SourceReconciliationStatus | null =
         aggregate.slices === 0 &&
         aggregate.failedSlices === 0 &&
+        aggregate.unreadSlices === 0 &&
+        aggregate.owed === 0 &&
         aggregate.parked === 0 &&
         aggregate.terminal === 0 &&
         aggregate.pendingRemovals === 0 &&
@@ -763,6 +787,8 @@ export const getIngestionStatus = async (
               slices: aggregate.slices,
               shortSlices: aggregate.shortSlices,
               failedSlices: aggregate.failedSlices,
+              unreadSlices: aggregate.unreadSlices,
+              owed: aggregate.owed,
               parked: aggregate.parked,
               terminal: aggregate.terminal,
               pendingRemovals: aggregate.pendingRemovals,

@@ -64,15 +64,41 @@ export const readPublicationCoverageRows = async (
     50_000,
   );
 
+/**
+ * A row as this module writes it. `checkedAt` is required: the column's
+ * database default is another clock than the engine's, which every staleness
+ * read compares against, so no write here may fall back to it.
+ */
+type CoverageSliceRow = typeof caseLawCoverageSlices.$inferInsert & {
+  checkedAt: Date;
+};
+
+/** The one insert of this module's rows. */
+const insertCoverageRows = (
+  tx: Pick<Transaction, "insert">,
+  rows: readonly [CoverageSliceRow, ...CoverageSliceRow[]],
+) =>
+  // audit: skip — crawl bookkeeping, not a user action
+  tx.insert(caseLawCoverageSlices).values([...rows]);
+
+/**
+ * The stamp of a slice that is owed but has not been read: older than every
+ * staleness and retry rest, this code's and the code before it, which reads
+ * `checkedAt` alone. Such a slice is due at once; only a failed read rests.
+ */
+export const SLICE_NEVER_READ_AT = new Date(0);
+
 export type RecordSliceCoverageInput = {
   sourceId: SafeId<"caseLawSource">;
   coverage: SliceCoverage;
   proofObservedAt?: Date | undefined;
+  /** On the engine's clock, the one its staleness reads compare against. */
+  checkedAt: Date;
 };
 
 export const recordSliceCoverage = async (
   scopedDb: ScopedDb,
-  { sourceId, coverage, proofObservedAt }: RecordSliceCoverageInput,
+  { sourceId, coverage, proofObservedAt, checkedAt }: RecordSliceCoverageInput,
 ): Promise<void> => {
   await scopedDb(async (tx) => {
     // audit: skip — crawl bookkeeping, not a user action
@@ -80,25 +106,24 @@ export const recordSliceCoverage = async (
       reported: coverage.reported,
       collected: coverage.collected,
       proofObservedAt,
-      checkedAt: proofObservedAt ?? sql`now()`,
+      checkedAt: proofObservedAt ?? checkedAt,
       // A slice that lists again is no longer failed, whatever it was.
       walkError: null,
     });
-    await tx
-      .insert(caseLawCoverageSlices)
-      .values({
+    await insertCoverageRows(tx, [
+      {
         id: createSafeId<"caseLawCoverageSlice">(),
         sourceId,
         slice: coverage.slice,
         reported: coverage.reported,
         collected: coverage.collected,
         proofObservedAt,
-        checkedAt: proofObservedAt,
-      })
-      .onConflictDoUpdate({
-        target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
-        ...write,
-      });
+        checkedAt: proofObservedAt ?? checkedAt,
+      },
+    ]).onConflictDoUpdate({
+      target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
+      ...write,
+    });
   });
 };
 
@@ -107,10 +132,11 @@ export type RecordSliceWalkFailureInput = {
   slice: string;
   /** Why the walk failed, as the retry arm and an operator will read it. */
   walkError: string;
+  /** When the walk failed, on the engine's clock; the retry rest counts from it. */
+  checkedAt: Date;
   /** A stopped owner's cleanup must not replace a newer owner's observation. */
   protectNewerThan?: Date | undefined;
   publicationAttempt?: {
-    failedAt: Date;
     listingTimedOut: boolean;
     wideListing: boolean;
   };
@@ -132,6 +158,7 @@ export const recordSliceWalkFailure = async (
     slice,
     sourceId,
     walkError,
+    checkedAt: failedAt,
     protectNewerThan,
     publicationAttempt,
   }: RecordSliceWalkFailureInput,
@@ -140,9 +167,8 @@ export const recordSliceWalkFailure = async (
     // The marker keeps the first failure time, last attempt and timeout
     // streak. A newer successful proof supersedes it.
     const markerSlice = publicationRecheckKey(slice);
-    const failedAt = publicationAttempt?.failedAt;
     const read =
-      failedAt === undefined
+      publicationAttempt === undefined
         ? undefined
         : await readBounded(
             tx
@@ -189,43 +215,116 @@ export const recordSliceWalkFailure = async (
       collected: sql`coalesce(excluded.collected, ${caseLawCoverageSlices.collected})`,
       proofObservedAt: sql`coalesce(excluded.proof_observed_at, ${caseLawCoverageSlices.proofObservedAt})`,
     });
-    await tx
-      .insert(caseLawCoverageSlices)
-      .values([
-        {
-          id: createSafeId<"caseLawCoverageSlice">(),
-          sourceId,
-          slice,
-          reported: null,
-          collected: null,
-          walkError: needsWiderBudget ? widerBudgetReason : walkError,
-          checkedAt: proofAt ?? failedAt,
-        },
-        ...(failedAt === undefined
-          ? []
-          : [
-              {
-                id: createSafeId<"caseLawCoverageSlice">(),
-                sourceId,
-                slice: markerSlice,
-                reported: timeouts,
-                collected: timeouts,
-                checkedAt: active?.checkedAt ?? failedAt,
-                proofObservedAt: failedAt,
-              },
-            ]),
-      ])
-      .onConflictDoUpdate({
-        target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
-        ...write,
-        ...(protectNewerThan === undefined
-          ? {}
-          : {
-              setWhere: sql`${caseLawCoverageSlices.checkedAt} <= ${protectNewerThan.toISOString()}::timestamptz`,
-            }),
-      });
+    await insertCoverageRows(tx, [
+      {
+        id: createSafeId<"caseLawCoverageSlice">(),
+        sourceId,
+        slice,
+        reported: null,
+        collected: null,
+        walkError: needsWiderBudget ? widerBudgetReason : walkError,
+        checkedAt: proofAt ?? failedAt,
+      },
+      ...(publicationAttempt === undefined
+        ? []
+        : [
+            {
+              id: createSafeId<"caseLawCoverageSlice">(),
+              sourceId,
+              slice: markerSlice,
+              reported: timeouts,
+              collected: timeouts,
+              checkedAt: active?.checkedAt ?? failedAt,
+              proofObservedAt: failedAt,
+            },
+          ]),
+    ]).onConflictDoUpdate({
+      target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
+      ...write,
+      ...(protectNewerThan === undefined
+        ? {}
+        : {
+            setWhere: sql`${caseLawCoverageSlices.checkedAt} <= ${protectNewerThan.toISOString()}::timestamptz`,
+          }),
+    });
     return needsWiderBudget;
   });
+
+/** The walk error of a slice whose last walk stopped before it finished. */
+export const SLICE_LISTING_UNFINISHED = "listing unfinished";
+
+/**
+ * Record that a slice's walk stopped before it finished. The marker keeps the
+ * slice owed after its staged walk expires and after it leaves the tip window,
+ * where the retry arm owns it like a failed slice. The slice has not been read
+ * to its end, so it takes {@link SLICE_NEVER_READ_AT} and is due at once;
+ * counts stay as an earlier walk left them, and a walk that lists the slice
+ * clears the marker.
+ */
+export const recordSliceUnfinished = async (
+  scopedDb: ScopedDb,
+  { sourceId, slice }: { sourceId: SafeId<"caseLawSource">; slice: string },
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    const write = replayWrite(caseLawCoverageSlices, {
+      walkError: SLICE_LISTING_UNFINISHED,
+      checkedAt: SLICE_NEVER_READ_AT,
+    });
+    await insertCoverageRows(tx, [
+      {
+        id: createSafeId<"caseLawCoverageSlice">(),
+        sourceId,
+        slice,
+        reported: null,
+        collected: null,
+        walkError: SLICE_LISTING_UNFINISHED,
+        checkedAt: SLICE_NEVER_READ_AT,
+      },
+    ]).onConflictDoUpdate({
+      target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
+      ...write,
+    });
+  });
+};
+
+/**
+ * Give each owed slice without a row one marked unfinished: a tip the first
+ * time it is owed, or a slice that passed through the tip window while no turn
+ * ran. One that is below the window before a walk finishes is then owed by the
+ * retry arm rather than lost above the sweep's frontier. Nothing has read
+ * these slices, so they take {@link SLICE_NEVER_READ_AT}. Slices that already
+ * have a row keep it untouched.
+ */
+export const recordSlicesOwed = async (
+  scopedDb: ScopedDb,
+  {
+    sourceId,
+    slices,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    slices: readonly string[];
+  },
+): Promise<void> => {
+  const [first, ...rest] = slices.map((slice) => ({
+    id: createSafeId<"caseLawCoverageSlice">(),
+    sourceId,
+    slice,
+    reported: null,
+    collected: null,
+    walkError: SLICE_LISTING_UNFINISHED,
+    checkedAt: SLICE_NEVER_READ_AT,
+  }));
+  if (first === undefined) {
+    return;
+  }
+  await scopedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    await insertCoverageRows(tx, [first, ...rest]).onConflictDoNothing({
+      target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
+    });
+  });
+};
 
 /** What is left of the day's document requests for a whole-source slice. */
 export const documentRequestsLeft = ({

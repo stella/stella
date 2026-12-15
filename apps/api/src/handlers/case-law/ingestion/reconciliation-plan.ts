@@ -381,10 +381,36 @@ export type SelectReconciliationWorkUnitInput = {
   hasDueTextlessDetailRechecks?: boolean | undefined;
   /** Tip-window slices, newest first. */
   tipSlices: readonly string[];
-  drainingTip?: string | undefined;
   tipCadence?: SourceSliceWalk["tipCadence"];
-  /** When each tip slice was last walked; absent means never. */
+  /**
+   * When each tip slice was last read; absent means never. An owed slice no
+   * walk has finished carries `SLICE_NEVER_READ_AT`, so it reads as stale.
+   */
   tipCheckedAt: ReadonlyMap<string, Date>;
+  /**
+   * The source's one staged walk, which its owning candidate resumes. While it
+   * exists no other candidate may read a listing.
+   */
+  pendingWalk?:
+    { slice: string; reason: SliceWalkReason | "parked-retries" } | undefined;
+  /**
+   * Whether a parked retry verifies against a fresh listing, which makes it
+   * listing work. Fixed by the source's adapter.
+   */
+  parkedRetriesReadListing: boolean;
+  /**
+   * The shared load governor holds listing work: no candidate that reads a
+   * listing is due, the staged walk's owner included, so no page is read, no
+   * row locked and no publisher asked until the hold ends. Work that reads no
+   * listing keeps its turns.
+   */
+  listingHeld?: boolean | undefined;
+  /**
+   * When each candidate last took a turn, keyed by `RECONCILIATION_CANDIDATE`
+   * or `tipCandidateKey`. Absent means never; with no map at all every
+   * candidate ties and the order below decides.
+   */
+  attempts?: ReadonlyMap<string, number> | undefined;
   /** The oldest eligible publication retry that requires the wider listing budget. */
   wideRetrySlice?: string | undefined;
   /**
@@ -436,97 +462,206 @@ export type FailedSliceCandidate = {
   checkedAt: Date;
 };
 
+/** Keys under which `attempts` records the kinds of owed work. */
+export const RECONCILIATION_CANDIDATE = {
+  PARKED_RETRIES: "parked-retries",
+  HISTORY: "history",
+  TEXTLESS_DETAIL_RECHECKS: "textless-detail-rechecks",
+} as const;
+
+/** Each tip slice is a candidate of its own. */
+export const tipCandidateKey = (slice: string): string => `tip:${slice}`;
+
+type Candidate = {
+  key: string;
+  unit: Exclude<ReconciliationWorkUnit, { type: "idle" }>;
+};
+
 /**
- * The next work unit, in a fixed priority order:
+ * The next work unit and the candidate it serves. Every kind of owed work
+ * that is due is a candidate: due parked retries, each due tip slice, the
+ * history (below), and due textless rechecks. The one whose last attempt
+ * finished longest ago goes next, and an attempt counts whatever its result.
+ * Nothing due is therefore passed over more often than there are other
+ * candidates. Never-attempted work ties first; ties keep the order of the
+ * list above, so without `attempts` it is a fixed priority order.
  *
- *  1. parked retries that have come due — the cheapest work there is, since
- *     the listing payload is already stored and no listing walk is needed;
- *  2. the tip, where the publisher is still adding to slices and a miss is
- *     both most likely and most visible;
- *  3. a whole-source slice whose last walk left untracked decisions owed:
- *     after the tip, so the tip keeps its share, and without waiting its day,
- *     so a backlog drains in a stated number of walks;
- *  4. slices known to be short and gone stale — the ledger's own backlog;
- *  5. a slice whose last walk failed and has rested its day: ahead of new
- *     history because it is history already reached, and a publisher fix or
- *     an adapter release should show within a day rather than after the
- *     sweep;
- *  6. history never surveyed at all, newest first;
- *  7. a slice that settled long enough ago that its ledger row is no longer
- *     evidence of anything — the only work that re-does work.
+ * The staged walk belongs to the candidate that owns its slice, which
+ * resumes it. A tip is due once stale, which an unfinished tip is at once, or
+ * while it owns the staged walk; among tips the never-walked, then the oldest-checked,
+ * then the newest slice breaks a tie.
  *
- * Anything else is idle. The order is deliberately not round-robin between
- * these: history is unbounded and the tip is not, so a sweep that competed
- * with the tip on equal terms would let fresh misses age behind old ones.
- *
- * The recheck sits last for the same reason it exists at all. It is the only
- * unit that walks a slice nothing is known to owe, so it must never displace
- * a slice something is: reaching it means the source is surveyed to its first
- * slice, its tip is fresh and its backlog is empty. Idle turns become slow
- * verification, and a source with real work never spends a turn on it.
+ * History is one candidate, so its unbounded length cannot crowd out the
+ * tip. Inside it the order is fixed: the staged walk of a slice outside the
+ * tip window, a publication retry that needs the wide budget, a whole-source
+ * backlog, stale short slices, a failed slice rested for its day, the sweep
+ * newest first, and last a settled slice whose row has gone old. The recheck
+ * is the only walk of a slice nothing is known to owe, so it waits until
+ * history owes nothing else.
  */
-export const selectReconciliationWorkUnit = ({
+export const selectReconciliationCandidate = (
+  input: SelectReconciliationWorkUnitInput,
+): {
+  unit: ReconciliationWorkUnit;
+  candidate: string | undefined;
+  due: readonly string[];
+  /** Due listing work held back behind another candidate's staged walk. */
+  blocked: readonly string[];
+} => {
+  const {
+    attempts,
+    hasDueParkedItems,
+    hasDueTextlessDetailRechecks,
+    now,
+    pendingWalk,
+    slicesHeldForRetry,
+    staleAfterMs,
+    tipCadence,
+    tipCheckedAt,
+    tipSlices,
+  } = input;
+  const candidates: Candidate[] = [];
+  if (hasDueParkedItems || pendingWalk?.reason === "parked-retries") {
+    candidates.push({
+      key: RECONCILIATION_CANDIDATE.PARKED_RETRIES,
+      unit: { type: "parked-retries" },
+    });
+  }
+  const walkReason = (slice: string) =>
+    pendingWalk?.slice === slice && pendingWalk.reason !== "parked-retries"
+      ? pendingWalk.reason
+      : undefined;
+  const checkedAtMs = (slice: string) =>
+    tipCheckedAt.get(slice)?.getTime() ?? Number.NEGATIVE_INFINITY;
+  // A 140-day window otherwise consumes 140 turns every day. A tiered source
+  // revisits the first week daily, the rest of the first four weeks weekly
+  // and older dates monthly. A first walk is always due.
+  const staleBefore = (age: number) =>
+    now.getTime() -
+    (tipCadence === "tiered" && age >= 7
+      ? (age < 28 ? 7 : 30) * staleAfterMs
+      : staleAfterMs);
+  // An unfinished tip reads as stale at once. A failed one is stamped when it
+  // failed, so it rests until stale: as long as the failed-slice arm rests one
+  // below the window.
+  const dueTips = tipSlices
+    .filter(
+      (slice, age) =>
+        !slicesHeldForRetry.has(slice) &&
+        (walkReason(slice) !== undefined ||
+          checkedAtMs(slice) < staleBefore(age)),
+    )
+    .toSorted(
+      (left, right) =>
+        checkedAtMs(left) - checkedAtMs(right) ||
+        compareSlicesDescending(left, right),
+    );
+  for (const slice of dueTips) {
+    candidates.push({
+      key: tipCandidateKey(slice),
+      unit: {
+        type: "slice",
+        slice,
+        reason: walkReason(slice) ?? SLICE_WALK_REASON.TIP,
+      },
+    });
+  }
+  const history = historyUnit(input);
+  if (history !== undefined) {
+    candidates.push({ key: RECONCILIATION_CANDIDATE.HISTORY, unit: history });
+  }
+  if (hasDueTextlessDetailRechecks === true) {
+    candidates.push({
+      key: RECONCILIATION_CANDIDATE.TEXTLESS_DETAIL_RECHECKS,
+      unit: { type: "textless-detail-rechecks" },
+    });
+  }
+  // While a walk is staged only its owner reads a listing, so no page is asked
+  // for that the source's one staging slot could not keep. Work that needs no
+  // listing keeps taking turns beside it.
+  const owner = walkOwnerOf(pendingWalk, tipSlices);
+  const eligible = candidates.filter(({ key, unit }) => {
+    if (!readsListing(unit, input.parkedRetriesReadListing)) {
+      return true;
+    }
+    if (input.listingHeld === true) {
+      return false;
+    }
+    return owner === undefined || key === owner;
+  });
+  const lastAttempt = (key: string) =>
+    attempts?.get(key) ?? Number.NEGATIVE_INFINITY;
+  let chosen: Candidate | undefined;
+  for (const candidate of eligible) {
+    if (
+      chosen === undefined ||
+      lastAttempt(candidate.key) < lastAttempt(chosen.key)
+    ) {
+      chosen = candidate;
+    }
+  }
+  const due = eligible.map(({ key }) => key);
+  const blocked = candidates.flatMap(({ key }) =>
+    due.includes(key) ? [] : [key],
+  );
+  return chosen === undefined
+    ? { unit: { type: "idle" }, candidate: undefined, due, blocked }
+    : { unit: chosen.unit, candidate: chosen.key, due, blocked };
+};
+
+/** The candidate that resumes the staged walk, if there is one. */
+const walkOwnerOf = (
+  walk: SelectReconciliationWorkUnitInput["pendingWalk"],
+  tipSlices: readonly string[],
+): string | undefined => {
+  if (walk === undefined) {
+    return undefined;
+  }
+  if (walk.reason === "parked-retries") {
+    return RECONCILIATION_CANDIDATE.PARKED_RETRIES;
+  }
+  return tipSlices.includes(walk.slice)
+    ? tipCandidateKey(walk.slice)
+    : RECONCILIATION_CANDIDATE.HISTORY;
+};
+
+/** Whether a unit asks the publisher for a listing. */
+export const readsListing = (
+  unit: ReconciliationWorkUnit,
+  parkedRetriesReadListing: boolean,
+): boolean =>
+  unit.type === "slice" ||
+  (unit.type === "parked-retries" && parkedRetriesReadListing);
+
+export const selectReconciliationWorkUnit = (
+  input: SelectReconciliationWorkUnitInput,
+): ReconciliationWorkUnit => selectReconciliationCandidate(input).unit;
+
+const historyUnit = ({
   failedCandidate,
   failedRetryAfterMs,
-  hasDueParkedItems,
-  hasDueTextlessDetailRechecks,
   now,
+  pendingWalk,
   recheckAfterMs,
   recheckCandidate,
   slicesHeldForRetry,
-  staleAfterMs,
   sweepSlice,
-  tipCheckedAt,
-  tipCadence,
   tipSlices,
-  drainingTip,
   unsettledShortSlices,
   wholeSourceBacklog,
   wideRetrySlice,
-}: SelectReconciliationWorkUnitInput): ReconciliationWorkUnit => {
-  if (hasDueParkedItems) {
-    return { type: "parked-retries" };
-  }
-
-  const dueTipSlices = tipSlices.filter((slice, age) => {
-    if (slicesHeldForRetry.has(slice)) {
-      return false;
-    }
-    const checkedAt = tipCheckedAt.get(slice);
-    // A 140-day window otherwise consumes 140 turns every day. Revisit
-    // the first week daily, the rest of the first four weeks weekly and
-    // older dates monthly. A first walk is always due.
-    const interval =
-      tipCadence === "tiered" && age >= 7
-        ? (age < 28 ? 7 : 30) * staleAfterMs
-        : staleAfterMs;
-    return (
-      checkedAt === undefined || checkedAt.getTime() < now.getTime() - interval
-    );
-  });
-  // Never walked sorts before anything walked, and among equals the newer
-  // slice wins: the tip is where the publisher is still writing.
-  const oldestTipSlice = dueTipSlices
-    .map((slice) => ({
-      slice,
-      checkedAtMs:
-        tipCheckedAt.get(slice)?.getTime() ?? Number.NEGATIVE_INFINITY,
-    }))
-    .toSorted(
-      (left, right) =>
-        // An expired proof never stamps coverage. Give the other due tips
-        // their ordinary priority before restarting that unfinished listing.
-        (left.slice === drainingTip ? 1 : 0) -
-          (right.slice === drainingTip ? 1 : 0) ||
-        left.checkedAtMs - right.checkedAtMs ||
-        compareSlicesDescending(left.slice, right.slice),
-    )
-    .at(0);
-  if (oldestTipSlice !== undefined) {
+}: SelectReconciliationWorkUnitInput):
+  Exclude<ReconciliationWorkUnit, { type: "idle" }> | undefined => {
+  if (
+    pendingWalk !== undefined &&
+    pendingWalk.reason !== "parked-retries" &&
+    !tipSlices.includes(pendingWalk.slice) &&
+    !slicesHeldForRetry.has(pendingWalk.slice)
+  ) {
     return {
       type: "slice",
-      slice: oldestTipSlice.slice,
-      reason: SLICE_WALK_REASON.TIP,
+      slice: pendingWalk.slice,
+      reason: pendingWalk.reason,
     };
   }
 
@@ -606,9 +741,5 @@ export const selectReconciliationWorkUnit = ({
     };
   }
 
-  if (hasDueTextlessDetailRechecks === true) {
-    return { type: "textless-detail-rechecks" };
-  }
-
-  return { type: "idle" };
+  return undefined;
 };

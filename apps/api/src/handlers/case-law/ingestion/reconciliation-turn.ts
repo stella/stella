@@ -137,6 +137,12 @@ const reconciliationTurnResult = async <T>(
 type BoundedTurnOptions<T> = {
   adapterKey: string;
   sourceId: SafeId<"caseLawSource">;
+  /**
+   * The time since this source's previous turn began: one rotation of the
+   * runner's loop. Work held behind a staged walk waits whole rotations, so
+   * the turn log carries it to be watched.
+   */
+  sinceLastTurnMs?: number | undefined;
   nowMs?: (() => number) | undefined;
   workWindowMs: number;
   settlementWindowMs: number;
@@ -155,6 +161,7 @@ type BoundedTurnOptions<T> = {
 export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
   adapterKey,
   sourceId,
+  sinceLastTurnMs,
   nowMs = () => Temporal.Now.instant().epochMilliseconds,
   workWindowMs,
   settlementWindowMs,
@@ -203,6 +210,7 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     ...loggedTurnCounts(counts),
     durationMs: nowMs() - startedAtMs,
     sinceProgressMs: nowMs() - lastProgressAtMs,
+    sinceLastTurnMs,
   });
   const stop = (type: ReconciliationTurnStop["type"]) => {
     if (finished.signal.aborted) {
