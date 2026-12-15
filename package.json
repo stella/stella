@@ -275,7 +275,7 @@
     "@silurus/ooxml": "0.91.2",
     "@stll/aho-corasick": "2.0.3",
     "@stll/aho-corasick-wasm": "2.0.3",
-    "@stll/anonymize": "4.0.0",
+    "@stll/anonymize": "4.1.0",
     "@stll/anonymize-data": "0.0.10",
     "@stll/anonymize-wasm": "4.0.0",
     "@stll/docx-core": "0.55.7",
