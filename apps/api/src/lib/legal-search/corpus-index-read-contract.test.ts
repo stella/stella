@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { FUNCTION_WORDS } from "@stll/legal-morphology/function-words";
 
-import { caseLawJurisdictionProvisionKeySource } from "@/api/lib/legal-search/case-law-index-groups";
+import {
+  CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES,
+  CASE_LAW_INDEX_GROUP_OF,
+  CASE_LAW_INDEX_GROUP_REHOMES,
+  caseLawJurisdictionProvisionKeySource,
+} from "@/api/lib/legal-search/case-law-index-groups";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   caseLawCorpusQueryFields,
@@ -14,6 +20,7 @@ import {
   requireCaseLawDecisionCountField,
 } from "@/api/lib/legal-search/corpus-index-read-contract";
 import { corpusFreeTextClause } from "@/api/lib/legal-search/corpus-query";
+import { caseLawCorpusGenerationOrder } from "@/api/lib/legal-search/index-naming";
 
 test("case-law reads use their generation's declared schema", () => {
   expect(corpusIndexReadContract("case_law", "case_law_v5")).toEqual({
@@ -494,17 +501,38 @@ test("a jurisdiction has a provision key source exactly where some generation ma
   const generations = Object.values(CORPUS_INDEX_MANIFESTS).flatMap(
     ({ family, generation }) => (family === "case_law" ? [generation] : []),
   );
+  const lastBuilt = Math.max(
+    ...generations.map(
+      (generation) => caseLawCorpusGenerationOrder(generation) ?? 0,
+    ),
+  );
+  // A group may take the keys from a generation not built yet (`cs_sk`).
+  const mapsFromUnbuilt = (jurisdiction: CaseLawJurisdiction): boolean => {
+    const groups = [
+      CASE_LAW_INDEX_GROUP_OF[jurisdiction],
+      ...Object.entries(CASE_LAW_INDEX_GROUP_REHOMES).flatMap(
+        ([rehomed, { group }]) => (rehomed === jurisdiction ? [group] : []),
+      ),
+    ];
+    return Object.entries(CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES).some(
+      ([group, { contract, fromGeneration }]) =>
+        groups.some((own) => own === group) &&
+        contract === "provision_keys_v1" &&
+        fromGeneration > lastBuilt,
+    );
+  };
   for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
     expect([
       jurisdiction,
       caseLawJurisdictionProvisionKeySource(jurisdiction) !== null,
     ]).toEqual([
       jurisdiction,
-      generations.some(
-        (generation) =>
-          caseLawJurisdictionReadContract(generation, jurisdiction)
-            .provisionKeysField !== null,
-      ),
+      mapsFromUnbuilt(jurisdiction) ||
+        generations.some(
+          (generation) =>
+            caseLawJurisdictionReadContract(generation, jurisdiction)
+              .provisionKeysField !== null,
+        ),
     ]);
   }
   expect(caseLawJurisdictionProvisionKeySource("CZE")).toBe("recorded_links");
