@@ -10,9 +10,13 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import {
+  getAdapter,
+  type SourceRegistrationKey,
+} from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import type { ParserParityEntry } from "@/api/handlers/case-law/ingestion/parsers/parity-manifest";
 import {
+  CASE_LAW_FINGERPRINT_VARIANTS,
   euEcjFixture,
   huBhgyFixture,
   plNsaFixture,
@@ -140,7 +144,25 @@ export const replayParsedOutput = ({
 }: IngestionResult): string => JSON.stringify(stableReplayValue(output));
 
 // Shared-rule evidence belongs to ingestion bookkeeping, outside the adapter fingerprint.
-export const replayParserFingerprint = ({
+const fingerprintedOutput = ({
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
   ...decision
-}: IngestionResult): string => sha256Hex(replayParsedOutput(decision));
+}: IngestionResult): string => replayParsedOutput(decision);
+
+/**
+ * The digest of what an adapter's parser reads from its conformance fixture
+ * and from that fixture's variants, one output a line.
+ */
+export const replayParserFingerprint = async (
+  key: SourceRegistrationKey,
+  decision: IngestionResult,
+): Promise<string> => {
+  const outputs = [fingerprintedOutput(decision)];
+  const variants = CASE_LAW_FINGERPRINT_VARIANTS[key];
+  if (variants !== undefined) {
+    for (const variant of variants) {
+      outputs.push(fingerprintedOutput(await buildCaseLawFixture(variant())));
+    }
+  }
+  return sha256Hex(outputs.join("\n"));
+};
