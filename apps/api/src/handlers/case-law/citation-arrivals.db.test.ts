@@ -44,6 +44,7 @@ import {
   enqueueCitationArrivals,
 } from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
@@ -1890,6 +1891,278 @@ test("a judgment's links follow the version held with its text", async () => {
   expect(await holdText(true)).toEqual(linkedTo(holder));
   expect(await holdText(false)).toEqual(linkedTo(other));
 });
+
+/** What a resolution write left for the drains. */
+const reopenQueues = async () => ({
+  arrivals: await queued(),
+  keys: await db.$count(caseLawCitationKeyReopens),
+  hosts: await db.$count(caseLawCitationHostReopens),
+});
+
+test("text arriving for decisions with no other version reopens nothing", async () => {
+  const count = 40;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      ...Array.from({ length: count }, (_, index) => {
+        const key = `23cdo/${String(index + 10)}/2019`;
+        return {
+          jurisdiction: "CZE" as const,
+          caseNumber: key,
+          citationKey: key,
+          decisionDate: "2019-01-01",
+          identifiers: [
+            {
+              type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+              normalizedValue: key,
+            },
+          ],
+        };
+      }),
+    ],
+    Array.from({ length: count }, (_, index) => {
+      const key = `23cdo/${String(index + 10)}/2019`;
+      return {
+        citing: 0,
+        citationKey: key,
+        identifier: {
+          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          normalizedValue: key,
+        },
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: index + 1,
+      };
+    }),
+  );
+  const held = decisions.slice(1).map(({ id }) => id);
+  // A quarter carry no group key, and a quarter are rulings of one language
+  // grouped by their docket. The rest are each alone in a group, as ingestion
+  // stores a decision published in one language.
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: null })
+    .where(inArray(caseLawDecisions.id, held.slice(0, count / 4)));
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: "one-docket" })
+    .where(inArray(caseLawDecisions.id, held.slice(-count / 4)));
+  const citations = async () =>
+    await db
+      .select()
+      .from(caseLawCitations)
+      .where(inArray(caseLawCitations.id, citationIds))
+      .orderBy(caseLawCitations.id);
+  const untouched = await citations();
+  for (const metadata of [
+    metadataMarkedListingOnly(caseLawDecisions.metadata),
+    {},
+  ]) {
+    // db-await-in-loop: the text goes, then arrives, on the same rows
+    const written = await resolutionWrite(held, async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({ metadata })
+        .where(inArray(caseLawDecisions.id, held));
+    });
+    expect(written.reopened).toEqual({
+      reopened: 0,
+      citationIds: [],
+      queuedHosts: 0,
+    });
+    expect(await reopenQueues()).toEqual({ arrivals: 0, keys: 0, hosts: 0 });
+    expect(await citations()).toEqual(untouched);
+  }
+});
+
+test("a changed decision announces each identifier it keeps once", async () => {
+  const { decisions } = await storeCorpus(
+    [{ jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY }],
+    [],
+  );
+  const holder = decisions[0] ?? fail("no holder");
+  await resolutionWrite([holder.id], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ court: "Renamed Court" })
+      .where(eq(caseLawDecisions.id, holder.id));
+  });
+  expect(await queued()).toBe(SHARED_KEY.identifiers.length);
+});
+
+const versionsArbitrary = fc.record({
+  holders: fc.array(
+    fc.record({
+      judgment: fc.constantFrom(null, "first", "second"),
+      language: fc.constantFrom("cs", "sk", "fr"),
+      decisionType: fc.constantFrom(null, "rozsudek", "usnesení", "nález"),
+      isListingOnly: fc.boolean(),
+    }),
+    { minLength: 2, maxLength: 6 },
+  ),
+  hints: fc.array(
+    fc.constantFrom(
+      null,
+      CITATION_DECISION_TYPE_HINT.JUDGMENT,
+      CITATION_DECISION_TYPE_HINT.ORDER,
+    ),
+    { minLength: 2, maxLength: 4 },
+  ),
+  flips: fc.array(fc.nat(), { minLength: 3, maxLength: 8 }),
+});
+
+type StoredLinks = Awaited<ReturnType<typeof linksOf>>;
+
+/** The links the walk gives the citations with nothing decided before. */
+const freshLinksOf = async (
+  citationIds: readonly SafeId<"caseLawCitation">[],
+): Promise<StoredLinks> => {
+  await db
+    .update(caseLawCitations)
+    .set({
+      resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+      resolutionRuleId: null,
+      citedDecisionId: null,
+    })
+    .where(inArray(caseLawCitations.id, [...citationIds]));
+  await walk();
+  return await linksOf(citationIds);
+};
+
+const movedBetween = (before: StoredLinks, after: StoredLinks): number =>
+  after.filter((link, position) => link?.cited !== before[position]?.cited)
+    .length;
+
+// timeout: stores several generated corpora and resolves each after every flip.
+test(
+  "stored links follow every gain and loss of text as a fresh resolution would",
+  async () => {
+    let moved = 0;
+    for (const { value, label } of drawPropertySamples(versionsArbitrary, {
+      numRuns: 15,
+      seed: 20_261_215,
+    })) {
+      // db-await-in-loop: one corpus at a time, through its whole history
+      const { decisions, citationIds } = await storeCorpus(
+        [
+          {
+            jurisdiction: "CZE",
+            caseNumber: "23 Cdo 1/2021",
+            citationKey: "23cdo/1/2021",
+            decisionDate: "2021-01-01",
+            identifiers: [],
+          },
+          ...value.holders.map(() => ({
+            jurisdiction: "CZE" as const,
+            decisionDate: "2019-01-01",
+            ...SHARED_KEY,
+          })),
+        ],
+        value.hints.map(() => ({
+          citing: 0,
+          citationKey: SHARED_KEY.citationKey,
+          identifier: SHARED_KEY.identifiers[0] ?? null,
+          status: CITATION_RESOLUTION_STATUS.PENDING,
+          cited: 1,
+        })),
+      );
+      const held = decisions.slice(1);
+      for (const [index, holder] of value.holders.entries()) {
+        const { id } = held[index] ?? fail("no holder");
+        // db-await-in-loop: each version is described on its own
+        await db
+          .update(caseLawDecisions)
+          .set({
+            language: holder.language,
+            languageGroupKey: holder.judgment ?? id,
+            decisionType: holder.decisionType,
+            metadata: holder.isListingOnly
+              ? metadataMarkedListingOnly(caseLawDecisions.metadata)
+              : {},
+          })
+          .where(eq(caseLawDecisions.id, id));
+      }
+      for (const [index, citedDecisionTypeHint] of value.hints.entries()) {
+        // db-await-in-loop: each citation is described on its own
+        await db
+          .update(caseLawCitations)
+          .set({ citedDecisionTypeHint })
+          .where(
+            eq(caseLawCitations.id, citationIds[index] ?? fail("no citation")),
+          );
+      }
+      const listingOnly = value.holders.map(
+        ({ isListingOnly }) => isListingOnly,
+      );
+      let links = await freshLinksOf(citationIds);
+      for (const flip of value.flips) {
+        const index = flip % held.length;
+        const { id } = held[index] ?? fail("no holder");
+        const isListingOnly = !listingOnly[index];
+        listingOnly[index] = isListingOnly;
+        const judgment = value.holders[index]?.judgment ?? null;
+        const group = value.holders.flatMap((holder, position) =>
+          judgment !== null && holder.judgment === judgment
+            ? [{ position, language: holder.language }]
+            : [],
+        );
+        const others = group.filter(({ position }) => position !== index);
+        const holdsVersions =
+          others.length > 0 &&
+          new Set(group.map(({ language }) => language)).size === group.length;
+        // A version that lost its text may lose its own links; one that gained
+        // it may take the other versions'. No other link is decided again.
+        const mayMove = new Set<string | undefined>(
+          isListingOnly
+            ? [id]
+            : others.map(({ position }) => held[position]?.id),
+        );
+        const expectedReopened = holdsVersions
+          ? links.filter(
+              (link) =>
+                link?.cited !== null &&
+                link?.cited !== undefined &&
+                mayMove.has(link.cited),
+            ).length
+          : 0;
+        // db-await-in-loop: each step starts from the links the last one left
+        const written = await resolutionWrite([id], async (tx) => {
+          await tx
+            .update(caseLawDecisions)
+            .set({
+              metadata: isListingOnly
+                ? metadataMarkedListingOnly(caseLawDecisions.metadata)
+                : {},
+            })
+            .where(eq(caseLawDecisions.id, id));
+        });
+        expect(written.reopened.reopened, label).toBe(expectedReopened);
+        const stored = await linksOf(citationIds);
+        expect(await reopenQueues(), label).toEqual({
+          arrivals: 0,
+          keys: 0,
+          hosts: 0,
+        });
+        expect(stored, label).toEqual(await freshLinksOf(citationIds));
+        // Text decides no citation's status, only the version it opens.
+        expect(
+          stored.map((link) => link?.status),
+          label,
+        ).toEqual(links.map((link) => link?.status));
+        moved += movedBetween(links, stored);
+        links = stored;
+      }
+    }
+    // Not vacuous: the histories moved links between versions.
+    expect(moved).toBeGreaterThan(0);
+  },
+  { timeout: 120_000 },
+);
 
 /** `count` resolved citations of one citing decision, each to `cited`. */
 const resolvedSeeds = (count: number, citing: number, cited: number) =>

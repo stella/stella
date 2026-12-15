@@ -611,15 +611,33 @@ export const resolvableHolderSql = (holder: SQL): SQL =>
 
 /**
  * Whether `holder` is published, by the rule every public read applies: one
- * held from a listing alone has no text to open. It ranks the language
- * versions of one judgment and excludes none, so a judgment held from
- * listings alone still answers.
+ * held from a listing alone has no text to open. It picks which version of
+ * the judgment already resolved to takes the link, and decides nothing else:
+ * a judgment held from listings alone still answers, and a version gaining
+ * or losing its text changes no other judgment's links.
  */
 export const publishedHolderSql = (holder: SQL): SQL =>
   publishedCaseLawDecisionFor({
     metadata: sql`${holder}.metadata`,
     redactedAt: sql`${holder}.redacted_at`,
   });
+
+/**
+ * Whether the group holds several rulings rather than versions of one: a
+ * group keyed by its docket can, and two of its rows are then in one language
+ * (`decision-work.ts`). Read over the whole group, since a citation's date or
+ * reach may leave out the row that shows it. Such a group keeps every link on
+ * its representative: a ruling's text says nothing about another ruling.
+ */
+export const groupHoldsSeveralRulingsSql = (languageGroupKey: SQL): SQL =>
+  sql`EXISTS (
+    SELECT 1
+      FROM ${caseLawDecisions} ruling
+     WHERE ruling.language_group_key = ${languageGroupKey}
+       AND ${resolvableHolderSql(sql.raw("ruling"))}
+     GROUP BY ruling.language
+    HAVING count(*) > 1
+  )`;
 
 /** The identifier types a citation names one issued document by. */
 const DOCUMENT_NUMBER_TYPES_SQL = sql`ARRAY[${sql.join(
@@ -726,6 +744,7 @@ const legacyCaseNumberHoldersSql = ({
            ${holder}.ecli,
            ${holder}.decision_date,
            ${holder}.language,
+           ${holder}.language_group_key,
            ${publishedHolderSql(holder)} AS published,
            ${holderSheetColumnsSql(holder)},
            ${languageGroupWorkKeySql({
@@ -780,6 +799,19 @@ const citationMatchingHoldersSql = ({
 }: CitationMatchingHoldersSqlOptions): SQL => sql`
   SELECT DISTINCT ON (candidate.work_key)
          candidate.id,
+         CASE
+           WHEN count(*) OVER (PARTITION BY candidate.work_key) = 1
+             THEN candidate.id
+           WHEN ${groupHoldsSeveralRulingsSql(sql.raw("candidate.language_group_key"))}
+             THEN candidate.id
+           ELSE first_value(candidate.id) OVER (
+             PARTITION BY candidate.work_key
+             ORDER BY candidate.published DESC,
+                      (candidate.language = ${citingLanguage}) DESC,
+                      candidate.language,
+                      candidate.id
+           )
+         END AS link_id,
          candidate.court,
          candidate.decision_type,
          candidate.ecli,
@@ -792,6 +824,7 @@ const citationMatchingHoldersSql = ({
            ${holder}.ecli,
            ${holder}.decision_date,
            ${holder}.language,
+           ${holder}.language_group_key,
            ${publishedHolderSql(holder)} AS published,
            ${holderSheetColumnsSql(holder)},
            ${languageGroupWorkKeySql({
@@ -842,11 +875,13 @@ const citationMatchingHoldersSql = ({
     }
   ) candidate
   -- Language manifestations are one judgment, not competing decisions.
-  -- Keep one representative per group: a published version before one held
-  -- from a listing alone, then the language of the citing judgment, so an
-  -- inline link opens wording, and where it can the wording its reader uses.
+  -- Keep one representative per group, preferring the language of the citing
+  -- judgment: the rules below read its court, type, date and sheet. The link
+  -- goes to link_id, a published version before one held from a listing
+  -- alone, so it opens wording, and where it can the wording its reader uses.
+  -- The representative never depends on which versions hold their text, so a
+  -- judgment gaining text cannot contest a link to another.
   ORDER BY candidate.work_key,
-           candidate.published DESC,
            (candidate.language = ${citingLanguage}) DESC,
            candidate.language,
            candidate.id
@@ -956,12 +991,12 @@ const classificationCtes = (batch: SQL): SQL => sql`
       LEFT JOIN hint_family hf ON hf.hint = b.cited_decision_type_hint
       LEFT JOIN LATERAL (
         SELECT count(*)::int AS n,
-               (array_agg(k.id))[1] AS sole_id,
+               (array_agg(k.link_id))[1] AS sole_id,
                count(DISTINCT k.court)::int AS courts,
                count(*) FILTER (
                  WHERE ${decisionTypeKeySql(sql.raw("k"))} = ANY (hf.decision_types)
                )::int AS hinted_n,
-               (array_agg(k.id) FILTER (
+               (array_agg(k.link_id) FILTER (
                  WHERE ${decisionTypeKeySql(sql.raw("k"))} = ANY (hf.decision_types)
                ))[1] AS hinted_id,
                count(*) FILTER (
@@ -969,25 +1004,25 @@ const classificationCtes = (batch: SQL): SQL => sql`
                    AND ${courtNameKeySql(sql.raw("k.court"))}
                      = ${courtNameKeySql(sql.raw("b.cited_court_hint"))}
                )::int AS court_n,
-               (array_agg(k.id) FILTER (
+               (array_agg(k.link_id) FILTER (
                  WHERE b.cited_court_hint IS NOT NULL
                    AND ${courtNameKeySql(sql.raw("k.court"))}
                      = ${courtNameKeySql(sql.raw("b.cited_court_hint"))}
                ))[1] AS court_id,
                count(*) FILTER (WHERE k.answers_sheet)::int AS sheet_n,
-               (array_agg(k.id) FILTER (WHERE k.answers_sheet))[1] AS sheet_id,
+               (array_agg(k.link_id) FILTER (WHERE k.answers_sheet))[1] AS sheet_id,
                count(*) FILTER (
                  WHERE b.cited_decision_date IS NOT NULL
                    AND k.decision_date = b.cited_decision_date
                )::int AS date_n,
-               (array_agg(k.id) FILTER (
+               (array_agg(k.link_id) FILTER (
                  WHERE b.cited_decision_date IS NOT NULL
                    AND k.decision_date = b.cited_decision_date
                ))[1] AS date_id,
                count(*) FILTER (
                  WHERE ${decisionTypeKeySql(sql.raw("k"))} = ANY (${decisionTypeArray(MERITS_DECISION_TYPES)})
                )::int AS merits_n,
-               (array_agg(k.id) FILTER (
+               (array_agg(k.link_id) FILTER (
                  WHERE ${decisionTypeKeySql(sql.raw("k"))} = ANY (${decisionTypeArray(MERITS_DECISION_TYPES)})
                ))[1] AS merits_id,
                count(*) FILTER (
@@ -1021,7 +1056,7 @@ const classificationCtes = (batch: SQL): SQL => sql`
       ) m ON true
       LEFT JOIN LATERAL (
         SELECT count(*)::int AS n,
-               (array_agg(later_holder.id))[1] AS sole_id
+               (array_agg(later_holder.link_id))[1] AS sole_id
           FROM (
             ${citationMatchingHoldersSql({
               holder: sql.raw("later_cited"),

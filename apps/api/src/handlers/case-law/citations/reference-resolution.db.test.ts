@@ -432,6 +432,56 @@ const cases: Case[] = [
     expect: { status: "resolved", rule: "unique-key", target: "listing" },
   },
   {
+    name: "a competing judgment's published version does not contest a link by its type",
+    reference: {
+      hints: { decisionType: CITATION_DECISION_TYPE_HINT.JUDGMENT },
+    },
+    holders: [
+      { name: "linked", decisionType: "rozsudek" },
+      {
+        decisionType: usneseni,
+        group: "competing",
+        metadata: LISTING_ONLY,
+      },
+      { decisionType: "rozsudek", group: "competing", language: "sk" },
+    ],
+    expect: { status: "resolved", rule: "type-hint", target: "linked" },
+  },
+  {
+    name: "a judgment picked by its listing's type links to its published version",
+    reference: {
+      hints: { decisionType: CITATION_DECISION_TYPE_HINT.JUDGMENT },
+    },
+    holders: [
+      {
+        decisionType: "rozsudek",
+        group: "picked",
+        metadata: LISTING_ONLY,
+      },
+      { name: "published", group: "picked", language: "sk" },
+      { decisionType: usneseni },
+    ],
+    expect: { status: "resolved", rule: "type-hint", target: "published" },
+  },
+  {
+    name: "a docket's group of several rulings keeps the link where it was",
+    holders: [
+      { name: "ruling", group: "one-docket", metadata: LISTING_ONLY },
+      { group: "one-docket", language: "sk" },
+      { group: "one-docket", language: "sk" },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "ruling" },
+  },
+  {
+    name: "a docket's group shows its several rulings past the citing date",
+    holders: [
+      { name: "ruling", group: "later-ruling", metadata: LISTING_ONLY },
+      { group: "later-ruling", language: "sk" },
+      { group: "later-ruling", language: "sk", decisionDate: "2022-01-01" },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "ruling" },
+  },
+  {
     name: "a judgment held in two languages from listings alone, in the citing language",
     citing: { language: "sk" },
     holders: [
@@ -1212,7 +1262,9 @@ const writeCase = async (
       decisionType:
         holder.decisionType === undefined ? "rozsudek" : holder.decisionType,
       ecli: holder.ecli ?? null,
-      languageGroupKey: holder.group ?? id,
+      // A group is read whole, so no two cases may share one.
+      languageGroupKey:
+        holder.group === undefined ? id : `${holder.group}/${String(index)}`,
       ...(holder.removed === true
         ? { fulltext: null, redactedAt: new Date("2026-11-02T10:00:00.000Z") }
         : { fulltext: "text" }),

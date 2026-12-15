@@ -6,6 +6,7 @@ import {
   citingChanged,
   holderChanged,
   identifiersChanged,
+  versionChanged,
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionState } from "@/api/lib/case-law/decision-resolution-write";
 import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
@@ -26,6 +27,7 @@ const stored = (
 ): DecisionResolutionState => ({
   present: true,
   holder: ["source", "21cdo/5/2019", "CZE", "cs", "2019-01-01"],
+  version: ["false"],
   citing: ["CZE", "cs", "2019-01-01"],
   retypeReads: [false],
   identifiers: [caseNumber, ecli],
@@ -49,6 +51,18 @@ describe("decision resolution diff", () => {
   test("an unchanged row changes nothing", () => {
     expect(holderChanged(stored(), stored())).toBe(false);
     expect(citingChanged(stored(), stored())).toBe(false);
+  });
+
+  test("text gained or lost changes the version, not the holder", () => {
+    const listed = stored({ version: ["true"] });
+    expect(versionChanged(stored(), listed)).toBe(true);
+    expect(versionChanged(listed, stored())).toBe(true);
+    expect(holderChanged(stored(), listed)).toBe(false);
+    expect(identifiersChanged(stored(), listed)).toBe(false);
+    expect(citingChanged(stored(), listed)).toBe(false);
+    expect(versionChanged(stored(), stored())).toBe(false);
+    // A row that comes or goes is a holder change already.
+    expect(versionChanged(absent, listed)).toBe(false);
   });
 
   test("holder and citing inputs are told apart", () => {

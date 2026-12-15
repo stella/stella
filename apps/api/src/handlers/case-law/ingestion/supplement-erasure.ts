@@ -291,8 +291,8 @@ const withholdHolder = async (
     await tx
       .delete(caseLawCitations)
       .where(eq(caseLawCitations.citingDecisionId, judgmentId));
-    // Resolution ranks a version without its text after one that has it, so
-    // the marker is set under the resolution write.
+    // A link opens a version held with its text before one without, so the
+    // marker is set under the resolution write.
     await writeDecisionResolution(tx, [judgmentId], async (rowTx) => {
       const write = replayWrite(
         caseLawDecisions,

@@ -15,6 +15,11 @@
 const CASE_LAW_DECISION_INPUT_PURPOSES = [
   /** Resolution reads it on the decision a citation may resolve to. */
   "resolution-holder",
+  /**
+   * Resolution reads it to pick which version of a judgment a link opens,
+   * and for nothing else: it decides no other judgment's links.
+   */
+  "resolution-version",
   /** Resolution reads it on the decision that cites. */
   "resolution-citing",
   /** The corpus projection reads it. */
@@ -64,8 +69,7 @@ export const CASE_LAW_DECISION_INPUTS = [
     purposes: HOLDER,
   },
   // The listing-only marker: a version held with its text takes a judgment's
-  // citations before one without (`publishedHolderSql`), so gaining or losing
-  // the text is a change.
+  // links before one without (`publishedHolderSql`).
   {
     column: "metadata",
     read: {
@@ -73,7 +77,7 @@ export const CASE_LAW_DECISION_INPUTS = [
       field: "_stellaPartialObservation",
       flag: "isListingOnly",
     },
-    purposes: HOLDER,
+    purposes: ["resolution-version"],
   },
   { column: "country", read: VALUE, purposes: HOLDER_AND_CITING },
   { column: "language", read: VALUE, purposes: HOLDER_AND_CITING },

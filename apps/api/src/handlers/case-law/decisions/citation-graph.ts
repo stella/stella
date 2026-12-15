@@ -465,25 +465,31 @@ const inReadableCountry = (
 
 /**
  * A row the reader may see: its far end is a held decision from a source that
- * allows redistribution, published rather than listing-only, in a public
- * country; or (outgoing only) there is no far end to protect.
+ * allows redistribution, published rather than listing-only, and (incoming)
+ * in a public country; or (outgoing only) there is no far end to protect.
  *
- * An outgoing row whose far end is in a country not public yet is seen too,
- * as its text alone: the subject prints it, and it read the same before the
- * far end was held. `linked` keeps that far end from the reader.
+ * An outgoing row whose far end is in a country not public yet is seen as its
+ * text alone: the subject prints it, and it read the same before the far end
+ * was held. `linked` keeps that far end from the reader. An incoming
+ * row is the far end's own text, so it is seen only where that decision is.
  *
  * The one gate for every related-decision read in this module: the list, the
- * summary and the leading rows all filter through it, so a new disposition
- * reaches them together. `case-law-public-route-invariants.test.ts` holds the
- * module to it.
+ * exact and bounded summaries and the leading rows all filter through it, so
+ * a new disposition reaches them together. It decides from the row's
+ * direction, never from what a caller says the direction keeps.
+ * `case-law-public-route-invariants.test.ts` holds the module to it.
  */
 const visibleFor = ({
-  keepsUnresolved,
+  direction,
+  showsFarEnd = false,
   related,
   country,
   countries,
 }: {
-  keepsUnresolved: boolean;
+  /** A column where one read holds both directions. */
+  direction: CitationDirection | SQLWrapper;
+  /** The read shows the far end itself, so a row kept as text has no place. */
+  showsFarEnd?: boolean;
   /**
    * The far end's country. Its row comes from the published-decision view or
    * from the citation projection, which holds only published far ends, so
@@ -499,9 +505,16 @@ const visibleFor = ({
     ${relatedSource.id} IS NOT NULL
     AND ${redistributableCaseLawSourceFor(relatedSource.descriptor)}
   )`;
-  return keepsUnresolved
-    ? sql<boolean>`(${related} IS NULL OR ${fromOpenSource})`
-    : sql<boolean>`(${fromOpenSource} AND ${inReadableCountry(country, countries)})`;
+  const keptAsText = sql<boolean>`(${related} IS NULL OR ${fromOpenSource})`;
+  const open = sql<boolean>`(${fromOpenSource} AND ${inReadableCountry(country, countries)})`;
+  const seen = (of: CitationDirection): SQL<boolean> =>
+    DIRECTION_SPECS[of].keepsUnresolved && !showsFarEnd ? keptAsText : open;
+  return typeof direction === "string"
+    ? seen(direction)
+    : sql<boolean>`(
+        (${direction} = 'incoming' AND ${seen("incoming")})
+        OR (${direction} = 'outgoing' AND ${seen("outgoing")})
+      )`;
 };
 
 /**
@@ -629,7 +642,6 @@ export const decisionCitationPageQuery = ({
   countries,
   tx,
 }: DecisionCitationPageQueryOptions) => {
-  const spec = DIRECTION_SPECS[direction];
   let doctrineFilter: SQL | undefined;
   if (doctrine !== undefined) {
     doctrineFilter = doctrineAvailable
@@ -698,7 +710,7 @@ export const decisionCitationPageQuery = ({
       linked: sql<boolean>`(${candidates.relatedId} IS NOT NULL AND ${inReadableCountry(relatedDecision.country, countries)})`,
       visible: visibleFor({
         countries,
-        keepsUnresolved: spec.keepsUnresolved,
+        direction,
         related: candidates.farEndId,
         country: relatedDecision.country,
       }),
@@ -824,7 +836,7 @@ export const exactDecisionCitationSummaryQuery = ({
         eq(stats.decisionId, decisionId),
         visibleFor({
           countries,
-          keepsUnresolved: true,
+          direction: stats.direction,
           related: stats.relatedSourceId,
           country: stats.relatedCountry,
         }),
@@ -984,7 +996,7 @@ export const decisionCitationSummaryQuery = ({
   END`;
   const incomingVisible = visibleFor({
     countries,
-    keepsUnresolved: false,
+    direction: "incoming",
     related: incomingCandidates.relatedId,
     country: relatedDecision.country,
   });
@@ -1024,7 +1036,7 @@ export const decisionCitationSummaryQuery = ({
   );
   const outgoingVisible = visibleFor({
     countries,
-    keepsUnresolved: true,
+    direction: "outgoing",
     related: outgoingCandidates.farEndId,
     country: outgoingDecision.country,
   });
@@ -1090,7 +1102,8 @@ export const decisionCitationSummaryQuery = ({
           eq(candidates.kind, CITATION_KIND.PRECEDENT),
           visibleFor({
             countries,
-            keepsUnresolved: false,
+            direction: "incoming",
+            showsFarEnd: true,
             related: candidates.relatedId,
             country: citingDecision.country,
           }),
@@ -1352,7 +1365,8 @@ export const listLeadingCitationsHandler = async ({
         // Only a held decision can lead, whatever the direction keeps.
         visibleFor({
           countries,
-          keepsUnresolved: false,
+          direction: query.direction,
+          showsFarEnd: true,
           related: window.relatedId,
           country: relatedDecision.country,
         }),

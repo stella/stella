@@ -14,6 +14,11 @@
  *   and old and new identifiers are queued as arrivals. An
  *   arrival for a key the decision no longer holds revives the citations
  *   that key left ambiguous or unmatched.
+ * - A version of a judgment gained or lost its text, which picks the version
+ *   a link opens: the links it may lose, or take from the other versions, are
+ *   decided again. A decision with no other version held, or grouped with
+ *   other rulings by its docket, has nothing to pick between: nothing is
+ *   reopened, and no other judgment's citations ever are.
  * - The decision that cites changed (its country, date or language): its
  *   own citations are decided again.
  *
@@ -53,7 +58,9 @@ import {
   citationModeOf,
 } from "@/api/lib/case-law/citation-mode";
 import {
+  groupHoldsSeveralRulingsSql,
   isDecisionIdentifierType,
+  publishedHolderSql,
   reopenCitationsFrom,
   settleReopenedCitations,
 } from "@/api/lib/case-law/citation-resolution";
@@ -100,6 +107,8 @@ export type DecisionResolutionState =
       present: true;
       /** Inputs read on a decision a citation may resolve to. */
       holder: readonly (string | null)[];
+      /** Inputs that pick which version of a judgment a link opens. */
+      version: readonly (string | null)[];
       /** Inputs read on the decision that cites. */
       citing: readonly (string | null)[];
       /** Whether each identifier retype reads the row. */
@@ -129,6 +138,7 @@ true satisfies
 >;
 
 const HOLDER_INPUTS = caseLawDecisionInputsFor("resolution-holder");
+const VERSION_INPUTS = caseLawDecisionInputsFor("resolution-version");
 const CITING_INPUTS = caseLawDecisionInputsFor("resolution-citing");
 
 const inputSql = (decision: SQL, input: CaseLawDecisionInput): SQL => {
@@ -175,6 +185,7 @@ export const decisionResolutionSnapshotSql = (
            current_user = ${stellaIngestion.name} AS ingestion_role,
            d.id IS NOT NULL AS present,
            ${inputsArraySql(decision, HOLDER_INPUTS)} AS holder,
+           ${inputsArraySql(decision, VERSION_INPUTS)} AS version,
            ${inputsArraySql(decision, CITING_INPUTS)} AS citing,
            ${identifierRetypeReadsSql(decision)} AS retype_reads,
            d.citation_key,
@@ -246,6 +257,7 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   return {
     present: true,
     holder: nullableStrings(row["holder"]),
+    version: nullableStrings(row["version"]),
     citing: nullableStrings(row["citing"]),
     retypeReads,
     identifiers: identifierStates(row["identifiers"]),
@@ -389,6 +401,54 @@ export const holderChanged = (
       !sameIdentities(before, after)));
 
 /**
+ * Whether the decision may take a link from another version of its judgment,
+ * or lose one to it. Only a judgment held in several versions has a link to
+ * move (`hostsWhoseLinksMayMove`).
+ */
+export const versionChanged = (
+  before: DecisionResolutionState,
+  after: DecisionResolutionState,
+): boolean =>
+  before.present &&
+  after.present &&
+  !sameStrings(before.version, after.version);
+
+/**
+ * The decisions whose links may open another version now that `decisionIds`
+ * gained or lost their text. A version that lost it can only lose its own
+ * links, and one that gained it can only take the other versions'. None where
+ * the judgment is held in one version, or where the group holds several
+ * rulings, whose links never move; a group read here has one row a language.
+ */
+const hostsWhoseLinksMayMove = async (
+  tx: CitationGraphTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<SafeId<"caseLawDecision">[]> => {
+  if (decisionIds.length === 0) {
+    return [];
+  }
+  // audit: skip — reads public case-law decisions
+  const read: unknown = await tx.execute(sql`
+    SELECT DISTINCT
+           CASE WHEN ${publishedHolderSql(sql.raw("held"))}
+                THEN other.id ELSE held.id END::text AS id
+      FROM unnest(string_to_array(${decisionIds.join(
+        ",",
+      )}, ',')::uuid[]) AS changed(id)
+      JOIN ${caseLawDecisions} held ON held.id = changed.id
+      JOIN ${caseLawDecisions} other
+        ON other.language_group_key = held.language_group_key
+       AND other.id <> held.id
+       AND other.redacted_at IS NULL
+     WHERE NOT ${groupHoldsSeveralRulingsSql(sql.raw("held.language_group_key"))}`);
+  return executedRows(read).map((row) =>
+    isRecord(row) && typeof row["id"] === "string"
+      ? brandPersistedCaseLawDecisionId(row["id"])
+      : panic("Invalid judgment version row"),
+  );
+};
+
+/**
  * Whether the decision's own citations could be answered differently. Only
  * a jurisdiction whose decisions keep their citations in the graph has any
  * for the resolver to answer (`citationModeOf`); a US decision's citations
@@ -442,6 +502,16 @@ const enqueueHolderArrivals = async (
     );
     const departs = ({ normalizedValue }: DecisionIdentifierState) =>
       !kept.has(caseNumberMatchKey(normalizedValue));
+    // One the decision still holds, under the same country and date, is the
+    // arrival its state after the write already makes.
+    const arrivalKey = ({ type, normalizedValue }: DecisionIdentifierState) =>
+      JSON.stringify([type, caseNumberMatchKey(normalizedValue)]);
+    const announcedAfter = new Set(
+      before.country === after.country &&
+        before.decisionDate === after.decisionDate
+        ? after.identifiers.map(arrivalKey)
+        : [],
+    );
     return [
       {
         decisionId: null,
@@ -451,7 +521,9 @@ const enqueueHolderArrivals = async (
         decisionId: id,
         state: {
           ...before,
-          identifiers: before.identifiers.filter((held) => !departs(held)),
+          identifiers: before.identifiers.filter(
+            (held) => !departs(held) && !announcedAfter.has(arrivalKey(held)),
+          ),
         },
       },
       { decisionId: id, state: after },
@@ -536,17 +608,31 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
   const movedHolders = states.filter(({ before, after }) =>
     holderChanged(before, after),
   );
+  // A version's text moves links only within its judgment, so it reopens the
+  // links of that judgment's versions and announces nothing: no key or
+  // identifier answers differently.
+  const versions = await hostsWhoseLinksMayMove(
+    tx,
+    states.flatMap(({ id, before, after }) =>
+      versionChanged(before, after) ? [id] : [],
+    ),
+  );
   let reopened = NOTHING_REOPENED;
-  if (movedHolders.length > 0) {
+  if (movedHolders.length > 0 || versions.length > 0) {
     // Retract before announcing: the edges resolved here were decided
     // against inputs this decision no longer has, and an arrival never
     // contests the arriving decision's own edges.
-    const stillPresent = movedHolders.flatMap(({ id, before, after }) =>
-      before.present && after.present ? [id] : [],
-    );
+    const redecided = [
+      ...new Set([
+        ...movedHolders.flatMap(({ id, before, after }) =>
+          before.present && after.present ? [id] : [],
+        ),
+        ...versions,
+      ]),
+    ];
     const incoming =
       holderReopen === "settle"
-        ? await reopenCitationsResolvedTo(tx, stillPresent, {
+        ? await reopenCitationsResolvedTo(tx, redecided, {
             reason: reopenReason,
             recordReopened,
           })
@@ -554,7 +640,7 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
             ...NOTHING_REOPENED,
             reopened: await requeueCitationsResolvedTo(
               tx,
-              stillPresent,
+              redecided,
               recordReopened,
             ),
           };

@@ -219,6 +219,7 @@ beforeAll(
         caseNumber: "unavailable-related",
         country: "XAA",
         court: "Synthetic court",
+        decisionDate: "2018-04-05",
         id: unavailableRelatedId,
         language: "xx",
         sourceId: openSourceId,
@@ -1325,6 +1326,32 @@ test("exact citation totals and timeline preserve the public graph filters", asy
   expect(beyondSpan.incoming).toEqual(exact.incoming);
   expect(beyondSpan.outgoing).toEqual(exact.outgoing);
   expect(beyondSpan.incomingByYear).toEqual([]);
+
+  // The list, the bounded scan and the exact projection show one set of rows,
+  // with a citer and a cited decision in a country not public yet among them.
+  const incoming = (await collect("incoming")).items;
+  const outgoing = (await collect("outgoing")).items;
+  const countsOf = (items: readonly DecisionCitationRow[]) =>
+    Object.fromEntries(
+      CITATION_TREATMENTS.map((treatment) => [
+        treatment,
+        items.filter((item) => item.treatment === treatment).length,
+      ]),
+    );
+  const textsOf = (items: readonly DecisionCitationRow[]) =>
+    items.map(({ citationText }) => citationText);
+  expect(textsOf(incoming)).not.toContain("unavailable-incoming");
+  expect(textsOf(outgoing)).toContain("unavailable-outgoing");
+  for (const summary of [pending, exact]) {
+    expect<Record<string, number>>(summary.incoming).toEqual(
+      countsOf(incoming),
+    );
+    expect<Record<string, number>>(summary.outgoing).toEqual(
+      countsOf(outgoing),
+    );
+    // The hidden citer's year, 2018, stays hidden with it.
+    expect(summary.incomingByYear.map(({ year }) => year)).toEqual([2020]);
+  }
 });
 
 // Last on purpose: it adds a citing decision the page tests above do not
