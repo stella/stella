@@ -2269,6 +2269,8 @@
         "column:public.user.email_undeliverable_at:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.email_undeliverable_reason:SELECT:EFFECTIVE",
         "column:public.user.email_undeliverable_reason:SELECT:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.user.email_notifications:SELECT:EFFECTIVE",
+        "column:public.user.email_notifications:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.email_verified:SELECT:EFFECTIVE",
         "column:public.user.email_verified:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.guide_progress:SELECT:EFFECTIVE",

@@ -118,5 +118,12 @@
       "preview": "Kaheastmeline autentimine lubati teie stella kontol",
       "subject": "Kaheastmeline autentimine lubatud teie stella kontol"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "{actorName} määras teile rakenduses stella ülesande. Selle vaatamiseks avage rakendus stella.",
+    "privacy": "See e-kiri ei sisalda ülesande üksikasju.",
+    "reason": "Saate selle e-kirja, sest rakenduse stella seadetes on e-posti teavitused sisse lülitatud.",
+    "subject": "{actorName} määras teile ülesande",
+    "unsubscribe": "Loobu tellimusest"
   }
 }

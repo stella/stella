@@ -118,5 +118,12 @@
       "preview": "L’autenticazione a due fattori è stata attivata sul tuo account stella",
       "subject": "Autenticazione a due fattori attivata sul tuo account stella"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "{actorName} ti ha assegnato un’attività in stella. Apri stella per vederla.",
+    "privacy": "Questa email non contiene dettagli dell’attività.",
+    "reason": "Ricevi questa email perché le notifiche via email sono attive nelle impostazioni di stella.",
+    "subject": "{actorName} ti ha assegnato un’attività",
+    "unsubscribe": "Annulla iscrizione"
   }
 }

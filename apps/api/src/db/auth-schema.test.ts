@@ -291,6 +291,10 @@ const HOST_USER_FIELDS = {
         databaseDefault: { kind: "literal", value: false },
         databaseNotNull: true,
       },
+      emailNotifications: {
+        databaseDefault: { kind: "literal", value: true },
+        databaseNotNull: true,
+      },
     },
   ),
   deletedAt: hostField("deletedAt", "date", {

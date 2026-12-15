@@ -90,5 +90,10 @@
   "securityAlert.twoFactorEnabled.body": "Two-factor authentication was set up or updated on your stella account.",
   "securityAlert.twoFactorEnabled.heading": "Two-factor authentication enabled",
   "securityAlert.twoFactorEnabled.preview": "Two-factor authentication was enabled on your stella account",
-  "securityAlert.twoFactorEnabled.subject": "Two-factor authentication enabled on your stella account"
+  "securityAlert.twoFactorEnabled.subject": "Two-factor authentication enabled on your stella account",
+  "taskAssignedEmail.body": "{actorName} assigned you a task in stella. Open stella to see the task.",
+  "taskAssignedEmail.privacy": "This email contains no task details.",
+  "taskAssignedEmail.reason": "You receive this email because email notifications are on in your stella settings.",
+  "taskAssignedEmail.subject": "{actorName} assigned you a task",
+  "taskAssignedEmail.unsubscribe": "Unsubscribe"
 }

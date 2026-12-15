@@ -304,6 +304,7 @@ const ACCOUNT_ROW_ERASURE = {
   guideProgress: "written",
   detectedCountry: "written",
   twoFactorEnabled: "kept",
+  emailNotifications: "kept",
   emailUndeliverableAddress: "written",
   emailUndeliverableReason: "written",
   emailUndeliverableAt: "written",

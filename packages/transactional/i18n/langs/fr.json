@@ -118,5 +118,12 @@
       "preview": "L'authentification à deux facteurs a été activée sur votre compte stella",
       "subject": "Authentification à deux facteurs activée sur votre compte stella"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "{actorName} vous a attribué une tâche dans stella. Ouvrez stella pour la consulter.",
+    "privacy": "Cet e-mail ne contient aucun détail de la tâche.",
+    "reason": "Vous recevez cet e-mail, car les notifications par e-mail sont activées dans vos paramètres de stella.",
+    "subject": "{actorName} vous a attribué une tâche",
+    "unsubscribe": "Se désabonner"
   }
 }

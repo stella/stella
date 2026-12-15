@@ -76,6 +76,9 @@ export const user = pgTable(
     // did not advertise a country (local dev, self-hosted without a proxy).
     detectedCountry: text("detected_country"),
     twoFactorEnabled: boolean("two_factor_enabled").default(false).notNull(),
+    // Whether notifications also reach this person by email. On until they
+    // turn it off in settings or through an email's unsubscribe link.
+    emailNotifications: boolean("email_notifications").default(true).notNull(),
     // The mail provider refused this address: which address (so a changed
     // email is deliverable again), why, and since when. All null, or all set.
     // Written only by the account-row owner from the provider's own events.
@@ -139,6 +142,7 @@ export const AUTH_USER_STELLA_SELECT_COLUMNS = {
   guideProgress: "guide_progress",
   detectedCountry: "detected_country",
   twoFactorEnabled: "two_factor_enabled",
+  emailNotifications: "email_notifications",
   emailUndeliverableAddress: "email_undeliverable_address",
   emailUndeliverableReason: "email_undeliverable_reason",
   emailUndeliverableAt: "email_undeliverable_at",

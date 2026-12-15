@@ -118,5 +118,12 @@
       "preview": "Jūsu stella kontā tika ieslēgta divu faktoru autentifikācija",
       "subject": "Divu faktoru autentifikācija ieslēgta jūsu stella kontā"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "{actorName} Jums piešķīra uzdevumu lietotnē stella. Atveriet lietotni stella, lai to apskatītu.",
+    "privacy": "Šajā e-pastā nav uzdevuma informācijas.",
+    "reason": "Jūs saņemat šo e-pastu, jo lietotnes stella iestatījumos ir ieslēgti e-pasta paziņojumi.",
+    "subject": "{actorName} Jums piešķīra uzdevumu",
+    "unsubscribe": "Atteikties"
   }
 }

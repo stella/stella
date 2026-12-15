@@ -118,5 +118,12 @@
       "preview": "Jūsų stella paskyroje įjungtas dviejų veiksnių autentifikavimas",
       "subject": "Dviejų veiksnių autentifikavimas įjungtas jūsų stella paskyroje"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "{actorName} priskyrė Jums užduotį programoje stella. Atidarykite programą stella, kad ją peržiūrėtumėte.",
+    "privacy": "Šiame el. laiške nėra užduoties informacijos.",
+    "reason": "Gaunate šį el. laišką, nes programos stella nustatymuose įjungti el. pašto pranešimai.",
+    "subject": "{actorName} priskyrė Jums užduotį",
+    "unsubscribe": "Atsisakyti prenumeratos"
   }
 }

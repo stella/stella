@@ -118,5 +118,12 @@
       "preview": "U vašeho účtu stella bylo zapnuto dvoufaktorové ověřování",
       "subject": "Dvoufaktorové ověřování u účtu stella bylo zapnuto"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "Uživatel {actorName} vám v aplikaci stella přidělil úkol. Otevřete aplikaci stella a podívejte se na něj.",
+    "privacy": "Tento e-mail neobsahuje podrobnosti o úkolu.",
+    "reason": "Tento e-mail dostáváte, protože máte v nastavení aplikace stella zapnutá e-mailová oznámení.",
+    "subject": "Uživatel {actorName} vám přidělil úkol",
+    "unsubscribe": "Odhlásit odběr"
   }
 }

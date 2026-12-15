@@ -118,5 +118,12 @@
       "preview": "A kétlépcsős hitelesítés be lett kapcsolva a stella fiókjában",
       "subject": "Kétlépcsős hitelesítés bekapcsolva a stella fiókjában"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "{actorName} feladatot rendelt önhöz a stella alkalmazásban. A megtekintéséhez nyissa meg a stella alkalmazást.",
+    "privacy": "Ez az e-mail nem tartalmazza a feladat részleteit.",
+    "reason": "Azért kapja ezt az e-mailt, mert a stella alkalmazás beállításaiban be vannak kapcsolva az e-mail-értesítések.",
+    "subject": "{actorName} feladatot rendelt önhöz",
+    "unsubscribe": "Leiratkozás"
   }
 }

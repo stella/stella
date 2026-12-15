@@ -18,6 +18,8 @@ import { subject as newDeviceLoginSubject } from "./new-device-login-subject";
 import * as OrganizationInvitation from "./organization-invitation";
 import { subject as invitationSubject } from "./organization-invitation-subject";
 import * as ProductFeedback from "./product-feedback";
+import * as TaskAssigned from "./task-assigned";
+import { subject as taskAssignedSubject } from "./task-assigned-subject";
 
 const renderHtml = (email: React.ReactElement) => renderEmail(email).html;
 
@@ -570,5 +572,45 @@ describe("invoice link email", () => {
     expect(text).toContain("Please pay by Friday.");
     expect(text).toContain("Thank you.");
     expect(text).toContain(LINK);
+  });
+});
+
+describe("task assigned email", () => {
+  const APP_URL = "https://app.stella.test/workspaces/w-1";
+  const UNSUBSCRIBE_URL = "https://app.stella.test/unsubscribe/eu1.payload.sig";
+
+  test("every locale names the colleague and links the matter and the unsubscribe page", () => {
+    for (const lang of LOCALES) {
+      const { html, text } = renderEmail(
+        <TaskAssigned.Email
+          actorName="Petra Harbrook"
+          lang={lang}
+          appUrl={APP_URL}
+          unsubscribeUrl={UNSUBSCRIBE_URL}
+        />,
+      );
+      expect(html, lang).toContain(`href="${APP_URL}"`);
+      expect(html, lang).toContain(`href="${UNSUBSCRIBE_URL}"`);
+      expect(html, lang).toContain("Petra Harbrook");
+      expect(text, lang).toContain(UNSUBSCRIBE_URL);
+      expect(
+        taskAssignedSubject(lang, { actorName: "Petra Harbrook" }),
+        lang,
+      ).toContain("Petra Harbrook");
+      expectNoIntlErrors();
+    }
+  });
+
+  test("a name with markup stays text", () => {
+    const html = renderHtml(
+      <TaskAssigned.Email
+        actorName={'<img src=x onerror="alert(1)">'}
+        lang="en"
+        appUrl={APP_URL}
+        unsubscribeUrl={UNSUBSCRIBE_URL}
+      />,
+    );
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;img src=x");
   });
 });

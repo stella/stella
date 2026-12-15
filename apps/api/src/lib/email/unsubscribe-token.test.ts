@@ -1,0 +1,126 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import { createHmac } from "node:crypto";
+import * as v from "valibot";
+
+import { assertProperty } from "@stll/property-testing";
+
+import { createSafeId } from "@/api/lib/branded-types";
+import {
+  checkEmailUnsubscribeToken,
+  createEmailUnsubscribeToken,
+  EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
+  EMAIL_UNSUBSCRIBE_TOKEN_MAX_LENGTH,
+  emailUnsubscribeTokenParam,
+} from "@/api/lib/email/unsubscribe-token";
+
+const key = new Uint8Array(32).fill(7);
+const otherKey = new Uint8Array(32).fill(8);
+const now = Date.UTC(2026, 11, 15, 9, 0, 0);
+const userId = createSafeId<"user">();
+
+const issue = (at = now) =>
+  createEmailUnsubscribeToken({
+    key,
+    now: at,
+    setting: "email_notifications",
+    userId,
+  });
+
+/** A token signed with `key` over a payload of our choosing. */
+const forge = (payload: unknown) => {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const signature = createHmac("sha256", key)
+    .update(`eu1.${encoded}`)
+    .digest("base64url");
+  return `eu1.${encoded}.${signature}`;
+};
+
+describe("email unsubscribe tokens", () => {
+  test("name the person and the setting they turn off", () => {
+    expect(checkEmailUnsubscribeToken({ key, now, token: issue() })).toEqual({
+      status: "valid",
+      setting: "email_notifications",
+      userId,
+    });
+  });
+
+  test("keep working until they expire, then say so", () => {
+    const token = issue();
+    expect(
+      checkEmailUnsubscribeToken({
+        key,
+        now: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
+        token,
+      }).status,
+    ).toBe("valid");
+    expect(
+      checkEmailUnsubscribeToken({
+        key,
+        now: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS + 1,
+        token,
+      }),
+    ).toEqual({ status: "expired" });
+  });
+
+  test("a token signed with another key is refused", () => {
+    expect(
+      checkEmailUnsubscribeToken({ key: otherKey, now, token: issue() }),
+    ).toEqual({ status: "invalid" });
+  });
+
+  test("a signed payload outside the format is refused", () => {
+    const valid = {
+      expiresAt: now + 1000,
+      setting: "email_notifications",
+      userId,
+    };
+    for (const payload of [
+      { ...valid, setting: "everything" },
+      { ...valid, userId: "" },
+      { ...valid, expiresAt: "soon" },
+      { ...valid, organizationId: "org" },
+      // Further out than any token this format issues.
+      { ...valid, expiresAt: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS + 1 },
+      "email_notifications",
+    ]) {
+      expect(
+        checkEmailUnsubscribeToken({ key, now, token: forge(payload) }),
+        JSON.stringify(payload),
+      ).toEqual({ status: "invalid" });
+    }
+  });
+
+  test("changing any character of a token makes it invalid", async () => {
+    const token = issue();
+    const alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.";
+    await assertProperty(
+      "a tampered unsubscribe token is refused",
+      fc.asyncProperty(
+        fc.nat({ max: token.length - 1 }),
+        fc.constantFrom(...alphabet),
+        async (index, replacement) => {
+          fc.pre(token[index] !== replacement);
+          const tampered = `${token.slice(0, index)}${replacement}${token.slice(index + 1)}`;
+          expect(
+            checkEmailUnsubscribeToken({ key, now, token: tampered }).status,
+          ).toBe("invalid");
+        },
+      ),
+    );
+  });
+
+  test("a token for the longest user id fits its route parameter", () => {
+    const token = createEmailUnsubscribeToken({
+      key,
+      now,
+      setting: "email_notifications",
+      userId: createSafeId<"user">().padEnd(128, "x") as never,
+    });
+    expect(token.length).toBeLessThanOrEqual(
+      EMAIL_UNSUBSCRIBE_TOKEN_MAX_LENGTH,
+    );
+    expect(v.is(emailUnsubscribeTokenParam, token)).toBe(true);
+  });
+});

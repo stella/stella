@@ -122,6 +122,13 @@ type Messages = {
       "subject": "Two-factor authentication enabled on your stella account";
     };
   };
+  "taskAssignedEmail": {
+    "body": "{actorName} assigned you a task in stella. Open stella to see the task.";
+    "privacy": "This email contains no task details.";
+    "reason": "You receive this email because email notifications are on in your stella settings.";
+    "subject": "{actorName} assigned you a task";
+    "unsubscribe": "Unsubscribe";
+  };
 };
 
 export type { Messages as default };

@@ -58,6 +58,8 @@ const UNPROJECTED_USER_PROFILE_COLUMNS = [
   "detectedCountry",
   // Two-factor configuration is private authentication state.
   "twoFactorEnabled",
+  // Email notification delivery is a private preference.
+  "emailNotifications",
   // Filtered on: a deleted account is not offered.
   "deletedAt",
   // Registration time is not shown in a picker.

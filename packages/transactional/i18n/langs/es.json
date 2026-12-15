@@ -118,5 +118,12 @@
       "preview": "Se activó la autenticación en dos pasos en tu cuenta de stella",
       "subject": "Autenticación en dos pasos activada en tu cuenta de stella"
     }
+  },
+  "taskAssignedEmail": {
+    "body": "{actorName} te ha asignado una tarea en stella. Abre stella para verla.",
+    "privacy": "Este correo no contiene detalles de la tarea.",
+    "reason": "Recibes este correo porque tienes activadas las notificaciones por correo en la configuración de stella.",
+    "subject": "{actorName} te ha asignado una tarea",
+    "unsubscribe": "Cancelar suscripción"
   }
 }
