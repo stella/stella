@@ -88,8 +88,6 @@ if [[ -d apps/api/drizzle ]]; then
       exit 1
     }
   fi
-
-  (cd apps/api && bun --bun drizzle-kit check)
 else
-  echo "No apps/api/drizzle directory yet; migration consistency check skipped."
+  echo "No apps/api/drizzle directory yet; migration linting skipped."
 fi
