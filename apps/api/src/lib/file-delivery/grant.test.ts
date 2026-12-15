@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { EDGE_REQUEST_LIMITS } from "@stll/api-contract/edge-request-limits";
+import { fileDeliveryLink } from "@stll/api-contract/storage-link";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
@@ -12,7 +13,6 @@ import { env } from "@/api/env";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import {
   FILE_DELIVERY_GRANT_LENGTH,
-  fileDeliveryLink,
   issueFileDeliveryLink,
   type OwnedDeliveryFile,
   ownedDeliveryFileFromUrl,

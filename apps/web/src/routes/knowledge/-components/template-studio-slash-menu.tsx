@@ -2,8 +2,6 @@ import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Transaction } from "@tiptap/pm/state";
-import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
@@ -14,11 +12,8 @@ import type {
 } from "@stll/folio-react";
 import {
   clearTemplateSlashMenu,
-  consumeTemplateSlashQuery,
   getFolioCaretViewportRect,
-  getTemplateDirectives,
   getTemplateSlashMenu,
-  resetTemplateSlashQuery,
 } from "@stll/folio-react";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -66,6 +61,8 @@ import {
   type StudioField,
   useTemplateStudioStore,
 } from "@/routes/knowledge/-components/template-studio-store";
+
+import { type StudioChange, studioDirectives } from "./template-studio-edits";
 
 // Marker shapes the menu shows as a hint badge or a preview: document
 // content, not interface text, so deliberately untranslated (the concept
@@ -230,7 +227,7 @@ type UseTemplateStudioSlashMenuOptions = {
   editorViewRef: RefObject<EditorView | null>;
   overlayHostRef: RefObject<HTMLDivElement | null>;
   insertCondition: () => void;
-  markDirty: () => void;
+  write: (change: StudioChange) => boolean;
   upsertField: (path: string, patch: Partial<StudioField>) => void;
 };
 
@@ -241,7 +238,7 @@ export const useTemplateStudioSlashMenu = ({
   editorViewRef,
   overlayHostRef,
   insertCondition,
-  markDirty,
+  write,
   upsertField,
 }: UseTemplateStudioSlashMenuOptions) => {
   const idempotentSubmit = useIdempotentSubmit();
@@ -402,31 +399,47 @@ export const useTemplateStudioSlashMenu = ({
     slashFromRef.current = null;
   }, [editorViewRef, setSlashView]);
 
-  const slashInsertNewField = (
-    view: EditorView,
-    consumed: { tr: Transaction; from: number },
-    path: string,
-  ) => {
-    const marker = fieldMarker(path);
-    const tr = consumed.tr.insertText(marker, consumed.from);
-    // Select the path inside the marker so typing renames the new field.
-    const namePos = consumed.from + marker.indexOf(path);
-    tr.setSelection(
-      TextSelection.create(tr.doc, namePos, namePos + path.length),
-    ).scrollIntoView();
-    view.dispatch(tr);
+  const replaceQuery = (text: string, select?: string) => {
+    const view = editorViewRef.current;
+    if (!view) {
+      return false;
+    }
+    const range = getTemplateSlashMenu(view.state);
+    if (!range.active) {
+      return false;
+    }
+    const from = range.from + (select ? text.indexOf(select) : text.length);
+    if (
+      !write({
+        edits: [{ type: "text", range, text }],
+        selection: { from, to: from + (select?.length ?? 0) },
+      })
+    ) {
+      return false;
+    }
+    dismissSlash();
     view.focus();
-    upsertField(path, {});
-    markDirty();
+    return true;
   };
 
   const enterSlashSubmenu = (next: SlashView) => {
     const editor = editorViewRef.current;
-    if (editor) {
-      const tr = resetTemplateSlashQuery(editor.state);
-      if (tr !== null) {
-        editor.dispatch(tr);
-      }
+    if (!editor) {
+      return;
+    }
+    const current = getTemplateSlashMenu(editor.state);
+    if (!current.active) {
+      return;
+    }
+    const from = current.from + 1;
+    if (
+      current.to > from &&
+      !write({
+        edits: [{ type: "text", range: { from, to: current.to }, text: "" }],
+        selection: { from, to: from },
+      })
+    ) {
+      return;
     }
     setSlashView(next);
     setSlashHighlight(0);
@@ -441,50 +454,23 @@ export const useTemplateStudioSlashMenu = ({
       enterSlashSubmenu("clauses");
       return;
     }
-    const view = editorViewRef.current;
-    if (!view) {
-      return;
-    }
-    const consumed = consumeTemplateSlashQuery(view.state);
-    if (consumed === null) {
-      return;
-    }
     if (item.kind === "create-field") {
-      slashInsertNewField(view, consumed, item.path);
-      dismissSlash();
+      if (replaceQuery(fieldMarker(item.path), item.path)) {
+        upsertField(item.path, {});
+      }
       return;
     }
     if (item.kind === "field") {
-      view.dispatch(
-        consumed.tr
-          .insertText(fieldMarker(item.path), consumed.from)
-          .scrollIntoView(),
-      );
-      view.focus();
-      markDirty();
-      dismissSlash();
+      replaceQuery(fieldMarker(item.path));
       return;
     }
-    view.dispatch(consumed.tr.scrollIntoView());
-    insertCondition();
-    dismissSlash();
+    if (replaceQuery("")) {
+      insertCondition();
+    }
   };
 
   const activateSlashField = (path: string) => {
-    const view = editorViewRef.current;
-    if (!view) {
-      return;
-    }
-    const consumed = consumeTemplateSlashQuery(view.state);
-    if (consumed === null) {
-      return;
-    }
-    view.dispatch(
-      consumed.tr.insertText(fieldMarker(path), consumed.from).scrollIntoView(),
-    );
-    view.focus();
-    markDirty();
-    dismissSlash();
+    replaceQuery(fieldMarker(path));
   };
 
   const uniqueClauseSlotName = (base: string): string => {
@@ -492,7 +478,7 @@ export const useTemplateStudioSlashMenu = ({
     const seed = base === "" ? "clause" : base;
     const taken = new Set([
       ...(view
-        ? getTemplateDirectives(view.state).flatMap((directive) =>
+        ? studioDirectives(view.state).flatMap((directive) =>
             directive.kind === "clause" ? [directive.expr] : [],
           )
         : []),
@@ -540,19 +526,10 @@ export const useTemplateStudioSlashMenu = ({
     if (live.active && debouncedClauseSearchRef.current !== live.query) {
       return;
     }
-    const consumed = consumeTemplateSlashQuery(view.state);
-    if (consumed === null) {
+    const slotName = uniqueClauseSlotName(slugify(clause.title));
+    if (!replaceQuery(clauseSlotMarker(slotName))) {
       return;
     }
-    const slotName = uniqueClauseSlotName(slugify(clause.title));
-    view.dispatch(
-      consumed.tr
-        .insertText(clauseSlotMarker(slotName), consumed.from)
-        .scrollIntoView(),
-    );
-    view.focus();
-    markDirty();
-    dismissSlash();
     detached(
       linkClauseToSlot(clause.id, slotName),
       "template-studio-slash-menu.link-clause-to-slot",

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
+import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
+
 import { externalApiOrigin } from "@/lib/api-origins";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -149,14 +151,21 @@ describe("storage fetches", () => {
 
     const bodyAbort = new DOMException("Aborted", "AbortError");
     const bodyController = new AbortController();
-    bodyController.abort();
-    const response = new Response("ignored");
-    Object.defineProperty(response, "arrayBuffer", {
-      value: mock(async () => {
-        throw bodyAbort;
-      }),
-    });
-    setFetch(mock(async () => response));
+    setFetch(
+      mock(
+        async () =>
+          new Response(
+            new ReadableStream(
+              {
+                pull() {
+                  bodyController.abort(bodyAbort);
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+          ),
+      ),
+    );
 
     const bodyError = await catchError(
       async () =>
@@ -172,7 +181,7 @@ describe("storage fetches", () => {
 
 describe("a file URL that answers with a refusal", () => {
   const STORAGE_URL = "https://storage.local/file";
-  const DELIVERY_URL = `${externalApiOrigin()}/v1/file-deliveries/grant`;
+  const DELIVERY_URL = `${externalApiOrigin()}/v1/file-content/delivery/grant`;
   const FALLBACK = "The file could not be downloaded.";
 
   const refusal = (status: number, redirected: boolean) =>
@@ -217,6 +226,27 @@ describe("a file URL that answers with a refusal", () => {
   };
 
   for (const [reader, read] of Object.entries(readers)) {
+    test(`${reader}: requests the signed destination directly without ambient credentials`, async () => {
+      const requests: string[] = [];
+      const linkUrl = `${DELIVERY_URL}?delivery=${LINK_DELIVERY.link}`;
+      setFetch(async (url, init) => {
+        requests.push(String(url));
+        if (String(url) === linkUrl) {
+          return Response.json({
+            url: STORAGE_URL,
+            expiresAt: "2099-01-01T00:00:00.000Z",
+          });
+        }
+        expect(init?.credentials).toBe("omit");
+        expect(init?.referrerPolicy).toBe("no-referrer");
+        return refusal(403, false);
+      });
+      expect(await read(DELIVERY_URL)).toMatchObject({
+        status: 403,
+        code: FILE_URL_REFUSAL_CODE.storage,
+      });
+      expect(requests).toEqual([linkUrl, STORAGE_URL]);
+    });
     for (const { hop, url, redirected, code } of refused) {
       for (const status of [401, 403, 404]) {
         test(`${reader}: ${status} from ${hop} names the hop and keeps the caller's wording`, async () => {
@@ -232,12 +262,35 @@ describe("a file URL that answers with a refusal", () => {
     }
   }
 
+  test("a JSON attachment shaped like a storage link stays a file", async () => {
+    const contents = JSON.stringify({
+      url: STORAGE_URL,
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+    const fetch = mock(
+      async () =>
+        new Response(contents, {
+          headers: {
+            "content-type": "application/json",
+            "content-disposition": "attachment",
+          },
+        }),
+    );
+    setFetch(fetch);
+    const blob = (await fetchDeliveredFile(DELIVERY_URL)).unwrap();
+    expect(await blob.text()).toBe(contents);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   test("a delivered file arrives with its bytes and type", async () => {
     setFetch(
       mock(
         async () =>
           new Response("document", {
-            headers: { "content-type": "application/pdf" },
+            headers: {
+              "content-type": "application/pdf",
+              "content-disposition": "attachment",
+            },
           }),
       ),
     );

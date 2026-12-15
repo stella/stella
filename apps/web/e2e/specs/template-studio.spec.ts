@@ -106,7 +106,7 @@ test.describe("Template Studio", () => {
     }
   });
 
-  test("persists document edits and conditions across reload", async ({
+  test("persists authored fields and conditions across reload", async ({
     page,
     request,
   }) => {
@@ -166,11 +166,29 @@ test.describe("Template Studio", () => {
       const documentEditor = page.getByRole("textbox", {
         name: "Document content",
       });
+      const field = "counterparty";
+      await page.keyboard.insertText(` ${field}`);
+      for (const _letter of field) {
+        await page.keyboard.press("Shift+ArrowLeft");
+      }
+      await page
+        .getByRole("button", { name: "Make field", exact: true })
+        .click();
+      const marker = `{{ ${field} }}`;
+      await expect(documentEditor).toContainText(marker);
+      await expect(
+        page.locator('[data-slot="inspector"]').getByRole("button", {
+          name: "Save as recipe",
+          exact: true,
+        }),
+      ).toBeVisible();
+
       await page.getByRole("button", { exact: true, name: "Insert" }).click();
       await page
         .getByRole("menuitem", { exact: true, name: "Condition" })
         .click();
       await expect(documentEditor).toBeFocused();
+      await expect(documentEditor).toContainText("{% if condition %}");
       await page.keyboard.insertText(conditionName);
       await expect(documentEditor).toContainText(conditionName);
 
@@ -208,6 +226,7 @@ test.describe("Template Studio", () => {
       await expect(
         page.locator(".layout-run-text", { hasText: editToken.trim() }),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
+      await expect(documentEditor).toContainText(marker);
       await expect(documentEditor).toContainText(conditionName);
     } finally {
       if (templateId !== null) {

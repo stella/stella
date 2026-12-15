@@ -3,8 +3,8 @@ import type { RefObject } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Node as PMNode, NodeType, ResolvedPos } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import type { EditorState } from "@tiptap/pm/state";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useTranslations } from "use-intl";
@@ -17,7 +17,6 @@ import type {
 } from "@stll/folio-react";
 import {
   buildPositionalText,
-  getTemplateDirectives,
   setTemplatePreviewValues,
 } from "@stll/folio-react";
 import { isClauseSlotName, isFieldPath } from "@stll/template-conditions";
@@ -26,6 +25,12 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
+
+import {
+  applyStudioChange,
+  type StudioChange,
+  studioDirectives,
+} from "./template-studio-edits";
 import "@stll/folio-react/editor.css";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -207,7 +212,7 @@ const uniqueFieldPath = (base: string, fields: StudioField[]): string => {
 // caret when `opener.to <= head` and its matching `endfor.from >= head`.
 const caretInForBlock = (state: EditorState): boolean => {
   const head = state.selection.from;
-  const directives = getTemplateDirectives(state).toSorted(
+  const directives = studioDirectives(state).toSorted(
     (a, b) => a.from - b.from,
   );
   const stack: DirectiveRange[] = [];
@@ -234,7 +239,7 @@ const enclosingDirectivePair = (
   openKind: DirectiveKind,
   closeKind: DirectiveKind,
 ): { opener: DirectiveRange; closer: DirectiveRange } | null => {
-  const directives = getTemplateDirectives(state).toSorted(
+  const directives = studioDirectives(state).toSorted(
     (a, b) => a.from - b.from,
   );
   const marker = directives.find(
@@ -264,7 +269,8 @@ const enclosingDirectivePair = (
 type MarkerProjectionResult =
   | { status: "written"; unplaced: readonly UnplacedField[] }
   | { status: "refused"; refused: UnplacedField }
-  | { status: "noEditor" };
+  | { status: "noEditor" }
+  | { status: "writeFailed" };
 
 /**
  * Template Studio page: the document (Folio) fills the surface, with a slim
@@ -320,11 +326,6 @@ export const TemplateStudioPage = ({
   // Reactive twin of editorViewRef for children that re-render on view
   // creation (the floating AI bar needs a live prop, not a ref).
   const [liveEditorView, setLiveEditorView] = useState<EditorView | null>(null);
-  const handleEditorChange = useCallback(() => {
-    if (hasUnsavedEditorChanges(editorRef.current)) {
-      markDirty();
-    }
-  }, [markDirty]);
   // Right-click on selected text offers the structural gestures directly:
   // turn it into a value marker, or wrap it in a condition / loop block.
   const makeFieldContextItems = useMemo(
@@ -473,7 +474,7 @@ export const TemplateStudioPage = ({
       setSelected(null);
       return;
     }
-    const directives = getTemplateDirectives(view.state);
+    const directives = studioDirectives(view.state);
     const head = view.state.selection.from;
     const covering = directives.find(
       (range) => head >= range.from && head <= range.to,
@@ -502,6 +503,44 @@ export const TemplateStudioPage = ({
     }
     setOutline(buildOutline(directives));
   }, [setSelected, setOutline, flashTab, templateId]);
+
+  const handleViewReady = useCallback(
+    (view: EditorView | null) => {
+      editorViewRef.current = view;
+      setLiveEditorView(view);
+      if (view) {
+        syncSelection();
+      }
+    },
+    [syncSelection],
+  );
+
+  const handleEditorChange = useCallback(() => {
+    syncSelection();
+    if (hasUnsavedEditorChanges(editorRef.current)) {
+      markDirty();
+    }
+  }, [markDirty, syncSelection]);
+
+  const write = (change: StudioChange) => {
+    const editor = editorRef.current;
+    const view = editorViewRef.current;
+    if (!editor || !view || !applyStudioChange({ editor, view, ...change })) {
+      notifyUserProblem(t("errors.actionFailed"));
+      return false;
+    }
+    syncSelection();
+    markDirty();
+    return true;
+  };
+
+  const putText = (range: { from: number; to: number }, text: string) => {
+    const pos = range.from + text.length;
+    return write({
+      edits: [{ type: "text", range, text }],
+      selection: { from: pos, to: pos },
+    });
+  };
 
   // ── Bilingual mirroring ──────────────────────────────────
   // A structural gesture inside a table cell with exactly one text-bearing
@@ -607,9 +646,9 @@ export const TemplateStudioPage = ({
     for (let n = 2; existing.some((f) => f.path === path); n++) {
       path = `${base}_${n}`;
     }
-    view.dispatch(
-      view.state.tr.insertText(fieldMarker(path), from, to).scrollIntoView(),
-    );
+    if (!putText({ from, to }, fieldMarker(path))) {
+      return null;
+    }
     view.focus();
     upsertField(path, {});
     if (sibling !== null) {
@@ -625,10 +664,9 @@ export const TemplateStudioPage = ({
   // ref can be null if the user opens the Insert menu without clicking into the
   // document first. Ensure + focus the view, then run the insert (next frame if
   // it had to be created).
-  const withEditorView = (perform: (view: EditorView) => void) => {
+  const withEditorView = <T,>(perform: (view: EditorView) => T) => {
     if (editorViewRef.current) {
-      perform(editorViewRef.current);
-      return;
+      return perform(editorViewRef.current);
     }
     editorRef.current?.ensureEditorView({ focus: true });
     requestAnimationFrame(() => {
@@ -638,22 +676,24 @@ export const TemplateStudioPage = ({
     });
   };
 
-  const insertInline = (text: string) =>
+  const insertInline = (text: string, onInserted?: () => void) =>
     withEditorView((view) => {
       const { from, to } = view.state.selection;
       // Inserting inside an existing marker would nest markers and break
       // the grammar. Strict interior overlap only: a caret parked at a
       // marker's edge is a legitimate insertion point.
-      const intersects = getTemplateDirectives(view.state).some(
+      const intersects = studioDirectives(view.state).some(
         (range) => from < range.to && to > range.from,
       );
       if (intersects) {
         notifyUserProblem(t("templates.studio.noNestedMarkers"));
         return;
       }
-      view.dispatch(view.state.tr.insertText(text, from, to).scrollIntoView());
+      if (!putText({ from, to }, text)) {
+        return;
+      }
       view.focus();
-      markDirty();
+      onInserted?.();
     });
 
   // Replace the selection (or insert at the caret) with an existing field's
@@ -675,11 +715,10 @@ export const TemplateStudioPage = ({
           ? `${path}.${options.formatKey}`
           : path,
       );
-      view.dispatch(
-        view.state.tr.insertText(marker, from, to).scrollIntoView(),
-      );
+      if (!putText({ from, to }, marker)) {
+        return;
+      }
       view.focus();
-      markDirty();
       if (from !== to) {
         // Replacing concrete text with a reused field means this spot's
         // wording may need to differ (declension); let AI fit it.
@@ -713,83 +752,66 @@ export const TemplateStudioPage = ({
     allowInline = false,
   }: InsertOrWrapBlockOptions) =>
     withEditorView((view) => {
-      const { state } = view;
-      const paragraph = state.schema.nodes["paragraph"];
-      if (!paragraph) {
-        return;
+      const { doc, selection } = view.state;
+      const { from, to } = range ?? selection;
+      const start = doc.resolve(from);
+      const end = doc.resolve(to);
+      if (!start.parent.isTextblock || !end.parent.isTextblock) {
+        return false;
       }
-      const para = (text: string) => markerParagraph(state, paragraph, text);
-      // Search from the end: the name to rename is the tag's last token, and
-      // a `{% for item in item %}` opener repeats it as the loop variable.
-      const placeholderOffset = open.lastIndexOf(placeholder);
-      const selectPlaceholder = (tr: Transaction, openStart: number) => {
-        const namePos = openStart + 1 + placeholderOffset;
-        return tr.setSelection(
-          TextSelection.create(tr.doc, namePos, namePos + placeholder.length),
-        );
-      };
-      const { from, to } = range ?? state.selection;
-      try {
-        // Inline condition: a partial selection inside one paragraph wraps the
-        // selected text in inline `{% if %}`…`{% endif %}` tags (the fill engine
-        // resolves them mid-paragraph), instead of promoting whole paragraphs.
-        if (allowInline && from !== to) {
-          const $from = state.doc.resolve(from);
-          const $to = state.doc.resolve(to);
-          const wholeParagraph =
-            $from.parentOffset === 0 &&
-            $to.parentOffset === $to.parent.content.size;
-          if ($from.sameParent($to) && !wholeParagraph) {
-            const tr = state.tr.insertText(close, to).insertText(open, from);
-            const namePos = from + placeholderOffset;
-            view.dispatch(
-              tr
-                .setSelection(
-                  TextSelection.create(
-                    tr.doc,
-                    namePos,
-                    namePos + placeholder.length,
-                  ),
-                )
-                .scrollIntoView(),
-            );
-            view.focus();
-            markDirty();
-            return;
-          }
+      const inline =
+        allowInline &&
+        from !== to &&
+        start.sameParent(end) &&
+        (start.parentOffset !== 0 ||
+          end.parentOffset !== end.parent.content.size);
+      const edits: StudioChange["edits"] = [];
+      let openStart = from;
+      if (inline) {
+        // Keep the original runs between the tags. A single selected
+        // character cannot anchor two independent replacements.
+        const selected = doc.textBetween(from, to);
+        const first = selected.match(/^./su)?.[0];
+        if (!first) {
+          return false;
         }
-        const $from = state.doc.resolve(from);
-        if (from === to) {
-          const pos =
-            $from.depth >= 1
-              ? $from.after(paragraphDepth($from, paragraph))
-              : state.doc.content.size;
-          view.dispatch(
-            selectPlaceholder(
-              state.tr.insert(pos, [para(open), para(""), para(close)]),
-              pos,
-            ).scrollIntoView(),
-          );
+        if (first === selected) {
+          edits.push({
+            type: "text",
+            range: { from, to },
+            text: open + selected + close,
+          });
         } else {
-          const $to = state.doc.resolve(to);
-          const start =
-            $from.depth >= 1
-              ? $from.before(paragraphDepth($from, paragraph))
-              : 0;
-          const end =
-            $to.depth >= 1
-              ? $to.after(paragraphDepth($to, paragraph))
-              : state.doc.content.size;
-          const tr = state.tr
-            .insert(end, para(close))
-            .insert(start, para(open));
-          view.dispatch(selectPlaceholder(tr, start).scrollIntoView());
+          edits.push(
+            {
+              type: "text",
+              range: { from, to: from + first.length },
+              text: open + first,
+            },
+            { type: "text", range: { from: to, to }, text: close },
+          );
         }
-        view.focus();
-        markDirty();
-      } catch {
-        // Selection wasn't in an insertable block context; ignore.
+      } else if (from === to) {
+        openStart = start.after() + 1;
+        for (const text of [open, "", close]) {
+          edits.push({ type: "insertAfterBlock", at: from, text });
+        }
+      } else {
+        openStart = start.start();
+        edits.push(
+          { type: "insertBeforeBlock", at: from, text: open },
+          { type: "insertAfterBlock", at: to, text: close },
+        );
       }
+      const namePos = openStart + open.lastIndexOf(placeholder);
+      const applied = write({
+        edits,
+        selection: { from: namePos, to: namePos + placeholder.length },
+      });
+      if (applied) {
+        view.focus();
+      }
+      return applied;
     });
 
   // Insert a fresh, uniquely-named field at the cursor and register it so it
@@ -799,8 +821,7 @@ export const TemplateStudioPage = ({
       "field",
       useTemplateStudioStore.getState().fields,
     );
-    insertInline(fieldMarker(path));
-    upsertField(path, {});
+    insertInline(fieldMarker(path), () => upsertField(path, {}));
   };
 
   const insertCondition = (range?: { from: number; to: number }) =>
@@ -894,12 +915,8 @@ export const TemplateStudioPage = ({
       view && anchor !== undefined && anchor.from !== anchor.to
         ? findSiblingCell(view.state, anchor.from)
         : null;
-    if (kind === "if") {
-      insertCondition(range);
-    } else {
-      insertLoop(range);
-    }
-    if (sibling !== null) {
+    const applied = kind === "if" ? insertCondition(range) : insertLoop(range);
+    if (applied && sibling !== null) {
       offerBlockMirror(kind);
     }
   };
@@ -924,13 +941,9 @@ export const TemplateStudioPage = ({
         const slotName = slugify(
           view.state.doc.textBetween(range.from, range.to, " "),
         );
-        view.dispatch(
-          view.state.tr
-            .insertText(clauseSlotMarker(slotName), range.from, range.to)
-            .scrollIntoView(),
-        );
-        view.focus();
-        markDirty();
+        if (putText(range, clauseSlotMarker(slotName))) {
+          view.focus();
+        }
       }),
     wrapBlock: wrapBlockWithMirrorOffer,
     upsertField,
@@ -941,57 +954,35 @@ export const TemplateStudioPage = ({
     editorViewRef,
     overlayHostRef,
     insertCondition,
-    markDirty,
+    write,
     upsertField,
   });
-  // Loop recipes mirror insertOrWrapBlock's caret branch: the opener, one
-  // marker paragraph per field, and the closer land after the current
-  // paragraph (block directives must occupy their own paragraph).
-  const insertRecipeLoopBlock = (loopPath: string, fieldPaths: string[]) =>
-    withEditorView((view) => {
-      const { state } = view;
-      const paragraph = state.schema.nodes["paragraph"];
-      if (!paragraph) {
-        return;
-      }
-      const para = (text: string) => markerParagraph(state, paragraph, text);
-      const { from } = state.selection;
-      const $from = state.doc.resolve(from);
-      const pos =
-        $from.depth >= 1
-          ? $from.after(paragraphDepth($from, paragraph))
-          : state.doc.content.size;
-      try {
-        view.dispatch(
-          state.tr
-            .insert(pos, [
-              para(loopOpenTag(loopPath)),
-              ...fieldPaths.map((path) => para(fieldMarker(path))),
-              para(LOOP_CLOSE_TAG),
-            ])
-            .scrollIntoView(),
-        );
-        view.focus();
-        markDirty();
-      } catch {
-        // Selection wasn't in an insertable block context; ignore.
-      }
-    });
-
   const insertRecipe = (definition: TemplateRecipeDefinition) => {
     const existing = useTemplateStudioStore.getState().fields;
-    const prepared = prepareRecipeInsert(definition, existing);
-    if (prepared.loopPath !== null) {
-      insertRecipeLoopBlock(
-        prepared.loopPath,
-        prepared.fields.map((f) => f.path),
-      );
-    } else {
-      insertInline(prepared.fields.map((f) => fieldMarker(f.path)).join(" "));
+    const { loopPath, fields } = prepareRecipeInsert(definition, existing);
+    const registerFields = () => {
+      for (const field of fields) {
+        upsertField(field.path, field.config);
+      }
+    };
+    const markers = fields.map((field) => fieldMarker(field.path));
+    if (loopPath === null) {
+      insertInline(markers.join(" "), registerFields);
+      return;
     }
-    for (const field of prepared.fields) {
-      upsertField(field.path, field.config);
-    }
+    withEditorView((view) => {
+      const at = view.state.selection.from;
+      const lines = [loopOpenTag(loopPath), ...markers, LOOP_CLOSE_TAG];
+      if (
+        !write({
+          edits: lines.map((text) => ({ type: "insertAfterBlock", at, text })),
+        })
+      ) {
+        return;
+      }
+      view.focus();
+      registerFields();
+    });
   };
 
   /**
@@ -1015,7 +1006,7 @@ export const TemplateStudioPage = ({
       }
       const { fields } = useTemplateStudioStore.getState();
       const { rewrites, unplaced } = markerConfigRewrites({
-        directives: getTemplateDirectives(view.state),
+        directives: studioDirectives(view.state),
         fields,
         markerText: ({ from, to }) => view.state.doc.textBetween(from, to),
       });
@@ -1028,14 +1019,17 @@ export const TemplateStudioPage = ({
       if (refused !== undefined) {
         return { status: "refused", refused };
       }
-      if (rewrites.length > 0) {
-        const tr = view.state.tr;
-        // Highest position first so the earlier ranges stay valid as the
-        // transaction accumulates.
-        for (const range of rewrites.toSorted((a, b) => b.from - a.from)) {
-          tr.insertText(range.text, range.from, range.to);
-        }
-        view.dispatch(tr);
+      if (
+        rewrites.length > 0 &&
+        !write({
+          edits: rewrites.map((range) => ({
+            type: "text",
+            range,
+            text: range.text,
+          })),
+        })
+      ) {
+        return { status: "writeFailed" };
       }
       return { status: "written", unplaced };
     };
@@ -1056,6 +1050,9 @@ export const TemplateStudioPage = ({
       const pendingAtSave =
         useTemplateStudioStore.getState().pendingSlotRenames;
       const projected = await projectSessionIntoDocument();
+      if (projected.status === "writeFailed") {
+        return false;
+      }
       if (projected.status === "noEditor") {
         notifyUserProblem(t("templates.saveFailed"));
         return false;
@@ -1256,15 +1253,13 @@ export const TemplateStudioPage = ({
   // Repeatable ON: rename the field to the loop-item convention
   // (`lawyer` → `lawyer.value`, every marker rewritten), then wrap the first
   // marker's containing paragraph in `{% for … in lawyer %}` / `{% endfor %}`.
-  // The
-  // wrap is paragraph-anchored like insertOrWrapBlock (works inside table
-  // cells) but keeps the caret in the marker so the field face stays open.
+  // Keep the caret in the marker so the field face stays open.
   const makeFieldRepeatable = (path: string): boolean => {
     const view = editorViewRef.current;
     if (!view || path.includes(".")) {
       return false;
     }
-    const placed = getTemplateDirectives(view.state).some(
+    const placed = studioDirectives(view.state).some(
       (d) => d.kind === "placeholder" && d.expr === path,
     );
     if (!placed) {
@@ -1279,7 +1274,7 @@ export const TemplateStudioPage = ({
     }
     const { state } = view;
     const paragraph = state.schema.nodes["paragraph"];
-    const marker = getTemplateDirectives(state)
+    const marker = studioDirectives(state)
       .filter((d) => d.kind === "placeholder" && d.expr === itemPath)
       .toSorted((a, b) => a.from - b.from)
       .at(0);
@@ -1289,17 +1284,21 @@ export const TemplateStudioPage = ({
     // Inline-or-block wrap, matching conditions: an inline marker becomes an
     // inline `{% for %}` (the fill engine resolves these), a whole-paragraph
     // marker promotes to its own opener/closer paragraphs.
-    insertOrWrapBlock({
-      open: loopOpenTag(path),
-      close: LOOP_CLOSE_TAG,
-      placeholder: path,
-      range: { from: marker.from, to: marker.to },
-      allowInline: true,
-    });
+    if (
+      !insertOrWrapBlock({
+        open: loopOpenTag(path),
+        close: LOOP_CLOSE_TAG,
+        placeholder: path,
+        range: { from: marker.from, to: marker.to },
+        allowInline: true,
+      })
+    ) {
+      return false;
+    }
     // The wrap moves the caret into the new opener's placeholder name; park it
     // back inside the item marker so the field face stays open, exactly like
     // wrapFieldInCondition does.
-    const reopened = getTemplateDirectives(view.state)
+    const reopened = studioDirectives(view.state)
       .filter((d) => d.kind === "placeholder" && d.expr === itemPath)
       .toSorted((a, b) => a.from - b.from)
       .at(0);
@@ -1348,18 +1347,20 @@ export const TemplateStudioPage = ({
     if (!view) {
       return false;
     }
-    const marker = getTemplateDirectives(view.state)
+    const marker = studioDirectives(view.state)
       .filter((d) => d.kind === "placeholder" && d.expr === path)
       .toSorted((a, b) => a.from - b.from)
       .at(0);
     if (marker === undefined) {
       return false;
     }
-    insertCondition({ from: marker.from, to: marker.to });
+    if (!insertCondition({ from: marker.from, to: marker.to })) {
+      return false;
+    }
     // The wrap moves the caret into the new opener's placeholder name; park it
     // back inside the field marker so the field face stays open. The opener
     // is inserted before the marker's old start.
-    const reopened = getTemplateDirectives(view.state)
+    const reopened = studioDirectives(view.state)
       .filter((d) => d.kind === "placeholder" && d.expr === path)
       .toSorted((a, b) => a.from - b.from)
       .at(0);
@@ -1373,8 +1374,7 @@ export const TemplateStudioPage = ({
   // shared by condition-unwrap and loop-unmake. Guarded: the block body must
   // hold nothing but this field's markers. An inline wrap deletes just the
   // marker text; a block wrap (its own paragraph) deletes the whole paragraph.
-  // Delete the closer first so the opener's positions stay valid. Returns the
-  // pair on success, or null on guard fail / no pair / dispatch throw.
+  // Both ends must be removed by the same committed operation batch.
   const removeEnclosingDirectiveParagraphs = (
     path: string,
     openKind: DirectiveKind,
@@ -1389,7 +1389,7 @@ export const TemplateStudioPage = ({
     if (pair === null) {
       return null;
     }
-    const bodyOnlyHasThisField = getTemplateDirectives(state).every(
+    const bodyOnlyHasThisField = studioDirectives(state).every(
       (d) =>
         d.from < pair.opener.to ||
         d.to > pair.closer.from ||
@@ -1398,31 +1398,17 @@ export const TemplateStudioPage = ({
     if (!bodyOnlyHasThisField) {
       return null;
     }
-    const paragraph = state.schema.nodes["paragraph"];
-    const removalBounds = (d: DirectiveRange) => {
-      if (!d.block || !paragraph) {
-        return { from: d.from, to: d.to };
-      }
-      const $pos = state.doc.resolve(d.from);
-      if ($pos.depth < 1) {
-        return { from: d.from, to: d.to };
-      }
-      const depth = paragraphDepth($pos, paragraph);
-      return { from: $pos.before(depth), to: $pos.after(depth) };
-    };
-    const closerBounds = removalBounds(pair.closer);
-    const openerBounds = removalBounds(pair.opener);
-    try {
-      // Closer first so the opener's positions stay valid.
-      view.dispatch(
-        state.tr
-          .delete(closerBounds.from, closerBounds.to)
-          .delete(openerBounds.from, openerBounds.to),
-      );
-    } catch {
+    if (
+      !write({
+        edits: [pair.opener, pair.closer].map((range) =>
+          range.block
+            ? { type: "deleteBlock", at: range.from }
+            : { type: "text", range, text: "" },
+        ),
+      })
+    ) {
       return null;
     }
-    markDirty();
     return pair;
   };
 
@@ -1442,32 +1428,22 @@ export const TemplateStudioPage = ({
     if (trimmed === pair.opener.expr.trim()) {
       return true;
     }
-    const tr = view.state.tr.insertText(
-      conditionOpenTag(trimmed),
-      pair.opener.from,
-      pair.opener.to,
-    );
-    // Keep the caret inside this field's marker so the field face stays open.
-    const marker = getTemplateDirectives(view.state)
-      .filter((d) => d.kind === "placeholder" && d.expr === path)
-      .toSorted((a, b) => a.from - b.from)
-      .at(0);
-    if (marker !== undefined) {
-      tr.setSelection(
-        TextSelection.near(
-          tr.doc.resolve(Math.min(marker.from + 2, tr.doc.content.size)),
-        ),
-      );
+    if (
+      !write({
+        edits: [
+          { type: "text", range: pair.opener, text: conditionOpenTag(trimmed) },
+        ],
+      })
+    ) {
+      return false;
     }
-    view.dispatch(tr);
-    markDirty();
+    actionsRef.current?.focusField(path);
     return true;
   };
 
   // Remove the inline `{% if … %}` / `{% endif %}` pair around this field's marker,
   // keeping the field. Guarded: only when the block body holds nothing but
-  // this field's marker (the face disables Remove otherwise). Delete the
-  // closer first so the opener's positions stay valid.
+  // this field's marker (the face disables Remove otherwise).
   const unwrapFieldCondition = (path: string): boolean => {
     const result = removeEnclosingDirectiveParagraphs(path, "if", "endif");
     if (result !== null) {
@@ -1489,15 +1465,16 @@ export const TemplateStudioPage = ({
       }
       // Delete the scanned marker ranges, not a literal text match: a value
       // marker carries the field's filter chain, so its text is not `{{path}}`.
-      const ranges = getTemplateDirectives(view.state)
+      const ranges = studioDirectives(view.state)
         .filter((d) => d.kind === "placeholder" && d.expr === path)
         .toSorted((a, b) => a.from - b.from);
-      if (ranges.length > 0) {
-        const tr = view.state.tr;
-        for (const range of ranges.toReversed()) {
-          tr.delete(range.from, range.to);
-        }
-        view.dispatch(tr);
+      if (
+        ranges.length > 0 &&
+        !write({
+          edits: ranges.map((range) => ({ type: "text", range, text: "" })),
+        })
+      ) {
+        return;
       }
       useTemplateStudioStore.getState().removeField(path);
       markDirty();
@@ -1541,7 +1518,7 @@ export const TemplateStudioPage = ({
       if (!view) {
         return;
       }
-      const placeholders = getTemplateDirectives(view.state)
+      const placeholders = studioDirectives(view.state)
         .filter((d) => d.kind === "placeholder")
         .toSorted((a, b) => a.from - b.from);
       if (placeholders.length === 0) {
@@ -1582,7 +1559,7 @@ export const TemplateStudioPage = ({
       if (!view) {
         return;
       }
-      const target = getTemplateDirectives(view.state)
+      const target = studioDirectives(view.state)
         .filter((d) => d.kind === "placeholder" && d.expr === path)
         .toSorted((a, b) => a.from - b.from)
         .at(0);
@@ -1632,7 +1609,7 @@ export const TemplateStudioPage = ({
       for (const format of optionalArray(renamed?.lookup?.formats)) {
         renamePaths.set(`${oldPath}.${format.key}`, `${trimmed}.${format.key}`);
       }
-      const ranges = getTemplateDirectives(view.state)
+      const ranges = studioDirectives(view.state)
         .flatMap((d) => {
           const nextPath =
             d.kind === "placeholder" ? renamePaths.get(d.expr) : undefined;
@@ -1649,24 +1626,18 @@ export const TemplateStudioPage = ({
         })
         .toSorted((a, b) => a.from - b.from);
       const first = ranges.at(0);
-      if (first !== undefined) {
-        const tr = view.state.tr;
-        for (const range of ranges.toReversed()) {
-          tr.insertText(range.replacement, range.from, range.to);
-        }
-        // Park the caret inside the first rewritten marker (its `from` is
-        // unaffected by the later-position edits above) so the selection
-        // sync re-derives the inspector face with the new path right away;
-        // without this the face keeps showing the stale path.
-        tr.setSelection(
-          TextSelection.near(
-            tr.doc.resolve(Math.min(first.from + 2, tr.doc.content.size)),
-          ),
-        ).scrollIntoView();
-        // No view.focus(): the dispatched selection refreshes the face, and
-        // keeping DOM focus in the inspector lets Tab continue through the
-        // field's form instead of jumping into the document.
-        view.dispatch(tr);
+      if (
+        first &&
+        !write({
+          edits: ranges.map((range) => ({
+            type: "text",
+            range,
+            text: range.replacement,
+          })),
+          selection: { from: first.from + 2, to: first.from + 2 },
+        })
+      ) {
+        return false;
       }
       useTemplateStudioStore.getState().renameField(oldPath, trimmed);
       markDirty();
@@ -1678,7 +1649,7 @@ export const TemplateStudioPage = ({
       if (!view || trimmed === oldSlot || !isClauseSlotName(trimmed)) {
         return false;
       }
-      const clauseDirectives = getTemplateDirectives(view.state).filter(
+      const clauseDirectives = studioDirectives(view.state).filter(
         (d) => d.kind === "clause",
       );
       // Reject a collision with a different slot already in the document.
@@ -1688,29 +1659,18 @@ export const TemplateStudioPage = ({
         return false;
       }
       const targets = clauseDirectives.filter((d) => d.expr === oldSlot);
-      if (targets.length === 0) {
+      const first = targets.at(0);
+      if (!first) {
         return false;
       }
-      const tr = view.state.tr;
-      // Rewrite highest position first so earlier ranges stay valid as the
-      // transaction accumulates. Preserve each marker's version modifier.
-      for (const d of targets.toSorted((a, b) => b.from - a.from)) {
-        tr.insertText(clauseSlotMarker(trimmed, d.clauseVersion), d.from, d.to);
-      }
-      // Park the caret inside the first (lowest-position) rewritten marker so
-      // selection sync re-derives the clause face with the new slot name.
-      let firstFrom = Number.POSITIVE_INFINITY;
-      for (const target of targets) {
-        firstFrom = Math.min(firstFrom, target.from);
-      }
-      tr.setSelection(
-        TextSelection.near(
-          tr.doc.resolve(Math.min(firstFrom + 2, tr.doc.content.size)),
-        ),
-      );
-      view.dispatch(tr);
-      markDirty();
-      return true;
+      return write({
+        edits: targets.map((range) => ({
+          type: "text",
+          range,
+          text: clauseSlotMarker(trimmed, range.clauseVersion),
+        })),
+        selection: { from: first.from + 2, to: first.from + 2 },
+      });
     },
     rewriteConditionExpr: (next) => {
       const view = editorViewRef.current;
@@ -1728,23 +1688,19 @@ export const TemplateStudioPage = ({
       if (trimmed === selected.expr) {
         return true;
       }
-      const tr = view.state.tr.insertText(
-        selected.kind === "if"
-          ? conditionOpenTag(trimmed)
-          : conditionBranchTag(trimmed),
-        selected.from,
-        selected.to,
-      );
-      // Keep the caret inside the rewritten opener so the condition face
-      // stays open on the (re-scanned) directive.
-      tr.setSelection(
-        TextSelection.near(
-          tr.doc.resolve(Math.min(selected.from + 2, tr.doc.content.size)),
-        ),
-      );
-      view.dispatch(tr);
-      markDirty();
-      return true;
+      return write({
+        edits: [
+          {
+            type: "text",
+            range: selected,
+            text:
+              selected.kind === "if"
+                ? conditionOpenTag(trimmed)
+                : conditionBranchTag(trimmed),
+          },
+        ],
+        selection: { from: selected.from + 2, to: selected.from + 2 },
+      });
     },
     wrapFieldInCondition,
     rewriteFieldConditionExpr,
@@ -1849,15 +1805,7 @@ export const TemplateStudioPage = ({
               initialZoom="fit-width"
               loadingIndicator={null}
               onChange={handleEditorChange}
-              onEditorViewReady={(view) => {
-                // Folio re-reports null on some re-renders; keep the last live
-                // view so selection syncing doesn't lose its reference.
-                if (view) {
-                  editorViewRef.current = view;
-                  setLiveEditorView(view);
-                  setOutline(buildOutline(getTemplateDirectives(view.state)));
-                }
-              }}
+              onEditorViewReady={handleViewReady}
               onCustomContextAction={(id, range) => {
                 if (id === MAKE_FIELD_CONTEXT_ID) {
                   makeField(range);
@@ -1907,26 +1855,6 @@ export const TemplateStudioPage = ({
 // inspector. The page (above) owns the document + actions and seeds the shared
 // session store this view reads from. Its owner route closes the tab on
 // leave; the page also closes it on unmount, before the session resets.
-/** A paragraph node carrying marker text ("" for the empty body line). */
-const markerParagraph = (
-  state: EditorState,
-  paragraph: NodeType,
-  text: string,
-) => paragraph.create(null, text.length > 0 ? state.schema.text(text) : null);
-
-/** Anchor at the nearest enclosing paragraph, not the top-level block:
- *  inside a table, depth 1 is the whole table and wrapping there would
- *  swallow it. The fill engine expands per paragraph wherever it lives
- *  (including inside a cell), so the markers belong next to the lines. */
-const paragraphDepth = ($pos: ResolvedPos, paragraph: NodeType): number => {
-  for (let depth = $pos.depth; depth >= 1; depth--) {
-    if ($pos.node(depth).type === paragraph) {
-      return depth;
-    }
-  }
-  return 1;
-};
-
 // ── Bilingual mirroring: sibling-cell detection ──────────
 
 /** A text-bearing cell parallel to a gesture's cell — same table row,
