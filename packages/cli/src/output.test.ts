@@ -129,7 +129,7 @@ describe("a full read of one listed record", () => {
   });
 
   test("a record carrying detail is a full read however the call asked for it", () => {
-    expect(plan(fullPage, false).kind).toBe("single");
+    expect(plan(fullPage, false).kind).toBe("full-read");
   });
 
   test("a full read without a detail key renders the record whole", () => {

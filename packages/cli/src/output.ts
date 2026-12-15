@@ -62,8 +62,15 @@ export type RenderPlan =
       end: SearchPageEnd;
       columns: readonly string[] | undefined;
     }
-  /** `record` is the one listed record of a full read; JSON keeps `payload`. */
-  | { kind: "single"; payload: unknown; record?: Record<string, unknown> }
+  | { kind: "single"; payload: unknown }
+  /** A page of one full read: JSON keeps `payload`, the rest show `record`. */
+  | {
+      kind: "full-read";
+      payload: unknown;
+      record: Record<string, unknown>;
+      /** What follows the page; see `pageEndOf`. */
+      end: SearchPageEnd;
+    }
   /** One record holding tables; see `ToolAnnotation.composite`. */
   | { kind: "composite"; payload: unknown; view: CompositeView }
   | {
@@ -287,7 +294,12 @@ export const buildRenderPlan = ({
     const record =
       items === null ? null : fullReadRecord(items, fullRead === true);
     if (record !== null) {
-      return { kind: "single", payload, record };
+      return {
+        kind: "full-read",
+        payload,
+        record,
+        end: pageEndOf(payload, asString(fieldOf(payload, "nextCursor"))),
+      };
     }
     if (!singleReadActive && items !== null) {
       const nextCursor = asString(fieldOf(payload, "nextCursor"));
@@ -698,6 +710,17 @@ export type Writers = {
   stderr: (text: string) => void;
 };
 
+/** A stopped page says so on stderr; `--all` states its last page's stop once. */
+const writeStop = (
+  writers: Writers,
+  allActive: boolean,
+  end: SearchPageEnd,
+): void => {
+  if (!allActive && end === SEARCH_PAGE_END.STOPPED) {
+    writers.stderr(STOPPED_NOTICE);
+  }
+};
+
 /**
  * Render a plan to stdout, emitting a `--cursor` resume hint on stderr.
  * `width` is the terminal's column count; a table is fitted to it (columns
@@ -770,18 +793,23 @@ export const renderResult = ({
     if (format === "json") {
       writers.stdout(`${JSON.stringify(plan.payload, null, 2)}\n`);
     } else if (format === "jsonl") {
-      // A full read is still a page of one: the line is its record.
-      writers.stdout(jsonlLine(plan.record ?? plan.payload));
+      writers.stdout(jsonlLine(plan.payload));
     } else {
-      writers.stdout(
-        `${renderSingle(
-          plan.record === undefined
-            ? plan.payload
-            : flattenFullRead(plan.record),
-          width,
-        )}\n`,
-      );
+      writers.stdout(`${renderSingle(plan.payload, width)}\n`);
     }
+    return;
+  }
+
+  if (plan.kind === "full-read") {
+    if (format === "json") {
+      writers.stdout(`${JSON.stringify(plan.payload, null, 2)}\n`);
+    } else if (format === "jsonl") {
+      // A full read is still a page of one: the line is its record.
+      writers.stdout(jsonlLine(plan.record));
+    } else {
+      writers.stdout(`${renderSingle(flattenFullRead(plan.record), width)}\n`);
+    }
+    writeStop(writers, allActive, plan.end);
     return;
   }
 
@@ -801,10 +829,7 @@ export const renderResult = ({
   if (!allActive && plan.nextCursor !== null) {
     writers.stderr(`more: --cursor ${plan.nextCursor}\n`);
   }
-  // `--all` states its last page's stop once, streamed or rendered.
-  if (!allActive && plan.end === SEARCH_PAGE_END.STOPPED) {
-    writers.stderr(STOPPED_NOTICE);
-  }
+  writeStop(writers, allActive, plan.end);
 };
 
 /** The terminal's column count when stdout is a TTY, else undefined (no fitting). */

@@ -817,6 +817,27 @@ describe("list rendering and pagination (S4)", () => {
     });
   }
 
+  for (const format of [["--table"], ["--json"], ["--output", "jsonl"]]) {
+    test(`a full read the search stopped after says so (${format.join(" ")})`, async () => {
+      const server = startMockServer(() => ({
+        toolPayload: {
+          matters: [{ id: "m1", detail: { overview: {} } }],
+          nextCursor: null,
+          paginationOutcome: scanStop,
+        },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", "--detail", "full", ...format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("m1");
+      expect(result.stderr).toContain("stopped:");
+    });
+  }
+
   for (const format of [["--table"], ["--output", "jsonl"]]) {
     test(`--all says when its last page stopped (${format.join(" ")})`, async () => {
       const server = startMockServer((_req, index) =>
