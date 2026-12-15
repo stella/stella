@@ -526,7 +526,7 @@ export const TemplateStudioPage = ({
     const editor = editorRef.current;
     const view = editorViewRef.current;
     if (!editor || !view || !applyStudioChange({ editor, view, ...change })) {
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("template-edit", t("errors.actionFailed"));
       return false;
     }
     syncSelection();
@@ -672,8 +672,11 @@ export const TemplateStudioPage = ({
     requestAnimationFrame(() => {
       if (editorViewRef.current) {
         perform(editorViewRef.current);
+      } else {
+        notifyUserProblem("template-edit", t("errors.actionFailed"));
       }
     });
+    return undefined;
   };
 
   const insertInline = (text: string, onInserted?: () => void) =>
@@ -686,7 +689,7 @@ export const TemplateStudioPage = ({
         (range) => from < range.to && to > range.from,
       );
       if (intersects) {
-        notifyUserProblem(t("templates.studio.noNestedMarkers"));
+        notifyUserProblem("expected", t("templates.studio.noNestedMarkers"));
         return;
       }
       if (!putText({ from, to }, text)) {
@@ -863,13 +866,13 @@ export const TemplateStudioPage = ({
     const { selected } = useTemplateStudioStore.getState();
     const expr = selected?.expr.trim() ?? "";
     if (!view || !selected || selected.kind !== kind || expr === "") {
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("template-edit", t("errors.actionFailed"));
       return;
     }
     const sibling = findSiblingCell(view.state, selected.from);
     const range = sibling === null ? null : siblingWrapRange(sibling);
     if (range === null) {
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("template-edit", t("errors.actionFailed"));
       return;
     }
     if (kind === "if") {
@@ -1054,11 +1057,11 @@ export const TemplateStudioPage = ({
         return false;
       }
       if (projected.status === "noEditor") {
-        notifyUserProblem(t("templates.saveFailed"));
+        notifyUserProblem("template-save", t("templates.saveFailed"));
         return false;
       }
       if (projected.status === "refused") {
-        notifyUserProblem(t("templates.saveFailed"), {
+        notifyUserProblem("expected", t("templates.saveFailed"), {
           description:
             projected.refused.reason === "unwritable"
               ? t("templates.studio.fieldSettingBrackets", {
@@ -1072,7 +1075,7 @@ export const TemplateStudioPage = ({
       }
       const bytes = await editor.save();
       if (!bytes) {
-        notifyUserProblem(t("templates.saveFailed"));
+        notifyUserProblem("template-save", t("templates.saveFailed"));
         return false;
       }
       const file = new File([bytes], fileName, { type: DOCX_MIME_TYPE });

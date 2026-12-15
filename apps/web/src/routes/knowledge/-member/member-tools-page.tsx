@@ -92,7 +92,7 @@ export function MemberToolsPage({
           });
           return;
         }
-        notifyUserProblem(t("knowledge.mcp.errorTitle"), {
+        notifyUserProblem("mcp-setup", t("knowledge.mcp.errorTitle"), {
           description: t("knowledge.mcp.errorDescription"),
         });
       }),

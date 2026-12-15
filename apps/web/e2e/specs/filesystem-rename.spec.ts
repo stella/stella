@@ -138,6 +138,10 @@ test.describe("filesystem rename", () => {
 
     renameRequest.resolve(undefined);
     expect((await renameResponse).status()).toBe(200);
-    await expect(renamedName).toBeVisible();
+    await page.reload({ waitUntil: "commit" });
+    await expect(renamedName).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await expect(originalName).toHaveCount(0);
   });
 });

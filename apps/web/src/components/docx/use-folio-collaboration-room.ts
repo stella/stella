@@ -471,7 +471,7 @@ export const useFolioCollaborationRoom = ({
           return;
         }
         if (data.snapshotRecovery === "unsaved-changes-discarded") {
-          notifyUserProblem(getSnapshotRecoveryMessage());
+          notifyUserProblem("docx-collaboration", getSnapshotRecoveryMessage());
         }
 
         seedReceipt = data.shouldSeed ? "pending" : "acknowledged";
@@ -949,7 +949,10 @@ export const useFolioCollaborationRoom = ({
               case "localEditRefused":
               case "leaseRefused":
                 // The editor took the edit back out of the document.
-                notifyUserProblem(getEditRefusedMessage());
+                notifyUserProblem(
+                  "docx-collaboration",
+                  getEditRefusedMessage(),
+                );
                 return;
               case "stopped":
                 getAnalytics().captureError(event.error, {

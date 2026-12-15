@@ -433,7 +433,7 @@ export const useWorkspaceSSE = (
       owner: ResourceQueryOwner;
       workspaceId: string;
     }) => {
-      notifyUserProblem(t("errors.matterNotFound"));
+      notifyUserProblem("expected", t("errors.matterNotFound"));
       // Leave first: dropping the cache while the matter's views are still
       // mounted would only make them refetch into the same refusal.
       await navigate({ to: "/workspaces", replace: true });

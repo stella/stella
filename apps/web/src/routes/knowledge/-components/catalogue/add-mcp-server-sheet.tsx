@@ -128,7 +128,7 @@ export const AddMcpServerSheet = ({
       if (data.type === "oauth2") {
         const openStatus = openMcpOAuthWindow(data.authorizeUrl);
         if (openStatus === "invalid") {
-          notifyUserProblem(t("knowledge.mcp.errorTitle"), {
+          notifyUserProblem("mcp-setup", t("knowledge.mcp.errorTitle"), {
             description: t("knowledge.mcp.errorDescription"),
           });
           return;

@@ -1,10 +1,11 @@
+import { PDF } from "@libpdf/core";
 import type { Page, Request, Response, Route } from "@playwright/test";
 import { panic } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { toSafeId } from "@stll/api-contract/safe-id";
 
-import { apiStatus, apiUploadDocx } from "../helpers/api";
+import { apiDownloadFileField, apiStatus, apiUploadDocx } from "../helpers/api";
 import { apiJson, respond } from "../helpers/route-mock";
 import {
   isNon2xxStatus,
@@ -196,7 +197,20 @@ test.describe("PDF save and sign on the document route", () => {
     await expect(viewerSignControl(page)).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
     });
-    return { originalFieldId: uploaded.fieldId };
+    const expectSavedRotation = async () => {
+      const fieldId =
+        new URL(page.url()).searchParams.get("field") ??
+        panic("Missing saved PDF field");
+      expect(fieldId).not.toBe(uploaded.fieldId);
+      const pdf = await PDF.load(
+        await apiDownloadFileField(request, testWorkspace.id, fieldId),
+      );
+      expect(pdf.getPageCount()).toBe(2);
+      expect(pdf.getPage(0)?.rotation).toBe(90);
+      expect(pdf.getPage(1)?.rotation).toBe(0);
+      return fieldId;
+    };
+    return { originalFieldId: uploaded.fieldId, expectSavedRotation };
   };
 
   const openOrganizer = async (page: Page) => {
@@ -224,7 +238,10 @@ test.describe("PDF save and sign on the document route", () => {
     page,
     request,
   }) => {
-    const { originalFieldId } = await openDocument(page, request);
+    const { originalFieldId, expectSavedRotation } = await openDocument(
+      page,
+      request,
+    );
     const handoffs = await holdHandoffs(page);
 
     await openOrganizer(page);
@@ -240,17 +257,18 @@ test.describe("PDF save and sign on the document route", () => {
     );
     await placeAndConfirm(page);
     await expect.poll(() => handoffs.requests.length).toBe(1);
-    expect(handoffs.requests[0]?.fieldId).not.toBe(originalFieldId);
-    expect(page.url()).toContain(
-      `field=${handoffs.requests[0]?.fieldId ?? ""}`,
-    );
+    const savedFieldId = await expectSavedRotation();
+    expect(handoffs.requests.at(0)?.fieldId).toBe(savedFieldId);
   });
 
   test("saving page edits creates and opens a new current version", async ({
     page,
     request,
   }) => {
-    const { originalFieldId } = await openDocument(page, request);
+    const { originalFieldId, expectSavedRotation } = await openDocument(
+      page,
+      request,
+    );
 
     await openOrganizer(page);
     await rotateFirstPage(page);
@@ -263,6 +281,7 @@ test.describe("PDF save and sign on the document route", () => {
     await expect(page).not.toHaveURL(
       new RegExp(`field=${originalFieldId}(?:&|$)`, "u"),
     );
+    await expectSavedRotation();
     await page.getByRole("tab", { name: "Version history" }).click();
     await expect(
       page.getByRole("button", { name: /v2\s+Current/u }),

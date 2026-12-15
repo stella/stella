@@ -226,7 +226,7 @@ export function ConsentPage() {
     const redirectUrl = getOauthRedirectUrl(result.data);
     if (!redirectUrl) {
       setSubmission({ status: "error" });
-      notifyUserProblem(t("consent.error"));
+      notifyUserProblem("consent", t("consent.error"));
       return;
     }
 

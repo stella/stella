@@ -1157,7 +1157,7 @@ const PlaybookEditorForm = ({
         );
       }
       if (refused === "approval" || !autosaves) {
-        notifyUserProblem(failure.title, {
+        notifyUserProblem("expected", failure.title, {
           description: failure.description,
         });
       }
@@ -1169,7 +1169,7 @@ const PlaybookEditorForm = ({
         "playbook-editor.refetch-after-conflict",
       );
     }
-    notifyUserProblem(failure.title, {
+    notifyUserProblem("expected", failure.title, {
       description: failure.description,
       ...(onReload
         ? {
@@ -1295,12 +1295,15 @@ const PlaybookEditorForm = ({
   const handleSave = async (): Promise<boolean> => {
     if (nameMissing) {
       setAttemptedSave(true);
-      notifyUserProblem(t("knowledge.playbooks.nameRequired"));
+      notifyUserProblem("expected", t("knowledge.playbooks.nameRequired"));
       return false;
     }
     if (invalidIds.length > 0) {
       revealInvalidPositions();
-      notifyUserProblem(t("knowledge.playbooks.fixErrorsBeforeSaving"));
+      notifyUserProblem(
+        "expected",
+        t("knowledge.playbooks.fixErrorsBeforeSaving"),
+      );
       return false;
     }
 

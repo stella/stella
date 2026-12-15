@@ -430,6 +430,7 @@ export const AnonymizationDenyListCard = () => {
     const parsed = parseImport(textResult.value, file.name, pendingLabel);
     if (!parsed || parsed.length === 0) {
       notifyUserProblem(
+        "expected",
         t("settings.organization.anonymization.importParseError"),
       );
       return;

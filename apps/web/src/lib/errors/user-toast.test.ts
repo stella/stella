@@ -102,13 +102,13 @@ describe("a failure a form shows itself", () => {
 });
 
 describe("notifyUserProblem", () => {
-  test("shows the problem and reports nothing, having no cause", () => {
+  test("shows expected validation without reporting it", () => {
     const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
       () => undefined,
     );
     const add = spyOn(stellaToast, "add").mockReturnValue("problem-toast");
 
-    notifyUserProblem(FAILURE, { description: "Check the date." });
+    notifyUserProblem("expected", FAILURE, { description: "Check the date." });
 
     expect(add).toHaveBeenCalledTimes(1);
     expect(add.mock.calls.at(0)?.[0]).toMatchObject({
@@ -125,7 +125,7 @@ describe("notifyUserProblem", () => {
     );
     const add = spyOn(stellaToast, "add").mockReturnValue("problem-toast");
 
-    notifyUserProblem(FAILURE, { toastId: "upload-progress" });
+    notifyUserProblem("expected", FAILURE, { toastId: "upload-progress" });
 
     expect(add).not.toHaveBeenCalled();
     expect(update.mock.calls.at(0)?.[0]).toBe("upload-progress");
@@ -207,7 +207,7 @@ describe("notifyUserError", () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  test("a missing optional cause shows the message and reports nothing", () => {
+  test("a missing optional cause still reports the failed action", () => {
     const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
       () => undefined,
     );
@@ -217,6 +217,10 @@ describe("notifyUserError", () => {
     };
 
     optional(undefined);
+    expect(capture).toHaveBeenCalledWith(
+      expect.objectContaining({ area: "missing-cause" }),
+      expect.objectContaining({ fingerprintKey: "action:missing-cause" }),
+    );
     optional(new Error("refused"));
 
     expect(add).toHaveBeenCalledTimes(2);

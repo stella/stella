@@ -78,6 +78,7 @@ export const SellerLogoRow = ({
         const mimeType = sellerLogoUploadType(file);
         if (mimeType === null) {
           notifyUserProblem(
+            "expected",
             t("billing.sellerProfiles.logoInvalidFile", {
               limit: SELLER_LOGO_MAX_UPLOAD_MEGABYTES,
             }),

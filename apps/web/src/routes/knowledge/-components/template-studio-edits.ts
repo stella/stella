@@ -170,7 +170,10 @@ export const applyStudioChange = ({
     return false;
   }
   const anchors = new Map(
-    Object.values(snapshot.anchors).map((anchor) => [anchor.from, anchor]),
+    Object.values(snapshot.anchors).map((paragraph) => [
+      paragraph.from,
+      paragraph,
+    ]),
   );
   const operations: FolioDocumentOperation[] = [];
   for (const edit of expanded) {
@@ -179,11 +182,11 @@ export const applyStudioChange = ({
       return false;
     }
     const start = doc.resolve(pos).start();
-    const anchor = anchors.get(start - 1);
-    if (!anchor) {
+    const paragraph = anchors.get(start - 1);
+    if (!paragraph) {
       return false;
     }
-    const blockId = anchor.id;
+    const blockId = paragraph.id;
     const id = `template-${operations.length}`;
     switch (edit.type) {
       case "deleteBlock":
@@ -194,13 +197,13 @@ export const applyStudioChange = ({
         operations.push({ id, type: edit.type, blockId, text: edit.text });
         break;
       case "text": {
-        const { text } = anchor;
+        const { text } = paragraph;
         let { from, to } = edit.range;
         let replace = edit.text;
         // A Folio text range must contain a character. Include one adjacent
         // code point for caret insertions, keeping surrogate pairs intact.
         if (from === to) {
-          if (text === "" && anchor.to === anchor.from + 2) {
+          if (text === "" && paragraph.to === paragraph.from + 2) {
             operations.push({
               id,
               type: "replaceBlock",
@@ -211,7 +214,7 @@ export const applyStudioChange = ({
           }
           if (from === start) {
             const first = doc
-              .textBetween(from, anchor.to - 1)
+              .textBetween(from, paragraph.to - 1)
               .match(/^./su)?.[0];
             if (!first) {
               return false;

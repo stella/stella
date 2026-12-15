@@ -692,7 +692,7 @@ export const AnonymizationFacet = ({
       return;
     }
     if (download.isErr() && BrowserFeatureUnsupportedError.is(download.error)) {
-      notifyUserProblem(t("browserUpdate.pdfTitle"), {
+      notifyUserProblem("expected", t("browserUpdate.pdfTitle"), {
         description: `${t("browserUpdate.minimums", minimumVersions("pdf"))} ${t("browserUpdate.otherBrowser")}`,
       });
       return;

@@ -210,7 +210,7 @@ export function ContactImportStudio() {
 
   const inspectFile = async (file: File) => {
     if (!isSupportedFile(file)) {
-      notifyUserProblem(t("contacts.importStudio.fileInvalid"));
+      notifyUserProblem("expected", t("contacts.importStudio.fileInvalid"));
       return;
     }
 
@@ -444,7 +444,7 @@ const UploadStep = ({
     onDrop: (files) => {
       const file = files.at(0);
       if (files.length !== 1 || !file) {
-        notifyUserProblem(t("contacts.importStudio.fileInvalid"));
+        notifyUserProblem("expected", t("contacts.importStudio.fileInvalid"));
         return;
       }
       onFile(file);

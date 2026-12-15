@@ -313,7 +313,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       return;
     }
     if (!FILENAME_PATTERN.test(trimmed) || folderPrefixes.has(nextPath)) {
-      notifyUserProblem(tSkills("invalidPath"));
+      notifyUserProblem("expected", tSkills("invalidPath"));
       return;
     }
     setPendingFolders((current) =>
@@ -656,7 +656,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   const handleUpload = async (file: File, takenPaths: Set<string>) => {
     const binary = isBinaryUpload(file);
     if (file.size > SKILL_RESOURCE_UPLOAD_MAX_BYTES) {
-      notifyUserProblem(t("common.unexpectedError"), {
+      notifyUserProblem("expected", t("common.unexpectedError"), {
         description: tSkills("uploadHelp"),
       });
       return;
@@ -665,7 +665,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     // afterward if they want a different folder.
     const reserved = reserveReferencesPath(file.name, binary, takenPaths);
     if (reserved.type === "invalid") {
-      notifyUserProblem(tSkills("invalidPath"));
+      notifyUserProblem("expected", tSkills("invalidPath"));
       return;
     }
     const { path } = reserved;
@@ -690,11 +690,11 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
   const onCreateFile = (path: string, content: string) => {
     if (!SKILL_RESOURCE_PATH_PATTERN.test(path)) {
-      notifyUserProblem(tSkills("invalidPath"));
+      notifyUserProblem("expected", tSkills("invalidPath"));
       return false;
     }
     if (existingPaths.has(path)) {
-      notifyUserProblem(tSkills("fileExists"));
+      notifyUserProblem("expected", tSkills("fileExists"));
       return false;
     }
     createResource.mutate({ path, content });
@@ -709,11 +709,11 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       return;
     }
     if (!SKILL_RESOURCE_PATH_PATTERN.test(trimmed)) {
-      notifyUserProblem(tSkills("invalidPath"));
+      notifyUserProblem("expected", tSkills("invalidPath"));
       return;
     }
     if (existingPaths.has(trimmed)) {
-      notifyUserProblem(tSkills("fileExists"));
+      notifyUserProblem("expected", tSkills("fileExists"));
       return;
     }
     renameResource.mutate({ oldPath, newPath: trimmed });
