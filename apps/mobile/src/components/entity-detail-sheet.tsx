@@ -48,7 +48,14 @@ export const EntityDetailSheet = ({
   });
 
   return (
-    <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+    <ScrollView
+      alwaysBounceVertical={false}
+      automaticallyAdjustKeyboardInsets
+      contentContainerStyle={styles.content}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      style={[styles.sheet, { backgroundColor: colors.card }]}
+    >
       <Suspense fallback={<Loader style={styles.loading} />}>
         <LoadedEntity
           load={load}
@@ -57,7 +64,7 @@ export const EntityDetailSheet = ({
           workspaceId={workspaceId}
         />
       </Suspense>
-    </View>
+    </ScrollView>
   );
 };
 
@@ -90,18 +97,12 @@ const LoadedEntity = ({
   const { kind } = entity;
   if (kind === "task") {
     return (
-      <ScrollView
-        alwaysBounceVertical={false}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-      >
-        <TaskEditor
-          matterId={workspaceId}
-          onDeleted={onDeleted}
-          source={source}
-          taskId={entity.entityId}
-        />
-      </ScrollView>
+      <TaskEditor
+        matterId={workspaceId}
+        onDeleted={onDeleted}
+        source={source}
+        taskId={entity.entityId}
+      />
     );
   }
 
@@ -128,10 +129,7 @@ const LoadedEntity = ({
   ].filter((fact) => fact !== undefined);
 
   return (
-    <ScrollView
-      alwaysBounceVertical={false}
-      contentContainerStyle={styles.content}
-    >
+    <>
       <Text
         accessibilityRole="header"
         style={[
@@ -162,7 +160,7 @@ const LoadedEntity = ({
           ))}
         </View>
       )}
-    </ScrollView>
+    </>
   );
 };
 
@@ -193,7 +191,6 @@ const styles = StyleSheet.create({
   },
   failed: {
     fontSize: 15,
-    padding: 24,
   },
   loading: {
     padding: 32,

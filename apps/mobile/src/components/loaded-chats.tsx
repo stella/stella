@@ -9,10 +9,11 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { ChatThreadRow } from "@/components/chat-thread-row";
-import { EmptyCard, emptyListProps } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
+import { listContentStyle } from "@/components/screen-content";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError, Load } from "@/state/api-request";
@@ -171,12 +172,10 @@ const ThreadTimeline = ({
 
   return (
     <SectionList
-      {...emptyListProps(sections.length === 0)}
-      contentContainerStyle={
-        Platform.OS === "android" && bottom > 0
-          ? { paddingBottom: bottom }
-          : undefined
-      }
+      contentContainerStyle={listContentStyle(
+        sections.length === 0,
+        Platform.OS === "android" ? bottom : 0,
+      )}
       // The header is the platform's translucent bar; the list scrolls under it.
       contentInsetAdjustmentBehavior="automatic"
       // A chat found by a search opens on the first tap, the keyboard up.

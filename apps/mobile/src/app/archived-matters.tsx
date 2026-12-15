@@ -12,8 +12,9 @@ import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
 import { useRevisedLoad } from "@/components/changes";
-import { EmptyCard, emptyListProps } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
+import { listContentStyle } from "@/components/screen-content";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
@@ -85,7 +86,7 @@ const LoadedArchived = ({
 
   return (
     <FlatList
-      {...emptyListProps(matters.length === 0)}
+      contentContainerStyle={listContentStyle(matters.length === 0)}
       ListEmptyComponent={
         Result.isOk(result) ? (
           <EmptyCard

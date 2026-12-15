@@ -11,6 +11,7 @@ import type {
   AccountSsoSignInResponse,
 } from "@stll/api-contract/sso";
 import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
+import { GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -32,10 +33,6 @@ import {
   socialProviderName,
   socialProviderSchema,
 } from "@/components/auth/access-reset.logic";
-import {
-  GoogleIcon,
-  MicrosoftIcon,
-} from "@/components/auth/sign-in-brand-marks";
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";

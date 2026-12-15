@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { MOBILE_REDIRECT_URIS } from "@stll/api-contract/mobile-client";
+
 import type { ConsentClientIdentity } from "@/components/oauth-consent/client-identity.logic";
 import { queryView } from "@/lib/query-view.logic";
 import {
@@ -16,6 +18,31 @@ const stellaCli: ConsentClientIdentity = {
 };
 
 describe("consent completion", () => {
+  test.each([...MOBILE_REDIRECT_URIS])(
+    "returns directly to the approved mobile app at %s",
+    (uri) => {
+      const redirectUrl = `${uri}?code=grant&state=nonce`;
+      const request = { accept: true, redirectUrl, organizationName: "Firm" };
+      expect(
+        consentCompletion({
+          ...request,
+          client: {
+            type: "verified",
+            brand: "stella_ios",
+            name: "stella for iOS",
+            publisher: "stella",
+          },
+        }),
+      ).toEqual({ status: "redirect", redirectUrl });
+      expect(
+        consentCompletion({
+          ...request,
+          client: { type: "unverified", name: "stella for iOS" },
+        }),
+      ).toEqual({ status: "connected", redirectUrl });
+    },
+  );
+
   test.each([
     "http://127.0.0.1:4567/callback",
     "http://[::1]:4567/callback",
