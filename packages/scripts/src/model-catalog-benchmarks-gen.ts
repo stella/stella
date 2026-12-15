@@ -440,7 +440,7 @@ const committedSnapshot: BenchmarkSnapshot = {
   ratings: new Map(Object.entries(committedRatings)),
 };
 
-const fail = (message: string): never => {
+const fail: (message: string) => never = (message) => {
   console.error(message);
   return process.exit(1);
 };
